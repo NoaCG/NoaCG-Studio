@@ -4,15 +4,17 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { BASICS, basics } from './basics.mjs';
 import { inWords } from './check.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
-import { fieldsOf } from './handedit.mjs';
+import { fieldsOf, withDefault } from './handedit.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
 import { freshPage } from './page.mjs';
 import { toCsv } from './tables.mjs';
 import { OUTSIDE, readZip } from './zip.mjs';
 
-export const KITS = kits;
+/** Basics first: whoever needs only names and a title finds it at once. */
+export const KITS = [BASICS, ...kits];
 
 const BROKEN = 'This OGraf graphic is not complete: its script is missing, or its manifest cannot be read.';
 
@@ -80,6 +82,9 @@ function templateOf(one) {
   };
 }
 
+/** The chosen graphics of Basics, in the person's colors. They need no download. */
+export const readBasics = (designs, look) => basics(designs, look).map((one) => ({ name: one.name, template: templateOf(one) }));
+
 /** An old project, by the form of its saved file. */
 const isOld = (raw) => Boolean(raw && Array.isArray(raw.graphics) && typeof raw.title === 'string' && Number.isInteger(raw.rev) && raw.graphics.every((one) => one?.template));
 
@@ -104,7 +109,7 @@ const fromOld = (raw) => ({ title: raw.title, graphics: raw.graphics.map(({ temp
 function fromJson(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
-  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not: Creator has none.' }) };
+  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not. Open the package in NoaCG Studio to get that too.' }) };
   return isOld(raw) ? fromOld(raw) : null;
 }
 
@@ -128,13 +133,18 @@ export async function readPackage(file) {
     const note = beside.length ? `${name} asks for other files, such as ${beside.slice(0, 3).join(', ')}. To bring them along, put the whole folder into a ZIP and open that.` : undefined;
     return { title: templates[0].title, graphics: [], tables: [], note, elsewhere: { bytes, files, templates, single, ...rest } };
   }
-  const note = told.length ? `Not taken from ${name}: ${told.slice(0, 5).join(', ')}${told.length > 5 ? ` and ${told.length - 5} more` : ''}. ${templates.length ? `${told.length > 1 ? 'They are' : 'It is'} in the file again when you export it.` : 'A graphic does not need such files.'}` : undefined;
+  let note = told.length ? `Not taken from ${name}: ${told.slice(0, 5).join(', ')}${told.length > 5 ? ` and ${told.length - 5} more` : ''}. ${templates.length ? `${told.length > 1 ? 'They are' : 'It is'} in the file again when you export it.` : 'A graphic does not need such files.'}` : undefined;
   if (templates.some(({ format }) => format === 'html') && [...files.keys()].some((one) => /\.ograf\.json$/i.test(one))) throw new Error(BROKEN);
-  if (templates.length) return { title: name.replace(/\.zip$/i, ''), graphics: [], tables: [], note, elsewhere: { bytes, files, templates, ...rest } };
+  const folderOf = (one) => one.split('/').slice(0, -1).join('/');
+  if (templates.length) {
+    // Those of NoaCG's beside it would need another way in than this one, so they are named.
+    const left = [...new Set(ours.map(folderOf))].filter((folder) => !templates.some(({ at }) => folderOf(at) === folder)).map((folder) => folder.split('/').at(-1) || folder).filter(Boolean);
+    if (left.length) note = [note, `Made with NoaCG, so open ${left.length > 1 ? 'them' : 'it'} in a ZIP of ${left.length > 1 ? 'their' : 'its'} own: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}.`].filter(Boolean).join(' ');
+    return { title: name.replace(/\.zip$/i, ''), graphics: [], tables: [], note, elsewhere: { bytes, files, templates, ...rest } };
+  }
   const names = [...files.keys()];
   // The page of a graphic is in the highest folder that has one of NoaCG's. Several folders are several graphics.
   // A whole show from NoaCG has pages to control it above its graphics, which are none.
-  const folderOf = (one) => one.split('/').slice(0, -1).join('/');
   const shows = names.filter((one) => /(^|\/)show_controlpanel\.s?html$/i.test(one)).map(folderOf);
   const folders = [...new Set(ours.map(folderOf))].filter((one, _, every) => !every.some((other) => other !== one && (other === '' || one.startsWith(`${other}/`))));
   if (folders.length) {
@@ -147,7 +157,16 @@ export async function readPackage(file) {
       const top = inside.map(([one]) => one).filter((one) => /^[^/]+\.html?$/i.test(one) && one !== 'controlpanel.html');
       const manifest = inside.map(([one]) => one).find((one) => /^[^/]+\.ograf\.json$/i.test(one))?.replace(/\.ograf\.json$/i, '');
       if (top.length > 1 && !top.some((one) => one.replace(/\.html?$/i, '') === manifest)) throw new Error(`"${title}" has several pages (${top.join(', ')}), and nothing in it says which one is the graphic. Keep only that page and try again.`);
-      return { name: title, files: new Map(inside.map(([one, data]) => [/^[^/]+\.htm$/i.test(one) ? `${one}l` : one, data])) };
+      const all = inside.map(([one]) => one);
+      const asKnown = (one, data) => {
+        if (!top.includes(one)) return data;
+        let html;
+        // A page in other letters stays as it is: writing it again would spoil them.
+        try { html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); } catch { return data; }
+        const page = withPictures(html, all);
+        return page === html ? data : Buffer.from(page);
+      };
+      return { name: title, files: new Map(inside.map(([one, data]) => [/^[^/]+\.htm$/i.test(one) ? `${one}l` : one, asKnown(one, data)])) };
     }) };
   }
   // Saved projects: the newest state of each.
@@ -162,9 +181,22 @@ export async function readPackage(file) {
     : 'There is no graphic in this ZIP.');
 }
 
+/** The page with its pictures named by their path in the package, as its controls list them. SPX writes the same
+ *  picture as `./images/logo.png` or by its name alone, and a picture that is not in the list shows as none. */
+function withPictures(html, names) {
+  let page = html;
+  for (const { field, ftype, value } of fieldsOf(html)) {
+    if (ftype !== 'filelist' || typeof value !== 'string' || !value || names.includes(value) || /^(\w+:|\/\/)/.test(value)) continue;
+    const same = names.filter((one) => value === `./${one}`);
+    const found = same.length ? same : names.filter((one) => one.startsWith('images/') && path.posix.basename(one) === path.posix.basename(value));
+    if (found.length === 1) page = withDefault(page, field, found[0]) ?? page;
+  }
+  return page;
+}
+
 /**
- * The chosen graphics of a set, and the Excel file that fills them.
- * @param {{ set: string, sheet: string, name: string }} kit
+ * The chosen graphics of a set, and the Excel file that fills them, where it has one.
+ * @param {{ set: string, sheet?: string, name: string }} kit
  * @param {string[]} names of its graphics
  * @param {typeof fetch} request
  */
@@ -174,7 +206,7 @@ export async function readSet(kit, names, request = fetch) {
     if (!answer?.ok) throw new Error(`${kit.name} could not be loaded. Check the internet connection and try again.`);
     return Buffer.from(await answer.arrayBuffer());
   };
-  const [pack, workbook] = await Promise.all([get(`${kit.set}.noacgpack.json`), get(`${kit.sheet}-example.xlsx`)]);
+  const [pack, workbook] = await Promise.all([get(`${kit.set}.noacgpack.json`), kit.sheet && get(`${kit.sheet}-example.xlsx`)]);
   const all = fromJson(pack.toString('utf8'))?.graphics ?? [];
   const graphics = names.map((name) => all.find((one) => one.name === name));
   // The set on the site can be newer than this Creator.

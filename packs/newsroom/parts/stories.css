@@ -1,0 +1,13 @@
+.stories { position: absolute; right: 0; bottom: 240px; margin-bottom: calc(186px * var(--scale) - 186px); width: 720px; opacity: 0; }
+.stories .desk-bar { min-height: S(16); padding: S(9) 96px S(9) S(48); }
+.stories .desk-bar.is-bare { padding-top: 0; padding-bottom: 0; }
+.stories.is-wide { width: 1240px; }                 /* only when the stories do not fit */
+.stories .desk-label { max-width: 576px; }
+.stories.is-wide .desk-label { max-width: 1096px; }
+.stories .desk-sheet { padding: S(14) 96px S(18) S(48); }
+#stories-rows { font-size: Z(40); font-weight: 600; line-height: 1.18; }
+.stories-row { display: flex; align-items: baseline; padding: 0.44em 0 0.5em; overflow-wrap: anywhere; text-wrap: balance; }
+.stories-row + .stories-row { border-top: 2px solid currentColor; }
+.stories-first { flex: none; max-width: 40%; min-width: 2.6em; margin-right: 0.6em; font-family: var(--font-numeric); font-size: 0.76em; font-size: max(20px, 0.76em); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stories.is-tight #stories-rows { line-height: 1.1; }
+.stories.is-tight .stories-row { padding: 0.1em 0 0.14em; }

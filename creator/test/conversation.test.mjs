@@ -11,6 +11,7 @@ import { looked } from '../src/looks.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { until as waitUntil } from './until.mjs';
 
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', auto: 'review', adapter: 'stand-in', pictures: () => root };
 const MAKE = 'Make a lower third';
@@ -56,12 +57,8 @@ async function talk(wrong = '', { onChange, connect, ...more } = {}) {
   return conversation;
 }
 const last = (conversation, type) => conversation.entries.findLast((entry) => entry.type === type);
-async function until(what) {
-  for (let left = 200; !what(); left -= 1) {
-    assert.ok(left, 'it did not happen');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
+/** How far each conversation got is told with a wait that ends without what it waited for. */
+const until = (what) => waitUntil(what, () => open.map(({ state, doing, waiting, entries }) => ({ state, doing, waiting, last: entries.slice(-3) })));
 const outside = () => `Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`;
 
 test('a question mark in the bold beginning of a line in a list is no question to the person', () => {
@@ -251,6 +248,15 @@ test('a question in plain words', () => {
   assert.deepEqual(ask('command', { kind: 'execute', rawInput: { command: ['powershell', '-Command', 'Remove-Item a.txt; npm install x'] } }), ['Codex wants to run a command on this computer', ['delete files', 'install or fetch programs']]);
   assert.deepEqual(ask('command', { kind: 'execute', rawInput: { command: 'Get-Content strap/index.html' } })[1], []);
   assert.deepEqual(ask('noacg', { rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'save' } } })[0], 'Codex wants to save a graphic to your NoaCG library');
+  // Two steps of NoaCG's own tool at once: Codex asks without saying for which.
+  const unnamed = (serverName) => ({ kind: 'execute', title: 'MCP tool call approval', rawInput: { serverName, description: `Allow the ${serverName} MCP server to run tool "x"?`, schema: {} } });
+  assert.deepEqual(ask('command', unnamed('noacg')), ['Codex wants to use the NoaCG tools, and does not say for which step', []]);
+  assert.deepEqual(ask('command', unnamed('other')), ['Codex wants to use a tool that is not part of Creator', []]);
+  assert.match(explain('Codex', { what: 'command', why: '' }, unnamed('other')).command, /^Allow the other MCP server to run tool/);
+  assert.equal(explain('Codex', { what: 'command', why: '' }, { kind: 'execute', rawInput: { server: 'other', tool: 'send', arguments: {} } }).command, 'other: send');
+  // A tool of somebody else's cannot name itself so.
+  assert.equal(ask('other', { kind: 'other', _meta: { claudeCode: { toolName: 'mcp__other__x' } }, rawInput: { serverName: 'noacg', server: 'noacg' } })[0], 'Codex wants to use a tool that Creator does not know');
+  assert.equal(ask('command', { kind: 'execute' })[0], 'Codex wants to take a step that it does not describe');
   assert.deepEqual(ask('read', { kind: 'read', locations: [{ path: '/home/x/logo.png' }] })[0], 'Codex wants to read a file outside this project');
   assert.deepEqual(ask('edit', { kind: 'edit' })[0], 'Codex wants to change a file, and does not say which one');
 });
@@ -745,3 +751,109 @@ test('what is packed for OBS on this computer is no graphic of the project', () 
   for (const name of ['payload.json', 'relay.py']) fs.writeFileSync(path.join(project, 'show', name), 'x');
   assert.deepEqual(names(), ['opening', 'strap']);
 });
+
+// ── The list of a whole show ──
+
+/** The graphics are called like their folders. */
+const called = { titles: () => Object.fromEntries(fs.readdirSync(project).filter((name) => fs.existsSync(path.join(project, name, 'index.html'))).map((name) => [name, name])) };
+const made = () => Object.keys(called.titles()).filter((name) => name !== 'opening').sort();
+const types = (conversation) => conversation.entries.map(({ type }) => type).filter((type) => type !== 'agent');
+
+for (const auto of [false, true]) {
+  test(`before a whole show is made the person sees its list and is asked once, ${auto ? 'in Auto' : 'in Ask'}`, async () => {
+    const conversation = await talk('', called);
+    const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table', { auto });
+    await until(() => conversation.listed || conversation.waiting.some(({ type }) => type === 'question' && !conversation.answer(conversation.waiting[0].id, 'allow')));
+    await until(() => conversation.listed);
+    assert.deepEqual([conversation.listed.list, conversation.state, made()], [['Scorebug', 'Goal', 'Table'], 'waiting', []]);
+    conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+    await sent;
+    assert.deepEqual(types(conversation), ['person', 'asked', 'done']);
+    assert.deepEqual([made(), last(conversation, 'done').missing, last(conversation, 'done').end], [['Goal', 'Scorebug', 'Table'], undefined, 'end_turn']);
+    assert.deepEqual(last(conversation, 'asked').answer, [{ question: 'Is this list right?', answer: 'Make them all' }]);
+    // The list, the answer and the graphics are one step of undo.
+    await conversation.history.undo();
+    assert.deepEqual([made(), fs.existsSync(path.join(project, 'rundown.json'))], [[], false]);
+  });
+}
+
+test('an answer in the person\'s own words changes the list, and nothing is asked again', async () => {
+  const conversation = await talk('', called);
+  const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table');
+  await until(() => conversation.listed);
+  conversation.answer(conversation.listed.id, { go: { own: 'No Goal' } }, { names: ['Teams.csv'], note: 'From Creator: a table' });
+  await sent;
+  assert.deepEqual([types(conversation), made(), last(conversation, 'asked').given], [['person', 'asked', 'done'], ['Scorebug', 'Table'], ['Teams.csv']]);
+  assert.match(memory().at(-2), /answer to the running order[^]*From Creator: a table$/);
+  assert.equal(memory().at(-1), 'No Goal');
+});
+
+test('no list is asked about for one graphic, for a part of a show that was there, or for three versions', async () => {
+  const conversation = await talk('', called);
+  await conversation.send(agent, 'Plan a show: Scorebug');
+  await conversation.send(agent, MAKE);
+  await conversation.send(agent, 'Plan a show: Scorebug, Goal');
+  await conversation.send(agent, 'Plan a show: Scorebug, Goal, Table, Clock', { versions: 'From Creator: more than one' });
+  assert.equal(last(conversation, 'asked'), undefined);
+  assert.deepEqual(made(), ['Clock', 'Goal', 'Scorebug', 'Table', 'lower-third']);
+});
+
+test('Stop at the list keeps the running order and makes nothing', async () => {
+  const conversation = await talk('', called);
+  const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table');
+  await until(() => conversation.listed);
+  await conversation.stop();
+  await sent;
+  const done = last(conversation, 'done');
+  assert.deepEqual([done.end, done.missing, conversation.listed, conversation.state, made()], ['stopped', ['Scorebug', 'Goal', 'Table'], null, 'idle', []]);
+});
+
+for (const forgets of [false, true]) {
+  test(`an agent whose program ended while the person read the list goes on after the answer${forgets ? ', and hears everything anew when it forgot' : ''}`, async () => {
+    const start = (options) => AgentSession.start({ ...options, project, mcpServers: [], stopLimit: 500, start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } });
+    const conversation = await talk('', { ...called, house: async () => ({ rules: ['No red'], agreed: true }), connect: async (options) => { if (options.resume && forgets) throw new Error('no such conversation'); return start(options); } });
+    const sent = conversation.send(agent, 'Plan a lost show: Scorebug, Goal, Table', { model: 'small' });
+    await until(() => conversation.listed);
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+    await sent;
+    assert.deepEqual([made(), last(conversation, 'done').end], [['Goal', 'Scorebug', 'Table'], 'end_turn']);
+    assert.equal(last(conversation, 'agent').text, 'Everything is there, by small.');
+    const heard = memory().at(-2);
+    assert.equal(/^You work in NoaCG Creator[^]*- No red[^]*asked for:\nPlan a lost show: Scorebug, Goal, Table[^]*answer to the running order/.test(heard), forgets);
+  });
+}
+
+test('an answer that the agent did not wait for while it made the show still goes to it', async () => {
+  const conversation = await talk('', called);
+  const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table');
+  await until(() => conversation.listed);
+  conversation.answer(conversation.listed.id, { go: { own: 'All of them, and ask me the color' } });
+  await until(() => conversation.waiting.length && !conversation.listed);
+  conversation.answer(conversation.waiting[0].id, { question_0: { picks: [0] } });
+  await sent;
+  assert.equal(memory().at(-1), '> Color\n\nRed');
+});
+
+for (const stops of [true, false]) {
+  test(`an agent that does not come back after the list ends the message in plain words: ${stops ? 'Stop while it starts' : 'it cannot start'}`, async () => {
+    const start = (options) => AgentSession.start({ ...options, project, mcpServers: [], stopLimit: 500, start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } });
+    let starts = 0;
+    const conversation = await talk('', { ...called, connect: async (options) => {
+      starts += 1;
+      if (starts === 1) return start(options);
+      if (stops) return new Promise((resolve, reject) => { options.signal.addEventListener('abort', () => reject(new Error('stopped'))); });
+      throw new Error('Stand-in is not installed');
+    } });
+    const sent = conversation.send(agent, 'Plan a lost show: Scorebug, Goal, Table');
+    await until(() => conversation.listed);
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+    await until(() => starts > 1);
+    if (stops) await conversation.stop();
+    await sent;
+    assert.equal(last(conversation, 'done').end, stops ? 'stopped' : 'failed');
+    assert.deepEqual(conversation.entries.filter(({ type }) => type === 'trouble').map(({ text }) => text), stops ? [] : ['Stand-in is not installed']);
+    assert.match(fs.readFileSync(path.join(root, 'conversation.json'), 'utf8'), /"done"/);
+  });
+}

@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlayoutSession } from '../src/control/playoutSession.ts';
-import { FLUSH_DELAY_MS, PRESS_HOLD_MAX_MS, createCueDraft, editGroup, unsentFields, unsentNow, viewOf } from '../src/control/cueDraft.ts';
+import { FLUSH_DELAY_MS, FLUSH_LATEST_MS, PRESS_HOLD_MAX_MS, createCueDraft, editGroup, unsentFields, unsentNow, viewOf } from '../src/control/cueDraft.ts';
 import { recoveredCueFields as recoveredWith } from '../src/model/cueDraftCommit.ts';
 
 const OPENER = { id: 'c1', label: 'Opener', note: null, values: { f0: 'Anna Riva', f1: 'Host' } };
@@ -18,7 +18,7 @@ const CLOSER = { id: 'c2', label: 'Closer', note: 'last', values: { f0: 'Ben Lun
 
 /** A draft over fakes. `writes` holds every save sent through the history, each answerable with
  *  `answer(true | false)`; `retained` the synchronous saves; `timers` the live timers. */
-function harness(commitStore) {
+function harness(commitStore, practice) {
   const session = createPlayoutSession('prod-1');
   const records = new Map([OPENER, CLOSER].map((c) => [c.id, c]));
   const writes = [];
@@ -80,6 +80,8 @@ function harness(commitStore) {
         h.owed = null;
       },
     },
+    practice,
+    savesWhileTyping: () => h.savesWhileTyping === true,
     setTimeout: (run, ms) => {
       const id = nextTimer++;
       timers.set(id, { run, ms });
@@ -1470,4 +1472,239 @@ test('a press of this page into the typed cue: the typing goes on over it, and a
   type(own, OPENER, 'f1', '7');
   goal(own, 'Host', '1');
   assert.equal(own.session.draft.get().values.f1, '7');
+});
+
+/** A draft whose saves may land between two letters (#4629). */
+function typingHarness() {
+  const h = harness();
+  h.savesWhileTyping = true;
+  h.draft.listen(h.adapters);
+  return h;
+}
+const letter = (h, f0, cue = OPENER) => h.draft.edit(cue, { values: { f0 } });
+const saved = (h) => h.writes.map((w) => w.fields.values.f0);
+
+test('#4629: typing that never pauses is saved after a while, once, and again a while after the next letter', async () => {
+  const h = typingHarness();
+  type(h, OPENER, 'f0', 'Never');
+  assert.deepEqual([...h.timers.values()].map((t) => t.ms).sort((a, b) => a - b), [FLUSH_DELAY_MS, FLUSH_LATEST_MS], 'one of each, however many letters');
+  runTimers(h, FLUSH_LATEST_MS);
+  assert.deepEqual(saved(h), ['Never']);
+  assert.equal(h.timers.size, 0, 'the pause that follows has nothing left to save');
+  letter(h, 'Never pauses');
+  h.writes[0].answer(true);
+  await settle();
+  assert.equal(h.session.draft.get().values.f0, 'Never pauses', 'the letter typed during the save stays');
+  runTimers(h, FLUSH_LATEST_MS);
+  assert.deepEqual(saved(h), ['Never', 'Never pauses']);
+  assert.deepEqual(new Set(h.groups), new Set(['c1:f0']), 'one undo group throughout');
+});
+
+test('#4629: where a save may not land between letters, only the pause saves', () => {
+  const h = harness();
+  type(h, OPENER, 'f0', 'Team');
+  assert.deepEqual([...h.timers.values()].map((t) => t.ms), [FLUSH_DELAY_MS]);
+});
+
+test('#4629: a save for any other reason starts the wait again with the next letter', () => {
+  for (const [why, save] of [
+    ['a pause', (h) => runTimers(h, FLUSH_DELAY_MS)],
+    ['a blur', (h) => h.draft.blurred(() => void h.draft.flush())],
+    ['another cue', (h) => { h.draft.showing('c1', () => {}); h.draft.showing('c2', () => void h.draft.flush()); }],
+    ['the page hiding', (h) => { for (const run of h.listeners.hide) run(true); }],
+    ['an undo', (h) => h.draft.cancel()],
+    ['the end of the session', (h) => h.session.dispose()],
+  ]) {
+    const h = typingHarness();
+    letter(h, 'Typed');
+    save(h);
+    assert.equal(h.timers.size, 0, why);
+    assert.ok(h.writes.length + h.retained.length <= 1, why);
+  }
+});
+
+test('#4629: due during a press that sends first, it waits for the release and goes once', () => {
+  const h = typingHarness();
+  letter(h, 'Pressed');
+  h.press(true);
+  runTimers(h, FLUSH_LATEST_MS);
+  runTimers(h, FLUSH_DELAY_MS);
+  assert.equal(h.writes.length, 0, 'not during the press');
+  h.press(false);
+  h.tick();
+  assert.deepEqual(saved(h), ['Pressed']);
+  h.tick();
+  assert.equal(h.writes.length, 1);
+});
+
+test('#4629: due during a press held past the cap, it goes once', () => {
+  const h = typingHarness();
+  letter(h, 'Held');
+  h.press(true);
+  runTimers(h, FLUSH_LATEST_MS);
+  runTimers(h, PRESS_HOLD_MAX_MS);
+  assert.deepEqual(saved(h), ['Held']);
+  h.press(false);
+  h.tick();
+  assert.equal(h.writes.length, 1);
+});
+
+test('#4629: due just after a press, while a blurred save still waits, it leaves the save to that wait', () => {
+  const h = typingHarness();
+  letter(h, 'Blurred');
+  h.press(true);
+  h.draft.blurred(() => void h.draft.flush());
+  h.press(false);
+  runTimers(h, FLUSH_LATEST_MS);
+  assert.equal(h.writes.length, 0, 'a second fast press does not wait for a save');
+  h.tick();
+  assert.deepEqual(saved(h), ['Blurred']);
+});
+
+test('#4629: due during a press, then typing on before the held save ran: saved soon, though typing never pauses', () => {
+  const h = typingHarness();
+  letter(h, 'A');
+  h.press(true);
+  runTimers(h, FLUSH_LATEST_MS);
+  h.press(false);
+  letter(h, 'AB');
+  assert.equal(h.writes.length, 0, 'no write starts inside an edit');
+  const [first] = [...h.timers].filter(([, t]) => t.ms === FLUSH_DELAY_MS).slice(-1);
+  letter(h, 'ABC');
+  assert.ok(h.timers.has(first[0]), 'the next letter does not put it off');
+  h.timers.delete(first[0]);
+  first[1].run();
+  assert.deepEqual(saved(h), ['ABC']);
+  assert.equal(h.timers.size, 0);
+  letter(h, 'ABCD');
+  assert.ok([...h.timers.values()].some((t) => t.ms === FLUSH_LATEST_MS), 'the next wait is a full one');
+});
+
+test('#4629: a refused save, or one that threw, leaves the text owed, and the next letter starts a new wait', async () => {
+  const h = typingHarness();
+  letter(h, 'Refused');
+  runTimers(h, FLUSH_LATEST_MS);
+  h.writes[0].answer(false);
+  await settle();
+  letter(h, 'Refused again');
+  runTimers(h, FLUSH_LATEST_MS);
+  assert.deepEqual(saved(h), ['Refused', 'Refused again']);
+  h.retainOk = false;
+  letter(h, 'Hidden');
+  for (const run of h.listeners.hide) run(true);
+  letter(h, 'Hidden, back');
+  runTimers(h, FLUSH_LATEST_MS);
+  assert.equal(saved(h).at(-1), 'Hidden, back');
+});
+
+test('#4629: a teammate\'s or a press\'s change into the cue while the wait runs is saved with the text', () => {
+  const h = typingHarness();
+  letter(h, 'Mine');
+  const to = { label: 'Opener', note: null, values: { f0: 'Anna Riva', f1: 'Judge' } };
+  assert.equal(h.draft.carried('c1', { label: 'Opener', note: null, values: OPENER.values }, to), true);
+  runTimers(h, FLUSH_LATEST_MS);
+  assert.deepEqual(h.writes.map((w) => w.fields.values), [{ f0: 'Mine', f1: 'Judge' }]);
+});
+
+// #2933: a recovery's write is committing, a key is pressed on its cue, and the page reloads before
+// anything can move the typing. The store then holds the recovered text, or, had the write been
+// dropped, the text before it. The next visit keeps what was recovered and what was typed, either way.
+const committing = async (practice) => {
+  let answer;
+  const h = harness({ start: () => STREAM, account: () => null, forget: () => {},
+    recover: (_edit, _valid, writing) => { writing(fieldsOf(OPENER), fieldsOf(RECOVERED)); return new Promise(resolve => { answer = resolve; }); } }, practice);
+  h.owed = { cueId: 'c1', bases: [fieldsOf(OPENER)], fields: fieldsOf(RECOVERED), commit: { stream: STREAM, revision: 1 } };
+  const stop = h.draft.listen(h.adapters);
+  h.draft.recover();
+  return { h, stop, hide: () => { for (const run of h.listeners.hide) run(true); }, answer: async settled => { answer(settled); await settle(); await settle(); } };
+};
+
+test('#2933: typing begun while a recovery commits is kept over a reload, with what was recovered', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { label: 'Typed' });
+  hide();
+  const both = { ...fieldsOf(RECOVERED), label: 'Typed' };
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), both, 'the recovery landed');
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(OPENER)), both, 'the recovery was dropped');
+  assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey({ ...RECOVERED, label: 'Elsewhere' })), null, 'never over a third text');
+  hide();
+  assert.deepEqual(h.owed.recovering, fieldsOf(RECOVERED), 'a second hide before the answer keeps it');
+  stop();
+});
+
+test('#2933: the same field typed again wins over the recovered one', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { values: { f0: 'Newer' } });
+  hide();
+  for (const stored of [OPENER, RECOVERED]) assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey(stored)).values.f0, 'Newer');
+  stop();
+});
+
+test('#2933: typing that ends where it began still keeps what was recovered', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { label: 'x' });
+  h.draft.edit(OPENER, { label: OPENER.label });
+  hide();
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(OPENER)), fieldsOf(RECOVERED), 'the recovery was dropped');
+  assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), null, 'the recovery landed: nothing to write');
+  stop();
+});
+
+test('#2933: a committed save of the typing decides as before', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { label: 'Typed' });
+  hide();
+  const saved = { ...OPENER, label: 'Typed' };
+  const prior = { cueId: 'c1', revision: 1, text: fieldsOf(saved), submitted: fieldsOf(saved) };
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey(saved)), null);
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey(RECOVERED)), null);
+  stop();
+});
+
+test('#2933: once the typing has moved to the recovered text, the record names that text alone', async () => {
+  const { h, stop, hide, answer } = await committing();
+  h.draft.edit(OPENER, { label: 'Typed' });
+  hide();
+  h.draft.rebased(OPENER, RECOVERED);
+  assert.equal(h.owed.recovering, undefined);
+  assert.deepEqual(h.owed.bases, [fieldsOf(RECOVERED)]);
+  await answer(true);
+  stop();
+});
+
+for (const settled of [true, false]) {
+  test(`#2933: typing begun after a recovery was answered (${settled}) names no recovery`, async () => {
+    const { h, stop, hide, answer } = await committing();
+    await answer(settled);
+    // The cue is back at the text the recovery had found: an undo, or a write that was dropped.
+    h.draft.edit(OPENER, { label: 'Typed' });
+    hide();
+    assert.equal(h.owed.fields.label, 'Typed');
+    assert.equal(h.owed.recovering, undefined);
+    stop();
+  });
+}
+
+test('#2933: typing in another cue, or begun on another text, names no recovery', async () => {
+  for (const cue of [CLOSER, { ...OPENER, label: 'Elsewhere' }]) {
+    const { h, stop, hide } = await committing();
+    h.draft.edit(cue, { note: 'Typed' });
+    hide();
+    assert.equal(h.owed.recovering, undefined);
+    stop();
+  }
+});
+
+test('#2933: a practice page compares and records the texts the store holds, not the practised ones', async () => {
+  const practised = { ...OPENER, values: { ...OPENER.values, f1: 'Practised' } };
+  const { h, stop, hide } = await committing({
+    typed: () => {},
+    toSave: (_cueId, typed) => ({ ...typed, values: { ...typed.values, f1: OPENER.values.f1 } }),
+    stored: (_cueId, base) => ({ ...base, values: { ...base.values, f1: OPENER.values.f1 } }),
+  });
+  h.draft.edit(practised, { label: 'Typed' });
+  hide();
+  assert.deepEqual(h.owed.recovering, fieldsOf(RECOVERED));
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), { ...fieldsOf(RECOVERED), label: 'Typed' });
+  stop();
 });

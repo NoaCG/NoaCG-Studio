@@ -30,6 +30,12 @@ export interface DockOutcome {
   note: string;
   /** No answer came: it may still commit. */
   uncertain?: true;
+  /** Late, with the server out of reach: not sent on (#4830). */
+  dropped?: true;
+  /** Nothing to say: a later press took its place (#4878). */
+  replaced?: true;
+  /** An Out not sent, and no failure: the id of the other cue that is up there (#4864). */
+  leftOn?: string;
 }
 
 /** One cue's press, while it says something its air state does not. */
@@ -197,6 +203,7 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       }
       if (newest.get(cueId) !== n) return judged;
       if (outcome.ok) set(cueId, { phase: 'landed', action, note: null, at: io.now() });
+      else if (outcome.replaced) set(cueId, null);
       else if (outcome.uncertain) set(cueId, { phase: 'unconfirmed', action, note: outcome.note, at: io.now() });
       else set(cueId, { phase: 'refused', action, note: outcome.note, at: io.now() });
       return judged;

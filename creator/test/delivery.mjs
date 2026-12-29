@@ -128,7 +128,7 @@ function creator(rundown, titles, { broken = [] } = {}) {
   const checks = {};
   const bench = {
     project: { id: `p${count}`, name: 'Show', folder }, graphics: titles.map((title) => ({ name: nameOf(title), title, width: 1920, height: 1080 })),
-    graphic: (name) => ({ folder: path.join(folder, name) }), view: async () => ({ cannot: [], checks }), marks: async () => ({}),
+    graphic: (name) => ({ folder: path.join(folder, name) }), view: async () => ({ cannot: [], checks, entries: [], steps: [], agents: [] }), marks: async () => ({}),
     step: (label, work) => work({ project: bench.project }), rememberFor: async (_id, change) => { Object.assign(bench.project, change); },
     keepChecks: async (results) => { for (const { graphic } of results) checks[graphic] = 'fault'; },
   };
@@ -210,7 +210,7 @@ try {
 
   // The fault is repaired: it comes to the same production, and no row and no light a second time.
   for (const [name, text] of words('Goal')) fs.writeFileSync(path.join(one.folder, 'goal', name), text);
-  one.bench.view = async () => ({ cannot: [], checks: {} });
+  one.bench.view = async () => ({ cannot: [], checks: {}, entries: [], steps: [], agents: [] });
   const rest = await one.plan(last(one), { repeat: 'update' });
   assert.ok(rest.id, rest.error);
   assert.equal((await one.actions.addtostudio(rest.id)).ok, true);

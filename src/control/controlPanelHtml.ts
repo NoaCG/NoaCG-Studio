@@ -26,6 +26,8 @@ import {
   controlChannelName,
   eventButtons,
   eventLegality,
+  eventOpeners,
+  type EventOpeners,
   fieldDescriptors,
   machineStateNames,
   withPressMins,
@@ -34,6 +36,7 @@ import {
   OVERFLOW_NOTE_MANY,
   OVERFLOW_NOTE_ONE,
   type ArrangedControl,
+  type ArrangedControls,
   type ArrangeRead,
   type ControlButton,
 } from './controlModel';
@@ -42,15 +45,17 @@ import { pickOptions, type PickGroup } from './liveControls';
 import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { machineToFollow, type FollowedMachine } from './machineFollow';
 import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { isImageAsset } from '../assets/assetUtils';
 import { listColumns, listShape } from './listTable';
-import { underHeadings, withListShapes } from './listShapes';
+import { linkedFields, withListShapes } from './listShapes';
 import { orderRuleOf, type OrderRule } from './listOrder';
 import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
+import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 
 interface EmittedControl extends Omit<FieldDescriptor, 'list'> {
   value: string;
@@ -82,6 +87,8 @@ export interface EmittedGraphic {
   events: ControlButton[];
   /** event -> group -> the states it fires from (the structural guard, precomputed). */
   legal: Record<string, Record<string, string[]>>;
+  /** The press each refused button waits for (controlModel `eventOpeners`). */
+  openers: EventOpeners;
   /** group -> state id -> the NAME the author gave it, so the chip never prints an id. */
   stateNames: Record<string, Record<string, string>>;
   images: EmittedImage[];
@@ -152,16 +159,21 @@ export interface PanelTemplate {
   assets: { path: string; data?: unknown }[];
 }
 
-/** `arrangeControls`, carrying only what a dependency-free page needs: which event to fire and
- *  the word to print. The declarations stay in `events`, so nothing is duplicated twice over. */
-function emitArrangement(
-  events: ControlButton[],
-  arrange: Record<string, ArrangeRead> | undefined,
-  pick?: (button: ControlButton) => PickGroup | null,
-): EmittedArrangement {
+/** A graphic's ⚡ controls as its production arranges them. `picks`: with the one-press pick groups, which
+ *  the production controller draws. */
+export function arrangementOf(template: PanelTemplate, arrange: Record<string, ArrangeRead> | undefined, picks?: boolean): ArrangedControls {
+  const events = eventButtons(template.js);
+  if (!picks) return arrangeControls(events, arrange);
+  const descriptors = fieldDescriptors(template.fields);
+  const path = continueEvents(template.js);
+  return arrangeControls(events, arrange, (button) => pickOptions(button, descriptors, path, events));
+}
+
+/** That, carrying only what a dependency-free page needs: which event to fire and the word to print. The
+ *  declarations stay in `events`, so nothing is duplicated twice over. */
+function emitArrangement(arranged: ArrangedControls): EmittedArrangement {
   const flat = (controls: ArrangedControl[]): EmittedAction[] =>
     controls.map((c) => (c.options ? { event: c.button.event, label: c.label, options: c.options } : { event: c.button.event, label: c.label }));
-  const arranged = arrangeControls(events, arrange, pick);
   return {
     pinned: flat(arranged.pinned),
     sections: arranged.sections.map(([section, controls]) => [section, flat(controls)]),
@@ -172,7 +184,7 @@ function emitArrangement(
 /** The descriptors + their current values, serialized into the page's generic renderer. */
 function emitControls(fields: SpxField[], events: ControlButton[], html: string, js: string): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return underHeadings(withListShapes(withPressMins(fieldDescriptors(fields), events), { html, js }), (key) => byId.get(key)?.value).map((descriptor) => {
+  return linkedFields(withListShapes(withPressMins(fieldDescriptors(fields), events), { html, js }), (key) => byId.get(key)?.value).map((descriptor) => {
     const { list: shape, ...d } = descriptor;
     // Under headings of its own a list is a table as soon as they name columns, so it is emitted as one without.
     const named = listColumns(descriptor);
@@ -181,6 +193,8 @@ function emitControls(fields: SpxField[], events: ControlButton[], html: string,
     const order = columns && orderRuleOf(html, d.key, columns);
     return {
       ...d,
+      // The page reads its list itself, as it stands there.
+      ...(d.names ? { names: { ...d.names, text: '' } } : {}),
       value: byId.get(d.key)?.value ?? '',
       ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events), ...(order ? { order } : {}), ...(reading ? { reading } : {}), ...(headings ? { headings } : {}) } } : {}),
     };
@@ -203,13 +217,6 @@ export function emitGraphic(
   },
 ): EmittedGraphic {
   const events = eventButtons(template.js);
-  const pick = opts?.pick
-    ? (() => {
-        const descriptors = fieldDescriptors(template.fields);
-        const path = continueEvents(template.js);
-        return (button: ControlButton) => pickOptions(button, descriptors, path, events);
-      })()
-    : undefined;
   const images = template.assets
     .filter((a) => isImageAsset(a.path))
     .map((a) => {
@@ -237,8 +244,9 @@ export function emitGraphic(
     ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, setsClock) } } : {}),
     events,
     legal: eventLegality(template.js),
+    openers: eventOpeners(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
-    arranged: emitArrangement(events, opts?.arrange, pick),
+    arranged: emitArrangement(arrangementOf(template, opts?.arrange, opts?.pick)),
     // The state NAMES, baked in: this page ships without React and cannot call
     // `formatMachineState`, but it must not print raw ids either — a student operating an
     // exported package has never seen "sealed". Resolved here, at generation time.
@@ -385,7 +393,7 @@ function renderPanelPage(title: string, graphics: EmittedGraphic[]): string {
   .thumb { width:40px; height:40px; object-fit:contain; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
   .nolisten { display:none; max-width:680px; margin:14px auto 0; padding:12px 16px; border:1px solid #8a4a2a; border-radius:10px; background:#2d1c12; color:#f0c9a8; font-size:13px; line-height:1.5; }
   .nolisten strong { color:#f5d8bd; }
-${FIELD_TABLE_PAGE_CSS}</style>
+${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}</style>
 </head>
 <body>
 <header>
@@ -488,7 +496,8 @@ ${RELAY_FOLLOW_PAGE_JS}
 var refusals = relayFollowers(GRAPHICS);
 relayReady.push(refusals.start);
 ${ADJUSTED_VALUE_PAGE_JS}
-${FIELD_TABLE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 function el(tag, attrs, kids) {
   var e = document.createElement(tag);
@@ -646,7 +655,7 @@ GRAPHICS.forEach(function (g) {
     for (var k in empty) {
       if (state[k] === empty[k]) continue;
       cleared[k] = cleared[k] === undefined ? state[k] : lists[k] ? takenList(lists[k], cleared[k], state[k]) : cleared[k];
-      state[k] = empty[k];
+      setText(k, empty[k]);
       any = true;
     }
     if (!any) return;
@@ -663,7 +672,7 @@ GRAPHICS.forEach(function (g) {
   }
   function undoTable(empty) {
     if (holds(function () { undoTable(empty); })) return;
-    for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
+    for (var k in empty) if (cleared[k] !== undefined) { setText(k, lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]); delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     keepWaiting();
@@ -691,8 +700,19 @@ GRAPHICS.forEach(function (g) {
     held = false;
     paintStaged();
   }
-  function onChange(field, value, waits) {
+  // An edit of a list takes the box that names a row of it along (litNames.ts).
+  function setText(field, value) {
+    var was = state[field];
     state[field] = value;
+    g.controls.forEach(function (c) {
+      if (!c.names || c.names.list !== field) return;
+      state[c.key] = litBoxes.follow(g.channel + ':' + c.key, String(was || ''), String(value || ''), String(state[c.key] || ''), c.names.reading, onAirHere());
+      if (repaint[c.key]) repaint[c.key]();
+    });
+  }
+  function onChange(field, value, waits) {
+    if (ranOut(field, Date.now()) !== null) typedAfterEnd[field] = lastSent[field];
+    setText(field, value);
     if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
     if (!lists[field]) delete cleared[field];
     if (sendsAsTyped() && !waits) { press(sendTyped); return; }
@@ -927,6 +947,7 @@ GRAPHICS.forEach(function (g) {
   // pulled the clock backwards on every score bump).
   // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
+    msg = clocksTypedAfterEnd(FIELD_CLOCKS, msg, function (field) { return lastSent[field]; }, at, function (field) { return typedAfterEnd[field] === lastSent[field]; });
     var stands = msg.t === 'update' ? lastSent : state;
     var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at, function (field) { return lastSent[field]; });
     step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
@@ -945,6 +966,25 @@ GRAPHICS.forEach(function (g) {
     }
     keepWaiting();
   }
+
+  // By field, the value last sent that a time was typed over once its clock had ended (#4952). A saved
+  // entry's time, or one typed before the end, is not in here: equal to the time last sent it is a resend.
+  var typedAfterEnd = {};
+  // When the clock in this field ended by itself, or null (clockRanOut, the shared block above).
+  function ranOut(field, at) {
+    var clock = FIELD_CLOCKS.filter(function (c) { return c.field === field; })[0];
+    return clock ? clockRanOut(clock, FIELD_CLOCKS, function (f) { return lastSent[f]; }, at) : null;
+  }
+  // A CLOCK THAT ENDED BY ITSELF SHOWS WHERE IT STANDS (#4952), 0:00 or its stop time: no press says so.
+  // Only the box is written. What the next press or Update sends stays the value on the wire.
+  if (FIELD_CLOCKS.some(clockEndsItself)) setInterval(function () {
+    var now = Date.now();
+    FIELD_CLOCKS.forEach(function (clock) {
+      var box = clockBoxes[clock.field];
+      if (!box || box === document.activeElement || state[clock.field] !== lastSent[clock.field] || ranOut(clock.field, now) === null) return;
+      box.value = clockValueAt(lastSent[clock.field], clock.countsDown, now, clock.stopsAt);
+    });
+  }, 500);
 
   // The lists whose columns another field names, by that field (headedBox).
   var followers = {};
@@ -1074,6 +1114,10 @@ GRAPHICS.forEach(function (g) {
       paint(isel.value || v);
       isel.onchange = function () { paint(isel.value); onChange(c.key, isel.value); };
       wrap.appendChild(el('div', { class: 'row' }, [isel, img]));
+    } else if (c.names) {
+      var names = nameBox(c, g.channel + ':' + c.key, function () { return String(state[c.names.list] || ''); }, function () { return String(state[c.key] || ''); }, function (value) { onChange(c.key, value); }, holds);
+      repaint[c.key] = names.paint;
+      wrap.appendChild(names.element);
     } else {
       var t = el('input', { type: 'text' });
       // THE CLOCK FIELD HOLDS THE WIRE VALUE, which while the clock runs carries its origin
@@ -1347,7 +1391,7 @@ GRAPHICS.forEach(function (g) {
       if (en || play) press(function () { if (en) applyEntry(en, play); if (play) sendClocked({ t: 'play' }); });
     }
     function applyEntry(en, send) {
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete beforeEdit[ek]; } }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete typedAfterEnd[ek]; delete beforeEdit[ek]; } }
       keepWaiting();
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();

@@ -341,7 +341,8 @@ OBS and is unverified until then.
 - The button states what it will do ("Take 2, Out 1"). For a scene reporting Program or an
   unknown position, a second press confirms exactly that list. If the scene, its air state or
   its position changes before the confirm, the confirm is void and the new list is shown.
-- Each command reports on its own. After a partial failure or a lost connection the scene
+- Each command reports on its own, and a refused one stops nothing else. One with no answer, or
+  dropped because the connection was down, ends the list (#4830). Either way the scene
   reads "Not ready" with what remains; nothing is retried by itself.
 - A multiview card and a dock block say "Not ready" while a difference exists.
 - All out is unchanged, including that it leaves scene graphics on.
@@ -384,6 +385,81 @@ Check: a journey in the playout panel's existing E2E file that asserts the exact
 text of every copy, opens each linked address, and runs the template download with no scene,
 before the first publish, with scenes off, and in a production that also feeds another playout
 system.
+
+### AC-11: The pinned live controls in the dock
+
+- One card per graphic whose controls are pinned on the production page, in pin order, under the lines
+  about links and data and above the cues. Nothing pinned: no cards. One unpinned under the operator is
+  greyed and cannot be pressed. The heading folds them, and the
+  fold is remembered in that browser profile. A pin that arrives or goes waits until the pointer and
+  the keyboard focus have left the dock.
+- The card is the production page's own (`LiveCard`) in the phone page's compact form: no Reset of the
+  graphic, no Edit buttons, no Pin, and no Play or Out, which are in the cue rows. It is unlocked.
+- A second press on the same button within 400 ms is ignored. A button the graphic declares destructive
+  and the built-in Reset clock take a one second hold, as on the phone page.
+- A press starts only with a connection and with the air known. Its age is checked before every attempt,
+  and it ends after ten seconds as "Not confirmed. Look at the output." Nothing sends it again; a copy
+  already on its way may still land. A figure moves only with the server's answer.
+- A press with no answer never stops an Out. A switch of production is refused meanwhile.
+- A dock that OBS hides does not take its slowed timers for sleep.
+
+Check: `scripts/phone-presses.test.mjs`; `e2e/configured/dock-cards.spec.ts` with two screens, a double
+press, a hold and lost connections, for an own and a connected figure.
+
+### AC-12: Update in the dock
+
+- The dock has no text fields. One place of one height, above the cues, names one on-air cue whose saved
+  text differs from what its graphic was last sent, says what would change, and has Update. Others are
+  counted there. It keeps its room while empty, so no row moves.
+- A cue with something to send goes before one that only differs in what the dock never sends.
+- It offers a text once it has not changed for three seconds, since a pause while typing saves. A
+  button that has come to mean another cue answers after one second.
+- The press sends the texts the place showed and nothing else of the cue. A figure that a live button moves
+  is never sent, since that could take back a goal whose save has not arrived. Where only a figure differs, or
+  another place, size or style is asked for, the place points to the production page. A graphic placed by its
+  own box is fitted again to the new text.
+- It waits its turn behind the graphic's earlier presses. As it leaves, the cue must still be on air and the
+  saved texts must still be the ones shown; otherwise nothing is sent and the line says so. Text from connected data goes by itself and is never offered. Typed OGraf data stays
+  on the production page.
+- The limit and the words of AC-11. An Update with no answer never stops an Out.
+
+Check: `scripts/dock-update.test.mjs`; `scripts/graphic-verbs.test.mjs` for the press; `e2e/configured/dock-cards.spec.ts` (saved elsewhere, a changed
+figure, a lost connection); `e2e/live-dock-layout.spec.ts` for the place at every width.
+
+### AC-13: The dock says when presses arrive late (#4981)
+
+- While an output is not on the live channel, it reads presses every 30 seconds. The dock's line about the
+  outputs then says "Commands slow" in amber, the production page's words, unless a scene link has another
+  fault of its own ("Not ready: Scorebug", "Not answering"). A scene not made ready yet is none: its own
+  block says it.
+- One source with the production page (`describeOutputHealth`, `late`). An output that only misses the fast
+  road is not late.
+- The line keeps its room while it is empty, so no button moves. Nothing is disabled or sent.
+- Not said: the dock's own channel is down too. As on the production page, a dock opened some minutes after
+  an output closed can still count its last check-in.
+
+Check: `scripts/playout-status.test.mjs`; `e2e/live-dock-layout.spec.ts` at every width;
+`e2e/configured/dock-cards.spec.ts` with an output whose channel never opens, on the dock and the phone page.
+
+### AC-14: The dock starts nothing until it knows whether the show is published (#4989)
+
+- A device whose copy of the show is from before its publish asks the server. Until the answer, Take, Out, the
+  cards, Update, Ready, the break and the current match are off, and the line about the outputs says "Checking
+  show". Switch production stays usable, and nothing is kept to be sent later.
+- Not published: the dock works as before, at once. Published: "Opening show" until the record has its
+  addresses. After 8 seconds the note line says why, and it is tried again every 10 seconds.
+- No answer (a failed read, no network, 8 seconds): the dock opens, says that a Take may stay in it, and asks
+  again. Asking again shuts nothing.
+- Found published with something up that only that page showed, the dock, the production page and Operate take it
+  off and say that it never went on air. A Take, Next or button made before that and sent after it is refused.
+  Outs and All out never are.
+- Known limit: a dock opened before the show is published on another device learns it with the record, about
+  15 seconds later.
+- Known limit: a sign-in that takes over 6 seconds reads as signed out until it is done, and a dock that is
+  signed out opens as before.
+
+Check: `scripts/live-dock.test.mjs`; `scripts/graphic-verbs.test.mjs`; `e2e/live-dock-layout.spec.ts`;
+`e2e/configured/dock-cards.spec.ts` (answer held, answer refused); `e2e/configured/publish-guard.spec.ts`.
 
 ## Compatibility
 
@@ -522,7 +598,15 @@ Where each part lives:
   `title` attribute stays for ordinary browsers. Checked in `e2e/live-dock-layout.spec.ts`.
 - **No deadline line without a countdown.** The dock said "Break deadline: no countdown start time
   is bound to data." in a production with no countdown, two lines of a 300 px dock. It now shows
-  only when a graphic has a countdown start time (`hasCountdownStart` in `src/control/liveDock.ts`).
+  only when a graphic has a countdown start time (`hasCountdownStart` in `src/control/liveDock.ts`),
+  and since 28 December 2026 it says where to bind the time instead.
+- **A refused switch whose reason is over (AC-9).** "Cannot switch now" stayed until Cancel, also when
+  a switch was allowed again. The refusal is now read at every draw: once it is over the line says "You
+  can switch now." and the button opens the list. The line never closes by itself or changes height,
+  because the cue rows are under it (K5).
+- **A very narrow dock (AC-4).** OBS 32.2.2 first docks a new browser dock at about 80 px, where every
+  cue name had no width. Under 240 px the name has its own row, and the state and the Ready line have a
+  fixed height, so no press moves a row; under 150 px Take stands over Out.
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link

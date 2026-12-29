@@ -150,6 +150,33 @@ function tableSheet(fields, values) {
   return Object.keys(keys).length === fields.length ? { rows, keys } : null;
 }
 
+// src/control/numberText.ts
+function numberText(raw) {
+  var forms = [
+    [/^\d+(?:\.\d+)?$/, null],
+    // 39.4
+    [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null],
+    // 39,4
+    [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g],
+    // 1 234,5
+    [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g],
+    // 1,234.5
+    [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g]
+    // 1.234,5
+  ];
+  var text2 = raw.trim();
+  if (isFinite(Number(text2))) return text2;
+  var minus = /^[-\u2212]/.test(text2);
+  var digits = text2.replace(/^[-+\u2212]/, "").replace(/%$/, "").trim();
+  for (var i = 0; i < forms.length; i++) {
+    var marks = forms[i][1];
+    if (!forms[i][0].test(digits)) continue;
+    var plain2 = (marks ? digits.replace(marks, "") : digits).replace(",", ".");
+    return minus ? "-" + plain2 : plain2;
+  }
+  return null;
+}
+
 // src/model/csv.ts
 var SEPARATORS = [",", ";", "	"];
 function detectSeparator(text2) {
@@ -596,28 +623,6 @@ var countsWhole = (d) => d.kind === "number" && Number.isInteger(d.step ?? 1) &&
 function numberCells(fields) {
   const marks = Object.fromEntries(fields.map((d) => [d.key, countsWhole(d) ? "\0" : ""]));
   return new Set(dataSheetRows(fields, marks).flatMap((cells, row) => cells.flatMap((c, col) => c === "\0" ? [`${row}:${col}`] : [])));
-}
-var NUMBER_FORMS = [
-  [/^\d+(?:\.\d+)?$/, null],
-  // 39.4
-  [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null],
-  // 39,4
-  [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g],
-  // 1 234,5
-  [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g],
-  // 1,234.5
-  [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g]
-  // 1.234,5
-];
-function numberText(raw) {
-  const text2 = raw.trim();
-  if (Number.isFinite(Number(text2))) return text2;
-  const minus = /^[-\u2212]/.test(text2);
-  const digits = text2.slice(/^[-+\u2212]/.test(text2) ? 1 : 0, text2.endsWith("%") ? -1 : void 0).trim();
-  const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
-  if (!form) return null;
-  const plain2 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
-  return minus ? `-${plain2}` : plain2;
 }
 function valueFor(field, raw) {
   if (raw.trim() === "") return "";
@@ -1176,6 +1181,61 @@ function put(map, key, value) {
 }
 
 // src/model/productionData.ts
+function parsePath(path) {
+  if (typeof path !== "string") return null;
+  const trimmed = path.trim();
+  if (trimmed === "") return null;
+  const parts = trimmed.split(".");
+  if (parts.some((p) => p.trim() === "")) return null;
+  return parts.map((p) => p.trim());
+}
+var isIndex = (segment) => /^\d+$/.test(segment);
+var isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function getPath(data, path) {
+  const parts = parsePath(path);
+  if (!parts) return void 0;
+  let cursor = data;
+  for (const part of parts) {
+    if (Array.isArray(cursor)) {
+      if (!isIndex(part)) return void 0;
+      cursor = cursor[Number(part)];
+    } else if (isPlainObject(cursor)) {
+      cursor = cursor[part];
+    } else {
+      return void 0;
+    }
+    if (cursor === void 0) return void 0;
+  }
+  return cursor;
+}
+function isLeafValue(v) {
+  if (v === null || v === void 0) return false;
+  if (Array.isArray(v)) return v.length > 0 && v.every((e) => typeof e === "string" || typeof e === "number" || typeof e === "boolean");
+  return typeof v !== "object";
+}
+function formatValue(v) {
+  if (v === void 0 || v === null) return null;
+  if (typeof v === "string") return v;
+  if (typeof v === "boolean") return String(v);
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : null;
+  if (Array.isArray(v)) return isLeafValue(v) ? v.map((e) => String(e)).join("\n") : null;
+  return null;
+}
+function resolveBindings(data, bindings) {
+  const out = {};
+  if (!bindings) return out;
+  for (const graphic of Object.keys(bindings)) {
+    const fields = bindings[graphic];
+    if (!fields) continue;
+    const values = {};
+    for (const fieldId of Object.keys(fields)) {
+      const text2 = formatValue(getPath(data, fields[fieldId]));
+      if (text2 !== null) values[fieldId] = text2;
+    }
+    if (Object.keys(values).length > 0) out[graphic] = values;
+  }
+  return out;
+}
 var normalize = (s) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 function matchTitle(title, leaves) {
   const want = normalize(title);
@@ -1253,7 +1313,7 @@ function createActionButtons(words2) {
     return out.join(", ");
   };
   const showingTitle2 = (label) => label + " is on air now";
-  const illegalEventTitle2 = (label) => label + " does nothing from where the graphic is now, so it is greyed out";
+  const illegalEventTitle2 = (label, first) => first ? "Press " + first + " first. " + label + " waits for it." : label + " does nothing from where the graphic is now, so it is greyed out";
   const pickButton = (button, group, value) => {
     const out = {};
     for (const k in button) if (has(button, k) && k !== "payload") out[k] = button[k];
@@ -1270,7 +1330,7 @@ function createActionButtons(words2) {
     const name = words2.controlName(label, section);
     const showing = ctx.live && legal && !!ctx.showing && ctx.showing(b.event);
     const moved = adjustWords2(b, ctx.labelOf, { delta: !words2.labelCarriesDelta(b, label) });
-    const title = showing ? showingTitle2(name) : !pressable ? "The graphic is not on air. Take the cue first." : !legal ? illegalEventTitle2(label) : moved ? (
+    const title = showing ? showingTitle2(name) : !pressable ? "The graphic is not on air. Take the cue first." : !legal ? illegalEventTitle2(label, ctx.first && ctx.first(b.event)) : moved ? (
       // An adjust press moves a figure WITH the event, counted from what air shows; a `set`
       // press puts one back to a declared figure; an `add` press puts a line on a list.
       "Fires " + name + " on the live graphic and moves " + moved + " with it."
@@ -1327,6 +1387,73 @@ function adjustedValue(current, delta, min) {
   return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
 }
 var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
+
+// src/control/takeTurned.ts
+var TURN_HOLD_MS = 700;
+var OWN_TURN_MS = 1e3;
+var OWN_END_MS = 4e3;
+var TURN_TIMES = { hold: TURN_HOLD_MS, own: OWN_TURN_MS, ownEnd: OWN_END_MS };
+function takeTurned(now, times = TURN_TIMES) {
+  let drawn = null;
+  let turnedAt = null;
+  let own = null;
+  let editing = null;
+  const lessToTakeOff = (was, is) => {
+    if (was.charAt(0) !== "{" || is.charAt(0) !== "{") return false;
+    const a = JSON.parse(was);
+    const b = JSON.parse(is);
+    const before = a.off || [];
+    return a.kind === "take" && b.kind === "take" && a.cueId === b.cueId && (b.off || []).every((id2) => before.indexOf(id2) !== -1);
+  };
+  return {
+    drew: (target, meaning, list = null) => {
+      const was = drawn;
+      const same2 = was !== null && was.target === target;
+      drawn = { target, meaning, list };
+      const edit = same2 && was.list !== list && list !== null && editing === list;
+      if (!same2 || was.list !== list) editing = null;
+      if (same2 && was.meaning === meaning) return;
+      if (!same2) own = null;
+      if (same2 && lessToTakeOff(was.meaning, meaning)) return;
+      const stepped = meaning !== "on" && meaning !== "off";
+      const mine = edit || own !== null && now() - own.at < (stepped ? times.own : own.ms) && (stepped || own.to === meaning);
+      if (mine && !stepped) own = null;
+      turnedAt = same2 && !mine ? now() : null;
+    },
+    asked: (to) => {
+      own = { at: now(), to, ms: times.own };
+    },
+    ended: () => {
+      own = { at: now(), to: "off", ms: times.ownEnd };
+    },
+    edited: (list) => {
+      editing = drawn !== null && drawn.list === list ? null : list;
+    },
+    held: (target, at) => {
+      if (turnedAt === null || drawn === null || drawn.target !== target || at >= turnedAt + times.hold) return null;
+      return drawn.meaning === "on" || drawn.meaning === "off" ? drawn.meaning : "step";
+    }
+  };
+}
+function endsCard(main, cur, event) {
+  if (cur === void 0 || cur === main.initial) return false;
+  const path = main.defaultPath || [];
+  const exit = path[path.length - 1];
+  const at = path.indexOf(cur);
+  return main.transitions.some((t) => {
+    if (t.trigger !== "operator" || t.from !== cur || t.to !== main.initial && t.to !== exit) return false;
+    if (event !== null) return t.event === event;
+    return at < 0 ? t.event === "next" : at + 1 === path.length - 1 && t.to === exit;
+  });
+}
+function turnedNote(name, now) {
+  if (now === "on") return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
+  if (now === "off") return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;
+  return `${name} had just moved on, so that press did nothing. Press again for its next step.`;
+}
+var TAKE_TURNED_PAGE_JS = `var takeTurned = (${String(takeTurned)});
+var turnedNote = (${String(turnedNote)});
+var endsCard = (${String(endsCard)});`;
 
 // src/control/controlModel.ts
 function kindForField(f) {
@@ -1935,14 +2062,14 @@ var runs = (xml2) => xmlText(
 );
 var DATE_FORMATS = /* @__PURE__ */ new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
 var PERCENT_FORMATS = /* @__PURE__ */ new Set([9, 10]);
-function cellFormats(styles) {
-  if (!styles) return [];
+function cellFormats(styles2) {
+  if (!styles2) return [];
   const codes = /* @__PURE__ */ new Map();
-  for (const m of styles.matchAll(/<(?:\w+:)?numFmt\b([^>]*)\/?>/g)) {
+  for (const m of styles2.matchAll(/<(?:\w+:)?numFmt\b([^>]*)\/?>/g)) {
     const a = attrs(m[1]);
     if (a.numFmtId) codes.set(Number(a.numFmtId), xmlText(a.formatCode ?? ""));
   }
-  const xfs = /<(?:\w+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:\w+:)?cellXfs>/.exec(styles)?.[1] ?? "";
+  const xfs = /<(?:\w+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:\w+:)?cellXfs>/.exec(styles2)?.[1] ?? "";
   return [...xfs.matchAll(/<(?:\w+:)?xf\b([^>]*?)(?:\/>|>)/g)].map((m) => {
     const id2 = Number(attrs(m[1]).numFmtId ?? 0);
     const code = (codes.get(id2) ?? "").replace(/"[^"]*"|\[[^\]]*\]|\\./g, "").toLowerCase();
@@ -2469,17 +2596,45 @@ function quizCues(rows, sheet, quiz, fields, images) {
 
 // src/control/bookFile.ts
 var STYLE = { text: 1, wrap: 2, head: 3, number: 4, off: 5, title: 6, line: 7 };
-var STYLES = `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF9AA0A6"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EEE8"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F2F4"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFDADCE0"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8">${[
-  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+var GRID = { type: 8, name: 9, head: 10, title: 11, end: 12, worked: 13, wrong: 14, none: 15, words: 16 };
+var gridStyle = (format, font, fill, border, alignment = "", locked = 1) => `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyProtection="1"><alignment vertical="top"${alignment}/><protection locked="${locked}"/></xf>`;
+var NORMAL = '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>';
+var NORMAL_TYPED = '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" applyNumberFormat="1" applyProtection="1"><protection locked="0"/></xf>';
+var styles = (normal) => `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF9AA0A6"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EEE8"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F2F4"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFDADCE0"/></bottom><diagonal/></border><border><left style="thin"><color rgb="FF9AA0A6"/></left><right style="thin"><color rgb="FF9AA0A6"/></right><top style="thin"><color rgb="FF9AA0A6"/></top><bottom style="thin"><color rgb="FF9AA0A6"/></bottom><diagonal/></border></borders><cellStyleXfs count="1">${normal}</cellStyleXfs><cellXfs count="17">${[
+  normal.replace('borderId="0"', 'borderId="0" xfId="0"'),
   '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
   '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
-  '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>',
+  '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
   // "Fill" cuts the number at the column's edge instead of letting it run into the next one.
   '<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="fill" vertical="top"/></xf>',
   '<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
   '<xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>',
-  '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+  '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
+  gridStyle(49, 0, 0, 2, ' wrapText="1"', 0),
+  gridStyle(49, 0, 0, 0),
+  gridStyle(49, 1, 2, 1),
+  gridStyle(49, 3, 0, 0),
+  gridStyle(49, 2, 3, 0),
+  gridStyle(0, 0, 0, 0),
+  gridStyle(0, 4, 0, 0),
+  gridStyle(0, 0, 3, 0),
+  gridStyle(49, 0, 0, 0, ' wrapText="1"')
 ].join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+function headingLines({ heading, width }) {
+  const room = Math.max(1, Math.floor((width - 3) / 1.1));
+  let lines = 0;
+  let left = 0;
+  for (const { length } of heading.split(" ")) {
+    if (length < left) {
+      left -= length + 1;
+      continue;
+    }
+    const own = Math.max(1, Math.ceil(length / room));
+    lines += own;
+    left = own * room - length;
+  }
+  return lines;
+}
 var attr = (text2) => xml(text2).replace(/"/g, "&quot;").replace(/\n/g, "_x000a_");
 var menuList = (menu) => {
   const list = menu?.join(",") ?? "";
@@ -2497,7 +2652,7 @@ async function bookFile(sheets) {
     uses += 1;
     return `<c r="${name}" s="${style}" t="s"><v>${shared2.get(text2)}</v></c>`;
   };
-  const line = (row, cells) => `<row r="${row + 1}">${cells}</row>`;
+  const line = (row, cells, high = 1) => `<row r="${row + 1}"${high > 1 ? ` ht="${15 * high}" customHeight="1"` : ""}>${cells}</row>`;
   const col = (at, width, style) => `<col min="${at + 1}" max="${at + 1}" width="${width}" style="${style}" customWidth="1"/>`;
   const overrides = [];
   let tables = 0;
@@ -2513,6 +2668,21 @@ async function bookFile(sheets) {
       const { rows: rows2 } = sheet;
       const widths = Array.from({ length: Math.max(1, ...rows2.map((r) => r.length)) }, (_, at) => Math.min(60, Math.max(12, ...rows2.map((r) => (r[at] ?? "").length + 2))));
       zip.file(`xl/worksheets/${part}`, `${open}<cols>${widths.map((width, at) => col(at, width, STYLE.text)).join("")}</cols><sheetData>${rows2.map((cells, r) => line(r, cells.map((c, at) => cell(r, at, c, r === 0 ? STYLE.head : STYLE.text)).join(""))).join("")}</sheetData></worksheet>`);
+      return;
+    }
+    if (sheet.kind === "form") {
+      const { widths, cells, menus: menus2 = [] } = sheet;
+      const width = Math.max(widths.length, ...cells.map((r) => r.length));
+      const inCell = (r, at, c) => {
+        if (c.formula === void 0) return cell(r, at, String(c.text), GRID[c.look]);
+        const text2 = typeof c.text === "string";
+        return `<c r="${columnName(at)}${r + 1}" s="${GRID[c.look]}"${text2 ? ' t="str"' : ""}><f>${xml(c.formula)}</f><v>${xml(String(c.text))}</v></c>`;
+      };
+      const wide = widths.map((w, at) => `<col min="${at + 1}" max="${at + 1}" ${w === 0 ? 'width="9" hidden="1"' : `width="${w}"`} style="${GRID.worked}" customWidth="1"/>`);
+      zip.file(
+        `xl/worksheets/${part}`,
+        `${open}<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><cols>${wide.join("")}<col min="${width + 1}" max="16384" width="9" style="${GRID.worked}"/></cols><sheetData>${cells.map((row, r) => line(r, row.map((c, at) => c ? inCell(r, at, c) : "").join(""))).join("")}</sheetData><sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0" sort="0"/>` + (menus2.length ? `<dataValidations count="${menus2.length}">${menus2.map((m) => `<dataValidation type="list" allowBlank="1" showErrorMessage="1" error="Choose one from the list." sqref="${m.cell}"><formula1>${xml(m.from)}</formula1></dataValidation>`).join("")}</dataValidations>` : "") + `<ignoredErrors><ignoredError sqref="A1:${columnName(width - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors></worksheet>`
+      );
       return;
     }
     if (sheet.kind === "hidden") {
@@ -2531,7 +2701,7 @@ async function bookFile(sheets) {
     });
     zip.file(
       `xl/worksheets/${part}`,
-      `${open}<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols>${columns.map((c, at) => col(at, c.width, styleOf(at))).join("")}</cols><sheetData>${line(0, columns.map((c, at) => cell(0, at, c.heading, STYLE.head)).join(""))}${rows.map((cells, r) => line(r + 1, cells.map((c, at) => cell(r + 1, at, c, sheet.off.has(`${r}:${at}`) ? STYLE.off : styleOf(at))).join(""))).join("")}</sheetData>` + (menus.length ? `<dataValidations count="${menus.length}">${menus.join("")}</dataValidations>` : "") + `<ignoredErrors><ignoredError sqref="A1:${columnName(columns.length - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>`
+      `${open}<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols>${columns.map((c, at) => col(at, c.width, styleOf(at))).join("")}</cols><sheetData>${line(0, columns.map((c, at) => cell(0, at, c.heading, STYLE.head)).join(""), Math.max(...columns.map(headingLines)))}${rows.map((cells, r) => line(r + 1, cells.map((c, at) => cell(r + 1, at, c, sheet.off.has(`${r}:${at}`) ? STYLE.off : styleOf(at))).join(""))).join("")}</sheetData>` + (menus.length ? `<dataValidations count="${menus.length}">${menus.join("")}</dataValidations>` : "") + `<ignoredErrors><ignoredError sqref="A1:${columnName(columns.length - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>`
     );
     zip.file(`xl/worksheets/_rels/${part}.rels`, `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/table" Target="../tables/table${tables}.xml"/></Relationships>`);
     zip.file(
@@ -2541,7 +2711,8 @@ async function bookFile(sheets) {
     overrides.push(`<Override PartName="/xl/tables/table${tables}.xml" ContentType="${TYPE}.table+xml"/>`);
   });
   zip.file("xl/sharedStrings.xml", `${HEAD}<sst xmlns="${NS}/spreadsheetml/2006/main" count="${uses}" uniqueCount="${shared2.size}">${[...shared2.keys()].map((text2) => `<si><t xml:space="preserve">${xml(text2)}</t></si>`).join("")}</sst>`);
-  zip.file("xl/styles.xml", STYLES);
+  const forms = sheets.some((s) => s.kind === "form");
+  zip.file("xl/styles.xml", styles(forms ? NORMAL_TYPED : NORMAL));
   zip.file(
     "[Content_Types].xml",
     `${HEAD}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${TYPE}.sheet.main+xml"/>${overrides.join("")}<Override PartName="/xl/styles.xml" ContentType="${TYPE}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${TYPE}.sharedStrings+xml"/></Types>`
@@ -2550,7 +2721,7 @@ async function bookFile(sheets) {
   const first = Math.max(0, sheets.findIndex((s) => s.kind === "table"));
   zip.file(
     "xl/workbook.xml",
-    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === "hidden" ? ' state="hidden"' : ""} r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`
+    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === "hidden" || s.kind === "form" && s.hidden ? ' state="hidden"' : ""} r:id="rId${i + 1}"/>`).join("")}</sheets>${forms ? '<calcPr calcId="0" fullCalcOnLoad="1"/>' : ""}</workbook>`
   );
   zip.file(
     "xl/_rels/workbook.xml.rels",
@@ -2600,7 +2771,7 @@ function oneEach(names, taken, cut) {
   });
 }
 function tabNamesOf(names, taken) {
-  const clean = names.map((name) => asCell(name).replace(/[[\]:*?/\\]+/g, " ").replace(/\s+/g, " ").replace(/^[' ]+|[' ]+$/g, "").slice(0, 31).replace(/[' ]+$/, "") || "Graphic");
+  const clean = names.map((name) => asCell(asCell(name).replace(/[[\]:*?/\\]+/g, " ").replace(/\s+/g, " ").replace(/^[' ]+|[' ]+$/g, "").slice(0, 31)).replace(/[' ]+$/, "") || "Graphic");
   return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
 }
 function pressedFields(js) {
@@ -3083,6 +3254,7 @@ export {
   readHandover,
   readSheet,
   readShowRow,
+  resolveBindings,
   resolveHandover,
   same as sameWord,
   serializeCsv,

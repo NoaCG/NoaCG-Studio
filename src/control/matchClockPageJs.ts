@@ -125,7 +125,8 @@ function clockSlots(raw) {
   if (at === -1) return null;
   var parts = t.slice(at + 1).split('/');
   if (parts.length < 2 || parts.length > 3) return null;
-  return { time: t.slice(0, at).trim(), slot: parts[0], length: parts[1], sent: parts.length > 2 ? parts[2] : parts[1] };
+  // A hosted Take may leave the cue it was for beside what it sent (#4861), which is no part of a time.
+  return { time: t.slice(0, at).trim(), slot: parts[0], length: parts[1], sent: (parts.length > 2 ? parts[2] : parts[1]).split('~')[0] };
 }
 
 function clockSlotValue(time, origin, length, sent) {
@@ -207,6 +208,34 @@ function clockStopsWith(match, clock) { return !!(match && clock.on && clock.on.
 function clockZero(match, held) {
   var origin = clockOrigin(held), left = clockRunsFor(clockSeconds(held), match.countsDown, match.stopsAt);
   return origin === null || left === 0 || left === Infinity ? null : origin + left * 1000;
+}
+
+// clockRanOut(): when this clock ended by itself, or null while it runs, is held or never ends. Not a
+// clock the match clock's own end held before it got there (clocksAtZero): that one stands where it was.
+function clockRanOut(clock, clocks, wireOf, at) {
+  var end = clockEndsItself(clock) ? clockZero(clock, wireOf(clock.field)) : null;
+  if (end === null || at < end) return null;
+  var match = clocks.filter(function (c) { return !c.on && clockEndsItself(c); })[0];
+  var zero = match && clockStopsWith(match, clock) ? clockZero(match, wireOf(match.field)) : null;
+  return zero !== null && zero < end && clockOrigin(wireOf(clock.field)) < zero ? null : end;
+}
+
+// clocksTypedAfterEnd(): an Update, with each time typed for a clock that has ended by itself marked as
+// a correction. Without it the time last sent, typed again, reads as a resend and never goes on air
+// (#4952). typed(field) says whether the operator wrote that clock's time after its end; only the page knows.
+function clocksTypedAfterEnd(clocks, msg, wireOf, at, typed) {
+  if (msg.t !== 'update' || !msg.data) return msg;
+  var data = null;
+  clocks.forEach(function (clock) {
+    var value = msg.data[clock.field], held = wireOf(clock.field);
+    if (value === undefined || value === held || !typed(clock.field)) return;
+    var end = clockRanOut(clock, clocks, wireOf, at);
+    if (end === null) return;
+    var read = clockSlots(held), time = clockPlain(value);
+    data = data || Object.assign({}, msg.data);
+    data[clock.field] = clockSlotValue(time, '0z' + end, read ? read.length : clock.resetTo, time);
+  });
+  return data ? Object.assign({}, msg, { data: data }) : msg;
 }
 
 // clockVerbRows(): one row with what it does to those clocks: rows, the messages to send in order,

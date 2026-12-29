@@ -210,8 +210,8 @@ export const needsHoldRuntime = (text: string) => ['hold', 'jump'].includes(pars
 /** Numbers in written forms: twelve significant digits, so 1 - 0.7 is written 0.3. */
 const written = (n: number) => String(Number(n.toPrecision(12)) || 0);
 
-export const IRREVERSIBLE_EASE = 'This entrance uses an ease that cannot yet be reversed exactly. Its source is preserved.';
-export const SAME_VALUE = 'This part of the curve starts and ends at the same value, so no exact ease can carry its motion. Its source is preserved.';
+export const IRREVERSIBLE_EASE = 'This entrance uses an ease that cannot yet be reversed exactly. The graphic stays as it is.';
+export const SAME_VALUE = 'This part of the curve starts and ends at the same value, so no exact ease can carry its motion. The graphic stays as it is.';
 
 function mirrored(e: EaseDescription): string | null {
   if (e.kind === 'none') return e.text;
@@ -241,7 +241,7 @@ export function mirrorEase(text: string): string {
 export function sliceEase(text: string, from: number, to: number): string {
   const e = parseEase(text);
   // A hold or jump splits into two flat-and-instant halves (splitKeyframeSegment), never a slice.
-  if (!e || e.kind === 'steps' || e.kind === 'hold' || e.kind === 'jump') throw new Error(`The ease "${text}" has no exact split form yet. Its source is preserved.`);
+  if (!e || e.kind === 'steps' || e.kind === 'hold' || e.kind === 'jump') throw new Error(`The ease "${text}" has no exact split form yet. The graphic stays as it is.`);
   const base = e.kind === 'slice' ? e.base : e;
   const a = e.kind === 'slice' ? e.from + (e.to - e.from) * from : from;
   const b = e.kind === 'slice' ? e.from + (e.to - e.from) * to : to;

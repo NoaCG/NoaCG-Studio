@@ -14,8 +14,9 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { BridgeClient, type BridgeValidation, type NormalizeResult, type SpxTemplate } from '../bridgeClient.js';
+import { BridgeClient, COMPONENT_EDITED, type BridgeValidation, type NormalizeResult, type SpxTemplate } from '../bridgeClient.js';
 import { sourceDigest } from '../digest.js';
+import { motionHint } from '../motionHint.js';
 import { ografBench } from '../ografBench.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { describeShotFailure, describeUnpressed, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
@@ -203,6 +204,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       const files = await packageEntries(bytes);
       const result = await ografBench(bridge, read, files, { screenshot: !!shotsDir, background });
       const errors = [...read.errors.map((e) => `ograf-manifest: ${e}`), ...result.errors];
+      const warnings = pkg.componentEdited ? [COMPONENT_EDITED] : [];
       // A frame this branch wrote has to be NAMED, in the text and in --json alike: the NoaCG
       // branch below prints its `Screenshots:` line, and a caller that only gets one on the other
       // path cannot tell "no frame was written" from "a frame was written somewhere".
@@ -212,10 +214,11 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
         await fs.mkdir(path.resolve(shotsDir), { recursive: true });
         await fs.writeFile(shot, result.screenshot);
       }
-      Object.assign(report, { ok: errors.length === 0 && !rundownFailed, errors, steps: result.steps, contract: read.contract, manifest: read.manifest, ...(shot ? { screenshots: { onair: shot } } : {}) });
+      Object.assign(report, { ok: errors.length === 0 && !rundownFailed, errors, ...(warnings.length ? { warnings } : {}), steps: result.steps, contract: read.contract, manifest: read.manifest, ...(shot ? { screenshots: { onair: shot } } : {}) });
       out.result(report);
       out.say(`${errors.length ? 'FAIL' : 'OK'} - ${errors.length} error(s)`);
       for (const e of errors) out.say(`- ERROR ${e}`);
+      for (const w of warnings) out.say(`- WARN ${w}`);
       out.say(`Host: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}`);
       if (shot) out.say(`Screenshots: ${shot}`);
       out.say(`Operator surface: ${read.contract.descriptors.length} input(s), ${read.contract.buttons.length} button(s), steps ${read.contract.steps.count}`);
@@ -230,6 +233,9 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     const validation = await bridge.validate(template, { bench, houseContract });
     // The digest says which version of the sources this report is about (cli/src/digest.ts).
     Object.assign(report, { ok: validation.ok && !rundownFailed, digest: sourceDigest(template), validation, normalize: { ...normalized, template: undefined }, stale: pkg.imported.noacg?.stale ?? false });
+
+    const hint = motionHint(template);
+    if (hint) report.motionHint = hint.replace(/^Motion:\s+/, '');
 
     let thumbnail: Thumbnail | undefined;
     const stateLines: string[] = [];
@@ -276,6 +282,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     out.result(report);
     out.say(describeValidation(validation));
     for (const line of describeNormalize(normalized)) out.say(line);
+    if (hint) out.say(hint);
     out.say(`Digest:    ${report.digest as string}`);
     if (report.screenshots) out.say(`Screenshots: ${Object.values(report.screenshots as Record<string, string>).join(', ')}`);
     if (stateLines.length) out.say(['States the events reach, one frame each:', ...stateLines].join('\n'));

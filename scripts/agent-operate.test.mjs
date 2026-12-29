@@ -41,7 +41,7 @@ function rig(over = {}) {
     aired: {},
     typedAired: () => false, boundNow: () => ({}), unread: () => [],
     fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
-    verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
+    verbs: { allOutPressed: () => { page.pressedAt = calls.length; return 7; }, takeGraphic: ok('take'), outGraphic: (graphic, _say, made) => { (page.made ??= []).push(made); return ok('out')(graphic); }, update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
     ...over,
   };
   const pass = { air: false, limit: new AbortController().signal };
@@ -120,6 +120,26 @@ test('a label, a note or a folder is not an edit; what the cue would air is', ()
   for (const edit of [{ values: { f0: 'B' } }, { adjust: { x: 1 } }, { typed: { v: 1 } }, { selection: { v: 1 } }, { auto: { after: 1 } }, { sourceId: 'g2' }]) {
     assert.notEqual(cueRevision({ ...anna, ...edit }), rev);
   }
+});
+
+test('a button that ran names the fields it sent and the empty ones first, never a value (#4894)', async () => {
+  const { page, press } = rig();
+  page.liveCue = { Name: 'c1' };
+  const sending = async (done) => {
+    page.offer = { ...page.offer, act: async () => done };
+    const { rev } = agentState(page).controls.find((c) => c.id === 'event:goal');
+    return press('action', 'Name', { control: 'event:goal', cue: 'c1', rev });
+  };
+  const said = async (sent) => (await sending({ outcome: 'accepted', sent })).note;
+  assert.deepEqual(await sending({ outcome: 'accepted', sent: { f0: ' ' } }), { n: 1, outcome: 'ran', note: 'It sent f0 Full name (empty).', label: 'Name: Goal' });
+  assert.equal(await said({ f1: 'Secret', f0: '' }), 'It sent f0 Full name (empty), f1.');
+  assert.equal(await said({}), '');
+  assert.equal(await said(undefined), '');
+  assert.equal(await said({ a: '1', b: '1', c: '1', d: '1', e: '1', f: '' }), 'It sent f (empty), a, b, c and 2 more.');
+  page.fieldsOf = () => Array.from({ length: 6 }, (_, i) => ({ key: `f${i}`, label: 'Very long '.repeat(40) }));
+  assert.ok((await said(Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`f${i}`, ''])))).length <= 300, 'inside what the record keeps');
+  // One that did not go says why, and names nothing as sent.
+  assert.equal((await sending({ outcome: 'refused', note: 'A later press replaced it.', sent: { f0: '' } })).note, 'A later press replaced it.');
 });
 
 test('a control runs for the cue it was read on, with the arguments it declares, and as it was declared', async () => {
@@ -309,6 +329,26 @@ test('AC-9: All out of many graphics leaves in the page\'s own waves', async (t)
   t.mock.timers.tick(5_000);
   assert.equal((await pressing).outcome, 'ran');
   assert.equal(calls.length, 26);
+});
+
+test('#4862: All out ends the folders of every page in one press with what is up, also with nothing up', async () => {
+  const { page, press, calls, now, giveUp } = onAir();
+  const ending = { graphics: ['Late'], ends: { of: 'all', id: 'p1' }, missed() {} };
+  const asked = [];
+  page.air.endFolders = (up) => (asked.push([...up]), ending);
+  page.verbs.outAll = async (up, made) => (calls.push([[...up], made === ending]), { ok: true, note: '' });
+  assert.deepEqual(await press('all-out').then((r) => [r.outcome, r.note]), ['ran', 'No graphic was up.']);
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual(calls, [[[], true], [['Name'], true]]);
+  assert.deepEqual(asked, [[], ['Name']]);
+  page.verbs.outAll = async () => ({ ok: false, note: 'offline' });
+  assert.equal((await press('all-out')).outcome, 'failed', 'a message that did not go is not a press that ran');
+  page.verbs.outAll = () => new Promise(() => {});
+  const waiting = press('all-out');
+  await new Promise(setImmediate);
+  giveUp();
+  assert.equal((await waiting).outcome, 'unknown', 'it goes on being sent, and the agent is answered');
 });
 
 test('AC-9: a press given up is not known, and one given up before it was judged never leaves', async () => {
@@ -654,4 +694,16 @@ test('the record reads on until every ask and every press is in it, newest first
   assert.deepEqual(await readRecord(page), asks);
   assert.equal(reads, 6, 'three pages of asks, two more of the long one, one that finds the exact 500 ended');
   assert.deepEqual(await readRecord(async () => []), []);
+});
+
+test('#4878: an agent\'s All out counts from its press, with nothing up too, and its Outs, sent in waves, are that press', async () => {
+  const { page, press, calls, now } = onAir();
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.equal(page.pressedAt, 0, 'nothing is up, and a waiting Take ends');
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual([page.made, calls], [[7], [['out', 'Name']]]);
+  assert.equal((await press('out', 'c1')).outcome, 'refused');
+  page.verbs.outGraphic = async () => ({ ok: false, note: 'A later press replaced it.', replaced: true });
+  assert.equal((await press('all-out')).outcome, 'ran', 'taken again since: nothing failed');
 });

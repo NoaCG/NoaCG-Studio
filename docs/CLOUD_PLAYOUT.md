@@ -465,6 +465,18 @@ The page:
   10 seconds past the zero), and Start pressed there starts none of
   them. A typed time that ends the match clock, 0:00 in a countdown (#4743) or one at or past the stop,
   is a Stop at that Update's instant: the graphic gets `clockStop`, and so does every clock that names it. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
+- **A CLOCK FOR ONE COMPETITOR AFTER ANOTHER STARTS OVER WITH ANOTHER CUE (#4861).** Two cues of one
+  score bug and two competitors on one run clock are the same rows, so the graphic says which it is:
+  `data-new-run` on the clock's element (match clock or declared, never imported). A Take of such a graphic names its cue
+  (`run`) on its update, always, so the page remembers nothing, and the clock's value keeps the cue
+  beside what it was last sent, `0:11@/0:00/0:00~<cue>`, through a reload, a report and a replay. For another cue
+  a held clock takes the time as typed (`clockValueAfterUpdate`). A running clock runs on. One that
+  ended by itself holds an origin and counts as running: Reset. A run stopped before its own cue is
+  taken is lost, and so is a stopped time from before the attribute was published. Only the cue taken last is remembered:
+  going back to an earlier one starts that one over too. The page reads the attribute from the library copy, so a
+  change of it needs publishing again. A Take that never lands leaves this page's monitor on the next cue's time
+  until a Reset, a Take of another cue that lands, or a reload; air is right. Exported pages take a
+  cue's own time as typed already (#4406) and send no `run`.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from
@@ -636,6 +648,11 @@ The production page presents:
     (`control/allOut.ts`; playout-workflow-simplification D11), and every graphic of the
     production when neither knows of any. It reads Clearing… until the heads say each is off,
     and names one that is not.
+  - **A folder that still has members to send** (All together, with delays) is ended on every page by
+    its Out and by All out (#4862). Their rows carry `ends`, which a page still holding members stops
+    on, and the graphics still to come get the same `stop`, so a page that did not hear it is refused.
+    Each Take's `cue` row names the ending presses its page knew of (`seen`). Renderers read neither
+    (`control/folderEnds.ts`, `control/folderPlayout.ts`).
   - **Preview** — no verb on the wire; the local iframe above.
 - **Status** — the playout status (§4a), whose panel lists the outputs
   (`components/control/OutputHealth.tsx`, words from `control/readiness.ts`, read through
@@ -1128,6 +1145,20 @@ against it for now, because it would cost more in broken presets than it saves i
   An exported HTML page carries the same clock (`src/control/hiddenPage.ts`), and its relay block
   runs late rows the same way; a file exported before 27 December 2026 needs a new export. OBS may
   show the last picture it drew until the page's first new frame.
+- **An output that lost its connection plays no old event** (#5017). On a page that stayed visible,
+  an event (a goal, a reveal) that it gets more than five seconds after the press runs at the time
+  it was sent, whether a read of the log brings it or a connection that stood still lets the old
+  frame go: its values are there at once and its animation is over (`catchUpTimes` in
+  `src/output/lateness.ts`). Everything of that graphic in the same read goes with it, so a missed
+  Take before the event stands there without its entrance. A missed Take, step or Out otherwise
+  animates, because it brings the picture to what is on air now. So an output without its live
+  channel, which reads every 30 seconds, shows most scores without the goal's animation. Left as
+  they are: value changes without an event, OGraf packages, a graphic that animates with CSS or its
+  own timers and productions without the numbered log. With a
+  clock more than five seconds wrong and no live row seen yet, or none since the clock was set or
+  the computer slept, an event can be judged wrongly; what is up at the end is right either way. An
+  exported HTML page that could not reach its relay does the same (`src/control/localReceiver.ts`);
+  a file exported before 30 December 2026 needs a new export.
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's
   log via PostgREST. Followers now receive rows as `row` broadcasts on the private

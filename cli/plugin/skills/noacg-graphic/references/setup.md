@@ -15,16 +15,20 @@ changed graphic needs the CLI.
 
 1. Check `node --version`: the CLI requires Node 20 or newer. Install a supported Node release
    with npm if the command is missing. Building the distribution itself requires Node 24.
-2. Install the reviewed CLI: `npm i -g @noacg/cli@0.24.0`. Check `noacg --version` before using
-   an existing installation. It must match 0.24.0 for this package. Otherwise install that exact
-   version or use `npx -y @noacg/cli@0.24.0 <command>` for each call. A newer CLI or plugin is
+2. Install the reviewed CLI: `npm i -g @noacg/cli@0.26.0`. Check `noacg --version` before using
+   an existing installation. It must match 0.26.0 for this package. Otherwise install that exact
+   version or use `npx -y @noacg/cli@0.26.0 <command>` for each call. A newer CLI or plugin is
    a separate reviewed version; do not silently switch to npm's latest.
 3. Run `noacg doctor`. It exits 0 when ready. A non-zero exit ends with a `NOT READY:` line
    naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
    supported Chromium executable in `NOACG_BROWSER`. No browser is bundled. A sandbox around your
-   commands gives the same line when it blocks the browser or the network, on a computer that has
-   both: ask for permission to run `noacg doctor` outside it before you call anything missing.
-   If it still fails, tell the user that line and stop.
+   commands blocks the browser ("installed but could not start here") or the network, on a computer
+   that has both: ask for permission to run `noacg doctor` outside it before you call anything
+   missing. Each time you ask for permission, say what that one command does, such as "Opens Chrome
+   to take pictures of the graphic", never the same sentence for all.
+   If it still fails, or you may not ask, tell the user that line and stop. In Codex they can let you
+   ask with `approval_policy = "on-request"` and `approvals_reviewer = "user"` at
+   the top of `~/.codex/config.toml`, above its first `[...]` line, then a new session. The sandbox stays on.
    A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
    one, so these instructions are too. Tell the user at once, and again
    in one line of the final report: "Your NoaCG plugin is <old>, the newest

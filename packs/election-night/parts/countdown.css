@@ -1,0 +1,15 @@
+/* ── The countdown ── */
+.@-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.@-ground { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.@-words { position: absolute; left: 96px; bottom: 90px; width: 740px; }
+.@-words .@-plate { width: 100%; }
+.@-title { font-size: Z(150); font-weight: 800; line-height: 1.02; letter-spacing: -0.045em; padding-top: 0.14em; padding-bottom: 0.14em; }
+.@-below { font-size: Z(46); font-weight: 600; line-height: 1.24; }
+.@-face { position: absolute; right: 66px; top: 90px; width: 900px; height: 900px; }
+.@-dial { width: 900px; height: 900px; }
+.@-middle { position: absolute; left: 0; top: 0; width: 900px; height: 900px; display: flex; align-items: center; justify-content: center; }
+.@-clock { font-size: 238px; line-height: 1; letter-spacing: -0.02em; }
+.@-clock.is-long { font-size: 166px; }
+.@-logo { position: absolute; left: 0; top: 0; padding: S(56) S(52) S(40) 96px; border-radius: 0 0 S(70) 0; display: none; }
+.@-logo.has-image { display: block; }
+.@-logo img { display: block; width: auto; height: S(120); max-width: 560px; object-fit: contain; object-position: 0 50%; }

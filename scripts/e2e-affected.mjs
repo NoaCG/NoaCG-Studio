@@ -48,7 +48,7 @@ import {
 import { quarantinedSpecs, readStore as readQuarantine } from './e2e-quarantine.mjs';
 import { editedSpecs, planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
 import { WHOLE_SUITE_ON_GITHUB } from './command-match.mjs';
-import { BROAD_ESCALATES, readTracedMap } from './e2e-traced.mjs';
+import { BROAD_ESCALATES, readTracedMap, recordsBeforeLanding } from './e2e-traced.mjs';
 
 /**
  * THE QUARANTINE, applied to a plan. A spec in e2e/quarantine.json failed and then passed on one
@@ -2369,7 +2369,7 @@ function emitJson({ mode, specs, catalog, base, changedFiles, traced = null, pla
   }
 
   process.stdout.write(
-    `${JSON.stringify({ mode: effectiveMode, specs: mode === 'full' ? specs : suite, catalog, shards, shardSpecs, predicted, overCap, unmeasured, quarantined, base, changed, traced, critical, configured: configuredManifest(plan, store, changedFiles ?? []) })}\n`,
+    `${JSON.stringify({ mode: effectiveMode, specs: mode === 'full' ? specs : suite, catalog, shards, shardSpecs, predicted, overCap, unmeasured, quarantined, base, changed, traced, records: recordsBeforeLanding(changedFiles), critical, configured: configuredManifest(plan, store, changedFiles ?? []) })}\n`,
   );
 }
 

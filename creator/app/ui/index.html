@@ -24,6 +24,7 @@
 <main id="needed" hidden>
   <h2>Sign in to begin</h2>
   <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
+  <div id="browser" hidden><p>Creator checks each graphic in Google Chrome or Microsoft Edge. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
   <p id="tip" role="status" hidden></p>
   <button id="without" class="quiet"></button>
 </main>
@@ -37,6 +38,7 @@
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
     <div id="talk"></div>
+    <div id="noagent" hidden><p>With an agent, you say here what to make or change.</p><button type="button" id="nobody" class="first">Set up an agent</button></div>
     <div id="now" role="status" hidden></div>
     <form id="write">
       <div id="given" hidden></div>
@@ -46,8 +48,7 @@
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
         <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
-        <button type="button" id="nobody" class="chip">Set up an agent</button>
-        <button type="button" id="style" class="chip" popovertarget="styles" title="Look and motion"></button>
+        <button type="button" id="style" class="chip" popovertarget="styles" title="Look, motion and house rules"></button>
         <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
         <span class="space"></span>
         <button type="button" id="transcribe" class="quiet" aria-label="Transcribe" title="Transcribe" hidden><svg viewBox="0 0 16 16"><path d="M8 1.8a2 2 0 0 0-2 2v3.7a2 2 0 0 0 4 0V3.8a2 2 0 0 0-2-2ZM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.3"/></svg></button>
@@ -57,7 +58,7 @@
     </form>
     <div id="how"><span id="steps" role="radiogroup" aria-label="Permission for the agent's steps"><button type="button" role="radio" id="ask" title="It asks for your permission before it runs a command">Ask permission</button><button type="button" role="radio" id="auto" title="It works by itself, and asks only when a step looks risky">Auto</button></span><details id="rules"><summary><span></span> <u>More</u></summary><p></p></details></div>
   </section>
-  <div id="styles" popover></div>
+  <div id="styles" popover><fieldset id="house"></fieldset></div>
   <div id="who" popover></div>
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
@@ -73,8 +74,8 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
-    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
+    <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
 <form id="about" popover>
@@ -84,7 +85,7 @@
 </form>
 <div id="studio" popover aria-label="Add to Studio">
   <p id="signed" role="status"></p>
-  <button type="button" id="openstudio" hidden></button>
+  <div id="account" hidden><span></span><button type="button" id="otheraccount">Change account</button><button type="button" id="signout">Sign out</button><small></small></div>
   <fieldset id="studiowhere" hidden>
     <legend>Where</legend>
     <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
@@ -95,6 +96,7 @@
     <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
   </fieldset>
   <div id="studioplan" aria-live="polite"></div>
+  <button type="button" id="openstudio" hidden></button>
   <details class="files"><summary>Other ways</summary>
     <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>
     <button type="button" id="still"><span>Picture (PNG)<small>The graphic as it stands now, with a transparent background. To show it to somebody, or as a still in OBS</small></span></button>
@@ -102,7 +104,7 @@
     <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
     <form id="sting" hidden><div id="stingset"></div><div id="stingtold" role="status"></div></form>
     <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
-    <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
+    <button type="button" id="pack"><span>NoaCG package<small>All graphics and their cues in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
   </details>
   <div id="saved" role="status"></div>
 </div>

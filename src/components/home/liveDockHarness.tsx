@@ -12,6 +12,7 @@ import type { Show } from '../../model/shows';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { createSourceStatusStore } from '../../control/sheetSource';
 import { createDockPresses } from '../../control/dockPress';
+import type { DockUpdateOffer } from '../../control/dockUpdate';
 import type { PanelAnswerState } from '../control/PanelControl';
 import LiveDock from './LiveDock';
 import { obsScenesOf } from '../../model/obsScenes';
@@ -41,7 +42,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
   let positions: Record<string, SceneRow['obs']> = {};
   let instances: Record<string, { loaded: number; seen: string[] }> = {};
   const rows = (): SceneRow[] =>
-    scenes.map((s) => ({ id: s.id, name: s.name, tone: 'ok', state: 'Ready', obs: positions[s.id] ?? null, seen: instances[s.id]?.seen ?? [], loaded: instances[s.id]?.loaded ?? 1, gone: [] }) as unknown as SceneRow);
+    scenes.map((s, i) => ({ id: s.id, name: s.name, tone: 'ok', state: 'Ready', ...(i === 0 ? health : null), obs: positions[s.id] ?? null, seen: instances[s.id]?.seen ?? [], loaded: instances[s.id]?.loaded ?? 1, gone: [] }) as unknown as SceneRow);
   /** Each scene's graphics, its shared mark and its on-demand graphics, as a publish carries them. */
   const published = obsScenesOf(show);
   const nameOf = (cueId: string) => show.graphics.find((g) => g.id === show.cues?.find((c) => c.id === cueId)?.sourceId)?.name ?? cueId;
@@ -63,7 +64,18 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
    *  dock asked to go. */
   let refusal: string | null = null;
   let noLinks = false;
+  /** Late presses (AC-13), and the scene rows: a tone and state for the first, or no rows at all. */
+  let late: { words: string; why: string } | null = null;
+  let health: { tone: SceneRow['tone']; state: string } | null = { tone: 'ok', state: 'Ready' };
+  /** Not known yet whether the show is published (#4989), or known and not. */
+  let checking: string | null = null;
+  let isPublished = true;
+  let panel = PANEL;
   const switchedTo: string[] = [];
+  /** Update's place (AC-12): what it offers, the line over it, and the cues it was pressed for. */
+  let update: DockUpdateOffer | null = null;
+  let cardLine: string | null = null;
+  const updated: string[] = [];
   const choices = [
     { id: show.id, name: show.name, teamId: null, owner: 'Personal' },
     { id: 'p2', name: 'Morning Show', teamId: 't1', owner: 'Studio team' },
@@ -77,16 +89,17 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           store={store}
           currentMatch={{ get: () => null, pick: () => {} }}
           ownReaders={[]}
-          panel={PANEL}
-          published
+          panel={panel}
+          published={isPublished}
+          checking={checking}
           owner="Personal"
           selected={null}
           note={null}
           now={Date.now()}
-          rows={rows()}
+          rows={health && rows()}
           scenes={scenes}
           cueOnAir={(cue) => onAir.has(cue.id)}
-          takeRefusal={() => null}
+          takeRefusal={() => checking}
           presses={presses}
           onPress={(cueId, action) => {
             void presses.press(cueId, action, { onAir: onAir.has(cueId), takeRefusal: null }, async () => {
@@ -118,15 +131,20 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
                   return { ok: true, note: null };
                 },
                 live: () => true,
+                stops: () => 0,
               },
               scene,
               key,
             );
             render();
           }}
+          update={update}
+          onUpdate={(offer) => updated.push(offer.cueId)}
+          cardLine={cardLine}
           deadlineValue={() => null}
           writeDeadline={() => {}}
           noLinks={noLinks}
+          late={late}
           switcher={{
             choices,
             refresh: () => {},
@@ -153,6 +171,11 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       instances = next;
       render();
     },
+    /** What the dock knows of the publication. */
+    publication(next: { published: boolean; checking: string | null }) {
+      ({ published: isPublished, checking } = next);
+      render();
+    },
     /** Take or put out a cue as another screen would: its air moves. */
     air(cueId: string, on: boolean) {
       if (on) onAir.add(cueId);
@@ -160,15 +183,34 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       move(cueId);
       render();
     },
-    /** Why a switch is refused from now on (null: allowed), read at the press and at the confirm. */
+    /** Why a switch is refused from now on (null: allowed), drawn at once as the page's clock would. */
     refuseSwitch(why: string | null) {
       refusal = why;
+      render();
+    },
+    /** The panel lease as other pages take and let go of it: this page answers, another holds it, or none. */
+    panel(state: 'here' | 'held' | 'off') {
+      panel = { ...PANEL, on: state === 'here', holder: state === 'held' ? 'The production page' : null };
+      render();
     },
     /** No link of the production reports. */
     noLinks(on: boolean) {
       noLinks = on;
       render();
     },
+    /** What the line about the outputs has to say, all of it at once. */
+    outputs(next: { late: boolean; noLinks: boolean; health: { tone: SceneRow['tone']; state: string } | null }) {
+      late = next.late ? { words: 'Commands slow', why: 'Commands may arrive up to 30 s late' } : null;
+      ({ noLinks, health } = next);
+      render();
+    },
+    /** What Update's place offers, and the last press's line. */
+    offerUpdate(next: { offer: DockUpdateOffer | null; line: string | null }) {
+      update = next.offer;
+      cardLine = next.line;
+      render();
+    },
+    updated: () => [...updated],
     /** The productions the dock switched to. */
     switchedTo: () => [...switchedTo],
     /** The commands Ready sent, in order. */

@@ -14,6 +14,8 @@ import {
   withPressMins,
   eventButtons,
   eventLegality,
+  eventOpeners,
+  openerOf,
   eventPayload,
   formatMachineState,
   illegalEventTitle,
@@ -58,7 +60,8 @@ import {
   type MotionPresetId,
 } from '../../blocks/motionPresets';
 import { EASINGS, type EasingId } from '../../model/easings';
-import { underHeadings, withListShapes } from '../../control/listShapes';
+import { linkedFields, withListShapes } from '../../control/listShapes';
+import { withLitName } from '../../control/litNames';
 import { listColumns } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { clockSettingFields } from '../../control/airState';
@@ -340,6 +343,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   // over the command channel: a 'state' request/reply round trip in place of a direct
   // noacgMachineState() read, since the iframe carries no allow-same-origin.
   const legality = useMemo(() => (doc ? eventLegality(doc.template.js) : {}), [doc]);
+  const openers = useMemo(() => (doc ? eventOpeners(doc.template.js) : {}), [doc]);
   const [machineState, setMachineState] = useState<PreviewMachineState | null>(null);
   /** The field ids the graphic reported as too long to fit (`noacgTextOverflow()`). */
   const [overflow, setOverflow] = useState<string[]>([]);
@@ -387,6 +391,8 @@ export default function GraphicControlPage({ id }: { id: string }) {
    *  action started it AND the machine has not returned to off (a stop press, a self-clear
    *  timer, or an exit event all land the machine back on off, clearing the tally). */
   const [aired, setAired] = useState(false);
+  /** The entry Play, Update or an event put there last. */
+  const airedEntry = useRef<string | null>(null);
   /** The figures an ⚡ `adjust` press put on air while NO entry was active (a goal's +1 on a
    *  graphic with no entries): the next press counts from here rather than from the default
    *  again. Cleared by anything that airs a whole value set (Play, ✎ Update). */
@@ -479,6 +485,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   };
 
   const playEntry = (entry: ControlEntry | null) => {
+    airedEntry.current = entry?.id ?? null;
     press({ cmd: 'play', data: JSON.stringify(mergedValues(entry?.values ?? {})) });
     setAdjusted({});
     setAired(true);
@@ -518,6 +525,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
     // An accepted event can be what airs the graphic (an arrow out of off); the machine-off
     // check above clears the tally if it was not.
     setAired(true);
+    if (active) airedEntry.current = active.id;
   };
 
   const addEntry = () => {
@@ -555,7 +563,12 @@ export default function GraphicControlPage({ id }: { id: string }) {
       entries: cur.entries.map((e, i) => {
         if (e.id !== entry.id) return e;
         const autoLabel = isFirst && (e.label.startsWith('Entry ') || e.label === e.values[key]);
-        return { ...e, values: { ...e.values, [key]: value }, label: autoLabel ? value || `Entry ${i + 1}` : e.label, updatedAt: new Date().toISOString() };
+        const typed = withLitName(descriptors, { [key]: value }, {
+          box: (field) => `${e.id}:${field}`,
+          valueOf: (field) => String(e.values[field] ?? descriptors.find((d) => d.key === field)?.defaultValue ?? ''),
+          onAir: playing && airedEntry.current === e.id,
+        });
+        return { ...e, values: { ...e.values, ...typed }, label: autoLabel ? value || `Entry ${i + 1}` : e.label, updatedAt: new Date().toISOString() };
       }),
     }));
   };
@@ -779,7 +792,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
             <button className="primary" onClick={() => playEntry(active)} data-testid="control-play">
               ▶ Play{active ? ` “${active.label}”` : ''}
             </button>
-            <button onClick={() => sendUpdate(active?.values ?? {})} title="Change the values without replaying the entrance" data-testid="control-update">
+            <button onClick={() => { airedEntry.current = active?.id ?? null; sendUpdate(active?.values ?? {}); }} title="Change the values without replaying the entrance" data-testid="control-update">
               ✎ Update
             </button>
             {/* A bare "»" is not a label an operator can read under pressure — the glyph keeps
@@ -838,7 +851,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                           onClick={() => fireEvent(b)}
                           title={
                             !legal
-                              ? illegalEventTitle(b.label)
+                              ? illegalEventTitle(b.label, eventSections.flatMap(([, own]) => own).find((o) => o.event === openerOf(openers, b.event, machineState))?.label)
                               : moved
                                 ? `Fires ${name} on the live graphic and moves ${moved} with it.`
                                 : b.payload?.length
@@ -1067,7 +1080,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
               {overflowMessage && (
                 <p className="ctl-over-note" data-testid="entry-overflow">{overflowMessage}</p>
               )}
-              {underHeadings(descriptors, (key) => active.values[key] ?? descriptors.find((d) => d.key === key)?.defaultValue).map((d) => {
+              {linkedFields(descriptors, (key) => active.values[key] ?? descriptors.find((d) => d.key === key)?.defaultValue).map((d) => {
                 const columns = listColumns(d);
                 return (
                 <FieldRow

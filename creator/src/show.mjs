@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { writeWhole } from './history.mjs';
-import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
+import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveBindings, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
 
 /** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
  *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
@@ -29,6 +29,10 @@ export const REMEMBERED = {
   sent: 'sent',
   /** The operations of the command whose end is known, for as long as it knows them itself. */
   ended: 'ended',
+  /** Texts that were replaced in a graphic while one of its several cues kept them: see `stillOld`. */
+  still: 'still',
+  /** What a person typed below the pictures, by the folder of the graphic. */
+  typed: 'typed',
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -44,6 +48,9 @@ const filled = (object) => Object.fromEntries(Object.entries(object).filter(([, 
 
 // ── The file ───────────────────────────────────────────────────────────────────────────────────
 
+/** A cue that only shows a graphic has the graphic's name when nobody gave it another. */
+const named = (row) => (isRecord(row) && titleOf(row) && !kindOf(row) && (row.label === undefined || row.label === '') ? { ...row, label: titleOf(row) } : row);
+
 /** @returns {Promise<object | null>} what the person or the agent arranged; null when nobody has */
 export async function readRundown(project) {
   const text = await fs.readFile(path.join(project, RUNDOWN), 'utf8').catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
@@ -51,7 +58,7 @@ export async function readRundown(project) {
   try {
     const read = JSON.parse(text);
     const rundown = Array.isArray(read) ? { cues: read } : read;
-    if (Array.isArray(rundown?.cues)) return rundown;
+    if (Array.isArray(rundown?.cues)) return { ...rundown, cues: rundown.cues.map(named) };
   } catch { /* said below */ }
   throw new Error(`${RUNDOWN} in the project's folder cannot be read. Ask the agent to repair it, or delete it to start from the graphics.`);
 }
@@ -84,6 +91,32 @@ export function replaced(rundown, original, kept) {
 }
 
 const cuesFor = (rundown, title) => (rundown?.cues ?? []).filter((row) => titleOf(row) === text(title));
+/** A value of a cue that is no text for a reader: a color, a file or an address. */
+const isPlainText = (value) => !/^(#[\da-f]{3,8}|data:\S*|https?:\S*|\S+\.(png|jpe?g|svg|gif|webp|avif|mp4|webm|woff2?))$/i.test(value);
+/** The cues of a graphic for the screen, when it has several. The words of an only one stand below the picture.
+ *  @returns {{ label: string, says: string }[]} */
+export function cuesOf(rundown, title) {
+  const own = cuesFor(rundown, title);
+  return own.length < 2 ? [] : own.map((row) => ({
+    label: seen(labelOf(row)),
+    says: seen(Object.values(isRecord(row.values) ? row.values : {}).filter((value) => ['string', 'number'].includes(typeof value)).map((value) => String(value).replace(/\s+/g, ' ').trim()).filter((value) => value && isPlainText(value)).join(' · ').slice(0, 300)),
+  }));
+}
+
+/** What the picture gets for one cue: the values in the graphic's files with those of the cue over them, and over both
+ *  the shared ones, as in a new production.
+ *  @param {number} at its place among the cues of this graphic
+ *  @param {Record<string, unknown>} own the values in the files of the graphic
+ *  @returns {Record<string, unknown> | null} null when there is no such cue */
+export function valuesOfCue(rundown, title, at, own) {
+  const row = cuesFor(rundown, title)[at];
+  if (!row) return null;
+  const paths = Object.entries(isRecord(rundown.bindings) ? rundown.bindings : {}).find(([one]) => one.trim() === text(title))?.[1];
+  const { shared = {} } = resolveBindings(rundown.data, { shared: isRecord(paths) ? paths : {} });
+  const said = [...Object.entries(isRecord(row.values) ? row.values : {}), ...Object.entries(shared)].filter(([field, value]) => Object.hasOwn(own, field) && ['string', 'number', 'boolean'].includes(typeof value));
+  return { ...own, ...Object.fromEntries(said.map(([field, value]) => [field, String(value)])) };
+}
+
 /** Whether a graphic has no more than one cue, so that it is known which one is meant. */
 export const isOnly = (rundown, title) => cuesFor(rundown, title).length < 2;
 
@@ -111,6 +144,13 @@ export function rewritten(rundown, title, was, is) {
 export const stillSaying = (rundown, title, was, is) => cuesFor(rundown, title).flatMap((row) => Object.entries(isRecord(row.values) ? row.values : {})
   .filter(([field, value]) => field in is && String(was[field] ?? '').trim() && value === String(was[field]) && value !== String(is[field] ?? ''))
   .map(([, value]) => ({ label: text(row.label), text: value })));
+
+/** Of the texts that were replaced earlier, those that a cue still says and its graphic does not.
+ *  @param {{ title: string, label: string, text: string }[]} known
+ *  @param {Record<string, Record<string, string>>} now the values of the graphics, by title */
+export const stillOld = (rundown, known, now) => known.filter(({ title, label, text: old }, at) => now[title] && !Object.values(now[title]).some((value) => String(value) === old)
+  && cuesFor(rundown, title).some((row) => text(row.label) === label && Object.values(isRecord(row.values) ? row.values : {}).includes(old))
+  && known.findIndex((one) => one.title === title && one.label === label && one.text === old) === at);
 
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
  *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */

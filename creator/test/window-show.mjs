@@ -39,22 +39,22 @@ const talk = () => window.locator('#talk .done').last().innerText();
 const answers = (...words) => until(async () => { const all = await talk(); return words.every((one) => (one instanceof RegExp ? one.test(all) : all.includes(one))) || all; }, true);
 const inOrder = ({ cues }) => [...new Set(cues.map(({ graphic }) => graphic).filter(Boolean))];
 
-async function open(name, way) {
+async function open(name, way, more = {}) {
   root = path.join(top, name);
   fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(path.join(root, 'signed.txt'), 'yes');
   app = await _electron.launch({
     executablePath: electron,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
-    env: { ...process.env, CREATOR_TEST: root, STAND_IN_SHOW: path.join(built, name), STAND_IN_WAY: way, STAND_IN_PAUSE: '1200' },
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_SHOW: path.join(built, name), STAND_IN_WAY: way, STAND_IN_PAUSE: '1200', ...more },
   });
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
   // A graphic can load while its files are still being written, and it loads again after that. One has a fault on purpose.
   window.on('pageerror', (error) => { if (!['Unexpected end of input', 'broken on purpose'].includes(error.message)) throw error; });
 }
-async function begin(name, way = '') {
-  await open(name, way);
+async function begin(name, way = '', more = {}) {
+  await open(name, way, more);
   await window.click('#newproject');
   await window.fill('#name', name);
   await window.press('#name', 'Enter');
@@ -122,6 +122,60 @@ async function talkShow() {
   await say(SHOWS['talk-show'].request);
   await idle();
   await answers(/^Needs attention/);
+  // The cues of a graphic stand below its picture, and one that is pressed is on it with its own words.
+  await window.click('#strip button:has(span:text-is("Topic"))');
+  const cues = () => window.locator('#cues button').evaluateAll((all) => all.map((one) => (one.ariaPressed === 'true' ? `[${one.innerText}]` : one.innerText)).join(' | '));
+  await until(cues, 'Topic 1 | Topic 2 | Topic 3');
+  const { origin } = (await view()).graphics.find(({ title }) => title === 'Topic');
+  const page = (panel) => window.frames().find((one) => one.url().startsWith(origin) && one.url().includes('controlpanel.html') === panel);
+  const [picture, box] = [() => page(false).evaluate(() => document.body.innerText.replace(/\s+/g, ' ')), () => page(true).locator('.field[data-key="f1"] input, .field[data-key="f1"] textarea')];
+  const shows = (name) => until(async () => { const now = (await picture()).toLowerCase(); return now.includes(name.toLowerCase()) || now; }, true);
+  await until(async () => Boolean(page(true) && page(false) && await box().count()), true);
+  await shows('Why can\'t we sleep?');
+  await box().fill('Typed here');
+  await shows('Typed here');
+  await window.click('#cues button:has-text("Topic 2")');
+  await shows('Bread at four in the morning');
+  await until(cues, 'Topic 1 | [Topic 2] | Topic 3');
+  assert.equal(await box().inputValue(), 'Typed here');
+  await new Promise((resolve) => { setTimeout(resolve, 1500); });
+  await see('5b a cue');
+  await window.click('#cues button:has-text("Topic 1")');
+  await shows('Why can\'t we sleep?');
+  await window.click('#cues button:has-text("Topic 2")');
+  // Pressed once more, and with Play and a new word, the boxes are on the picture again.
+  const none = 'Topic 1 | Topic 2 | Topic 3';
+  for (const back of [() => window.click('#cues button:has-text("Topic 1")'), () => page(true).click('.actions button:has-text("Play")'), () => box().fill('Typed here!')]) {
+    await window.click('#cues button:has-text("Topic 1")');
+    await until(cues, none.replace('Topic 1', '[Topic 1]'));
+    await back();
+    await until(cues, none);
+    await shows('Typed here');
+  }
+  // The panel loads by itself, and the cue gets another name: the mark, the boxes and the picture still agree.
+  const order = path.join(root, 'documents', 'talk-show', 'rundown.json');
+  const asked = fs.readFileSync(order, 'utf8');
+  // The window looks at the show again with the next thing that a person does.
+  const redrawn = async () => { for (const id of ['ask', 'auto']) await window.click(`#${id}`); };
+  for (const [change, names] of [
+    [() => page(true).evaluate(() => { setTimeout(() => location.reload(), 50); }), none],
+    [async () => { fs.writeFileSync(order, asked.replace('"Topic 1"', '"Topic one"')); await redrawn(); }, none.replace('Topic 1', 'Topic one')],
+  ]) {
+    await window.click('#cues button:has-text("Topic 1")');
+    await until(cues, none.replace('Topic 1', '[Topic 1]'));
+    await shows('Why can\'t we sleep?');
+    await change();
+    await until(cues, names);
+    await shows('Typed here');
+  }
+  fs.writeFileSync(order, asked);
+  await redrawn();
+  await until(cues, none);
+  await box().fill('Why can\'t we sleep?');
+  await shows('Why can\'t we sleep?');
+  // One cue needs no list.
+  await window.click('#strip button:has(span:text-is("Sponsor"))');
+  await until(() => window.isVisible('#cues'), false);
   // One graphic with a fault holds back only itself, and only after the person said so.
   await studio('Tonight');
   await window.waitForSelector('#studioplan button:has-text("Add without it")');
@@ -138,9 +192,29 @@ async function talkShow() {
 async function election() {
   const { request, graphics } = SHOWS.election;
   const { name } = graphics.at(-1);
-  await begin('election', 'bare');
+  await begin('election', 'bare', { STAND_IN_LIST: 'yes' });
+  // A house rule typed by hand, and one after it.
+  await window.click('#style');
+  await window.fill('#house input', 'Party names always in capitals');
+  await window.press('#house input', 'Enter');
+  await window.waitForSelector('#house [aria-label^="Remove the rule"]');
+  await window.keyboard.type('Never red and green side by side');
+  await window.keyboard.press('Enter');
+  await until(async () => (await view()).house.rules.length, 2);
+  await see('8a house rules');
+  await window.click('#house [aria-label="Remove the rule: Never red and green side by side"]');
+  await until(async () => (await view()).house.rules.join(), 'Party names always in capitals');
+  await window.keyboard.press('Escape');
+  await until(() => window.textContent('#style'), '1 rule');
+  // The list of the show comes first, and one press starts the work.
   await say(request);
+  await window.waitForSelector('#talk .question.open li');
+  assert.deepEqual(await window.locator('#talk .question.open li').allInnerTexts(), inOrder(SHOWS.election.rundown));
+  assert.equal(await window.getAttribute('#message', 'placeholder'), 'What should change in the list?');
+  await see('8b the list');
+  await window.click('#talk button:has-text("Make them all")');
   await idle();
+  assert.equal(await window.locator('#talk .question.open').count(), 0);
   await answers(/^Not finished/);
   await window.click(`#strip button:has-text("${name}")`);
   await until(() => window.textContent('#state'), 'Not finished');
@@ -150,6 +224,13 @@ async function election() {
   await idle();
   await until(() => window.textContent('#state'), 'Done');
   await studio('Vaalit');
+  // The arrows change the running order itself.
+  const order = () => JSON.parse(fs.readFileSync(path.join(root, 'documents', 'election', 'rundown.json'), 'utf8')).cues.map(({ label }) => label);
+  const [one, two] = order();
+  await window.click(`#studioplan button[aria-label="Move down: ${one}"]`);
+  await until(async () => order().slice(0, 2).join(), [two, one].join());
+  // What is added is what the list shows, so it is drawn anew first.
+  await window.waitForSelector(`#studioplan li:first-child:has(span:text-is("${two}"))`);
   await window.click('#studioplan button:has-text("Add to Studio")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   await see('9 election');

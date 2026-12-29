@@ -391,6 +391,9 @@ export type ReadyTone = 'ok' | 'warn' | 'bad' | 'idle';
 /** How bad a tone is, for picking the worst of several lines. */
 export const TONE_RANK: Record<ReadyTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
 
+/** What an output that hears presses by its 30 s read is said to do. */
+export const LATE_LINE = 'Commands may arrive up to 30 s late';
+
 /** The glyph each tone wears beside its words, on every READY and playout status surface. */
 export const TONE_DOT: Record<ReadyTone, string> = { ok: '●', warn: '▲', bad: '✕', idle: '○' };
 
@@ -701,7 +704,7 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
   const degraded: { line: string; advice: string; short?: string }[] = [];
   if (entry.log === false) {
     degraded.push({
-      line: 'Commands may arrive up to 30 s late',
+      line: LATE_LINE,
       short: 'Commands slow',
       advice: 'It is not on the live channel, so what you take reaches it through the 30 s poll. Check its network, or reload it.',
     });

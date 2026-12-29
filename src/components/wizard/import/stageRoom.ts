@@ -47,6 +47,8 @@ export interface RoomAlign {
   width: number;
   /** The middle a centred block is put back on. */
   boxCy: number;
+  /** Kept where it was drawn and set from the top, though not drawn there (`align.hung`). */
+  hung: boolean;
   /** Found by the loose sits-on test rather than held outright (`svgFitLoose`). */
   loose: boolean;
   /** How far a line the author sent to its box's top or bottom stands from where it was drawn. */
@@ -175,15 +177,18 @@ export function figureTurn(el: SVGGraphicsElement, boxEl: SVGGraphicsElement, re
 export function drawnStep(el: Element): number {
   const kids = [...el.children];
   if (!kids.length || !kids[0].hasAttribute(SVG_WRAPPED_LINE_ATTR)) return 0;
+  const steps: number[] = [];
   let prevY: number | null = null;
   for (let k = 0; k < kids.length; k++) {
     const y = parseFloat(kids[k].getAttribute('y') ?? '');
     const dy = parseFloat(kids[k].getAttribute('dy') ?? '');
-    if (Number.isFinite(y) && prevY !== null && y > prevY) return y - prevY;
-    if (k > 0 && Number.isFinite(dy) && dy > 0) return dy;
+    if (Number.isFinite(y) && prevY !== null && y > prevY) steps.push(y - prevY);
+    else if (k > 0 && Number.isFinite(dy) && dy > 0) steps.push(dy);
     if (Number.isFinite(y)) prevY = y;
   }
-  return 0;
+  // Lines that stay lines share the height they were drawn in, as in the runtime.
+  if (kids.some((kid) => kid.getAttribute(SVG_WRAPPED_LINE_ATTR) === 'break')) return steps.reduce((sum, step) => sum + step, 0) / (steps.length || 1);
+  return steps[0] ?? 0;
 }
 
 /** How far a line's box overhangs its EM box at top and bottom, in screen px - the runtime's
@@ -952,6 +957,10 @@ export function roomsOf(
         : mid + own.height / 2 - inside.top;
       if (symmetric > room.height && !room.held) room.height = symmetric;
     }
+    if (align.hung && !band.textBelow) {
+      const stop = run ? runBand(drawn, el, boxEl, panel, band, run).bottom : null;
+      room.height = Math.max(room.height, Math.min(stop ?? band.bottom, band.bottom) - (drawnStep(el) || size * SVG_LINE_HEIGHT) / 2 - room.top);
+    }
   }
   return out;
 }
@@ -1070,6 +1079,7 @@ export function roomAlignOf(p: {
     away,
     width,
     boxCy: keepY ? cy : (band.top + band.bottom) / 2,
+    hung: keepNudge && v === 'top' && p.placedV !== 'top',
     loose: p.loose,
     // A held line (under another line of its stack) stands its snap away, a middle one too.
     stand: v !== 'middle' || band.textAbove ? snapY : 0,

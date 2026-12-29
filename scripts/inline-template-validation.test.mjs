@@ -13,7 +13,7 @@ async function load(input) {
 const { publishGate } = await load('src/validation/publishGate.ts');
 const { validateTemplate, inlineClassicScripts, inlineScripts } = await load('src/validation/validateTemplate.ts');
 const { runBench } = await load('src/validation/templateBench.ts');
-const { liftEmbeddedMedia } = await load('src/assets/embeddedMedia.ts');
+const { liftEmbeddedMedia, liftEmbeddedMediaToKeep } = await load('src/assets/embeddedMedia.ts');
 const { inlineAssetRefs } = await load('src/assets/assetUtils.ts');
 const runtime = 'function play(){} function stop(){} function update(data){}';
 const definition = 'window.SPXGCTemplateDefinition={description:"Imported",DataFields:[]}';
@@ -133,6 +133,44 @@ test('embedded media is taken out in every form exporters write it, and what sta
   const message = t => runBench(t, true).errors.find(e => e.rule === 'too-large').message;
   assert.match(message({ ...fixture(), js: `var a="data:image/png;base64,${run}"` }), /601 KB of it pictures or fonts/);
   assert.match(message({ ...fixture(), js: ' '.repeat(600 * 1024) }), /not counting its pictures and fonts/);
+});
+
+test('a saved record takes a picture out only as a sound file, and otherwise stays as written', () => {
+  const run = 'A'.repeat(1_600_000);
+  const face = { path: 'fonts/own.woff2', data: 'data:font/woff2;base64,AAAA' };
+  const holding = (url) => ({ ...fixture(), css: '@font-face{font-family:X;src:url(fonts/own.woff2)}', html: fixture().html + `<img src="${url}" alt="x">`, assets: [face] });
+
+  const sound = holding(`data:image/webp;base64,${run}`);
+  const kept = liftEmbeddedMediaToKeep(sound);
+  assert.deepEqual(kept.assets, [face, { path: 'images/embedded-webp.webp', data: `data:image/webp;base64,${run}` }]);
+  assert.equal(inlineAssetRefs(kept.html, kept.assets), inlineAssetRefs(sound.html, sound.assets));
+  assert.equal(inlineAssetRefs(kept.css, kept.assets), inlineAssetRefs(sound.css, sound.assets));
+
+  // Storage, a ZIP and the content names read the payload, so a wrapped or odd one is left in place.
+  const wrap = (join) => run.replace(/.{76}/g, (line) => line + join);
+  for (const payload of [wrap(' '), wrap('\r\n'), wrap('&#10;'), wrap('&#xA;'), `${run}AB==`, `${run}A`]) {
+    const odd = holding(`data:image/png;base64,${payload}`);
+    assert.equal(liftEmbeddedMediaToKeep(odd), odd, payload.slice(70, 90) + payload.slice(-4));
+  }
+  const upper = holding(`data:image/PNG;base64,${run}`);
+  assert.equal(liftEmbeddedMediaToKeep(upper), upper);
+
+  // The sound one of two still goes, and a stylesheet has a limit of its own.
+  const both = holding(`data:image/webp;base64,${run}`);
+  both.html += `<img src="data:image/png;base64,${wrap(' ').slice(0, 700_000)}" alt="y">`;
+  const mixed = liftEmbeddedMediaToKeep(both);
+  assert.deepEqual(mixed.assets.map((a) => a.path), ['fonts/own.woff2', 'images/embedded-webp.webp']);
+  assert.ok(mixed.html.length < 1_500_000);
+  const sheet = { ...fixture(), css: `.a{background:url("data:image/png;base64,${run.slice(0, 1_000_000)}")}` };
+  assert.equal(liftEmbeddedMediaToKeep(sheet).css, '.a{background:url("images/embedded-png.png")}');
+
+  // A record takes 1,500,000 characters of html: up to there nothing changes, over 512 KB too.
+  const url = 'data:image/webp;base64,';
+  const room = 1_500_000 - holding(url).html.length;
+  const fits = holding(url + 'A'.repeat(room));
+  assert.equal(fits.html.length, 1_500_000);
+  assert.equal(liftEmbeddedMediaToKeep(fits), fits);
+  assert.equal(liftEmbeddedMediaToKeep(holding(url + 'A'.repeat(room + 4))).assets.length, 2);
 });
 
 // These are executable under the HTML parser even when a start/end-tag regexp misses them.

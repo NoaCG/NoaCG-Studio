@@ -9,6 +9,16 @@ import { freshPage } from './page.mjs';
 /** The line in which the command names the page that it worked with (cli/src/bridgeClient.ts). */
 const PAGE = /^Page: (site|kept), .*made (\S+)\r?\n?/gm;
 
+/** Whether Google Chrome or Microsoft Edge is where they install themselves, which is where the command looks for them
+ *  (cli/src/browser.ts). Every check needs one of the two. */
+export function hasBrowser(env = process.env, platform = process.platform) {
+  const places = {
+    win32: [env.LOCALAPPDATA, env.PROGRAMFILES, env['PROGRAMFILES(X86)']].filter(Boolean).flatMap((base) => [path.win32.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.win32.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]),
+    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
+  }[platform] ?? ['/opt/google/chrome/chrome', '/opt/microsoft/msedge/msedge'];
+  return Boolean(env.NOACG_BROWSER) || places.some((file) => fs.existsSync(file));
+}
+
 /** One `noacg` command. `kept` is the date of the page it worked with, when noacg.studio could not be reached. */
 export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
@@ -21,10 +31,11 @@ export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, 
 });
 /** Why the command could not do its work, or null. Then nothing was checked, so nothing was found either:
  *  it works with a page of noacg.studio in Chrome or Edge.
- *  @returns {'studio'|'browser'|'old'|'slow'|null} */
+ *  @returns {'studio'|'browser'|'blocked'|'old'|'slow'|null} */
 function missing(output, error) {
   if (/No NoaCG bridge at/.test(output)) return 'studio';
   if (/No Chromium found/.test(output)) return 'browser';
+  if (/is installed but could not start here/.test(output)) return 'blocked';
   if (/This NoaCG speaks bridge v/.test(output)) return 'old';
   return error?.killed && !error.code ? 'slow' : null;
 }
@@ -32,6 +43,7 @@ function missing(output, error) {
 export const SAID = {
   studio: 'noacg.studio could not be reached. Check the internet connection, then try again.',
   browser: 'Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.',
+  blocked: 'Google Chrome or Microsoft Edge could not start. Restart the computer, then try again.',
   old: 'noacg.studio needs a newer version of Creator. Get that one, then try again.',
   slow: 'The check took too long. Close other programs, then try again.',
 };

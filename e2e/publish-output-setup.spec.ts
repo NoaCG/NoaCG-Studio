@@ -24,6 +24,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { awaitDurableReady } from './_durable';
 import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
+import { quietRpcBody } from './_quietLog';
 
 const A='11111111-1111-4111-8111-111111111111';
 const KEY='noacg_output_default_v1';
@@ -487,7 +488,9 @@ test('cue highlight survives copy and reorder while a fresh reference uses its r
 
 // AC-7: before the first publish a graphic's Take plays on this page only, and every word says so.
 test('before the first publish a graphic Take is rehearsal, and the first publish clears it',async({page})=>{
-  const b=backend();await account(page,b);await seed(page);
+  const b=backend();await account(page,b);const id=await seed(page);
+  // The published page says what is on air once it has read it, so the row must be there to read (#5010).
+  await page.route('**/rest/v1/rpc/{control_show_resolve,control_log_read,control_tail_seq}',r=>{const path=new URL(r.request().url()).pathname;const row=b.published[id]??null;return r.fulfill({status:200,contentType:'application/json',body:path.endsWith('_resolve')?JSON.stringify(row):quietRpcBody(path)});});
   const row=page.locator('.pd-cue').first();const take=page.getByTestId('verb-take');
   await row.getByTestId('select-cue').click();
   await expect(take).toHaveClass(/pd-verb-rehearsal/);
@@ -539,10 +542,12 @@ test('the rundown badge reads the layer, with the CasparCG slot only when Caspar
   await seedSettings(page);const bridge=await fakeBridge(page);
   const b=backend();await account(page,b);const id=await seed(page);
   const graphic=page.locator('.pd-cue').first().getByTestId('cue-layer');
-  await expect(graphic).toHaveText(/^G\d+$/);
+  await expect(graphic).toHaveText(/^\d+$/);
   const before=await page.locator('.pd-cue').first().boundingBox();
   await setCasparSwitch(page,true);
   await expect(graphic).toHaveText(/^1-20 · G\d+$/);
+  // Two layer systems side by side: the badge's hover says they are separate.
+  await expect(graphic).toHaveAttribute('title',/layers are separate/);
   expect((await page.locator('.pd-cue').first().boundingBox())!.height).toBe(before!.height);
   const cueId=await page.evaluate(async showId=>(await __noacgImport('/src/model/shows.ts')).addPlayoutItem(showId,{adapter:'casparcg',kind:'media',name:'OPENER',channel:2,layer:10}).cueId,id);
   const clip=page.getByTestId(`cue-${cueId}`);
@@ -550,7 +555,7 @@ test('the rundown badge reads the layer, with the CasparCG slot only when Caspar
   await expect(clip.getByTestId('cue-caspar-off')).toHaveCount(0);
   // Switched off, a native cue says why it cannot be taken, in place.
   await setCasparSwitch(page,false);
-  await expect(graphic).toHaveText(/^G\d+$/);
+  await expect(graphic).toHaveText(/^\d+$/);
   await expect(clip.getByTestId('cue-caspar-off')).toHaveText('CasparCG off');
   // Its greyed TAKE says the same, rather than nothing.
   await clip.getByTestId('select-cue').click();
@@ -669,6 +674,13 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   /** An output address opens the renderer page, not the app. */
   const opensOutput=async(url:string)=>{const air=await page.context().newPage();const response=await air.goto(url);expect(response?.ok()).toBe(true);await expect(air).toHaveTitle('Output');await air.close();};
 
+  // A link from NoaCG Creator opens the panel with the OBS steps unfolded, once: a reload shows the page as ever.
+  await page.goto(`${origin}/app#/production/${id}/obs`);await page.reload();
+  await expect(panel.getByTestId('obs-overlay-steps')).toBeVisible();
+  await expect(panel.getByTestId('panel-publish')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>location.hash)).toBe(`#/production/${id}`);
+  await page.reload();await expect(page.getByTestId('production-status')).toBeVisible();await expect(panel).toBeHidden();
+
   // Scenes off, before the first publish: the Browser source row, its template file waiting for it.
   await openPanel();
   await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();
@@ -687,6 +699,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
     /make a scene “NoaCG overlay” and add a Browser source with this link.*“Shutdown source when not visible” and “Refresh browser when scene becomes active” off/,
     /In every other scene, Add Existing and pick that source, or add the overlay scene as a Scene source/,
     /Keep it at the top of each scene's source list/,
+    /open Docks, Custom Browser Docks and add the Live dock link below/,
   ]);
   await expect(steps.getByTestId('obs-overlay-guide')).toHaveAttribute('href',/docs\/OBS_SCENES\.md$/);
   await steps.getByTestId('overlay-dock-copy').click();
@@ -718,7 +731,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect(panel.getByTestId('copy-output-url')).toHaveText('Link copied');
   // The steps are the same after the first publish, and the link they name is the one copied.
   await panel.getByTestId('obs-overlay-toggle').click();
-  await expect(panel.getByTestId('obs-overlay-steps').locator('li')).toHaveCount(3);
+  await expect(panel.getByTestId('obs-overlay-steps').locator('li')).toHaveCount(4);
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 

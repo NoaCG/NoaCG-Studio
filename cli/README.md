@@ -85,6 +85,15 @@ options keep the download small enough for that; added without them, the marketp
 repository, the update can time out, and the old plugin stays. To repair that, run
 `codex plugin marketplace remove noacg-studio` once, then the two commands above.
 
+Codex runs commands in a sandbox that blocks Chrome and the network, so it has to ask you before it
+runs `noacg` outside it. If it says that Chrome could not start and never asks, put this at the
+top of `~/.codex/config.toml`, above its first `[...]` line, and start a new session. The sandbox stays on, and you answer each question:
+
+```toml
+approval_policy = "on-request"
+approvals_reviewer = "user"
+```
+
 On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg-graphic/` from
 this package to `~/.codex/skills/noacg-graphic/`,
 then `codex mcp add noacg -- npx -y @noacg/cli mcp`.
@@ -118,10 +127,11 @@ npx @noacg/cli save ./football-scoreboard
 | `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. `types <id> --sheet designs.jpg` draws one type's designs side by side. |
 | `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |
-| `fonts add "<family>" <dir>` | A Google font into the package: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
+| `fonts add "<family>" <dir>` | A Google font into the package, with its slanted faces where the artwork uses them: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
 | `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... [--resolution 1080x1920] --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). It is 1920x1080 unless `--resolution` says otherwise. |
 | `scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic with exactly the fields you declare. |
 | `scaffold --svg <file.svg> [--as <type>] [--name N] --out <dir>` | Your own SVG artwork, imported as the studio imports it: the layer names, then the drawing itself, decide the fields and any behaviour. `--as quiz` (or `score`, `vote`, `none`...) says what it is when you know. A live vote board (layers `Question`, `Option 1`, `Bar 1` drawn at full length, `Vote count`) gets the Question, Options and Vote count fields and draws each bar at its share; a layer named `QR` draws the `Join link` field as a QR code. The naming rules are in the studio's SVG guide. |
+| `psd <file.psd> --out <dir> [--artboard "<name>"]` | Your own Photoshop file as an SVG with the same layers, for `scaffold --svg`. Texts and one-colour shapes stay editable, the rest become pictures. It also writes Photoshop's finished picture and a report: what each layer became, and whether the graphic looks the same. Clipping, drawn masks and effects are not kept yet, and the report names them. The file stays on your computer. `--list` shows its size and artboards. |
 | `picture <file> <dir>` | Copies a picture you or your agent made into the graphic's `images/` folder and prints the path to use, its size and the size limits. PNG, JPEG, WebP or GIF; it never replaces a file. A PNG or JPEG over 500 kB is written as WebP, with its transparency and at most 2160 pixels on its shorter side. |
 | `validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir>]` | The static gate + the live runtime bench, every finding as a teaching line, readiness rows, how much text each line takes, optional off/on-air/stress frames - and the package's generated half regenerated from the sources. Third-party OGraf packages: manifest conformance + a host-driven lifecycle check. |
 | `inspect <dir\|zip>` | The operator surface NoaCG derives from the graphic's own contract (inputs, buttons, steps). |
@@ -134,7 +144,7 @@ npx @noacg/cli save ./football-scoreboard
 | `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The consent page lists what the key can do: save graphics and productions, and read your profile and your productions. It can never publish, and it plays a show only after your Allow on the production page (`operate`). Revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
 | `productions [<name\|id>]` | Your productions and your teams', with what is on air in each; with a name, one production's graphics, its rundown with every cue's texts, and what is on air. It only reads: it cannot play, stop or publish. A key from before this command needs `login` once more. |
-| `operate ask "<production>" [--on-air]`, then `operate take\|retake\|update\|next\|out "<cue>"`, `operate action "<graphic>" "<control>" [value]`, `operate all-out`, `operate`, `operate stop` | Your agent plays a REHEARSAL of a production you have open and have not published. You press Allow once on that page; then it works until you press Stop agent there. The page's Setup menu, Agents, lists every press. Nothing goes on air. With `--on-air` it operates a PUBLISHED production, which viewers see: graphics only, never clips, lights or other devices, only while the tab where you pressed Allow stays open. In a practice (Setup, Practice) it runs every cue and folder of the show, clips and lights too: nothing reaches your equipment, and `operate` lists what each press would have sent and what is not ready. |
+| `operate ask "<production>" [--on-air]`, then `operate take\|retake\|update\|next\|out "<cue>"`, `operate action "<graphic>" "<control>" [value]`, `operate all-out`, `operate`, `operate stop` | Your agent plays a REHEARSAL of a production you have open and have not published. You press Allow once on that page; then it works until you press Stop agent there. The page's Setup menu, Agents, lists every press. Nothing goes on air. With `--on-air` it operates a PUBLISHED production, which viewers see: graphics only, never clips, lights or other devices, only while the tab where you pressed Allow stays open. In a practice (Setup, Practice) it runs every cue and folder of the show, clips and lights too: nothing reaches your equipment, `operate` lists what each press would have sent and what is not ready, and `--set <field>=<text>` with take, retake or update gives a cue a value, such as a result, which is forgotten when the practice ends. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
 | `bridge [--port 8899] [--origin URL]… [--no-open] [--quiet]` | NoaCG Bridge: hold the AMCP socket a browser cannot, on a loopback-only HTTP surface the NoaCG page speaks the playout protocol to. It opens a link that pairs your browser with one click; binds `127.0.0.1` and refuses anything else; refuses origins that are not your NoaCG. Leave it running. `caspar agent` is its old name and still runs it. |
 | `companion [--address 127.0.0.1:8000] [--page N]` | The buttons of a Bitfocus Companion on your network: each one's page, row, column, text and page name, as a Companion cue names them. `--json` for an agent to pick from. It reads and never presses. |
@@ -181,7 +191,8 @@ read and write packages wherever your account can. These options narrow that:
   path or through a link, is refused, and a relative path starts there. It guards against a path
   that leads out, not against another program on your computer that swaps files while it works.
 - With `--root`, `scaffold` also imports an SVG drawing from that folder (`svg`, `as` and `fill`, the
-  terminal's `--svg`, `--as` and `--fill`). A server without it does not offer that.
+  terminal's `--svg`, `--as` and `--fill`), `psd` converts a Photoshop file there and `fonts` adds a
+  Google font to a package there. A server without it does not offer these.
 - `--pictures-from <dir>`, beside `--root`, names a folder outside it that `picture` may copy from,
   such as the one your agent's image tool saves to. Repeat it for more folders. Nothing else is read
   there and nothing is written there.

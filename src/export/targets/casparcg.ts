@@ -21,7 +21,9 @@ import type { AppliedAppearance } from '../../control/cueAdjust';
 import { addControlPanel, appendToBody, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
 import { HIDDEN_PAGE_ID, HIDDEN_PAGE_JS } from '../../control/hiddenPage';
+import { spxField } from '../spxFiles';
 import { spxTextScript } from '../spxText';
+import { definitionForSpx } from './spxStarter';
 import { CASPAR_DATA_SCRIPT_ID, CASPAR_DATA_SHIM } from '../casparData';
 import { slug } from '../../model/slug';
 import { onAirGuideMd } from '../onAirGuide';
@@ -36,7 +38,10 @@ import { casparReportedFieldRulesMd } from '../spxLeftBehind';
  *  The SPX text script comes last, in its own tag (spxText.ts): GETTING-ON-AIR.md says how to
  *  play this file from SPX. A CasparCG client's XML passes it untouched to the shim under it. */
 export async function composeCasparHtml(template: SpxTemplate, appearance?: AppliedAppearance): Promise<string> {
-  const html = await composeSelfContainedHtml(withControlReceiver(template), [
+  // Played from SPX, a picture field without a folder would stop SPX's rundown page (#4906). The
+  // pictures are inside the file, so the field's value stays: there is no file for SPX to list.
+  const listed = { ...template, html: definitionForSpx(template, (f) => ({ ...spxField({ ...f, value: '' }), value: f.value })) };
+  const html = await composeSelfContainedHtml(withControlReceiver(listed), [
     { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
     { id: CASPAR_DATA_SCRIPT_ID, js: CASPAR_DATA_SHIM },
     ...bakeAppearance(appearance),

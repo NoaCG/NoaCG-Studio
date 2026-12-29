@@ -7,13 +7,13 @@
 // can only be judged against a real server, and both are about AIR: a refused press must write
 // nothing to the log, so no renderer can ever apply it.
 // covers: src/control/seqSend.ts, src/control/seqFollow.ts, src/control/hostedControl.ts
-// covers: src/output/main.ts, src/components/home/ProductionPage.tsx, src/control/commandRoads.ts
+// covers: src/output/main.ts, src/output/lateness.ts, src/components/home/ProductionPage.tsx, src/control/commandRoads.ts
 // covers: supabase/migrations/0069_control_heads.sql, supabase/migrations/0070_seq_topic.sql
 // covers: supabase/migrations/0071_command_sequence.sql, supabase/migrations/0109_seq_head_announce.sql
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
-// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
-// covers: src/control/cueDraft.ts
+// covers: src/control/takeTurned.ts, src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/control/cueDraft.ts, src/control/folderPlayout.ts, src/control/folderEnds.ts
 //
 // Measured before this existed (docs/PLAYOUT_ISOLATION_RESEARCH.md §5.6): a Take held 6 s on its
 // way to the database, with the Out pressed 1.5 s behind it, aired AFTER the Out, and air ended
@@ -21,9 +21,10 @@
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { clearPublishedShows, haveCreds, signIn, watchLogReads, wipeMyGraphics, openSecondProductionPage } from './_helpers';
+import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { clearPublishedShows, haveCreds, signIn, watchLogReads, wipeMyGraphics, openSecondProductionPage, type ReadyWindow } from './_helpers';
 import { installDoor } from '../_door';
+import { openOutput, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -56,7 +57,7 @@ async function rowsAfter(page: Page, slug: string, afterSeq: number): Promise<{ 
 }
 
 /** The head's seq and this graphic's summary, from the proto-2 resolve. */
-async function head(page: Page, slug: string): Promise<{ seq: number; on: boolean | null }> {
+async function head(page: Page, slug: string, graphic = GRAPHIC): Promise<{ seq: number; on: boolean | null }> {
   return page.evaluate(
     async ({ slug, graphic }) => {
       const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
@@ -65,13 +66,14 @@ async function head(page: Page, slug: string): Promise<{ seq: number; on: boolea
       const d = data as { seq?: number; graphics?: Record<string, { on?: boolean }> } | null;
       return { seq: Number(d?.seq ?? 0), on: d?.graphics?.[graphic]?.on ?? null };
     },
-    { slug, graphic: GRAPHIC },
+    { slug, graphic },
   );
 }
 
-async function publishScorebug(page: Page, showName: string): Promise<{ showId: string; hosted: string; output: string }> {
+async function publishScorebug(page: Page, showName: string, prepare?: (showId: string) => Promise<void>): Promise<{ showId: string; hosted: string; output: string }> {
   await bootstrapGraphic(page, { name: GRAPHIC });
   const showId = await openProductionWithCurrent(page, showName);
+  await prepare?.(showId);
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   const links = page.getByTestId('production-status-panel');
@@ -353,6 +355,93 @@ test('an Out refused as overtaken stays refused until the page has drawn what ov
   await wipeMyGraphics(page);
 });
 
+// A FOLDER'S WAITING MEMBER AND ANOTHER PAGE'S OUT (#4862): the delayed graphic waits in the page that
+// pressed Take, so an Out or All out on another page has to reach it there, and hold when it does not.
+test("Out or All out on another page also stops a folder's delayed graphic, and a new Take right after still airs", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  test.skip(!(await hasSequenceRoad(page)), 'this server has not applied 0071 (the sequence road); see expected-run.json');
+  await clearPublishedShows(page);
+  const LATE = 'Hairline';
+  const DELAY = 4_000;
+  const { showId, hosted } = await publishScorebug(page, `Folder Out ${Date.now()}`, async (id) => {
+    await addCatalogGraphic(page, id, LATE);
+    const refused = await page.evaluate(async ({ id, delay }) => {
+      const { addFolderFromSelection, loadShows, setCueDelay, setFolderMode } = await __noacgImport('/src/model/shows.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const cues = loadShows().find((x) => x.id === id)!.cues!;
+      const made = addFolderFromSelection(id, cues.map((c) => c.id), 'Opening');
+      const error = setFolderMode(id, made.folderId!, 'together').error ?? setCueDelay(id, cues[1].id, delay).error;
+      await commitDurableWrites();
+      await new Promise((r) => setTimeout(r));
+      return error ?? null;
+    }, { id, delay: DELAY });
+    expect(refused).toBeNull();
+  });
+  let cut = false;
+  const waiting: (() => void)[] = [];
+  const whenOpen = (run: () => void) => (cut ? void waiting.push(run) : run());
+  const a = await openOperator(page, showId, async (tab) => {
+    await tab.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => server.send(m));
+      server.onMessage((m) => whenOpen(() => ws.send(m)));
+    });
+    await tab.route('**/rpc/control_tail_seq*', (route) => whenOpen(() => void route.fallback()));
+  });
+  const b = await openOperator(page, showId);
+  for (const op of [a, b]) await op.getByTestId('select-folder').first().click();
+  const late = async () => (await head(page, hosted, LATE)).on ?? false;
+  const first = async () => (await head(page, hosted)).on ?? false;
+  /** Every answer A's sends of the late graphic got. */
+  const answers: { ok?: boolean; refused?: string }[] = [];
+  a.on('response', (r) => {
+    if (r.url().includes('/rpc/control_send_seq') && r.request().postData()?.includes(LATE)) void r.json().then((j) => answers.push(j), () => {});
+  });
+  /** A takes the folder; B sees its first graphic on. */
+  const take = async () => {
+    await a.getByTestId('verb-take').click();
+    await expect.poll(first, { timeout: 10_000 }).toBe(true);
+    await expect(b.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 10_000 });
+  };
+
+  // A hears B's Out of the folder: its waiting graphic is not sent at all.
+  await take();
+  await b.getByTestId('verb-out').click();
+  await expect(a.getByTestId('production-note')).toContainText('another screen took it off, so', { timeout: DELAY });
+  await a.waitForTimeout(DELAY);
+  expect(answers, 'A sent nothing of it').toEqual([]);
+  expect([await first(), await late()]).toEqual([false, false]);
+
+  // A cannot hear B's All out: its graphic is sent when due, and the server refuses it. It stays off
+  // once A hears the log again.
+  await take();
+  cut = true;
+  await b.getByTestId('verb-out-all').click();
+  await expect.poll(first, { timeout: 10_000 }).toBe(false);
+  await expect.poll(() => answers.length, { timeout: DELAY + 10_000 }).toBeGreaterThan(0);
+  expect(answers[0]).toMatchObject({ ok: false, refused: 'stale' });
+  cut = false;
+  for (const run of waiting.splice(0)) run();
+  await expect(a.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await a.waitForTimeout(2_000);
+  expect([await first(), await late()]).toEqual([false, false]);
+
+  // A new Take of the folder on B, right after its own Out: both graphics air and stay.
+  await take();
+  await b.getByTestId('verb-out').click();
+  await expect(b.getByTestId('verb-take')).toBeEnabled();
+  await b.getByTestId('verb-take').click();
+  await expect.poll(late, { timeout: DELAY + 10_000 }).toBe(true);
+  await a.waitForTimeout(1_000);
+  expect([await first(), await late()]).toEqual([true, true]);
+
+  await Promise.all([a.close(), b.close()]);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
 test("another screen's Out read together with this page's own Take stands, whatever the late answer says (#4565)", async ({ page }) => {
   test.setTimeout(240_000);
   await signIn(page);
@@ -393,6 +482,76 @@ test("another screen's Out read together with this page's own Take stands, whate
   // The answer settles in the same second; on air would come back with it.
   await a.waitForTimeout(1_000);
   await expect(chip).not.toContainText('on air:');
+
+  await Promise.all([a.close(), b.close()]);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
+test("a press meant for the Take button as it stood before another screen turned it does nothing, and says why (#4835)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  test.skip(!(await hasSequenceRoad(page)), 'this server has not applied 0071 (the sequence road); see expected-run.json');
+  await clearPublishedShows(page);
+  const { showId, hosted } = await publishScorebug(page, `Two Presses ${Date.now()}`);
+  const a = await openOperator(page, showId);
+  const b = await openOperator(page, showId);
+  const on = async () => (await head(page, hosted)).on === true;
+  /** B presses 60 ms after its button turned: a click, or SPACE. */
+  const pressAsItTurns = (how: 'click' | 'space') =>
+    b.getByTestId('verb-take').evaluate((button, how) => new Promise<void>((done) => {
+      const was = button.textContent;
+      const seen = new MutationObserver(() => {
+        if (button.textContent === was) return;
+        seen.disconnect();
+        setTimeout(() => {
+          if (how === 'click') (button as HTMLElement).click();
+          else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+          done();
+        }, 60);
+      });
+      seen.observe(button, { childList: true, subtree: true, characterData: true });
+    }), how);
+
+  // Both mean to take the cue, and A is first.
+  let pressed = pressAsItTurns('click');
+  await a.getByTestId('verb-take').click();
+  await pressed;
+  await expect(b.getByTestId('production-note')).toContainText('had just gone on air');
+  await b.waitForTimeout(1_500);
+  expect(await on(), 'the cue stays on air').toBe(true);
+  await expect(b.getByTestId('live-cue-chip')).toContainText('on air:');
+
+  // Both mean to take it off, and A is first: B's SPACE does not put it back.
+  pressed = pressAsItTurns('space');
+  await a.getByTestId('verb-take').click();
+  await pressed;
+  await expect(b.getByTestId('production-note')).toContainText('had just changed back to Take');
+  await b.waitForTimeout(1_500);
+  expect(await on(), 'the cue stays off air').toBe(false);
+
+  // B's own Take and, at once, its own Take off go, and so does Out as A's Take turns the button.
+  await b.getByTestId('verb-take').click();
+  await expect(b.getByTestId('live-cue-chip')).toContainText('on air:');
+  await b.waitForTimeout(450);
+  await b.getByTestId('verb-take').click();
+  await expect(b.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect.poll(on, { timeout: 30_000 }).toBe(false);
+  // B's Take off turned A's button too, so A presses once that is past.
+  await a.waitForTimeout(1_500);
+  const out = b.getByTestId('verb-out').evaluate((button) => new Promise<void>((done) => {
+    const wait = setInterval(() => {
+      if ((button as HTMLButtonElement).disabled) return;
+      clearInterval(wait);
+      (button as HTMLElement).click();
+      done();
+    }, 10);
+  }));
+  await a.getByTestId('verb-take').click();
+  await out;
+  await expect(b.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect.poll(on, { timeout: 30_000 }).toBe(false);
 
   await Promise.all([a.close(), b.close()]);
   await clearPublishedShows(page);
@@ -1110,4 +1269,74 @@ test('the history and the recovery reads are this production\'s own log, and a f
       await (await getSupabase())!.from('control_shows').delete().in('id', ids);
     }, [made.a.id, made.b.id]);
   }
+});
+
+// A GOAL THAT CAME LATE IS OVER (#5017): the output shows its score and plays nothing, whether a read
+// of the log brings it or a connection that stood still lets its old frame go. Its rules are
+// scripts/output-lateness.test.mjs.
+test('a goal pressed while the output had no connection shows its score there without its animation; the next one plays', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const { output } = await publishHomeIce(page);
+  let holding = false;
+  const kept: (() => void)[] = [];
+  const air = await openOutput(browser, output, (tab) =>
+    tab.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => (holding ? void kept.push(() => ws.send(message)) : ws.send(message)));
+    }),
+  );
+  await page.getByTestId('cue-list').locator('.pd-cue', { hasText: SCORE }).first().click();
+  await page.getByTestId('verb-take').click();
+  const goal = page.getByTestId('live-stack').getByRole('button', { name: 'Goal NPI' });
+  await expect(goal).toBeEnabled({ timeout: 30_000 });
+  await expect.poll(() => scoreOn(air)).toBe('0');
+  await air.waitForTimeout(3_000);
+  // Every frame of the scoreboard on which something of its own moves.
+  const board = await (async () => { for (const f of air.frames()) if (await f.locator('#much1').count()) return f; throw new Error('no scoreboard'); })();
+  await board.evaluate(() => {
+    const w = window as unknown as { moved: number; gsap: { globalTimeline: { getChildren: (nested: boolean, tweens: boolean, timelines: boolean) => { isActive: () => boolean; repeat: () => number }[] } } };
+    w.moved = 0;
+    (function look() {
+      if (w.gsap.globalTimeline.getChildren(true, true, false).some((t) => t.isActive() && t.repeat() >= 0)) w.moved += 1;
+      requestAnimationFrame(look);
+    })();
+  });
+  const moved = async () => { await air.waitForTimeout(3_000); return board.evaluate(() => { const w = window as unknown as { moved: number }; const n = w.moved; w.moved = 0; return n; }); };
+  expect(await moved()).toBe(0);
+  await goal.click();
+  await expect.poll(() => scoreOn(air)).toBe('1');
+  expect(await moved(), 'a goal plays').toBeGreaterThan(20);
+
+  // The connection stands still, and lets the old frames go.
+  holding = true;
+  await air.route('**/rest/v1/rpc/control_output_tail_seq', (route) => route.abort());
+  await goal.click();
+  await air.waitForTimeout(9_000);
+  expect(await scoreOn(air)).toBe('1');
+  await moved();
+  holding = false;
+  for (const send of kept.splice(0)) send();
+  await expect.poll(() => scoreOn(air)).toBe('2');
+  expect(await moved(), 'an old frame').toBeLessThan(5);
+
+  // The frames are lost, and a read brings the goal.
+  holding = true;
+  await goal.click();
+  await air.waitForTimeout(9_000);
+  kept.length = 0;
+  await moved();
+  await air.unrouteAll({ behavior: 'ignoreErrors' });
+  holding = false;
+  await expect.poll(() => scoreOn(air), { timeout: 45_000 }).toBe('3');
+  expect(await moved(), 'an old goal that was read').toBeLessThan(5);
+
+  // A lost frame can have been the socket's heartbeat: the output may join again first.
+  await expect.poll(() => air.evaluate(() => (window as ReadyWindow).__noacgLive?.entry().log ?? null), { timeout: 60_000 }).toBe(true);
+  await air.waitForTimeout(2_000);
+  await goal.click();
+  await expect.poll(() => scoreOn(air)).toBe('4');
+  expect(await moved(), 'the next goal plays').toBeGreaterThan(20);
+  await air.context().close();
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
 });

@@ -309,6 +309,7 @@ test('a one-line row keeps its number, its kind in words, its note, its slot, th
   await expect(rows.getByTestId('cue-note-mark')).toHaveCount(1);
   // the slot: the layer on a graphic, the server address on a server cue.
   await expect(row(2).getByTestId('cue-layer')).toHaveText('1-20 · G22');
+  await expect(row(2).getByTestId('cue-layer')).toHaveAttribute('title', /NoaCG layers and CasparCG layers are separate/);
   await expect(row(3).getByTestId('cue-layer')).toHaveText('2-10');
   // the clip's own facts: its length, and that it loops. No length column on a graphic's row
   // beyond the empty cell that keeps the column straight.

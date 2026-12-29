@@ -39,6 +39,12 @@ const editing = (page: Page, allowed: boolean) =>
     setAccountAuthoringEnabled(allowed);
   }, allowed);
 
+/** A press on the PROGRAM picture. The picture is inert (#4813), so `locator.click` waits for ever; a person's press lands there all the same. */
+const pressOnMonitor = async (page: Page) => {
+  const at = (await page.getByTestId('program-stage').boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+};
+
 const focusOn = (page: Page) => page.evaluate(() => document.activeElement?.tagName);
 
 test('typing on after editing pauses reaches no key, until its person leaves', async ({ page }) => {
@@ -244,7 +250,7 @@ test('a box that goes away under its typing keeps the next letters from the keys
   await page.keyboard.press('Escape');
   await value.focus();
   await page.evaluate(() => window.addEventListener('mousedown', (e) => e.preventDefault(), { once: true }));
-  await page.getByTestId('program-stage').click();
+  await pressOnMonitor(page);
   await page.keyboard.type('x');
   await elsewhere(page, 'connect');
   await held();
@@ -335,7 +341,7 @@ test('a box that its own person takes away leaves them the keys', async ({ page 
   await value.click();
   await page.keyboard.type('x');
   await page.evaluate(() => window.addEventListener('mousedown', (e) => e.preventDefault(), { once: true }));
-  await page.getByTestId('program-stage').click();
+  await pressOnMonitor(page);
   expect(await focusOn(page)).not.toBe('BODY');
   await elsewhere(page, 'connect');
   await toggles('off');
@@ -405,6 +411,8 @@ test('letters stay with their cue when another page removes it', async ({ page }
     await page.keyboard.press('Escape');
     await expect(place).toHaveCount(0);
   }
+  // SPACE is held for a moment after the row in hand went away by itself (#5014, control/takeTurned.ts).
+  await page.waitForTimeout(800);
   await page.keyboard.press('Space');
   await expect(take).not.toContainText(/off/i);
 });
@@ -529,6 +537,8 @@ test('an arrow key does not walk the rundown when the button in focus is not the
   await page.waitForTimeout(300);
   await expect(page.getByTestId('cue-label')).toHaveValue(label);
   await expect(take).toContainText(/off/i);
+  // SPACE is held for a moment after the row in hand went away by itself (#5014, control/takeTurned.ts).
+  await page.waitForTimeout(800);
   await page.keyboard.press('Space');
   await expect(take).not.toContainText(/off/i);
 });
@@ -563,7 +573,10 @@ test('a size that is not finished is written when the tab is left', async ({ pag
 });
 
 test('a size that is not finished is dropped when a cue of another kind follows', async ({ page }) => {
-  const { place } = await onAir(page);
+  const { take, place } = await onAir(page);
+  // Off air, so that the first cue follows, not another cue of the graphic that is up (#5014).
+  await page.getByTestId('verb-out').click();
+  await expect(take).not.toContainText(/off/i);
   await page.evaluate(async () => {
     const { loadShows, addMidiCue, addShowCue, moveShowCue } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows().find((one) => location.hash.includes(one.id))!;

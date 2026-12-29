@@ -1,6 +1,6 @@
 // THE CUE BEING TYPED: the selected cue's unsaved edits, echoed at once and saved to the record on a
-// 300 ms idle, on a switch, before a verb reads it and when the page may go (production-page
-// refactor spec §2, phase 13).
+// 300 ms idle, every few seconds of typing without one, on a switch, before a verb reads it and when
+// the page may go (production-page refactor spec §2, phase 13).
 //
 // Moved out of ProductionPage with its order, timing and guards unchanged. The draft lives in the
 // session's `draft` part, written only here with one `session.apply` each, so the editor, the
@@ -45,6 +45,9 @@ import { typedUnderPress, type CuePress } from '../model/cuePress.ts';
 /** How long typing must pause before the draft is saved. */
 export const FLUSH_DELAY_MS = 300;
 
+/** The longest text stays unsaved while typing never pauses, where `savesWhileTyping` allows it (#4629). */
+export const FLUSH_LATEST_MS = 5000;
+
 /** The longest a save waits for a press that sends first to end (#2388): a pointer held longer is
  *  not a quick press, and the save then goes as usual. */
 export const PRESS_HOLD_MAX_MS = 2000;
@@ -77,6 +80,8 @@ export interface OwedEdit {
   bases: CueFields[];
   fields: CueFields;
   commit?: DraftCommitId;
+  /** What a recovery was writing over the first base as the page went (#2933). */
+  recovering?: CueFields;
   retired?: true;
 }
 
@@ -123,9 +128,12 @@ export interface CueDraftIo {
     start: () => string | undefined;
     account: () => string | null;
     unused: (stream: string) => boolean;
-    recover: (edit: OwedEdit & { commit: DraftCommitId }, stillOwed: () => boolean) => Promise<boolean>;
+    /** `writing` is told what the recovery moves the cue's text from and to, before it commits. */
+    recover: (edit: OwedEdit & { commit: DraftCommitId }, stillOwed: () => boolean, writing: (from: CueFields, to: CueFields) => void) => Promise<boolean>;
     forget: (id: DraftCommitId, canRelease: () => boolean) => void;
   };
+  /** Whether a save may land between two letters: it must stay on this page and cost next to nothing. */
+  savesWhileTyping?: () => boolean;
   setTimeout: (run: () => void, ms: number) => unknown;
   clearTimeout: (timer: unknown) => void;
 }
@@ -279,6 +287,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
    *  take whose write is not yet confirmed may be asked again; the same text written twice is
    *  harmless, and the first write can be dropped (a remount moves the history on). */
   let recovered = false;
+  /** The recovery now committing, until it is answered: typing begun on `from` may find `to` stored
+   *  on the next visit (#2933). */
+  let recovering: { cueId: string; from: CueFields; to: CueFields } | null = null;
   let eligibility = 0;
   let authoring = 0;
   /** What a save of the draft writes, judged as it is handed over. */
@@ -337,7 +348,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   const refreshOwn = (cueId: string) => {
     const owed = recorded !== null && io.owed.read();
     if (owed && owed.cueId === cueId && JSON.stringify(owed) === recorded) {
-      io.owed.keep({ ...owed, bases: bases() });
+      // The store answered: what it holds is in the bases, or under a save of this typing.
+      const { recovering: _answered, ...rest } = owed;
+      io.owed.keep({ ...rest, bases: bases() });
       recorded = JSON.stringify(io.owed.read());
     }
   };
@@ -351,10 +364,20 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     if (actual || startedFrom.stream) refreshOwn(startedFrom.cueId);
   };
   let timer: unknown = null;
+  /** The save that typing on does not put off (#4629), and whether its time has passed with the text
+   *  still owed: a press held it, and typing on dropped what was held. */
+  let latest: unknown = null;
+  let overdue = false;
   const replaceDraft = (draft: DraftPart | null) => session.apply((parts) => ({ ...parts, draft }));
   const stopTimer = () => {
     if (timer !== null) io.clearTimeout(timer);
     timer = null;
+  };
+  const stopTimers = () => {
+    stopTimer();
+    if (latest !== null) io.clearTimeout(latest);
+    latest = null;
+    overdue = false;
   };
   /** The cue the editor last showed (`showing`). */
   let shown: string | null = null;
@@ -390,7 +413,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   }
 
   const flush = (): Promise<boolean> => {
-    stopTimer();
+    stopTimers();
     const d = part.get();
     // After the session's end nothing is owed: the end saved it, and an edit starts nothing.
     if (!d || !pending || !io.canWrite()) return Promise.resolve(true);
@@ -462,7 +485,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     // page goes, and a reload aborts it.
     if (hiding && startedFrom && startedFrom.cueId === d.cueId) {
       const commit = commits.get(d)?.id;
-      const owed: OwedEdit = { cueId: d.cueId, bases: bases(), fields, ...(commit && { commit }) };
+      const texts = bases();
+      const under = commit && recovering?.cueId === d.cueId && cueFieldsKey(recovering.from) === cueFieldsKey(texts[0]) ? recovering.to : undefined;
+      const owed: OwedEdit = { cueId: d.cueId, bases: texts, fields, ...(commit && { commit }), ...(under && { recovering: under }) };
       io.owed.keep(owed);
       const exact = JSON.stringify(owed);
       recorded = JSON.stringify(io.owed.read()) === exact ? exact : null;
@@ -481,6 +506,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       return;
     }
     pending = false;
+    stopTimers();
     if (out?.draft === d) out = null;
     if (saved !== true) {
       const sending: Sending = { draft: d };
@@ -533,7 +559,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   session.onDispose(() => {
     retain();
     retire(startedFrom?.stream);
-    stopTimer();
+    stopTimers();
     dropHeld();
     pending = false;
   });
@@ -567,11 +593,17 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
         if (pressing) hold(held ?? (() => void flush()));
         else void flush();
       }, FLUSH_DELAY_MS);
+      if (latest === null && io.savesWhileTyping?.()) latest = io.setTimeout(() => {
+        latest = null;
+        overdue = true;
+        if (pressing || held) hold(held ?? (() => void flush()));
+        else void flush();
+      }, overdue ? FLUSH_DELAY_MS : FLUSH_LATEST_MS);
     },
     flush,
     // Nothing is owed without a draft, and the next edit owes its own.
     cancel: () => {
-      stopTimer();
+      stopTimers();
       replaceDraft(null);
       // A draft this page recorded is dropped by the operator (an undo, another cue selected): an
       // undo puts the cue back to a text listed under the edit, so the record must not bring it
@@ -628,9 +660,14 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
         if (!io.commit || eligibility !== 0) return;
         const generation = eligibility, permission = authoring;
         const valid = () => eligibility === generation && authoring === permission && session.alive() && io.canWrite() && sameOwed();
-        void io.commit.recover({ ...e, commit: e.commit }, valid).then(settled => {
+        let told: typeof recovering = null;
+        void io.commit.recover({ ...e, commit: e.commit }, valid, (from, to) => {
+          recovering = told = { cueId: e.cueId, from, to };
+        }).then(settled => {
           if (settled) clear();
-        }, () => {});
+        }, () => {}).finally(() => {
+          if (recovering === told) recovering = null;
+        });
         return;
       }
       const cue = io.record(e.cueId);

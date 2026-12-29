@@ -34,6 +34,7 @@ import type { ReplayItem } from './outputRecovery';
 import type { AirPart } from './playoutSession';
 import { oidOf } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
+import { sinceCleared } from './airSince.ts';
 import { epochTag, ranFor, readRun } from './runReport.ts';
 
 /** Per graphic that can take itself off: its main group, and the state that group rests in off air. */
@@ -100,7 +101,7 @@ export function judgeSelfClear(air: AirPart, graphics: readonly string[] = [...O
 function clear(air: AirPart, graphic: string): AirPart {
   const cue = air.liveCue[graphic];
   if (!cue) return air;
-  return withPart({ ...air, liveCue: withLiveCue(air.liveCue, graphic, null) }, { cleared: { ...partOf(air).cleared, [graphic]: cue } });
+  return withPart({ ...sinceCleared(air, graphic), liveCue: withLiveCue(air.liveCue, graphic, null) }, { cleared: { ...partOf(air).cleared, [graphic]: cue } });
 }
 
 function putBack(air: AirPart, graphic: string): AirPart {

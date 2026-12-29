@@ -256,7 +256,7 @@ export interface CurrentMatchControl {
 }
 
 /** The current match picker on a bracket source's line: the matches its last good read offered. */
-function CurrentMatchPicker({ source, status, control }: { source: ShowSource; status: SheetStatus | undefined; control: CurrentMatchControl }) {
+function CurrentMatchPicker({ source, status, control, off }: { source: ShowSource; status: SheetStatus | undefined; control: CurrentMatchControl; off: boolean }) {
   const choices = status?.choices ?? [];
   const value = control.get(source.id) ?? '';
   // A held pick stays shown, with None, even while the feed offers no matches.
@@ -264,6 +264,7 @@ function CurrentMatchPicker({ source, status, control }: { source: ShowSource; s
   return (
     <select
       value={value}
+      disabled={off}
       onChange={(e) => control.pick(source.id, e.target.value === '' ? null : e.target.value)}
       aria-label="Current match"
       data-testid="source-current-match"
@@ -280,8 +281,18 @@ function CurrentMatchPicker({ source, status, control }: { source: ShowSource; s
   );
 }
 
+const PROBLEMS_SHOWN = 4;
+
+/** What a source's read could not use, a sentence each: the first few, and how many more there are. */
+export const problemWords = (status: SheetStatus | undefined): string[] => {
+  const all = status?.problems ?? [];
+  const more = all.length - PROBLEMS_SHOWN;
+  // One more takes the place of its own count.
+  return more > 1 ? [...all.slice(0, PROBLEMS_SHOWN).map((p) => `${p}.`), `And ${more} more.`] : all.map((p) => `${p}.`);
+};
+
 /** One source's line in the data panel: name, status, stale, the fix when it fails, and Pause. */
-export function SourceLine({ show, setShows, source, store, currentMatch }: { show: Show; setShows: (shows: Show[]) => void; source: ShowSource; store: SourceStatusStore; currentMatch?: CurrentMatchControl }) {
+export function SourceLine({ show, setShows, source, store, currentMatch, matchOff = false }: { show: Show; setShows: (shows: Show[]) => void; source: ShowSource; store: SourceStatusStore; currentMatch?: CurrentMatchControl; matchOff?: boolean }) {
   const { status, now } = useSourceStatus(store, source.id);
   // Outside the Data workspace's AccountAuthoringGate (the header panel, the live dock), so it
   // follows the same rule itself: no Pause or Resume while account editing is paused (#2405).
@@ -302,11 +313,11 @@ export function SourceLine({ show, setShows, source, store, currentMatch }: { sh
         {source.paused ? 'Resume' : 'Pause'}
       </button>
       <FileAskButton production={show.id} source={source} status={status} store={store} />
-      {currentMatch && <CurrentMatchPicker source={source} status={status} control={currentMatch} />}
+      {currentMatch && <CurrentMatchPicker source={source} status={status} control={currentMatch} off={matchOff} />}
       {/* The file's one click says the fix itself. */}
       {status?.state === 'failing' && status.fix && !fileAsk(status.error) && <span className="status-warn" data-testid="source-fix"> {status.fix}</span>}
-      {status?.problems.map((p) => (
-        <span key={p} className="status-warn" data-testid="source-problem"> {p}.</span>
+      {problemWords(status).map((p) => (
+        <span key={p} className="status-warn" data-testid="source-problem"> {p}</span>
       ))}
     </div>
   );

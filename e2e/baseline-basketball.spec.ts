@@ -170,9 +170,13 @@ test('similar team names stay readable without moving the scoring buttons', asyn
     await page.setViewportSize({ width, height: 720 });
     await scores.scrollIntoViewIfNeeded();
     for (const name of names) {
-      const label = scores.getByText(name, { exact: true });
-      await expect(label).toBeVisible();
-      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+      // Alike at the start, so the middle may be cut: the word that tells them apart is read whole, and the
+      // whole name is the row's name and its hover.
+      const label = scores.getByRole('group', { name, exact: true }).getByTitle(name, { exact: true });
+      const apart = label.locator('.end');
+      await expect(apart).toHaveText(name.split(' ').at(-1)!);
+      await expect(apart).toBeVisible();
+      expect(await apart.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
     }
     if (width === 1280) expect(await positions()).toEqual(before);
   }

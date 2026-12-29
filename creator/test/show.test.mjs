@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, changes, changeWords, count, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, strip, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -50,6 +50,23 @@ test('the strip follows the running order, with a place for what is not made', (
   assert.deepEqual(strip(rundown, [...there, ...graphics('Table')]).map(({ title }) => title), ['Title', 'Name', 'Table', 'Extra']);
 });
 
+test('the cues of a graphic for the screen, and what each puts on the picture', () => {
+  const rundown = {
+    cues: [row('Name', 'Host', { values: { f0: 'Anna\nVirtanen', f1: '', f2: '#ff0000', f3: 'images/anna.png', f4: 7, f5: ['no'] } }), light('Light'), row('Title'), row(' Name ', '', { values: { f0: 'Lina\u202E', gone: 'x' } }), row('Name', 'Bare')],
+    devices, data: { home: { name: 'Kettula' }, list: {} }, bindings: { ' Name ': { f1: 'home.name', f6: 'list', f7: 'no.where' } },
+  };
+  assert.deepEqual(cuesOf(rundown, 'Name'), [{ label: 'Host', says: 'Anna Virtanen · 7' }, { label: 'Name', says: 'Lina⟨U+202E⟩ · x' }, { label: 'Bare', says: '' }]);
+  // The words of an only cue stand below the picture.
+  assert.deepEqual([cuesOf(rundown, 'Title'), cuesOf(rundown, 'Other'), cuesOf(null, 'Name')], [[], [], []]);
+  const own = { f0: 'Name', f1: 'Team', f4: '1', f6: 'a', f7: 'b' };
+  assert.deepEqual(valuesOfCue(rundown, 'Name', 0, own), { f0: 'Anna\nVirtanen', f1: 'Kettula', f4: '7', f6: 'a', f7: 'b' });
+  assert.deepEqual(valuesOfCue(rundown, 'Name', 2, own), { ...own, f1: 'Kettula' });
+  assert.deepEqual(valuesOfCue({ cues: rundown.cues }, 'Name', 1, own), { ...own, f0: 'Lina\u202E' });
+  // A list of plain values has a line for each, as in Studio.
+  assert.equal(valuesOfCue({ ...rundown, data: { news: ['First', 2] }, bindings: { Name: { f0: ' news ' } } }, 'Name', 0, own).f0, 'First\n2');
+  assert.deepEqual([valuesOfCue(rundown, 'Name', 3, own), valuesOfCue(null, 'Name', 0, own)], [null, null]);
+});
+
 test('one title for two graphics is told, and versions of one graphic are not two', () => {
   assert.deepEqual(doubles([{ title: 'Name' }, { title: 'Name ' }, { title: 'Title' }]), ['Name']);
   assert.deepEqual(doubles([{ title: 'Name', set: 'one' }, { title: 'Name', set: 'one' }]), []);
@@ -65,6 +82,28 @@ test('the finished shows have no fault, and their equipment and clip are read', 
   const rows = rowsInStudio(rundown, made.map(({ name }) => name));
   assert.deepEqual(rows[6], { row: 6, label: 'Goal light', note: 'Not tested yet.', folder: 'Goal moment', needs: 'approval', kind: 'osc', to: 'Lighting desk, 192.168.1.50, port 53000', take: '/cue/goal/start' });
   assert.deepEqual(waiting(rundown, rows), [{ folder: 'Goal moment', graphics: ['Goal'], for: ['Goal light'] }]);
+});
+
+test('a cue that only shows a graphic goes by its name when nobody wrote another', async (t) => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-show-'));
+  t.after(() => fs.rmSync(at, { recursive: true, force: true }));
+  // As an agent wrote it: two cues without a name, and a light that has to have one.
+  fs.writeFileSync(path.join(at, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Goal', note: 'Next' }, { graphic: 'Title', label: '' }, { graphic: 'Goal', label: 'Again' }, light('Light')], devices }));
+  const read = await readRundown(at);
+  assert.deepEqual([labels(read), fault(read, ['Goal', 'Title'])], [['Goal', 'Title', 'Again', 'Light'], null]);
+  fs.writeFileSync(path.join(at, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Goal', label: 5 }, { osc: { device: 'Desk', address: '/go' } }], devices }));
+  const odd = await readRundown(at);
+  assert.match(fault(odd, ['Goal']).text, /^Row 1 .*needs a `label`/);
+  assert.match(fault({ ...odd, cues: odd.cues.slice(1) }, ['Goal']).text, /^Row 1 .*needs a `label`/);
+});
+
+test('a text that was replaced is named for as long as a cue says it and the graphic does not', () => {
+  const rundown = { cues: [row('Topic', 'One', { values: { f0: 'Sleep' } }), row('Topic', 'Two', { values: { f0: 'Bread' } })] };
+  const known = [{ title: 'Topic', label: 'One', text: 'Sleep' }, { title: 'Topic', label: 'One', text: 'Sleep' }, { title: 'Topic', label: 'Two', text: 'Music' }, { title: 'Gone', label: 'One', text: 'Sleep' }];
+  assert.deepEqual(stillOld(rundown, known, { Topic: { f0: 'Buses' } }), [known[0]]);
+  // Undo brought the old text back, or the cue was changed.
+  assert.deepEqual(stillOld(rundown, known, { Topic: { f0: 'Sleep' } }), []);
+  assert.deepEqual(stillOld({ cues: [row('Topic', 'One', { values: { f0: 'Buses' } })] }, known, { Topic: { f0: 'Buses' } }), []);
 });
 
 test('a fault names its row in the file, and a name must be one row in the whole file', () => {

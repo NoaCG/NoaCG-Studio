@@ -458,7 +458,16 @@ async function studio() {
   await until(() => window.locator('#panels iframe').count(), 1);
   await window.click('#tostudio');
   await window.click('#studioplan button:has-text("Sign in")');
-  await window.waitForSelector('#signed:has-text("Signed in")');
+  const whose = '#account:has-text("Signed in as anna@example.org")';
+  await window.waitForSelector(whose);
+  await window.click('#signout');
+  await window.waitForSelector('#signed:has-text("Signed out here. NoaCG Studio did not confirm it")');
+  assert.equal(await window.locator('#account').isVisible(), false);
+  await see('5a0 signed out');
+  await window.click('#studioplan button:has-text("Sign in")');
+  await window.waitForSelector(whose);
+  await window.click('#otheraccount');
+  await window.waitForSelector(whose);
   await window.waitForSelector('#studioplan:has-text("This sends your graphics and the rundown")');
   await see('5a signed in');
   assert.equal(await window.inputValue('#production'), 'Evening news');
@@ -543,6 +552,8 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
   // What the update takes away is named before it.
   await window.waitForSelector('#studioplan:has-text("“lower-third” loses Company")');
+  // So is a field that means something else now, while a cue there keeps its value.
+  await window.waitForSelector('#studioplan:has-text("In “lower-third”, “Guest” is now “")');
   await see('5c2 update');
   assert.equal(fs.existsSync(added), false);
   // It stops half way, says how far it came, and does the rest.
@@ -567,6 +578,8 @@ async function studio() {
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan:has-text("not changed from here")');
   assert.deepEqual(await window.locator('#studioplan .row button').allInnerTexts(), ['Add again']);
+  await window.click('#studioplan button:has-text("Add again")');
+  await window.waitForSelector('#studioplan:has-text("as new. What is in the rundown already stays there as it is")');
   await see('5d2 published');
   // The file goes where the person says, and the list tells that it is there.
   const out = path.join(root, 'strap for air.zip');
@@ -916,6 +929,17 @@ async function own() {
   // Nobody wrote a message here, and the check of that edit still has a word.
   await window.waitForSelector('#state.good:has-text("Checked, no problem found")');
   await see('11 standings');
+  // A table has no states, so it cannot say that it is off air. Its last press does, and Refresh leaves it on.
+  const onAir = () => graphicFrame().locator('body').evaluate((body) => [...body.querySelectorAll('*')].some((one) => !one.children.length && /home united/i.test(one.textContent) && one.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  const its = window.frameLocator('#panels iframe');
+  const off = () => window.frames().find((one) => one.url().includes('controlpanel.html')).evaluate(() => document.body.classList.contains('creator-off'));
+  await until(onAir, true);
+  await its.locator('.actions button:has-text("Stop")').click();
+  await until(off, true);
+  await until(onAir, false);
+  await its.locator('.actions button:has-text("Play")').click();
+  await until(off, false);
+  await until(onAir, true);
 
   await window.click('#home');
   await window.click('#earlier button:has-text("Old show")');
@@ -926,6 +950,76 @@ async function own() {
   await window.click('#home');
   await window.waitForSelector('#list button:has-text("Old show")');
   assert.equal(await window.isVisible('#earlier'), false);
+}
+
+/** A new computer: Creator opens with a small finished show, also while the site cannot be reached.
+ *  Its color changes in all graphics at once, and Basics stands on the canvas of an empty project. */
+async function firstShow(kept, site) {
+  const fresh = path.join(root, 'new computer');
+  fs.cpSync(kept, path.join(fresh, 'data', 'page'), { recursive: true });
+  fs.writeFileSync(path.join(fresh, 'no-agent'), '');
+  await open({ CREATOR_TEST: fresh, CREATOR_FIRST: 'show', NOACG_URL: site });
+  await window.click('#without');
+  await window.waitForSelector('#strip button:has-text("Thank you")', { timeout: 60_000 });
+  // Nobody can make anything there without an agent, and one button says so. The others have their whole name.
+  await window.waitForSelector('#noagent:has-text("With an agent, you say here what to make or change.")');
+  for (const button of await window.locator('#write button:visible, #nobody').all()) assert.ok(await button.evaluate((one) => [one, ...one.querySelectorAll('span')].every((part) => part.scrollWidth <= part.clientWidth + 1)), 'a button is cut');
+  await see('9a0 no agent yet');
+  await window.click('#nobody');
+  await window.click('#options button:text-is("Install")');
+  await window.waitForSelector('#options .steps');
+  await see('9a1 getting one from there');
+  await window.keyboard.press('Escape');
+  fs.rmSync(path.join(fresh, 'no-agent'));
+  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await until(() => window.isVisible('#noagent'), false);
+  const { project: { name }, graphics } = await view();
+  assert.deepEqual([name, graphics.map(({ title }) => title)], ['My first show', ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']]);
+  const show = path.join(fresh, 'documents', name);
+  const colors = (at) => [...new Set(fs.readdirSync(at, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => /--accent: ([^;]+)/.exec(fs.readFileSync(path.join(at, one.name, 'css', 'template.css'), 'utf8'))[1]))];
+  await see('9a the first show');
+  await window.click('#strip button:has-text("Topic")');
+  await window.click('#totune');
+  await window.waitForSelector('#everywhere:has-text("In all 8 graphics") input:checked');
+  await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
+  await until(async () => colors(show).join(), '#7b2cbf');
+  await until(() => window.getAttribute('#undo', 'title'), 'Your color: #7b2cbf in 8 graphics');
+  await window.click('#undo');
+  await until(async () => colors(show).join(), '#0c5a49');
+  await window.uncheck('#everywhere input');
+  await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
+  await until(async () => colors(show).sort().join(), '#0c5a49,#7b2cbf');
+  // No other graphic has this color any more, and the letters on the plate follow it without a new start.
+  await until(() => window.evaluate(() => document.getElementById('everywhere').previousElementSibling.innerText.trim().split('\n')[0]), 'The second plate');
+  await window.fill('#rows input[type=color] >> nth=0', '#ffee88');
+  await until(() => graphicFrame().locator('.topic-top').evaluate((plate) => getComputedStyle(plate).color), 'rgb(19, 32, 28)');
+  await see('9b one color for all');
+
+  // The next project is empty, and Basics is one press away.
+  await window.click('#home');
+  await window.waitForSelector('#list button:has-text("My first show")');
+  await window.click('#newproject');
+  await window.fill('#name', 'Harbour');
+  await window.click('#new button');
+  await window.waitForSelector('#basics .drawn');
+  await see('9c Basics on an empty canvas');
+  await window.click('#basics');
+  await window.waitForSelector('#kits .first:has-text("Add 8")');
+  await window.check('#kits [aria-label="Red"]');
+  await until(() => window.inputValue('#kits .look select'), 'Outfit');
+  await until(() => window.evaluate(() => [...document.fonts].some(({ family, status }) => family === 'Outfit' && status === 'loaded')), true);
+  await window.selectOption('#kits .look select', 'Sora');
+  await window.check('#kits [aria-label="Yellow on dark"]');
+  assert.equal(await window.inputValue('#kits .look select'), 'Sora');
+  await window.waitForTimeout(300);
+  await see('9d Basics');
+  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"])').all()) await box.uncheck();
+  await window.click('#kits .first:has-text("Add 2")');
+  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Name,Title', 60);
+  assert.equal(await window.isVisible('#basics'), false);
+  assert.deepEqual(colors(path.join(fresh, 'documents', 'Harbour')), ['#ffd21f']);
+  await app.close();
+  return fs.readdirSync(show, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => path.join(show, one.name));
 }
 
 try {
@@ -953,6 +1047,16 @@ try {
   assert.equal(await window.isVisible('#projects'), false);
   await until(focused, 'Install');
   await see('0a not installed');
+  // The line for this computer opens under it, and goes to the clipboard.
+  await window.keyboard.press('Enter');
+  await until(focused, 'Copy');
+  await window.keyboard.press('Enter');
+  await window.waitForSelector('#needed .steps button:has-text("Copied")');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'echo "stand-in" | sh');
+  await see('0a1 how to get it');
+  await window.click('#needed button:text-is("Install")');
+  await until(() => window.locator('#needed .steps').count(), 0);
+  await window.focus('#needed button:text-is("Install")');
   // Everything there works without a mouse, also the way past it and back.
   await window.keyboard.press('Tab');
   await until(focused, 'Look again');
@@ -1032,6 +1136,23 @@ try {
   await until(() => window.inputValue('#message'), `Change the buttons of “${(await view()).graphics[0].title}”: `);
   await see('1b2 the buttons');
   await window.fill('#message', '');
+  // And one press for its movement, which is not offered to a person who chose little of it.
+  const better = window.locator('#talk .done button:has-text("Better movement")');
+  await better.waitFor();
+  for (const [level, offered] of [['Static', 0], ['Essential', 0], ['Auto', 1]]) {
+    await window.click('#style');
+    await window.click(`#styles label:has-text("${level}"):has(input[name="motion"])`);
+    await window.keyboard.press('Escape');
+    await until(() => better.count(), offered);
+  }
+  await see('1b3 better movement');
+  const answers = await window.locator('#talk .done').count();
+  // Pressed twice, it asks once.
+  await better.dblclick();
+  await window.waitForSelector(`#talk .person:has-text("Make the movement of “${(await view()).graphics[0].title}” better: how it comes in")`);
+  await until(() => window.locator('#talk .done').count(), answers + 1);
+  await until(() => better.count(), 0);
+  assert.equal(await window.locator('#talk .person:has-text("Make the movement of")').count(), 1);
   await another();
 
   // Its thinking is there to read along, and one line afterwards.
@@ -1057,6 +1178,12 @@ try {
   assert.deepEqual(await window.locator('#talk .agent').last().locator('a').evaluateAll((all) => all.map((one) => one.href)), ['https://example.org/a_(b)', 'https://example.org/c']);
   await until(async () => (await view()).state, 'idle');
 
+  // A file that is written again with the same words is no change, so nobody has to look at it.
+  await say('Save the same again');
+  await window.waitForSelector('text=It is as it was.');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.locator('#talk .done').last().innerText().then((said) => said.trim()), 'Done');
+
   await say('Show a table');
   await until(() => window.locator('#talk .agent table').last().evaluate((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join('/')).join(' ')), 'Name/Role Aino/Host | Guest Lee/');
   // Between two lines of ``` everything stays as it is.
@@ -1073,7 +1200,7 @@ try {
   await window.click('#style');
   await window.click('#styles label:has-text("Bold")');
   await window.click('#styles label:has-text("Alive")');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   await see('1b style');
   await window.keyboard.press('Escape');
 
@@ -1224,6 +1351,8 @@ try {
   fs.mkdirSync(path.dirname(signedIn), { recursive: true });
   fs.writeFileSync(signedIn, '{}');
   await window.fill('#message', 'Not sent yet');
+  // Typed below the picture, and the box is not left either.
+  await field('f0').fill('Typed and not left');
   await app.close();
   await open();
   await window.waitForSelector('#list button:has-text("Evening news")');
@@ -1234,7 +1363,15 @@ try {
   await window.waitForSelector('text=Not allowed');
   assert.equal(await window.inputValue('#message'), 'Not sent yet');
   await window.fill('#message', '');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await until(shown('#f0'), 'Typed and not left');
+  await until(() => field('f0').inputValue(), 'Typed and not left');
+  assert.deepEqual(files(strap), made);
+  // The words of the files again are nothing typed, also after the list of projects.
+  await field('f0').fill(name);
+  await window.click('#home');
+  await window.click('#list button:has-text("Evening news")');
+  await until(shown('#f0'), name);
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();
@@ -1552,7 +1689,9 @@ try {
   await window.click('#list li button:has-text("Without the site")');
   await window.waitForSelector(`#state.good small:text-is("${line}")`);
   await app.close();
+  const all = await firstShow(kept, nowhere);
   app = null;
+  await Promise.all([0, 1, 2].map(async () => { for (let one = all.pop(); one; one = all.pop()) { const { ok, output } = await noacg(['validate', one]); assert.ok(ok, `${one}: ${output}`); } }));
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   console.log('The whole walk went through.');
 } catch (error) {

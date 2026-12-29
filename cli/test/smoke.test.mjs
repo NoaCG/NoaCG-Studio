@@ -233,6 +233,22 @@ test('a typeless graphic from a field list validates', { skip }, async () => {
   assert.equal(vj.ok, true, `validate not ok: ${JSON.stringify(vj.validation?.merged?.errors)}`);
   const i = await run(['inspect', pkg, '--json']);
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 3);
+
+  // An entrance that only fades gets a hint, which is no finding: the verdict and the exit code stay.
+  // The stylesheet comment that silences it survives the regenerate, so it stays silent.
+  assert.equal(vj.motionHint, undefined);
+  const js = path.join(pkg, 'js', 'template.js');
+  const fade = JSON.stringify({ '#f0': { opacity: [{ time: 0, value: 0 }, { time: 0.4, value: 1 }] }, '#f1': { opacity: [{ time: 0, value: 0 }, { time: 0.4, value: 1 }] } });
+  const source = await fs.readFile(js, 'utf8');
+  const faded = source.replace(/(var NOACG_ANIM = \{[\s\S]*?"layers":\s*)\{[\s\S]*?\n      \}/, (_, before) => before + fade);
+  assert.notEqual(faded, source, 'the scaffold keeps its first step as JSON data');
+  await fs.writeFile(js, faded);
+  const hinted = await run(['validate', pkg, '--json', '--no-bench']);
+  assert.equal(hinted.code, 0, hinted.stderr);
+  assert.match(JSON.parse(hinted.stdout).motionHint, /^a hint, not a fault: everything only fades in/);
+  assert.equal(JSON.parse(hinted.stdout).ok, true);
+  await fs.appendFile(path.join(pkg, 'css', 'template.css'), '\n/* motion: quiet */\n');
+  for (let twice = 0; twice < 2; twice += 1) assert.equal(JSON.parse((await run(['validate', pkg, '--json', '--no-bench'])).stdout).motionHint, undefined);
 });
 
 test('save drives the whole client path and stops at the server', { skip }, async () => {
@@ -457,6 +473,19 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   const i = await run(['inspect', fixture, '--json']);
   assert.equal(i.code, 0, i.stderr);
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 5);
+});
+
+test('one of ours whose graphic.mjs was changed by hand is checked as it is, and says so', { skip }, async () => {
+  const pkg = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-')), 'strap');
+  assert.equal((await run(['scaffold', '--type', 'lower-third', '--design', 'neutral', '--name', 'Strap', '--out', pkg])).code, 0);
+  const at = path.join(pkg, 'strap.ograf.json');
+  const manifest = JSON.parse(await fs.readFile(at, 'utf8'));
+  manifest.v_noacg.componentHash = 'of another script';
+  await fs.writeFile(at, JSON.stringify(manifest));
+  const component = await fs.readFile(path.join(pkg, 'graphic.mjs'), 'utf8');
+  const v = await run(['validate', pkg, '--json']);
+  assert.match(JSON.parse(v.stdout).warnings[0], /changed by hand/, v.stderr);
+  assert.equal(await fs.readFile(path.join(pkg, 'graphic.mjs'), 'utf8'), component);
 });
 
 test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a selection, a tuned value and a validate', { skip }, async (t) => {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
-import { noacg, wentWrong } from '../src/check.mjs';
+import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, whereTo } from '../src/newer.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
@@ -16,7 +16,7 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, shapesOf, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, within } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
@@ -75,7 +75,10 @@ export async function start(options = {}) {
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.
-  const ready = app.isPackaged ? findPath().catch(() => {}) : null;
+  let finding = null;
+  const folders = () => (finding ??= app.isPackaged ? findPath().catch(() => {}).finally(() => { finding = null; }) : null);
+  // On Windows it has the newest ones when it starts.
+  const ready = process.platform === 'win32' ? null : folders();
 
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
@@ -180,7 +183,7 @@ export async function start(options = {}) {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
+      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), browser: hasBrowser(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
@@ -231,7 +234,8 @@ export async function start(options = {}) {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
       if (!canceled) { await bench.projects.moved(String(id), filePaths[0]); await bench.open(String(id)); }
     },
-    agents: () => bench.findAgents(),
+    // An agent that was installed just now can stand in a folder that is new too.
+    agents: async () => { await folders(); await bench.findAgents(); },
     agent: (id) => bench.pickAgent(String(id)),
     models: () => bench.askModels(),
     model: (value) => bench.pickModel(String(value)),
@@ -250,6 +254,8 @@ export async function start(options = {}) {
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
+    rule: (was, rule) => bench.house.set(was === null ? null : String(was), String(rule)),
+    rules: (text, follow) => bench.house.take(String(text), follow === true),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
     send: async (text, points = [], versions = false, { fresh = false, on = null } = {}, project) => {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));
@@ -278,6 +284,11 @@ export async function start(options = {}) {
     more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
     press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
+    /** Shows a cue of a graphic on its picture. Nothing is written, and the boxes below keep what is in them. */
+    showcue: async (name, at, saw) => {
+      const values = await bench.valuesOfCue(String(name), Number(at), saw);
+      return Boolean(values && await answerOf(panelOf(name), showCue(values)));
+    },
     /** A field that the person names, or takes away again. */
     field: (name, field, there) => bench.nameField(String(name), String(field), there === true),
     /** What the person typed for a graphic that was made elsewhere. */
@@ -293,7 +304,7 @@ export async function start(options = {}) {
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
     /** What can be changed of a graphic with sliders and lists, and one such change. */
     tuned: (graphic) => bench.tuned(String(graphic)),
-    tune: async (graphic, change) => { await bench.tune(String(graphic), Object(change)); return true; },
+    tune: async (graphic, change, everywhere) => { await bench.tune(String(graphic), Object(change), everywhere === true); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
   const answer = async (event, work, ...args) => {
@@ -313,7 +324,11 @@ export async function start(options = {}) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
       if (one.elsewhere) { void answerOf(child, hearClicks()); void templates.loaded(one).catch(() => { /* it is gone */ }); continue; }
-      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void answerOf(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
+      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) {
+        // Without the files' values nobody knows whether the typed ones still fit. It is asked again when it has loaded again.
+        const about = await bench.valuesOf(one.name).then((files) => [files, bench.typedIn(one.name)]).catch(() => [{}]);
+        void answerOf(child, panelLook(...about));
+      }
       else {
         void answerOf(child, hearClicks());
         if (!one.panel) void answerOf(child, firstPlay());

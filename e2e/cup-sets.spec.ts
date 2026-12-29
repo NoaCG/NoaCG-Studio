@@ -140,4 +140,22 @@ test('Home Ground is found and created, its sheet fills the match, and its butto
   await page.getByRole('button', { name: 'Start clock' }).click();
   await expect(air.locator('#digits')).toHaveText(/^45:0[1-9]$/);
   await celebrate(page, ['Goal', 'Card', 'Substitution'], 'Goal LIN');
+
+  // A substitution without a name is warned of on its row, its pin and beside its boxes, and still plays (#4831).
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.getByText('Substitution', { exact: true }) });
+  const chip = page.getByTestId('pin-chip').filter({ hasText: 'Substitution' });
+  await row.getByTestId('select-cue').click();
+  await expect(row.getByTestId('cue-empty-mark')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Off player' }).fill('');
+  await expect(row.getByTestId('cue-empty-mark')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'On player' }).fill('');
+  await expect(page.getByTestId('cue-empty')).toHaveText('No names filled in');
+  await expect(row.getByTestId('cue-empty-mark')).toHaveAttribute('title', 'No names filled in');
+  await expect(chip.getByTestId('pin-empty')).toHaveAttribute('title', 'No names filled in');
+  await page.screenshot({ path: testInfo.outputPath('no-names.png') });
+  await chip.getByTestId('pin-play').click();
+  await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Substitution"]').locator('#board')).toBeVisible();
+  await page.getByRole('textbox', { name: 'On player' }).fill('Theo Marsh');
+  await expect(page.getByTestId('pin-empty')).toHaveCount(0);
+  await expect(page.getByTestId('cue-empty')).toHaveCount(0);
 });

@@ -12,6 +12,7 @@ import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ogr
 import type { VoteMark } from './voteMark';
 import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
+import type { FolderEnds } from './folderEnds';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
@@ -21,6 +22,7 @@ import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/produ
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { adjustedValue } from './adjustedValue.ts';
+import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
@@ -580,6 +582,47 @@ export function isEventLegal(
   return Object.entries(perGroup).some(([groupId, froms]) => froms.includes(groups[groupId]));
 }
 
+/** event -> group -> the state the event does nothing in -> the one press that opens the way. */
+export type EventOpeners = Record<string, Record<string, Record<string, string>>>;
+
+/**
+ * WHICH PRESS A GREYED BUTTON WAITS FOR: Half-time does nothing while the clock runs, and Stop clock
+ * is what it waits for. Read off the same arrows as `eventLegality`. Named only when exactly one of
+ * the graphic's own buttons leads there; never a destructive one, never one that changes a value on
+ * air by itself (Undo break takes HT off), and never the waiting button's opposite, which its press
+ * would only offer again (Start clock is no way to Stop clock).
+ */
+export function eventOpeners(js: string): EventOpeners {
+  const out: EventOpeners = {};
+  const buttons = eventButtons(js);
+  const openers = buttons.filter((b) => !b.destructive && !b.adjust && !b.set && !b.add && !b.remove);
+  for (const group of parseAnimData(js)?.machine?.groups ?? []) {
+    const arrows = group.transitions.filter((t) => t.trigger === 'operator');
+    const fires = (event: string, from: string) => arrows.some((t) => t.event === event && t.from === from);
+    for (const { event } of buttons) {
+      const own = arrows.filter((t) => t.event === event);
+      for (const { id } of own.length > 0 ? group.states : []) {
+        if (fires(event, id)) continue;
+        const ways = openers.filter((b) => arrows.some((t) => t.event === b.event && t.from === id && own.some((o) => o.from === t.to && !fires(b.event, o.to))));
+        if (ways.length === 1) ((out[event] ??= {})[group.id] ??= {})[id] = ways[0].event;
+      }
+    }
+  }
+  return out;
+}
+
+/** The press `event` waits for where the graphic is now, or undefined when no one press opens the
+ *  way. (productionControllerHtml.ts restates it, as it does `isEventLegal`.) */
+export function openerOf(openers: EventOpeners, event: string, state: { groups?: Record<string, string> } | null | undefined): string | undefined {
+  const groups = state?.groups;
+  if (!groups) return undefined;
+  const found = new Set(Object.entries(openers[event] ?? {}).flatMap(([id, at]) => at[groups[id]] ?? []));
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/** Every arranged control, wherever it is drawn. */
+export const allControls = (c: ArrangedControls): ArrangedControl[] => [...c.pinned, ...c.sections.flatMap(([, own]) => own), ...c.more];
+
 /**
  * Is this button's option ON AIR? A choice's buttons all stay pressable (data can show an option
  * the machine is not on, #2703), so the machine cannot say which one is up; the graphic's answer
@@ -742,6 +785,16 @@ export function advanceTarget(
 }
 
 /**
+ * Whether this press ends the graphic as it stands: the operator event it fires, or null for » Next,
+ * takes the main group from the reported state to its exit or back to off (`selfClearing`). False
+ * until the graphic has reported.
+ */
+export function pressEnds(js: string, state: { groups?: Record<string, string> } | null | undefined, event: string | null): boolean {
+  const main = machineOf(js)?.groups[0];
+  return !!main && endsCard(main, state?.groups?.[main.id], event);
+}
+
+/**
  * The words » Next wears for its target: the control's word when the arrow is one, as the ⚡
  * button wears it (the answer board's `judge` reads "Reveal correct", or the production's rename
  * of it - pass the ARRANGED controls), else the state's own name. A plain `next` arrow is no
@@ -755,8 +808,7 @@ export function advanceLabel(
 ): string | null {
   const target = advanceTarget(js, state);
   if (!target) return null;
-  const all = [...controls.pinned, ...controls.sections.flatMap(([, c]) => c), ...controls.more];
-  const control = target.event && target.event !== 'next' ? all.find((c) => c.button.event === target.event) : undefined;
+  const control = target.event && target.event !== 'next' ? allControls(controls).find((c) => c.button.event === target.event) : undefined;
   if (control) return control.label;
   const group = machineOf(js)?.groups[0];
   return (group && names[group.id]?.[target.state]) || target.state;
@@ -834,13 +886,17 @@ export type ControlMessage =
   // applies `appearance` as it is.
   // `follow` (#3085, migration 0139): beside `typed`, the mark that hands the graphic's follow to the
   // server (control/typedFollow.ts). Renderers never read it.
+  // `run` (#4861): the cue a Take is of, for a clock that starts over with each (`data-new-run`,
+  // ./matchClockWire.ts `runOf`). A receiver that does not know it reads a resend, as before.
   // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
   // press (./voteMark.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; vote?: VoteMark }
+  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }
-  | { t: 'stop'; sound?: false }
+  // `ends`: the Out or All out that wrote it also ends waiting folders (./folderEnds.ts); renderers
+  // never read it. A cue marker carries it too, and a Take's the ending presses its page had `seen`.
+  | { t: 'stop'; sound?: false; ends?: FolderEnds }
   // `after` is the rebuild's own, never on the wire (./outputRecovery.ts `stepsBack`).
   | { t: 'next'; after?: number }
   // `step` (#1775, migration 0166): one step of an imported OGraf package, Back, a Goto or a step that

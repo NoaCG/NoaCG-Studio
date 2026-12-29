@@ -10,8 +10,56 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.26.0 - 2026-12-29
 
+- **Your Photoshop file becomes a graphic with its layers.** `noacg psd design.psd --out design` writes an SVG with the
+  same layers, names and groups, ready for `noacg scaffold --svg`. Texts in one style stay text, so they become fields;
+  shapes in one colour stay shapes; everything else is a picture. The report says what each layer became, names what is
+  not as it was in Photoshop (clipping, drawn masks, shadows and other effects are not kept yet) and compares the
+  graphic with the finished picture inside the file. PSD and PSB, up to 200 MB and 300 layers. The file is read on your
+  computer and is not sent anywhere. An agent on an MCP server started with `--root` has it as `psd`.
+- **`noacg fonts add` brings the slanted faces your artwork uses.** A text in a slanted face got a tilted upright one,
+  which is wider.
+- **Tightly set lines stay tight.** A title on two lines, set closer than its own size, was pulled apart on air.
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
+- **A new stinger replaces an earlier one only when it is whole.** `noacg stinger` deleted the earlier pictures
+  before it wrote the new ones, so a full disk or a stop halfway left half a stinger. It now writes the new one beside
+  the earlier one, a movie too, and changes them at the end. While a mixer on Windows has the earlier one open, that
+  one stays as it is, and the command says which file to close.
+- **`noacg stinger` says when nobody has tried its files on that mixer.** That is so for vMix and every ATEM: the
+  files and the steps follow the makers' manuals. OBS and CasparCG are tried.
+- **A button says what it sent, and when that was empty.** "Reveal" on a winner graphic answered `done` while its name
+  field was empty, so the picture showed no name and the agent reported it as working. The answer is now `done. It sent
+  f1 Winner (empty).` An agent that tries to give such a button a value is told that such a value is the cue's, and in
+  a practice how to change it there.
+- **A press that the page did not take in time says that nothing ran,** and to look before pressing again. It was
+  refused without a word about what to do next.
+- **A browser that a sandbox stops is no longer called missing.** `noacg doctor` told you to install Chrome on a
+  computer that has it. It now says that Chrome is installed but could not start, and that the agent has to ask to run
+  the command outside its sandbox. The README has the two Codex settings that let it ask, and the guide tells agents to
+  say what each command does when they ask you.
+
+## 0.25.0 - 2026-12-28
+
+This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons
+that fail in a live match, puts your own values into a practice, and ends commands that hung. Update, and nothing else
+changes by itself. The two notes about clocks say what a graphic you already have needs.
+
+- **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
+  result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
+  production page, and it now uses `noacg operate update "<cue>" --set f3=38.42` (also with take and retake). The practice
+  forgets the value when it ends. Outside a practice, and on air, it is refused.
+- **The next competitor no longer starts with the last one's time.** On a run clock with a cue for each competitor, taking
+  the next cue showed the time the last run stopped at. The guide now tells agents to write `data-new-run` on such a
+  clock: another cue then starts at its own time, and the same cue keeps its result until another is taken. A match
+  clock is as before. A graphic you already have needs it added, and its production published again.
+- **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
+  block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
+  `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,
+  and the exit code stays the same. For a graphic that is meant to be quiet, write "motion: quiet" in a comment of its
+  stylesheet and the line does not come back.
 - **A clock that counts up can say where it stops.** A period that ends at 20:00 stood still in the picture while the
   controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
   `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on
@@ -29,6 +77,9 @@ internal names.
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+- **`validate` names two button faults that a live match shows.** A second penalty for the same player did not appear,
+  because only typing started it and the same number typed again changes nothing. And one team had three names on the
+  buttons, such as "Goal A", "-1 Home" and "Clear KET 1". Both are warnings, and the guide tells your agent what to do.
 - **Your agent thinks of a table that orders itself for a small ranking too,** and for our ready standings designs. A
   team that is lit stays lit when the rows move.
 

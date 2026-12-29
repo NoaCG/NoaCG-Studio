@@ -355,8 +355,12 @@ export interface Fake {
   lengths: Record<string, number>;
   /** The server refuses this action: its sentence, else null. Checked once the action is recorded. */
   refuse: (action: FakeAction) => string | null;
+  /** What `refuse` says is no refusal: the server did not answer in time and may still do it. */
+  unanswered: boolean;
   /** Awaited before the action is answered, so a spec can hold one in flight. */
   gate: (action: FakeAction) => Promise<void> | void;
+  /** Holds an accepted action's answer: it has run, and so may the ones after it. */
+  answer: (action: FakeAction) => Promise<void> | void;
   /** The server refuses `INFO` for the channel, as for a channel it does not have. */
   refuseState: boolean;
   /** Puts a web page on a slot (`1-20`) as another operator would, or clears it. */
@@ -400,7 +404,9 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
     capabilities: ['state', 'end', 'fade', 'trim', 'level', 'sequence'],
     lengths: {},
     refuse: () => null,
+    unanswered: false,
     gate: () => {},
+    answer: () => {},
     refuseState: false,
     ...init,
     showPage: (addr, url) => {
@@ -572,7 +578,7 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       const refused = fake.refuse(a);
       // The real Bridge hands on CasparCG's status line with its sentence, as `raw`.
       const raw = /\b\d{3} [A-Z]+(?: [A-Z]+)*/.exec(refused ?? '')?.[0];
-      if (refused) return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: refused, ...(raw ? { raw } : {}) } });
+      if (refused) return json(route, { ok: false, v: 2, error: { hop: 'target', code: fake.unanswered ? 'uncertain' : 'refused', detail: refused, ...(raw ? { raw } : {}) } });
       if (a.verb === 'pause' || a.verb === 'resume') {
         const run = fake.runs[addr];
         if (run && a.verb === 'pause' && run.pausedAt === undefined) run.pausedAt = now();
@@ -611,7 +617,9 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
         }
       }
       if (a.verb === 'out' || a.verb === 'clear') fake.runs[addr] = undefined;
-      return json(route, { ok: true, v: 2, raw: '202 OK', generation: fake.generation[addr], session: fake.session, ...(instance ? { instance } : {}) });
+      const generation = fake.generation[addr];
+      await fake.answer(a);
+      return json(route, { ok: true, v: 2, raw: '202 OK', generation, session: fake.session, ...(instance ? { instance } : {}) });
     }
     return json(route, { ok: true, v: 2, items: [] });
   });

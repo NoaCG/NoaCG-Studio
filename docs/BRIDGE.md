@@ -551,6 +551,14 @@ say yes, and a cue that already carries a setting the running Bridge or its serv
 cannot be taken and says why: it is never sent the old way with the setting dropped. A Bridge from
 before 0.4.2 sends neither list, and the page then counts a clip from its own Take and says so.
 
+**An Out that names its playback** (feature `out-guard`, #4863). On CasparCG an `out` may carry
+`expectedInstance`, the id the Take answered with, and `expectedCue`, its cue. The Bridge then compares
+them, in the slot's queue, with what it started there and with one quick reading of the layer (250 ms at
+most). When something else is on, it sends nothing and answers `replaced` on the `agent` hop. What it
+cannot tell never stops an Out. An `out` without the names, as All out sends, clears whatever is there.
+A Bridge without the word refuses the names, so the page leaves them out. The rules are in
+`docs/work-specs/live-publishing/evidence/fix-4863.md`.
+
 **`SlotState`**, per layer, in the protocol's words rather than CasparCG's: `producer` (`video`,
 `still`, `colour`, `html`, `empty`, `other`), `file`, a clip's `segment` (its start in the file and
 its length, seconds) and `position` (seconds into the SEGMENT, never into the file), `paused`,

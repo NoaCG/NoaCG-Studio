@@ -53,6 +53,13 @@ test('one never answered holds until its cue is up, or its command can no longer
   assert.deepEqual(now(), {});
 });
 
+test('one that landed is over, also when Outs sent after it were not answered (#4830)', async () => {
+  const { take, now, timers } = bench();
+  await take('Score', 'c1').answer({ ok: true, uncertain: true });
+  assert.deepEqual(now(), {});
+  assert.equal(timers.size, 0);
+});
+
 test('a newer Take still being sent is what is said, and a listener hears only changes', async () => {
   const { takes, take, now } = bench();
   let heard = 0;
@@ -67,4 +74,34 @@ test('a newer Take still being sent is what is said, and a listener hears only c
   assert.deepEqual(now(), { Score: 'unanswered' });
   takes.dispose();
   assert.deepEqual(now(), {});
+});
+
+test('an Out that landed ends the unanswered Takes pressed before it, and none pressed after it (#4924)', async () => {
+  const { takes, take, now, timers } = bench();
+  const early = take('Score', 'c1');
+  const landed = takes.before('Score');
+  // Answered as lost only while the Out is on its way: the Out is still after it.
+  await early.answer({ ok: false, uncertain: true });
+  const later = take('Score', 'c2');
+  await take('Strap', 'c3').answer({ ok: false, uncertain: true });
+  landed();
+  assert.deepEqual(now(), { Score: 'sending', Strap: 'unanswered' });
+  await later.answer({ ok: false, uncertain: true });
+  landed();
+  assert.deepEqual(now(), { Score: 'unanswered', Strap: 'unanswered' });
+  assert.equal(timers.size, 2, 'the older Take\'s timer is gone');
+});
+
+test('the newest Take of a graphic is the one that may hold it, until a later one landed (#5007)', async () => {
+  const { takes, take } = bench();
+  await take('Score', 'c1').answer({ ok: false, uncertain: true });
+  assert.equal(takes.newest('Score'), 'c1');
+  const failing = take('Score', 'c2');
+  assert.equal(takes.newest('Score'), 'c2');
+  assert.equal(takes.newest('Strap'), undefined);
+  await failing.answer({ ok: false });
+  assert.equal(takes.newest('Score'), 'c1', 'the one after it failed');
+  await take('Score', 'c2').answer({ ok: true });
+  assert.equal(takes.newest('Score'), undefined, 'the one after it is up');
+  assert.equal(takes.of('c1'), 'unanswered', 'and Play is still held by it');
 });

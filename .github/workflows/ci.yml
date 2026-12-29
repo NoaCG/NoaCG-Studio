@@ -107,8 +107,23 @@ jobs:
       actions: read # the merge-group run's Build on this commit, below
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           # The E2E protection check below diffs against the change's base.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
+        with:
           fetch-depth: 0
 
       # BUILD REUSE ON MAIN, an A/B experiment (scripts/ci-build-reuse.mjs; the Rules are in
@@ -245,6 +260,8 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
       specs: ${{ steps.plan.outputs.specs }}
       catalog: ${{ steps.plan.outputs.catalog }}
+      # 'true' when the change could break the test recorder (`recordsBeforeLanding`).
+      records: ${{ steps.plan.outputs.records }}
       matrix: ${{ steps.plan.outputs.matrix }}
       # The ASSIGNMENT: a JSON array of arrays, one explicit spec-file list per shard, bin-packed
       # by measured duration. `matrix` is sized from this same array, so the runner count and the
@@ -283,8 +300,23 @@ jobs:
       surfaceBlind: ${{ steps.surface.outputs.blind }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           # The plan IS a diff, so the default shallow clone has nothing to diff against.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
+        with:
           fetch-depth: 0
 
       # The trial guided mod (cli/plugin-guide) ships in no package, so nothing else here looks at
@@ -583,6 +615,7 @@ jobs:
               `mode=${plan.mode}`,
               `specs=${plan.specs.join(" ")}`,
               `catalog=${plan.catalog}`,
+              `records=${plan.records}`,
               `shardspecs=${JSON.stringify(plan.shardSpecs)}`,
               `quarantined=${JSON.stringify(plan.quarantined ?? [])}`,
               `configuredmanifest=${JSON.stringify(plan.configured ?? null)}`,
@@ -782,6 +815,17 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -812,8 +856,10 @@ jobs:
           NOACG_BLOB_NAME: report-${{ matrix.shardIndex }}.zip
           # MAIN'S FULL RUN RECORDS THE TRACED SPEC MAP (scripts/e2e-traced.mjs), so the nightly can
           # take the map, the report and the triage from this run instead of running the same tree
-          # again (nightly.yml, `covered`). Empty elsewhere, which leaves tracing off.
-          NOACG_E2E_TRACE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/e2e-trace', runner.temp) || '' }}
+          # again (nightly.yml, `covered`). A pull request that changes the browser tests or the
+          # recorder records too, so a test the recorder cannot follow is red before it lands; that
+          # record is not uploaded. Empty elsewhere, which leaves tracing off.
+          NOACG_E2E_TRACE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.plan.outputs.records == 'true')) && format('{0}/e2e-trace', runner.temp) || '' }}
         # This shard's own file list, as anchored Playwright filters. `specFilterArg` builds them
         # in tested code rather than here, because the anchoring is load-bearing: Playwright's
         # positional args are REGEXES over the file path, so a bare `control.spec.ts` also selects
@@ -943,6 +989,21 @@ jobs:
       # checkout that diff fails, the edited-spec refusal goes quiet, and run 37118148332 did exactly
       # that ("Invalid symmetric difference expression").
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -994,6 +1055,9 @@ jobs:
           NOACG_E2E_ON_BUILD: '1'
           TMPDIR: ${{ runner.temp }}
           NOACG_BLOB_NAME: report-retry.zip
+          # Recorded when the shards recorded. Without it a fault in the recorder passed here and
+          # read as a flaky test, which quarantined the test (#4965).
+          NOACG_E2E_TRACE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/e2e-trace', runner.temp) || '' }}
         run: npm run test:e2e -- $FILTERS
 
       # A dead shard's files, for their FIRST verdict on this commit. The implicit `success()` skips
@@ -1011,6 +1075,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           NOACG_BLOB_NAME: report-retry-unreported.zip
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-unreported
+          NOACG_E2E_TRACE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/e2e-trace', runner.temp) || '' }}
         run: npm run test:e2e -- --output=test-results-unreported $FILTERS
 
       # Named OUTSIDE the `blob-report-*` glob the combined report downloads: this job runs beside
@@ -1052,6 +1117,17 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1098,6 +1174,17 @@ jobs:
       CLAUDE_CODE_VERSION: ${{ matrix.claude-code }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1144,6 +1231,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1239,6 +1337,17 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1317,6 +1426,21 @@ jobs:
       # capacity summary below reads the spec headers and the durations table, and diffs this
       # change against the main it was merged onto.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -1410,6 +1534,17 @@ jobs:
       SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1419,6 +1554,7 @@ jobs:
       # The shard itself is configured-suite.yml's too. The outcome is read from the merged report in
       # `configured-verdict`.
       - uses: ./.github/actions/configured-shard
+        id: shard
         with:
           shard-specs: ${{ needs.plan.outputs.configuredShardSpecs }}
           shard-index: ${{ matrix.shardIndex }}
@@ -1429,6 +1565,13 @@ jobs:
       - name: Take the local stack down and prove it gone
         if: always()
         run: '[ ! -f scripts/configured-stack.mjs ] || node scripts/configured-stack.mjs down'
+      # LAST, after the report is sent. This job used to end green with a failed test in it, so
+      # "Re-run failed jobs" repeated only the verdict, on the old report, and stayed red (#4979).
+      - name: Fail when a test failed or needed a second try
+        if: ${{ steps.shard.outputs.exit != '0' }}
+        run: |
+          echo "::error title=Configured E2E::A test in this shard failed or passed only on its second try. The verdict job names it."
+          exit 1
 
   # The selected configured VERDICT: every shard's report merged and judged against the manifest,
   # exactly (scripts/configured-verdict.mjs `--manifest`): the selected specs, every test a
@@ -1445,6 +1588,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1496,7 +1650,7 @@ jobs:
           SHARDS: ${{ needs.configured.result }}
         run: |
           if [ "$SHARDS" != "success" ]; then
-            echo "::error title=A shard did not finish::The selected configured shards ended '${SHARDS}', so the merged report is missing their tests."
+            echo "::error title=A shard is red::The selected configured shards ended '${SHARDS}'. A test in one failed or needed a second try, or a shard did not finish and its tests are missing here."
           fi
           exit 1
 
@@ -1525,8 +1679,23 @@ jobs:
       SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           # Production's build commit and the Companion tags are read from history.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
+        with:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
@@ -1587,6 +1756,21 @@ jobs:
       # rolling issue, the quarantine entry, the revert - is the `after-gate` job below, which
       # carries the write scopes and runs only on main and in the merge group.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           sparse-checkout: scripts
 
@@ -1843,9 +2027,26 @@ jobs:
           permission-statuses: write
 
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           fetch-depth: 60
           # The quarantine and revert pushes use this credential.
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 60
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
+        with:
+          fetch-depth: 60
           token: ${{ steps.bot.outputs.token || github.token }}
 
       # THE FLAKE GOES ON THE RECORD. The retry passed, so the gate passed; the specs it re-ran

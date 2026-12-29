@@ -88,7 +88,7 @@ before(async () => {
   const entry = entryOf('page.ts', [
     `export { CATALOG, variantById } from '${src('templates/catalog.ts')}';`,
     `export { fieldDescriptors } from '${src('control/controlModel.ts')}';`,
-    `export { withListShapes, underHeadings } from '${src('control/listShapes.ts')}';`,
+    `export { withListShapes, linkedFields } from '${src('control/listShapes.ts')}';`,
     `export { listColumns, listShape, listLabel } from '${src('control/listTable.ts')}';`,
     `export { composeDocument } from '${src('preview/composeDocument.ts')}';`,
     `export { renderControlPanelHtml } from '${src('control/controlPanelHtml.ts')}';`,
@@ -105,10 +105,10 @@ after(async () => {
 
 test('every list of a design of ours is a table, or named here as text', async () => {
   const found = await page.evaluate(() => {
-    const { CATALOG, fieldDescriptors, withListShapes, underHeadings, listColumns, listShape, listLabel } = window.NOACG_LISTS;
+    const { CATALOG, fieldDescriptors, withListShapes, linkedFields, listColumns, listShape, listLabel } = window.NOACG_LISTS;
     return Object.values(CATALOG).flat().flatMap((v) => {
       const t = v.create({});
-      return underHeadings(withListShapes(fieldDescriptors(t.fields), t), (key) => t.fields.find((f) => f.field === key).value).filter((d) => d.kind === 'lines').map((d) => {
+      return linkedFields(withListShapes(fieldDescriptors(t.fields), t), (key) => t.fields.find((f) => f.field === key).value).filter((d) => d.kind === 'lines').map((d) => {
         const shape = listShape(d);
         return { id: v.id, columns: listColumns(d), reading: shape?.reading, label: d.label, said: listLabel(d) };
       });
@@ -125,15 +125,15 @@ test('every list of a design of ours is a table, or named here as text', async (
 });
 
 test('the columns of a standings table are its headings, as the graphic reads them', async () => {
-  const { headedColumns, underHeadings } = await loadWizardModule(entryOf('headings.ts', [`export { headedColumns, underHeadings } from '${src('control/listShapes.ts')}';`]));
+  const { headedColumns, linkedFields } = await loadWizardModule(entryOf('headings.ts', [`export { headedColumns, linkedFields } from '${src('control/listShapes.ts')}';`]));
   assert.deepEqual(headedColumns('W | L |  | PTS |'), ['Name', 'W', 'L', 'PTS']);
   assert.deepEqual(headedColumns(' | '), []);
   assert.deepEqual(headedColumns('a|b|c|d|e|f|g|h|i|j'), []);
   const fields = [{ key: 'f2', kind: 'lines', label: 'Rows', list: { columns: [], reading: 'first', headings: 'f3' } }, { key: 'f3', kind: 'text', label: 'Headings' }];
-  assert.deepEqual(underHeadings(fields, () => 'P | W')[0].list.columns, ['Name', 'P', 'W']);
-  assert.deepEqual(underHeadings(fields, () => undefined)[0].list.columns, []);
+  assert.deepEqual(linkedFields(fields, () => 'P | W')[0].list.columns, ['Name', 'P', 'W']);
+  assert.deepEqual(linkedFields(fields, () => undefined)[0].list.columns, []);
   const others = fields.slice(1);
-  assert.equal(underHeadings(others, () => ''), others);
+  assert.equal(linkedFields(others, () => ''), others);
 });
 
 test('a title that names columns comes first on the exported panel too', async () => {

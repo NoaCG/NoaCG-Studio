@@ -4,6 +4,7 @@
 //   ask "<name>" [--on-air]   the user presses Allow on the production page; then the presses below work
 //   (nothing)      how it stands: the cues, what is on, and the controls of what is on
 //   take | retake | update | next | out <cue or, in a practice, folder>, action <graphic> <control> [value], all-out, stop
+//   take | retake | update <cue> --set <field>=<text>   in a practice only: the page forgets it as the practice ends
 //
 // It talks to `/api/me/operate`, which only asks, presses and stops: nothing here can allow. A press
 // says which revision of the cue or control was read, kept beside the login from the last time this
@@ -19,7 +20,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { credentialsDir, noacgUrl } from '../config.js';
 import { ApiError, explainFailure, getAsAgent, postAsAgent, resolveKey } from '../auth.js';
-import { EXIT_FINDINGS, EXIT_OK, flagBool, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 
 export interface OperateCue {
   id: string;
@@ -62,6 +63,8 @@ interface OperatePractice {
   rows: Array<{ n: number; at: string; cue: string; to: string; what: string; refused?: string; notes?: string[] }>;
   open: string[];
   untried: string[];
+  /** The page takes values with a press. An older one would run the press without them. */
+  values?: boolean;
 }
 
 interface Standing {
@@ -87,6 +90,9 @@ interface Remembered {
 }
 
 const VERBS = ['take', 'retake', 'update', 'next', 'out'];
+const SETTING = ['take', 'retake', 'update'];
+/** With the press around it inside the 16 KB the database takes. */
+const VALUES_BYTES = 12_000;
 const ALLOW_WAIT_MS = 120_000;
 const PRESS_WAIT_MS = 12_000;
 /** On air the page can need 2 seconds to fetch the press and 8 to give it up, and tells of it after. */
@@ -107,6 +113,7 @@ const ENDED: Record<string, string> = {
   idle: 'There was no press for a day.',
   'page-gone': 'The production was not open on any page for 15 minutes.',
 };
+const PRACTICE_FIRST = 'Values can be given only in a practice, where nothing is saved. Ask the user to press Setup, Practice on the production page, then ask again.';
 const askAgain = (name: string) => `Ask with \`noacg operate ask "${name}"\`.`;
 
 /** Which agent runs this command, for the person who allows it: only shown, and none unless exactly one is
@@ -172,7 +179,7 @@ export function standingText(name: string, s: Standing): string {
   if (s.status === 'asked') return `Waiting: the user has to press Allow on the open production page of "${name}".`;
   const practice = s.state?.practice;
   const air = s.air === true;
-  const lines = [air ? `You operate "${name}" ON AIR: viewers see what you press.` : practice ? `You operate a practice of "${name}": every cue can be pressed, and nothing reaches any equipment.` : `You operate "${name}", as a rehearsal: nothing goes on air.`];
+  const lines = [air ? `You operate "${name}" ON AIR: viewers see what you press.` : practice ? `You operate a practice of "${name}": every cue can be pressed, and nothing reaches any equipment.${practice.values ? ' Give a cue a value for this practice with --set, such as update "<cue>" --set f3=38.42.' : ''}` : `You operate "${name}", as a rehearsal: nothing goes on air. To try the whole show, or to give values, the user presses Setup, Practice first and you ask again.`];
   if (!s.page) {
     lines.push(
       air
@@ -219,16 +226,30 @@ export function pickCue(cues: OperateCue[], wanted: string): OperateCue | string
   return named.length ? `Several cues are named "${wanted}". Name one by id: ${named.map((c) => c.id).join(', ')}.` : `No cue "${wanted}" in what you last read. \`noacg operate\` lists them.`;
 }
 
+/** The database's words for a press no page fetched in time (0182 `agent_presses_settle`): it never left. */
+const NOT_FETCHED = 'the page did not take it in time';
+const NOTHING_RAN = 'Nothing ran. Look with `noacg operate`, then press again if it is still wanted.';
+
+/** Where a value for a plain control comes from, and in a practice how to give it. The page does not say
+ *  whether the control sends a field at all, so neither does this. Pure. */
+export function controlValues(state: OperateState | undefined, control: OperateControl): string {
+  const cue = state?.practice?.values ? state.cues.find((c) => c.id === control.cue) : undefined;
+  if (!cue) return 'If it sends a field of its cue, that is the value it takes.';
+  const name = cue.label && !cue.label.includes('"') && typeof pickCue(state!.cues, cue.label) !== 'string' ? cue.label : cue.id;
+  return `If it sends a field of its cue, change that first: \`noacg operate update "${name}" --set <field>=<text>\`. Then press it.`;
+}
+
 /** The control a graphic and a word name, with the arguments a value stands for. Pure. */
-export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined): { control: OperateControl; args: Record<string, unknown> } | string {
+export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined, state?: OperateState): { control: OperateControl; args: Record<string, unknown> } | string {
   const of = controls.filter((c) => same(c.graphic, graphic));
   if (!of.length) return `"${graphic}" was not on, or has no controls, in what you last read. \`noacg operate\` lists them.`;
   const named = of.filter((c) => c.id === wanted);
   const found = named.length ? named : of.filter((c) => same(c.label, wanted));
   if (found.length !== 1) return found.length ? `Several controls of "${graphic}" are named "${wanted}". Name one by id: ${found.map((c) => c.id).join(', ')}.` : `No control "${wanted}" on "${graphic}". \`noacg operate\` lists them.`;
   const control = found[0];
+  const plain = !control.options && !control.args;
   if (json !== undefined) {
-    if (control.args !== 'json') return `"${control.label}" takes no --args.`;
+    if (control.args !== 'json') return `"${control.label}" takes no --args. ${plain ? controlValues(state, control) : `Give it ${control.options ? `one of: ${control.options.join(', ')}` : '1 or -1'}, without --args.`}`;
     try {
       const args: unknown = JSON.parse(json);
       if (args && typeof args === 'object' && !Array.isArray(args)) return { control, args: args as Record<string, unknown> };
@@ -239,7 +260,21 @@ export function pickControl(controls: OperateControl[], graphic: string, wanted:
   }
   if (control.options) return value !== undefined && control.options.includes(value) ? { control, args: { option: value } } : `"${control.label}" needs one of: ${control.options.join(', ')}.`;
   if (control.args === 'step') return value === '1' || value === '+1' || value === '-1' ? { control, args: { delta: Number(value) } } : `"${control.label}" needs 1 or -1.`;
-  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value.`;
+  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value${plain ? `. ${controlValues(state, control)}` : ', only --args <json>.'}`;
+}
+
+/** The texts of `--set <field>=<text>`, by field id. Pure. */
+export function readSets(sets: string[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const set of sets) {
+    const at = set.indexOf('=');
+    const field = set.slice(0, at).trim();
+    if (at < 0 || !field) throw new UsageError(`--set expects <field>=<text>, such as --set f3=38.42, got "${set}".`);
+    if (Object.hasOwn(values, field)) throw new UsageError(`--set names ${field} twice.`);
+    values[field] = set.slice(at + 1);
+  }
+  if (Buffer.byteLength(JSON.stringify(values)) > VALUES_BYTES) throw new UsageError('The values are too long for one press. Give them in two.');
+  return values;
 }
 
 function failure(e: unknown): string {
@@ -259,6 +294,11 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
   if (verb === 'ask' && !words.length) throw new UsageError('Name the production: noacg operate ask "<name or id>".');
   if (VERBS.includes(verb) && !words.length) throw new UsageError(`Name the cue: noacg operate ${verb} "<label or id>".`);
   if (verb === 'action' && (words.length < 2 || words.length > 3)) throw new UsageError('Name the graphic and the control: noacg operate action "<graphic>" "<control>" [value].');
+
+  refuseBareFlags(args, ['set']);
+  const sets = flagList(args, 'set');
+  if (sets.length && !SETTING.includes(verb)) throw new UsageError('--set goes with take, retake or update.');
+  const values = sets.length ? readSets(sets) : undefined;
 
   const origin = noacgUrl();
   const found = await resolveKey(origin);
@@ -317,10 +357,13 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
     if (VERBS.includes(verb)) {
       const cue = pickCue([...(held.state?.cues ?? []), ...(held.state?.practice?.folders ?? [])], words.join(' '));
       if (typeof cue === 'string') return say(false, cue);
+      if (values && (held.air || !held.state?.practice)) return say(false, PRACTICE_FIRST);
+      if (values && !held.state?.practice?.values) return say(false, 'The open page is older than this command and takes no values. Ask the user to reload it, then run `noacg operate`.');
+      if (values && !('graphic' in cue && cue.graphic)) return say(false, 'Only a cue of a graphic takes values.');
       const step = verb === 'next' ? held.state?.onAir.find((on) => on.cue === cue.id)?.step : undefined;
-      [target, press] = [cue.id, { rev: cue.rev, ...(step ? { step } : {}) }];
+      [target, press] = [cue.id, { rev: cue.rev, ...(step ? { step } : {}), ...(values ? { values } : {}) }];
     } else if (verb === 'action') {
-      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'));
+      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'), held.state);
       if (typeof picked === 'string') return say(false, picked);
       const { control } = picked;
       [target, press] = [control.graphic, { control: control.id, cue: control.cue, rev: control.rev, args: picked.args }];
@@ -369,7 +412,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       if (!p?.outcome) continue;
       await remember(origin, { ...held, pressedAt: Date.now() });
       const what = p.label ? `${sent} ${p.label}` : sent;
-      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}`;
+      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}${p.outcome === 'refused' && p.note === NOT_FETCHED ? `. ${NOTHING_RAN}` : ''}`;
       return say(p.outcome === 'ran', s.status === 'ended' ? `${words} ${standingText(held.name, s)}` : words, { outcome: p.outcome, note: p.note, status: s.status });
     }
     return say(false, unknown, { outcome: 'unknown' });

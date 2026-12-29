@@ -36,8 +36,8 @@ export interface PracticeLayer {
   typing: <T extends { id: string; values: Record<string, string> }>(cue: T | null) => T | null;
   /** The person typed into these fields, whatever they hold now. */
   typed: (cueId: string, fields: readonly string[]) => void;
-  /** The text to save of what was typed: every field the person did not type is the stored cue's own. What
-   *  they did type replaces a practised value of that field. */
+  /** The text to save of what was typed: every field the person did not type is the stored cue's own, or
+   *  left out where the stored cue has none. What they did type replaces a practised value of that field. */
   toSave: (cueId: string, fields: CueFields) => CueFields;
   /** A text the typing started from or went through, as the store held it: without what was practised. */
   stored: (cueId: string, base: CueFields) => CueFields;
@@ -64,7 +64,7 @@ export function createPracticeLayer(stored: (cueId: string) => Record<string, st
     stored: (cueId, base) => {
       if (from?.cueId !== cueId) return base;
       const { values, under } = from;
-      return { ...base, values: Object.fromEntries(Object.entries(base.values).map(([key, value]) => [key, value === values[key] ? (under[key] ?? value) : value])) };
+      return { ...base, values: Object.fromEntries(Object.entries(base.values).flatMap(([key, value]) => (value !== values[key] ? [[key, value]] : key in under ? [[key, under[key]]] : []))) };
     },
     toSave: (cueId, fields) => {
       const own = practising ? stored(cueId) : undefined;
@@ -75,7 +75,7 @@ export function createPracticeLayer(stored: (cueId: string) => Record<string, st
         const left = Object.fromEntries(Object.entries(pressed).filter(([key]) => !typed.has(key)));
         part.set((was) => ({ ...was, values: { ...was.values, [cueId]: left } }));
       }
-      return { ...fields, values: Object.fromEntries(Object.entries(fields.values).map(([key, value]) => [key, typed.has(key) ? value : (own[key] ?? value)])) };
+      return { ...fields, values: Object.fromEntries(Object.entries(fields.values).flatMap(([key, value]) => (typed.has(key) ? [[key, value]] : key in own ? [[key, own[key]]] : []))) };
     },
   };
 }
