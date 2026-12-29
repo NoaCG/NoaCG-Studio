@@ -200,6 +200,12 @@ try {
   assert.deepEqual(layersIn('Sample'), [...given, 22, 23, 24, 25, 26, 27, 28, 29, 31]);
   said('the layers of a set: in a new rundown, and never in one that is there');
 
+  // Of a show that an agent made, the running order says which graphics stay. The others share a layer in Studio.
+  const evening = creator({ cues: ['Backdrop', 'Bracket', 'Score', 'Winner'].map((title) => ({ graphic: title, label: title })), stays: { Score: true, Backdrop: 'behind' } }, ['Backdrop', 'Bracket', 'Score', 'Winner']);
+  assert.equal((await evening.actions.addtostudio((await evening.plan('Evening')).id)).ok, true);
+  assert.deepEqual(layersIn('Evening'), [10, 20, 21, 20]);
+  said('which graphics stay up: the others replace each other');
+
   // A save that refuses a graphic which its plan let through: nothing is stored. It is held back, the
   // light of its folder still goes, and so do the others, in their order and with their values and pins.
   const SHOW = {

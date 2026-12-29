@@ -155,6 +155,13 @@ function drawShow({ rows, torn = [], idle = [], waits = [], equipment: gear }, m
   ];
 }
 
+/** Which graphics stay on air when the next one is taken. Pressed ones do. */
+const drawStays = (stays, again) => (stays.length > 0 ? [
+  make('div', { class: 'stays', role: 'group', ariaLabel: STAYS_UP }, line(STAYS_UP), stays.map(({ title, says, on, behind }) => make('button', { type: 'button', ariaPressed: String(on), ...(behind && { disabled: true, title: 'It stays behind the others. To change that, ask in the chat' }), onclick: async () => { await act('stays', title, !on); await again(); } }, says))),
+  stays.filter((one) => one.with).map((one) => line(`“${one.says}” stays up until you take it off, because it goes up together with ${named(one.with)}`, { class: 'dim' })),
+] : []);
+const STAYS_UP = 'Stays up until you take it off';
+
 /** What this computer knows by itself, before anything goes to NoaCG Studio. */
 async function drawBefore() {
   const mine = asked += 1;
@@ -167,7 +174,7 @@ async function drawBefore() {
   if (!told) return say();
   if (!told.show) return drawPlan(told);
   const known = asks.where.kind !== 'new';
-  const { show, key, short, without: gone = [] } = told;
+  const { show, key, short, stays = [], without: gone = [] } = told;
   // The name can be typed on while the list stands: the key is of what is read here, and the name goes as it is at the press.
   const add = action('Add to Studio', () => look(undefined, undefined, known ? undefined : key));
   add.classList.toggle('named', !known);
@@ -178,6 +185,7 @@ async function drawBefore() {
     madeElsewhere(),
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
+    drawStays(stays, drawBefore),
     line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
     row(add),
   );

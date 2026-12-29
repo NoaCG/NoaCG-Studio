@@ -249,7 +249,7 @@ export class Studio {
     if (before && !this.#inUse.has(before.copy)) await gone(before.copy);
     const copy = await this.#copy(what.project, what.graphics);
     try {
-      const layers = what.there || what.library ? null : await layersFor(what.graphics.map((name) => path.join(copy, name)), what.graphics);
+      const layers = what.there || what.library ? null : await layersFor(what.graphics.map((name) => path.join(copy, name)), what.graphics, what.titles, await readRundown(copy).catch(() => null));
       return await this.#show({ what: { ...what, ...(layers && { layers }) }, copy, had: await contents(copy) }, turn);
     } catch (error) {
       await gone(copy);

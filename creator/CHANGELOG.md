@@ -22,6 +22,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
+- In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Studio.
 - Before a whole show is made you normally see the list of its graphics first, and are asked once whether it is right.
 - Say a house rule once, such as "team names always in capitals", and every agent follows it in this project. The rules stand under Style, where you can change or remove them.
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
