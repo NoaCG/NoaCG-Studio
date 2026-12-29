@@ -21,6 +21,7 @@ import type {
 } from '../../../model/wizard';
 import { FONTS, fontNameKey, type CustomFont } from '../../../model/fonts';
 import type { DraftPatch, WizardDraft } from '../draft/core';
+import { inlineAssetRefs } from '../../../assets/assetUtils';
 import type { EraseRect, RegionInk } from '../../../assets/eraseRegion';
 import type { SvgArea } from '../../../assets/svgAreas';
 import { looksNumeric, SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
@@ -2488,10 +2489,13 @@ function silencedActions(prior: SpxTemplate, now: SpxTemplate): string[] {
  * either side is not an SVG import: nothing here applies, and the save is the ordinary one.
  */
 export function svgReimported(prior: { template: SpxTemplate; baseline?: SpxTemplate }, built: SpxTemplate): SvgReimport | null {
-  const priorDoc = parseHtml(prior.template.html);
+  // Layers are compared with the earlier graphic's pictures put back: one that a save moved into a
+  // file (assets/embeddedMedia.ts) is still the picture the new artwork carries.
+  const priorHtml = inlineAssetRefs(prior.template.html, prior.template.assets);
+  const priorDoc = parseHtml(priorHtml);
   const priorArt = artOf(priorDoc);
   if (!priorArt || !artOf(parseHtml(built.html))) return null;
-  const match = matchReimport(prior.template, prior.baseline, built);
+  const match = matchReimport({ ...prior.template, html: priorHtml }, prior.baseline, built);
   const unresolved = [...match.unresolved];
   let template = renameFields(built, match.rename);
   const baseline = template;

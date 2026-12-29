@@ -84,6 +84,11 @@ test('a delivered copy is found by its item identity and unchanged code, never b
   assert.equal(deliveredCopy(item('Strap', 'e'), library), null);
   assert.equal(deliveredCopy(item('Strap'), library), null, 'no identity, no match - whatever the name');
   assert.equal(deliveredCopy(item('Lower', 'g'), library), null, 'edited since: the user\'s work now, not the package\'s graphic');
+  // A save keeps a graphic's large pictures as files: the copy is known by either form.
+  const inline = { ...item('Strap', 'a'), template: code('Strap with its picture inside') };
+  assert.equal(deliveredCopy(inline, library), null);
+  assert.equal(deliveredCopy({ ...inline, saved: code('Strap') }, library)?.id, 'lib-a');
+  assert.equal(deliveredCopy({ ...item('Strap', 'a'), saved: code('another form') }, library)?.id, 'lib-a');
 });
 
 test('installing again names the production the delivery became, or the graphics identity cannot speak for', () => {
