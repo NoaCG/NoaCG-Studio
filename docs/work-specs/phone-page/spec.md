@@ -79,6 +79,8 @@ Derived choices, all reversible.
   (last heard on air) and All out stay. One line in a place of fixed size says why. Nothing is queued.
 - D11b. An output that is not on the live channel gets presses up to 30 seconds late: the same line says
   "Commands slow" in amber, after anything that went wrong and before a press that went well (#4981).
+- D11c. A graphic that keeps its old values because a cell of its sheet is broken is named above that line, with a
+  hold that shows the new values (#5086; docs/work-specs/type-on-graphic/spec.md Part 6, rules 13 to 17).
 - D12. Way in: on the computer, Setup > Links gets "Phone" with a link to copy (no QR code yet). The
   phone asks for the usual NoaCG sign-in. The link gives nobody access; rights are the production's own.
 - D13. Not published: the page says "Publish the show on the computer first."
@@ -113,7 +115,7 @@ exports, saved productions, the database. A show already on air is not touched b
 
 ### AC-6: a goal from the phone shows on the computer and the output, and the other way round; both pressing at once: both count, or the refused one says so on its own screen.
 
-### AC-7: opening the phone page publishes nothing, takes no panel and starts no data reading.
+### AC-7: opening the phone page publishes nothing, takes no panel and starts no data reading. It may ask the server which graphics wait for a cell, which writes nothing.
 
 ### AC-8: a signed-out person with the link, and an account outside the team, can do nothing.
 
