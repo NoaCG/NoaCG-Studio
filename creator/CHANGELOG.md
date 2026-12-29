@@ -22,7 +22,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Before a whole show is made you normally see the list of its graphics first, and are asked once whether it is right.
 - Say a house rule once, such as "team names always in capitals", and every agent follows it in this project. The rules stand under Style, where you can change or remove them.
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
-- Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan, and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
+- Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan (Codex not on the Free plan), and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or save it as OGraf, as a NoaCG package or as a picture.

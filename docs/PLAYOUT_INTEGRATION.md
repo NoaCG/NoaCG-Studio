@@ -253,8 +253,10 @@ OBS-specific notes (the dock, local-file and refresh behaviour below was measure
   OBS or vMix whichever page the operator uses. Point the browser source at the graphic ON
   that address (not the file on disk) and operate from the panel. For a production, use the
   addresses the launcher and GETTING-ON-AIR.md list, which end in `?stream=program`: at its plain
-  address every graphic goes on air by itself with sample text. Fully offline, no installs
-  (Windows PowerShell / macOS python3 are OS-bundled).
+  address every graphic goes on air by itself with sample text. Fully offline. Windows needs no
+  install (PowerShell is part of it). A Mac refuses the downloaded launcher at the first double-click
+  and may have to install python3 with Apple's command line tools, so start it once before the show
+  day; GETTING-ON-AIR.md has the steps, and "Move to Trash" is not one of them.
 - **Operate from inside OBS with a Custom Browser Dock** (**Docks → Custom Browser Docks**):
   give it the operator page's address on the relay, for example
   `http://localhost:8787/controller.html`. Two graphics were taken, updated and taken out that

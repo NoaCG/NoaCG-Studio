@@ -19,8 +19,8 @@ async function folders(t) {
 test('a file is copied, and a first guess is made of what it is for', async (t) => {
   const { project, file } = await folders(t);
   const svg = (size) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size}"></svg>`;
-  assert.deepEqual(await bring(project, await file('Team logo.PNG', 'a')), { name: 'Team logo.png', kind: 'picture', use: 'logo' });
-  assert.deepEqual(await bring(project, await file('frame.jpg', 'b')), { name: 'frame.jpg', kind: 'picture', use: 'example' });
+  assert.deepEqual(await bring(project, await file('Team logo.PNG', 'a')), { name: 'Team logo.png', kind: 'picture', use: 'logo', guessed: true });
+  assert.deepEqual(await bring(project, await file('frame.jpg', 'b')), { name: 'frame.jpg', kind: 'picture', use: 'example', guessed: true });
   assert.equal((await bring(project, await file('mark.svg', svg('200 200')))).use, 'logo');
   assert.equal((await bring(project, await file('lower.svg', svg('1920 1080')))).use, 'artwork');
   // A lower third at its own size, with its text or its layer for a QR code.
@@ -60,6 +60,10 @@ test('the agent is told what each thing is for', () => {
   assert.equal(givenNote([]), null);
   const note = givenNote([{ name: 'a.png', kind: 'picture', use: 'example' }, { name: 'p.csv', kind: 'table', columns: ['Nr', 'Name'], rows: 3 }]);
   assert.match(note, /"material\/a\.png" is only an example.*copy no part/);
+  // While nobody chose that, a message that asks for the logo gets the file.
+  const guess = (use) => givenNote([{ name: 'a.png', kind: 'picture', use, guessed: true }]);
+  assert.match(guess('example'), /asks to put it, or a logo, in the graphic, use the file itself.*Otherwise it is only an example/);
+  assert.match(guess('logo'), /"material\/a\.png" is a logo\./);
   assert.match(note, /3 rows and the columns "Nr", "Name"/);
   assert.match(note, /material\/data\.json/);
   assert.match(givenNote([{ name: 'strap.svg', kind: 'picture', use: 'artwork' }]), /"material\/strap\.svg".*command "scaffold" with this file as "svg", and never redraw/);

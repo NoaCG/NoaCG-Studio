@@ -643,7 +643,7 @@ test('the board\'s +1 sends one point counted from air, and writes it into the c
   assert.deepEqual({ ...msg.payload }, { f1: '3' }, 'one point, from what air shows');
   assert.equal(s.log.filter(([k]) => k === 'writeLive').length, 0, 'nothing is written before the answer');
   s.sends[0].answer.resolve({ ...noneLeft });
-  assert.deepEqual(await pressing, { outcome: 'accepted' });
+  assert.deepEqual(await pressing, { outcome: 'accepted', sent: { f1: '3' } });
   assert.deepEqual(s.log.filter(([k]) => k === 'writeLive'), [['writeLive', 'c1', { f1: '3' }]]);
 });
 
