@@ -74,8 +74,8 @@ export interface TakeTurned {
   /** This page's operator edited the held folder's list to this one, or gave that up (null). The change to
    *  exactly this list is theirs, whenever it is drawn: a store's own announcement can draw it first. */
   edited: (list: FolderList) => void;
-  /** The cursor went to `target` by itself, since the row it was on was removed (#5014): a press meant for
-   *  that row is held too, though the button now stands for another. */
+  /** The cursor went to `target` by itself, as when the row it was on was removed (#5014): a press meant for
+   *  the row before is held too, though the button now stands for another. */
   moved: (target: string) => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
   held: (target: string, at: number) => 'on' | 'off' | 'step' | 'moved' | null;
@@ -156,7 +156,7 @@ export function endsCard(main: EndingGroup, cur: string | undefined, event: stri
 
 /** Why the press did nothing, and what to press instead. */
 export function turnedNote(name: string, now: 'on' | 'off' | 'step' | 'moved'): string {
-  if (now === 'moved') return `The row you had selected was just removed, so ${name} is selected now and that press did nothing. Press again to use it.`;
+  if (now === 'moved') return `The selection had just moved to ${name} by itself, so that press did nothing. Press again to use it.`;
   if (now === 'on') return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   // Says what the button did, not that it left air: a Take that was dropped turns it back too, and never aired.
   if (now === 'off') return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;

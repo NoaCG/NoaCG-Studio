@@ -2292,22 +2292,32 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
   const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? cues[0] ?? null);
-  /** The row the cursor is on, or the one behind a held folder: removed by somebody else while its graphic
-   *  is up, the cursor stays on that graphic, so Out still reaches it (control/heldRow.ts). */
-  const heldRow = useRef<{ showId: string; row: HeldRow } | null>(null);
+  /** THE CURSOR MOVED AND NOBODY HERE MOVED IT (#5014): the held row was removed elsewhere, or came back, or
+   *  a cue landed above the first one while none was picked. A press meant for the row before is held. With
+   *  the removed row's graphic still up the cursor stays on that graphic, so Out reaches it
+   *  (control/heldRow.ts). `row` is the held cue, or the one behind a held folder. */
+  const cursorWas = useRef<{ showId: string; picked: string; target: string | null; row: HeldRow | null } | null>(null);
   useLayoutEffect(() => {
     if (!show) return;
-    const was = heldRow.current;
+    const was = cursorWas.current;
     const at = Math.max(0, cues.findIndex((c) => c.id === selectedCueId));
     const now = cues[at];
-    heldRow.current = now ? { showId: show.id, row: { id: now.id, sourceId: now.sourceId, at } } : null;
-    if (!was || was.showId !== show.id || cues.some((c) => c.id === was.row.id)) return;
-    const graphic = graphicByPoolId.get(was.row.sourceId)?.name;
-    const next = graphic ? rowAfter(was.row, cues, session.air.get().liveCue[graphic]) : null;
-    if (next && next !== selectedCueId) setSelectedCueId(next);
-    const to = next ?? now?.id;
-    if (to && !selectedFolder) turned.moved(to);
-  }, [show, cues, selectedCueId, selectedFolder, graphicByPoolId, session, turned]);
+    const picked = JSON.stringify([selectedCueId, selectedFolderRow]);
+    const target = selectedFolder?.id ?? now?.id ?? null;
+    cursorWas.current = { showId: show.id, picked, target, row: now ? { id: now.id, sourceId: now.sourceId, at } : null };
+    // The operator's own choice stands, whatever else came with it.
+    if (!was || was.showId !== show.id || was.picked !== picked) return;
+    const gone = was.row && !cues.some((c) => c.id === was.row!.id) ? was.row : null;
+    const graphic = gone && graphicByPoolId.get(gone.sourceId)?.name;
+    const next = gone && graphic ? rowAfter(gone, cues, session.air.get().liveCue[graphic]) : null;
+    if (next && next !== selectedCueId) {
+      setSelectedCueId(next);
+      const scene = cues.find((c) => c.id === next)?.folderId;
+      setOperateSceneId((id) => (id === scene ? id : null));
+    }
+    const to = selectedFolder ? target : next ?? target;
+    if (to && was.target && to !== was.target) turned.moved(to);
+  }, [show, cues, selectedCueId, selectedFolderRow, selectedFolder, graphicByPoolId, session, turned]);
   /** Only whether the SELECTED cue's Take is out (control/serverTaking.ts): another cue's renders nothing here. */
   const selectedTaking = useSyncExternalStore(serverTakes.part.subscribe, () => !!selectedCue && serverTakes.has(selectedCue.id));
   /** Where the keyboard stands: the held header, or the row showing the selected cue - its folder's

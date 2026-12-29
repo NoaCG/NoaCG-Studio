@@ -1,7 +1,7 @@
 // guards: src/control/heldRow.ts
 //
 // WHERE THE CURSOR GOES WHEN THE HELD ROW IS REMOVED ELSEWHERE (#5014). That the page moves it there, and
-// holds SPACE for a moment, is e2e/configured/delete-on-air.spec.ts.
+// holds SPACE for a moment, is e2e/playout-folders.spec.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
