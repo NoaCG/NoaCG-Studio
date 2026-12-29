@@ -27,6 +27,7 @@ const LOOK = `
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
   .actions button { min-height:39px; padding:8px 16px; }
   .creator-off .actions button:not(.primary) { opacity:.45; }
+  .creator-cue .field:not(:focus-within), .creator-cue .ftable:not(:focus-within) { opacity:.45; }
   .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;
 
@@ -53,20 +54,58 @@ function panel(look, files, kept) {
       }
       return null;
     };
-    // The panel keeps only the newest messages, and the last press can be older than those.
+    // The panel keeps only the newest messages, and the last press can be older than those. A cue that was shown since is
+    // a way in too, and is not in the log.
+    const cueAt = () => Number(localStorage.getItem(`creator-cue-${graphics[0].channel}`) ?? 0);
     const lastPress = () => {
       const kept = `creator-last-${graphics[0].channel}`;
-      const pressed = (JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null')?.sent ?? []).findLast(({ msg }) => msg?.t === 'play' || msg?.t === 'stop')?.msg.t;
+      const pressed = (JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null')?.sent ?? []).findLast(({ seq, msg }) => !(seq <= cueAt()) && (msg?.t === 'play' || msg?.t === 'stop'))?.msg.t;
       if (pressed) localStorage.setItem(kept, pressed);
       return pressed ?? localStorage.getItem(kept);
     };
     const end = () => { sessionStorage.removeItem('creator-press'); run = null; };
     window.creatorRun = () => { run ??= { left: 60, waited: 0, plays: 0, pressed: false }; };
     window.creatorEnd = end;
+    // A cue of the show on the picture. It goes past the panel, so that what a person typed stays what it is: only the
+    // panel's own values are kept and go to Studio.
+    let cue = null;
+    const markCue = (now) => {
+      cue = now;
+      if (cue) sessionStorage.setItem('creator-cue', '1'); else sessionStorage.removeItem('creator-cue');
+      document.body.classList.toggle('creator-cue', Boolean(cue));
+    };
+    window.creatorCue = (values) => {
+      if (!values) { endCue(); return cue; }
+      end();
+      const { seq = 0 } = sentNow();
+      markCue({ values: { ...values }, read: seq });
+      localStorage.setItem(`creator-cue-${channel}`, seq);
+      localStorage.setItem(`creator-last-${channel}`, 'play');
+      line.postMessage({ t: 'update', data: values });
+      line.postMessage({ t: 'play' });
+      return true;
+    };
+    // All the values of the panel, a way in or Stop end it. A button or a clock sends its own fields alone: they come on the
+    // picture beside the words of the cue.
+    const endCue = (gone) => {
+      if (!cue) return;
+      let ends = gone;
+      for (const { seq, msg } of sentNow().sent ?? []) {
+        if (seq <= cue.read) continue;
+        cue.read = seq;
+        const some = msg?.t === 'event' ? msg.payload : msg?.t === 'update' ? msg.data : null;
+        if (some && (msg.t === 'event' || graphics[0].controls.some(({ key }) => !(key in some)))) Object.assign(cue.values, some);
+        else if (some || ['play', 'stop', 'snap'].includes(msg?.t)) ends = true;
+      }
+      if (!ends) return;
+      markCue(null);
+      parent.postMessage({ creatorBoxes: true }, '*');
+    };
     line.onmessage = ({ data }) => {
       if (data?.t === 'state') [there, answers] = [true, answers || data.state !== null];
       if (data?.t !== 'graphic-online') return;
       there = true;
+      endCue(true);
       window.creatorRun();
       Object.assign(run, { waited: 0, plays: 0, pressed: run.pressed && answers });
     };
@@ -108,8 +147,16 @@ function panel(look, files, kept) {
     const typing = ({ isTrusted, type, target }) => isTrusted && Boolean(target?.closest?.(type === 'click' ? `.field .seg, .names-list [role="option"], .flist tbody button:not(.step), .flist thead button, .flist-order input, ${CLEAR}` : '.field[data-key], .ftable'));
     for (const kind of ['input', 'change', 'blur', 'click', 'keydown']) window.addEventListener(kind, (event) => { before = typing(event) ? inBoxes() : null; emptied = Boolean(before && event.type === 'click' && event.target.closest(CLEAR)); }, true);
     // This page goes when another graphic is chosen, so the window hears of each value that was typed or pressed.
+    // A page that has just loaded knows of no cue, but the picture can still have one: this page also loads by itself.
+    // Then its own values come on the picture.
+    if (sessionStorage.getItem('creator-cue')) {
+      sessionStorage.removeItem('creator-cue');
+      if (!pending()) sessionStorage.setItem('creator-press', 'Play');
+    }
+    parent.postMessage({ creatorBoxes: true }, '*');
     let told = null;
     const tell = () => {
+      endCue();
       const { files: from, was } = window.creatorFrom ?? {};
       const hand = noteHand();
       const byHand = hand && Object.fromEntries(Object.entries(hand.fields).filter(([, { value }]) => value !== undefined).map(([key, { value, was: old }]) => [key, { value, was: old }]));
@@ -333,18 +380,25 @@ export const clickedMore = () => 'Boolean(window.creatorMore)';
 /** Presses a button of the panel by its name, as the keys of Studio do. */
 export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${written(String(name))}))?.click()`;
 
+/** Shows a cue on the picture: its values, and then its way in. */
+export const showCue = (values) => `Boolean(window.creatorCue?.(${written(values)}))`;
+
 /** What the graphic on the picture got from its panel: its values, and what was pressed since it came in.
- *  A press that brought values is in the values already, so it is not pressed again. */
+ *  A press that brought values is in the values already, so it is not pressed again. `cue`: the values of a cue of the
+ *  show, while one is on the picture instead. They are never what the person typed. */
 function shownNow() {
   // A panel that is still loading has nothing to say yet.
   if (typeof GRAPHICS === 'undefined') return null;
   const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
-  const sent = (log?.sent ?? []).map(({ msg }) => msg);
+  // A cue that was shown began the graphic from its start, as Play does, and is not in the log.
+  const cueAt = Number(localStorage.getItem(`creator-cue-${GRAPHICS[0].channel}`) ?? 0);
+  const sent = (log?.sent ?? []).filter(({ seq }) => !(seq <= cueAt)).map(({ msg }) => msg);
+  const cue = window.creatorCue?.();
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
   // What is typed and not sent waits beside the rest, and is not on the picture yet. A panel from before it could
   // tell that itself keeps a row of a list that is still being typed in its log.
   const typed = GRAPHICS[0].typedNow ? GRAPHICS[0].typedNow() : log?.typed ?? {};
-  return { data: log?.data ?? {}, typed, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  return { data: log?.data ?? {}, typed, ...window.creatorFrom, ...(cue && { cue: cue.values }), presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;
 

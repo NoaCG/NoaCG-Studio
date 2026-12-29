@@ -1,4 +1,4 @@
-// covers: src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
+// covers: src/control/heldRow.ts, src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/{OscCueEditor,LockedCuesDialog}.tsx, src/control/oscSend.ts, src/model/controlCue.ts
@@ -1456,6 +1456,55 @@ test('a click on a row beside its buttons selects it, so SPACE acts on the row t
   await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
 });
 
+test('the held row removed elsewhere while its graphic is up: another cue of it is held, and Out works (#5014)', async ({ page }) => {
+  const id = await production(page, [], { graphics: [{ name: 'Bug', layer: 5 }] });
+  const cue = (name: string) => page.locator('.pd-cue').filter({ hasText: name });
+  await cue('Bug').getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(cue('Bug')).toHaveCount(2);
+  const elsewhere = (n: number) => evaluateInPage(page, async ({ id, n }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![n].id]);
+  }, { id, n });
+  await cue('Bug').first().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toBeVisible();
+
+  await elsewhere(1);
+  await expect(cue('Bug')).toHaveCount(1);
+  await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('up, not live');
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+
+  // With nothing of it up the first cue is held, as before. SPACE meant for the row that is gone does not
+  // take that one, nor the removed one: pressed in the page as soon as it is drawn, and again after the hold.
+  await parkFocusOffControls(page);
+  await evaluateInPage(page, async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const drawn = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        if (document.querySelectorAll('.pd-cue').length !== 1) return;
+        seen.disconnect();
+        done();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+    m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![1].id]);
+    await drawn;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+  }, id);
+  await expect(page.getByTestId('production-page')).toContainText('The selection had just moved to Hairline by itself, so that press did nothing.');
+  await expect(cue('Hairline').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await page.waitForTimeout(800);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toBeVisible();
+});
+
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {
   // docs/CLIP_PLAYBACK_PLAN.md §20.3.
   await seedSettings(page);
@@ -2830,6 +2879,34 @@ test('Out while an All-together Take is still sending stops the rest: what lands
   await page.waitForTimeout(500);
   await expect(cue(page, 'Strap').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
   await expect(cue(page, 'BED')).not.toContainText('ON AIR');
+});
+
+test('the line of a folder\'s Take goes once All out took it all off, and stays while part of it is up (#5010)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Bug', layer: 6 }],
+    folders: [{ labels: ['Strap', 'Bug'], name: 'Opening', mode: 'together' }],
+  });
+  const note = page.getByTestId('production-note');
+  await holdFolder(page, 'Opening');
+  await page.keyboard.press(' ');
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(2);
+  await cue(page, 'Bug').getByTestId('select-cue').click();
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(1);
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await page.getByTestId('verb-out-all').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByText('2 of 2 on air')).toHaveCount(0);
+
+  // The same line said a second time ends the same way.
+  await holdFolder(page, 'Opening');
+  await page.waitForTimeout(800);
+  await page.keyboard.press(' ');
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await page.getByTestId('verb-out-all').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByText('2 of 2 on air')).toHaveCount(0);
 });
 
 test('All out while an All-together Take is still sending cuts what lands after it', async ({ page }) => {

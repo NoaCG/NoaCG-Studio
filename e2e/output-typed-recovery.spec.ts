@@ -644,3 +644,72 @@ test('a late Take of a graphic that is still loading runs at the time it was sen
   expect(Math.abs(Number(await doc(page, 'Bug').locator('#s').textContent()) - sent)).toBeLessThan(200);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
+
+test('a visible output that lost its connection does not play an old goal: the score is there at once, and a missed Take still enters (#5017)', async ({ page }) => {
+  // One-second animations, and every frame that was drawn: the card's opacity and the goal's.
+  const scene = (key: string, layer: number) => ({
+    ...probe(key, layer),
+    html: '<div id="card" style="opacity:0">On</div><div id="goal" style="opacity:0">GOAL</div><div id="score">0</div>',
+    js: [
+      "window.seen = []; window.update = function (d) { var o = JSON.parse(d); if (o.score) document.getElementById('score').textContent = o.score; };",
+      "window.play = function () { gsap.fromTo('#card', { opacity: 0 }, { opacity: 1, duration: 1 }); };",
+      "window.stop = function () { gsap.to('#card', { opacity: 0, duration: 1 }); };",
+      "window.noacgDispatch = function () { gsap.timeline().to('#goal', { opacity: 1, duration: 1 }).to('#goal', { opacity: 0, duration: 1 }); return true; };",
+      "(function look() { requestAnimationFrame(function () { setTimeout(function () { window.seen.push(['card', 'goal'].map(function (id) { return Math.round(getComputedStyle(document.getElementById(id)).opacity * 100) / 100; }).concat(document.getElementById('score').textContent)); look(); }, 0); }); })();",
+    ].join('\n'),
+  });
+  const sent = (seq: number, graphic: string, msg: Record<string, unknown>, ago = 0) => ({ ...row(seq, graphic, msg), created_at: new Date(Date.now() - ago).toISOString() });
+  const rows = [sent(1, 'Score', { t: 'play' }), sent(2, 'Leaving', { t: 'play' })];
+  let down = false;
+  const backend = await standInBackend(page, {}, rows, ['Score', 'Leaving'], ['Score', 'Leaving', 'Card', 'Entering'].map((key, i) => scene(key, 20 + i)), { tailFails: () => down });
+  await page.goto('/output?production=typed-probe');
+  for (const key of ['Score', 'Leaving']) await expect(doc(page, key).locator('#card')).toHaveCSS('opacity', '1', { timeout: 30_000 });
+  type Seen = [card: number, goal: number, score: string][];
+  const drawn = async (key: string) => {
+    const frame = await (await page.locator(`iframe[title="${key}"]`).elementHandle())!.contentFrame();
+    return frame!.evaluate(() => (window as unknown as { seen: Seen }).seen.splice(0));
+  };
+  /** The connection is back: the log is read now, not at the next poll. */
+  const back = async () => {
+    down = false;
+    const reads = backend.tails.length;
+    await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => backend.tails.length).toBeGreaterThan(reads);
+  };
+  await back();
+  await page.waitForTimeout(500);
+
+  down = true;
+  await page.waitForTimeout(8_000);
+  const goal = { t: 'event', event: 'goal', payload: {} };
+  rows.push(
+    sent(3, 'Score', goal, 7_000),
+    sent(4, 'Score', { t: 'update', data: { score: '1' } }, 6_900),
+    sent(5, 'Card', { t: 'play' }, 6_800),
+    sent(6, 'Card', goal, 6_700),
+    sent(7, 'Leaving', goal, 6_600),
+    sent(8, 'Card', { t: 'stop' }, 6_500),
+    sent(9, 'Entering', { t: 'play' }, 6_400),
+    sent(10, 'Leaving', { t: 'stop' }, 6_300),
+  );
+  for (const key of ['Score', 'Leaving', 'Card', 'Entering']) await drawn(key);
+  await back();
+  await expect(doc(page, 'Entering').locator('#card')).toHaveCSS('opacity', '1');
+  await expect(doc(page, 'Leaving').locator('#card')).toHaveCSS('opacity', '0');
+  await page.waitForTimeout(1_000);
+  const part = (o: number) => o > 0 && o < 1;
+  const score = await drawn('Score');
+  expect(score.at(-1)).toEqual([1, 0, '1']);
+  expect(score.filter(([card, goal]) => card < 1 || goal > 0), 'the old goal is not drawn').toEqual([]);
+  expect((await drawn('Card')).filter(([card, goal]) => card > 0 || goal > 0), 'taken, scored and out again: never drawn').toEqual([]);
+  expect((await drawn('Entering')).filter(([card]) => part(card)).length, 'a missed Take enters').toBeGreaterThan(5);
+  const leaving = await drawn('Leaving');
+  expect(leaving.filter(([card]) => part(card)).length, 'a missed Out leaves').toBeGreaterThan(5);
+  expect(leaving.filter(([, goal]) => goal > 0)).toEqual([]);
+
+  // A goal from just now plays, although a read brought it.
+  rows.push(sent(11, 'Score', goal));
+  await back();
+  await page.waitForTimeout(2_500);
+  expect((await drawn('Score')).filter(([, goal]) => part(goal)).length, 'a fresh goal plays').toBeGreaterThan(5);
+});

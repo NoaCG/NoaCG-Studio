@@ -164,6 +164,23 @@ test('a cue and a control are found by id or by a name only one has', () => {
   assert.match(pickControl(STATE.controls, 'Name', 'Goal'), /was not on/);
 });
 
+test('a control that takes no value says where its value comes from, and in a practice how to give it (#4894)', () => {
+  const state = { ...STATE, cues: [...STATE.cues, { id: 'c9', label: 'Final', graphic: 'Score', rev: 'r9' }] };
+  const pick = (wanted, value, json, s) => pickControl(s.controls, 'score', wanted, value, json, s);
+  const practice = { ...state, practice: { values: true, folders: [] } };
+  for (const [value, json] of [['x', undefined], [undefined, '{"f1":"x"}']]) {
+    assert.match(pick('Goal', value, json, practice), /If it sends a field of its cue, change that first: .*update "Final" --set <field>=<text>/);
+    // Elsewhere --set is refused, so it is not offered.
+    for (const s of [state, { ...practice, practice: { folders: [] } }]) assert.match(pick('Goal', value, json, s), /field of its cue, that is the value it takes\.$/);
+  }
+  // Two cues of that name: the command it offers has to work.
+  const twice = { ...practice, cues: [...practice.cues, { id: 'c10', label: 'final', graphic: 'Score', rev: 'x' }] };
+  assert.match(pick('Goal', 'x', undefined, twice), /update "c9" --set/);
+  assert.match(pickControl([{ ...STATE.controls[0], args: 'json' }], 'score', 'Goal', 'x', undefined), /takes no value, only --args <json>/);
+  assert.match(pick('Pick', undefined, '{"option":"a"}', practice), /takes no --args\. Give it one of: a, b/);
+  assert.match(pick('Home', undefined, '{"delta":1}', practice), /takes no --args\. Give it 1 or -1/);
+});
+
 test('how it stands says who has to act', () => {
   assert.match(standingText('News', { status: 'asked' }), /user has to press Allow/);
   assert.match(standingText('News', { status: 'allowed', page: false }), /Ask the user to open/);
@@ -231,6 +248,26 @@ test('a press that is only paced waits its turn and runs once', { timeout: 30_00
     await w.run('ask', 'Evening news');
     assert.deepEqual(await w.run('out', 'Anna'), { code: 0, stdout: 'out Anna: done.' });
     assert.equal(presses, 2);
+  } finally {
+    await w.close();
+  }
+});
+
+test('a press no page fetched in time says that nothing ran; another answer with that note does not (#4895)', { timeout: 30_000 }, async () => {
+  let press;
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS }];
+    if (body) return [200, { n: 1 }];
+    return [200, query.has('press') ? { status: 'allowed', page: true, press } : allowed()];
+  });
+  try {
+    await w.run('ask', NEWS.name);
+    press = { n: 1, outcome: 'refused', note: 'the page did not take it in time', label: '' };
+    assert.deepEqual(await w.run('out', 'Anna'), { code: 1, stdout: 'out: refused. the page did not take it in time. Nothing ran. Look with `noacg operate`, then press again if it is still wanted.' });
+    for (const [outcome, note] of [['refused', 'It is not on.'], ['failed', 'the page did not take it in time'], ['unknown', 'the page did not take it in time']]) {
+      press = { n: 1, outcome, note, label: '' };
+      assert.doesNotMatch((await w.run('out', 'Anna')).stdout, /Nothing ran/, `${outcome} ${note}`);
+    }
   } finally {
     await w.close();
   }

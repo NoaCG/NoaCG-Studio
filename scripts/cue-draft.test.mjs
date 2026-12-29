@@ -18,7 +18,7 @@ const CLOSER = { id: 'c2', label: 'Closer', note: 'last', values: { f0: 'Ben Lun
 
 /** A draft over fakes. `writes` holds every save sent through the history, each answerable with
  *  `answer(true | false)`; `retained` the synchronous saves; `timers` the live timers. */
-function harness(commitStore) {
+function harness(commitStore, practice) {
   const session = createPlayoutSession('prod-1');
   const records = new Map([OPENER, CLOSER].map((c) => [c.id, c]));
   const writes = [];
@@ -80,6 +80,7 @@ function harness(commitStore) {
         h.owed = null;
       },
     },
+    practice,
     savesWhileTyping: () => h.savesWhileTyping === true,
     setTimeout: (run, ms) => {
       const id = nextTimer++;
@@ -1603,4 +1604,107 @@ test('#4629: a teammate\'s or a press\'s change into the cue while the wait runs
   assert.equal(h.draft.carried('c1', { label: 'Opener', note: null, values: OPENER.values }, to), true);
   runTimers(h, FLUSH_LATEST_MS);
   assert.deepEqual(h.writes.map((w) => w.fields.values), [{ f0: 'Mine', f1: 'Judge' }]);
+});
+
+// #2933: a recovery's write is committing, a key is pressed on its cue, and the page reloads before
+// anything can move the typing. The store then holds the recovered text, or, had the write been
+// dropped, the text before it. The next visit keeps what was recovered and what was typed, either way.
+const committing = async (practice) => {
+  let answer;
+  const h = harness({ start: () => STREAM, account: () => null, forget: () => {},
+    recover: (_edit, _valid, writing) => { writing(fieldsOf(OPENER), fieldsOf(RECOVERED)); return new Promise(resolve => { answer = resolve; }); } }, practice);
+  h.owed = { cueId: 'c1', bases: [fieldsOf(OPENER)], fields: fieldsOf(RECOVERED), commit: { stream: STREAM, revision: 1 } };
+  const stop = h.draft.listen(h.adapters);
+  h.draft.recover();
+  return { h, stop, hide: () => { for (const run of h.listeners.hide) run(true); }, answer: async settled => { answer(settled); await settle(); await settle(); } };
+};
+
+test('#2933: typing begun while a recovery commits is kept over a reload, with what was recovered', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { label: 'Typed' });
+  hide();
+  const both = { ...fieldsOf(RECOVERED), label: 'Typed' };
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), both, 'the recovery landed');
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(OPENER)), both, 'the recovery was dropped');
+  assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey({ ...RECOVERED, label: 'Elsewhere' })), null, 'never over a third text');
+  hide();
+  assert.deepEqual(h.owed.recovering, fieldsOf(RECOVERED), 'a second hide before the answer keeps it');
+  stop();
+});
+
+test('#2933: the same field typed again wins over the recovered one', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { values: { f0: 'Newer' } });
+  hide();
+  for (const stored of [OPENER, RECOVERED]) assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey(stored)).values.f0, 'Newer');
+  stop();
+});
+
+test('#2933: typing that ends where it began still keeps what was recovered', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { label: 'x' });
+  h.draft.edit(OPENER, { label: OPENER.label });
+  hide();
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(OPENER)), fieldsOf(RECOVERED), 'the recovery was dropped');
+  assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), null, 'the recovery landed: nothing to write');
+  stop();
+});
+
+test('#2933: a committed save of the typing decides as before', async () => {
+  const { h, stop, hide } = await committing();
+  h.draft.edit(OPENER, { label: 'Typed' });
+  hide();
+  const saved = { ...OPENER, label: 'Typed' };
+  const prior = { cueId: 'c1', revision: 1, text: fieldsOf(saved), submitted: fieldsOf(saved) };
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey(saved)), null);
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey(RECOVERED)), null);
+  stop();
+});
+
+test('#2933: once the typing has moved to the recovered text, the record names that text alone', async () => {
+  const { h, stop, hide, answer } = await committing();
+  h.draft.edit(OPENER, { label: 'Typed' });
+  hide();
+  h.draft.rebased(OPENER, RECOVERED);
+  assert.equal(h.owed.recovering, undefined);
+  assert.deepEqual(h.owed.bases, [fieldsOf(RECOVERED)]);
+  await answer(true);
+  stop();
+});
+
+for (const settled of [true, false]) {
+  test(`#2933: typing begun after a recovery was answered (${settled}) names no recovery`, async () => {
+    const { h, stop, hide, answer } = await committing();
+    await answer(settled);
+    // The cue is back at the text the recovery had found: an undo, or a write that was dropped.
+    h.draft.edit(OPENER, { label: 'Typed' });
+    hide();
+    assert.equal(h.owed.fields.label, 'Typed');
+    assert.equal(h.owed.recovering, undefined);
+    stop();
+  });
+}
+
+test('#2933: typing in another cue, or begun on another text, names no recovery', async () => {
+  for (const cue of [CLOSER, { ...OPENER, label: 'Elsewhere' }]) {
+    const { h, stop, hide } = await committing();
+    h.draft.edit(cue, { note: 'Typed' });
+    hide();
+    assert.equal(h.owed.recovering, undefined);
+    stop();
+  }
+});
+
+test('#2933: a practice page compares and records the texts the store holds, not the practised ones', async () => {
+  const practised = { ...OPENER, values: { ...OPENER.values, f1: 'Practised' } };
+  const { h, stop, hide } = await committing({
+    typed: () => {},
+    toSave: (_cueId, typed) => ({ ...typed, values: { ...typed.values, f1: OPENER.values.f1 } }),
+    stored: (_cueId, base) => ({ ...base, values: { ...base.values, f1: OPENER.values.f1 } }),
+  });
+  h.draft.edit(practised, { label: 'Typed' });
+  hide();
+  assert.deepEqual(h.owed.recovering, fieldsOf(RECOVERED));
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), { ...fieldsOf(RECOVERED), label: 'Typed' });
+  stop();
 });

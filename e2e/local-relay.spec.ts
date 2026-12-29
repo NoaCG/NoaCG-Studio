@@ -1284,7 +1284,8 @@ test('what was typed in the exported controller survives a reload, figures only 
   await open();
   await expect(field('F0 ·')).toHaveValue('ASHFORD');
   await expect(field('F2 ·')).toHaveValue('MARSTON');
-  await expect(field('F3 ·')).toHaveValue(prepared.other);
+  // The other window's goal is what was last sent, though the board is off air (#5015).
+  await expect(field('F3 ·')).toHaveValue('6');
 
   // A new show (#4158), with the page left open over it: opened again it has the names, and the
   // figures are the prepared ones.
@@ -1753,7 +1754,7 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await expect(cueRow(second, 'Kick off')).toHaveClass(/on-air/);
   await cueRow(second, 'Kick off').click();
   await expect(second.locator('.field', { hasText: 'Score A' }).locator('input')).toHaveValue('90');
-  // A cue off air starts from its prepared values.
+  // A cue off air has what was last sent for it.
   await cueRow(second, 'Anna').click();
   await expect(second.locator('.field input').first()).toHaveValue('Anna Andersson');
 
@@ -2004,6 +2005,214 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await a.waitForTimeout(300);
   await expect(field(a, 'F1')).toHaveValue(String(score + 3));
   for (const p of [a, b]) await p.close();
+});
+
+// ── OUT, A RELOAD, AND BACK ON (#5015): a page just opened gives a cue off air what was last sent for
+// it, as a page left open holds it, so the next Take goes on with the show. ──
+test('a cue off air keeps its score, clocks and names when the exported controller is opened again, until a new show or a corrected package (#5015)', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  const board = boardWithShotClock(await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    return { ...variantById('sb09')!.create({}), name: 'Board' };
+  }));
+  const packed = (name: string, score = '1') => page.evaluate(async ({ template, name, score }) => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const timer = {
+      name: 'Timer', js: '', assets: [],
+      fields: [
+        { field: 'f0', ftype: 'textarea' as const, title: 'Names', value: 'One\nTwo' },
+        { field: 'f1', ftype: 'textfield' as const, title: 'Time', value: '10:00' },
+      ],
+      html: '<div id="f0"></div><div class="cd-clock imported-design-clock" id="f1" data-count="down" data-start="10:00">10:00</div>',
+    };
+    const values = Object.fromEntries(template.fields.map((f) => [f.field, String(f.value ?? '')]));
+    return renderProductionControllerHtml({
+      show: 'Back on', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(template, null), file: 'g0.html', layer: 1 }, { ...emitGraphic(timer, null), file: 'g1.html', layer: 2 }],
+      cues: [
+        { id: 'c1', label: 'First match', graphic: 'Board', values: { ...values, f0: name, f1: '1', f3: score }, note: '' },
+        { id: 'c2', label: 'Second match', graphic: 'Board', values: { ...values, f1: '0', f3: '0' }, note: '' },
+        { id: 'c3', label: 'Interval', graphic: 'Timer', values: { f0: 'One\nTwo', f1: '10:00' }, note: '' },
+      ],
+    });
+  }, { template: board, name, score });
+  const files = new Map([['controller.html', await packed('HOME')], ['g0.html', '<p>g</p>'], ['g1.html', '<p>g</p>']]);
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://back-on.local';
+  type Values = Record<string, string>;
+  type Msg = { t: string; event?: string; data?: Values; cue?: string | null };
+  const open = async (browser = context) => {
+    const p = await browser.newPage();
+    await routeOrigin(p, origin, serve);
+    await p.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+    await expect(p.locator('#mode')).toHaveText('● SHOW');
+    await expect(p.locator('#live-line')).not.toBeEmpty();
+    return p;
+  };
+  const reload = async (p: Page) => {
+    await p.reload({ waitUntil: 'load' });
+    await expect(p.locator('#mode')).toHaveText('● SHOW');
+    await expect(p.locator('#live-line')).not.toBeEmpty();
+  };
+  type Page_ = { cueValues: (cue: unknown) => Values; cueById: (id: string) => unknown };
+  const held = (p: Page, id: string) => p.evaluate((cue) => { const w = window as unknown as Page_; return w.cueValues(w.cueById(cue)); }, id);
+  const program = (from = 0) => rows.slice(from).filter((r) => r.stream === 'program').map((r) => r.msg as Msg);
+  const last = (key: string, cue: string) => program().filter((m) => m.cue === cue && m.data?.[key] !== undefined).at(-1)?.data?.[key];
+  const field = (p: Page, key: string) => p.locator('.field', { hasText: new RegExp(`^${key} · `) }).locator('input[type="text"], input[type="number"], textarea').first();
+  const plus = (p: Page, key: string) => p.locator('.field', { hasText: new RegExp(`^${key} · `) }).locator('button.step', { hasText: '+' });
+  const button = (p: Page, name: string) => p.locator('#editor-events').getByRole('button', { name: `⚡ ${name}`, exact: true });
+  const select = (p: Page, id: string) => p.locator(`#cue-${id}`).click();
+  /** Takes the cue and gives the values its Take sent. */
+  const take = async (p: Page, id: string) => {
+    await select(p, id);
+    await takeSettled(p);
+    const from = rows.length;
+    await p.locator('#v-take').click();
+    await expect(p.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+    await expect(left.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+    return program(from).find((m) => m.t === 'update' && Object.keys(m.data ?? {}).length > 1)!.data!;
+  };
+  const off = async (p: Page, id: string, verb = '#v-out') => {
+    await p.locator(verb).click();
+    await expect(p.locator(`#cue-${id}`)).not.toHaveClass(/on-air/);
+    await expect(left.locator(`#cue-${id}`)).not.toHaveClass(/on-air/);
+  };
+
+  // LEFT OPEN all along, it presses nothing: it is what the page opened again must agree with.
+  const left = await open();
+  const ctl = await open();
+  await take(ctl, 'c1');
+  await plus(ctl, 'F3').click();
+  await plus(ctl, 'F3').click();
+  await expect.poll(() => last('f3', 'c1')).toBe('3');
+  await button(ctl, 'Start clock').click();
+  await button(ctl, 'Shot start').click();
+  await expect.poll(() => last(SHOT_FIELD, 'c1')).toMatch(/@1\d{12}\//);
+  await field(ctl, 'F2').fill('VISITORS');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => last('f2', 'c1')).toBe('VISITORS');
+  await button(ctl, 'Shot stop').click();
+  await expect.poll(() => last(SHOT_FIELD, 'c1')).toMatch(/^0:2\d@(p\d+)?\//);
+  await off(ctl, 'c1');
+
+  // The other cue of the board has its own score.
+  await take(ctl, 'c2');
+  await plus(ctl, 'F1').click();
+  await expect.poll(() => last('f1', 'c2')).toBe('1');
+  await off(ctl, 'c2');
+  // An imported clock, corrected while it runs, and its list of names.
+  await take(ctl, 'c3');
+  await field(ctl, 'F0').fill('One\nTwo\nThree');
+  await field(ctl, 'F1').fill('8:00');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => last('f0', 'c3')).toBe('One\nTwo\nThree');
+  await off(ctl, 'c3', '#v-allout');
+
+  // OPENED AGAIN: every cue as the page left open holds it, and nothing is sent by opening.
+  const before = rows.length;
+  await reload(ctl);
+  // In another browser too, which has none of the words typed in this one.
+  const elsewhere = await context.browser()!.newContext();
+  const second = await open(elsewhere);
+  for (const id of ['c1', 'c2', 'c3']) {
+    const want = await held(left, id);
+    expect(await held(ctl, id), id).toEqual(want);
+    expect(await held(second, id), id).toEqual(want);
+  }
+  expect(rows.length).toBe(before);
+  expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOME', f1: '1', f2: 'VISITORS', f3: '3' });
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '1', f3: '0' });
+  expect(await held(ctl, 'c3')).toEqual({ f0: 'One\nTwo\nThree', f1: '8:00' });
+  await elsewhere.close();
+
+  // THE NEXT TAKE GOES ON WITH THE MATCH: the score, and the clock running from where it was started.
+  expect(await take(ctl, 'c1')).toMatchObject({ f2: 'VISITORS', f3: '3' });
+  await button(ctl, 'Start clock').click();
+  await expect.poll(() => last('f5', 'c1')).toMatch(/@1\d{12}\//);
+  // When a running clock would reach 0:00, however its time is written.
+  const ends = (value?: string) => {
+    const [, m, s, at] = /^(\d+):(\d\d)@(1\d{12})\//.exec(value ?? '') ?? [];
+    return (Number(m) * 60 + Number(s)) * 1000 + Number(at);
+  };
+  const end = ends(last('f5', 'c1'));
+  await off(ctl, 'c1', '#v-allout');
+  // Pressed before the page has read the log, the Take waits for it. One read of it fails.
+  let lost = 0;
+  await ctl.route((url) => url.origin === origin && url.pathname === '/relay/log' && url.searchParams.get('after') === '0', (route) =>
+    route.request().frame() === ctl.mainFrame() && lost++ === 0 ? route.abort() : serve(route));
+  const from = rows.length;
+  await ctl.reload({ waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  await ctl.locator('#v-take').click();
+  await expect.poll(() => program(from).map((m) => m.t)).toEqual(['update', 'play', 'cue']);
+  expect(program(from)[0].data).toMatchObject({ f1: '1', f2: 'VISITORS', f3: '3' });
+  expect(ends(program(from)[0].data?.f5)).toBe(end);
+  // A window open meanwhile presses on; the page opened again after its Out has that goal too.
+  await expect(left.locator('#cue-c1')).toHaveClass(/on-air/);
+  await select(left, 'c1');
+  await plus(left, 'F3').click();
+  await expect.poll(() => last('f3', 'c1')).toBe('4');
+  await off(left, 'c1');
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toEqual(await held(left, 'c1'));
+  expect(await held(ctl, 'c1')).toMatchObject({ f3: '4' });
+  expect(ends((await held(ctl, 'c1')).f5)).toBe(end);
+  // A score typed and not sent stays as typed.
+  await select(ctl, 'c1');
+  await field(ctl, 'F3').fill('5');
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toMatchObject({ f1: '1', f3: '5' });
+  await select(ctl, 'c1');
+  await field(ctl, 'F3').fill('4');
+
+  // A button pressed on a cue that is not on air counts as well.
+  await select(ctl, 'c2');
+  await button(ctl, 'New shot').click();
+  await expect.poll(() => last(SHOT_FIELD, 'c2')).toMatch(/@1\d{12}\//);
+  const shot = await held(ctl, 'c2');
+  await reload(ctl);
+  expect(await held(ctl, 'c2')).toEqual(shot);
+
+  // A CORRECTED PACKAGE over this one, its log still there: what was corrected comes from the package,
+  // the rest goes on.
+  // A name still on air from the package before stays that package's, also when it is sent again.
+  await take(ctl, 'c1');
+  files.set('controller.html', await packed('HOMETOWN'));
+  await reload(ctl);
+  await select(ctl, 'c1');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program().at(-1)?.t).toBe('update');
+  expect((await held(ctl, 'c1')).f0).toBe('HOME');
+  await off(ctl, 'c1');
+  // What the graphic's own panel plays after a Stop of its own is no cue's.
+  await take(ctl, 'c2');
+  await ctl.evaluate(async () => {
+    const msgs = [{ t: 'stop' }, { t: 'update', data: { f1: '77' } }, { t: 'play' }, { t: 'stop' }];
+    await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ items: msgs.map((msg) => ({ graphic: 'Board', stream: 'program', msg })) }) });
+  });
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOMETOWN', f2: 'VISITORS', f3: '4' });
+  expect(ends((await held(ctl, 'c1')).f5)).toBe(end);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '1', f3: '0' });
+  files.set('controller.html', await packed('HOMETOWN', '2'));
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOMETOWN', f2: 'VISITORS', f3: '2' });
+  // The log of a package from before this does not say what a cue was prepared with.
+  const marked = rows.map((r) => r.msg);
+  for (const r of rows) r.msg = { ...(r.msg as Msg), prepared: undefined };
+  await reload(ctl);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '0', f3: '0' });
+  rows.forEach((r, i) => { r.msg = marked[i]; });
+
+  // A NEW SHOW (#4158) starts from the prepared values.
+  await left.close();
+  rows.length = 0;
+  await reload(ctl);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '0', f3: '0' });
+  expect((await held(ctl, 'c3')).f1).toBe('10:00');
+  await ctl.close();
 });
 
 // ── THE RELAY STOPS MID-SHOW (#4155) ──
@@ -2787,14 +2996,22 @@ for (const surface of ['controller.html', 'controlpanel.html'] as const) {
   test(`${surface}: Second half refused by the graphic changes no time, and is taken once the clock stops`, async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const other = await browser.newContext();
-    const { air, press, reads, clock, events } = await homeGround(page, context, other, surface);
+    const { air, ctl, press, reads, clock, events } = await homeGround(page, context, other, surface);
     // Before kick-off, then while the first half runs.
     await press('Second half');
     await expect.poll(events).toEqual(['secondHalf, refused']);
     await press('Start clock');
     await expect.poll(clock).toBe('running');
+    // The page says which press comes first, and that this one changed nothing (#5023).
+    if (surface === 'controller.html') {
+      await expect(ctl.getByRole('button', { name: /^(⚡ )?Second half$/ })).toHaveAttribute('title', 'Press Stop clock first. Second half waits for it.');
+    }
     await press('Second half');
     await expect.poll(events).toEqual(['secondHalf, refused', 'clockStart', 'secondHalf, refused']);
+    if (surface === 'controller.html') {
+      const activity = () => ctl.locator('#feed').evaluate((el) => Array.from(el.children).map((row) => (row.lastChild?.textContent ?? '')).filter((text) => text.includes('Second half')));
+      expect(await activity()).toEqual(['Second half changed nothing on Score and clock. Press Stop clock first.', 'Second half changed nothing on Score and clock.']);
+    }
     await expect.poll(reads).toMatch(/^0:0[2-9]$/);
     await press('Stop clock');
     await expect.poll(clock).toBe('stopped');
@@ -2963,6 +3180,7 @@ test.describe('an exported overlay, hidden and shown again', () => {
     "function play() { window.calls.push('play'); window.takenAt = Date.now(); gsap.killTweensOf('#card'); gsap.timeline().to('#card', { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); }); }",
     "function stop() { window.calls.push('stop'); gsap.killTweensOf('#card'); gsap.to('#card', { opacity: 0, duration: 1, ease: 'none' }); }",
     "function next() { window.calls.push('next'); }",
+    "function noacgDispatch(name) { window.calls.push(name); gsap.timeline().to('#card', { opacity: 0.5, duration: 1 }).to('#card', { opacity: 1, duration: 1 }); return true; }",
   ].join('\n');
 
   /** What the frames ended on, or all of them if one was part way. */
@@ -2999,6 +3217,17 @@ test.describe('an exported overlay, hidden and shown again', () => {
       view,
       send,
       answer: () => { answers = true; },
+      /** The relay is out of reach, and the page stays shown; from now on what each frame draws is kept. */
+      cut: () => {
+        answers = false;
+        return view.evaluate(() => {
+          const w = window as unknown as { seen: number[]; looking?: true };
+          w.seen = [];
+          if (w.looking) return;
+          w.looking = true;
+          (function look() { w.seen.push(Math.round(Number(getComputedStyle(document.getElementById('card')!).opacity) * 100) / 100); requestAnimationFrame(() => setTimeout(look, 0)); })();
+        });
+      },
       calls: () => view.evaluate(() => (window as unknown as W).calls.filter((c) => c !== 'update').join(' ')),
       card: () => view.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity)),
       hide: async (relay = true) => { answers = relay; await view.evaluate(() => (window as unknown as W).__hide(true)); },
@@ -3020,6 +3249,40 @@ test.describe('an exported overlay, hidden and shown again', () => {
       seen: () => view.evaluate(() => (window as unknown as { seen: number[] }).seen),
     };
   }
+
+  test('shown all along, a page that could not reach the relay plays no old goal; what came after it, and a fresh goal, animate (#5017)', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const out = await open(page, context);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+    const goal = { event: 'goal', payload: {} };
+    /** Away for 7 s, with these sent meanwhile: what the frames drew once the page is level again. */
+    const away = async (sent: [t: string, ago: number, msg?: object][]) => {
+      await out.cut();
+      await out.view.waitForTimeout(7_000);
+      for (const [t, ago, msg] of sent) out.send(t, ago, msg);
+      const had = (await out.calls()).split(' ').length;
+      out.answer();
+      await expect.poll(async () => (await out.calls()).split(' ').length).toBe(had + sent.filter(([t]) => t !== 'update').length);
+      await out.view.waitForTimeout(2_300);
+      return out.seen();
+    };
+    const part = (seen: number[]) => seen.filter((v) => v > 0 && v < 1).length;
+    expect(part(await away([['event', 6_000, goal], ['update', 5_900, { data: { a: '1' } }]])), 'an old goal').toBe(0);
+    expect(part(await away([['event', 1_000, goal]])), 'a goal from just now').toBeGreaterThan(10);
+    const left = await away([['event', 6_000, goal], ['stop', 5_500]]);
+    expect(left[left.length - 1]).toBe(0);
+    expect(part(left), 'a missed Stop behind it leaves').toBeGreaterThan(10);
+    expect([...new Set(await away([['play', 6_500], ['event', 6_000, goal], ['stop', 5_500]]))], 'taken, scored and out again').toEqual([0]);
+    // Put up by something else than the relay (NoaCG Bridge, a panel, a playout server, autoplay): it
+    // leaves with its exit too.
+    await out.view.evaluate(() => (window as unknown as W).play());
+    await expect.poll(out.card).toBe(1);
+    expect(part(await away([['event', 6_000, goal], ['stop', 5_500]])), 'put up by something else').toBeGreaterThan(10);
+    const back = await away([['play', 6_000]]);
+    expect(back[back.length - 1]).toBe(1);
+    expect(part(back), 'a missed Play enters').toBeGreaterThan(10);
+  });
 
   test('over the relay: what went off is gone, what was taken is up, and a live press keeps its motion', async ({ page, context }) => {
     const out = await open(page, context);

@@ -79,6 +79,7 @@ test('a refusal is shown in the command’s own words, and an earlier movie stay
     [{ ok: false, errors: ['The picture shows at frame 40.', 'It never ends.'] }, ['The picture shows at frame 40.', 'It never ends.']],
     [{ ok: false, errors: ['The sound is 9000 ms and the stinger 2360 ms.'] }, ['The sound is 9000 ms and the stinger 2360 ms.']],
     [{ ok: false, error: 'No Chromium found' }, ['Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.']],
+    [{ ok: false, error: 'Google Chrome is installed but could not start here. A sandbox around the agent usually does this.' }, ['Google Chrome or Microsoft Edge could not start. Restart the computer, then try again.']],
     [{ ok: false }, ['The movie could not be made.']],
   ];
   // Without the place on the disk, and what the agent can repair goes to it.
@@ -94,4 +95,14 @@ test('a refusal is shown in the command’s own words, and an earlier movie stay
   const stopped = async () => { stop.abort(); return { ok: false, error: 'The operation was aborted' }; };
   assert.deepEqual(await makeStinger(what(), { answer: stopped, signal: stop.signal }), { ok: false, stopped: true, errors: [] });
   assert.equal(fs.readFileSync(file, 'utf8'), 'earlier');
+});
+
+test('each way a check could not run has its own words wherever one is shown', () => {
+  const source = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const ways = [...source('src/check.mjs').match(/@returns \{(.*)\|null\}/)[1].matchAll(/'(\w+)'/g)].map(([, way]) => way);
+  assert.ok(ways.includes('blocked') && ways.length >= 5);
+  for (const [file, table] of [['src/check.mjs', 'SAID'], ['src/workbench.mjs', 'AWAY'], ['app/ui/ui.mjs', 'NOT_RUN']]) {
+    const words = source(file).match(new RegExp(`const ${table} = \\{([^}]*)\\}`))[1];
+    assert.deepEqual([...words.matchAll(/^\s*(\w+):/gm)].map(([, way]) => way).sort(), [...ways].sort(), table);
+  }
 });

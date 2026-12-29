@@ -22,10 +22,13 @@ export const HIDDEN_PAGE_JS = `${OPEN}
   if (!('visibilityState' in document)) return;
   var still = false;
 ${HIDDEN_TIME_JS}
+  // Is the graphic up, whoever played it: the relay, NoaCG Bridge, a panel, a playout server, autoplay.
+  var up = false;
   function guard(name) {
     var fn = window[name];
     if (typeof fn !== 'function') return;
     window[name] = function () {
+      if (name === 'play' || name === 'noacgSnap') up = true; else if (name === 'stop') up = false;
       if (stoodAt !== null && !moving) { try { bringUp(clockNow()); } catch (e) { console.error(e); } }
       return fn.apply(this, arguments);
     };
@@ -34,6 +37,7 @@ ${HIDDEN_TIME_JS}
   // For the local relay's block: commands read from its log after their time, and its recovery,
   // which moves the time of its own replay.
   window.noacgHiddenPage = {
+    up: function () { return up; },
     late: function (items, run) { runLate(items, run, function () { return false; }); },
     recover: function (run) {
       if (stoodAt === null) return run();

@@ -74,7 +74,7 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
     <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
@@ -85,6 +85,7 @@
 </form>
 <div id="studio" popover aria-label="Add to Studio">
   <p id="signed" role="status"></p>
+  <div id="account" hidden><span></span><button type="button" id="otheraccount">Change account</button><button type="button" id="signout">Sign out</button><small></small></div>
   <fieldset id="studiowhere" hidden>
     <legend>Where</legend>
     <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
@@ -103,7 +104,7 @@
     <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
     <form id="sting" hidden><div id="stingset"></div><div id="stingtold" role="status"></div></form>
     <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
-    <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
+    <button type="button" id="pack"><span>NoaCG package<small>All graphics and their cues in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
   </details>
   <div id="saved" role="status"></div>
 </div>

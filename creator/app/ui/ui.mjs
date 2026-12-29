@@ -2,8 +2,10 @@
 // window: which graphic is on the picture and which part of it is selected.
 import { creator } from './bridge.mjs';
 import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.mjs';
+import { boxesAgain, drawCues } from './cues.mjs';
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
+import { cutShort, lastOn, wasUndone } from './ends.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawHouse, openHouse, startHouse } from './house.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
@@ -160,6 +162,7 @@ const ENDS = {
 const NOT_RUN = {
   studio: 'noacg.studio could not be reached',
   browser: 'Google Chrome or Microsoft Edge was not found. Install one of them',
+  blocked: 'Google Chrome or Microsoft Edge could not start. Restart the computer',
   old: 'noacg.studio needs a newer version of Creator',
   slow: 'the check took too long',
 };
@@ -181,8 +184,8 @@ const LOOKED = [
   ['never', 'No sign that it looked at the result', 'ask'],
 ];
 
-/** Whether what a message changed was undone. What is older than the oldest step cannot be. */
-const undone = (entry) => entry.kept >= view.steps[0] && !view.steps.includes(entry.kept);
+/** Whether what a message changed was undone. */
+const undone = (entry) => wasUndone(entry.kept, view.steps);
 
 /** It ended with a question before it had changed anything. */
 const asksOnly = ({ asks, changed = [], gone = [], rows = [] }) => Boolean(asks && !changed.length && !gone.length && !rows.length);
@@ -397,9 +400,9 @@ function standing() {
   const [newest] = ends;
   // The chat tells that this message came to nothing.
   if (newest.end !== 'end_turn' && !newest.changed?.length && newest === last) return [];
-  const about = ends.find(({ changed = [] }) => (together ? changed.length : changed.includes(shown))) ?? ends.find(({ end }) => end === 'end_turn');
+  const about = (together ? ends.find(({ changed = [] }) => changed.length) : lastOn(view, shown)) ?? ends.find(({ end }) => end === 'end_turn');
   if (!about) return alone;
-  if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
+  if (about.end !== 'end_turn' && (!about.changed || about.changed.length)) return ['bad', `Not finished. ${cutShort(about, agentName(about.agent))}`];
   return checked ?? (!passed ? ['', 'Not checked'] : made < all ? ['ask', `${made} of ${all} graphics made`] : ['good', 'Done']);
 }
 const offline = () => view.state !== 'checking' && !navigator.onLine;
@@ -466,7 +469,7 @@ function drawTalk() {
   }
   while (talk.children[place]) talk.children[place].remove();
   // What is written while the agent works. After a stop it waits until the person sends it.
-  for (const { id, text, material, versions, fresh: another } of view.later) {
+  for (const { id, text, material, versions, fresh: another, held } of view.later) {
     const back = async () => {
       const of = project;
       const was = await act('back', id);
@@ -477,7 +480,8 @@ function drawTalk() {
       return was;
     };
     talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
-      view.state === 'idle' && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
+      // After a stop or a fault nothing goes by itself.
+      held && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
   }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
@@ -562,7 +566,7 @@ function drawPicture() {
   const layered = graphic ? layers() : [];
   if (layered.length < 2 && !opening) together = false;
   by('empty').hidden = Boolean(graphic);
-  by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
+  by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That often takes 5 to 10 minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
   by('another').hidden = !graphics.length;
   by('versions').hidden = Boolean(graphic?.elsewhere);
@@ -604,6 +608,7 @@ function drawPicture() {
   keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.address}?v=${one.stamp}` })));
   keep(by('panels'), panels, drawn.filter((one) => one.panel).map((one) => ({ ...one, src: `${one.origin}/controlpanel.html?v=${one.panelStamp}` })));
   for (const [name, { element }] of panels) element.classList.toggle('behind', name !== shown);
+  drawCues(act, graphic?.panel ? show?.cues : {}, shown, (name) => panels.has(name));
   roomForPanel();
   by('whose').hidden = !together;
   by('whose').textContent = graphic?.title ?? '';
@@ -661,8 +666,9 @@ function tell(name, message) {
 
 // The graphic's side of this is in the preview (cli/src/preview/frame.ts).
 window.addEventListener('message', ({ source, origin, data }) => {
-  const panel = [...panels.values()].find((one) => one.element.contentWindow === source);
+  const [under, panel] = [...panels].find(([, one]) => one.element.contentWindow === source) ?? [];
   if (panel) {
+    if (origin === panel.origin && data?.creatorBoxes) boxesAgain(under);
     if (origin === panel.origin && data?.creatorValues) void act('values', origin, data.creatorValues);
     if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { panel.height = data.creatorPanel; roomForPanel(); }
     return;

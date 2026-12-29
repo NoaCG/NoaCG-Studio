@@ -6,6 +6,7 @@ import type { Resolution, SpxTemplate } from '../../model/types';
 import type { ServerLayer } from '../../control/serverPlayout';
 import { slotAddress } from '../../control/playoutLink';
 import type { CueDraft } from '../../control/cueDraft';
+import type { AirUnread } from '../../control/airReading';
 import { staleWords, type AirState, type LostHop } from '../../control/playoutStatus';
 import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE, PREVIEW_STATE_TYPE, snapCommand, type PreviewStateMessage } from '../../preview/previewProtocol';
 import { frameCss, isIdentity, qualifyStep, readMeasurement, safeInsets, QUALIFY_GAP_MS, type AppliedAppearance, type Measurement } from '../../control/cueAdjust';
@@ -198,6 +199,7 @@ export default function PlayoutMonitors({
   otherDesign = [],
   programChip = null,
   air = null,
+  unread = null,
   onStopSending,
   serverLost = null,
   previewLook = null,
@@ -272,6 +274,8 @@ export default function PlayoutMonitors({
   programChip?: ReactNode;
   /** What is known of the last graphic command (control/playoutStatus.ts `programAir`, C6). */
   air?: { state: AirState; text: string; title: string; stoppable?: true } | null;
+  /** Said in place of "nothing on air" until the page has read it (control/airReading.ts). */
+  unread?: AirUnread | null;
   /** Ends every press this page is still sending (#2655 R6): offered beside "still sending". */
   onStopSending?: () => void;
   /** The hop that stopped answering while server cues are up (NoaCG Bridge, or CasparCG behind
@@ -738,7 +742,7 @@ export default function PlayoutMonitors({
             <span className="pd-what" title={liveLayers.map((l) => `${l.label} (layer ${l.layer})`).join(', ')}>
               {liveLayers.length > 0
                 ? `${live && !graphicsAir ? 'up here: ' : ''}${liveLayers.map((l) => l.label).join(' · ')}`
-                : serverLayers.length > 0 ? '' : said('nothing on air')}
+                : serverLayers.length > 0 ? '' : unread ?? said('nothing on air')}
             </span>
             {liveLayers.length > 0 && (
               <span className="pd-layer-badge">{liveLayers.map((l) => `L${l.layer}`).join(' · ')}</span>
@@ -772,7 +776,7 @@ export default function PlayoutMonitors({
                 library={library}
                 logos={logos}
                 empty={liveLayers.length === 0 && !(programClip && programThumb)}
-                emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp}
+                emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp ?? (unread ? unread[0].toUpperCase() + unread.slice(1) : undefined)}
                 onState={onState}
                 onWaits={onWaits}
                 onReady={onReady}

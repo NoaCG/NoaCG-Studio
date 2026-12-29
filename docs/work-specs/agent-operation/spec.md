@@ -71,7 +71,8 @@ Everything below is a derived choice.
   pace. The command waits its turn on `slow-down`, since that press was not taken. A press the page never confirmed having is settled `unknown` after 10
   seconds, one that never reported an outcome after 30.
 - **R10, an honest answer.** `ran`, `refused` with a reason, `failed`, or `unknown`. The command never
-  sends an `unknown` press again.
+  sends an `unknown` press again. A button that ran names the fields it sent and says which were empty, never a value
+  (R13): an empty one may be meant, so it stays `ran` (#4894).
 - **R11, one page answers.** The tab where Allow was pressed answers, through a reload too, signed in as
   the person it was allowed by or another who may edit the production. If it is gone for 15 seconds,
   another open page of that production takes over. With none, a press is refused `no-page` and never kept

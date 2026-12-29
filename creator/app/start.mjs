@@ -16,7 +16,7 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, shapesOf, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, within } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
@@ -284,6 +284,11 @@ export async function start(options = {}) {
     more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
     press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
+    /** Shows a cue of a graphic on its picture. Nothing is written, and the boxes below keep what is in them. */
+    showcue: async (name, at, saw) => {
+      const values = await bench.valuesOfCue(String(name), Number(at), saw);
+      return Boolean(values && await answerOf(panelOf(name), showCue(values)));
+    },
     /** A field that the person names, or takes away again. */
     field: (name, field, there) => bench.nameField(String(name), String(field), there === true),
     /** What the person typed for a graphic that was made elsewhere. */
