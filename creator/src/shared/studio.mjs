@@ -150,6 +150,30 @@ function tableSheet(fields, values) {
   return Object.keys(keys).length === fields.length ? { rows, keys } : null;
 }
 
+// src/control/numberText.ts
+function numberText(raw) {
+  const forms = [
+    [/^\d+(?:\.\d+)?$/, null],
+    // 39.4
+    [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null],
+    // 39,4
+    [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g],
+    // 1 234,5
+    [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g],
+    // 1,234.5
+    [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g]
+    // 1.234,5
+  ];
+  const text2 = raw.trim();
+  if (Number.isFinite(Number(text2))) return text2;
+  const minus = /^[-\u2212]/.test(text2);
+  const digits = text2.slice(/^[-+\u2212]/.test(text2) ? 1 : 0, text2.endsWith("%") ? -1 : void 0).trim();
+  const form = forms.find((f) => f[0].test(digits));
+  if (!form) return null;
+  const plain2 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
+  return minus ? "-" + plain2 : plain2;
+}
+
 // src/model/csv.ts
 var SEPARATORS = [",", ";", "	"];
 function detectSeparator(text2) {
@@ -596,28 +620,6 @@ var countsWhole = (d) => d.kind === "number" && Number.isInteger(d.step ?? 1) &&
 function numberCells(fields) {
   const marks = Object.fromEntries(fields.map((d) => [d.key, countsWhole(d) ? "\0" : ""]));
   return new Set(dataSheetRows(fields, marks).flatMap((cells, row) => cells.flatMap((c, col) => c === "\0" ? [`${row}:${col}`] : [])));
-}
-var NUMBER_FORMS = [
-  [/^\d+(?:\.\d+)?$/, null],
-  // 39.4
-  [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null],
-  // 39,4
-  [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g],
-  // 1 234,5
-  [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g],
-  // 1,234.5
-  [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g]
-  // 1.234,5
-];
-function numberText(raw) {
-  const text2 = raw.trim();
-  if (Number.isFinite(Number(text2))) return text2;
-  const minus = /^[-\u2212]/.test(text2);
-  const digits = text2.slice(/^[-+\u2212]/.test(text2) ? 1 : 0, text2.endsWith("%") ? -1 : void 0).trim();
-  const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
-  if (!form) return null;
-  const plain2 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
-  return minus ? `-${plain2}` : plain2;
 }
 function valueFor(field, raw) {
   if (raw.trim() === "") return "";
