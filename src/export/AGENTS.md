@@ -152,7 +152,7 @@ export-time reflow, stretching, or cropping.
   or stop() (the panel, the relay), the block stops following program, so a cut never undoes the
   operator's Take or Stop. Pinned by the OBS case in e2e/exports.spec.ts.
   **One file** (`oneFile` on the target, #5072): a single graphic leaves the export window as that
-  html alone, plus canvasFit.ts, because OBS gives a dropped file the size of its own canvas. The
+  html alone, plus canvasFit.ts ahead of the template's script, because OBS gives a dropped file the size of its own canvas. The
   zip is the second button and keeps its bytes; a graphic that follows a data file has only the zip.
   **NoaCG Bridge in OBS** (docs/work-specs/bridge-obs-adapter/spec.md, AC-4): the file also carries
   the OBS EVENT block (control/obsEventReceiver.ts, script id `noacg-obs-event`, after the

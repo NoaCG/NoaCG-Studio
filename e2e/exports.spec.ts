@@ -240,14 +240,25 @@ test('html overlay: self-contained, autoplays with the Data panel values, contro
 test('html overlay: one page to drag into OBS, alone on disk, whole on a canvas of any size (#5072)', async ({ page }, testInfo) => {
   // A dropped file gets a page the size of OBS's canvas, not the size the graphic is drawn for.
   // Editorial Desk measures in viewport units, the quiz board fits its text as it loads.
-  for (const name of ['Editorial Desk', 'Arena Quiz']) {
+  // The credits board shrinks a long list to the page's height, which has to be the design's.
+  for (const name of ['Editorial Desk', 'Arena Quiz', 'Thank You Wall']) {
     await bootstrapGraphic(page, { name });
+    if (name === 'Thank You Wall') {
+      await page.evaluate(async () => {
+        const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+        const store = useTemplateStore.getState();
+        const list = store.template.fields.find((f) => f.ftype === 'textarea')!.field;
+        store.setSampleValue(list, Array.from({ length: 90 }, (_, i) => `Supporter ${i + 1}`).join('\n'));
+        // A design's own code may read the page's size as it loads.
+        store.applyTemplate({ ...store.template, js: `${store.template.js}\nwindow.sizeAtLoad = innerWidth + ' x ' + innerHeight;\n` });
+      });
+    }
     await openExportWindow(page, 'HTML overlay (OBS / vMix)');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Validate & download/ }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe(`${name.toLowerCase().replace(' ', '_')}.html`);
+    expect(download.suggestedFilename()).toBe(`${name.toLowerCase().replaceAll(' ', '_')}.html`);
     await expect(page.getByTestId('export-window').locator('p.status-ok').first()).toContainText('Drag the file into OBS');
     await page.keyboard.press('Escape');
     const file = testInfo.outputPath(name, download.suggestedFilename());
@@ -266,6 +277,7 @@ test('html overlay: one page to drag into OBS, alone on disk, whole on a canvas 
         const { gsap } = window as unknown as { gsap: { globalTimeline: { getChildren(a: boolean, b: boolean, c: boolean): { totalDuration(): number; progress(n: number): { pause(): void } }[] } } };
         for (const t of gsap.globalTimeline.getChildren(false, true, true)) t.progress(t.totalDuration() > 1e6 ? 0 : 1).pause();
       });
+      if (name === 'Thank You Wall') expect(await view.evaluate(() => (window as unknown as { sizeAtLoad: string }).sizeAtLoad)).toBe('1920 x 1080');
       const seen = await view.evaluate(() => {
         // The drawn boxes, off the picture itself: a rect read answers in the design's own pixels.
         const on = new DOMMatrix(getComputedStyle(document.documentElement).transform);

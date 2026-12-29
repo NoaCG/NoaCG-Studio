@@ -3,7 +3,6 @@
 // the design was cropped, or sat small in a corner (#5072).
 
 import { APPEARANCE_RUNTIME_JS } from '../control/appearanceRuntime';
-import type { TargetScript } from './selfContained';
 import type { SpxTemplate } from '../model/types';
 
 /** The design's viewport units in its own canvas's pixels, for a page that holds `CANVAS`: the
@@ -21,25 +20,28 @@ function canvasUnits(css) {
 /**
  * Shows the whole canvas scaled evenly and centred when the page is another size, through the same
  * runtime that places an adjusted graphic, so the design measures its text as at full size. On a
- * page of the canvas's own size it changes nothing.
+ * page of the canvas's own size nothing moves. The tag goes ahead of the template's own script,
+ * which may read the page's size as it loads.
  */
-export function canvasFitScript({ resolution }: Pick<SpxTemplate, 'resolution'>): TargetScript {
-  return {
-    id: 'noacg-canvas-fit',
-    js: `${APPEARANCE_RUNTIME_JS}
+export function canvasFitTag({ resolution }: Pick<SpxTemplate, 'resolution'>): string {
+  return `<script id="noacg-canvas-fit">
+${APPEARANCE_RUNTIME_JS}
 (function () {
   // The size this graphic is drawn for. OBS gives a dropped file the size of its own canvas.
   var CANVAS = ${JSON.stringify({ width: resolution.width, height: resolution.height })};
   ${CANVAS_UNITS_JS.replace(/\n(?=.)/g, '\n  ')}
-  var real = ['innerWidth', 'innerHeight'].map(function (name, i) {
-    var own = Object.getOwnPropertyDescriptor(window, name).get;
-    // The design's own code reads its canvas here, whatever the page is.
-    Object.defineProperty(window, name, { configurable: true, get: function () { return i ? CANVAS.height : CANVAS.width; } });
-    return function () { return own.call(window); };
-  });
+  // The design's own code reads its canvas as the page's size, whatever the page is.
+  function answer(on, name, size) {
+    Object.defineProperty(on, name, { configurable: true, get: function () { return size; } });
+  }
+  var real = ['innerWidth', 'innerHeight'].map(function (name) { return Object.getOwnPropertyDescriptor(window, name).get; });
+  answer(window, 'innerWidth', CANVAS.width);
+  answer(window, 'innerHeight', CANVAS.height);
+  answer(document.documentElement, 'clientWidth', CANVAS.width);
+  answer(document.documentElement, 'clientHeight', CANVAS.height);
   var fitted = false;
   function fit() {
-    var width = real[0](), height = real[1]();
+    var width = real[0].call(window), height = real[1].call(window);
     if (!(width > 0 && height > 0)) return;
     if (width === CANVAS.width && height === CANVAS.height && !fitted) return;
     if (!fitted) {
@@ -61,6 +63,6 @@ export function canvasFitScript({ resolution }: Pick<SpxTemplate, 'resolution'>)
   }
   fit();
   window.addEventListener('resize', fit);
-})();`,
-  };
+})();
+</script>`;
 }

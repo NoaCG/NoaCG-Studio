@@ -8,9 +8,9 @@
 import { dataFilesOf, exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../../model/types';
-import { composeSelfContainedHtml, type TargetScript } from '../selfContained';
-import { canvasFitScript } from '../canvasFit';
-import { addControlPanel, injectGraphicMeta, withControlReceiver } from '../common';
+import { composeSelfContainedHtml } from '../selfContained';
+import { canvasFitTag } from '../canvasFit';
+import { addControlPanel, appendToBody, injectGraphicMeta, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
 import { slug } from '../../model/slug';
 import { timedOutMs } from '../../model/spxDefinition';
@@ -372,14 +372,15 @@ Everything is inlined — no other files are needed at playout${exceptDataFiles(
 `;
 }
 
-/** The graphic's one page. `first` runs ahead of everything else the target adds. */
-async function overlayHtml(template: SpxTemplate, ctx?: ExportContext, first: TargetScript[] = []): Promise<string> {
+/** The graphic's one page. `alone`: with no README to state its size, so it fits the page it is
+ *  given (never with a production's `appearance`, which would replace the fit). */
+async function overlayHtml(template: SpxTemplate, ctx?: ExportContext, alone = false): Promise<string> {
   // Receiver first (it lands at the end of the body), then the compose inlines everything and
   // appends the autoplay block after the template JS. An auto-out `out` setting rides
   // along so the overlay leaves by itself — same behavior as the editor preview.
   const received = withControlReceiver(template);
   // NoaCG Bridge drives this file inside OBS through the `noacg` event; the marker tells it so.
-  const withReceiver = { ...received, html: injectGraphicMeta(received.html, template.name) };
+  const withReceiver = { ...received, html: injectGraphicMeta(alone ? appendToBody(received.html, canvasFitTag(template)) : received.html, template.name) };
   const outMs = timedOutMs(template);
   const baked = ctx?.sampleData ?? {};
   // Two receivers, two transports: the BroadcastChannel one (same-origin tabs) and the
@@ -387,8 +388,7 @@ async function overlayHtml(template: SpxTemplate, ctx?: ExportContext, first: Ta
   // by vMix's own browser engine, and into OBS from a panel outside it). Both are inert where
   // they cannot work.
   return composeSelfContainedHtml(withReceiver, [
-    ...first,
-    // Ahead of the rest, so whatever calls or wraps the graphic's functions goes through it.
+    // First, so whatever calls or wraps the graphic's functions goes through it.
     { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
     ...bakeAppearance(ctx?.appearance),
     { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
@@ -410,8 +410,7 @@ export const htmlOverlayTarget: ExportTarget = {
       return files.length ? `This graphic reads ${files.join(' and ')} beside it, so it comes as a zip.` : null;
     },
     successMessage: '✓ Exported. Drag the file into OBS. For new words, export again and choose the new file in the source’s properties.',
-    // Alone it has no README to state its size, so it fits the page it is given.
-    build: (template, ctx) => overlayHtml(template, ctx, [canvasFitScript(template)]),
+    build: (template, ctx) => overlayHtml(template, ctx, true),
   },
   async build(template, ctx?: ExportContext) {
     const zip = new JSZip();
