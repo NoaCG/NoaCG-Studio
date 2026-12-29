@@ -1001,12 +1001,16 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
   }
   const text = value as string | null, textBefore = previous as string | null;
   // Opened NOW - see `pending` above for why the transaction must not wait for a microtask.
-  const written = isRecordKey(key) ? writeText(target, key, storedKey, textBefore, text) : idbWrite(target, [[storedKey, text]]);
+  const written = isRecordKey(key) ? writeText(target, key, storedKey, textBefore, text, () => namespace === account && latestWrite.get(key) === seq) : idbWrite(target, [[storedKey, text]]);
   const settled = written.then((loaded) => {
-    // Another tab has converted the list: this tab follows once its newest write to it has landed.
+    // Another tab has converted the list or stored to it: this tab follows once its newest write to it
+    // has landed.
     if (loaded && namespace === account && latestWrite.get(key) === seq) {
-      holdAsRecords(key as RecordKey, loaded);
-      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+      const joined = typeof loaded === 'string';
+      if (joined) holdAsText(key as RecordKey, loaded);
+      else holdAsRecords(key as RecordKey, loaded);
+      // What was joined is the other tab's own save, which that tab brings to the account.
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere: joined } }));
     }
     return null;
   }, async (e: unknown) => {
@@ -1046,14 +1050,27 @@ class StoredByRecord extends Error {}
 class StoredAsText extends Error {}
 
 /**
- * Store a list as one text. The put waits for nothing. Where another tab has converted the list, the
+ * Store a list as one text. The put waits for nothing. Where another tab has stored something this one
+ * had not heard of, the same change is put again onto that text, in this same transaction (#5012): the
+ * text that was there is asked for just before the put. Where another tab has converted the list, the
  * same change goes onto its records in this same transaction, so the tab's later writes, already
  * queued, find it there; and the text is noted as taken in, or it would be read as an older build's.
  * What an older build wrote just before, unheard, is replaced by the put, as in a library of text.
- * Answers the records then, and null where the text is the library.
+ * Answers the records or the joined text then, and null where the list is stored as given.
+ *
+ * A stored text the browser cannot read back fails the whole transaction, the put too. While `isNewest`,
+ * the list is then put without asking, which replaces the text that is lost.
  */
-function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, before: string | null, text: string | null): Promise<byRecord.LoadedRecords | null> {
-  return inTransaction(target, 'readwrite', async (store) => {
+function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, before: string | null, text: string | null, isNewest?: () => boolean): Promise<byRecord.LoadedRecords | string | null> {
+  let lost = false;
+  const written = inTransaction(target, 'readwrite', async (store) => {
+    let found: unknown;
+    if (text !== null && !pageClosing && isNewest) {
+      const was = store.get(storedKey) as IDBRequest<unknown>;
+      was.onsuccess = () => { found = was.result; };
+      // One that only says that the transaction ended is an `AbortError`.
+      was.onerror = () => { lost = was.error?.name !== 'AbortError'; };
+    }
     if (text === null) store.delete(storedKey);
     else store.put(text, storedKey);
     const index = store.getKey(byRecord.indexName(storedKey));
@@ -1063,7 +1080,13 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
       index.onsuccess = () => resolve(index.result !== undefined);
       index.onerror = () => reject(index.error as Error);
     });
-    const loaded = converted ? await byRecord.loadRecords(store, storedKey) : null;
+    if (!converted) {
+      const joined = text !== null && typeof found === 'string' && found !== before ? joinTexts(found, before, text) : null;
+      if (joined === null || joined === text) return null;
+      store.put(joined, storedKey);
+      return joined;
+    }
+    const loaded = await byRecord.loadRecords(store, storedKey);
     if (!loaded) return null;
     const [base, next] = [before, text].map((t) => JSON.parse(t ?? '[]') as unknown[]);
     const from = shareList(base, [loaded.list]), to = shareList(next, [from]);
@@ -1072,6 +1095,21 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
     const list = await byRecord.refreshRecords(store, key, storedKey, loaded.list, byRecord.changedIds(from, to), after);
     return { ...loaded, index: after, list };
   });
+  return written.catch((e: unknown) => {
+    if (lost && isNewest?.()) return writeText(target, key, storedKey, before, text);
+    throw e;
+  });
+}
+
+/** The edit from `before` to `text`, made on the text `found` in the database. Null where one of them is
+ *  not a list of records with ids of their own: the edit's text is then stored as it is. */
+function joinTexts(found: string, before: string | null, text: string): string | null {
+  try {
+    const [stored, base, next] = [found, before ?? '[]', text].map((each) => JSON.parse(each) as unknown);
+    if (!Array.isArray(stored) || !Array.isArray(base) || !Array.isArray(next)) return null;
+    const records = byRecord.joinEdit(stored, base, next);
+    return records && JSON.stringify(records);
+  } catch { return null; }
 }
 
 /**
@@ -1506,13 +1544,11 @@ export async function conditionalDurableWrite(
 // third, fresh tab. Nothing about it was theoretical, and nothing about it needed two PEOPLE -
 // one person with two tabs open is enough.
 //
-// So a landed write ANNOUNCES its key and the other tabs re-read exactly that key. It closes
-// the hazard rather than narrowing it to zero: the re-read is asynchronous, so a tab that
-// writes in the milliseconds between the message and the re-read landing can still overwrite.
-// Removing that last window means writing through the DATABASE rather than the mirror, which
-// every synchronous model reader in the app is built against - a much larger change, and a
-// separate one. This is the ordinary case, which is a person editing in one tab at a time. The
-// few writes whose RULE reads the rest of the record take that path already: `rebasedDurableSet`.
+// So a landed write ANNOUNCES its key and the other tabs re-read exactly that key. The re-read is
+// asynchronous, so a tab can write before it has landed. A library list then keeps what it had not
+// heard of: only the records the edit changed are stored (`writeText`, `writeRecords`). A page that is
+// closing cannot wait for that, and its whole list of text can still overwrite. So can a write to
+// any other key, unless its RULE reads what is stored: `rebasedDurableSet`.
 //
 // `spx-data-changed` is dispatched after the re-read, because a refreshed mirror nobody re-reads
 // leaves every mounted surface showing the value it already had.

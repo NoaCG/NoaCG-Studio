@@ -22,6 +22,8 @@ const page = async () => { for (let i = 0; i < 30; i++) await null; };
 const data = new Map();
 /** `refuse`: every put throws. `refusePut(key, value)`: this one does. `aborts(request)`: abort the transaction this request belongs to. */
 const faults = { refuse: false, refusePut: null, aborts: null };
+/** A stored value whose file is gone: asking for it fails, and with it the transaction. */
+const LOST = Symbol('lost');
 
 class Range {
   constructor(from, to) { this.from = from; this.to = to; }
@@ -48,7 +50,10 @@ function transaction() {
   };
   const named = (key) => [...values.keys()].sort().filter((name) => (key instanceof Range ? key.has(name) : name === key));
   const store = {
-    get: (key) => ask(() => values.get(key)),
+    get: (key) => ask(() => {
+      if (values.get(key) === LOST) throw Object.assign(new Error('Data lost due to missing file.'), { name: 'NotReadableError' });
+      return values.get(key);
+    }),
     getKey: (key) => ask(() => named(key)[0]),
     getAll: (key) => ask(() => named(key).map((name) => values.get(name))),
     getAllKeys: (key) => ask(() => named(key)),
@@ -81,8 +86,16 @@ function transaction() {
       await tick();
       if (state !== 'active') break;
       const [request, run] = requests.shift();
-      request.result = run();
       request.readyState = 'done';
+      try { request.result = run(); }
+      catch (error) {
+        request.error = error;
+        request.onerror?.();
+        await page();
+        tx.error = Object.assign(new Error('Internal error.'), { name: 'UnknownError' });
+        state = 'aborted';
+        break;
+      }
       if (faults.aborts?.(request)) { faults.aborts = null; state = 'aborted'; break; }
       request.onsuccess?.();
       await page();
@@ -545,3 +558,258 @@ for (const form of ['text', 'records']) {
     }
   });
 }
+
+// ── Two tabs that save the same list at once (#5012) ──────────────────────────
+const VIDEOS = 'spx-gfx-video-saved';
+const put = (key, records) => data.set(key, JSON.stringify(records));
+/** What a tab reads of a list, in its order. */
+const namesIn = (each, key = SHOWS) => each.store.readHeld(key, each.store.durable.getItem(key) ?? '[]').map((record) => record.name);
+/** A plain save of this tab's copy of the list, after `change`. */
+const save = (each, key, change) => {
+  const { store } = each, records = store.readHeld(key, store.durable.getItem(key) ?? '[]');
+  store.durable.setItem(key, store.writeHeld(key, change(records) ?? records));
+};
+/** Two tabs, of which the second does not hear the first. */
+async function twoTabs(form, source) {
+  const a = await tab(source);
+  if (form === 'records') await a.store.storeLibraryByRecord();
+  const b = await tab(source);
+  b.deafen();
+  return [a, b];
+}
+
+for (const form of ['text', 'records']) {
+  test(`two tabs that save at the same moment keep what both changed, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('x', to('From A'));
+    b.edit('new', to('From B'));
+    await settled(a, b);
+    const all = { x: 'From A', y: 'Y', new: 'From B' };
+    for (const shows of [a.shows(), b.shows(), await stored()]) assert.deepEqual(shows, all);
+  });
+
+  test(`three quick edits of a tab go onto what another tab stored, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('a', to('From A'));
+    b.edit('b', to('One'));
+    b.edit('b', add(', two'));
+    b.edit('y', to('Three'));
+    await settled(a, b);
+    assert.deepEqual(b.shows(), { x: 'X', y: 'Three', a: 'From A', b: 'One, two' });
+    assert.deepEqual(await stored(), b.shows());
+  });
+
+  test(`a delete and an edit in two tabs both stand, and of one record the later save wins, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('y', to('From A'));
+    a.edit('x', to('From A'));
+    await settled(a);
+    save(b, SHOWS, (records) => { records.find((r) => r.id === 'x').name = 'Later'; });
+    await settled(b);
+    assert.deepEqual(await stored(), { x: 'Later', y: 'From A' });
+    save(a, SHOWS, (records) => records.filter((r) => r.id !== 'x'));
+    await settled(a);
+    b.edit('y', to('B again'));
+    await settled(b);
+    assert.deepEqual(await stored(), { y: 'B again' });
+    // An edit of the very record another tab removed brings it back.
+    save(a, SHOWS, () => []);
+    await settled(a);
+    b.edit('y', to('Kept'));
+    await settled(b);
+    assert.deepEqual(await stored(), { y: 'Kept' });
+  });
+
+  test(`a delete goes onto what another tab stored, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('y', to('From A'));
+    a.edit('new', to('New'));
+    await settled(a);
+    save(b, SHOWS, (records) => records.filter((r) => r.id !== 'x'));
+    await settled(b);
+    for (const shows of [b.shows(), await stored()]) assert.deepEqual(shows, { y: 'From A', new: 'New' });
+  });
+
+  test(`a set saved in each of two tabs at once is there twice over, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form, setCode);
+    const [first, second] = [a, b].map((each, i) => each.store.library.createGraphics([1, 2, 3].map((n) => ({ template: template(`${i}-${n}`), name: `${i}-${n}` }))));
+    a.store.shows.createShowNamed('Show A');
+    b.store.shows.createShowNamed('Show B');
+    await settled(a, b);
+    const ids = [...first.docs, ...second.docs].map((doc) => doc.id).sort();
+    for (const each of [b, await tab(setCode)]) {
+      assert.deepEqual(each.store.library.loadGraphics().map((doc) => doc.id).sort(), ids);
+      assert.deepEqual(namesIn(each), ['X', 'Y', 'Show A', 'Show B']);
+    }
+  });
+
+  test(`a new record leaves an old one, stored without today's stamps, to the tab that edits it, stored as ${form}`, async () => {
+    put('spx-gfx-graphics', [{ id: 'old', name: 'Old', type: 'custom', template: template('Old') }]);
+    const [a, b] = await twoTabs(form, setCode);
+    a.edit('x', to('From A'));
+    a.store.library.updateGraphic('old', { name: 'From A' });
+    await settled(a);
+    b.store.shows.createShowNamed('From B');
+    b.store.library.createGraphics([{ template: template('New'), name: 'From B' }]);
+    await settled(b);
+    const next = await tab(setCode);
+    assert.deepEqual(namesIn(next), ['From A', 'Y', 'From B']);
+    assert.deepEqual(next.store.library.loadGraphics().map((doc) => doc.name), ['From A', 'From B']);
+  });
+
+  test(`new records stay where each tab put them, first or last, stored as ${form}`, async () => {
+    put(VIDEOS, [{ id: 'v', name: 'V' }]);
+    const [a, b] = await twoTabs(form);
+    save(a, VIDEOS, (records) => [{ id: 'a', name: 'A' }, ...records]);
+    save(b, VIDEOS, (records) => [{ id: 'b', name: 'B' }, ...records]);
+    a.edit('a', to('A'));
+    b.edit('b', to('B'));
+    await settled(a, b);
+    const next = await tab();
+    assert.deepEqual(namesIn(next, VIDEOS), ['B', 'A', 'V']);
+    assert.deepEqual(namesIn(next), ['X', 'Y', 'A', 'B']);
+  });
+
+  test(`a refused new record is not carried along by the next save, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('a', to('From A'));
+    await settled(a);
+    faults.refuse = true;
+    b.edit('refused', to('Refused'));
+    faults.refuse = false;
+    b.edit('y', to('Saved'));
+    await settled(b);
+    assert.deepEqual(b.shows(), { x: 'X', y: 'Saved', a: 'From A' });
+    assert.deepEqual(await stored(), b.shows());
+  });
+}
+
+test('a tab tells the page of what it found, as another tab\'s save', async () => {
+  const [a, b] = await twoTabs('text');
+  a.deafen(); // Every tab here speaks to the newest one's window.
+  const told = [], win = globalThis.window;
+  win.addEventListener('spx-data-changed', (event) => told.push([event.detail?.syncedElsewhere, b.shows().x]));
+  a.edit('x', to('From A'));
+  await settled(a);
+  b.edit('y', to('From B'));
+  await settled(b);
+  assert.deepEqual(told, [[true, 'From A']]);
+});
+
+test('an edit made while a joined save lands never leaves the screen', async () => {
+  const [a, b] = await twoTabs('text');
+  a.deafen();
+  const seen = [];
+  globalThis.window.addEventListener('spx-data-changed', () => seen.push(b.shows()));
+  a.edit('x', to('From A'));
+  await settled(a);
+  b.edit('y', to('One'));
+  b.edit('y', to('Two'));
+  await settled(b);
+  assert.deepEqual(seen, [{ x: 'From A', y: 'Two' }]);
+  assert.deepEqual(await stored(), seen[0]);
+});
+
+test('a library that moves to an account while a joined save lands is on screen as the account has it', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('x', to('From A'));
+  await settled(a);
+  b.edit('y', to('From B'));
+  assert.ok(await b.store.adoptSignedOutLibrary('u1'));
+  await settled(b);
+  settings.set('spx-gfx-account', 'u1');
+  const moved = await stored();
+  assert.equal(moved.y, 'From B');
+  assert.deepEqual(b.shows(), moved);
+});
+
+test('a stored list the browser cannot read back any more is replaced by the next save', async () => {
+  const a = await tab(), errors = [];
+  globalThis.window.addEventListener('spx-storage-error', (event) => errors.push(event.detail.message));
+  data.set(SHOWS, LOST);
+  a.edit('x', to('Saved'));
+  await settled(a);
+  assert.deepEqual([a.shows(), await stored(), errors], [{ x: 'Saved', y: 'Y' }, { x: 'Saved', y: 'Y' }, []]);
+  // Two at once: the newest holds both.
+  data.set(SHOWS, LOST);
+  a.edit('x', to('First'));
+  a.edit('y', to('Second'));
+  await settled(a);
+  for (const shows of [a.shows(), await stored()]) assert.deepEqual(shows, { x: 'First', y: 'Second' });
+  // No room either: refused, as ever.
+  data.set(SHOWS, LOST);
+  faults.refuse = true;
+  a.edit('y', to('Refused'));
+  await settled(a);
+  faults.refuse = false;
+  assert.deepEqual(a.shows(), { x: 'First', y: 'Second' });
+});
+
+test('a new graphic or production is saved where the stored value is no list of records', async () => {
+  for (const [bad, others] of [['{}', []], ['null', []], ['7', []], ['{', []], ['[null,{"id":"x","name":"X","graphics":[]}]', ['X']]]) {
+    data.set(SHOWS, bad);
+    data.set('spx-gfx-graphics', bad.replace('"graphics":[]', '"type":"custom","template":{"fields":[]}'));
+    const a = await tab(setCode);
+    assert.equal(a.store.shows.createShowNamedChecked('New').error, null, bad);
+    a.store.library.createGraphics([{ template: template('New'), name: 'New' }]);
+    a.store.library.purgeOldGraphicTombstones('2020-01-01T00:00:00.000Z');
+    await settled(a);
+    for (const key of [SHOWS, 'spx-gfx-graphics']) assert.deepEqual(namesIn(await tab(), key), [...others, 'New'], `${key} ${bad}`);
+  }
+});
+
+test('a joined save the browser has no room for leaves the other tab\'s, and only that', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('x', to('From A'));
+  await settled(a);
+  // The edit's own text fits; the one with both does not.
+  faults.refusePut = (key, value) => key === SHOWS && value.includes('From A') && value.includes('From B');
+  b.edit('y', to('From B'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'From A', y: 'Y' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+test('a list whose records have no ids of their own, or that is gone or unreadable, is stored as the tab has it', async () => {
+  const odd = [{ id: 'd', name: '1' }, { id: 'd', name: '2' }, { name: '3' }, { name: '4' }, { id: 'x', name: 'X' }];
+  put(SHOWS, odd);
+  const [a, b] = await twoTabs('text');
+  save(a, SHOWS, (records) => { records[4].name = 'From A'; });
+  await settled(a);
+  save(b, SHOWS, (records) => { records.push({ id: 'n', name: 'New' }); });
+  await settled(b);
+  assert.deepEqual(namesIn(await tab()), ['1', '2', '3', '4', 'X', 'New']);
+  for (const lost of [undefined, '{', '{}', 7]) {
+    if (lost === undefined) data.delete(SHOWS);
+    else data.set(SHOWS, lost);
+    save(b, SHOWS, (records) => { records[5].name = `After ${lost}`; });
+    await settled(b);
+    assert.deepEqual(namesIn(await tab()), ['1', '2', '3', '4', 'X', `After ${lost}`]);
+  }
+});
+
+test('a plain save made on top of a guarded one still under way is refused on screen, and nothing of the other tab is lost', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('a', to('From A'));
+  await settled(a);
+  b.edit('x', to('Plain'));
+  b.guarded('y', to('Guarded'));
+  b.edit('x', add(', again'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'Plain', y: 'Guarded', a: 'From A' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+test('a tab still on the text after a conversion keeps to the text it stored, so no build takes it for an older one\'s', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('x', to('From A'));
+  await settled(a);
+  await a.store.storeLibraryByRecord();
+  b.edit('y', to('From B'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'From A', y: 'From B' });
+  const next = await tab();
+  await next.store.settleLibraryFormat(() => true, copyOf);
+  await settled(next);
+  assert.deepEqual(next.shows(), b.shows());
+});
