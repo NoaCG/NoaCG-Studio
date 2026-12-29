@@ -5,7 +5,7 @@
 // imports (scripts/removal-run.test.mjs).
 
 import { PRESS_DRAW_MS } from './panelFeedback.ts';
-import { answerStands, askedOf, mayWrite, nowSeen, removalCues, removalLeaves, stillUp, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from './removalAir.ts';
+import { answerStands, askedOf, mayWrite, nowSeen, removalCues, removalGrew, removalLeaves, stillUp, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from './removalAir.ts';
 
 /** How long the last Outs of a "remove anyway" may take before the cues go regardless. */
 export const LAST_OUT_MS = 3000;
@@ -33,7 +33,7 @@ export function removalRun(io: RemovalIo) {
       held = !mayWrite(removal, io.air(), done);
       return !held;
     });
-    if (held) await remove(removal, true);
+    if (held) await again(removal, true);
   };
 
   /** Off air first, then the write. An Out the question was about that did not go through keeps the
@@ -60,7 +60,7 @@ export function removalRun(io: RemovalIo) {
     }
     if (up.length) return io.askLater({ ...removal, showId: io.showId, leaves: up });
     // Off program again before it was asked about: its Out is still to be sent.
-    if (turned) return remove(removal, true);
+    if (turned) return again(removal, true);
     await write(removal, { leaves });
   };
 
@@ -78,12 +78,21 @@ export function removalRun(io: RemovalIo) {
     await offThenWrite(removal, leaves);
   };
 
+  /** The same delete once more, after a wait or an answer that no longer covers it. A cue added to the
+   *  graphic since is somebody's new work: the delete asks with the new count, also with nothing on air. */
+  const again = async (removal: Removal, waited = false): Promise<void> => {
+    const air = io.air();
+    if (!removalGrew(removal, air.cues)) return remove(removal, waited);
+    const cueIds = removalCues(removal, air.cues).map((c) => c.id);
+    (waited ? io.askLater : io.ask)({ ...removal, cueIds, showId: io.showId, leaves: askedOf(removalLeaves(removal, air)) });
+  };
+
   /** The question's yes, judged again as things stand now. */
   const confirm = async (ask: RemovalAsk): Promise<void> => {
     const { showId: _show, leaves: named, missed, ...removal } = ask;
     const air = io.air();
     const leaves = removalLeaves(removal, air);
-    if (!answerStands(ask, leaves, air.cues)) return remove(removal);
+    if (!answerStands(ask, leaves, air.cues)) return again(removal);
     io.ask(null);
     if (!missed) return offThenWrite(removal, leaves);
     // Removed whatever comes of it: the Outs go once more, before the write, since a vMix clip is only
@@ -93,7 +102,7 @@ export function removalRun(io: RemovalIo) {
       io.wait(LAST_OUT_MS),
     ]);
     const now = io.air();
-    if (!answerStands(ask, removalLeaves(removal, now), now.cues)) return remove(removal, true);
+    if (!answerStands(ask, removalLeaves(removal, now), now.cues)) return again(removal, true);
     await write(removal, { leaves: named, missed: true });
   };
 

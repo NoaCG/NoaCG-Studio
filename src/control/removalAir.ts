@@ -60,6 +60,10 @@ const whichOf = (l: Leaves) => (l.graphic !== undefined ? `g:${l.graphic}` : `c:
 export const removalCues = (removal: Removal, cues: readonly ShowCue[]): ShowCue[] =>
   cues.filter((c) => (removal.sourceId !== undefined ? c.sourceId === removal.sourceId : removal.cueIds.includes(c.id)));
 
+/** Whether a graphic's (or server item's) delete would take a cue it did not count: one added since. */
+export const removalGrew = (removal: Removal, cues: readonly ShowCue[]): boolean =>
+  removal.sourceId !== undefined && removalCues(removal, cues).some((c) => !removal.cueIds.includes(c.id));
+
 /** What goes off air with it, graphics first, in the order their Outs are sent. */
 export function removalLeaves(removal: Removal, air: RemovalAir): Leaves[] {
   const leaving = removalCues(removal, air.cues);
@@ -110,8 +114,7 @@ const missedCovers = (named: readonly Leaves[], l: Leaves) => named.some((n) => 
 export function answerStands(ask: RemovalAsk, leaves: readonly Leaves[], cues: readonly ShowCue[]): boolean {
   const keyOf = (l: Leaves) => `${whichOf(l)}:${l.how}`;
   const named = new Set(ask.leaves.map(keyOf));
-  const known = new Set(ask.cueIds);
-  return askedOf(leaves).every((l) => (ask.missed ? missedCovers(ask.leaves, l) : named.has(keyOf(l)))) && removalCues(ask, cues).every((c) => known.has(c.id));
+  return askedOf(leaves).every((l) => (ask.missed ? missedCovers(ask.leaves, l) : named.has(keyOf(l)))) && !removalGrew(ask, cues);
 }
 
 /** What is up, or may be, once every Out went through: a Take pressed meanwhile, or one still on its way
@@ -124,8 +127,9 @@ export const nowSeen = (l: Leaves, removal: Removal, air: RemovalAir): boolean =
 
 /** Whether the delete may be written as things stand: what it takes off now was answered for, or its Out
  *  was sent. A delete can wait for the save before it, and more can go off by then than when it was
- *  judged: another cue of the graphic deleted meanwhile, or a Take. */
+ *  judged: another cue of the graphic deleted meanwhile, or a Take. Nor does it take a cue added since. */
 export function mayWrite(removal: Removal, air: RemovalAir, done: { leaves: readonly Leaves[]; missed?: boolean }): boolean {
+  if (removalGrew(removal, air.cues)) return false;
   const settled = new Set(done.leaves.filter((l) => !seenUp(l)).map(whichOf));
   return removalLeaves(removal, air).every((l) => (done.missed ? missedCovers(done.leaves, l) : settled.has(whichOf(l)) && !seenUp(l)));
 }

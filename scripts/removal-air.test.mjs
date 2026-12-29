@@ -164,6 +164,7 @@ test('the question names what goes, in few words', () => {
   assert.equal(removalQuestion(ask(del('bug'), up), { pictures: 3 }), '“Logo” is on air. Take it off air and remove it with 3 pictures?');
   assert.equal(removalQuestion(ask(del('bug'), air({ known: false }))), 'NoaCG cannot see what is on air now. If “Logo” is up, it stays up. Remove it?');
   assert.equal(removalQuestion(ask(del('bug'), up, { missed: true })), 'Out did not go through. “Logo” may still be on air. Remove it anyway?');
+  assert.equal(removalQuestion({ cueIds: ['anna', 'ben'], sourceId: 'strap', showId: 's', leaves: [] }, { graphic: 'Strap' }), 'Remove “Strap” and its 2 cues?');
   const four = ['a', 'b', 'c', 'd'].map((name) => ({ how: 'air', name }));
   assert.equal(removalQuestion({ cueIds: ['1', '2', '3', '4'], showId: 's', leaves: four }), '“a”, “b” and 2 more are on air. Take them off air and remove 4 cues?');
   const long = removalQuestion({ cueIds: ['1'], showId: 's', leaves: [{ how: 'air', name: 'Professor Maximiliana Featherstonehaugh-Cholmondeley' }] });
