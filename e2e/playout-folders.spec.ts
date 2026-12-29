@@ -1480,22 +1480,29 @@ test('the held row removed elsewhere while its graphic is up: another cue of it 
   await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
 
   // With nothing of it up the first cue is held, as before. SPACE meant for the row that is gone does not
-  // take that one: pressed in the page 60 ms after it is drawn, and again after the hold.
+  // take that one, nor the removed one: pressed in the page as soon as it is drawn, and again after the hold.
   await parkFocusOffControls(page);
   await evaluateInPage(page, async (id) => {
     const m = await __noacgImport('/src/model/shows.ts');
+    const drawn = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        if (document.querySelectorAll('.pd-cue').length !== 1) return;
+        seen.disconnect();
+        done();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
     m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![1].id]);
-    while (document.querySelectorAll('.pd-cue').length !== 1) await new Promise((r) => requestAnimationFrame(r));
-    await new Promise((r) => setTimeout(r, 60));
+    await drawn;
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
   }, id);
   await expect(page.getByTestId('production-page')).toContainText('The selection had just moved to Hairline by itself, so that press did nothing.');
   await expect(cue('Hairline').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
   await page.waitForTimeout(800);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
   await page.keyboard.press('Space');
   await expect(page.getByTestId('cue-up-here')).toBeVisible();
-
 });
 
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from '../control/spaceMode';
 import { loadPrefs, savePrefs } from '../model/prefs';
 import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
@@ -294,7 +294,8 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
   useEffect(() => (enabled ? holdKeysOfClosedBox() : undefined), [enabled]);
   // A moment held after an Unpin ends with the surface: it never reaches the next one.
   useEffect(() => (enabled ? releasePlaces : undefined), [enabled]);
-  useEffect(() => {
+  // With the page's own redraw, never after it: a key between the two would act on the row drawn before (#5014).
+  useLayoutEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph') || document.querySelector('[aria-modal="true"]')) return;
