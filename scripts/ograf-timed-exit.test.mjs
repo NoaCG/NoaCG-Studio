@@ -117,6 +117,19 @@ test('a post-production export says how long a clip DaVinci Resolve should start
   const repeats = { layers: { '#part': { x: [{ time: 0.1, value: 0 }, { time: 0.9, value: 20 }] } }, loops: { '#part': { x: { repeat: 9, range: [0.1, 0.9] } } } };
   assert.equal(clip({}, timed(undefined, (data) => Object.assign(data.steps[0], repeats))), 12, 'an entrance that repeats for 8.1 s');
 
+  // A slow style replaces the stored entrance and exit of one that waits for Stop too.
+  const styled = structuredClone(parseAnimData(ANIM));
+  styled.machine = structuredClone(deriveMachine(styled));
+  const [first, last] = styled.machine.groups[0].defaultPath;
+  const lifecycle = (event) => styled.machine.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === event);
+  for (const [event, from, to] of [['play', styled.machine.groups[0].initial, first], ['stop', first, last]]) {
+    if (!lifecycle(event)) styled.machine.groups[0].transitions.push({ from, to, trigger: 'lifecycle', event });
+  }
+  Object.assign(lifecycle('play'), { style: 'fade', duration: 20 });
+  assert.equal(clip({}, emitAnimRegion(styled)), 14, '10 s in, 3 s to read, 0.25 s out');
+  Object.assign(lifecycle('stop'), { style: 'fade', duration: 8 });
+  assert.equal(clip({}, emitAnimRegion(styled)), 17, 'and 4 s out');
+
   // A roll takes as long as its text, which no manifest can know.
   const roll = structuredClone(parseAnimData(ANIM));
   roll.steps[0].dynamics = [{ target: '#box', build: 'buildRoll', time: 0 }];

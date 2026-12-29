@@ -345,28 +345,32 @@ const CLIP_READ_SECONDS = 3;
  *  can measure, so this is a guess on the long side: too short would drop the last names in silence. */
 const CLIP_CREDITS_SECONDS = 60;
 
+/** The seconds a step really moves for: its timeline with every finite repeat, or the transition
+ *  style of the arrow that leads into it, whichever is longer. */
+function motionSeconds(data: AnimData, index: number, arrow?: AnimTransition): number {
+  const own = authoredCueEnd(data.steps[index], true, data.speed || 1);
+  return Math.max(own, arrow?.style ? arrow.duration || 0.6 : 0);
+}
+
 /**
- * How long a graphic whose own timers take it off air again is up, in ms, or null when it waits
- * for Stop: the entrance, then each timer's wait and the step it leads to, the exit last. A timer
- * starts once its state's own motion has landed, so a finite loop or a longer transition style
- * counts in full. Only the default path is followed.
+ * The seconds a graphic's own timers keep it on air, from the end of its entrance to the end of
+ * its exit, or null when it waits for Stop. Only the default path is followed. A timer starts once
+ * its state's motion has landed.
  */
-function timedLifeMs(data: AnimData): number | null {
+function timedRestSeconds(data: AnimData): number | null {
   const group = data.machine?.groups[0];
   const path = group?.defaultPath;
   if (!group || !path || path.length < 2) return null;
-  const motion = (index: number, arrow?: AnimTransition) =>
-    Math.max(authoredCueEnd(data.steps[index], true, data.speed || 1), arrow?.style ? arrow.duration || 0.6 : 0);
   let at = 0;
-  let seconds = motion(0, group.transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'play'));
+  let seconds = 0;
   while (at < path.length - 1) {
     const timer = timerTransition(group, path[at]);
     const next = timer ? path.indexOf(timer.to) : -1;
     if (!timer || next <= at) return null;
-    seconds += (timer.after ?? 0) + motion(next, timer);
+    seconds += (timer.after ?? 0) + motionSeconds(data, next, timer);
     at = next;
   }
-  return wallMs(data, seconds);
+  return seconds;
 }
 
 /**
@@ -378,12 +382,17 @@ function timedLifeMs(data: AnimData): number | null {
 function clipSeconds(template: SpxTemplate): number {
   const data = parseAnimData(template.js);
   if (!data || data.steps.length < 2) return CLIP_SECONDS;
-  const [play, stop] = actionDurations(template, 1, []).map((action) => Number(action.duration));
-  const life = timedOutMs(template) !== null ? play : timedLifeMs(data);
-  const least = template.type === 'end-credits' && hasMeasuredMotion(data) ? CLIP_CREDITS_SECONDS : 1;
-  if (life !== null) return Math.max(least, Math.ceil(life / 1000));
-  if (least > 1) return least;
-  return Math.max(CLIP_SECONDS, Math.ceil((play + stop) / 1000 + CLIP_READ_SECONDS));
+  const arrow = (event: string) =>
+    data.machine?.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === event);
+  const enter = motionSeconds(data, 0, arrow('play'));
+  const leave = motionSeconds(data, data.steps.length - 1, arrow('stop'));
+  const seconds = (own: number) => wallMs(data, own) / 1000;
+  const hold = timedOutMs(template);
+  const rest = timedRestSeconds(data);
+  const credits = template.type === 'end-credits' && hasMeasuredMotion(data) ? CLIP_CREDITS_SECONDS : 0;
+  if (hold !== null) return Math.max(credits, 1, Math.ceil(seconds(enter + leave) + hold / 1000));
+  if (rest !== null) return Math.max(credits, 1, Math.ceil(seconds(enter + rest)));
+  return Math.max(credits, CLIP_SECONDS, Math.ceil(seconds(enter + leave) + CLIP_READ_SECONDS));
 }
 
 /**
