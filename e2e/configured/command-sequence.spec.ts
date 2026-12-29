@@ -7,7 +7,7 @@
 // can only be judged against a real server, and both are about AIR: a refused press must write
 // nothing to the log, so no renderer can ever apply it.
 // covers: src/control/seqSend.ts, src/control/seqFollow.ts, src/control/hostedControl.ts
-// covers: src/output/main.ts, src/components/home/ProductionPage.tsx, src/control/commandRoads.ts
+// covers: src/output/main.ts, src/output/lateness.ts, src/components/home/ProductionPage.tsx, src/control/commandRoads.ts
 // covers: supabase/migrations/0069_control_heads.sql, supabase/migrations/0070_seq_topic.sql
 // covers: supabase/migrations/0071_command_sequence.sql, supabase/migrations/0109_seq_head_announce.sql
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
@@ -24,6 +24,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, signIn, watchLogReads, wipeMyGraphics, openSecondProductionPage } from './_helpers';
 import { installDoor } from '../_door';
+import { openOutput, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -1268,4 +1269,71 @@ test('the history and the recovery reads are this production\'s own log, and a f
       await (await getSupabase())!.from('control_shows').delete().in('id', ids);
     }, [made.a.id, made.b.id]);
   }
+});
+
+// A GOAL THAT CAME LATE IS OVER (#5017): the output shows its score and plays nothing, whether a read
+// of the log brings it or a connection that stood still lets its old frame go. Its rules are
+// scripts/output-lateness.test.mjs.
+test('a goal pressed while the output had no connection shows its score there without its animation; the next one plays', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const { output } = await publishHomeIce(page);
+  let holding = false;
+  const kept: (() => void)[] = [];
+  const air = await openOutput(browser, output, (tab) =>
+    tab.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => (holding ? void kept.push(() => ws.send(message)) : ws.send(message)));
+    }),
+  );
+  await page.getByTestId('cue-list').locator('.pd-cue', { hasText: SCORE }).first().click();
+  await page.getByTestId('verb-take').click();
+  const goal = page.getByTestId('live-stack').getByRole('button', { name: 'Goal NPI' });
+  await expect(goal).toBeEnabled({ timeout: 30_000 });
+  await expect.poll(() => scoreOn(air)).toBe('0');
+  await air.waitForTimeout(3_000);
+  // Every frame of the scoreboard on which something of its own moves.
+  const board = await (async () => { for (const f of air.frames()) if (await f.locator('#much1').count()) return f; throw new Error('no scoreboard'); })();
+  await board.evaluate(() => {
+    const w = window as unknown as { moved: number; gsap: { globalTimeline: { getChildren: (nested: boolean, tweens: boolean, timelines: boolean) => { isActive: () => boolean; repeat: () => number }[] } } };
+    w.moved = 0;
+    (function look() {
+      if (w.gsap.globalTimeline.getChildren(true, true, false).some((t) => t.isActive() && t.repeat() >= 0)) w.moved += 1;
+      requestAnimationFrame(look);
+    })();
+  });
+  const moved = async () => { await air.waitForTimeout(3_000); return board.evaluate(() => { const w = window as unknown as { moved: number }; const n = w.moved; w.moved = 0; return n; }); };
+  expect(await moved()).toBe(0);
+  await goal.click();
+  await expect.poll(() => scoreOn(air)).toBe('1');
+  expect(await moved(), 'a goal plays').toBeGreaterThan(20);
+
+  // The connection stands still, and lets the old frames go.
+  holding = true;
+  await air.route('**/rest/v1/rpc/control_output_tail_seq', (route) => route.abort());
+  await goal.click();
+  await air.waitForTimeout(9_000);
+  expect(await scoreOn(air)).toBe('1');
+  await moved();
+  holding = false;
+  for (const send of kept.splice(0)) send();
+  await expect.poll(() => scoreOn(air)).toBe('2');
+  expect(await moved(), 'an old frame').toBeLessThan(5);
+
+  // The frames are lost, and a read brings the goal.
+  holding = true;
+  await goal.click();
+  await air.waitForTimeout(9_000);
+  kept.length = 0;
+  await moved();
+  await air.unrouteAll({ behavior: 'ignoreErrors' });
+  holding = false;
+  await expect.poll(() => scoreOn(air), { timeout: 45_000 }).toBe('3');
+  expect(await moved(), 'an old goal that was read').toBeLessThan(5);
+
+  await goal.click();
+  await expect.poll(() => scoreOn(air), { timeout: 45_000 }).toBe('4');
+  expect(await moved(), 'the next goal plays').toBeGreaterThan(20);
+  await air.context().close();
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
 });
