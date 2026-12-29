@@ -136,7 +136,7 @@ export function waitingGraphics(o: {
   const memory: Record<string, string> = {};
   const remember = (p: string) => {
     const text = shown?.(p) ?? snapshot[keptKey(p)];
-    if (!snapshot[p]?.trim() && text?.trim()) memory[keptKey(p)] = text;
+    if (!snapshot[p]?.trim() && text !== undefined && text !== snapshot[p]) memory[keptKey(p)] = text;
   };
   const facts = graphics.map((g) => {
     const paths = pathsOf(g);

@@ -387,6 +387,16 @@ test('after Publish a shared name that turns empty holds the other graphic’s l
   assert.equal(w.state.status.waiting.graphics.length, 2);
 });
 
+test('what a page held after Publish the server holds too, also when the name on screen was empty', async () => {
+  const w = world({ Card: [['Player', 'text'], ['Photo', 'image'], ['Score A', 'number']], Bug: [['Team A', 'text'], ['Score A', 'number']] });
+  await w.read({ Player: 'Ida', Photo: 'ida.png', 'Score A': '100', 'Team A': '' });
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  const next = { Player: 'Ola', Photo: NA, 'Score A': '0', 'Team A': 'Gulls' };
+  assert.deepEqual(await w.read(next), {});
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await w.read(next, { blind: true }), {});
+  assert.equal(w.state.status.waiting.graphics.length, 2);
+});
+
 test('a press for a broken list does not let a name through that is lost at the next read', async () => {
   const w = world(DISTRICT);
   await w.read(HARBOUR);
