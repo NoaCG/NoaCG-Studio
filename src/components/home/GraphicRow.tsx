@@ -195,15 +195,16 @@ export default function GraphicRow({
     setRestoring(true);
     onNote(`Restoring “${g.name}”…`);
     const ready = await readyPreviousVersion(g.id, replacedAt);
-    const error = 'error' in ready ? ready.error : await restorePreviousVersion(g.id, ready.version);
+    const { restored, error } = 'error' in ready ? { restored: false, error: ready.error } : await restorePreviousVersion(g.id, ready.version);
     setRestoring(false);
     const library = loadGraphics();
     const names = productionsContaining(g.id)
       .filter((p) => p.graphics.some((copy) => copy.graphicId === g.id && newerLibraryDesign(copy, library)))
       .map((p) => `“${p.name}”`)
       .join(', ');
-    onNote(error
+    onNote(!restored
       ? `“${g.name}” was not restored. ${error}`
+      : error ? `“${g.name}” is restored, but your open draft was not saved. ${error}`
       : `✓ Restored the previous version of “${g.name}”.${names ? ` To use it in ${names}, press Update there.` : ''}`);
     onChanged();
   };

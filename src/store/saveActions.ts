@@ -383,30 +383,40 @@ function applyGraphicDoc(doc: GraphicDoc, opts?: { keepGalleryOpen?: boolean }):
 
 /**
  * Put the version an agent's save replaced back as graphic `id` (model/library.ts
- * `restoreGraphicVersion`; `version` comes from backend/previousVersion.ts). Answers why not.
+ * `restoreGraphicVersion`; `version` comes from backend/previousVersion.ts). Answers whether the
+ * graphic is restored, and what was refused: with `restored`, the open drafts' own write.
  *
  * A draft of the graphic holds the design just replaced, or an edit of it, and its next Save would
  * write that over the restored one. So once the restore is kept, every draft linked to the graphic,
  * other tabs' included, is detached as after a sync conflict and keeps its work; the working
- * document, when it was clean, opens the restored design instead.
+ * document, when it was clean, opens the restored design instead. That write is waited for too:
+ * refused, a reload would bring back the replaced design, still linked to the graphic.
  */
-export function restorePreviousVersion(id: string, version: PreviousVersion): Promise<string | null> {
+export function restorePreviousVersion(id: string, version: PreviousVersion): Promise<{ restored: boolean; error: string | null }> {
   return transaction(async () => {
     // Drafts cannot be detached while the slot refuses writes.
     const refusal = workspaceRefusal();
-    if (refusal) return refusal;
+    if (refusal) return { restored: false, error: refusal };
     const before = useTemplateStore.getState();
     const { result: { doc, error }, receipts } = captureDurableWrites(LIBRARY_KEY, () => restoreGraphicVersion(id, version));
     const failure = error ?? (await commitSaveWrites(receipts));
-    if (failure || !doc) return failure;
+    if (failure || !doc) return { restored: false, error: failure };
     const reopen = before.saved.graphicId === id && !before.saved.dirty && !replacedSince(before) && !changedSince(before);
     const { kind } = useDocKindStore.getState();
-    graphicSuperseded(id, null, true);
-    if (reopen) {
+    const drafts = captureDurableWrites(SLOT_KEY, () => {
+      graphicSuperseded(id, null, true);
+      if (!reopen) return;
       openGraphicDoc(doc, { keepGalleryOpen: true });
       useDocKindStore.getState().setKind(kind);
-    }
-    return null;
+      // The open scheduled its own autosave: written now, so nothing of it is refused after the answer.
+      flushPendingProject();
+    }).receipts;
+    const open = useTemplateStore.getState();
+    // Each write holds the whole slot, so the last one answers for them all.
+    const refused = (await Promise.all(drafts.map(commitDurableReceipt))).pop() ?? null;
+    if (!refused || replacedSince(open)) return { restored: true, error: null };
+    open.setSaved({ ...useTemplateStore.getState().saved, dirty: true, status: 'failed' });
+    return { restored: true, error: refused };
   });
 }
 

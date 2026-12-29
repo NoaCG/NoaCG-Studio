@@ -9,7 +9,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
-import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { armStorageFailure, durableValue, fillStorage, freeStorage } from './_storage';
 
 // WHICH GRAPHICS BELONG TO WHICH PRODUCTION (https://github.com/NoaCG/NoaCG-Studio/blob/01f6cfd26c21be5205177e7f2b540c7fb06f9bb4/docs/backlog/browse-a-productions-graphics.md).
 //
@@ -320,6 +320,30 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   expect(after.show, 'the production is as it was').toBe(before.show);
   expect(await draft(page), 'the unchanged draft shows the restored design').toMatchObject({ graphicId: id, dirty: false, agent: false });
   await expect.poll(() => draft(other), 'the edited one keeps its work and is no longer this graphic').toMatchObject({ graphicId: null, dirty: true, mine: true });
+
+  // The library takes it and the drafts' own write is refused: said as that, and the next save writes them.
+  await settleDrafts(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    const w = window as unknown as { freeDrafts: () => void };
+    w.freeDrafts = () => { IDBObjectStore.prototype.put = put; };
+    IDBObjectStore.prototype.put = function refuseDrafts(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (String(key).startsWith('spx-gfx-project')) throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” is restored, but your open draft was not saved.');
+  await page.evaluate(() => (window as unknown as { freeDrafts: () => void }).freeDrafts());
+  expect((await records(page)).agent).toBe(true);
+  await expect(page.getByTestId('storage-alert')).toHaveCount(0);
+  await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).scheduleProjectAutosave());
+  await settleDrafts(page);
+  expect(JSON.parse((await durableValue(page, 'spx-gfx-project'))!)).toMatchObject({ graphicId: id, template: { css: expect.stringContaining('.agent-v2') } });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('✓ Restored');
 
   // The same press undoes it, and a graphic that keeps nothing offers nothing.
   await row.getByTestId('row-menu').click();
