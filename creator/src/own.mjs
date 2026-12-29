@@ -759,7 +759,7 @@ export class Own {
         if (cues.length > 3) said.push(`${cues.length - 3} more cues still say old texts.`);
         said.push(...await this.#still(was, [...plan.held.values()].map((held) => Object.values(held).map(String)), Object.keys(plan.sheets)));
         const sent = new Set(Object.values(project[REMEMBERED.sent] ?? {}).flatMap(({ cues = [] }) => cues.map(({ graphic }) => graphic)));
-        if (changed.some((name) => sent.has(this.#titleOf(name)))) said.push('Studio still has the old words, and an update leaves its cues as they are. Change them there, or use “Add again” in “Add to Studio”.');
+        if (changed.some((name) => sent.has(this.#titleOf(name)))) said.push('Studio still has the old words, and an update leaves its cues as they are. Change them there, or use “Add again” in “Export”.');
         this.bench.say(said.length ? said.join(' ') : `Nothing new in ${label}.`);
         return changed;
       }, { even: Boolean(copy) });
@@ -1061,7 +1061,7 @@ export class Own {
     return true;
   }
 
-  /** "Add to Studio" names the cues that still say a replaced text: by then the person may have forgotten. */
+  /** "Export" names the cues that still say a replaced text: by then the person may have forgotten. */
   async keepStill(project, title, was, is) {
     const still = stillSaying(await readRundown(project.folder).catch(() => null), title, was, is).map((one) => ({ title, ...one }));
     if (still.length) await this.bench.rememberFor(project.id, { [REMEMBERED.still]: [...project[REMEMBERED.still] ?? [], ...still].slice(-100) });

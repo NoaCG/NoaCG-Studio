@@ -194,7 +194,7 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -522,9 +522,10 @@ function set(rundown, { graphics = [{ name: 'strap', title: 'Strap' }, { name: '
   };
   own.step = (label, work) => work({ project: own.project });
   own.rememberFor = async (_id, change) => { Object.assign(own.project, change); };
-  const { actions } = studioActions({ ...rest, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
+  const heard = { count: 0 };
+  const { actions, also } = studioActions({ ...rest, onChange: () => { heard.count += 1; }, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
   const all = graphics.map(({ name }) => name);
-  return { actions, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, where: { kind: 'new', name: 'News' }, ...extra }) };
+  return { actions, also, heard, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, where: { kind: 'new', name: 'News' }, ...extra }) };
 }
 const row = (graphic, label = graphic) => ({ graphic, label });
 const SHOW = { cues: [row('Strap', 'Anna'), row('Goal'), { label: 'Goal light', osc: { device: 'Desk', address: '/goal' } }, row('Clock'), row('Table')], folders: [{ name: 'Goal moment', cues: ['Goal', 'Goal light'] }], devices: [{ name: 'Desk' }] };
@@ -692,11 +693,15 @@ test('while an answer is missing the project adds nothing else, until it is foun
   assert.deepEqual((await one.actions.addtostudio('a1')).unconfirmed, { production: 'News', at: sending.at, error: 'No answer came.' });
   assert.equal((await one.plan()).unconfirmed.production, 'News');
   assert.equal(one.asked.length, 1);
+  // "Export" opens at NoaCG Studio while that is so.
+  assert.deepEqual([one.also().unsettled, one.heard.count > 0], [true, true]);
+  one.heard.count = 0;
   assert.equal((await one.actions.settle()).unconfirmed.error, 'no connection');
   assert.equal((await one.actions.settle()).unconfirmed.asks, true);
   assert.deepEqual([one.own.project.pending, one.own.project.production], [sending, undefined]);
   assert.equal((await one.actions.looked(false)).none, true);
   assert.deepEqual([one.own.project.pending, forgot], [null, [sending]]);
+  assert.deepEqual([one.also().unsettled, one.heard.count], [false, 1]);
   assert.equal((await one.plan()).id, 'a1');
 });
 
@@ -799,7 +804,7 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
 
   assert.equal(await actions.stingersound('wipe', true), 'whoosh.wav', 'the page hears the name and never the place');
   next = async () => {
-    assert.deepEqual(also().drawing, { graphic: 'wipe', title: 'Wipe', frames: 50 });
+    assert.deepEqual(also().drawing, { project: 'three', graphic: 'wipe', title: 'Wipe', frames: 50 });
     await assert.rejects(actions.stinger('wipe', 'obs', '50'), /being drawn already/);
     return { ok: true, setup: ['OBS: do this'], notes: [] };
   };

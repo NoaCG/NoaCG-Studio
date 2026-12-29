@@ -1,4 +1,4 @@
-// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
+// The window's actions for "Export": src/studio.mjs does the work. When the person opens
 // the list, NoaCG Studio is asked only whether they are signed in, and which rundowns they have when they want
 // another one. The graphics and the running order go there, for the plan and to be added, when they press the button.
 import { createHash } from 'node:crypto';
@@ -81,9 +81,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
   const pendingOf = (project) => project?.[REMEMBERED.pending] ?? null;
+  /** An adding waits for its end, or none does any more. The page hears of it: "Export" opens there. */
+  const waits = async (id, sending) => { await bench.rememberFor(id, { [REMEMBERED.pending]: sending }); onChange(); };
   /** Keeps what is being sent with its project. `last` stays right when that project is closed in the meantime. */
   const keeper = (id, last = null) => {
-    const kept = { last, keep: (sending) => { kept.last = sending; return bench.rememberFor(id, { [REMEMBERED.pending]: sending }); } };
+    const kept = { last, keep: (sending) => { kept.last = sending; return waits(id, sending); } };
     return kept;
   };
 
@@ -96,7 +98,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const [two] = doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
-    return wrong && { ...nothing, error: seen(wrong.text), repair: `“Add to Studio” cannot use the running order. ${wrong.text} Repair it.` };
+    return wrong && { ...nothing, error: seen(wrong.text), repair: `NoaCG Studio cannot use the running order. ${wrong.text} Repair it.` };
   };
 
   /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
@@ -396,7 +398,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...without(held),
       ...(renamed.length && { renamed }),
       ...(still.length && { still }),
-      ...(told.repair && { repair: `“Add to Studio” cannot use the running order. ${told.repair} Repair it.` }),
+      ...(told.repair && { repair: `NoaCG Studio cannot use the running order. ${told.repair} Repair it.` }),
     };
   };
   const write = async (name, graphics, args) => {
@@ -428,7 +430,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
   const mayChange = async () => {
     const waits = await waitsIn();
-    if (waits !== null) throw new Error(`Studio has not confirmed an adding from “${waits}” yet. Open that project and press “Add to Studio” first.`);
+    if (waits !== null) throw new Error(`Studio has not confirmed an adding from “${waits}” yet. Open that project and press “Export” first.`);
   };
   /** The sign-in that waits in the browser. An adding gives it up, since it would take the account away in the middle, and so does a sign-out. */
   let login = null;
@@ -443,9 +445,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     /** Before the window closes. */
     end: () => drawing?.stop.abort(),
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
+    also: () => ({ studio: able, unsettled: Boolean(bench.project && pendingOf(bench.project)), spx, drawing: drawing && { project: drawing.project, graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
     actions: {
-      /** Who is signed in. The address goes to the list below “Add to Studio” and nowhere else. `waits`: the project whose
+      /** Who is signed in. The address goes to the panel of “Export” and nowhere else. `waits`: the project whose
        *  adding has no answer yet, so the account stays until it has one. */
       account: async () => {
         const { mark = null, ...told } = await studio.account();
@@ -551,7 +553,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
           const sending = pendingOf(project);
           if (!sending) return { ok: false, none: true };
           if (there === true) return ended(project.id, project, sending.what.upright === true, await studio.found(sending), { last: sending });
-          await bench.rememberFor(project.id, { [REMEMBERED.pending]: null });
+          await waits(project.id, null);
           await studio.forget(sending);
           return { ok: false, none: true };
         });
@@ -619,7 +621,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const from = path.relative(home, there);
         if (from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from)) throw new Error('Save the movie outside the project’s folder.');
         const [heardNow, own] = [soundOf(graphic), await bench.valuesOf(String(graphic)).catch(() => null)];
-        const mine = { graphic: String(graphic), title, frames: 0, stop: new AbortController() };
+        const mine = { project: id, graphic: String(graphic), title, frames: 0, stop: new AbortController() };
         drawing = mine;
         onChange();
         try {
