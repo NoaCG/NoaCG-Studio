@@ -444,6 +444,14 @@ test('a press that left nothing on air and nothing here is not owed; its notice 
   debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'b' } }], 'may have reached air', 4);
   debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'c' } }], shown, 5, true);
   assert.equal(debts.owed(), 1);
+  // Its Take may be up: named until its row is heard or an Out landed. A dropped one, an Update and an Out are not.
+  assert.deepEqual(debts.owedTakes(), ['g']);
+  debts.failed([{ graphic: 'h', msg: { t: 'play', oid: 'd' } }], 'dropped', 6, true);
+  debts.failed([{ graphic: 'i', msg: { t: 'update', oid: 'e' } }], 'failed', 7);
+  debts.failed([{ graphic: 'j', msg: { t: 'stop', oid: 'f' } }], 'failed', 8);
+  assert.deepEqual(debts.owedTakes(), ['g']);
+  debts.landed([{ graphic: 'g', msg: { t: 'stop' } }], 9);
+  assert.deepEqual(debts.owedTakes(), []);
 });
 
 test('R7: a failed Update is paid by a later landed Update of its graphic, as today', () => {

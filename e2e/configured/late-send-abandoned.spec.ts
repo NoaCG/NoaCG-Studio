@@ -286,7 +286,7 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
 // an operator who reads PROGRAM must not believe that a graphic is on air when nothing was sent.
 // Mutation-tested: with `takeBack` answering false, the first drop leaves the graphic on PROGRAM.
 // covers: src/control/ownPicture.ts, src/control/graphicVerbs.ts
-test('a Take dropped without a connection leaves PROGRAM as it was before it', async ({ page, context }) => {
+test('a Take dropped without a connection leaves PROGRAM as it was before it; one that is on air with its answer lost does not', async ({ page, context }) => {
   test.setTimeout(300_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -321,8 +321,19 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await expect(air.locator('pre')).toContainText('realtime:', { timeout: 60_000 });
   const airPlays = () => air.evaluate(() => Number(document.body.getAttribute('data-plays')));
 
+  let cut = false;
+  const sockets: { close: () => Promise<void> }[] = [];
   let followerLevel: () => Promise<void> = async () => {};
-  const op = await openSecondProductionPage(page, showId, { prepare: async (tab) => { followerLevel = await watchLogReads(tab); } });
+  const op = await openSecondProductionPage(page, showId, {
+    prepare: async (tab) => {
+      followerLevel = await watchLogReads(tab);
+      await tab.routeWebSocket(/\/realtime\//, (socket) => {
+        if (cut) return void socket.close();
+        socket.connectToServer();
+        sockets.push(socket);
+      });
+    },
+  });
   const net = await context.newCDPSession(op);
   const connected = (on: boolean) => net.send('Network.emulateNetworkConditions', { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   const chip = op.getByTestId('live-cue-chip');
@@ -335,7 +346,6 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   const select = (n: number) => op.getByTestId('cue-list').locator('.pd-cue').nth(n).getByTestId('select-cue').click();
   const dropped = async () => {
     await expect(note.filter({ hasText: 'Take was not sent: the connection was down. Take it again if you still want it.' })).toHaveCount(1, { timeout: 10_000 });
-    await expect(op.getByTestId('program-air').filter({ hasText: 'not confirmed' })).toHaveCount(0);
   };
 
   // Nothing on air: PROGRAM moves at the press, as ever, and lets go when the press is dropped.
@@ -352,6 +362,7 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await op.waitForTimeout(6000);
   expect(await airPlays()).toBe(0);
   expect(await picture(), 'and it stays so when the connection is back').toBe('off');
+  await expect(op.getByTestId('program-air').filter({ hasText: /not confirmed|last logged/ })).toHaveCount(0);
 
   // Taken again it airs once, and the message goes.
   await op.getByTestId('verb-take').click();
@@ -400,6 +411,53 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await expect.poll(picture, { timeout: 60_000 }).toBe('off');
   await expect(chip).toContainText('nothing on air');
   expect(await airPlays()).toBe(1);
+
+  // The Take REACHED the server and is on air, and only its answer was lost with the connection. PROGRAM
+  // must not say that it is off: it goes on showing it, says that it cannot know, and Out can be pressed.
+  const onOutput = () => air.locator('iframe').first().contentFrame().locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main, undefined, { timeout: 2_000 }).catch(() => 'none');
+  await select(0);
+  for (const out of ['pressed when the connection is back', 'pressed without a connection']) {
+    const plays = await airPlays();
+    await op.waitForTimeout(6000);
+    await followerLevel();
+    await op.route(/\/rpc\/control_send_seq/, async (route) => {
+      if (cut) return route.abort('internetdisconnected');
+      cut = true;
+      for (const socket of sockets) await socket.close();
+      await route.fetch();
+      await connected(false);
+      await route.abort('internetdisconnected');
+    });
+    await op.getByTestId('verb-take').click();
+    await expect.poll(airPlays, { timeout: 20_000 }).toBe(plays + 1);
+    await expect(note.filter({ hasText: 'may have reached air; not confirmed' })).toHaveCount(1, { timeout: 30_000 });
+    await op.waitForTimeout(3000);
+    expect(await picture(), 'never off while it may be on air').toBe('enter: First Guest');
+    await expect(op.getByTestId('program-air')).toHaveAttribute('data-state', 'stale'); // it cannot reach the server
+    await expect(op.getByTestId('verb-out')).toBeEnabled();
+    const back = async () => {
+      await op.unroute(/\/rpc\/control_send_seq/);
+      cut = false;
+      await connected(true);
+    };
+    if (out === 'pressed when the connection is back') {
+      await back();
+      await expect(note.filter({ hasText: 'not confirmed' })).toHaveCount(0, { timeout: 60_000 });
+      await expect(chip).toContainText('on air:');
+      expect(await picture()).toBe('enter: First Guest');
+      await op.getByTestId('verb-out').click();
+    } else {
+      await op.getByTestId('verb-out').click();
+      await op.waitForTimeout(6000);
+      expect(await onOutput(), 'the Out has not left yet').toBe('enter');
+      await back();
+    }
+    await expect.poll(onOutput, { timeout: 60_000 }).toBe('off');
+    await expect.poll(picture, { timeout: 20_000 }).toBe('off');
+    await expect(chip).toContainText('nothing on air');
+    await expect(op.getByTestId('verb-out')).toBeDisabled();
+    expect(await airPlays()).toBe(plays + 1);
+  }
 
   await op.close();
   await air.close();

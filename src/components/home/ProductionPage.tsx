@@ -1397,6 +1397,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  unpublished Take never leaves this page. */
   const [sendingNow, setSendingNow] = useState(0);
   const [sendOwed, setSendOwed] = useState(false);
+  const [owedTakes, setOwedTakes] = useState<readonly string[]>([]);
   // A page left open across a deploy reloads for a code file it can no longer fetch, but never
   // while this production has anything up or a press on its way (app/deploySkew.ts, issue #758).
   // Set where the layers on air are derived, below.
@@ -1545,6 +1546,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // Another production, or the same one published or unpublished: the last answer was not its.
   useEffect(() => {
     setSendOwed(false);
+    setOwedTakes([]);
     setLoggedAt(null);
     setOutputOgraf({});
     replacedOgraf.current.clear();
@@ -2325,6 +2327,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         setNote(settle);
         // A failed send landed after all: the log has it now.
         setSendOwed(sendDebts.current.owed() > 0);
+        setOwedTakes(sendDebts.current.owedTakes());
         setLoggedAt(Date.now());
         // A folder Take keeps each member's failure beside its cue; one that landed is no miss.
         folderPlayout.settleMisses(settle);
@@ -4241,7 +4244,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       markWaits.sending(delta);
     },
     sent: markWaits.sent,
-    owed: setSendOwed,
+    owed: (still) => {
+      setSendOwed(still);
+      setOwedTakes(sendDebts.current.owedTakes());
+    },
     loggedAt: setLoggedAt,
     noOutput: () => setNoOutputTake(true),
     offOutputs: notYet.ask,
@@ -4938,6 +4944,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     clearing,
     anyUp: anyTakeOut || ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
+    selectedMayBeUp: !!selectedGraphic && owedTakes.includes(selectedGraphic),
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
   const { selectedLayerLive, airCue, editingCue, editingIsLive, selectedCueStaged, nextMoves } = view;
@@ -5428,7 +5435,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return sendNext();
   };
   const sendNext = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
-  const outLive = () => verbs.out(view);
+  const outLive = () => (selectedGraphic && !view.selectedLayerLive && owedTakes.includes(selectedGraphic) ? verbs.outGraphic(selectedGraphic) : verbs.out(view));
 
   /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
    *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
