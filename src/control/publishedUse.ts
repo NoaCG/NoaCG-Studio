@@ -132,12 +132,12 @@ function namesText(names: string[]): string {
 }
 
 /** Whether Stop publishing goes ahead, is refused, or is asked about. Every refusal says when
- *  stopping becomes possible. `localNow` decides the one-day rule only where the server gave no time. */
-export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, localNow: number): StopVerdict {
+ *  stopping becomes possible. `alwaysAsk` turns going ahead into a question. `localNow` decides the one-day rule only where the server gave no time. */
+export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, localNow: number, alwaysAsk = false): StopVerdict {
   const seen = time(outputSeenAt);
   const now = serverNow ?? localNow;
   const dayQuiet = seen !== null && now - seen >= ON_AIR_WINDOW_MS;
-  if (dayQuiet && onAir?.length === 0) return { kind: 'go' };
+  if (dayQuiet && onAir?.length === 0 && !alwaysAsk) return { kind: 'go' };
   if (seen !== null && !dayQuiet) {
     const free = clockText(seen + ON_AIR_WINDOW_MS, now);
     if (serverNow === null) {
@@ -159,7 +159,8 @@ export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, local
     message:
       `${quiet}, ${known} Playout servers such as CasparCG are not checked. ` +
       'An output that lost its connection can still show a graphic, and after this you cannot take it off from NoaCG. ' +
-      'The output, join and presenter links stop working until you publish again.',
+      'The output, join and presenter links stop working until you publish again. ' +
+      'Audience questions and votes and the live data are deleted, and the address for sending data changes.',
   };
 }
 

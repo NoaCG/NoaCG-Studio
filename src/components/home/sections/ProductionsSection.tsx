@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, setShowHostedSlug, setShowOutputSlug, type Show } from '../../../model/shows';
+import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, clearShowPublication, type Show } from '../../../model/shows';
 import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
 import { isBackendConfigured } from '../../../backend/config';
 import { destinationUrl } from '../../../model/outputSetup';
@@ -272,7 +272,7 @@ export default function ProductionsSection({
     setStopAsk(null);
     setStopping(r.id);
     void (async () => {
-      const outcome = await stopPublishing(r.id, agreed)
+      const outcome = await stopPublishing(r.id, { agreed, slug: r.hostedSlug })
         .catch(() => ({ kind: 'refused' as const, message: 'Could not reach the server. Try again.' }));
       if (outcome.kind !== 'stopped') {
         setStopping(null);
@@ -281,12 +281,7 @@ export default function ProductionsSection({
         return;
       }
       // The links stay on the server (migration 0040); this record stops claiming a publication.
-      // The audience pair stays on it, as every unpublish leaves it: the join and presenter links
-      // are the same ones the next publish reads back.
-      const { kept } = keptWrite(() => {
-        setShowHostedSlug(r.id, undefined);
-        return { shows: setShowOutputSlug(r.id, undefined), error: null };
-      });
+      const { kept } = keptWrite(() => ({ shows: clearShowPublication(r.id), error: null }));
       setPublished((m) => { if (!m) return m; const next = new Map(m); next.delete(r.id); return next; });
       const failure = await kept;
       setStopping(null);

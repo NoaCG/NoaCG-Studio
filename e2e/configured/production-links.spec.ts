@@ -1,19 +1,19 @@
-// covers: src/components/home/{ProductionLinks.tsx,useProductionPublish.ts}, supabase/migrations/0040_production_url_identity.sql
+// covers: src/components/home/{ProductionLinks.tsx,StopPublishing.tsx,useProductionPublish.ts}, supabase/migrations/0040_production_url_identity.sql
 // covers: src/components/home/sections/ProductionsSection.tsx, src/control/{publishedTidy.ts,publishedUse.ts}
 // covers: src/model/profile.ts, supabase/migrations/0058_control_profile.sql
 
 import { randomUUID } from 'node:crypto';
 import { publishProduction } from '../_publish';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { haveCreds, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
+import { clearPublishedShows, haveCreds, openSecondProductionPage, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
+import { shutStatusPanel } from './_panel';
 
 // A PRODUCTION'S URLS OUTLIVE UNPUBLISHING (docs/CLOUD_PLAYOUT.md §3, migration 0040).
 //
-// The production page offers no Unpublish (docs/work-specs/playout-workflow-simplification AC-8):
 // Setup › Links… is where the links are read. Publishing stops from the productions list, with
-// "Stop publishing" (#2304), which is the walk below; the database claim is still the one that
-// matters.
+// "Stop publishing" (#2304), which is the first walk below, and from the menu beside Publish on the
+// production page (#5031), which is the second; the database claim is still the one that matters.
 //
 // The output URL is pasted once into a CasparCG template or an OBS browser source and then left
 // alone for the life of the production — so the one thing it may never do is move. It used to:
@@ -268,4 +268,73 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
     const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
     await syncNow();
   });
+});
+
+test('stop publishing on the production page asks first, clears every open page, and the next publish has the same links (#5031)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, `Stop here ${Date.now()}`);
+  await expect(page.getByTestId('publish-menu')).toHaveCount(0);
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const outputSlug = () => page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.outputSlug ?? null, id);
+  const slug = await outputSlug();
+  expect(slug).toBeTruthy();
+  const other = await openSecondProductionPage(page, id);
+  const seen = async (at: number) => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${id}`, {
+      method: 'PATCH',
+      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ output_seen_at: new Date(at).toISOString() }),
+    });
+    expect(res.status, 'the service role stamps the heartbeat').toBeLessThan(300);
+  };
+  const press = async () => {
+    await page.getByTestId('publish-menu').click();
+    await page.getByTestId('page-stop-publishing').click();
+  };
+  const ask = page.getByTestId('page-stop-ask');
+  await page.getByTestId('verb-take').click();
+  for (const p of [page, other]) await expect(p.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 30_000 });
+
+  // An output is open: refused, as on Home.
+  await seen(Date.now());
+  await press();
+  await expect(page.getByTestId('page-stop-refused')).toContainText('once every output has been closed for 8 minutes');
+  await page.getByTestId('page-stop-no').click();
+
+  // Silent for more than a day: the question names what is on air and what goes. Keep changes nothing.
+  await seen(Date.now() - 26 * 60 * 60_000);
+  await press();
+  await expect(ask).toContainText('still has "Hairline" on air');
+  await expect(ask).toContainText('questions and votes and the live data are deleted');
+  await page.getByTestId('page-stop-no').click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true');
+
+  // The delete lands and its answer is lost: the page looks, and knows that it stopped.
+  const lost = async (route: Route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    await route.fetch();
+    await route.abort();
+  };
+  await page.route(/\/rest\/v1\/control_shows/, lost);
+  await press();
+  await page.getByTestId('page-stop-yes').click();
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 30_000 });
+  await page.unroute(/\/rest\/v1\/control_shows/, lost);
+  await expect(page.getByTestId('production-note')).toContainText('Not published any more');
+  for (const p of [page, other]) {
+    await expect(p.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+    await expect(p.getByTestId('publish-menu')).toHaveCount(0);
+  }
+  expect(await outputSlug()).toBeNull();
+
+  await publishProduction(page);
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  expect(await outputSlug(), 'the same output link').toBe(slug);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 });

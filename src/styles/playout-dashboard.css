@@ -1424,6 +1424,11 @@ span.pd-mv-name { cursor: default; }
   box-shadow: 0 0 8px rgba(246, 166, 35, 0.55);
 }
 .pd-editor-switch { font-size: 12px; padding: 4px 9px; }
+/* Stop publishing's question (home/StopPublishing.tsx). */
+.lib-menu.pd-stop-ask { width: min(380px, calc(100vw - 32px)); padding: 10px 12px; gap: 8px; }
+.pd-stop-ask p { margin: 0; font-size: 13px; line-height: 1.4; white-space: normal; }
+.pd-stop-ask .row { display: flex; gap: 8px; }
+.pd-stop-ask .row button { width: auto; }
 /* Connect data… (#2185): room to read the options, the link on its own line with Connect under
    it, so a pasted Sheet address is visible and its one button is never squeezed beside it. */
 .pd-connect-host > .lib-menu { width: min(440px, calc(100vw - 32px)); padding: 10px; gap: 8px; }

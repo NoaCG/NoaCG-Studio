@@ -526,7 +526,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
               if (confirmed && 'wait' in confirmed) throw new Error('Your latest change is still saving. Publish again in a moment.');
             }
             const rev = confirmed && 'rev' in confirmed ? confirmed.rev : undefined;
-            const answer = await publishControlShow(record, await io.appearanceFor?.(record), rev, io.shownData);
+            const answer = await publishControlShow(record, await io.appearanceFor?.(record), rev, io.shownData, attempt > 0);
             // Of the record published, not the one that stands by now: a logo chosen meanwhile is not out.
             return answer && { ...answer, lookFiles: lookFiles(record) };
           } catch (e) {

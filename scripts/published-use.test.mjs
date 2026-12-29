@@ -63,6 +63,14 @@ test('Stop publishing goes ahead at once only with no report for a day and nothi
   assert.equal(verdict(ago(DAY), null).kind, 'ask');
 });
 
+test('the production page asks also where nothing speaks against stopping (#5031)', () => {
+  const v = stopVerdict({ outputSeenAt: ago(DAY), onAir: [], serverNow: NOW }, NOW, true);
+  assert.equal(v.kind, 'ask');
+  assert.match(v.message, /^No output has reported since .*, and NoaCG has no graphic on air\./);
+  assert.match(v.message, /questions and votes and the live data are deleted/);
+  assert.equal(stopVerdict({ outputSeenAt: ago(MIN), onAir: [], serverNow: NOW }, NOW, true).kind, 'refused');
+});
+
 test('a publication no output has reported to is asked about: one republished may be about to', () => {
   const v = verdict(null);
   assert.equal(v.kind, 'ask');

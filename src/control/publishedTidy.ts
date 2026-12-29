@@ -3,8 +3,8 @@
  * published, when each was last used, the "Stop publishing" press, and what a delete checks first. The rules are pure, in
  * publishedUse.ts; this module only asks the server.
  *
- * Kept apart from hostedControl.ts on purpose: only the home page's productions list and the team dialog import it, so
- * these reads never join the live surface (scripts/live-surface.mjs) that a production page reaches.
+ * The production page imports `stopPublishing` alone (#5031, home/StopPublishing.tsx). The list's own reads stay out of
+ * the live surface (scripts/live-surface.mjs), which follows each import by name.
  */
 import { getSignedInSupabase, getSupabase, sessionState } from '../backend/supabase';
 import { forgetPublication } from './publishParts';
@@ -61,6 +61,14 @@ type Backend = NonNullable<Awaited<ReturnType<typeof getSignedInSupabase>>>;
 
 const refused = (message: string): StopOutcome => ({ kind: 'refused', message });
 
+export interface StopPress {
+  agreed?: string | null;
+  /** The address this browser's record holds. */
+  slug?: string;
+  /** Ask also where nothing speaks against stopping: the production page always does (#5031). */
+  alwaysAsk?: boolean;
+}
+
 /**
  * STOP PUBLISHING: the publication goes, the production's addresses stay (control_show_identity,
  * migration 0040), so publishing again hands back the same output, control, join and presenter
@@ -73,13 +81,18 @@ const refused = (message: string): StopOutcome => ({ kind: 'refused', message })
  * The delete names the heartbeat it was decided on, so an output that reports after the read keeps
  * its publication. A Take pressed after the reads began, with no output reporting, is not seen.
  */
-export async function stopPublishing(id: string, agreed: string | null = null): Promise<StopOutcome> {
+export async function stopPublishing(id: string, { agreed = null, slug: known, alwaysAsk = false }: StopPress = {}): Promise<StopOutcome> {
   const sb = await getSignedInSupabase();
   if (!sb) return refused('Sign in to stop publishing.');
   const found = await sb.from('control_shows').select('slug').eq('id', id).maybeSingle();
   if (found.error) return refused(UNREACHED);
-  // Already gone: nothing to stop, and the list's local record can follow.
-  if (!found.data) return { kind: 'stopped' };
+  if (!found.data) {
+    // Gone, or a row this account cannot read: the public address tells the two apart.
+    const open = known ? await sb.rpc('control_show_resolve', { p_slug: known }) : null;
+    if (open?.error) return refused(UNREACHED);
+    if (open?.data) return refused('Another account published this production, and only that account can stop it.');
+    return { kind: 'stopped' };
+  }
   const { slug } = found.data as { slug: string };
   const [state, serverNow] = await Promise.all([
     sb.rpc('control_show_resolve', { p_slug: slug }),
@@ -93,13 +106,14 @@ export async function stopPublishing(id: string, agreed: string | null = null): 
   const verdict = stopVerdict(
     { outputSeenAt, onAir: state.error ? null : onAirFrom(state.data), serverNow },
     Date.now(),
+    alwaysAsk,
   );
   if (verdict.kind === 'refused') return verdict;
   if (verdict.kind === 'ask' && verdict.message !== agreed) return verdict;
   switch (await removePublication(sb, id, outputSeenAt)) {
     case 'gone': break;
     case 'failed': return refused('Could not stop publishing. Try again.');
-    case 'unread': return refused(UNREACHED);
+    case 'unread': return refused('The server did not answer, so it is not known whether publishing stopped. Try again.');
     case 'reported': return refused('An output reported just now, so it may be on air. Nothing was stopped.');
     // Row level security deletes nothing it does not allow: in a team, only its owner may.
     case 'kept': return refused('Only the team owner can stop publishing this production.');
@@ -111,8 +125,12 @@ export async function stopPublishing(id: string, agreed: string | null = null): 
 async function removePublication(sb: Backend, id: string, outputSeenAt: string | null): Promise<'gone' | 'failed' | 'unread' | 'reported' | 'kept'> {
   const gone = sb.from('control_shows').delete().eq('id', id);
   const { data, error } = await (outputSeenAt === null ? gone.is('output_seen_at', null) : gone.eq('output_seen_at', outputSeenAt)).select('id');
-  if (error) return 'failed';
-  if (!Array.isArray(data) || !data.length) {
+  if (error) {
+    // The answer can be lost after the delete went through.
+    const after = await sb.from('control_shows').select('id').eq('id', id).maybeSingle();
+    if (after.error) return 'unread';
+    if (after.data) return 'failed';
+  } else if (!Array.isArray(data) || !data.length) {
     const after = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
     if (after.error) return 'unread';
     if (after.data) return (after.data as { output_seen_at: string | null }).output_seen_at === outputSeenAt ? 'kept' : 'reported';

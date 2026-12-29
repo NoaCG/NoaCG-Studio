@@ -1095,7 +1095,8 @@ so the productions list now helps without taking anything down by itself:
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
   reminder, no prompt.
 - **Stop publishing**, in the card's menu wherever Delete is offered, removes the publication and
-  keeps the addresses, so the next publish gets the same four links. In a team, only its owner may
+  keeps the addresses, so the next publish gets the same four links. The audience's questions and votes
+  and the live data go with the row, and the data address changes. In a team, only its owner may
   (0054). Everything it judges is read from the server at the press (#4387):
 
   | The server says | The press |
@@ -1117,6 +1118,10 @@ so the productions list now helps without taking anything down by itself:
   between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
   reports only every 5 minutes (`src/output/checkin.ts`).
   (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
+- **The same press on the production page** (#5031, `home/StopPublishing.tsx`), beside Publish. It always
+  asks, also where the card stops at once, and names what keeps playing on a playout server. It waits for a
+  publish, Take or Out of this page. Once the production is not published, every open page clears its marks,
+  PROGRAM and timed cues. A publish that was on its way on another page does not bring the production back.
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic
 DORMANCY rule: unpublish after a long stretch with no renderer heartbeat and no operator command,
