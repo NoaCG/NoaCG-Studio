@@ -6,6 +6,11 @@
       "since": "2026-12-29",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52429578435"
+    },
+    "e2e/overlay-layers.spec.ts": {
+      "since": "2026-12-29",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52479333284"
     }
   },
   "released": {
