@@ -140,7 +140,7 @@ test('no result that is known to be wrong is said to look right', async ({ page 
 });
 
 /** The graphic on air with other values: the colour at each place, as `r,g,b`. */
-async function onAir(page: Page, { svg, width, height }: Converted, values: Record<string, string>, places: Array<[number, number]>): Promise<string[]> {
+async function onAir(page: Page, { svg, width, height }: Converted, values: Record<string, string>, places: Array<[number, number]>, ground = '#000'): Promise<string[]> {
   const html = await page.evaluate(async (svg) => {
     const bridge = window.noacgBridge as unknown as Bridge;
     const { template } = (await bridge.scaffold({ svg, fileName: 'artwork.svg' })) as { template: { css: string } };
@@ -150,7 +150,7 @@ async function onAir(page: Page, { svg, width, height }: Converted, values: Reco
   await view.setViewportSize({ width, height });
   await view.goto('/bridge');
   await view.setContent(html);
-  await view.addStyleTag({ content: 'html, body { background: #000 !important; }' });
+  await view.addStyleTag({ content: `html, body { background: ${ground} !important; }` });
   await view.evaluate(() => document.fonts.ready);
   await view.waitForTimeout(2_000); // the entrance
   await view.evaluate((data) => (window as unknown as { update: (data: string) => void }).update(data), JSON.stringify(values));
@@ -383,6 +383,189 @@ test('more pictures and masks than a graphic takes are joined or named, not refu
   expect(Date.now() - from).toBeLessThan(20_000);
 });
 
+const pixels = (value: number) => ({ value, units: 'Pixels' as const });
+const colour = (hex: string) => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) });
+const EVEN = { name: 'Linear', curve: [{ x: 0, y: 0 }, { x: 255, y: 255 }] };
+const castShadow = (size: number, distance: number, angle: number, opacity: number, more: object = {}) => ({ enabled: true, blendMode: 'multiply' as const, color: colour('#000000'), opacity, angle, size: pixels(size), distance: pixels(distance), choke: pixels(0), contour: EVEN, useGlobalLight: false, layerConceals: true, ...more });
+const edgeLine = (width: number, color: string, position: 'inside' | 'center' | 'outside', more: object = {}) => ({ enabled: true, position, fillType: 'color' as const, blendMode: 'normal' as const, opacity: 1, size: pixels(width), color: colour(color), ...more });
+const colours = (from: string, to: string) => ({ name: 'Two', type: 'solid' as const, smoothness: 0, colorStops: [{ color: colour(from), location: 0, midpoint: 0.5 }, { color: colour(to), location: 1, midpoint: 0.5 }], opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 1, location: 1, midpoint: 0.5 }] });
+const washOver = (from: string, to: string, angle: number, more: object = {}) => ({ enabled: true, blendMode: 'normal', opacity: 1, align: true, scale: 1, reverse: false, type: 'linear' as const, offset: { x: 0, y: 0 }, angle, gradient: colours(from, to), ...more });
+
+const WRONG_EFFECTS = ['the plate has no shadow', 'its shadow falls up', 'its shadow is softer', 'the plate has no line', 'its line is inside', 'its line is red', 'its colours run back', 'its colours run down', 'the letters have no line', 'a drawn line is on the edge', 'a faint colour is whole', 'a shadow shows through', 'the picture has no shadow', 'the picture has no line', 'the group has no shadow'] as const;
+/** A plate, letters, a picture and a group with effects. `wrong` is what Photoshop is said to have drawn. */
+async function effects(page: Page, wrong?: (typeof WRONG_EFFECTS)[number]) {
+  const is = (what: typeof wrong) => wrong === what;
+  const plate: Ink = { d: outlineOf(PLATE), fill: '#888888' };
+  const big: Ink = { text: 'GOAL', x: 600, y: 200, size: 110 };
+  const ball: Ink = { d: 'M200 90A70 70 0 1 0 201 90Z', fill: '#12b886' }, dot: Ink = { d: outlineOf(box(420, 90, 100, 100)), fill: '#ffd43b' };
+  const lamp: Ink = { d: outlineOf(box(740, 250, 110, 70)) }, bars: Ink[] = [box(320, 20, 130, 25), box(320, 55, 90, 25)].map((b) => ({ d: outlineOf(b), fill: '#ae3ec9' }));
+  const [framed, lined, faint, half] = [100, 260, 420, 580].map((x): Ink => ({ d: outlineOf(box(x, 260, 100, 70)), fill: '#495057' }));
+  const line = (side: 'inside' | 'outside') => ({ vectorStroke: { strokeEnabled: true, fillEnabled: true, lineWidth: pixels(10), lineAlignment: side, content: { type: 'color' as const, color: colour('#fd7e14') } } });
+  const block = (name: string, x: number, more: Partial<Layer>) => shape(name, '#495057', [{ at: box(x, 260, 100, 70), does: 'combine' }], {}, more);
+  const shadow = (of: Ink, by: number, dx: number, dy: number, alpha: number): Ink => ({ ...of, fill: '#000000', soft: { by, dx, dy, alpha } });
+  const layers: Layer[] = [
+    shape('Plate', '#888888', [{ at: PLATE, does: 'combine' }], await paint(page, [plate]), { effects: { dropShadow: [castShadow(20, 14, 90, 0.8)], gradientOverlay: [washOver('#1864ab', '#c2255c', 0)], stroke: [edgeLine(6, '#ffffff', 'outside')] } }),
+    text('Name', 'Anna Virtanen', { x: 110, y: 430, size: 38, fill: '#ffffff' }, await paint(page, [NAME]), { effects: { dropShadow: [castShadow(4, 3, 90, 0.6)] } }),
+    text('Big', 'GOAL', { x: 600, y: 200, size: 110, fill: '#ffffff' }, await paint(page, [big]), { fillOpacity: 0, effects: { stroke: [edgeLine(5, '#fab005', 'outside')] } }),
+    { name: 'Ball', ...await paint(page, [ball]), effects: { dropShadow: [castShadow(20, 20, 180, 0.7)], solidFill: [{ enabled: true, blendMode: 'normal', opacity: 1, color: colour('#1971c2') }], stroke: [edgeLine(6, '#e03131', 'outside')] } },
+    shape('Dot', '#ffd43b', [{ at: box(420, 90, 100, 100), does: 'combine' }], await paint(page, [dot]), { effects: { stroke: [edgeLine(8, '#2b8a3e', 'inside')] } }),
+    { ...shape('Lamp', '#ffffff', [{ at: box(740, 250, 110, 70), does: 'combine' }], {}), vectorFill: { ...colours('#ffffff', '#0b7285'), style: 'radial', angle: 90, scale: 1 } as never },
+    block('Framed', 100, line('outside')), block('Lined', 260, line('inside')),
+    block('Faint', 420, { fillOpacity: 0.3, blendInteriorElements: true, effects: { solidFill: [{ enabled: true, blendMode: 'normal', opacity: 1, color: colour('#e64980') }] } }),
+    block('Half', 580, { fillOpacity: 0.5, effects: { dropShadow: [castShadow(0, 20, 180, 1, { color: colour('#74c0fc'), blendMode: 'normal' })] } }),
+    { name: 'Bars', opened: true, effects: { dropShadow: [castShadow(8, 12, 90, 0.9)] }, children: [shape('One', '#ae3ec9', [{ at: box(320, 20, 130, 25), does: 'combine' }], {}), shape('Two', '#ae3ec9', [{ at: box(320, 55, 90, 25), does: 'combine' }], {})] },
+  ];
+  const stops: Array<[number, string]> = is('its colours run back') ? [[0, '#c2255c'], [1, '#1864ab']] : [[0, '#1864ab'], [1, '#c2255c']];
+  const finished = await paint(page, [
+    ...(is('the plate has no shadow') ? [] : [shadow(plate, is('its shadow is softer') ? 30 : 9, 0, is('its shadow falls up') ? -14 : 14, 0.8)]),
+    ...(is('the plate has no line') || is('its line is inside') ? [] : [{ ...plate, fill: is('its line is red') ? '#ff0000' : '#ffffff', edge: 6 }]),
+    { ...plate, wash: is('its colours run down') ? { from: [340, 380], to: [340, 490], stops } : { from: [80, 435], to: [600, 435], stops } },
+    ...(is('its line is inside') ? [{ d: outlineOf(PLATE), fill: '#ffffff', edge: 6, within: plate } as Ink] : []),
+    shadow(NAME, 1.8, 0, 3, 0.6), NAME,
+    ...(is('the letters have no line') ? [] : [{ ...big, fill: '#fab005', edge: 5, without: big }]),
+    ...(is('the picture has no shadow') ? [] : [shadow(ball, 9, 20, 0, 0.7)]), ...(is('the picture has no line') ? [] : [{ ...ball, fill: '#e03131', edge: 6 }]), { ...ball, fill: '#1971c2' },
+    dot, { d: outlineOf(box(420, 90, 100, 100)), fill: '#2b8a3e', edge: 8, within: dot },
+    { ...lamp, wash: { from: [795, 285], to: [795, 250], round: true, stops: [[0, '#ffffff'], [1, '#0b7285']] } },
+    ...(is('a drawn line is on the edge') ? [framed, { ...framed, fill: '#fd7e14', edge: 5 }, lined, { ...lined, fill: '#fd7e14', edge: 5 }] : [{ ...framed, fill: '#0000', line: { color: '#fd7e14', width: 20 } }, framed, lined, { ...lined, fill: '#fd7e14', edge: 10, within: lined }]),
+    { ...faint, fill: '#e64980', alpha: is('a faint colour is whole') ? 1 : 0.3 } as Ink,
+    { ...half, fill: '#74c0fc', soft: { by: 0, alpha: 1, dx: 20, dy: 0 } }, ...(is('a shadow shows through') ? [] : [{ ...half, out: true } as Ink]), { ...half, alpha: 0.5 } as Ink,
+    ...(is('the group has no shadow') ? [] : bars.map((b) => shadow(b, 3.6, 0, 12, 0.9))), ...bars,
+  ], { whole: true });
+  return psd(layers, finished);
+}
+
+test('shadows, lines, colours and gradients are drawn as in Photoshop, and a wrong one is seen', async ({ page }) => {
+  test.slow();
+  await toBridge(page);
+  const made = await convert(page, await effects(page));
+  expect(made.refused).toBeUndefined();
+  expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual(['Plate: editable: ', 'Name: editable: ', 'Big: editable: ', 'Ball: picture: ', 'Dot: editable: ', 'Lamp: editable: ', 'Framed: editable: ', 'Lined: editable: ', 'Faint: editable: ', 'Half: editable: ', 'One: editable: ', 'Two: editable: ']);
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [] });
+  for (const wrong of WRONG_EFFECTS) {
+    const seen = await compare(page, await convert(page, await effects(page, wrong)));
+    expect.soft(seen.result, `${wrong}: ${JSON.stringify(seen)}`).toBe('differs');
+  }
+  // A longer name: the colours run to the plate's new end, the line stands beside that and the shadow under
+  // it. The line round the letters is that of the new letters.
+  const rows = [384, 500, 160].flatMap((y) => Array.from({ length: 480 }, (_, i): [number, number] => [i * 2, y]));
+  const on = async (f0: string, f1: string) => {
+    const all = (await onAir(page, made, { f0, f1 }, rows, '#c0c0c0')).map((c) => c.split(',').map(Number));
+    const end = all.slice(0, 480).findLastIndex((c) => c.join() === '255,255,255');
+    return { end: end * 2, last: all[end - 5], first: all[45], under: all.slice(480, 960).findLastIndex((c) => c[0] < 130) * 2, round: all.slice(960).filter((c) => c.join() === '250,176,5').length };
+  };
+  const [short, long] = [await on('Anna Virtanen', 'GOAL'), await on('Anna Virtanen-Koskinen Lindholm', 'III')];
+  const near = (c: number[], to: number[]) => expect(Math.max(...c.map((v, i) => Math.abs(v - to[i]))), `${c} is not ${to}`).toBeLessThan(12);
+  expect(short.end).toBe(604);
+  expect(long.end).toBeGreaterThan(680);
+  for (const one of [short, long]) { near(one.first, [24, 100, 171]); near(one.last, [194, 37, 92]); expect(Math.abs(one.under - one.end)).toBeLessThan(12); }
+  expect(long.round).toBeGreaterThan(5);
+  expect(long.round).toBeLessThan(short.round);
+});
+
+const FADING = ['the logo under fading colours is missing', 'what is cut to them is whole', 'a layer cut to a plate has no line', 'a line runs through its shape', 'the light comes from the other side'] as const;
+/** Colours that fade out, a line on a layer that is cut, one round two outlines, and the light of the file. */
+async function fading(page: Page, wrong?: (typeof FADING)[number]) {
+  const is = (what: typeof wrong) => wrong === what;
+  const out = (color: string) => ({ ...colours(color, color), opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 0, location: 1, midpoint: 0.5 }] });
+  const fade = (name: string, at: ReturnType<typeof box>, color: string, own: object): Layer => ({ ...shape(name, color, [{ at, does: 'combine' }], own), vectorFill: { ...out(color), style: 'linear', angle: 0, scale: 1 } as never });
+  const [scrim, strip, tail, lit] = [box(0, 0, 960, 200), box(80, 250, 300, 80), box(740, 270, 40, 90), box(650, 400, 80, 60)];
+  const bubble = [box(700, 250, 150, 70), tail].map((b): Ink => ({ d: outlineOf(b), fill: '#495057' }));
+  const run = (at: typeof scrim, color: string): Ink => ({ d: outlineOf(at), wash: { from: at[0], to: at[1], stops: [[0, color], [1, `${color}00`]] } });
+  const logo: Ink = { d: outlineOf(box(600, 60, 70, 45)), fill: '#e03131' }, green: Ink = { d: outlineOf(strip), fill: '#2b8a3e' };
+  const plate: Ink = { d: outlineOf(PLATE), fill: '#0b1f3a' }, square: Ink = { d: outlineOf(lit), fill: '#12b886' };
+  const layers: Layer[] = [
+    { name: 'Logo', ...await paint(page, [logo]) }, fade('Scrim', scrim, '#1864ab', {}),
+    fade('Strip', strip, '#c2255c', await paint(page, [run(strip, '#c2255c')])), { name: 'Photo', ...await paint(page, [green]), clipping: true },
+    shape('Plate', '#0b1f3a', [{ at: PLATE, does: 'combine' }], {}), shape('Frame', '#1864ab', [{ at: PLATE, does: 'combine' }], {}, { clipping: true, effects: { stroke: [edgeLine(4, '#ffffff', 'inside')] } }),
+    shape('Bubble', '#495057', [{ at: box(700, 250, 150, 70), does: 'combine' }, { at: tail, does: 'combine' }], {}, { effects: { stroke: [edgeLine(14, '#fab005', 'outside')] } }),
+    shape('Lit', '#12b886', [{ at: lit, does: 'combine' }], {}, { effects: { dropShadow: [castShadow(0, 20, 90, 1, { useGlobalLight: true })] } }),
+  ];
+  const finished = await paint(page, [
+    { d: outlineOf(box(0, 500, 960, 40)), fill: '#ffffff' }, ...(is('the logo under fading colours is missing') ? [] : [logo]), run(scrim, '#1864ab'),
+    is('what is cut to them is whole') ? green : { d: outlineOf(strip), fill: '#2b8a3e', within: run(strip, '#000000') },
+    { ...plate, fill: '#1864ab' }, ...(is('a layer cut to a plate has no line') ? [] : [{ ...plate, fill: '#ffffff', edge: 4, within: plate } as Ink]),
+    ...bubble.map((b) => ({ ...b, fill: '#fab005', edge: 14 })), ...bubble, ...(is('a line runs through its shape') ? [{ ...bubble[1], fill: '#fab005', edge: 14, within: bubble[0] } as Ink] : []),
+    { ...square, fill: '#000000', soft: { by: 0, alpha: 1, dx: is('the light comes from the other side') ? -20 : 20, dy: 0 } }, square,
+  ], { whole: true });
+  return psd([shape('Ground', '#ffffff', [{ at: box(0, 500, 960, 40), does: 'combine' }], {}), ...layers], finished, { imageResources: { globalAngle: 180 } });
+}
+
+test('colours that fade out hide only what they cover, and a line stays on the edge of its own layer', async ({ page }) => {
+  await toBridge(page);
+  const made = await convert(page, await fading(page));
+  expect(made.refused).toBeUndefined();
+  expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual(['Ground: editable: ', 'Logo: picture: ', 'Scrim: editable: ', 'Strip: picture: a picture, because its colours fade out', 'Photo: picture: ', 'Plate: editable: ', 'Frame: editable: ', 'Bubble: editable: ', 'Lit: editable: ']);
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [] });
+  for (const wrong of FADING) {
+    const seen = await compare(page, await convert(page, await fading(page, wrong)));
+    expect.soft(seen.result, `${wrong}: ${JSON.stringify(seen)}`).toBe('differs');
+  }
+  // A plate with a layer that has a line cut to it still grows with a longer name, also when that layer is larger.
+  const row = Array.from({ length: 96 }, (_, i): [number, number] => [i * 10, 395]);
+  for (const [at, note] of [[PLATE, 'it does not get wider with the layer it is cut to'], [box(60, 370, 560, 130), 'without its drop shadow, stroke']] as const) {
+    const plated = await convert(page, psd([
+      shape('Plate', '#0b1f3a', [{ at: PLATE, does: 'combine' }], {}),
+      shape('Frame', '#1864ab', [{ at: [...at], does: 'combine' }], {}, { clipping: true, effects: { dropShadow: [castShadow(8, 4, 90, 0.5)], stroke: [edgeLine(4, '#ffffff', 'inside')] } }),
+      text('Name', 'Anna Virtanen', { x: 110, y: 430, size: 38, fill: '#ffffff' }, await paint(page, [NAME])),
+    ], null));
+    expect(plated.layers[1]).toMatchObject({ state: 'editable', notes: [note] });
+    const end = async (name: string) => (await onAir(page, plated, { f0: name }, row, '#c0c0c0')).findLastIndex((c) => ['11,31,58', '24,100,171'].includes(c)) * 10;
+    expect(await end('Anna Virtanen')).toBeLessThan(600);
+    expect(await end('Anna Virtanen-Koskinen Lindholm')).toBeGreaterThan(680);
+  }
+});
+
+test('an effect that cannot be drawn is named, one that is off is not, and broken numbers draw nothing', async ({ page }) => {
+  await toBridge(page);
+  const red = await paint(page, [{ d: outlineOf(box(100, 100, 80, 80)), fill: '#ff0000' }]);
+  const word = await paint(page, [{ text: 'Go', x: 300, y: 300, size: 40 }]);
+  const on = (name: string, effects: object, more: Partial<Layer> = {}): Layer => shape(name, '#ff0000', [{ at: box(100, 100, 80, 80), does: 'combine' }], red, { effects: effects as never, ...more });
+  const dark = castShadow(8, 4, 90, 0.5), over = washOver('#ff0000', '#0000ff', 90);
+  const many = (n: number) => ({ ...over, gradient: { ...over.gradient, colorStops: Array.from({ length: n }, (_, i) => ({ color: colour('#336699'), location: i / n, midpoint: 0.5 })) } });
+  const cast = (more: object) => ({ dropShadow: [{ ...dark, ...more }] });
+  const layers: Layer[] = [
+    on('Spread', cast({ choke: pixels(20) })), on('Red and multiplied', cast({ color: colour('#ff0000') })), on('Huge', cast({ size: pixels(9000) })), on('Far', cast({ distance: pixels(1e9) })),
+    on('Bent', cast({ contour: { name: 'Cone', curve: [{ x: 0, y: 0 }, { x: 128, y: 255 }, { x: 255, y: 0 }] } })),
+    on('Two, one odd', { dropShadow: [dark, { ...dark, blendMode: 'screen' }] }), on('Bevel', { bevel: { enabled: true, size: pixels(3) }, solidFill: [{ enabled: true, blendMode: 'normal', opacity: 1, color: colour('#00ff00') }] }),
+    on('Star', { gradientOverlay: [{ ...over, type: 'diamond' }] }), on('Many stops', { gradientOverlay: [many(5000)] }), on('Beside itself', { gradientOverlay: [{ ...over, align: false }] }), on('Mixed stops', { gradientOverlay: [{ ...many(9), gradient: { ...over.gradient, colorStops: [...over.gradient.colorStops].reverse() } }] }),
+    on('Striped line', { stroke: [{ ...edgeLine(4, '#ffffff', 'outside'), fillType: 'gradient', gradient: over.gradient }] }), on('Thick', { stroke: [edgeLine(5000, '#ffffff', 'outside')] }),
+    on('One off', { dropShadow: [{ ...dark, enabled: false }], stroke: [edgeLine(4, '#ffffff', 'outside')] }), on('All off', { disabled: true, ...cast({}) }),
+    { name: 'Falls far', ...red, effects: { dropShadow: [{ ...dark, distance: pixels(3000) }] } }, { name: 'Many lines', ...red, effects: { stroke: Array.from({ length: 5000 }, () => edgeLine(200, '#ffffff', 'outside')) } },
+    { name: 'Too much to paint', left: 0, top: 0, right: 960, bottom: 540, imageData: { width: 960, height: 540, data: new Uint8ClampedArray(960 * 540 * 4).fill(255) }, effects: { stroke: Array.from({ length: 10 }, () => edgeLine(250, '#ffffff', 'outside')), dropShadow: Array.from({ length: 10 }, () => ({ ...dark, distance: pixels(900) })) } },
+    { ...on('Fades', cast({})), vectorFill: { ...over.gradient, opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 0, location: 1, midpoint: 0.5 }], style: 'linear', angle: 0, scale: 1 } as never },
+    { ...on('Fades with a line', { stroke: [edgeLine(4, '#ffffff', 'outside')] }), vectorFill: { ...over.gradient, opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 0, location: 1, midpoint: 0.5 }], style: 'linear', angle: 0, scale: 1 } as never },
+    on('Ten and more', { stroke: Array.from({ length: 5000 }, () => edgeLine(4, '#ffffff', 'outside')) }),
+    shape('Bubble', '#ff0000', [{ at: box(100, 100, 80, 80), does: 'combine' }, { at: box(120, 160, 20, 60), does: 'combine' }], red, { effects: { stroke: [edgeLine(4, '#ffffff', 'inside')] } }),
+    on('No colour', { solidFill: [{ enabled: true, blendMode: 'normal', opacity: 1, color: { fr: NaN, fg: 0, fb: 0 } }] }), on('Hidden by its mask', cast({}), { vectorMaskAsGlobalMask: true }),
+    on('Printed', { solidFill: [{ enabled: true, blendMode: 'normal', opacity: 1, color: { c: 0, m: 255, y: 255, k: 0 } }] }),
+    on('cut-1', cast({})), on('url(#cut-2)"><script>', cast({})),
+    text('Inside letters', 'Go', { x: 300, y: 300, size: 40, fill: '#ffffff' }, word, { effects: { stroke: [edgeLine(2, '#ff0000', 'inside')] } }),
+    text('Stand-in', 'Go', { x: 300, y: 300, size: 40, fill: '#ffffff', font: 'GothamNarrow-Bold' }, word, { effects: { dropShadow: [dark] } }),
+    { name: 'Base', ...red, effects: { dropShadow: [dark] } }, { name: 'On it', ...red, clipping: true },
+    { name: 'Group', opened: true, effects: { dropShadow: [dark], stroke: [edgeLine(4, '#ffffff', 'outside')] }, children: [on('In it', {})] },
+  ];
+  const made = await convert(page, psd(layers, await paint(page, [], { whole: true })));
+  expect(made.refused).toBeUndefined();
+  expect(Object.fromEntries(made.layers.map((l) => [l.name, l.notes.join('; ')]))).toEqual({
+    Spread: 'without its drop shadow', 'Red and multiplied': 'without its drop shadow', Huge: 'without its drop shadow', Far: 'without its drop shadow', Bent: 'without its drop shadow', 'Two, one odd': 'without its drop shadow', Bevel: 'without its bevel',
+    Star: 'without its gradient overlay', 'Many stops': 'without its gradient overlay', 'Beside itself': 'without its gradient overlay', 'Mixed stops': '', 'Striped line': 'without its stroke', Thick: 'without its stroke',
+    'Too much to paint': 'without its drop shadow, stroke', Fades: 'a picture, because its colours fade out', 'Fades with a line': '',
+    'Falls far': 'without its drop shadow', 'Many lines': 'without its stroke', 'Ten and more': 'without its stroke', Bubble: 'without its stroke', 'No colour': 'without its colour overlay', 'Hidden by its mask': 'without its drop shadow', Printed: 'the colours of its effects are close, not exact',
+    'One off': '', 'All off': '', 'cut-1': '', 'url(#cut-2)"><script>': '', 'Inside letters': 'without its stroke', 'Stand-in': expect.stringContaining('stand-in'),
+    Base: 'without its drop shadow', 'On it': '', 'In it': 'without the stroke of its group ("Group")',
+  });
+  expect(made.svg).not.toMatch(/NaN|Infinity|undefined|<script/);
+  const drawn = await page.evaluate((svg) => {
+    const all = new DOMParser().parseFromString(svg, 'image/svg+xml'), ids = [...all.querySelectorAll('[id]')].map((e) => e.id);
+    return { broken: !!all.querySelector('parsererror'), twice: ids.length - new Set(ids).size, lost: [...svg.matchAll(/="url\(#([^)]*)\)"/g)].filter((m) => !ids.includes(m[1])).length, shadows: all.querySelectorAll('feGaussianBlur').length };
+  }, made.svg);
+  expect(drawn).toEqual({ broken: false, twice: 0, lost: 0, shadows: 5 });
+
+  // Each live shadow costs work on air, so there is an end to them.
+  const crowd = await convert(page, psd(Array.from({ length: 30 }, (_, i) => on(`Tile ${i}`, cast({}))), null));
+  expect(crowd.layers.filter((l) => l.notes.includes('without its drop shadow'))).toHaveLength(6);
+});
+
 test('a missing typeface hides no other fault, and a layer that is not kept is missed', async ({ page }) => {
   await toBridge(page);
   const strap = (fill: string): Ink => ({ d: outlineOf(box(80, 380, 520, 110)), fill });
@@ -481,7 +664,7 @@ test('what the converter cannot do is named, and nothing is left out in silence'
   ].map((l) => (l.name === 'Turned' ? { ...l, text: { ...l.text!, transform: [0, 1, -1, 0, 300, 300] } } : l.name === 'Two looks' ? { ...l, text: { ...l.text!, styleRuns: [{ length: 1, style: { fontSize: 40 } }, { length: 1, style: { fontSize: 20 } }] } } : l)), await paint(page, [], { whole: true })));
   expect(made.refused).toBeUndefined();
   expect(Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]))).toEqual({
-    Shadowed: 'picture: without its drop shadow',
+    Shadowed: 'picture: ',
     Multiplied: 'picture: blended as "normal", not "multiply"',
     Clipped: 'picture: ',
     Tint: 'editable: ',
@@ -545,7 +728,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
     };
     return {
       ground: of('Ground', 'd', 'fill'), haze: of('Haze', 'x', 'width'), half: await pixel('Half'), hsb: of('Hsb', 'fill'), lab: of('Lab', 'fill')[0]!.match(/\d+/g)!.map(Number),
-      line: of('Dashed', 'stroke-width', 'stroke-opacity', 'stroke-dasharray'), masks: [...doc.querySelectorAll('mask')].map((m) => m.id), masked: of('Ring', 'mask'),
+      line: of('Dashed', 'stroke-width', 'stroke-opacity', 'stroke-dasharray'), masks: [...doc.querySelectorAll('mask')].map((m) => m.id).sort(), masked: of('Ring', 'mask'),
       apart: [...doc.querySelectorAll('#Apart tspan')].map((t) => t.getAttribute('y')), uneven: [...doc.querySelectorAll('#Uneven tspan')].map((t) => t.getAttribute('y')), space: of('Spaced', 'xml:space'), high: Number(of('High', 'y')[0]),
     };
   }, made.svg);

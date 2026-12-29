@@ -4,8 +4,9 @@
 
 import { SVG_PLACE_ATTR } from '../svgImport';
 import { FONTS, type BundledFont } from '../../model/fonts';
+import { covers, fades } from './effects';
 import { plainName } from './limits';
-import type { PsdMask, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdText } from './types';
+import type { Box, PsdGradient, PsdLook, PsdMask, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdText } from './types';
 
 export interface PsdTypeface {
   /** Its name in the file, as `Inter-Bold`. */
@@ -112,9 +113,12 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const baseline = t.baseline ?? node.box.top + pen.measureText(first.line).actualBoundingBoxAscent - first.y;
     const drawn = Math.max(...lines.map(({ line }) => { const m = pen.measureText(line.trim()); return m.actualBoundingBoxLeft + m.actualBoundingBoxRight + t.tracking * Math.max(0, line.trim().length - 1); }));
     const from = t.x - (t.align === 'start' ? 0 : t.align === 'end' ? drawn : drawn / 2);
-    // The layer itself, of which this can be a copy.
+    // The layer itself, of which this can be a copy without its mask or effects.
     const kept = texts.find((n) => n.report === node.report)!;
     kept.drawn = { left: from, top: baseline - t.size, right: from + drawn, bottom: baseline + placed[placed.length - 1].y + t.size * 0.3 };
+    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = pen.measureText('x');
+    const long = Math.max(...lines.map(({ line }) => width(line) + (t.tracking && line ? t.tracking : 0)));
+    kept.lines = { left: t.x - (t.align === 'start' ? 0 : t.align === 'end' ? long : long / 2), top: baseline + first.y - up, right: t.x + (t.align === 'start' ? long : t.align === 'end' ? 0 : long / 2), bottom: baseline + placed[placed.length - 1].y + down };
     kept.ink = { font: pen.font, tracking: t.tracking, lines: placed.map((l) => { const wide = width(l.line); return { text: l.line, x: t.x - (t.align === 'start' ? 0 : t.align === 'end' ? wide : wide / 2), y: baseline + l.y }; }) };
     const stored = node.box.right - node.box.left;
     if (face.bundled && stored > 0 && Math.abs(drawn / stored - 1) > 0.04) notes.push(`${Math.round(Math.abs(drawn / stored - 1) * 100)}% ${drawn > stored ? 'wider' : 'narrower'} than in Photoshop`);
@@ -148,32 +152,117 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     } else inner += outlines(mask.cuts ?? [{ ...mask, out: false }], grey);
     return { made: `<mask id="${id}" maskUnits="userSpaceOnUse" ${everywhere}>${inner}</mask>\n`, attr: ` mask="url(#${id})"` };
   };
-  /** A layer and what is cut to it. */
-  const cutTo = async ([base, ...others]: PsdNode[]): Promise<string> => {
+  /** A gradient, and the paint that uses it. Laid in the box of what it paints, it goes along when that grows. */
+  const washed = ({ kind, from, to, stops, box }: PsdGradient, on: Box): { made: string; paint: string } => {
+    const id = `${cutName}${++cut}`;
+    const [w, h] = [on.right - on.left, on.bottom - on.top];
+    const lie = [1 / w, 0, 0, 1 / h, (box.left - on.left) / w, (box.top - on.top) / h].map((v) => +v.toFixed(7)).join(' ');
+    const at = kind === 'linear' ? `x1="${f(from[0])}" y1="${f(from[1])}" x2="${f(to[0])}" y2="${f(to[1])}"` : `cx="${f(from[0])}" cy="${f(from[1])}" r="${f(Math.hypot(to[0] - from[0], to[1] - from[1]))}"`;
+    const inner = stops.map((s) => `<stop offset="${+s.at.toFixed(4)}" stop-color="${s.color}"${s.opacity < 1 ? ` stop-opacity="${+s.opacity.toFixed(3)}"` : ''}/>`).join('');
+    return { made: `<${kind}Gradient id="${id}" gradientUnits="objectBoundingBox" gradientTransform="matrix(${lie})" ${at}>${inner}</${kind}Gradient>\n`, paint: `url(#${id})` };
+  };
+  /** Shadows alone, or with what casts them. */
+  const shaded = (shadows: PsdLook['shadows'], whole: boolean): { made: string; attr: string } => {
+    const id = `${cutName}${++cut}`;
+    const steps = shadows.map((s, i) => `<feGaussianBlur in="SourceAlpha" stdDeviation="${f(s.blur)}"/><feOffset dx="${f(s.dx)}" dy="${f(s.dy)}" result="s${i}"/><feFlood flood-color="${s.color}" flood-opacity="${+s.opacity.toFixed(3)}"/><feComposite in2="s${i}" operator="in" result="c${i}"/>`).join('');
+    const merge = [...shadows.map((_, i) => `c${i}`), ...(whole ? ['SourceGraphic'] : [])];
+    return { made: `<filter id="${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" ${everywhere}>${steps}<feMerge>${merge.map((m) => `<feMergeNode in="${m}"/>`).join('')}</feMerge></filter>\n`, attr: ` filter="url(#${id})"` };
+  };
+  /** A layer with its effects and with what is cut to it. */
+  const dressed = async (base: PsdNode, others: PsdNode[], fixed?: string): Promise<string> => {
     // An address with % and two such signs is read as another one.
-    const id = idOf(base.name.replace(/%(?=[0-9a-f]{2})/gi, ' '));
+    const id = fixed ?? idOf(base.name.replace(/%(?=[0-9a-f]{2})/gi, ' '));
+    const look = base.kind === 'text' || base.kind === 'shape' ? base.look : undefined;
     const line = base.kind === 'shape' && !base.cuts ? base.stroke : undefined;
     // Its own opacity is not that of what is cut to it.
     const faint = base.opacity < 1 ? ` opacity="${+base.opacity.toFixed(3)}"` : '';
-    const drawn = await draw({ ...base, opacity: 1, ...(line ? { stroke: undefined } : {}) } as PsdNode, id);
-    const way = `${cutName}${++cut}`;
+    const own = await draw({ ...base, opacity: 1, look: undefined, ...(line ? { stroke: undefined } : {}), ...(base.kind === 'shape' && typeof base.fill !== 'string' ? { fill: '#000' } : {}) } as PsdNode, id);
     const again = (more = '') => `<use href="#${esc(id)}"${more}/>`;
     const solid = base.kind === 'text' || (base.kind === 'shape' && !base.cuts);
-    const inner: string[] = [];
-    for (const other of others) inner.push(await draw(other));
-    const mask = `<mask id="${way}" mask-type="alpha" maskUnits="userSpaceOnUse" ${everywhere}>${again()}</mask>`;
-    // Together they are as see-through as the base alone: laid over it they would be less so.
-    if (base.kind === 'picture' && base.soft) {
-      const full = `${cutName}${++cut}`;
-      return `${mask}\n<filter id="${full}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="linear" slope="255"/></feComponentTransfer></filter>\n<g mask="url(#${way})">\n<g filter="url(#${full})"${faint}>${drawn}</g>\n${inner.join('\n')}\n</g>`;
+    const out: string[] = [];
+    let way = '';
+    /** What is let through where the layer is. */
+    const inside = () => {
+      if (!way) {
+        way = `${cutName}${++cut}`;
+        out.push(solid ? `<clipPath id="${way}">${again()}</clipPath>` : `<mask id="${way}" mask-type="alpha" maskUnits="userSpaceOnUse" ${everywhere}>${again()}</mask>`);
+      }
+      return `${solid ? 'clip-path' : 'mask'}="url(#${way})"`;
+    };
+    const holes = new Map<number, string>();
+    /** What is let through where it is not, nor `beside` it. */
+    const cutOut = (beside = 0) => {
+      if (!holes.has(beside)) {
+        const hole = `${cutName}${++cut}`;
+        holes.set(beside, hole);
+        out.push(`<mask id="${hole}" maskUnits="userSpaceOnUse" ${everywhere}><rect fill="#fff" ${everywhere}/><g fill="#000"${beside ? lineOf({ color: '#000', width: beside * 2, join: 'round' }) : ''}>${again()}</g></mask>`);
+      }
+      return ` mask="url(#${holes.get(beside)})"`;
+    };
+    /** The layer drawn once more with its own line, in the paint of the group round it. */
+    const around = (l: PsdStroke, paint = '') => {
+      const drawn = again(`${paint}${lineOf(l.side ? { ...l, width: l.width * 2 } : l)}`);
+      if (!l.side) return drawn;
+      if (l.side === 'inside') return `<g ${inside()}>${drawn}</g>`;
+      return paint || fill === 'none' ? `<g${cutOut()}>${drawn}</g>` : drawn;
+    };
+    // What has no paint of its own takes that of its group, and can be drawn again in another one.
+    const stands = !!line || !!look || (base.kind === 'shape' && typeof base.fill !== 'string');
+    let fill = base.kind === 'shape' ? base.fill : base.kind === 'text' ? base.text.color : '';
+    const box = base.kind === 'text' ? texts.find((n) => n.report === base.report)!.lines! : (base as { box: Box }).box;
+    const painted = (paint: string | PsdGradient, opacity: number) => {
+      const how = typeof paint === 'string' ? { made: '', paint } : washed(paint, box);
+      if (how.made) out.push(how.made.trimEnd());
+      return ` fill="${how.paint}"${opacity < 1 ? ` fill-opacity="${+opacity.toFixed(3)}"` : ''}`;
+    };
+    let paints = look?.paints ?? [], strength = look?.fill ?? 1;
+    const after: string[] = [];
+    if (look) {
+      const closed = covers(look, fill);
+      // Paint that another one covers is left out, so that it does not show round the edge.
+      const top = others.length ? -1 : paints.map((p) => p.opacity === 1 && !fades(p.paint)).lastIndexOf(true);
+      // The shadow is not seen through a line beside the layer either.
+      const beside = Math.max(0, ...look.lines.map((l) => (l.side === 'outside' && l.opacity < 1 ? l.width : 0)));
+      const casts = line && !(line.side === 'inside' && fill !== 'none') ? `<g fill="${fill === 'none' ? 'none' : '#000'}">${around({ ...line, color: '#000' })}</g>` : `<g fill="#000">${again()}</g>`;
+      for (const under of [true, false]) {
+        const shadows = look.shadows.filter((s) => s.under === under);
+        if (!shadows.length) continue;
+        const { made, attr } = shaded(shadows, false);
+        const hole = under && (!closed || beside) ? cutOut(beside) : '';
+        out.push(made.trimEnd(), `${hole ? `<g${hole}>` : ''}<g${attr}>${casts}</g>${hole ? '</g>' : ''}`);
+      }
+      const drawn = (l: PsdLook['lines'][number], width: number) => ` fill="none"${lineOf({ color: l.color, width, ...(l.opacity < 1 ? { opacity: l.opacity } : {}), join: 'round' })}`;
+      for (const l of look.lines) {
+        if (l.side === 'outside') { const hole = closed ? '' : cutOut(); out.push(`<g${hole}${drawn(l, l.width * 2)}>${again()}</g>`); }
+      }
+      if (top >= 0) { fill = paints[top].paint; if (!look.interior) strength = 1; paints = paints.slice(top + 1); }
+      after.push(...look.lines.flatMap((l) => (l.side === 'outside' ? [] : [l.side === 'center' ? `<g${drawn(l, l.width)}>${again()}</g>` : `<g ${inside()}><g${drawn(l, l.width * 2)}>${again()}</g></g>`])));
     }
-    return [
-      // What has no paint of its own takes that of its group, and its line can be drawn again over the rest.
-      line ? `<g fill="${(base as { fill: string }).fill}"${faint}>${drawn.replace(/ fill="[^"]*"/, '')}</g>` : faint ? `<g${faint}>${drawn}</g>` : drawn,
-      solid ? `<clipPath id="${way}">${again()}</clipPath>` : mask,
-      `<g ${solid ? 'clip-path' : 'mask'}="url(#${way})">\n${inner.join('\n')}\n</g>`,
-      ...(line ? [again(` fill="none"${lineOf(line)}${faint}`)] : []),
-    ].join('\n');
+    // Its fill opacity counts for its own paint, and where the file says so for the colours over it and for what is cut to it.
+    const whole = strength < 1 && ((look?.together && others.length > 0) || (look?.interior && paints.length > 0));
+    const first = [stands ? `<g${painted(fill, whole ? 1 : strength)}${faint}>${own.replace(/( id="[^"]*"[^>]*?) fill="[^"]*"/, '$1')}</g>` : faint ? `<g${faint}>${own}</g>` : own];
+    const within: string[] = [];
+    let layers = '';
+    if (others.length) {
+      const inner: string[] = [];
+      for (const other of others) inner.push(await draw(other));
+      layers = inner.join('\n');
+      within.push(`<g ${inside()}>\n${layers}\n</g>`);
+    }
+    // Together they are as see-through as the base alone: laid over it they would be less so.
+    if (others.length && base.kind === 'picture' && base.soft) {
+      const full = `${cutName}${++cut}`;
+      out.push(`<filter id="${full}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="linear" slope="255"/></feComponentTransfer></filter>`, `<g ${inside()}>\n<g filter="url(#${full})"${faint}>${own}</g>\n${layers}\n</g>`);
+      return out.join('\n');
+    }
+    const over = paints.map(({ paint, opacity }) => `<g${painted(paint, opacity)}>${again()}</g>`);
+    const faded = (parts: string[]) => [`<g opacity="${+strength.toFixed(3)}">`, ...parts, '</g>'];
+    if (!whole) out.push(...first, ...within, ...over);
+    else if (!look!.interior) out.push(...faded([...first, ...within]), ...over);
+    else if (look!.together || !others.length) out.push(...faded([...first, ...within, ...over]));
+    else out.push(...faded([...first, ...over]), ...within);
+    if (line) { const drawn = around(line, ' fill="none"'); out.push(faint ? `<g${faint}>${drawn}</g>` : drawn); }
+    return [...out, ...after].join('\n');
   };
   const draw = async (node: PsdNode, fixed?: string): Promise<string> => {
     const [first, ...rest] = await Promise.all((node.masks ?? []).map(masked));
@@ -182,14 +271,20 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
       const put = `${first.made}${drawn.replace(/^(<\w+)/, (tag) => tag + first.attr)}`;
       return rest.reduce((all, m) => `${m.made}<g${m.attr}>\n${all}\n</g>`, put);
     }
-    if (node.kind === 'group' && node.cut) return `<g${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}>\n${await cutTo(node.children)}\n</g>`;
+    if (node.kind === 'group' && node.cut) return `<g${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}>\n${await dressed(node.children[0], node.children.slice(1))}\n</g>`;
+    if (node.kind !== 'group' && (node.look || (node.kind === 'shape' && node.stroke?.side))) return `<g${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}>\n${await dressed({ ...node, opacity: 1, hidden: false }, [])}\n</g>`;
     const attrs = ` id="${esc(fixed ?? idOf(node.name))}"${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}`;
     if (node.kind === 'group') {
       const inner: string[] = [];
       for (const child of node.children) inner.push(await draw(child));
-      return `<g${attrs}>\n${inner.join('\n')}\n</g>`;
+      const { made, attr } = node.look ? shaded(node.look.shadows, true) : { made: '', attr: '' };
+      return `${made}<g${attrs}${attr}>\n${inner.join('\n')}\n</g>`;
     }
     if (node.kind === 'text') return text(node, attrs);
+    if (node.kind === 'shape' && typeof node.fill !== 'string') {
+      const { made, paint } = washed(node.fill, node.box);
+      return `${made}${await draw({ ...node, fill: paint }, fixed)}`;
+    }
     if (node.kind === 'shape' && node.cuts) {
       const { left, top, right, bottom } = node.box;
       const at = `x="${f(left)}" y="${f(top)}" width="${f(right - left)}" height="${f(bottom - top)}"`;
