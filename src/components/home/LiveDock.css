@@ -187,6 +187,7 @@
   .live-dock { padding-inline: 3px; overflow-wrap: anywhere; }
   .live-dock .live-dock-line { height: 32px; line-height: 16px; font-size: 10px; }
   .live-dock .live-dock-health { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .live-dock .live-dock-late-dot { display: none; }
   .live-dock .live-dock-cue { padding: 4px 2px; }
   .live-dock .live-dock-cue { grid-template-columns: minmax(0, 1fr); }
   .live-dock button { padding-inline: 2px; }
