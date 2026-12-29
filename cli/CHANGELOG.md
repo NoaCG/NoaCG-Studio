@@ -10,6 +10,12 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
+
 ## 0.25.0 - 2026-12-28
 
 This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons

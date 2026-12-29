@@ -847,9 +847,10 @@ test('liveos: the OGraf package with LiveOS instructions — same graphic, LiveO
   expect(await liveosZip.file('hairline/graphic.mjs')!.async('string')).toBe(
     await ografZip.file('hairline/graphic.mjs')!.async('string'),
   );
-  expect(await liveosZip.file('hairline/hairline.ograf.json')!.async('string')).toBe(
-    await ografZip.file('hairline/hairline.ograf.json')!.async('string'),
-  );
+  // The OGraf export also says where its editable sources are (`v_noacg`); the rest is one manifest.
+  const { v_noacg: sources, ...ografManifest } = JSON.parse(await ografZip.file('hairline/hairline.ograf.json')!.async('string'));
+  expect(sources.source).toEqual({ html: 'hairline.html', css: 'css/template.css', js: 'js/template.js' });
+  expect(manifest).toEqual(ografManifest);
 });
 
 test('ograf: a valid v1 Graphic whose Web Component passes the action contract', async ({ page }) => {
