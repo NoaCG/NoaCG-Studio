@@ -1164,6 +1164,16 @@ try {
   await window.waitForSelector('#now:has-text("waits for the internet connection")');
   await see('1a3 no connection');
   await window.context().setOffline(false);
+  // Three minutes later on the window's own clock: how long it works, and which graphic changed last.
+  fs.writeFileSync(path.join(strap, 'late.css'), 'b { color: red }');
+  await until(async () => (await view()).latest?.name, path.basename(strap));
+  const later = (minutes) => window.evaluate((time) => { const real = Date.now; globalThis.realNow ??= real; Date.now = () => globalThis.realNow.call(Date) + time; dispatchEvent(new Event('online')); }, minutes * 60_000);
+  await later(3);
+  await window.waitForSelector('#now:has-text("Working for 3 min. Last change: “")');
+  await window.waitForSelector('#now:has-text("3 min ago")');
+  await see('1a4 how long');
+  await later(0);
+  fs.rmSync(path.join(strap, 'late.css'));
   fs.writeFileSync(path.join(root, 'memory.json.seen'), '');
   await window.waitForSelector('#talk > details:has-text("What it thought")');
   await until(async () => (await view()).state, 'idle');

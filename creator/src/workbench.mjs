@@ -163,6 +163,8 @@ export class Workbench {
       asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
       quiet: talk?.quiet ?? null,
+      since: talk?.since ?? null,
+      latest: talk?.latest ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       // The graphics of a project that is being opened come one after the other, and one that is being left has none.

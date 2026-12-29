@@ -111,6 +111,8 @@ function touched(project, known) {
   walk(project);
   return files;
 }
+/** How often a working agent's files are looked at, in milliseconds. */
+const LOOKS_EVERY = 5000;
 const without = (all, name) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== name));
 const differs = (a, b) => a.size !== b.size || [...b].some(([name, mark]) => a.get(name) !== mark);
 
@@ -165,6 +167,13 @@ export class Conversation {
   doing = null;
   entries = [];
   #heard = 0;
+  /** Since when it works, without the time in which it waited for the person, or null. */
+  since = null;
+  #waits = 0;
+  /** The newest change of a file that this message saw, whoever made it: `{ at, name }`, with the graphic if it is in one. */
+  latest = null;
+  #seenFiles = new Map();
+  #watching = null;
   #session = null;
   /** What the person had chosen to pay with when it was started, and whether it has the NoaCG tools. */
   #paid;
@@ -254,6 +263,17 @@ export class Conversation {
   /** Since when a working agent told nothing at all, or null while one of its steps runs. Its connection
    *  can be lost: it tries again for minutes, without a word about it. */
   get quiet() { return this.state === 'working' && !this.#session?.running ? this.#heard : null; }
+
+  /** Looks whether files changed. Some agents write for minutes without a word about it. */
+  #watch() {
+    const now = this.#touched();
+    const file = [...new Set([...now.keys(), ...this.#seenFiles.keys()])].find((one) => now.get(one) !== this.#seenFiles.get(one));
+    this.#seenFiles = now;
+    if (!file) return;
+    const inside = this.#graphics().filter((name) => file.startsWith(path.join(this.project, name) + path.sep));
+    this.latest = { at: Date.now(), name: inside.sort((a, b) => b.length - a.length)[0] ?? null };
+    this.onChange();
+  }
 
   /** The agent of the running message, or of the last one. */
   get by() { return this.#agent; }
@@ -957,8 +977,14 @@ export class Conversation {
   }
 
   #set(state) {
-    this.#heard = Date.now();
+    const now = Date.now();
+    this.#heard = now;
+    if (state === 'idle') this.since = this.latest = null;
+    else if (this.state === 'idle') { this.since = now; this.#seenFiles = this.#touched(); }
+    if (state === 'waiting' && this.state !== 'waiting') this.#waits = now;
+    if (this.state === 'waiting' && state !== 'waiting' && this.since) this.since += now - this.#waits;
     this.state = state;
+    if (state !== 'working') { clearInterval(this.#watching); this.#watching = null; } else this.#watching ??= setInterval(() => this.#watch(), LOOKS_EVERY).unref();
     if (state !== 'waiting' && state !== 'working') this.doing = null;
     this.onChange();
   }

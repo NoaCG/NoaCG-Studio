@@ -377,7 +377,7 @@ function standing() {
   const name = agentName((state === 'idle' ? last : null)?.agent ?? view.by ?? view.agent);
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
   const { made, all } = view.show?.count ?? {};
-  if (WORKING[state]) return ['now', made < all ? `${made} of ${all} graphics made. ${name} is still working` : graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
+  if (WORKING[state]) return ['now', made < all ? `${made} of ${all} graphics made. ${name} is still working` : graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here, often after a few minutes`];
   if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
   if (!graphics.length || blank) return [];
   if (!together && begun(shown)) return ['bad', 'Not finished'];
@@ -404,8 +404,9 @@ function standing() {
   return checked ?? (!passed ? ['', 'Not checked'] : made < all ? ['ask', `${made} of ${all} graphics made`] : ['good', 'Done']);
 }
 const offline = () => view.state !== 'checking' && !navigator.onLine;
-/** For how many minutes nothing came from the agent. */
-const silent = () => (view.quiet ? Math.floor((Date.now() - view.quiet) / 60_000) : 0);
+const minutesSince = (time) => Math.floor((Date.now() - time) / 60_000);
+/** For how many minutes nothing came from the agent. A file that changed is a sign of it too. */
+const silent = () => (view.quiet ? minutesSince(Math.max(view.quiet, view.latest?.at ?? 0)) : 0);
 function doingNow() {
   const { state, doing } = view;
   if (offline()) return 'waits for the internet connection';
@@ -413,12 +414,23 @@ function doingNow() {
   if (minutes >= 2) return `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`;
   return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
 }
+/** How long it works already, and what changed last. */
+function soFar() {
+  const { since, latest, graphics, state } = view;
+  const minutes = since ? minutesSince(since) : 0;
+  if (!minutes) return '';
+  const title = graphics.find(({ name }) => name === latest?.name)?.title;
+  const ago = latest && minutesSince(latest.at);
+  return `Working for ${minutes} min${latest && state === 'working' ? `. Last change: ${title ? `“${title}”, ` : ''}${ago ? `${ago} min ago` : 'just now'}` : ''}`;
+}
 function drawState() {
   const [how, text] = standing();
   const now = by('now');
   now.hidden = !WORKING[view.state];
   now.className = 'now';
-  now.textContent = now.hidden ? '' : `${agentName(view.by ?? view.agent)}: ${doingNow()}`;
+  const does = now.hidden ? '' : `${agentName(view.by ?? view.agent)}: ${doingNow()}`;
+  const far = now.hidden ? '' : soFar();
+  if (fresh('now', does, far)) now.replaceChildren(make('span', {}, does, far && make('small', { ariaLive: 'off' }, far)));
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';

@@ -1630,6 +1630,40 @@ test('an agent that tells nothing is seen, unless one of its steps still runs', 
   await busy;
 });
 
+test('a working agent shows how long it works, and which graphic changed last without a word about it', async () => {
+  await open();
+  assert.deepEqual([(await bench.view()).since, (await bench.view()).latest], [null, null]);
+  await bench.send('Make a lower third');
+  assert.deepEqual([(await bench.view()).since, (await bench.view()).latest], [null, null]);
+  const before = Date.now();
+  const silent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).quiet);
+  const { since, latest } = await bench.view();
+  assert.ok(since >= before && since <= Date.now());
+  assert.equal(latest, null);
+  fs.writeFileSync(path.join(project, 'lower-third', 'late.css'), 'b { color: red }');
+  await until(async () => (await bench.view()).latest);
+  const now = await bench.view();
+  assert.equal(now.latest.name, 'lower-third');
+  assert.ok(now.latest.at >= before);
+  // It is no word of the agent, and the time goes on from where it began.
+  assert.equal(now.since, since);
+  await bench.stop();
+  await silent;
+  assert.deepEqual([(await bench.view()).since, (await bench.view()).latest], [null, null]);
+  // The time in which it waits for the person is not its own.
+  const asks = bench.send('Run one and then two');
+  const asked = async () => (await bench.view()).waiting[0];
+  await until(asked);
+  const [first, began] = [await asked(), (await bench.view()).since];
+  await wait(300);
+  await bench.answer(first, 'allow');
+  await until(async () => await asked() && await asked() !== first);
+  assert.ok((await bench.view()).since >= began + 300);
+  await bench.stop();
+  await asks;
+});
+
 test('Stop counts also in the moment before the agent has the message', async () => {
   await open();
   await bench.send('Hello');
