@@ -2,8 +2,8 @@
 // Part 6; #4898): one read of a Sheet or a file never puts a new name above the old name's figures.
 //
 // Asked by `nextReadState` (./sheetSource.ts), which the browser reader and the server tick share. It is
-// worked out anew at each read from what was last written; the one thing remembered is a lost name the
-// operator let through (`shownKey`). ES2020 library surface, no DOM; `api/` imports it through
+// worked out anew at each read from what was last written; what is remembered besides is a lost name the
+// operator let through (`shownKey`) and an old value on screen that no read has written (`keptKey`). ES2020 library surface, no DOM; `api/` imports it through
 // sheetSource. scripts/whole-graphic.test.mjs drives it.
 
 import { sourcePaths, type ProductionBindings } from '../model/productionData.js';
@@ -30,13 +30,24 @@ export interface Waiting {
   graphics: WaitingGraphic[];
   /** Path -> the new text that is not written yet. */
   writes: Record<string, string>;
+  /** Those of them that made it wait: the new names, or the other words above a lost one. */
+  by: string[];
 }
 
-/** The published record holds a read's writes and state up to a size: more than this never waits. */
+/** The published record holds a read's writes and state up to a size in bytes: more than this never waits. */
 export const WAITING_MAX = 100_000;
 
 /** The snapshot's note that the operator let a graphic with a lost name through (a memory key). */
 export const shownKey = (graphic: string): string => `#shown:${graphic}`;
+
+/** The snapshot's note that a path without a value has an old one on screen, for a reader that cannot see it. */
+export const keptKey = (path: string): string => `#kept:${path}`;
+
+const bytes = (text: string): number => [...text].reduce((n, c) => n + (c < '\u0080' ? 1 : c < '\u0800' ? 2 : c < '\u{10000}' ? 3 : 4), 0);
+
+/** What waited is on screen: the operator let it go, here or on another page. */
+export const letGo = (waiting: Waiting, shown: (path: string) => string | undefined): boolean =>
+  waiting.by.length > 0 && waiting.by.every((path) => shown(path) === waiting.writes[path]);
 
 export function followedGraphics(
   bindings: ProductionBindings | undefined,
@@ -105,12 +116,12 @@ export function waitingGraphics(o: {
   const last = (p: string) => snapshot[p] ?? shown?.(p);
   /** This read changes what the graphic shows. */
   const moves = (p: string) => read[p] !== undefined && read[p] !== last(p) && read[p] !== shown?.(p);
-  const lost = (p: string) => read[p] === undefined && !!(shown?.(p) ?? snapshot[p])?.trim();
+  const lost = (p: string) => read[p] === undefined && (!!(shown?.(p) ?? snapshot[p])?.trim() || (!shown && snapshot[keptKey(p)] !== undefined));
   const pathsOf = (g: FollowedGraphic) => [...new Set(g.fields.flatMap((f) => (f.path === null ? [] : [f.path])))];
 
-  // The button's write (or the operator's own) is on screen: what waited has been let through.
-  const before = o.before && Object.entries(o.before.writes);
-  const letThrough = !!before?.length && !!shown && before.every(([p, text]) => shown(p) === text);
+  // The button's write (or the operator's own) is on screen. One is enough: another page's button may
+  // have written what the read before this one gave.
+  const letThrough = !!o.before && !!shown && o.before.by.some((p) => shown(p) === o.before!.writes[p]);
   const memory: Record<string, string> = {};
   const facts = graphics.map((g) => {
     const paths = pathsOf(g);
@@ -118,14 +129,15 @@ export function waitingGraphics(o: {
     const lostName = [...names].some(lost);
     const key = shownKey(g.graphic);
     if (lostName && (snapshot[key] !== undefined || (letThrough && o.before!.graphics.some((w) => w.graphic === g.graphic)))) memory[key] = '1';
+    for (const p of paths) if (lost(p) && !snapshot[p]?.trim()) memory[keptKey(p)] = '1';
     const figures = new Set(g.fields.filter((f) => f.kind === 'lines' || f.kind === 'image').map((f) => f.path));
     return {
       g,
       paths,
       own: paths.filter(lost),
-      renamed: [...names].some((p) => last(p) !== undefined && moves(p)),
+      renamed: [...names].filter((p) => last(p) !== undefined && moves(p)),
       // Numbers alone go on under a lost name.
-      strange: lostName && !memory[key] && paths.some((p) => moves(p) && (figures.has(p) || hasLetter(read[p]))),
+      strange: lostName && !memory[key] ? paths.filter((p) => moves(p) && (figures.has(p) || hasLetter(read[p]))) : [],
       // Never read before and no data to ask: whether the names changed is not known.
       unknown: !shown && paths.every((p) => snapshot[p] === undefined) ? paths.filter((p) => read[p] === undefined) : [],
       named: g.fields.some((f) => f.kind === 'text' && f.path !== null),
@@ -141,7 +153,7 @@ export function waitingGraphics(o: {
       if (waits.has(f.g.graphic)) continue;
       const own = f.own.length > 0 ? f.own : f.named ? f.unknown : [];
       const shared = f.paths.find((p) => keep.has(p) && moves(p));
-      if (!((own.length > 0 && (f.renamed || f.strange || f.unknown.length > 0)) || (shared !== undefined && f.renamed))) continue;
+      if (!((own.length > 0 && (f.renamed.length > 0 || f.strange.length > 0 || f.unknown.length > 0)) || (shared !== undefined && f.renamed.length > 0))) continue;
       const root = shared === undefined ? undefined : keep.get(shared)!;
       const entry: WaitingGraphic =
         own.length > 0 || !root
@@ -155,14 +167,15 @@ export function waitingGraphics(o: {
   const writes: Record<string, string> = {};
   for (const p of keep.keys()) if (read[p] !== undefined && read[p] !== snapshot[p]) writes[p] = read[p];
   const none = { waiting: null, keep: new Set<string>(), memory };
-  if (waits.size === 0 || Object.entries(writes).reduce((n, [p, text]) => n + p.length + text.length, 0) > WAITING_MAX) return none;
+  if (waits.size === 0 || Object.entries(writes).reduce((n, [p, text]) => n + bytes(p) + bytes(text), 0) > WAITING_MAX) return none;
   for (const { g, paths } of facts) {
     const only = paths.filter((p) => keep.has(p) && moves(p));
     if (waits.has(g.graphic) || only.length === 0) continue;
     const root = keep.get(only[0])!;
     waits.set(g.graphic, { graphic: g.graphic, cells: root.cells, with: root.with ?? root.graphic, only: only.map(o.nameOf) });
   }
-  return { waiting: { graphics: [...waits.values()], writes }, keep: new Set(keep.keys()), memory };
+  const by = [...new Set(facts.filter((f) => waits.has(f.g.graphic) && !waits.get(f.g.graphic)!.only).flatMap((f) => [...f.renamed, ...f.strange]))].filter((p) => writes[p] !== undefined);
+  return { waiting: { graphics: [...waits.values()], writes, by }, keep: new Set(keep.keys()), memory };
 }
 
 const listed = (words: readonly string[]): string => {

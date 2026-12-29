@@ -748,14 +748,20 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs p { display: block; }
-/* A graphic that keeps its old values whole (home/SourcesLine.tsx OldValuesNote): one line with its press,
-   above a note of a Take or an Out, which then has the other. Its button is the one thing here to press. */
+/* A graphic that keeps its old values whole (home/SourcesLine.tsx OldValuesNote): on Operate its whole
+   sentence. In the slot one line with its press, above a note of a Take or an Out, which then has the other:
+   hover or focus opens it, the first source stands for the others, and a delete's question comes first. */
 .pd-old-values > div { display: flex; align-items: center; gap: 8px; min-height: 18px; }
-.pd-old-values strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); font-weight: 600; }
-.pd-old-values button { flex: none; padding: 0 10px; font-size: 12px; line-height: 16px; pointer-events: auto; }
-.pd-status-msgs:has(> .pd-old-values) > p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-old-values strong { min-width: 0; color: var(--warn); font-weight: 600; }
+.pd-old-values button { flex: none; padding: 0 10px; font-size: 12px; line-height: 16px; }
+.operate-body .pd-old-values-more { display: none; }
+.pd-status-slot .pd-old-values :is(strong, button) { pointer-events: auto; }
+.pd-status-slot:not(:hover, :focus-visible, :focus-within) .pd-old-values strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-status-slot:not(:hover, :focus-visible, :focus-within) .pd-old-values > div + div { display: none; }
+.pd-status-slot:is(:hover, :focus-visible, :focus-within) .pd-old-values-more { display: none; }
 .pd-status-slot:is(:hover, :focus-visible, :focus-within) .pd-status-msgs:has(> .pd-old-values) { max-height: none; background: var(--bg-2, #14161c); }
-.pd-status-slot:is(:hover, :focus-visible, :focus-within) .pd-old-values strong { white-space: normal; }
+.pd-status-msgs:has(> .pd-old-values) > p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-status-msgs:has(.pd-removal-ask) .pd-old-values { display: none; }
 /* THE QUESTION BEFORE A DELETE THAT TAKES SOMETHING OFF AIR (home/RemovalQuestion.tsx): it takes the whole
    slot while it stands and moves nothing. With a note of a Take or an Out it leaves that a line. */
 .pd-removal-ask {

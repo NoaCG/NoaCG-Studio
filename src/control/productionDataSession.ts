@@ -150,6 +150,9 @@ export interface ProductionDataSession {
   holdServerTree: (slug: string, tree: JsonObject) => void;
   /** Pull the server's tree in: at the key's arrival, and whenever a feed row says it moved. */
   refresh: () => Promise<void>;
+  /** The same for a page without the key, by the operator's door: a patch of nothing writes nothing
+   *  and answers the tree. Nothing while this page's own write is out. */
+  readTree: () => Promise<void>;
   /** Read the published tree every `ms` while this lasts (answers the stop), at each tick only if
    *  `wanted` answers true. A row says when a bound value moved, but a value nothing binds moves
    *  silently: a live candidate's collection (control/selectionAir.ts, E7.1) is read this way.
@@ -842,6 +845,14 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       }
       if (from !== mode) return false;
       return skipped.length > 0 ? skipped : true;
+    },
+
+    readTree: async () => {
+      if (!slug || part.get().optimistic) return;
+      if (part.get().dataKey) return refresh();
+      const from = mode;
+      const n = ++asked;
+      answered(from, n, (await io.patchProductionDataBySlug(slug, {})) as JsonObject);
     },
 
     holdServerTree: (from, tree) => {

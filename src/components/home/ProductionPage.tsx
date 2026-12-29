@@ -3265,6 +3265,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
               return value === undefined || value === null ? undefined : String(value);
             };
           },
+          readShown: dataSession.readTree,
           paused: () => Boolean(sourcesRef.current?.find((s) => s.id === sourceId)?.paused),
           write: dataSession.applySourcePatch,
           onStatus: (status) => sourceStatus.set(sourceId, status),

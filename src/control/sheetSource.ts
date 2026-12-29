@@ -37,7 +37,7 @@
 import { fillList, STARTER_HEADERS, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
 import { isTableSheet, tableCells, type TableCell } from './sheetTable.js';
 import { parseDelimited } from '../model/csv.js';
-import { waitingGraphics, waitingWords, type FollowedGraphic, type Waiting } from './wholeGraphic.js';
+import { shownKey, waitingGraphics, waitingWords, type FollowedGraphic, type Waiting } from './wholeGraphic.js';
 import { isSourcePath, mergePatch, patchForPath, sourcePrefix, type JsonObject, type OfferedValue } from '../model/productionData.js';
 
 export { isSourcePath, sourceIdOf, sourcePaths, sourcePrefix } from '../model/productionData.js';
@@ -782,6 +782,8 @@ export interface SheetReaderOptions {
   graphics?: () => FollowedGraphic[];
   /** What the production's data shows now, by path; null while this page has not read it. */
   shown?: () => ((path: string) => string | undefined) | null;
+  /** Read that data anew: asked while a graphic waits, since another page may have let it go. */
+  readShown?: () => Promise<unknown>;
   paused: () => boolean;
   /** The writer behind this browser's own lease (productionDataSession.applySourcePatch): true when
    *  the write landed, false when nothing did, or the paths it left out while the rest landed. */
@@ -880,11 +882,23 @@ export function readStatus(
 }
 
 /**
+ * What waited is all on screen (the operator pressed "Show the new values"): it counts as written, so a
+ * value the operator changes afterwards holds until its cell changes, through a pause as well.
+ */
+function letThrough(held: SheetReadState, shown: ((path: string) => string | undefined) | undefined): SheetReadState {
+  const { waiting, ...status } = held.status;
+  if (!waiting || !shown || Object.keys(waiting.writes).length === 0 || Object.entries(waiting.writes).some(([path, text]) => shown(path) !== text)) return held;
+  const said = new Set(waitingWords(waiting));
+  const notes = Object.fromEntries(waiting.graphics.map((w) => [shownKey(w.graphic), '1']));
+  return { ...held, snapshot: { ...held.snapshot, ...waiting.writes, ...notes }, status: { ...status, problems: status.problems.filter((p) => !said.has(p)) } };
+}
+
+/**
  * What one read comes to, for the browser reader and the server tick alike: the state to keep and
  * the changed paths as text by path. A failed read keeps the snapshot and counts a miss.
  */
 export function nextReadState(
-  held: SheetReadState,
+  before: SheetReadState,
   result: SourceRead,
   source: {
     sourceId: string;
@@ -898,6 +912,7 @@ export function nextReadState(
   now: number,
   reader: SheetStatus['reader'],
 ): { next: SheetReadState; writes: Record<string, string> } {
+  const held = letThrough(before, source.shown);
   if (!result.ok) return { next: { ...held, status: missedStatus(held.status, result, now, reader) }, writes: {} };
   if ('payload' in result) {
     if (!source.project) return { next: { ...held, status: missedStatus(held.status, { error: 'this source is not read here', fix: 'Connect it again.' }, now, reader) }, writes: {} };
@@ -1080,6 +1095,9 @@ function localLeaseDoor(o: SheetReaderOptions, alive: () => boolean): SheetLease
   };
 }
 
+/** How long a read waits for `readShown` before it goes with what the page holds. */
+const SHOWN_WAIT_MS = 3000;
+
 export function createSheetReader(o: SheetReaderOptions): SheetReader {
   const { io } = o;
   const every = o.everyMs ?? SHEET_READ_MS;
@@ -1204,7 +1222,14 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
       return;
     }
     claimId = answer.claim;
-    const held = answer.state;
+    if (answer.state.status.waiting && o.readShown) {
+      let late: unknown;
+      const waited = new Promise<void>((resolve) => (late = io.setTimer(resolve, SHOWN_WAIT_MS)));
+      await Promise.race([o.readShown().catch(() => undefined), waited]);
+      io.clearTimer(late);
+      if (stopped) return;
+    }
+    const held = letThrough(answer.state, o.shown?.() ?? undefined);
     // Paused here, or on the published row by another page.
     if (o.paused() || answer.paused) {
       // Paused keeps the snapshot as it was, so Resume writes only what changed meanwhile.

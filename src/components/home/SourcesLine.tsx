@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import LibMenu from './LibMenu';
 import { hasReaderLine, noacgReads, setShowSourcePaused, sourceKindWord, type Show, type ShowSource } from '../../model/shows';
-import { waitingWords, type Waiting } from '../../control/wholeGraphic';
+import { letGo, waitingWords, type Waiting } from '../../control/wholeGraphic';
 import { SHEET_READ_MS, type SheetStatus, type SourceStatusStore } from '../../control/sheetSource';
 import { FEED_READ_MS } from '../../control/feedSource';
 import { jsonEveryMs } from '../../control/jsonSource';
@@ -482,18 +482,23 @@ export function OldValuesNote({ show, live, tree, store, onShow }: { show: Show;
   const key = useSyncExternalStore(store.subscribe, () => JSON.stringify(sources.flatMap((s) => (store.get(s.id)?.waiting ? [[s.id, store.get(s.id)!.waiting]] : []))));
   const read = useMemo(() => JSON.parse(key) as [string, Waiting][], [key]);
   // Let through already, by this press or another page's: the next read says so too.
-  const waiting = read.filter(([, one]) => Object.entries(one.writes).some(([path, text]) => getPath(tree, path) !== text));
+  const waiting = read.filter(([, one]) => !letGo(one, (path) => getPath(tree, path) as string | undefined));
   if (waiting.length === 0) return null;
   return (
     <div className="pd-old-values" data-testid="old-values-note" role="status">
-      {waiting.map(([sourceId, one]) => (
-        <div key={sourceId}>
-          <strong>{waitingWords(one, (graphic) => !!live[graphic]).map((words) => `${words}.`).join(' ')}</strong>{' '}
-          <button type="button" onClick={() => onShow(sourceId, one.writes)} data-testid="show-new-values">
-            Show the new values
-          </button>
-        </div>
-      ))}
+      {waiting.map(([sourceId, one], i) => {
+        const words = waitingWords(one, (graphic) => !!live[graphic]).map((w) => `${w}.`).join(' ');
+        return (
+          <div key={sourceId}>
+            {/* Focus opens a line too long for its place, as hover does. */}
+            <strong tabIndex={0} title={words}>{words}</strong>
+            <button type="button" onClick={() => onShow(sourceId, one.writes)} data-testid="show-new-values">
+              Show the new values
+            </button>
+            {i === 0 && waiting.length > 1 && <span className="pd-old-values-more">+{waiting.length - 1} more</span>}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -8,13 +8,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
-const { cellName, createSheetReader, initialStatus, missedStatus, nextReadState, pathValue, readSheet } = await import('../src/control/sheetSource.ts');
+const { cellName, createSheetReader, initialStatus, missedStatus, nextReadState, patchOf, pathValue, readSheet } = await import('../src/control/sheetSource.ts');
 const { connectedFields } = await import('../src/control/sourceMapping.ts');
 const { readCsvFile } = await import('../src/control/fileSource.ts');
 const { followedGraphics, namePaths, shownKey, WAITING_MAX, waitingWords } = await import('../src/control/wholeGraphic.ts');
 const { fieldDescriptors } = await import('../src/control/controlModel.ts');
 const { applyPatch, getPath, patchForPath, sourcePaths } = await import('../src/model/productionData.ts');
 const { parsePack } = await import('../src/packs/graphicsPack.ts');
+const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
+const { createProductionDataSession } = await import('../src/control/productionDataSession.ts');
 const { runDataTick } = await import('../api/_lib/dataTick.ts');
 
 const FTYPE = { text: 'textfield', number: 'number', lines: 'textarea', image: 'filelist', toggle: 'checkbox' };
@@ -235,12 +237,35 @@ test('the button: the new values go out, then one by one; the next name asks aga
   assert.deepEqual(await w.read({ District: 'Quay ward', Counted: '1', Candidates: NA }), {});
 });
 
-test('a press that was not written leaves the graphic waiting', async () => {
+test('a cell that was broken already when nothing was kept: the server waits at the next name', async () => {
   const w = world(DISTRICT);
   await w.read(HARBOUR);
-  await w.read({ ...MILL, Candidates: NA });
-  await w.read({ ...MILL, Candidates: NA });
-  assert.ok(w.state.status.waiting);
+  // Published: the page's first read finds the cell broken under the same name.
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  await w.read({ ...HARBOUR, Candidates: NA });
+  assert.equal(w.state.status.waiting, undefined);
+  assert.deepEqual(await w.read({ ...MILL, Candidates: NA }, { blind: true }), {});
+  assert.deepEqual(await w.read(MILL, { blind: true }), MILL);
+  assert.ok(!Object.keys(w.state.snapshot).some((key) => key.startsWith('#')), 'nothing is remembered once it is read');
+
+  // The same for a value typed over an empty one.
+  const typed = world(DISTRICT);
+  await typed.read({ ...HARBOUR, Candidates: '' });
+  typed.type('Candidates', 'Typed');
+  await typed.read({ ...HARBOUR, Candidates: NA });
+  assert.deepEqual(await typed.read({ ...MILL, Candidates: NA }, { blind: true }), {});
+});
+
+test('a press for a lost name is remembered although a number moved on meanwhile', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, District: NA });
+  const older = w.state.status.waiting.writes;
+  await w.read({ ...MILL, District: NA, Counted: '83' });
+  w.put(older);
+  await w.read({ ...MILL, District: NA, Counted: '84' });
+  assert.equal(w.state.status.waiting, undefined);
+  assert.deepEqual(await w.read({ ...MILL, District: NA, Counted: '84', Candidates: 'Ola Berg, 999' }), { Candidates: 'Ola Berg, 999' });
 });
 
 test('a lost name let through does not ask again until it was read once', async () => {
@@ -278,7 +303,7 @@ test('more than the published record can hold is written one by one', async () =
 });
 
 test('a missed read keeps what waits in the status', () => {
-  const waiting = { graphics: [{ graphic: 'District', cells: ['B4 (#N/A)'] }], writes: { a: 'b' } };
+  const waiting = { graphics: [{ graphic: 'District', cells: ['B4 (#N/A)'] }], writes: { a: 'b' }, by: ['a'] };
   assert.deepEqual(missedStatus({ ...initialStatus('this'), waiting }, { error: 'x', fix: '' }, 1, 'this').waiting, waiting);
 });
 
@@ -334,6 +359,149 @@ test('the browser reader: a page that has not read the data yet waits, and Pause
   await advance(5000);
   assert.deepEqual(writes, [{ sheet: { s1: { values: MILL } } }], 'one update');
   reader.stop();
+});
+
+/** A published show: one row with its data and the source's lease, and its pages, each with a real data
+ *  session and reader. A page's `key` null is one that cannot read the data by itself. */
+function publishedShow(csv) {
+  const w = world(DISTRICT);
+  const fieldsOf = (g) => fieldDescriptors(DISTRICT[g].map(([label, k], i) => ({ field: `f${i}`, ftype: FTYPE[k], title: label, value: '' })));
+  const show = { tree: { sheet: { s1: { values: { ...HARBOUR } } } }, csv, refuse: false, owner: null, reads: 0, row: { snapshot: {}, content: null, status: initialStatus('this') } };
+  let now = 1000;
+  const timers = [];
+  const settle = async () => {
+    for (let i = 0; i < 60; i += 1) await new Promise((done) => setImmediate(done));
+  };
+  show.advance = async (ms) => {
+    now += ms;
+    for (const t of timers.splice(0)) if (t.at <= now) t.run(); else timers.push(t);
+    await settle();
+  };
+  show.page = (tab, key) => {
+    const session = createPlayoutSession(`${tab}`);
+    const notes = [];
+    const data = createProductionDataSession(session, {
+      backendConfigured: true,
+      loadLiveData: () => ({}),
+      saveLiveData: () => {},
+      productionDataKey: async () => key,
+      fetchProductionData: async () => ({ data: structuredClone(show.tree) }),
+      patchProductionData: async () => { throw new Error('not used'); },
+      patchProductionDataBySlug: async (_slug, patch) => {
+        if (show.refuse && Object.keys(patch).length > 0) throw new Error('slow down');
+        show.tree = applyPatch(show.tree, patch);
+        return structuredClone(show.tree);
+      },
+      onStorage: () => () => {},
+      note: (text) => notes.push(text),
+      after: () => () => {},
+      pressId: () => 'x',
+    });
+    data.published('slug-1');
+    const page = { data, notes, paused: false, status: null };
+    page.tree = () => session.data.get().liveData;
+    page.reader = createSheetReader({
+      key: 'k', sourceId: 's1', link: { sheetId: 'x', gid: '0' }, shape: 'values', tab, world: 'slug-1',
+      io: {
+        now: () => now,
+        setTimer: (go, ms) => { const t = { run: go, at: now + ms }; timers.push(t); return t; },
+        clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+        fetch: async () => ({ ok: true, status: 200, text: async () => ((show.reads += 1), show.csv) }),
+        readLease: () => null,
+        writeLease: () => {},
+        reportError: (error) => { throw error; },
+        door: {
+          claim: async () => {
+            if (show.owner && show.owner !== tab) return { held: false, status: structuredClone(show.row.status), reader: 'other' };
+            show.owner = tab;
+            return { held: true, claim: tab, state: structuredClone(show.row) };
+          },
+          settle: async (_claim, writes, next) => {
+            if (page.paused && Object.keys(writes).length > 0) return false;
+            show.tree = applyPatch(show.tree, patchOf(writes));
+            show.row = structuredClone(next);
+            if (Object.keys(writes).length > 0) data.holdServerTree('slug-1', structuredClone(show.tree));
+            return true;
+          },
+          release: () => { if (show.owner === tab) show.owner = null; },
+        },
+      },
+      connected: () => new Set(sourcePaths(w.bindings, 's1').map((p) => p.path)),
+      graphics: () => followedGraphics(w.bindings, 's1', fieldsOf),
+      shown: () => (session.data.get().treeRead ? (path) => getPath(page.tree(), path) : null),
+      readShown: data.readTree,
+      paused: () => page.paused,
+      write: data.applySourcePatch,
+      onStatus: (s) => { page.status = s; },
+    });
+    /** "Show the new values", as the page does it. */
+    page.press = async () => {
+      await data.applySourcePatch(patchOf(page.status.waiting.writes));
+      page.reader.poke();
+      await show.advance(0);
+    };
+    return page;
+  };
+  show.values = () => show.tree.sheet.s1.values;
+  return show;
+}
+
+test('published: a press on another page lets it go, also when the reading page has no key', async () => {
+  for (const key of ['key-1', null]) {
+    const show = publishedShow(csvOf({ ...MILL, Candidates: NA }));
+    const a = show.page('A', key);
+    await show.advance(0);
+    const b = show.page('B', 'key-1');
+    await show.advance(5000);
+    assert.deepEqual(show.values(), HARBOUR);
+    assert.deepEqual([a.status.waiting?.graphics, b.status.waiting?.graphics], Array(2).fill([{ graphic: 'District', cells: ['B4 (#N/A)'] }]));
+    await b.press();
+    await show.advance(5000);
+    await show.advance(5000);
+    assert.equal(show.owner, 'A');
+    assert.deepEqual([a.status.waiting, b.status.waiting], [undefined, undefined]);
+    show.csv = csvOf({ ...MILL, Counted: '83', Candidates: NA });
+    await show.advance(5000);
+    assert.deepEqual(show.values(), { District: 'Mill ward', Counted: '83', Candidates: HARBOUR.Candidates }, 'and the count goes on');
+    a.reader.stop();
+    b.reader.stop();
+  }
+});
+
+test('published and paused: the press works, and what the operator corrects after it holds through Resume', async () => {
+  const show = publishedShow(csvOf({ ...MILL, Candidates: NA }));
+  const a = show.page('A', 'key-1');
+  await show.advance(0);
+  await show.advance(5000);
+  a.paused = true;
+  await show.advance(5000);
+  assert.ok(a.status.waiting);
+  await a.press();
+  assert.equal(show.values().District, 'Mill ward');
+  assert.equal(a.status.waiting, undefined);
+  assert.equal(a.status.state, 'paused');
+  await a.data.applySourcePatch({ sheet: { s1: { values: { Counted: '83' } } } });
+  a.paused = false;
+  await show.advance(5000);
+  await show.advance(5000);
+  assert.equal(show.values().Counted, '83');
+  a.reader.stop();
+});
+
+test('a press that is refused says so and leaves the graphic waiting with its button', async () => {
+  const show = publishedShow(csvOf({ ...MILL, Candidates: NA }));
+  const a = show.page('A', 'key-1');
+  await show.advance(0);
+  await show.advance(5000);
+  show.refuse = true;
+  await a.press();
+  assert.match(a.notes.at(-1), /not written: slow down/);
+  assert.deepEqual(show.values(), HARBOUR);
+  assert.ok(a.status.waiting);
+  show.refuse = false;
+  await a.press();
+  assert.equal(show.values().District, 'Mill ward');
+  a.reader.stop();
 });
 
 test('the server’s own read: an empty record waits, and one that knows the old name waits', async () => {
