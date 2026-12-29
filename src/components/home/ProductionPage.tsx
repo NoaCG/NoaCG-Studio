@@ -387,6 +387,7 @@ import {
 } from '../../control/cueAuto';
 import { createCueArmWire, type CueArmWire } from '../../control/cueArmWire';
 import { workerTimeout } from '../../control/workerTicker';
+import type { OwedTakes } from '../../control/failedSends';
 import { createFolderPlayout, takesInDoubt, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
 import { startCueArmEngine, writeArms, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
@@ -1397,7 +1398,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  unpublished Take never leaves this page. */
   const [sendingNow, setSendingNow] = useState(0);
   const [sendOwed, setSendOwed] = useState(false);
-  const [owedTakes, setOwedTakes] = useState<Readonly<Record<string, string>>>({});
+  const [owedTakes, setOwedTakes] = useState<Readonly<OwedTakes>>({});
   // A page left open across a deploy reloads for a code file it can no longer fetch, but never
   // while this production has anything up or a press on its way (app/deploySkew.ts, issue #758).
   // Set where the layers on air are derived, below.

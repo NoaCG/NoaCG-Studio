@@ -1166,7 +1166,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // still ending, so nothing is owed and nothing needs saying. "Send it again" would put back
       // what the operator just took off (#2655 R7, newest wins).
       const replacedSince = !stale && !!record && record.replacedSince(owedItems, order);
-      if (!replacedSince) record?.failed(owedItems, note, order, isDropped(e) && !uncertain && (takenBack || !io.verbAired(e)));
+      if (!replacedSince) record?.failed(owedItems, note, order, isDropped(e) && !uncertain && (takenBack || !io.verbAired(e)), stale || !uncertain);
       if (late && uncertain && !stale) {
         for (const m of pressed) if (m.batch === landed) lateTakes.set(m.oid, () => late(m.graphic));
         // Bounded as the sender's own unanswered presses are (markerSender.ts `failed`).
