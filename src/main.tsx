@@ -11,6 +11,8 @@ import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
 import { settleWork } from './store/settleWork';
 import { installTabSuggest } from './components/tabSuggest';
+import { readTypedCommas } from './control/numberComma';
+import { numberText } from './control/numberText';
 import { leavingPractice, practised } from './model/practicePage';
 
 // Boot stages for app.html's watchdog (its inline script owns the values): 'html' is set
@@ -27,6 +29,8 @@ window.__noacgBootStage = 'js';
 installE2eModules();
 // Tab types a box's suggestion in (components/tabSuggest.ts).
 installTabSuggest();
+// A comma typed in a number box is a decimal point, whatever the browser's language (control/numberComma.ts).
+readTypedCommas(document, numberText);
 
 // /app?diag=1 is the CONNECTION CHECK, rendered entirely by app.html's inline script so it
 // works even when every JS chunk is blocked. The app must stand down on that URL - booting
