@@ -734,6 +734,21 @@ monitor.
   job is to show what it is about to publish. Checking a change before publishing it is therefore
   the ordinary case rather than a mode.
 
+### A dropped press leaves PROGRAM
+
+A published press moves this page's PROGRAM at once, before the server answers. When a late press is
+dropped (fix-4830) and no copy of it can have reached the server, PROGRAM goes back to what it showed
+before the press, together with the ON AIR mark and the page's record of what is aired (#5062,
+`control/ownPicture.ts`). It goes back at the drop, about four seconds after the press, not when the
+connection returns, and the status does not say "not confirmed" for it.
+
+- Several presses of one graphic are kept in order. A dropped one is left out, and the picture is
+  rebuilt from what stood before it with what landed or was heard from other screens since. When a later
+  Take or Out of this page is still there, nothing is drawn again.
+- A press whose outcome is unknown takes nothing back: the picture and "not confirmed" stay. That
+  includes a computer with Wi-Fi up and no internet behind it, where a copy may have left.
+- A graphic held for typed data this build cannot read is left as it is.
+
 ## 4b. The action log
 
 The command log has always recorded everything, because that is what makes recovery possible —

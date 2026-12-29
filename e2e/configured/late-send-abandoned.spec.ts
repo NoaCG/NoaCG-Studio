@@ -332,7 +332,7 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   const select = (n: number) => op.getByTestId('cue-list').locator('.pd-cue').nth(n).getByTestId('select-cue').click();
   const dropped = async () => {
     await expect(note.filter({ hasText: 'Take was not sent: the connection was down. Take it again if you still want it.' })).toHaveCount(1, { timeout: 10_000 });
-    await expect(op.getByTestId('program-air')).not.toContainText('not confirmed');
+    await expect(op.getByTestId('program-air').filter({ hasText: 'not confirmed' })).toHaveCount(0);
   };
 
   // Nothing on air: PROGRAM moves at the press, as ever, and lets go when the press is dropped.
@@ -341,7 +341,7 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await expect.poll(picture).toBe('off');
   await connected(false);
   await op.getByTestId('verb-take').click();
-  await expect.poll(picture).toBe('on: First Guest');
+  await expect.poll(picture).toBe('enter: First Guest');
   await dropped();
   await expect.poll(picture).toBe('off');
   await expect(chip).toContainText('nothing on air');
@@ -354,17 +354,17 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await op.getByTestId('verb-take').click();
   await expect.poll(airPlays, { timeout: 30_000 }).toBe(1);
   await expect(note.filter({ hasText: 'was not sent' })).toHaveCount(0);
-  await expect.poll(picture).toBe('on: First Guest');
+  await expect.poll(picture).toBe('enter: First Guest');
 
   // Another cue of the same graphic, dropped: the one on air is back, and its entrance does not run again.
   await select(1);
   await followerLevel();
   await connected(false);
   await op.getByTestId('verb-take').click();
-  await expect.poll(picture).toBe('on: Second Guest');
+  await expect.poll(picture).toBe('enter: Second Guest');
   const played = await op.getByTestId('program-stage').getAttribute('data-plays');
   await dropped();
-  await expect.poll(picture).toBe('on: First Guest');
+  await expect.poll(picture).toBe('enter: First Guest');
   await expect(chip).toContainText('on air:');
   expect(await op.getByTestId('program-stage').getAttribute('data-plays')).toBe(played);
 
@@ -372,7 +372,7 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await page.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('select-cue').click();
   await page.getByTestId('verb-out').click();
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
-  expect(await picture()).toBe('on: First Guest');
+  expect(await picture()).toBe('enter: First Guest');
   await connected(true);
   await expect.poll(picture, { timeout: 60_000 }).toBe('off');
   await expect(chip).toContainText('nothing on air');
