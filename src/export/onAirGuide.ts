@@ -190,10 +190,11 @@ ${sources.length > 0 ? `\n${sourceListMd(sources)}\n` : ''}
 **Starting it again.** If the launcher stops during a show, start it again: what was on air comes
 back. After two hours or more without the launcher running, it starts a new show with nothing on
 air. A source that stayed open all that time keeps its picture until you take it off or reload it.
-To start clean sooner, take everything off air before you close the launcher.
+To start clean sooner, take everything off air, close the launcher${sources.length > 0 ? ' and the operator page' : ''}, and delete \`relay-log.jsonl\`.
 ${sources.length > 0 ? `
 **What you type** on the operator page stays in that browser, at the same address, also after a
-reload or a restart. Numbers, choices and clocks start again with each new show.
+reload or a restart. Numbers, choices and clocks stay for the whole show, on air or off, and start
+again with each new show.
 ` : ''}
 The last show is kept in \`relay-log.previous.jsonl\`. To go back to it within two hours, close the
 launcher, delete \`relay-log.jsonl\` if it is there, rename \`relay-log.previous.jsonl\` to

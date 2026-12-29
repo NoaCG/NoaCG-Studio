@@ -699,13 +699,21 @@ function post(items, said, at, cues, press, done) {
 // EVERY PROGRAM ROW WITH FIGURES NAMES ITS CUE (#4267): a ±, a ⚡ and a clock's rows as a whole value
 // set does (cueUpdate), so a page that reads one after another window's Take knows it was not sent for
 // the cue on the layer now. cue: the press's; a Take's or an Update's is the one its own row names.
+// Beside it the row says what the cue was prepared with, for each field it sends another value of, so a
+// page opened from a corrected package tells its own values from the older ones (noteLast).
 function named(items, cue) {
   var of = {};
   items.forEach(function (it) { if (it.stream !== 'preview' && it.msg.t === 'update' && it.msg.cue) of[it.graphic] = it.msg.cue; });
   return items.map(function (it) {
-    var whose = of[it.graphic] || cue;
-    if (it.stream === 'preview' || !whose || !programData(it.msg) || it.msg.cue) return it;
-    return { graphic: it.graphic, stream: it.stream, msg: Object.assign({}, it.msg, { cue: whose }) };
+    var whose = it.msg.cue || of[it.graphic] || cue;
+    var data = it.stream === 'preview' ? null : programData(it.msg);
+    if (!whose || !data) return it;
+    var from = {};
+    for (var k in data) {
+      var was = preparedWord(cueById(whose), k);
+      if (was !== String(data[k])) from[k] = was;
+    }
+    return { graphic: it.graphic, stream: it.stream, msg: Object.assign({}, it.msg, { cue: whose, prepared: from }) };
   });
 }
 
@@ -1093,7 +1101,7 @@ function restoreTyped(folder) {
       if (!was || typeof was.value !== 'string' || was.from !== preparedValue(cue, c.key)) return;
       if (has(drafts[cue.id] || {}, c.key)) return;   // typed again already
       if (was.log && was.log !== logId && isShowState(g, c)) return;
-      if ((c.options || []).length && !c.options.some(function (o) { return (o.value !== undefined ? o.value : o) === was.value; })) return;
+      if (!offered(g, c.key, was.value)) return;
       back[c.key] = was.value;
       (drafts[cue.id] || (drafts[cue.id] = {}))[c.key] = was.value;
       (byHand[cue.id] || (byHand[cue.id] = {}))[c.key] = was;
@@ -1262,6 +1270,19 @@ function foldAir(into, row) {
   var byCue = into.sent[row.graphic] || (into.sent[row.graphic] = {});
   var sent = whose ? byCue[whose] || (byCue[whose] = {}) : {};
   for (var k in data) aired[k] = sent[k] = String(data[k]);
+  if (into.last && whose) noteLast(into.last, row.graphic, whose, m, data);
+}
+// cue -> field -> the value last sent for the cue, on air or not (#5015), and what the cue was prepared
+// with then: undefined when no row says. A row that says nothing (a clock's own Out, the per-graphic
+// panel's) goes by the row before it.
+function noteLast(last, graphic, id, m, data) {
+  var cue = cueById(id);
+  if (!cue || cue.graphic !== graphic) return;
+  var of = last[id] || (last[id] = {});
+  for (var k in data) {
+    var value = String(data[k]);
+    of[k] = { value: value, prepared: !m.prepared ? (of[k] || {}).prepared : has(m.prepared, k) ? m.prepared[k] : value };
+  }
 }
 function sentTo(g, id) { return (sentFor[g] || {})[id] || {}; }
 var SENT_HOLD_MS = 7000; // a send's whole window and an attempt's time, as graphicVerbs.ts waits
@@ -1340,6 +1361,11 @@ function preparedValue(cue, key) {
   var found;
   (g ? g.controls : []).forEach(function (c) { if (c.key === key) found = String(c.value || ''); });
   return found;
+}
+// The same as a row carries it: null for a field the cue does not have.
+function preparedWord(cue, key) {
+  var value = preparedValue(cue, key);
+  return value === undefined ? null : value;
 }
 // What a press on the cue on air counts from: what this page sent for it while that counts, else what
 // air was last sent for it, by any page.
@@ -1963,11 +1989,11 @@ function applyRow(row) {
 
 // ── WHAT IS ON AIR WHEN THIS PAGE OPENS. A reload, or a second window, in the middle of a show
 // finds the graphics on air: the outputs follow the log, not this page. So the page reads the whole
-// log once and stands where one open all along would: the cue on each layer, the values air was last
-// sent, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
+// log once and stands where one open all along would: the cue on each layer, the values last sent for
+// each cue, on air or off, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
 // live row back; the rows it brought are folded in after the ones read here. A read that failed is
 // not a short log: it goes on from where it stopped until it has reached the head. ──
-var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, sent: {}, bare: Object.create(null), stopped: {} }, live: [] };
+var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, sent: {}, bare: Object.create(null), stopped: {}, last: {} }, live: [] };
 function readBoot(after, head) {
   relayLogWalk(after, function (row) {
     followClock(row);
@@ -1999,7 +2025,34 @@ function recoverAir() {
   });
   dropReplaced();
   followEvery();
+  PAYLOAD.cues.forEach(function (cue) { if (pgmLive[cue.graphic] !== cue.id) giveBack(cue, boot.air.last[cue.id] || {}); });
   paint();
+}
+// A CUE OFF AIR WHEN THE PAGE OPENS GOES ON FROM WHAT WAS LAST SENT FOR IT (#5015): an Out and a reload
+// are no new show, which starts with an empty log. What was typed here stays, and so does a prepared
+// value the package has changed since: a corrected package unpacked over the old one keeps its log.
+function giveBack(cue, last) {
+  var g = graphicByName(cue.graphic);
+  var draft = drafts[cue.id] || (drafts[cue.id] = {});
+  var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
+  var back = {};
+  for (var k in last) {
+    if (has(draft, k) || last[k].prepared !== preparedWord(cue, k) || ownInstant(g, k)) continue;
+    var value = plainValue(cue.graphic, k, last[k].value);
+    if (offered(g, k, value)) back[k] = draft[k] = wrote[k] = value;
+  }
+  if (editorCueId === cue.id) repaintFields(cue, back);
+}
+// A choice the package no longer has is not brought back.
+function offered(g, key, value) {
+  return !(g ? g.controls : []).some(function (c) {
+    return c.key === key && (c.options || []).length > 0 && !c.options.some(function (o) { return (o.value !== undefined ? o.value : o) === value; });
+  });
+}
+// A countdown to a fixed instant is never followed.
+function ownInstant(g, key) {
+  var clock = (g || {}).clock;
+  return !!(clock && clock.events && clock.fixedInstant && key === clock.field);
 }
 // THE CUE ON AIR FOLLOWS AIR (#4153, #4169): what air holds goes into the cue, whichever page sent
 // it, so this page's next Take or ✎ Update sends that and never an older copy. A field typed here
@@ -2008,8 +2061,8 @@ function recoverAir() {
 // press that reached the log after its newer send of the field (rule.overtaken). Nor does what another
 // window sent for another cue, before it had read the Take here (sentFor, #4267). An imported clock's
 // field is the time the cue last sent: the wire holds the rest (withClocks). A cue off air keeps the
-// values it has: on a page just opened the prepared ones, as the log also holds earlier shows, and
-// what was typed in this browser (restoreTyped).
+// values it has: on a page just opened what was last sent for it (giveBack) and what was typed in this
+// browser (restoreTyped).
 var airMoved = false;   // a row was heard or a send answered since the cues last followed
 function followEvery() {
   if (bootLog) return;
@@ -2026,7 +2079,6 @@ function plainValue(g, k, value) {
 function followAir(g) {
   var cue = cueById(pgmLive[g]);
   if (bootLog || !cue) return;
-  var clock = (graphicByName(g) || {}).clock;
   var plain = function (k, value) { return plainValue(g, k, value); };
   var aired = sentTo(g, cue.id);
   var draft = drafts[cue.id] || (drafts[cue.id] = {});
@@ -2035,7 +2087,7 @@ function followAir(g) {
   var values = cueValues(cue);
   var kept = {};
   for (var k in aired) {
-    if (clock && clock.events && clock.fixedInstant && k === clock.field) continue;
+    if (ownInstant(graphicByName(g), k)) continue;
     var value = plain(k, rule.base(g, k, aired[k], cue.id));
     // What was typed is on air, and nothing of this page's is still out to replace it.
     if (typed[k] && String(draft[k]) === typedWord(cue.id, k, value) && value === plain(k, aired[k])) delete typed[k];
