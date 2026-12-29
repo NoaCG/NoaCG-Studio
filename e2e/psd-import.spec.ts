@@ -326,20 +326,24 @@ test('a photo cut to a curved shape is whole in it, and a base keeps its own see
   const LEAF = 'M100 200C100 80 400 80 400 200C400 320 100 320 100 200Z';
   const leaf: Layer = { ...shape('Leaf', '#0b1f3a', [], await paint(page, [{ d: LEAF, fill: '#0b1f3a' }])), vectorMask: { paths: [{ open: false, fillRule: 'even-odd', operation: 'combine', knots: [{ linked: false, points: [100, 320, 100, 200, 100, 80] }, { linked: false, points: [400, 80, 400, 200, 400, 320] }] }] as never } };
   const photo = outlineOf(box(80, 90, 340, 100)), sheet = outlineOf(box(90, 220, 330, 40)), spot = outlineOf(box(520, 100, 160, 160)), part = outlineOf(box(560, 60, 80, 260));
+  const glass = outlineOf(box(740, 100, 160, 140)), pane = outlineOf(box(820, 60, 140, 260));
   const word: Ink = { text: 'NOW', x: 520, y: 460, size: 90, fill: '#ffffff' };
   const lower = box(0, 420, 960, 120), upper = outlineOf(box(0, 0, 960, 420)), stripe = outlineOf(box(500, 380, 300, 60));
   const made = await convert(page, psd([
     leaf, { name: 'Photo', ...await paint(page, [{ d: photo, fill: '#e8590c' }]), clipping: true }, shape('Sheet', '#12b886', [{ at: box(90, 220, 330, 40), does: 'combine' }], {}, { clipping: true }),
     { name: 'Faint', ...await paint(page, [{ d: spot, fill: '#1971c2' }]), fillOpacity: 0.2, blendClippendElements: false }, { name: 'Strong', ...await paint(page, [{ d: part, fill: '#f03e3e' }]), clipping: true },
     text('Word', 'NOW', { x: 520, y: 460, size: 90, fill: '#ffffff' }, await paint(page, [word]), { vectorMask: { ...shape('', '#000000', [{ at: lower, does: 'combine' }], {}).vectorMask!, invert: true } }), { name: 'In the word', ...await paint(page, [{ d: stripe, fill: '#fab005' }]), clipping: true },
+    { name: 'Glass', ...await paint(page, [{ d: glass, fill: '#1971c2', alpha: 0.5 }]) }, { name: 'On glass', ...await paint(page, [{ d: pane, fill: '#e8590c' }]), clipping: true }, { name: 'Over that', ...await paint(page, [{ d: pane, fill: '#ffd43b' }]), clipping: true },
   ], await paint(page, [
     { d: LEAF, fill: '#0b1f3a' }, { d: photo, fill: '#e8590c', within: { d: LEAF } }, { d: sheet, fill: '#12b886', within: { d: LEAF } }, { d: spot, fill: '#1971c2', alpha: 0.2 }, { d: part, fill: '#f03e3e', within: { d: spot } },
     { d: upper, fill: '#ffffff', within: word }, { d: outlineOf(box(500, 380, 300, 40)), fill: '#fab005', within: word },
+    { d: outlineOf(box(740, 100, 80, 140)), fill: '#1971c2', alpha: 0.5 }, { d: outlineOf(box(820, 100, 80, 140)), fill: '#ffd43b', alpha: 0.5 },
   ], { whole: true })));
   expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual([
     'Leaf: editable: ', 'Photo: picture: ', 'Sheet: editable: ', 'Faint: picture: ', 'Strong: picture: ', 'Word: editable: a longer text is cut at its drawn mask', 'In the word: picture: it does not get wider with the layer it is cut to',
+    'Glass: picture: ', 'On glass: picture: ', 'Over that: picture: ',
   ]);
-  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: [] });
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: ['On glass'] });
 });
 
 test('more pictures and masks than a graphic takes are joined or named, not refused, and compared in time', async ({ page }) => {

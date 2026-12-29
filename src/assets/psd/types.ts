@@ -62,7 +62,7 @@ export type PsdNode =
   | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[]; /** The first one cuts all the others to what it shows (Photoshop's clipping); such a group has no name. */ cut?: true })
   | (Common & { kind: 'text'; text: PsdText; box: Box; /** Where the SVG draws it. */ drawn?: Box; /** And its lines there, as a canvas writes them. */ ink?: { font: string; tracking: number; lines: Array<{ text: string; x: number; y: number }> } })
   | (Common & PsdOutline & { kind: 'shape'; fill: string; stroke?: PsdStroke; box: Box })
-  | (Common & { kind: 'picture'; blob: Blob; box: Box });
+  | (Common & { kind: 'picture'; blob: Blob; box: Box; /** Parts of it are see-through in part. */ soft?: true });
 
 export interface PsdStructure {
   width: number;

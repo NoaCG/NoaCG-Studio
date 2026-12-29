@@ -161,10 +161,16 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const solid = base.kind === 'text' || (base.kind === 'shape' && !base.cuts);
     const inner: string[] = [];
     for (const other of others) inner.push(await draw(other));
+    const mask = `<mask id="${way}" mask-type="alpha" maskUnits="userSpaceOnUse" ${everywhere}>${again()}</mask>`;
+    // Together they are as see-through as the base alone: laid over it they would be less so.
+    if (base.kind === 'picture' && base.soft) {
+      const full = `${cutName}${++cut}`;
+      return `${mask}\n<filter id="${full}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="linear" slope="255"/></feComponentTransfer></filter>\n<g mask="url(#${way})">\n<g filter="url(#${full})"${faint}>${drawn}</g>\n${inner.join('\n')}\n</g>`;
+    }
     return [
       // What has no paint of its own takes that of its group, and its line can be drawn again over the rest.
       line ? `<g fill="${(base as { fill: string }).fill}"${faint}>${drawn.replace(/ fill="[^"]*"/, '')}</g>` : faint ? `<g${faint}>${drawn}</g>` : drawn,
-      solid ? `<clipPath id="${way}">${again()}</clipPath>` : `<mask id="${way}" mask-type="alpha" maskUnits="userSpaceOnUse" ${everywhere}>${again()}</mask>`,
+      solid ? `<clipPath id="${way}">${again()}</clipPath>` : mask,
       `<g ${solid ? 'clip-path' : 'mask'}="url(#${way})">\n${inner.join('\n')}\n</g>`,
       ...(line ? [again(` fill="none"${lineOf(line)}${faint}`)] : []),
     ].join('\n');

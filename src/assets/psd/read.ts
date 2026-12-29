@@ -662,7 +662,9 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     // Only the part that is drawn travels on.
     const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top })!;
     Object.assign(line, { state: 'picture', box: ink });
-    return [{ ...common, kind: 'picture', blob: await encodePicture(cut.pixels), box: ink }];
+    const { data } = cut.pixels;
+    const soft = data.some((v, i) => i % 4 === 3 && v > 2 && v < 253);
+    return [{ ...common, kind: 'picture', blob: await encodePicture(cut.pixels), box: ink, ...(soft ? { soft } : {}) }];
   };
   const each = async (layers: Layer[], path: string[], hidden: boolean): Promise<PsdNode[]> => {
     const nodes: PsdNode[] = [];
