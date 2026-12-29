@@ -404,6 +404,11 @@ Opted-out/self-hosted users and local preview/export activity are incomplete. Ex
 successful downloads; export failure rates are not tracked. Do not sum Lite and gateway costs
 without reconciling their accounting boundaries. Missing data or a query failure is not zero.
 
+Downloads of NoaCG Creator and NoaCG Bridge are GitHub's own totals per released file, kept per
+Helsinki day in `release_downloads` (migration 0210) by the hourly `/api/render/downloads`. They count
+downloads, not people or use. What one day added is the difference between two days; the first day a
+file is counted holds everything before it, and a total lower than the day before means the file was replaced.
+
 ## 7. Migrations
 
 Keep the deployed schema and its history: 0017 admin roles/audit, 0018 entitlements, 0019 system
