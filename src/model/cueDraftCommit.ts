@@ -28,15 +28,23 @@ export function isCueDraftFields(value: unknown): value is CueFields {
  *  or null to leave it. With no committed save of the typing, only over the text the typing started
  *  from. With one (`prior`), over that save's text, following it; or over a text a write that was not
  *  the typing's own moved a saved text to (`bases` after the first, control/cueDraft.ts `rebased`),
- *  where the typing is written whole, as the page's next save would have written it (#2885). */
+ *  where the typing is written whole, as the page's next save would have written it (#2885).
+ *  `recovering` is the text an earlier recovery was writing over the first text as the page went
+ *  (#2933). While no save of the typing has landed, whichever of the two the store holds, that text
+ *  and what was typed since both stay. */
 export function recoveredCueFields(
-  edit: { bases: CueFields[]; fields: CueFields },
+  edit: { bases: CueFields[]; fields: CueFields; recovering?: CueFields },
   prior: DraftCommit | undefined,
   actual: string,
   key: (text: CueFields) => string,
 ): CueFields | null {
+  if (!prior) {
+    const [first] = edit.bases, { recovering } = edit;
+    if (!first || ![first, recovering].some(text => text && key(text) === actual)) return null;
+    const kept = recovering ? followCueCommit(edit.fields, first, recovering) : edit.fields;
+    return key(kept) === actual ? null : kept;
+  }
   if (actual === key(edit.fields)) return null;
-  if (!prior) return edit.bases.length && key(edit.bases[0]) === actual ? edit.fields : null;
   if (key(prior.text) === actual) return followCueCommit(edit.fields, prior.submitted, prior.text);
   return edit.bases.slice(1).some(text => key(text) === actual) ? edit.fields : null;
 }

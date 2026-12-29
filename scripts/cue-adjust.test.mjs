@@ -974,9 +974,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // for countdowns that keep their time and logs told apart (issues #4156, #4157), and for a press
     // its page marked refused, which the output does not keep (issue #4570), and for rows read after
     // the page was hidden, which run at the time they were sent (issue #4619),
-    // and for a value the template throws on, which costs only itself after a reload (issue #4647).
+    // and for a value the template throws on, which costs only itself after a reload (issue #4647), and for an
+    // old goal, which a page that could not reach its relay does not play (issue #5017).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'fa3712b84d552d2dc0fa42f061296deafa8943292daee7a1b8c3626a5c743da8');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '17ab86a672d7d01a29037d581ffc36a9f1b870de694fd7b4142ad193dad5f783');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

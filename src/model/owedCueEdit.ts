@@ -9,7 +9,7 @@
 // on its next visit (control/cueDraft.ts `recover`). Device-local, never synced, one key per
 // account (accountScope.ts `ACCOUNT_LOCAL_KEYS`).
 
-import type { DraftCommitId } from './cueDraftCommit';
+import { isCueDraftFields, type DraftCommitId } from './cueDraftCommit.ts';
 import { accountKey, libraryAccount } from './accountScope.ts';
 
 /** A cue's text, as a save writes it. */
@@ -25,6 +25,8 @@ export interface OwedCueEdit {
   bases: OwedCueText[];
   fields: OwedCueText;
   commit?: DraftCommitId;
+  /** The text a recovery of earlier typing was writing over the first base as the page went. */
+  recovering?: OwedCueText;
   retired?: true;
 }
 
@@ -81,6 +83,7 @@ export function readOwedCueEdit(showId: string, account = libraryAccount()): Owe
     || !/^[a-f0-9-]{36}$/i.test(commit.stream) || !Number.isSafeInteger(commit.revision) || commit.revision < 1)) return null;
   return { cueId: e.cueId, bases: bases as OwedCueText[], fields,
     ...(commit && { commit: { stream: commit.stream, revision: commit.revision } }),
+    ...(isCueDraftFields(e.recovering) && { recovering: text(e.recovering)! }),
     ...(e.retired === true && { retired: true }) };
 }
 

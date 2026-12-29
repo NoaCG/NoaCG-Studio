@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { nowShown, panelLook } from '../app/frames.mjs';
+import { nowShown, panelLook, showCue } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -214,6 +214,9 @@ test('the button is there only when the command can plan, and the exports go whe
   // The picture has what is shown now, not what the files hold.
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
+  // Also a cue of the show, while one is on it.
+  await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino', f1: '3' }, cue: { f0: 'Lina' } }) }).actions.still('strap');
+  assert.deepEqual(run.at(-1).slice(6, -2), ['--data', 'f0=Lina', '--data', 'f1=3']);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
 });
 
@@ -255,7 +258,7 @@ test('a panel tells what is typed in it before another graphic takes its place, 
       document: { head: { append: () => {} }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
       window: { addEventListener: (kind, run) => { heard[kind] = run; } }, localStorage: storage, sessionStorage: storage,
       GRAPHICS: [{ channel: 'strap', controls: [{ key: 'f0', defaultValue: 'Anna' }], typedNow }],
-      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: (message) => said.push(message.creatorValues) },
+      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: (message) => { if (message.creatorValues) said.push(message.creatorValues); } },
     };
     new Function(...Object.keys(page), panelLook({ f0: 'Anna' }))(...Object.values(page));
     heard.click();
@@ -274,7 +277,7 @@ test('a first Play that brought nothing on is pressed again when the graphic loa
     document: { head: { append: () => {} }, body: { classList: { toggle: () => {} } }, querySelector: (what) => (what === '.card.on-air' && on ? {} : null), querySelectorAll: () => [{ textContent: 'Play', click: () => { plays += 1; } }], addEventListener: () => {}, createElement: () => ({}) },
     window: { addEventListener: () => {} }, addEventListener: () => {}, location: { reload: () => {} }, localStorage: storage, sessionStorage: storage,
     GRAPHICS: [{ channel: 'strap', controls: [] }],
-    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {} },
+    addEventListener: () => {}, BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {} },
   };
   new Function(...Object.keys(page), panelLook({}))(...Object.values(page));
   /** A page of the graphic loads, and time goes by. */
@@ -293,6 +296,90 @@ test('a first Play that brought nothing on is pressed again when the graphic loa
   assert.equal(store['creator-press'], undefined);
 });
 
+test('a cue on the picture goes past the panel, and ends with the next thing that the panel sends', () => {
+  const store = { 'noacg-log-strap': JSON.stringify({ seq: 2, data: { f0: 'Typed' }, sent: [{ seq: 1, msg: { t: 'play' } }, { seq: 2, msg: { t: 'next' } }] }), 'creator-strap': JSON.stringify({ f0: 'Anna', f1: 'Anna' }) };
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
+  const [posted, told, marks] = [[], [], {}];
+  let [line, tick] = [null, null];
+  const window = { addEventListener: () => {} };
+  const page = {
+    document: { head: { append: () => {} }, body: { classList: { toggle: (name, on) => { marks[name] = on; } } }, querySelector: (what) => (what === '.card.on-air' ? {} : null), querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
+    window, localStorage: storage, sessionStorage: storage,
+    GRAPHICS: [{ channel: 'strap', controls: ['f0', 'f1'].map((key) => ({ key, defaultValue: 'Anna' })), typedNow: () => ({}) }],
+    BroadcastChannel: class { constructor() { line = this; } postMessage(message) { posted.push(message); } }, setInterval: (work) => { tick = work; }, parent: { postMessage: (message) => told.push(message) },
+  };
+  const run = (code) => new Function(...Object.keys(page), `return ${code}`)(...Object.values(page));
+  const send = (msg) => { const log = JSON.parse(store['noacg-log-strap']); log.seq += 1; log.sent.push({ seq: log.seq, msg }); store['noacg-log-strap'] = JSON.stringify(log); tick(); };
+  const over = () => [marks['creator-cue'], told.splice(0).some(({ creatorBoxes }) => creatorBoxes)];
+  assert.equal(run(showCue({ f0: 'Lina' })), false, 'the panel is still loading');
+  run(panelLook({ f0: 'Anna' }));
+  // A mark from before this page loaded goes.
+  assert.equal(told.some(({ creatorBoxes }) => creatorBoxes), true);
+  tick();
+  const [before] = [store['noacg-log-strap'], posted.splice(0), told.splice(0)];
+  assert.equal(run(showCue({ f0: 'Lina' })), true);
+  assert.deepEqual(posted.splice(0), [{ t: 'update', data: { f0: 'Lina' } }, { t: 'play' }]);
+  // Nothing of it is among the values of the panel, which are the ones that go to Studio.
+  tick();
+  assert.deepEqual([store['noacg-log-strap'], told, marks['creator-cue']], [before, [], true]);
+  const now = run(nowShown());
+  assert.deepEqual([now.data, now.cue, now.presses], [{ f0: 'Typed' }, { f0: 'Lina' }, []]);
+  send({ t: 'next' });
+  send({ t: 'event', event: 'reveal' });
+  assert.deepEqual([over(), run(nowShown()).presses], [[true, false], ['next', 'reveal']]);
+  // A button and a clock send their own fields alone. The other words of the cue stay on the picture.
+  send({ t: 'event', event: 'goal', payload: { f1: '1' } });
+  send({ t: 'update', data: { f1: '2' } });
+  assert.deepEqual([over(), run(nowShown()).cue], [[true, false], { f0: 'Lina', f1: '2' }]);
+  for (const msg of [{ t: 'update', data: { f0: 'Typed', f1: '' } }, { t: 'stop' }, { t: 'play' }]) {
+    run(showCue({ f0: 'Lina' }));
+    told.length = 0;
+    send(msg);
+    // The press of Next from before the cue is no part of what is on the picture now.
+    const after = run(nowShown());
+    assert.deepEqual([over(), 'cue' in after, after.presses], [[false, true], false, []], msg.t);
+  }
+  // The graphic loaded again, with the values of its panel or of its files.
+  run(showCue({ f0: 'Lina' }));
+  told.length = 0;
+  line.onmessage({ data: { t: 'graphic-online' } });
+  assert.deepEqual(over(), [false, true]);
+});
+
+test('a cue brings in a graphic without states, also after Stop and once the cue is over', () => {
+  const store = { 'noacg-log-strap': JSON.stringify({ seq: 1, data: {}, sent: [{ seq: 1, msg: { t: 'stop' } }] }), 'creator-strap': JSON.stringify({ f0: 'Anna' }) };
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = String(value); }, removeItem: (key) => { delete store[key]; } };
+  const [marks, pressed, shown] = [{}, [], { document: { readyState: 'complete' } }];
+  let [line, tick] = [null, null];
+  const page = {
+    document: { head: { append: () => {} }, body: { classList: { toggle: (name, on) => { marks[name] = on; } } }, querySelector: () => null, querySelectorAll: (what) => (what === '.actions button' ? ['Play', 'Stop'].map((textContent) => ({ textContent, click: () => pressed.push(textContent) })) : []), addEventListener: () => {}, createElement: () => ({}) },
+    window: { addEventListener: () => {} }, localStorage: storage, sessionStorage: storage,
+    GRAPHICS: [{ channel: 'strap', stateNames: {}, controls: [{ key: 'f0', defaultValue: 'Anna' }], typedNow: () => ({}) }],
+    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {}, length: 1, 0: shown },
+  };
+  const run = (code) => new Function(...Object.keys(page), `return ${code}`)(...Object.values(page));
+  run(panelLook({ f0: 'Anna' }));
+  // The first look at the page is the panel's own, for what was on air before.
+  tick();
+  tick();
+  assert.equal(marks['creator-off'], true);
+  run(showCue({ f0: 'Lina' }));
+  tick();
+  assert.equal(marks['creator-off'], false);
+  // Its files changed: it comes back by itself, with the values of the boxes.
+  delete shown.creatorSeen;
+  line.onmessage({ data: { t: 'graphic-online' } });
+  tick();
+  assert.deepEqual([pressed, marks['creator-off'], marks['creator-cue']], [['Play'], false, false]);
+  // The panel alone loads again, while the picture keeps the cue: its own values come on the picture once.
+  run(showCue({ f0: 'Lina' }));
+  pressed.length = 0;
+  page.window = { addEventListener: () => {} };
+  run(panelLook({ f0: 'Anna' }));
+  for (let at = 0; at < 3; at += 1) tick();
+  assert.deepEqual([pressed, 'cue' in run(nowShown())], [['Play'], false]);
+});
+
 test('a graphic without states comes on at once, stays on when it loads again, and dims its buttons after Stop', () => {
   const store = {};
   const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
@@ -308,7 +395,7 @@ test('a graphic without states comes on at once, stays on when it loads again, a
     document: { head: { append: () => {} }, body: { classList: { toggle: (_name, on) => { off = on; } } }, querySelector: () => null, querySelectorAll: () => buttons, addEventListener: () => {}, createElement: () => ({}) },
     window, addEventListener: () => {}, location: { reload: () => {} }, localStorage: storage, sessionStorage: storage, parent,
     GRAPHICS: [{ channel: 'table', controls: [], stateNames: {} }],
-    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; },
+    addEventListener: () => {}, BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; },
   };
   const time = (ticks) => { for (let left = ticks; left; left -= 1) tick(); };
   new Function(...Object.keys(page), panelLook({}))(...Object.values(page));

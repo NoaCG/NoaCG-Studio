@@ -177,6 +177,18 @@ test('a show that is not finished says so, names what is missing and offers the 
   assert.deepEqual((await bench.view()).show.rest, show.rest);
 });
 
+test('several cues of a graphic are listed, and one that changed since is not shown', async () => {
+  await ask('talk-show');
+  const { show, graphics } = await bench.view();
+  const named = Object.fromEntries(graphics.map(({ name, title }) => [title, name]));
+  assert.deepEqual(Object.keys(show.cues).sort(), [named.Name, named.Topic].sort());
+  const all = show.cues[named.Name];
+  assert.deepEqual([all[0], all[2]], [{ label: 'Host', says: '' }, { label: 'Tapio Rautavuo', says: 'Tapio Rautavuo · Bakes bread at night' }]);
+  assert.deepEqual([(await bench.valuesOfCue(named.Name, 0, all[0])).f0, (await bench.valuesOfCue(named.Name, 2, all[2])).f0], [(await bench.valuesOf(named.Name)).f0, 'Tapio Rautavuo']);
+  assert.equal(await bench.valuesOfCue(named.Name, 1, all[2]), null);
+  assert.equal(await bench.valuesOfCue('gone', 0, all[0]), null);
+});
+
 test('a used-up plan leaves the empty places and the offer', async () => {
   const last = await ask('election', 'limit');
   assert.deepEqual([last.end, last.missing.length, Boolean((await bench.view()).show.rest)], ['failed', 3, true]);

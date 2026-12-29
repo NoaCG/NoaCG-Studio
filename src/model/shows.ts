@@ -2454,6 +2454,8 @@ export async function recoverPersonalCueDraft(
   showId: string,
   edit: OwedCueEdit & { commit: DraftCommitId },
   stillOwed: () => boolean,
+  /** Told inside the transaction, before it commits, what this write moves the cue's text from and to. */
+  writing?: (from: CueFields, to: CueFields) => void,
 ): Promise<{ settled: boolean; change?: { before: RundownSlice; after: RundownSlice }; error?: string }> {
   let change: { before: RundownSlice; after: RundownSlice } | undefined;
   const stored = heldReader(SHOWS_KEY);
@@ -2469,6 +2471,7 @@ export async function recoverPersonalCueDraft(
     const fields = recoveredCueFields(edit, prior, cueFieldsKey(cue), cueFieldsKey);
     if (!fields) return { unchanged: true };
     const before = rundownSlice(current);
+    const from: CueFields = { label: cue.label, note: cue.note ?? null, values: { ...cue.values } };
     const refused = storedPatch(show => {
       const target = show.cues?.find(candidate => candidate.id === edit.cueId);
       return target ? patchCueFields(show, target, fields) : 'This cue was removed.';
@@ -2477,10 +2480,10 @@ export async function recoverPersonalCueDraft(
     const saved = current.cues?.find(candidate => candidate.id === edit.cueId);
     if (!saved) return { refused: 'This cue was removed.' };
     change = { before, after: rundownSlice(current) };
-    return { value: writeHeld(SHOWS_KEY, list), receipt: {
-      cueId: saved.id, revision: edit.commit.revision, submitted: fields,
-      text: { label: saved.label, note: saved.note ?? null, values: saved.values },
-    } };
+    const text: CueFields = { label: saved.label, note: saved.note ?? null, values: saved.values };
+    const value = writeHeld(SHOWS_KEY, list);
+    writing?.(from, text);
+    return { value, receipt: { cueId: saved.id, revision: edit.commit.revision, submitted: fields, text } };
   }, stillOwed, { showId, stream: edit.commit.stream });
   if (result.status === 'saved') return { settled: true, change };
   return { settled: false, error: result.error ?? undefined };
