@@ -7,7 +7,10 @@
 // user) and replace the inline data with a small reference; on read we DOWNLOAD and restore it.
 //
 // The LOCAL store always keeps the real data-URLs — sentinels only ever exist in a cloud row — so
-// the offline preview/export path is completely unchanged.
+// the offline preview/export path is completely unchanged. One exception: the version kept behind a
+// graphic (`previous`, model/graphicDoc.ts) keeps its references, because nothing shows it. Its files
+// are fetched when it is restored (previousVersion.ts), and one that is gone or
+// refused never holds up the graphic itself.
 
 /** asset.data === `${SENTINEL}${storageKey}` means "the bytes live in Storage under storageKey". */
 import { sha256Hex } from './unitPatch';
@@ -78,6 +81,15 @@ export class StoredKeys {
   }
 }
 
+/** A graphic's record and the version kept behind it, apart; null when it keeps none. */
+function withoutPrevious(body: unknown): { graphic: Record<string, unknown>; previous: unknown } | null {
+  const { previous, ...graphic } = (body ?? {}) as Record<string, unknown>;
+  return previous && typeof previous === 'object' && 'template' in previous && 'template' in graphic ? { graphic, previous } : null;
+}
+
+/** The cloud will not take a file: too large, or the account is full (`classifyAssetRefusal`). */
+export class AssetRefused extends Error {}
+
 export type Uploader = (key: string, dataUrl: string) => Promise<void>;
 export type Downloader = (key: string) => Promise<string | null>;
 
@@ -94,6 +106,16 @@ async function fileKey(folder: string, data: string, strong: boolean, legacy: ()
 }
 
 export async function externalizeAssets(body: unknown, uid: string, upload: Uploader, soundsOnly = false, strongKeys = false): Promise<unknown> {
+  const apart = withoutPrevious(body);
+  if (apart) {
+    const graphic = await externalizeAssets(apart.graphic, uid, upload, soundsOnly, strongKeys) as object;
+    // A refused file is refused again on every pass, so then they stay inside it. No answer is retried.
+    const previous = await externalizeAssets(apart.previous, uid, upload, soundsOnly, strongKeys).catch((error) => {
+      if (error instanceof AssetRefused) return apart.previous;
+      throw error;
+    });
+    return { ...graphic, previous };
+  }
   const clone = JSON.parse(JSON.stringify(body ?? null));
   const nodes: AssetNode[] = [];
   collectAssetNodes(clone, nodes);
@@ -191,6 +213,8 @@ export function hasStorageSentinel(body: unknown): boolean {
  *  fails keeps its reference for repair, unless `stopsRead` says its failure ends the read: a cloud
  *  that did not answer fails it, as an image download does, so a pass stops asking (#2152). */
 export async function rehydrateAssets(body: unknown, download: Downloader, stopsRead: (error: unknown) => boolean = () => false): Promise<unknown> {
+  const apart = withoutPrevious(body);
+  if (apart) return { ...(await rehydrateAssets(apart.graphic, download, stopsRead) as object), previous: apart.previous };
   const clone = JSON.parse(JSON.stringify(body ?? null));
   const nodes: AssetNode[] = [];
   collectAssetNodes(clone, nodes);

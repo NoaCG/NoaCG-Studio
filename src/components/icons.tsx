@@ -166,6 +166,15 @@ export function IconTrash(props: IconProps) {
   );
 }
 
+/** Back to the version before: an arrow turning back. */
+export function IconUndo(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12H9" />
+    </Svg>
+  );
+}
+
 /** Stop publishing: a square in a circle, the stop mark without the transport's red. */
 export function IconStop(props: IconProps) {
   return (

@@ -7,7 +7,7 @@
 import { isSourcePath } from '../model/productionData';
 import { localTimeZone, resolveClockTarget } from './clockTarget';
 import type { ObsPosition } from './obsSceneRows';
-import { TONE_RANK, type ReadyTone } from './readiness';
+import { LATE_LINE, TONE_RANK, type ReadyTone } from './readiness';
 
 // ── Program and Preview together (obs-scene-operations AC-3, replacing K3's pick) ─────────────────
 
@@ -123,6 +123,11 @@ export function sceneHealth(
   const worst = scenes.reduce((w, s) => (TONE_RANK[s.tone] > TONE_RANK[w.tone] ? s : w));
   return { tone: worst.tone, words: `${ready} of ${scenes.length} ready · ${worst.name}: ${worst.state}`, title };
 }
+
+/** Whether late presses come before the scenes in that line (AC-13): no scene link has another fault of
+ *  its own. A scene not made ready yet is none, and its own block says it. */
+export const lateFirst = (rows: readonly { tone: ReadyTone; state: string }[]): boolean =>
+  rows.every((r) => TONE_RANK[r.tone] < TONE_RANK.warn || r.state === LATE_LINE);
 
 // ── K7: the break deadline ─────────────────────────────────────────────────────────────────────
 

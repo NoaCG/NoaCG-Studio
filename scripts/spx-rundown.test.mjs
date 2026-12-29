@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 const { SPX_RUNDOWN_NAME, spxProfileJson, spxProjectReadmeMd, spxRundownJson } = await import('../src/export/spxProject.ts');
-const { spxFileField } = await import('../src/export/spxFiles.ts');
+const { spxField, spxFileField } = await import('../src/export/spxFiles.ts');
 
 // One item of the sample rundown SPX 1.4.1 ships (DATAROOT/MyFirstProject/data/MyFirstRundown.json,
 // SPX-GC v.1.4.1, MIT), as it stood on disk after SPX had opened it.
@@ -192,4 +192,15 @@ test('a picture field always names a folder and an extension, and other values s
   }
   const text = { field: 'f1', ftype: 'textfield', title: 'Path', value: 'images/logo.png' };
   assert.deepEqual(spxFileField(text), text);
+});
+
+test('a number field is a text field in SPX, whose number box loses a typed comma (#4945)', () => {
+  const score = { field: 'f0', ftype: 'number', title: 'Share', value: '52,3' };
+  const shown = { relpath: '/s/a/a.html', settings: settings('A', 1), fields: [score] };
+  const asText = { field: 'f0', ftype: 'textfield', title: 'Share' };
+  assert.deepEqual(spxProfileJson([shown], NOW).templates[0].DataFields, [{ ...asText, value: '52,3' }]);
+  const [item] = spxRundownJson([shown], [{ template: 0, description: 'A', values: { f0: '1,234,567' } }], NOW).templates;
+  assert.deepEqual(item.DataFields, [{ ...asText, value: '1,234,567' }]);
+  // The page's own definition says it was a number, for the way back into NoaCG.
+  assert.deepEqual(spxField(score), { ...asText, value: '52,3', numeric: true });
 });
