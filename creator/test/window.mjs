@@ -458,7 +458,16 @@ async function studio() {
   await until(() => window.locator('#panels iframe').count(), 1);
   await window.click('#tostudio');
   await window.click('#studioplan button:has-text("Sign in")');
-  await window.waitForSelector('#signed:has-text("Signed in")');
+  const whose = '#account:has-text("Signed in as anna@example.org")';
+  await window.waitForSelector(whose);
+  await window.click('#signout');
+  await window.waitForSelector('#signed:has-text("Signed out here. NoaCG Studio did not confirm it")');
+  assert.equal(await window.locator('#account').isVisible(), false);
+  await see('5a0 signed out');
+  await window.click('#studioplan button:has-text("Sign in")');
+  await window.waitForSelector(whose);
+  await window.click('#otheraccount');
+  await window.waitForSelector(whose);
   await window.waitForSelector('#studioplan:has-text("This sends your graphics and the rundown")');
   await see('5a signed in');
   assert.equal(await window.inputValue('#production'), 'Evening news');
@@ -543,6 +552,8 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
   // What the update takes away is named before it.
   await window.waitForSelector('#studioplan:has-text("“lower-third” loses Company")');
+  // So is a field that means something else now, while a cue there keeps its value.
+  await window.waitForSelector('#studioplan:has-text("In “lower-third”, “Guest” is now “")');
   await see('5c2 update');
   assert.equal(fs.existsSync(added), false);
   // It stops half way, says how far it came, and does the rest.

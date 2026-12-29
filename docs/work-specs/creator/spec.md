@@ -155,7 +155,8 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 - Making a picture is never counted as looking at the graphic.
 - The agent is told that setup, sign-in to NoaCG and saving are not its task in Creator, so that it does
   not stop to ask about them. A question about the web says so in plain words.
-- A message written while the agent works waits and goes out afterwards. The person can take it back.
+- A message written while the agent works waits and goes out afterwards. The person can take it back. What waits when
+  Stop is pressed, or when the agent fails, goes only when the person sends it.
 - Several parts, also of different graphics, can be pointed at in one message.
 - The color of a selected text can be changed by hand, beside the text, typeface and size.
 - A project and a graphic can be renamed and removed by hand. Removing a graphic is a step of undo.
@@ -316,7 +317,7 @@ with a real one or on Windows:
 - After "Don't allow" Antigravity ends without a word. The window now says that it stopped at the no,
   and offers to go on without it.
 - A message sent right after Stop, during the check, waited until the person sent it once more. It now
-  goes out by itself, before what waited from earlier.
+  goes out by itself. What waited from earlier stays until the person sends it.
 - Antigravity's own picture needed a question, see [the feature list](features.md).
 - "Ask me questions first" gave a plain list with Claude Code, without buttons. The note to the agent now
   asks for its own question tool.
@@ -341,8 +342,8 @@ changed since then, and checked only with a stand-in agent:
   nothing. The window now looks after every step of the agent, and says in a few words what it does.
 - A press beside the text of the message went nowhere, and what was typed after it was lost.
 - After the sign-in to NoaCG Studio the window showed what the command says, with the account's address and
-  the start of its key. It was only on the screen, in no file and in no conversation. The window now says
-  "Signed in", and nothing of that text leaves the part that runs the command.
+  the start of its key. It was only on the screen, in no file and in no conversation. Nothing of that text
+  leaves the part that runs the command any more. The address alone stands in "Add to Studio", see below.
 - Tables in answers read as tables, an export says that the file is there, and a warning with words for
   programmers is folded away.
 
@@ -683,6 +684,19 @@ Three versions and upright video worked. The repairs after it:
   an agent the chat has one sentence and one button.
 - **The way to OBS (29 December).** "Open in Studio" opens the rundown with the playout panel and its OBS steps open, where
   "Publish" and the link are (`#/production/<id>/obs`). Its button stands right below "Added". It publishes nothing. A reload shows the page as ever.
+- **Before something goes to Studio (29 December).**
+  - "Not finished" stands above the button for a graphic whose agent was stopped or ended early, in the words of the
+    canvas. It can be added all the same. What counts is the newest message that changed the graphic and was not undone.
+    A version that is chosen keeps the mark of the message that made it.
+  - An update names a field that got another title or another kind while cues in Studio hold a value for it: "Home" is
+    now "Away". A cue finds its value by the field's id alone, so it would show under the new meaning. Nothing is stopped
+    and no value is changed. It is said once more after "Added". Two kinds of text are the same kind, and a field that
+    became a button counts as one that is gone. Where the cues cannot be known, as in another rundown with the same
+    graphic, it is said too.
+  - The account that is signed in to NoaCG Studio is named, with "Change account" and "Sign out". The address goes from
+    the command to that list and into no file, log or conversation. The account of now stays until another one has signed
+    in. Both wait while an adding has no answer, because only the same sign-in can find it again. The rundown that was
+    used last is offered only to the account that it belongs to, where that is known.
 - **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
   only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
   first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
