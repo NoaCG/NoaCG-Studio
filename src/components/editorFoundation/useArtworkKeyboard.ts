@@ -69,10 +69,12 @@ export function useArtworkKeyboard(template: SpxTemplate, session: EditorSession
     active.current = null;
   };
   const fail = (cause: unknown) => { cancel(); setError(cause instanceof Error ? cause.message : String(cause)); };
+  /** The keys go elsewhere. A held arrow is dropped; waiting presses are finished ones and still play. */
+  const blur = () => { if (queued.current) queued.current.keys.clear(); else cancel(); };
   const down = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && (active.current || queued.current)) { cancel(); return true; }
     if (!arrows[event.key]) {
-      if ((active.current || queued.current) && !['Control', 'Meta', 'Shift'].includes(event.key)) cancel();
+      if (active.current && !['Control', 'Meta', 'Shift'].includes(event.key)) cancel();
       return false;
     }
     if (event.altKey) { cancel(); return false; }
@@ -133,5 +135,5 @@ export function useArtworkKeyboard(template: SpxTemplate, session: EditorSession
     window.addEventListener('blur', leave); document.addEventListener('visibilitychange', hide);
     return () => { window.removeEventListener('blur', leave); document.removeEventListener('visibilitychange', hide); queued.current = null; if (active.current) { active.current = null; session.cancel(false); } };
   }, [session, preview]);
-  return { down, up, cancel, clearError: () => setError(''), error };
+  return { down, up, blur, cancel, clearError: () => setError(''), error };
 }

@@ -44,7 +44,7 @@ export function imagePlacement(template: SpxTemplate, natural: { width: number; 
   if (space.length !== 6 || ![...space, point.x, point.y].every(Number.isFinite)) throw new Error('The drawing surface is not ready.');
   const [a, b, c, d, tx, ty] = space, determinant = a * d - b * c;
   const unit = Math.hypot(a, b);
-  if (Math.abs(determinant) < 1e-8 || !unit || Math.abs(unit - Math.hypot(c, d)) > 1e-5 || Math.abs(a * c + b * d) > 1e-5) throw new Error('This drawing surface is singular or distorts images. Restore uniform parent scale.');
+  if (Math.abs(determinant) < 1e-8 || !unit || Math.abs(unit - Math.hypot(c, d)) > 1e-5 || Math.abs(a * c + b * d) > 1e-5) throw new Error('A group around this place is stretched, slanted or scaled to nothing, so an image would not keep its shape there. Give the group the same width and height scale first.');
   const ratio = Math.min(1, template.resolution.width / 4 / natural.width, template.resolution.height / 4 / natural.height);
   const width = natural.width * ratio / unit, height = natural.height * ratio / unit;
   return { x: (d * (point.x - tx) - c * (point.y - ty)) / determinant - width / 2,

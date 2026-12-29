@@ -284,7 +284,7 @@ function ungroup(template: SpxTemplate, selector: string) {
 function timing(template: SpxTemplate, operation: Extract<GroupOperation, { kind: 'group.move' | 'group.trim' }>) {
   const node = groupNode(template, operation.selector), data = losslessAnimData(template.js);
   const reason = sequenceAuthoringReason(data);
-  if (reason || !data) throw new Error(reason ?? 'This group has no supported timeline.');
+  if (reason || !data) throw new Error(reason ?? 'This group has no timeline that can be edited here. The graphic stays as it is.');
   if (operation.kind === 'group.trim') {
     const { data: next } = animateLayer(data, trackOwner(template, data, operation.selector), { ...operation, kind: 'layer.trim' }, data.speed / template.fps);
     const js = writeAnimData(template.js, next);

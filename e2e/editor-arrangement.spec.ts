@@ -377,6 +377,12 @@ test('quick separate arrow presses all count, and the ones made while the previe
   await expect.poll(async () => (await rects(page, [ids[0]]))[0].width).toBeCloseTo(held.width + 1, 1); await ready(page);
   const [both] = await rects(page, [ids[0]]);
   expect(both.x + both.width / 2).toBeCloseTo(held.x + held.width / 2 + 2, 1);
+  // Saving, and the dialog that takes the focus, do not drop presses that are still waiting.
+  await page.getByTestId('foundation-canvas').focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+s'); await expect(page.getByRole('dialog')).toBeVisible();
+  await expect.poll(async () => (await rects(page, [ids[0]]))[0].x).toBeCloseTo(both.x + 5, 1);
+  await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); await ready(page);
   for (let i = 0; i < 16 && !await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(); i++) {
     if (JSON.stringify(await source(page)) === JSON.stringify(before)) break;
     await undo(page);
@@ -424,5 +430,7 @@ test('a click selects a group, and a full-frame layer that paints stays selected
     await page.mouse.click(box.x + x / 1920 * box.width, box.y + y / 1080 * box.height); await ready(page);
   };
   for (let i = 0; i < 2; i++) { await press(1500, 900); expect(await selected()).toEqual([made.full]); }
+  await select(page, [made.full]); await page.keyboard.down('Shift'); await press(400, 360); await page.keyboard.up('Shift');
+  expect(await selected()).toEqual([made.full, ...group]);
   for (let i = 0; i < 2; i++) { await press(400, 360); expect(await selected()).toEqual(group); }
 });

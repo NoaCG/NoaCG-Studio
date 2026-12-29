@@ -300,7 +300,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
         space.current = false; spaceTap.current = false;
         if (tapped && editorShortcutsLive(event.target)) { event.preventDefault(); event.stopPropagation(); togglePlayback(); }
       }}
-      onBlur={() => { keyboard.cancel(); space.current = false; spaceTap.current = false; }}
+      onBlur={() => { keyboard.blur(); space.current = false; spaceTap.current = false; }}
       onPointerDown={event => {
         if (gesture.active() || (event.target as HTMLElement).closest('.ef-inline-text, .ef-stage-error')) return;
         keyboard.cancel(); event.preventDefault(); pause();
@@ -343,7 +343,8 @@ export default function Canvas({ template, sampleData, session, time, selection,
         const handle = handleAt({ x, y });
         if (handle) { if (!finished) gesture.begin({ x, y }, single!, handle); return; }
         const index = event.altKey ? (hits.findIndex(p => p.selector === selection[0]) + 1) % Math.max(1, hits.length) : 0;
-        const hit = hits[0], additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
+        const additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
+        const hit = additive && hits.find(p => p.selector === clicked) || hits[0];
         if (!hit || ((containers.has(hit.selector) || hit.empty) && !selection.includes(hit.selector) && !event.altKey)) {
           marqueeStart.current = { instance: session.instanceId, x, y, selection: [...selection], additive, revision: session.version(), hit: clicked, moved: false };
           if (!additive) setSelection([]);
