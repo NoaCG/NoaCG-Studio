@@ -416,6 +416,44 @@ async function hostile() {
   other.close();
 }
 
+/** A Photoshop file: of its two artboards one is chosen, and its layers wait beside the message. */
+async function photoshop() {
+  const before = (await view()).graphics.length;
+  const chips = async () => (await window.locator('#given .given').allInnerTexts()).map((text) => text.split('\n')[0]).join();
+  await window.evaluate(([name, all]) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], name));
+    document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, ['Autumn.psd', fs.readFileSync(new URL('two-boards.psd', import.meta.url)).toString('base64')]);
+  await window.waitForSelector('#given .given:has-text("Reading…")');
+  await see('8 Photoshop reading');
+  // The message waits with its words.
+  await window.fill('#message', 'Make this');
+  await window.press('#message', 'Enter');
+  await until(() => window.innerText('#notice'), 'Wait until the Photoshop file is read, or take it out of the message.');
+  assert.equal(await window.inputValue('#message'), 'Make this');
+  await window.waitForSelector('#several[open]', { timeout: 60_000 });
+  assert.equal(await window.locator('#several li').allInnerTexts().then((all) => all.join()), 'Strap,Bug');
+  await see('8 Photoshop artboards');
+  await window.click('#several button:has-text("Strap")');
+  await until(() => window.locator('#given .given select').count(), 1, 90);
+  await until(chips, 'Autumn.psd, Strap');
+  await until(() => window.innerText('#notice'), 'Autumn.psd, Strap is here. It does not look quite as in Photoshop: Plate.');
+  assert.deepEqual((await window.locator('#given .given option').allInnerTexts()), ['Turn into a graphic', 'Logo', 'Use this picture', 'Only an example']);
+  await see('8 Photoshop here');
+  assert.deepEqual(fs.readdirSync(path.join(project, 'material', 'Autumn layers')).sort(), ['artwork.svg', 'picture.png', 'report.json']);
+  await window.press('#message', 'Enter');
+  await idle();
+  await until(chips, '');
+  assert.match(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n'), /Import "material\/Autumn layers\/artwork\.svg"/);
+  // What the agent is told to do makes a graphic with its text as a field.
+  const out = path.join(root, 'from Photoshop');
+  const made = await noacg(['scaffold', '--svg', path.join(project, 'material', 'Autumn layers', 'artwork.svg'), '--out', out]);
+  assert.ok(made.ok, made.output);
+  assert.match(fs.readFileSync(path.join(out, fs.readdirSync(out).find((name) => name.endsWith('.html') && name !== 'controlpanel.html')), 'utf8'), /Anna Virtanen/);
+  assert.equal((await view()).graphics.length, before);
+}
+
 /** One of NoaCG's own beside them: that one goes to Studio, and the others are named. */
 async function mixed() {
   await say('Make a lower third');
@@ -471,7 +509,7 @@ try {
   await window.fill('#name', 'Evening news');
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
-  for (const journey of [straps, tides, pages, written, several, hostile, mixed, endless]) await journey();
+  for (const journey of [straps, tides, pages, written, several, hostile, photoshop, mixed, endless]) await journey();
   console.log('Templates from elsewhere went through the window.');
 } catch (error) {
   console.error(`After "${step}":`, error);

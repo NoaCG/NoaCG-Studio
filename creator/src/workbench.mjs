@@ -40,6 +40,7 @@ const CHECKS = 200;
 
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
+const READING = 'Wait until the Photoshop file is read, or take it out of the message.';
 
 /** What can stand on the canvas while an agent works. They take turns, and a new person sees the first one first. */
 const LOOKS = ['dots', 'blocks', 'draft'];
@@ -114,6 +115,8 @@ export class Workbench {
 
   get project() { return this.#open?.project ?? null; }
   get graphics() { return this.#open?.stage.graphics ?? []; }
+  /** Whether an agent works, so that nothing else can change the project. */
+  get working() { const open = this.#open; return Boolean(open && (open.talk.state !== 'idle' || open.sending)); }
 
   async view() {
     const open = this.#open;
@@ -131,7 +134,7 @@ export class Workbench {
     const begun = open?.begun;
     const show = open && await this.#showOf(open, idle);
     return {
-      notice: open ? open.notice : this.#notice,
+      notice: open ? open.notice === READING && !this.#reads(open) ? null : open.notice : this.#notice,
       auto,
       // Why agents ask in this project whatever the person chose.
       asks: Boolean(open && this.#strange(open)),
@@ -532,6 +535,7 @@ export class Workbench {
     await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
+      await this.own.photoshop.settled();
     });
     // The page can have said something meanwhile.
     await this.#writeDrafts();
@@ -742,7 +746,8 @@ export class Workbench {
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
    *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture
-   *  @param {string} [project] the one it was written in */
+   *  @param {string} [project] the one it was written in
+   *  @returns {Promise<false | void>} false when it did not go */
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}, project = this.project?.id) {
     const open = this.#need();
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
@@ -759,6 +764,8 @@ export class Workbench {
       if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
       this.own.giveBack(material, open.project.id);
     }
+    // It would go out without the file that it speaks of. The answer above does go: the file waits for the agent, and the agent for the answer.
+    if (this.#reads(open)) { this.#say(READING); return false; }
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -1254,10 +1261,13 @@ export class Workbench {
 
   /** One change by the person as one step of undo.
    *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
-   *  @param {{ even?: boolean }} [options] `even` when no file changes there is a step */
-  step(label, work, { even = false } = {}) {
+   *  @param {{ even?: boolean, quiet?: boolean }} [options] `even` when no file changes there is a step.
+   *    `quiet` for one that comes by itself: it leaves what stands there, and what goes wrong is only returned
+   *  @returns {Promise<{ busy?: boolean, error?: string, kept: boolean }>} `kept` when there is a step to undo */
+  async step(label, work, { even = false, quiet = false } = {}) {
     this.#stopCheck();
-    return this.#next(async (open) => {
+    let kept = false;
+    const how = await this.#next(async (open) => {
       const { sheets } = this.project;
       const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
         const made = await work(open);
@@ -1265,6 +1275,7 @@ export class Workbench {
         await this.#follow(open);
         return made;
       });
+      kept = Boolean(step);
       if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
@@ -1273,7 +1284,8 @@ export class Workbench {
         await this.#keepOwed(open);
       }
       if (open.owed.size) this.#planCheck(open);
-    });
+    }, { keepNotice: quiet, quiet });
+    return { ...how, kept };
   }
 
   /** The folder and the page of a graphic that is really there. The name comes from the window. */
@@ -1340,14 +1352,22 @@ export class Workbench {
 
   /** One thing after another, and nothing while an agent works. What goes wrong is told, not thrown.
    *  The check comes by itself, so it does not take away what the person is still reading. */
-  #next(work, { keepNotice = false } = {}) {
+  #next(work, { keepNotice = false, quiet = false } = {}) {
     const open = this.#need();
     const run = async () => {
-      if (this.#open !== open) return;
-      if (open.talk.state !== 'idle' || open.sending) return this.#say('Wait until the agent is done.');
+      const how = {};
+      if (this.#open !== open) return how;
+      if (open.talk.state !== 'idle' || open.sending) {
+        if (!quiet) this.#say('Wait until the agent is done.');
+        return { busy: true };
+      }
       if (!keepNotice) open.notice = null;
-      try { await work(open); } catch (error) { this.#say(inWords(error)); }
+      try { await work(open); } catch (error) {
+        how.error = inWords(error);
+        if (!quiet) this.#say(how.error);
+      }
       this.onChange();
+      return how;
     };
     open.line = open.line.then(run);
     return open.line;
@@ -1359,6 +1379,12 @@ export class Workbench {
   }
 
   say(text) { this.#say(text); }
+  #reads({ project }) { return this.own.photoshop.of(project).length > 0; }
+  /** Beside what stands there. */
+  sayToo(text) {
+    const there = this.#open && this.#open.notice !== READING ? this.#open.notice : null;
+    this.#say(there?.includes(text) ? there : [there, text].filter(Boolean).join(' '));
+  }
   #say(text) {
     if (this.#open) this.#open.notice = text;
     else this.#notice = text;

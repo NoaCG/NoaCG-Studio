@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SaxesParser } from 'saxes';
+import { DRAWING, layersNote, REPORT } from './photoshop.mjs';
 import { folderName } from './projects.mjs';
 import { isTable } from './tables.mjs';
 
@@ -35,13 +36,14 @@ export function kindOf(name) {
   return Object.keys(KINDS).find((kind) => KINDS[kind].test(name)) ?? null;
 }
 
+const LOGO = /logo|crest|emblem|badge/i;
 /** What nothing in the name tells. The person did not say it, so the message counts more than this. */
 export const GUESS = 'example';
 
 /** A first guess. An example is the careful one: it is never shown on air. */
 async function useOf(file) {
   const name = path.basename(file);
-  if (/logo|crest|emblem|badge/i.test(name)) return 'logo';
+  if (LOGO.test(name)) return 'logo';
   if (!/\.svg$/i.test(name)) return GUESS;
   const svg = await fs.readFile(file, 'utf8');
   const [, , width, height] = /viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg)?.map(Number) ?? [];
@@ -51,6 +53,12 @@ async function useOf(file) {
 }
 
 export const usesOf = (name) => (kindOf(name) !== 'picture' ? [] : Object.keys(USES).filter((use) => use !== 'artwork' || /\.svg$/i.test(name)));
+
+/** What the layers of a Photoshop file can be for, the first guess first: all but one use need its finished picture. */
+export function usesOfLayers(name, about) {
+  const [logo, picture, example, artwork] = Object.keys(USES);
+  return !about.picture ? [artwork] : LOGO.test(name) ? [logo, artwork, picture, example] : [artwork, logo, picture, example];
+}
 
 /** The folder for writing. A link in its place would lead the writing out of the project. */
 export async function folderIn(project) {
@@ -94,7 +102,7 @@ async function whole(file) {
 /** Copies a file into the project. @returns {Promise<{ name: string, kind: string, use?: string, guessed?: true }>} `guessed`: the person has not chosen the use */
 export async function bring(project, file) {
   const kind = kindOf(file);
-  if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, typefaces, tables, documents, video, sound and NoaCG packages.`);
+  if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, Photoshop files, typefaces, tables, documents, video, sound and NoaCG packages.`);
   const stat = await fs.stat(file);
   if (!stat.isFile()) throw new Error('Choose files, not a folder.');
   if (/\.svg$/i.test(file)) await whole(file);
@@ -115,7 +123,11 @@ export async function keepTable(project, name, csv) {
 /** @returns {Promise<{ name: string, kind: string }[]>} what is in the folder now */
 export async function brought(project) {
   const names = await fs.readdir(path.join(project, FOLDER), { withFileTypes: true }).catch(() => []);
-  return names.filter((one) => one.isFile() && !one.name.startsWith('.') && one.name !== LINKS).map(({ name }) => ({ name, kind: /\.csv$/i.test(name) ? 'table' : kindOf(name) })).filter(({ kind }) => kind);
+  const layers = await Promise.all(names.filter((one) => one.isDirectory() && !one.name.startsWith('.')).map(async ({ name }) => {
+    const there = await fs.readdir(path.join(project, FOLDER, name)).catch(() => []);
+    return there.includes(DRAWING) && there.includes(REPORT) ? [{ name, kind: 'layers' }] : [];
+  }));
+  return [...layers.flat(), ...names.filter((one) => one.isFile() && !one.name.startsWith('.') && one.name !== LINKS).map(({ name }) => ({ name, kind: /\.csv$/i.test(name) ? 'table' : kindOf(name) })).filter(({ kind }) => kind)];
 }
 
 const SAYS = {
@@ -132,8 +144,9 @@ const SAYS = {
 /** For the agent, beside the message: what came with it. */
 export function givenNote(given) {
   if (!given.length) return null;
-  const lines = given.map(({ name, kind, use, guessed, columns, rows }) => {
+  const lines = given.map(({ name, kind, use, guessed, columns, rows, about }) => {
     if (kind === 'table') return `- "${FOLDER}/${name}" is a table with ${rows} rows and the columns ${columns.map((one) => JSON.stringify(one)).join(', ')}.`;
+    if (kind === 'layers') return layersNote(`${FOLDER}/${name}`, { use, about, says: SAYS[use] });
     if (name === BRAND) return `- "${FOLDER}/${name}" is the person's own brand. Follow it in every graphic.`;
     return `- "${FOLDER}/${name}" ${SAYS[guessed && use === GUESS ? 'guess' : use ?? kind]}.`;
   });
@@ -163,7 +176,8 @@ export function materialNote(all, agreed = true) {
   const brand = all.some(({ name }) => name === BRAND);
   const others = all.filter(({ name }) => name !== BRAND && name !== RULES);
   const files = others.length ? ` These files are there now: ${others.map(({ name }) => JSON.stringify(name)).join(', ')}.` : '';
-  return `- What the person brings is in the folder "${FOLDER}", which is no graphic.${files} Leave its files as they are.
+  const layered = others.some(({ kind }) => kind === 'layers') ? ` A folder with "${DRAWING}" came from a Photoshop file: read its "${REPORT}" first.` : '';
+  return `- What the person brings is in the folder "${FOLDER}", which is no graphic.${files}${layered} Leave its files as they are.
 - ${MANY_VALUES}
 - When the person names a brand (a website, colors, typefaces, a tone), write it in a few lines into "${FOLDER}/${BRAND}"${brand && !agreed ? ' once they agreed to the one that is there now.' : `, and follow that file in every graphic.${brand ? ' It is there now, so read it first.' : ''}`}`;
 }

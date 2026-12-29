@@ -9,7 +9,8 @@ import { setValues, valuesOf } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { BASICS } from './basics.mjs';
-import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
+import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf, usesOfLayers } from './material.mjs';
+import { isPhotoshop, keepLayers, Photoshop, until } from './photoshop.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
@@ -80,9 +81,11 @@ export class Own {
    * @param {boolean} [options.first] whether the very first start opens a show
    * @param {typeof fetch} [options.request] for Google Sheets
    * @param {typeof maker} [options.make] opens NoaCG's own maker
+   * @param {typeof import('./check.mjs').noacg} [options.run] for Photoshop files
    */
-  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true } = {}) {
+  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true, run } = {}) {
     Object.assign(this, { bench, old, request, make, first });
+    this.photoshop = new Photoshop({ run, changed: () => bench.onChange(), say: (text) => bench.sayToo(text), done: (...made) => this.#layers(...made) });
   }
 
   async view(project) {
@@ -91,8 +94,8 @@ export class Own {
     return {
       busy: this.#busy,
       ask: this.#ask,
-      choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? null,
-      given: given.map(({ name, label = name, use }) => ({ name, label, ...(use && { use, uses: usesOf(name) }) })),
+      choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? this.photoshop.asks(project),
+      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }) })), ...this.photoshop.of(project)],
       dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
       brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
       tables,
@@ -106,6 +109,7 @@ export class Own {
 
   /** What is beside the message waits there until its project is opened again. */
   leave(id) {
+    this.photoshop.leave(id);
     this.#left.set(id, [this.#given, this.#ask]);
     this.#clear();
     this.#choosing = [];
@@ -128,9 +132,13 @@ export class Own {
     const wrong = [];
     const { project } = this.bench;
     const batch = [];
-    for (const file of files) {
+    // Last, and their reading goes on after this: until then what the others say must not be lost.
+    const photoshop = files.filter(isPhotoshop);
+    if (photoshop.length) this.bench.say(null);
+    for (const file of [...files.filter((one) => !isPhotoshop(one)), ...photoshop]) {
       const name = path.basename(file);
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
+      if (isPhotoshop(name)) { this.#here(project); await tried(() => this.photoshop.add(project, file, passing.includes(file))); continue; }
       const found = await tried(() => readPackage(file));
       this.#here(project);
       if (found?.elsewhere) await tried(() => this.#comes(name, found));
@@ -147,7 +155,42 @@ export class Own {
         });
       }
     }
-    if (wrong.length) this.bench.say(wrong.join(' '));
+    if (wrong.length) this.bench[photoshop.length ? 'sayToo' : 'say'](wrong.join(' '));
+  }
+
+  /** The layers of a Photoshop file, once nothing else is at work in the project.
+   *  @returns {Promise<boolean>} whether they are there */
+  async #layers({ project: id, label, file, signal }, made, about) {
+    const here = () => this.bench.project?.id === id;
+    while (await until(() => !here() || !this.bench.working, signal)) {
+      if (!here()) return false;
+      let kept = null;
+      let material;
+      const undo = () => kept?.fresh && fs.rm(path.join(material, kept.name), { recursive: true, force: true, maxRetries: 5 });
+      const { busy, error, kept: stands } = await this.bench.step(`Added ${label}`, async ({ project }) => {
+        if (signal.aborted) return [];
+        material = await folderIn(project.folder);
+        kept = await keepLayers(material, path.basename(file), made);
+        if (signal.aborted) { await undo(); kept = null; }
+        return [];
+      }, { quiet: true });
+      // An agent began just before it: once more, when that is done.
+      if (busy) continue;
+      if (error) {
+        // What stands as a step is taken back with Undo.
+        if (!stands) await undo();
+        if (signal.aborted) return false;
+        throw new Error(error);
+      }
+      if (!kept) return false;
+      const uses = usesOfLayers(path.basename(file), about);
+      const one = { name: kept.name, kind: 'layers', label, about, uses, use: uses[0] };
+      if (here()) this.#give(one);
+      // Taken out in the last moment: it is in the project now, and the window offers to delete it.
+      if (here() && signal.aborted) this.drop(one.name);
+      return true;
+    }
+    return false;
   }
 
   /** @param {string} text the address of a Google Sheet */
@@ -160,12 +203,13 @@ export class Own {
 
   use(name, use) {
     const one = this.#given.find((given) => given.name === name);
-    if (one && usesOf(name).includes(use)) Object.assign(one, { use, guessed: false });
+    if (one && (one.uses ?? usesOf(name)).includes(use)) Object.assign(one, { use, guessed: false });
     this.bench.onChange();
   }
 
   /** Takes something out of the message. It stays in the project, and the window says so. */
   drop(name) {
+    if (this.photoshop.drop(name)) return;
     this.#dropped = this.#given.find((one) => one.name === name) ?? null;
     this.#given = this.#given.filter((one) => one.name !== name);
     this.bench.onChange();
@@ -177,7 +221,7 @@ export class Own {
     const { label = name } = this.#dropped;
     this.#dropped = null;
     await this.bench.step(`Deleted ${label}`, async ({ project }) => {
-      await fs.rm(path.join(await folderIn(project.folder), name), { force: true, maxRetries: 5 });
+      await fs.rm(path.join(await folderIn(project.folder), name), { recursive: true, force: true, maxRetries: 5 });
       const links = await this.#links(project);
       const followers = Object.keys(links).filter((graphic) => partsOf(links[graphic]).some(({ table }) => table === name));
       for (const graphic of followers) {
@@ -1310,7 +1354,7 @@ export class Own {
   /** @param {string|null} at the page or manifest that was chosen, or null for none */
   async choose(at) {
     const [one, ...others] = this.#choosing;
-    if (!one) return;
+    if (!one) return this.photoshop.choose(this.bench.project, at);
     const template = one.elsewhere.templates.find((each) => each.at === at);
     if (at !== null && !template) return;
     this.#choosing = others;
