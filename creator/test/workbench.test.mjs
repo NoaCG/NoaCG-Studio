@@ -1655,9 +1655,12 @@ test('a working agent shows how long it works, and which graphic changed last wi
   assert.equal((await bench.view()).latest.name, 'lower-third');
   // A folder that is away for a moment is looked at again later.
   const { latest: older } = await bench.view();
-  fs.renameSync(project, `${project} away`);
-  await wait(5500);
-  fs.renameSync(`${project} away`, project);
+  // Windows does not let the folder of a running program be moved, so only the reading of it fails here.
+  const read = fs.readdirSync;
+  let refused = 0;
+  fs.readdirSync = (at, ...rest) => { if (at !== project) return read(at, ...rest); refused += 1; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+  try { await wait(5500); } finally { fs.readdirSync = read; }
+  assert.ok(refused > 0);
   put('a-first/index.html', 0);
   await until(async () => (await bench.view()).latest.at !== older.at);
   assert.equal((await bench.view()).latest.name, 'a-first');
