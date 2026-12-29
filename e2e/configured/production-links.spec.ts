@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { publishProduction } from '../_publish';
 import { test, expect, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { clearPublishedShows, haveCreds, openSecondProductionPage, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
+import { clearPublishedShows, haveCreds, openSecondProductionPage, serviceRoleKey, settleSync, signIn, SUPABASE_URL } from './_helpers';
 import { shutStatusPanel } from './_panel';
 
 // A PRODUCTION'S URLS OUTLIVE UNPUBLISHING (docs/CLOUD_PLAYOUT.md §3, migration 0040).
@@ -311,6 +311,20 @@ test('stop publishing on the production page asks first, clears every open page,
   await press();
   await expect(ask).toContainText('still has "Hairline" on air');
   await expect(ask).toContainText('questions and votes and the live data are deleted');
+  // It lies on the screen and over none of the buttons that a show needs, on a narrow window as well.
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(async () => {
+      const box = (await page.locator('.pd-stop-ask').boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      for (const verb of ['verb-take', 'verb-out', 'verb-out-all']) {
+        const b = (await page.getByTestId(verb).boundingBox())!;
+        expect(box.x + box.width <= b.x || b.x + b.width <= box.x || box.y + box.height <= b.y || b.y + b.height <= box.y, `${verb} at ${width}`).toBe(true);
+      }
+    }).toPass({ timeout: 5_000 });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByTestId('page-stop-no').click();
   await expect(ask).toHaveCount(0);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true');
@@ -327,14 +341,24 @@ test('stop publishing on the production page asks first, clears every open page,
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 30_000 });
   await page.unroute(/\/rest\/v1\/control_shows/, lost);
   await expect(page.getByTestId('production-note')).toContainText('Not published any more');
-  for (const p of [page, other]) {
-    await expect(p.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
-    await expect(p.getByTestId('publish-menu')).toHaveCount(0);
-  }
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect(page.getByTestId('publish-menu')).toHaveCount(0);
+  // Another device hears of it when its page next looks at the cloud, as with every change of the record.
+  await settleSync(page);
+  await expect(async () => {
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(other.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(other.getByTestId('publish-menu')).toHaveCount(0);
   expect(await outputSlug()).toBeNull();
 
-  await publishProduction(page);
-  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
-  expect(await outputSlug(), 'the same output link').toBe(slug);
-  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  // Publish again, from the page that did not stop it: once is enough, and the links are the same.
+  await publishProduction(other);
+  await expect(other.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await expect(other.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await settleSync(other);
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    expect(await outputSlug(), 'the same output link').toBe(slug);
+  }).toPass({ timeout: 60_000 });
 });

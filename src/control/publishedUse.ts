@@ -158,7 +158,7 @@ export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, local
     kind: 'ask',
     message:
       `${quiet}, ${known} Playout servers such as CasparCG are not checked. ` +
-      'An output that lost its connection can still show a graphic, and after this you cannot take it off from NoaCG. ' +
+      'An output that lost its connection can still show a graphic, and after this you cannot take it off from NoaCG.\n' +
       'The output, join and presenter links stop working until you publish again. ' +
       'Audience questions and votes and the live data are deleted, and the address for sending data changes.',
   };

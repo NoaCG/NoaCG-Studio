@@ -2217,7 +2217,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   // The addresses can also come with the record's own sync.
   const slugWas = useRef({ id, slug: hostedSlug });
+  const missing = !show;
   useEffect(() => {
+    // A record that is away for a moment (the team's list loads again) says nothing about publishing.
+    if (missing) return;
     const was = slugWas.current;
     slugWas.current = { id, slug: hostedSlug };
     if (was.id !== id || !was.slug === !hostedSlug) return;
@@ -2234,7 +2237,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!rehearsed.length) return;
     endRehearsal(rehearsed);
     setNote(WAS_ONLY_HERE);
-  }, [id, hostedSlug, session, endRehearsal]);
+  }, [id, missing, hostedSlug, session, endRehearsal]);
 
   /**
    * WHAT THE OPERATOR SEES, from whichever road the command arrived on.
@@ -7425,7 +7428,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
                 : sendingNow > 0 || sendOwed || pressesUnsent > 0 || clearing || sendingFolders.size > 0 || folders.some((f) => folderPlayout.running(f.id)) ? 'A Take or Out is still on its way. Try again when it has finished.'
                 : null
               }
-              playing={airingServerLayers.map((l) => l.label)}
+              playing={sureServerLayers.map((l) => l.label)}
+              onNote={setNote}
               onStopped={() => {
                 const { shows, kept } = keptWrite(() => ({ shows: clearShowPublication(show.id), error: null }));
                 setShows(shows);

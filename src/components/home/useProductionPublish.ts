@@ -51,6 +51,7 @@ import type { AssetFile } from '../../model/types';
 import { lookFiles } from '../../control/productionLook';
 import { hasLiveData } from '../../control/liveData';
 import { claimJoinName, outputPageUrl, publishControlShow, PublishBehind, type CuePublished, type LiveCueMap, type PublishedCapabilities } from '../../control/hostedControl';
+import { forgetPublication } from '../../control/publishParts';
 import { fastEventGraphics } from '../../control/matchClockWire';
 import type { ProductionDataSession } from '../../control/productionDataSession';
 import { type CasparFacts } from './PlayoutPanel';
@@ -479,6 +480,9 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
       }
       // Started before this press: then this is a re-publish, and open outputs are asked to prepare.
       const wasStarted = !!current?.hostedSlug;
+      // Another page may have stopped publishing (#5031): this press makes a new publication, and what
+      // this page kept of the old one would read as a publish that the stop overtook.
+      if (!wasStarted) forgetPublication(show.id);
       // THE PUBLISH GUARD (docs/work-specs/publish-guard/spec.md): a team production is pulled to
       // its latest record, the stopped Sheet readers are recorded and saved, and the payload is
       // built from that record's copies, never the library (live-publishing G1 section 1). A

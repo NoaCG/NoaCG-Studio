@@ -1119,9 +1119,10 @@ so the productions list now helps without taking anything down by itself:
   reports only every 5 minutes (`src/output/checkin.ts`).
   (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
 - **The same press on the production page** (#5031, `home/StopPublishing.tsx`), beside Publish. It always
-  asks, also where the card stops at once, and names what keeps playing on a playout server. It waits for a
-  publish, Take or Out of this page. Once the production is not published, every open page clears its marks,
-  PROGRAM and timed cues. A publish that was on its way on another page does not bring the production back.
+  asks, also where the card stops at once, and names what keeps playing on a playout server. It waits for
+  a publish, Take or Out of this page. A page clears its marks, PROGRAM and timed cues once it knows: here
+  at once, on another device when that page next looks at the cloud. A publish that was on its way on
+  another page normally does not bring the production back.
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic
 DORMANCY rule: unpublish after a long stretch with no renderer heartbeat and no operator command,
