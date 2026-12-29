@@ -330,7 +330,7 @@ const TWO_RUNS = async ({ graphic, script, states }) => {
       const run = A.programItems(air, step.map(({ ago, ...msg }) => ({ graphic: 'g', msg, ...(ago === undefined ? {} : { created_at: new Date(w.Date.now() - ago).toISOString() }) })), specs, w.Date.now());
       air = run.air;
       for (const { msg } of run.out) {
-        if (msg.t === 'update') w.update(JSON.stringify(msg.data));
+        if (msg.t === 'update') w.update(JSON.stringify(msg.data).replace('@now', `@${w.Date.now()}`));
         else if (msg.t === 'event') w.noacgDispatch(msg.event, msg.payload);
         else w[msg.t]();
       }
@@ -363,6 +363,8 @@ const { read, pictures, atOnce } = await withBundledPage(SPECS, async (browser) 
     [ends, [[...ran, ...ago(2000, [{ t: 'stop' }]), ...ago(1000, taken('bella'))], ...wait]],
     [match, [[...ran, ...ago(1000, [typed])], ...wait]],
     [match, [[...ran, ...ago(1000, [event('clockReset')])], 3000]],
+    // A time that runs, right behind one that waits: the end's own Stop must not hold it a frame later.
+    [match, [[...ran, ...ago(1000, ['0:05@/0:00/0:05', '0:05@now/0:00/0:05'].map((f5) => ({ t: 'update', data: { f5 } })))], 2000]],
   ]) atOnce.push(await browser.evaluate(TWO_RUNS, { graphic, script, states: true }));
   return { read: await browser.evaluate(READ), pictures, atOnce };
 });
@@ -386,5 +388,6 @@ test('a run, its end and what follows, heard in one frame: the picture waits and
     ['0:00', '0:00', '0:01', '0:03', 'running'],
     ['0:05', '0:05', '0:06', '0:08', 'running'],
     ['0:00', '0:00', 'armed'],
+    ['0:06', '0:08', 'stopped'],
   ]);
 });
