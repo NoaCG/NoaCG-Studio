@@ -55,6 +55,7 @@ import type { ArmSpec } from './cueAuto';
 import type { LiveCueMap, VerbSent } from './liveCue';
 import type { ServerVerb, ServerVerbOutcome } from './serverPlayout';
 import type { SelectionTake, SendFailure } from './selectionAir';
+import type { Came } from './ownPicture';
 import type { PlayoutSession } from './playoutSession';
 import type { BoundPress } from './productionDataSession';
 import type { createSendDebts } from './failedSends';
@@ -71,7 +72,7 @@ import { stillUpNote, withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
 import type { OgrafStepOp } from './ografSteps.ts';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isDropped, isMaybeLanded, isUncertain, stoppedError } from './failedSends.ts';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isDropped, isMaybeLanded, isNeverSent, isUncertain, stoppedError } from './failedSends.ts';
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleError, staleSentence } from './seqSend.ts';
@@ -154,7 +155,12 @@ export interface VerbSender {
   armSpecFor: (cueId: string) => ArmSpec | null;
   /** Published: apply a command here first, minted id and all (`applyCommand`). Absent, PROGRAM moves
    *  when the server's row comes back (an agent's press). */
-  applyHere?: Parameters<GraphicVerbIo['sendControlVerbs']>[0]['applyHere'];
+  applyHere?: (items: ControlSendItem[], press: string) => void;
+  /** Published: what `applyHere` moved for this press came to an end, and what it came to on each graphic. */
+  pressEnded?: (press: string, came: (graphic: string) => Came) => void;
+  /** Published: this press was dropped and nothing of it can be on air (#5062, ./ownPicture.ts). PROGRAM
+   *  goes back to what stands without it; false when it could not, and still shows it. */
+  takeBack?: (press: string) => boolean;
   /** Published: these are about to leave, every typed one with its id (control/typedFollow.ts). */
   leaving?: (items: readonly ControlSendItem[]) => void;
   fastEvent: (graphic: string) => boolean;
@@ -1060,6 +1066,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // is back, no report of a graphic that took itself off is read against it (./selfClear.ts).
     markers.press(pressed);
     session.apply((parts) => ({ ...parts, air: pressed.reduce((air, m) => markerKnown(air, m.graphic, m.oid), parts.air) }));
+    const pressOf = (batch: number) => `${order}:${batch}`;
     /** The markers not answered yet: `first`'s are answered as its batches land. */
     let unanswered = pressed;
     const unmarked = (reached: (m: MarkerSent) => boolean) => session.apply((parts) => ({ ...parts, air: markersFailed(parts.air, unanswered.filter((m) => !reached(m))) }));
@@ -1074,7 +1081,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         batches: marked,
         // What applies here at the press is this page's own command: it takes air's record past no
         // entry, and books nothing.
-        ...(p.applyHere ? { applyHere: (items: ControlSendItem[]) => applyOwn([...new Set(items.map((item) => item.graphic))], () => p.applyHere?.(items)) } : {}),
+        ...(p.applyHere ? { applyHere: (items: ControlSendItem[], batch: number) => applyOwn([...new Set(items.map((item) => item.graphic))], () => p.applyHere?.(items, pressOf(batch))) } : {}),
         fastEvents: p.fastEvent,
         serverInstant: p.serverInstant,
         allOut,
@@ -1097,6 +1104,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       markers.answer(unanswered, (m) => reachedOutput(sent, m.graphic));
       unmarked((m) => reachedOutput(sent, m.graphic));
       settle((graphic) => reachedOutput(sent, graphic));
+      marked.forEach((_, batch) => p.pressEnded?.(pressOf(batch), (graphic) => (reachedOutput(sent, graphic) ? 'landed' : 'nothing')));
       const record = ownDebts();
       if (record) {
         p.note(record.landed(marked.flat(), order));
@@ -1113,13 +1121,26 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // another screen had already overtaken was refused by the server (protocol 2, migration 0071).
       const stale = io.verbStale(e);
       const again = p.dropLate?.again ?? 'press it again';
+      const landed = io.verbsLanded(e);
+      const uncertain = isUncertain(e);
+      const skipped = io.verbsSkipped(e);
+      // With no answer, the failed batch's marker may still commit: its row heard later lands it.
+      markers.failed(unanswered, landed, skipped, uncertain && !stale);
+      unmarked((m) => m.batch < landed && !skipped.includes(m.graphic));
+      // THE PICTURE GOES BACK WITH THE MARKER when a press is dropped and nothing of it can be on air
+      // (#5062, ./ownPicture.ts), as this page's own move of air's record.
+      for (let batch = 0; batch < landed; batch += 1) p.pressEnded?.(pressOf(batch), (graphic) => (skipped.includes(graphic) ? 'nothing' : 'landed'));
+      let takenBack = false;
+      if (isDropped(e) && !uncertain) {
+        applyOwn([...new Set((marked[landed] ?? []).map((item) => item.graphic))], () => { takenBack = p.takeBack?.(pressOf(landed)) ?? false; });
+      } else p.pressEnded?.(pressOf(landed), () => (!stale && uncertain && !isNeverSent(e) ? 'unknown' : 'nothing'));
       // A copy of a press sent until it lands may have landed (#2655 R6a): never "did not change".
       const note = stale
         ? staleSentence(e as Error)
         : isDropped(e)
           ? isUncertain(e)
             ? `${label} may have reached air; not confirmed (${(e as Error).message}). Check the output before you ${again}.`
-            : `${label} was not sent: ${(e as Error).message}. ${io.verbAired(e) ? 'It is on this monitor only. ' : ''}${again[0].toUpperCase()}${again.slice(1)} if you still want it.`
+            : `${label} was not sent: ${(e as Error).message}. ${io.verbAired(e) && !takenBack ? 'It is on this monitor only. ' : ''}${again[0].toUpperCase()}${again.slice(1)} if you still want it.`
         : isMaybeLanded(e) || (p.limit?.aborted && isUncertain(e))
           ? `${p.limitWho ?? ''}${label} may have reached air; not confirmed (${(e as Error).message}).`
           : io.verbAired(e)
@@ -1127,7 +1148,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
           : `${label} failed: ${(e as Error).message}`;
       // Owed: the batch that failed, as it was sent, and those after it. The ones before it landed.
       // A press stopped before that batch left owes nothing more: none of it can land (#2655).
-      const landed = io.verbsLanded(e);
       const failedItems = io.verbSentItems(e) ?? marked[landed] ?? [];
       const neverLeft = (e as { stopped?: unknown }).stopped === true && failedItems.length === 0;
       // One that never left but moved this monitor is owed all the same, with no ids: no row can
@@ -1144,12 +1164,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // still ending, so nothing is owed and nothing needs saying. "Send it again" would put back
       // what the operator just took off (#2655 R7, newest wins).
       const replacedSince = !stale && !!record && record.replacedSince(owedItems, order);
-      if (!replacedSince) record?.failed(owedItems, note, order);
-      const uncertain = isUncertain(e);
-      const skipped = io.verbsSkipped(e);
-      // With no answer, the failed batch's marker may still commit: its row heard later lands it.
-      markers.failed(unanswered, landed, skipped, uncertain && !stale);
-      unmarked((m) => m.batch < landed && !skipped.includes(m.graphic));
+      if (!replacedSince) record?.failed(owedItems, note, order, isDropped(e) && !uncertain && (takenBack || !io.verbAired(e)));
       if (late && uncertain && !stale) {
         for (const m of pressed) if (m.batch === landed) lateTakes.set(m.oid, () => late(m.graphic));
         // Bounded as the sender's own unanswered presses are (markerSender.ts `failed`).
