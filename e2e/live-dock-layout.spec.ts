@@ -559,6 +559,38 @@ test('a dock as narrow as OBS first makes it keeps every cue name, Take and Out 
   expect(Math.max(...line) - Math.min(...line)).toBeLessThanOrEqual(2);
 });
 
+test('Update stands in one place, names its cue, and nothing it says moves a row, at any width (AC-12)', async ({ page }) => {
+  await mount(page);
+  await cut(page, { s0: 'program', s1: 'preview' });
+  const place = page.getByTestId('dock-update');
+  const press = page.getByTestId('dock-update-press');
+  const offer = (next: unknown) => page.evaluate((n) => (window as unknown as { __dock: { offerUpdate: (n: unknown) => void } }).__dock.offerUpdate(n), next);
+  const tops = () => page.getByTestId('dock-cue').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().top + scrollY));
+  const one = { graphic: 'g', cueId: 'c-s0-0', label: name40('Lower third for the guest'), says: `Name: ${'Long name '.repeat(6).trim()}`, can: true, more: 2 };
+  for (const width of [80, 120, 150, 200, 239, 240, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    await offer({ offer: null, line: null });
+    await expect(place).toContainText('No changed text to send');
+    await expect(press).toBeDisabled();
+    const before = await tops();
+    for (const next of [
+      { offer: one, line: null },
+      { offer: { ...one, can: false, says: 'Place or size differs. Use the production page.' }, line: 'Not confirmed: Update, Score and clock. Look at the output.' },
+    ]) {
+      await offer(next);
+      expect(await tops(), `rows at ${width} px`).toEqual(before);
+      const r = (await press.boundingBox())!;
+      expect(r.x >= 0 && r.x + r.width <= width && r.height >= 24, `Update at ${width} px`).toBe(true);
+    }
+    // The line of the last press is whole: it says where to look.
+    expect(await page.getByTestId('dock-card-line').evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `the line at ${width} px`).toBe(true);
+    await expect(press).toBeDisabled();
+  }
+  await offer({ offer: one, line: null });
+  await press.click();
+  expect(await page.evaluate(() => (window as unknown as { __dock: { updated: () => string[] } }).__dock.updated())).toEqual(['c-s0-0']);
+});
+
 test('obs-overlay-default AC-8: without scenes the dock shows the rundown as one Overlay block, each graphic cue with its own Take and Out, inside 300 px', async ({ page }) => {
   await page.setViewportSize({ width: WIDTH, height: 800 });
   await page.goto('/app#/home');
