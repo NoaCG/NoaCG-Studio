@@ -19,9 +19,9 @@ answer - inside a stage text WRAPS first, then SHRINKS to the type floor, never 
 **The width is fixed; the height is what the words need, up to the drawn room.** Decided by Mirko
 2026-12-29, quizzes included. It replaces the part of the 2026-08-20 decision that held the height
 too. A panel is as tall as its current text needs, it grows up to the rows of the design's own
-example text, and only past that does the text get smaller. So it is never taller than the design
-was drawn, a text with as many rows as the example looks as the example does, and a line left empty
-closes up. The panel keeps its anchor and moves in the same frame as the words. A strip that is on
+example text, and past that the text gets smaller. Only at the smallest text size, or with more list
+rows than the example, does it grow further. A text with as many rows as the example looks as the
+example does, and a line left empty closes up. The panel keeps its anchor and moves in the same frame as the words. A strip that is on
 air all match (`data-stage-strip`, the `STAGE_STEADY` selector in stageFit.ts) keeps its height.
 
 **The mechanism.** `stageBoxCss` (shared/base.ts) emits the width, the `--stage-width` marker,
