@@ -646,6 +646,7 @@ test('while it is not known whether the show is published, the dock says so in t
       await expect(line.getByTestId('dock-checking')).toHaveText(words);
       await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
       await expect(dock.getByTestId('dock-take').first()).toBeDisabled();
+      for (const id of ['dock-deadline-5', 'dock-ready-press']) await expect(dock.getByTestId(id).first()).toBeDisabled();
       await expect(dock.getByTestId('dock-switch-open')).toBeEnabled();
       expect(await tops(), `${words} at ${width} px`).toEqual(at);
       const cutOff = await line.getByTestId('dock-checking').evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.parentElement!.clientHeight);

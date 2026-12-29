@@ -256,11 +256,11 @@ export default function LiveDock({
           </div>
         )}
       </div>
-      {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} />}
+      {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} off={!!checking} />}
       {sources.length + ownReaders.length > 0 && (
         <section className="live-dock-section" data-testid="dock-sources">
           {sources.map((source) => (
-            <SourceLine key={source.id} show={show} setShows={setShows} source={source} store={store} currentMatch={currentMatch} />
+            <SourceLine key={source.id} show={show} setShows={setShows} source={source} store={store} currentMatch={currentMatch} matchOff={!!checking} />
           ))}
           {ownReaders.map((reader) => (
             <OwnReaderLine key={reader.graphic} reader={reader} />
@@ -320,7 +320,7 @@ export default function LiveDock({
                     </span>
                     {on > 0 && <span className="live-dock-scene-on">{on} on</span>}
                   </button>
-                  {view && <ReadyLine view={view} armed={!!liveArm(arm, scene.id, view.key)} sending={readying.has(scene.id)} onPress={() => pressReady(scene.id, view)} />}
+                  {view && <ReadyLine view={view} off={!!checking} armed={!!liveArm(arm, scene.id, view.key)} sending={readying.has(scene.id)} onPress={() => pressReady(scene.id, view)} />}
                   {scene.shared && <SharedLines seen={row?.seen ?? []} instances={row?.loaded ?? 0} />}
                   {!block.folded &&
                     cues.map((cue) => {
@@ -574,7 +574,7 @@ function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId:
  * "Not ready" and one button that states its list. A scene on Program or at an unknown position asks
  * for a second press, which confirms exactly that list; any change voids it and the new list shows.
  */
-export function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; armed: boolean; sending: boolean; onPress: () => void }) {
+export function ReadyLine({ view, armed, sending, off = false, onPress }: { view: ReadyView; armed: boolean; off?: boolean; sending: boolean; onPress: () => void }) {
   if (view.steps.length === 0 && !sending) {
     return (
       <div className="live-dock-ready live-dock-dim" data-testid="dock-ready" data-ready="true">
@@ -587,7 +587,7 @@ export function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; 
       <span className="live-dock-not-ready status-warn" data-testid="dock-not-ready">
         Not ready
       </span>
-      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending} data-testid="dock-ready-press">
+      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending || off} data-testid="dock-ready-press">
         {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
       </button>
       {view.others && (
@@ -703,7 +703,7 @@ export function DockCue({ cue, home, onAir, takeRefusal, row, onPress, selected 
 }
 
 /** The break deadline (K7): In 2 min, In 5 min and Set, each a whole time written to the path. */
-function DeadlineSection({ paths, value, write, now }: { paths: readonly DeadlinePath[]; value: (path: string) => unknown; write: (path: string, value: string) => void; now: number }) {
+function DeadlineSection({ paths, value, write, now, off }: { paths: readonly DeadlinePath[]; value: (path: string) => unknown; write: (path: string, value: string) => void; now: number; /** Nothing is taken yet (#4989). */ off: boolean }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   /** A refused Set: the time typed, and the value the path held then. The warning shows only while
@@ -755,17 +755,17 @@ function DeadlineSection({ paths, value, write, now }: { paths: readonly Deadlin
         ) : held === null ? 'No deadline set' : `Until ${hms(held)} · ${left === 0 ? 'reached' : `${clockText(left!)} left`}`}
       </div>
       <div className="live-dock-row">
-        <button type="button" onClick={() => put(deadlineIn(Date.now(), 2))} data-testid="dock-deadline-2">
+        <button type="button" onClick={() => put(deadlineIn(Date.now(), 2))} disabled={off} data-testid="dock-deadline-2">
           In 2 min
         </button>
-        <button type="button" onClick={() => put(deadlineIn(Date.now(), 5))} data-testid="dock-deadline-5">
+        <button type="button" onClick={() => put(deadlineIn(Date.now(), 5))} disabled={off} data-testid="dock-deadline-5">
           In 5 min
         </button>
         <input type="time" value={typed} onChange={(e) => {
             setTyped(e.target.value);
             setSkipped(null);
           }} aria-label="Deadline time" data-testid="dock-deadline-time" />
-        <button type="button" onClick={set} disabled={!/^\d{1,2}:\d{2}$/.test(typed)} data-testid="dock-deadline-set">
+        <button type="button" onClick={set} disabled={off || !/^\d{1,2}:\d{2}$/.test(typed)} data-testid="dock-deadline-set">
           Set
         </button>
       </div>

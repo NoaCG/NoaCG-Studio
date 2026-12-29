@@ -7,7 +7,7 @@
 
 import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { installDoor } from '../_door';
-import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs } from './_helpers';
+import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs, unpublishForCleanup } from './_helpers';
 import { dataRead, hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
@@ -22,8 +22,9 @@ async function openDock(browser: Browser, id: string, permanent = false): Promis
   await dock.goto(permanent ? '/app#/dock' : `/app#/dock/${encodeURIComponent(id)}`);
   if (permanent) await dock.locator(`[data-testid="dock-home-choice"][data-id="${id}"]`).click({ timeout: 60_000 });
   await expect(dock.getByTestId('dock-cards')).toBeVisible({ timeout: 60_000 });
-  // A new device can read the account before the publish has reached it. The dock then says "Not published"
-  // until it has asked the server, and a press stays on this page.
+  // A new device can read the account before the publish has reached it. The dock then takes nothing until
+  // it has asked the server (#4989).
+  await expect(dock.getByTestId('dock-checking')).toHaveCount(0, { timeout: 30_000 });
   await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0, { timeout: 30_000 });
   await read;
   return dock;
@@ -325,6 +326,13 @@ test('a dock whose copy is from before the publish takes nothing until it knows,
   await expect(cut.getByTestId('production-note')).toContainText('never went on air', { timeout: 40_000 });
   await expect(cut.getByTestId('live-card-state').first()).toHaveText('Off air', { timeout: 30_000 });
   expect(await plays(air), 'nothing of it aired').toBe('1');
+
+  // Unpublished elsewhere afterwards: it asks once more and works as a show that is not published.
+  await unpublishForCleanup(page);
+  await expect(cut.getByTestId('dock-unpublished')).toBeVisible({ timeout: 60_000 });
+  await expect(cut.getByTestId('dock-checking')).toHaveCount(0);
+  await scoreRow(cut).getByTestId('dock-take').click();
+  await expect(cut.getByTestId('live-card-state').first()).toHaveText('Up, not live');
   await cut.context().close();
   await air.context().close();
 });

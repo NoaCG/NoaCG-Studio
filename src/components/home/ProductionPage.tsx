@@ -1618,11 +1618,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // closed before its save went out (home/useHeldPublication.ts).
   const publicationFound = useRef<(shows: Show[]) => void>(setShows);
   const publication = publicationWords(
-    useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound, waits: dock && backendConfigured && authStatus !== 'signed-out', online: !offline }),
+    useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound, waits: dock && backendConfigured && authoringAllowed && authStatus !== 'signed-out', online: !offline }),
   );
   /** Why the Live dock starts nothing yet, or null (#4989). */
   const dockShut = useRef<string | null>(null);
   dockShut.current = publication.refusal;
+  // "Still checking" said for a press goes with the check, so it never stands over what came of it.
+  useEffect(() => {
+    const said = publication.refusal;
+    if (said) return () => setNote((was) => (was?.endsWith(said) ? null : was));
+  }, [publication.refusal]);
   const { unpublished: unpublishedChanges, edited: editedDesigns, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
   // EXPECTED FOR THIS SESSION ONLY (playout-workflow-simplification D4): an output seen since this
   // page opened and then gone is lost, in red; yesterday's OBS is never expected today, so a page
