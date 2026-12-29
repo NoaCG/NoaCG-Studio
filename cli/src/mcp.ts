@@ -23,7 +23,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { z } from 'zod';
 import { resolveKey } from './auth.js';
-import { BridgeClient } from './bridgeClient.js';
+import { BridgeClient, COMPONENT_EDITED } from './bridgeClient.js';
 import { closeBrowser } from './browser.js';
 import { cliVersion, keptPageFolder, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
@@ -384,7 +384,7 @@ async function validate(input: Input): Promise<Result> {
     const read = pkg.ograf!;
     const result = await ografBench(b, read, await packageEntries(bytes), { screenshot: !!input.screenshots, background, backgroundArg: MCP_ARGS.background });
     const errors = [...read.errors.map((e) => `ograf-manifest: ${e}`), ...result.errors];
-    const content: Content = text(`${errors.length ? 'FAIL' : 'OK'} - third-party OGraf Graphic ${String(read.manifest.id ?? '')}\n${errors.map((e) => `- ERROR ${e}`).join('\n')}\nHost: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}\n${describeInspection({ ...read.contract, stateGroups: [] })}`);
+    const content: Content = text(`${errors.length ? 'FAIL' : 'OK'} - third-party OGraf Graphic ${String(read.manifest.id ?? '')}\n${[...errors.map((e) => `- ERROR ${e}`), ...(pkg.componentEdited ? [`- WARN ${COMPONENT_EDITED}`] : [])].join('\n')}\nHost: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}\n${describeInspection({ ...read.contract, stateGroups: [] })}`);
     if (result.screenshot) content.push(image(result.screenshot));
     return { content, isError: errors.length > 0 };
   }

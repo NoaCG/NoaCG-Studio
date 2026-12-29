@@ -8,7 +8,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
 import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs } from './_helpers';
-import { hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
+import { dataRead, hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
@@ -18,9 +18,14 @@ async function openDock(browser: Browser, id: string, permanent = false): Promis
   await installDoor(context);
   const dock = await context.newPage();
   await signInAs(dock, E2E_EMAIL, E2E_PASSWORD);
+  const read = dataRead(dock);
   await dock.goto(permanent ? '/app#/dock' : `/app#/dock/${encodeURIComponent(id)}`);
   if (permanent) await dock.locator(`[data-testid="dock-home-choice"][data-id="${id}"]`).click({ timeout: 60_000 });
   await expect(dock.getByTestId('dock-cards')).toBeVisible({ timeout: 60_000 });
+  // A new device can read the account before the publish has reached it. The dock then says "Not published"
+  // until it has asked the server, and a press stays on this page.
+  await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0, { timeout: 30_000 });
+  await read;
   return dock;
 }
 const scoreRow = (dock: Page) => dock.getByTestId('dock-cue').filter({ has: dock.getByText(SCORE, { exact: true }) });

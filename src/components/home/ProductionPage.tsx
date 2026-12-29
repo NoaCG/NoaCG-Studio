@@ -134,7 +134,7 @@ import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
-import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
+import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -398,6 +398,8 @@ import { isImageAsset } from '../../assets/assetUtils';
 import BrandLogo from '../BrandLogo';
 import { publishActions, publishFacts, publishedFacts, useProductionPublish } from './useProductionPublish';
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
+import RemovalQuestion from './RemovalQuestion';
+import { removalCues } from '../../control/removalAir';
 import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
@@ -5260,8 +5262,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sendNext = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
   const outLive = () => verbs.out(view);
 
-  /** Play a named graphic off air, if it is up (a removal goes through this first). */
-  const takeOffAir = verbs.takeOff;
   /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
    *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
   const stopTakes = (): { taken: ServerTakeOut[]; cut: TakesCut } => {
@@ -5710,23 +5710,45 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // ── AUTHORING THE RUNDOWN (home/useRundownAuthoring.ts): its edits, the clipboard, the pictures and
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
-    refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, savedShow, editIds, removeCues, cutIds,
+    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, savedShow, editIds, removeCues, cutIds,
     newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
-    id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
+    id, show, setShows, setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
-    backendConfigured, user, openSignIn, offAir: takeOffAir,
+    backendConfigured, user, openSignIn,
+    removalAir: () => ({
+      cues: cuesRef.current,
+      items: playoutItems,
+      graphicNames: new Map([...graphicByPoolId].map(([poolId, g]) => [poolId, g.name])),
+      liveCue: session.air.get().liveCue,
+      onAir: serverPlayout.ownership.get().onAir,
+      takingGraphic: (graphic) => takesOut.get().get(graphic),
+      takingCue: (cueId) => serverTakes.waits(cueId) || outTakes.mayBeOn(cueId) || vmixCueUnsure(serverPlayout.ownership.get(), cueId),
+      known: airKnown.current,
+      published: !!hostedSlug,
+      practice: practised !== null,
+    }),
+    offAir: async (graphic) => {
+      const older = takesOut.before(graphic);
+      const { ok } = await verbs.outGraphic(graphic);
+      if (ok) older();
+      return ok;
+    },
     // Before its row goes, a vMix clip is cut: the answer is then the player read empty, while a fade
     // could still be given up with no row left to stop the clip from.
     serverOut: async (cue) => {
-      if (playoutItemFor(cue)?.adapter !== 'vmix') return (await playoutVerb(cue, 'out', 'Out')) === true;
-      const outcome = await serverVerb(cue, 'out', 'Out', { cut: true });
+      const outcome = await serverVerb(cue, 'out', 'Out', playoutItemFor(cue)?.adapter === 'vmix' ? { cut: true } : {});
       if (outcome && pageCanDispatch()) setNote(outcome.note);
-      return !!outcome?.ok;
+      // `gone`: something else plays there by now. `unheld` alone says nothing of what is on air.
+      return !!outcome && (outcome.ok || !!outcome.gone);
     },
     toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
+  // The delete that waits for its answer (control/removalAir.ts), for as long as this production has one of
+  // its cues: another page may have removed them, and an Undo that brings them back is not asked.
+  const removal = authoring.removalAsk?.showId === show.id && removalCues(authoring.removalAsk, cues).length > 0 ? authoring.removalAsk : null;
+  if (authoring.removalAsk && !removal) authoring.setRemovalAsk(null);
   /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
   const writeDeviceCue: typeof writeRundown = (...edit) => {
     const save = writeRundown(...edit);
@@ -7563,6 +7585,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           <div className="pd-status-msgs">
             {!sub && productionNote}
             <div ref={rundownFeedback} className="pd-rundown-feedback" />
+            {!sub && removal && <RemovalQuestion ask={removal} cues={cues} graphicByPoolId={graphicByPoolId} items={playoutItems} onYes={() => void confirmRemoval()} onNo={() => authoring.setRemovalAsk(null)} />}
           </div>
         </div>
 
@@ -8110,6 +8133,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         removeCue={removeCue}
         removeCues={removeCues}
         removeGraphic={removeGraphic}
+        removalAsks={removalAsks}
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
         duplicateCues={duplicateCues}

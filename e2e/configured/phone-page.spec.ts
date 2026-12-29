@@ -10,7 +10,7 @@ import { createClient } from '@supabase/supabase-js';
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
 import { deleteAccountByEmail, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, serviceRoleKey, SUPABASE_URL } from './_helpers';
-import { hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
+import { dataRead, hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
@@ -225,8 +225,10 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   const { id, output } = await publishHomeIce(page, true);
   const air = await openOutput(browser, output);
   const { phone } = await openLink(browser, id);
+  const read = dataRead(phone);
   await signInThere(phone);
   await unlock(phone);
+  await read;
   await card(phone).getByTestId('live-block-play').click();
   await expect(card(phone).getByTestId('live-card-state')).toHaveText(/^On air/);
   await row(phone, 'Penalty').getByTestId('phone-play').click();

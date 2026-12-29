@@ -50,11 +50,14 @@
         "stepCount": 1,
         "customActions": 0,
         "types": ["single-line"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "graphic.mjs",
           "hairline.ograf.json",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js"
         ]
@@ -203,11 +206,14 @@
           "number",
           "single-line"
         ],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "graphic.mjs",
           "house_match_board.ograf.json",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js",
           "spx-custom-actions.js"
@@ -259,11 +265,14 @@
         "stepCount": 2,
         "customActions": 5,
         "types": ["select", "single-line"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "arena_quiz.ograf.json",
           "graphic.mjs",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js",
           "spx-custom-actions.js"
@@ -325,11 +334,14 @@
         "stepCount": 5,
         "customActions": 0,
         "types": ["single-line"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "clean_steps.ograf.json",
           "graphic.mjs",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js"
         ]
@@ -387,10 +399,14 @@
         "stepCount": 1,
         "customActions": 0,
         "types": ["single-line"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "graphic.mjs",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/lottie.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js",
           "lib/lottie.min.js",
@@ -438,11 +454,14 @@
         "stepCount": 1,
         "customActions": 0,
         "types": [],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "graphic.mjs",
           "imported_svg_design.ograf.json",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js"
         ]
@@ -513,11 +532,14 @@
         "stepCount": 1,
         "customActions": 0,
         "types": ["boolean", "color-rrggbbaa", "single-line", "string"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_noacg", "v_spx"],
         "thumbnails": 0,
         "code": [
           "field_probe.ograf.json",
           "graphic.mjs",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js"
         ]
