@@ -655,7 +655,8 @@ Full Court in SPX's own renderer, the same in both languages:
 - An example or a cue's saved value with a comma airs as it stands until somebody types.
 - SPX's text box has no up and down arrows and takes letters.
 - A rundown made from an earlier package keeps its number boxes. Take both folders of a new export.
-- The package with both formats keeps a number box on its HTML page, which is the source an agent
-  edits; its README says so. So does a CasparCG single file whose page has a definition of its own.
+- The package with both formats and the OGraf export keep a number box on their HTML page, which is
+  the source NoaCG and agents edit. In SPX, add the OGraf graphic or take the SPX export.
+- So does a CasparCG single file whose page has a definition of its own.
 - Data without SPX's `epochID` on a page that SPX has not played an item on, such as SPX's API or a
   CasparCG client, is left as sent.

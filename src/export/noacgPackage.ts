@@ -17,7 +17,8 @@
 // regenerates the OGraf half. The manifest's `v_noacg.sourceHash` is the hash of the three
 // source FILES as written, so a reader can tell a stale generated half from a fresh one.
 //
-// It is a composition of the two existing targets, never a third way to build either: the SPX
+// It is a composition of the two existing targets, never a third way to build either
+// (targets/ograf.ts `addOgrafWithSources`, which the live OGraf export uses too): the SPX
 // half is `buildStarterInto` (the `spx` target's own writer) and the OGraf half is
 // `addOgrafPackage` (the `ograf` target's own writer, told to share `js/gsap.min.js` instead of
 // shipping a second copy under `lib/`). Both gates run: the OGraf manifest and package checks
@@ -26,15 +27,9 @@
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../model/types';
 import type { ControlEntry } from '../model/library';
-import { sourceHash } from '../model/contentHash';
-import { buildStarterInto, spxLayerFor, withPlayoutLayer } from './targets/spxStarter';
 import { withGoogleFontLicences } from './googleFontLicences';
-import {
-  addOgrafPackage,
-  noacgSourcePaths,
-  noacgVendorBlock,
-  type OgrafPackageOptions,
-} from './targets/ograf';
+import { spxLayerFor, withPlayoutLayer } from './targets/spxStarter';
+import { addOgrafWithSources, type OgrafPackageOptions } from './targets/ograf';
 import { projectFormatReadme, spxReadme } from './common';
 import { slug } from '../model/slug';
 import { onAirGuideMd } from './onAirGuide';
@@ -62,26 +57,9 @@ export async function addGraphicPackage(
   // The bridge's package door does not go through target.build: a Google font picked before
   // #3080 gains its licence here too (#3104).
   const own = await withGoogleFontLicences(template);
-  // The SPX half plays on the layer the SPX export gives the same graphic (spxLayerFor), so two
-  // packages in one SPX 1.4 rundown no longer all land on Solo's layer 5 (#1048). The template's
-  // own layer travels in the NoaCG half (`v_noacg.playout`), which the importer reads back.
-  template = withPlayoutLayer(own, spxLayerFor(own));
-  await buildStarterInto(root, template, { entries: opts.entries });
-  const source = noacgSourcePaths(template);
-  const [html, css, js] = await Promise.all(
-    [source.html, source.css, source.js].map((path) => root.file(path)?.async('string') ?? Promise.resolve('')),
-  );
-  await addOgrafPackage(root, template, 'live', {
-    lib: SHARED_LIB,
-    noacg: noacgVendorBlock(template, {
-      source,
-      sourceHash: sourceHash({ html, css, js }),
-      playout: { playlayer: own.settings.playlayer, webplayout: own.settings.webplayout },
-    }),
-    thumbnail: opts.thumbnail,
-  });
+  await addOgrafWithSources(root, own, { ...opts, lib: SHARED_LIB });
   // One README for both doors (each half wrote its own; the last writer wins the name).
-  root.file('README.md', graphicPackageReadme(template));
+  root.file('README.md', graphicPackageReadme(withPlayoutLayer(own, spxLayerFor(own))));
   // buildStarterInto above wrote the panel, so the guide may name it.
   root.file('GETTING-ON-AIR.md', onAirGuideMd({ controlPanel: 'controlpanel.html' }));
 }

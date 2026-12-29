@@ -420,6 +420,18 @@ test('the bounds are this road\'s: an html zip past them is the native importer\
   // refused, never handed to the native importer, which reads without these bounds.
   const demo = minimal({ 'index.html': '<p>demo</p>', 'big.png': Buffer.alloc(L.fileBytes + 1) });
   assert.match(await reason(await zipOf(demo)), /"pkg\/big\.png" is larger than 16 MB unpacked/);
+  // One of ours is the native importer's past a bound too, unless its component was changed by
+  // hand or cannot be read: making it again from its sources could lose that change.
+  const { componentHashOf } = await load(path.join(root, 'src/export/targets/ografImport.ts'));
+  const ours = async (component, more) => importForeignOgraf('ours.zip', await zipped(component, more));
+  const zipped = (component, more) => zipOf(new Map(Object.entries({
+    'x.html': '<p>', 'css/template.css': '', 'js/template.js': '', 'mine.mjs': component, ...more,
+    'x.ograf.json': JSON.stringify({ main: 'mine.mjs', v_noacg: { format: 'noacg-graphic', version: 1, type: 'lower-third', source: { html: 'x.html', css: 'css/template.css', js: 'js/template.js' }, componentHash: componentHashOf('one') } }),
+  }).map(([name, data]) => [name, Buffer.from(data)])), '');
+  const clip = { 'clip.mp4': Buffer.alloc(L.fileBytes + 1) };
+  assert.equal(await ours('one', clip), null);
+  assert.match((await ours('two', clip)).reason, /"clip\.mp4" is larger/);
+  assert.match((await ours(Buffer.alloc(L.fileBytes + 1), {})).reason, /"mine\.mjs" is larger/);
 });
 
 test('a foreign entry passes the gate on its record, is refused in a pack, and leaves by OGraf alone', async () => {

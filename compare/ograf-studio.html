@@ -3,9 +3,11 @@
   NOACG AND OGRAF STUDIO (/compare/ograf-studio, docs/work-specs/seo/spec.md AC-6). What OGraf
   Studio does well, what NoaCG does, and how to use them together. Every claim about OGraf Studio
   links its own repository (github.com/zerodensity/ograf-studio: README, docs/USER_GUIDE.md,
-  docs/AI_AUTHORING.md on the stable branch), read on 2026-12-04; ografstudio.org did not answer
-  from the session that wrote this, so nothing here rests on it. Re-read them when a fact here may
-  have changed. NoaCG's side is docs/OGRAF.md and docs.html (#export).
+  docs/AI_AUTHORING.md, docs/releases/0.50.0.md on the stable branch), read on 2026-12-28 at
+  version 0.50.0. The two "Into" rows are what was seen that day with that version: Hairline from
+  /ograf through File > Import OGraf, and its Lower Third recipe, exported as an OGraf ZIP, through
+  NoaCG Studio's Import graphics. Re-read and re-run when a fact here may have
+  changed. NoaCG's side is docs/OGRAF.md and docs.html (#export).
   The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes, no
   superlatives, and nothing said against OGraf Studio.
 -->
@@ -16,7 +18,7 @@
   <title>OGraf Studio and NoaCG: how they compare and work together - NoaCG Studio</title>
   <meta
     name="description"
-    content="OGraf Studio is an open source editor for EBU OGraf graphics. NoaCG Studio makes graphics in the browser, plays them, and exports OGraf and five other formats. What each does, and how to use them together."
+    content="OGraf Studio is an open source editor and live playout tool for EBU OGraf graphics. NoaCG Studio makes graphics in the browser, plays them, and exports OGraf and five other formats. What each does, and how to use them together."
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/compare/ograf-studio" />
@@ -42,8 +44,8 @@
       <h1>OGraf Studio and NoaCG Studio</h1>
       <p class="lede">
         OGraf Studio, published on GitHub by Zero Density, is an open source editor for broadcast graphics in the
-        EBU OGraf format. NoaCG Studio makes broadcast graphics in the browser, plays them, and
-        exports them to OGraf and other systems. Both write OGraf packages, so their graphics can
+        EBU OGraf format, with live playout. NoaCG Studio makes broadcast graphics in the browser,
+        plays them, and exports them to OGraf and other systems. Both write OGraf packages, so their graphics can
         meet in one OGraf renderer.
       </p>
     </div>
@@ -62,6 +64,9 @@
           <li><strong>Data.</strong> Operator fields, structured GDD objects and rules, and data
             connections that read JSON or CSV over HTTP
             (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#data-connections" rel="noopener">Data connections</a>).</li>
+          <li><strong>Live playout.</strong> A transparent output for OBS or vMix, and a Dock in the
+            browser where an operator checks a graphic in Preview and takes it to Program
+            (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/releases/0.50.0.md" rel="noopener">0.50.0 release notes</a>).</li>
           <li><strong>AI with editable results.</strong> A built-in AI chat and external agents
             over MCP work on the same layers an operator can then edit
             (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/AI_AUTHORING.md" rel="noopener">AI authoring</a>).</li>
@@ -72,9 +77,8 @@
             <a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#export-video-and-png-sequences" rel="noopener">Export video</a>).
             Exports also load in Nodos through an ElectroNode
             (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#load-an-exported-graphic-in-nodos" rel="noopener">Nodos</a>).</li>
-          <li><strong>Runs on your own machine.</strong> One downloadable server for Windows x64
-            or Linux x64 and ARM64, opened in a browser, with no Node.js to install. It is open
-            source under AGPL-3.0
+          <li><strong>Runs on your own machine.</strong> One downloadable server for Windows,
+            macOS or Linux, opened in a browser, with no Node.js to install. It is open source under AGPL-3.0
             (<a href="https://github.com/zerodensity/ograf-studio" rel="noopener">README</a>).</li>
         </ul>
       </section>
@@ -104,10 +108,15 @@
             renderer can play graphics from each in the same show. NoaCG's packages have played
             in SPX Graphics 1.4.1 and in SuperFly.tv's OGraf server; see
             <a href="/ograf">OGraf</a>. Test in your own renderer before air.</span></li>
-          <li><strong>Into OGraf Studio</strong><span>Export a NoaCG graphic with the OGraf
-            target and open it in OGraf Studio with <strong>File &rarr; Import OGraf</strong>.
-            Its import is a best-effort conversion and lists what it kept. This route has not
-            been tried here yet.</span></li>
+          <li><strong>Into OGraf Studio</strong><span><strong>File &rarr; Import OGraf</strong>
+            opens a NoaCG package with its name, size and text fields, but without the design.
+            Tried with Hairline and OGraf Studio 0.50.0 on 28 December 2026. To change the design,
+            open it in NoaCG.</span></li>
+          <li><strong>Into NoaCG</strong><span>In NoaCG Studio, <strong>Import graphics</strong>
+            opened a lower third exported from OGraf Studio 0.50.0 with its name, size and fields,
+            and added it to a production. The package is kept as it is, so its design is still
+            edited in OGraf Studio. Tried on 28 December 2026. Playing it from NoaCG's
+            output has not been tried yet.</span></li>
           <li><strong>Beside other systems</strong><span>Where a show also needs CasparCG, SPX,
             OBS, vMix, LiveOS or H2R Graphics, NoaCG exports the same graphic for each, or plays
             it from its own output URL.</span></li>
@@ -120,11 +129,13 @@
 
       <section id="sources">
         <h2>Sources</h2>
-        <p>The statements about OGraf Studio come from these pages, read on 4 December 2026:</p>
+        <p>The statements about OGraf Studio come from these pages, read on 28 December 2026 at
+          version 0.50.0:</p>
         <ul>
           <li><a href="https://github.com/zerodensity/ograf-studio" rel="noopener">OGraf Studio README on GitHub</a></li>
           <li><a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md" rel="noopener">Using OGraf Studio</a></li>
           <li><a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/AI_AUTHORING.md" rel="noopener">AI authoring</a></li>
+          <li><a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/releases/0.50.0.md" rel="noopener">OGraf Studio 0.50.0 release notes</a></li>
         </ul>
         <p><a href="/compare">Other comparisons</a></p>
       </section>
