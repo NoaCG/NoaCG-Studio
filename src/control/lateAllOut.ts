@@ -32,7 +32,7 @@ export interface LateAllOut {
   late: boolean;
   /** The log has just been read for the next attempt. */
   fresh: boolean;
-  /** No read of the log before this: the last one got no answer. */
+  /** The last read got no answer: before this, a batch's first copy leaves without a read. */
   readAgain: number;
   /** Put on air after the press: left out of the rest of this All out. */
   left: Set<string>;

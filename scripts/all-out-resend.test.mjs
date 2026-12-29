@@ -413,8 +413,12 @@ test('an All out of several batches pressed offline: each is judged as it leaves
     second: { count: 8, lost: (copy) => copy <= 3 || copy === 5 || copy === 6, takes: 'G5', at: 4_500, moved: true },
     // The first copy lands, its answer is lost, and the page hears its own rows before the next copy.
     heard: { count: 2, lost: (copy) => copy <= 4, takes: 'G0', at: 5_000, landsUnanswered: true },
+    // The same with the graphic in the second batch.
+    heardEight: { count: 8, lost: (copy) => copy <= 4, takes: 'G5', at: 5_000, landsUnanswered: true },
+    // The second batch's read and first copies go unanswered, then the graphic is taken.
+    retried: { count: 8, lost: (copy) => copy <= 4 || copy === 6 || copy === 7, unread: 2, takes: 'G5', at: 8_300, moved: true },
   };
-  const state = Object.fromEntries(Object.entries(shows).map(([slug, show]) => [slug, { ...show, copies: 0, went: [], monitor: [], rows: [] }]));
+  const state = Object.fromEntries(Object.entries(shows).map(([slug, show]) => [slug, { ...show, copies: 0, reads: 0, went: [], monitor: [], rows: [] }]));
   const headOf = (s) => {
     const on = Object.fromEntries(names(s.count).map((g) => [g, { rev: 1, on: true }]));
     for (const { graphic, msg, seq } of s.rows) if (msg.t === 'play' || msg.t === 'stop') on[graphic] = { rev: seq, on: msg.t === 'play' };
@@ -428,7 +432,7 @@ test('an All out of several batches pressed offline: each is judged as it leaves
       const s = state[args.p_slug];
       const answer = async () => {
         if (name === 'control_show_resolve') return ok({ id: args.p_slug, title: 'P', epoch: EPOCH, ...headOf(s), all_out_once: true });
-        if (name === 'control_tail_seq') return ok({ epoch: EPOCH, rows: s.rows.filter((r) => r.seq > args.p_after), head: headOf(s) });
+        if (name === 'control_tail_seq') return (s.reads += 1) === s.unread ? nobody : ok({ epoch: EPOCH, rows: s.rows.filter((r) => r.seq > args.p_after), head: headOf(s) });
         if (name !== 'control_send_seq') return { data: null, error: { message: `no ${name} here`, code: 'PGRST202' }, status: 404 };
         s.copies += 1;
         if (s.landsUnanswered && s.copies === 1) s.rows = args.p_items.map((item, i) => ({ ...item, id: 11 + i, seq: 11 + i, created_at: new Date().toISOString() }));
@@ -448,8 +452,9 @@ test('an All out of several batches pressed offline: each is judged as it leaves
     const came = await m.sendControlVerbs({ slug, showId: slug, batches: batchesOf(names(s.count)), allOut: true, applyHere: (items) => s.monitor.push(...new Set(items.map((i) => i.graphic))) });
     stop();
     assert.deepEqual([came.skipped, came.newer], [[s.takes], [s.takes]], slug);
-    if (s.landsUnanswered) return assert.deepEqual(s.went, [], `${slug}: its own rows ended it`);
-    assert.deepEqual(s.went, names(s.count).filter((g) => g !== s.takes), `${slug}: what went`);
-    if (!s.moved) assert.ok(!s.monitor.includes(s.takes), `${slug}: this page's own monitor keeps it`);
+    // What its own rows said had landed needs no further copy.
+    const rest = names(s.count).slice(s.landsUnanswered ? 4 : 0);
+    assert.deepEqual(s.went, rest.filter((g) => g !== s.takes), `${slug}: what went`);
+    if (!s.moved && rest.includes(s.takes)) assert.ok(!s.monitor.includes(s.takes), `${slug}: this page's own monitor keeps it`);
   }));
 });

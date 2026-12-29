@@ -2329,6 +2329,7 @@ async function sendControlVerbOnce(opts: {
       // An All out learnt from its own row, not from an answer: what stands on air over it is read here.
       const { lateAllOut: newest } = opts;
       if (newest) {
+        if (Date.now() >= newest.mark.at + RESEND_WINDOW_MS) newest.late = true;
         await readNewer(opts.slug, newest);
         sent.skipped = Object.keys(sender?.base ?? {}).filter((graphic) => newest.named.has(graphic));
       }
@@ -2507,9 +2508,11 @@ async function sendControlVerbsOnce(
         if (newest) newest.late = true;
       }
       // Read here for a batch after the first, before this page's own monitor follows it.
-      if (newest?.late && index > 0) {
-        await readNewer(one.slug, newest, pressStop);
-        newest.fresh = true;
+      if (newest && index > 0) {
+        if (newest.late) {
+          if (Date.now() >= newest.readAgain) await readNewer(one.slug, newest, pressStop);
+          newest.fresh = true;
+        }
         items = batch.filter((item) => !newest.left.has(item.graphic));
         sent.skipped.push(...new Set(batch.filter((item) => !items.includes(item)).map((item) => item.graphic)));
       }
@@ -2696,7 +2699,8 @@ export function logMark(slug: string): LogMark | null {
  *  the rows read so far say is all there is, and All out goes on as it always did. */
 async function readNewer(slug: string, all: LateAllOut, signal?: AbortSignal): Promise<void> {
   const { epoch, seq } = all.mark;
-  if (epoch === null || seq === null || Date.now() < all.readAgain) return;
+  if (epoch === null || seq === null) return;
+  all.readAgain = 0;
   const cut = new AbortController();
   const ended = new Promise<null>((resolve) => cut.signal.addEventListener('abort', () => resolve(null), { once: true }));
   const end = () => cut.abort();
@@ -2707,7 +2711,7 @@ async function readNewer(slug: string, all: LateAllOut, signal?: AbortSignal): P
   try {
     for (let after = seq; ; after = rows[rows.length - 1].seq) {
       const tail: SeqTail<SeqLogRow> | null = await Promise.race([hostedControlTailSeq(slug, after, epoch, cut.signal), ended]);
-      // No answer: the other batches do not wait for one too, only the next copy asks again.
+      // No answer: the batches that leave next do not wait for one too before their first copy.
       if (!tail) all.readAgain = Date.now() + RESEND_WINDOW_MS;
       if (!tail || tail.reset || tail.epoch !== epoch) break;
       rows.push(...tail.rows);
