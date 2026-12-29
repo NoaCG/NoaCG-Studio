@@ -7,6 +7,7 @@ import { readTable, readTables, toCsv, xlsxFile } from '../src/tables.mjs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { setValues } from '../src/handedit.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { fault, readRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
@@ -242,6 +243,18 @@ test('no edit of a table puts the numbers of one person beside the name of anoth
   await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9', 'Rank,Name,Role/1,Ana,14/2,Ben,14'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '14', /^$/);
   await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/2,Ana,9', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /shows Ben now and not Ana/);
   await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f0': 'ANA V.' }, gone: true }], 'ANA V.', '10', /the table before is not there to compare/);
+  // After a stop an agent gives it another row, and keeps all the rest of what is written there.
+  await play(['#,Name,Role/1,Ana,1/2,Kim,0/3,Lee,0', '#,Name,Role/1,Lee,2/2,Kim,0/3,Bo,0']);
+  const [link] = Object.values(linked());
+  assert.ok(link.last && link.of);
+  await setValues(path.join(project, one), 'index.html', { f0: 'Kim', f1: '0' });
+  fs.writeFileSync(data, JSON.stringify({ [one]: { ...link, row: { column: 'Name', value: 'Kim' } } }));
+  for (const [bo, notice] of [[0, null], [1, null]]) {
+    file(link.table, `#,Name,Role\n1,Lee,2\n2,Kim,1\n3,Bo,${bo}\n`);
+    await bench.own.refresh(link.table);
+    assert.deepEqual([await values(one), (await bench.view()).notice], [{ f0: 'Kim', f1: '1' }, notice]);
+  }
+  assert.doesNotMatch(fs.readFileSync(data, 'utf8'), /"(last|of)"/);
   // A place can be written with letters.
   for (const [column, place] of [['Rank', '1st'], ['Lane', 'Lane A'], ['Country', 'FIN']]) {
     const [before, after] = ['Ana,10/2,Ben,8', 'Zoe,14/2,Ben,9'].map((rows) => `${column},Name,Role/${place},${rows}`);

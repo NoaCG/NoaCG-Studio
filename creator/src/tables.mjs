@@ -313,6 +313,18 @@ export function placeOf(rows, mark) {
   return fits[0];
 }
 
+/** What a connection means, to know whether an agent gave the graphic another row since. */
+export const meantBy = ({ row, cells, columns }) => JSON.stringify([row?.column, row?.value, row?.who?.value, row?.cells, cells, columns]);
+
+/** What a table gave a graphic, or gave it last when nothing was taken since.
+ *  @returns {Record<string, string>|undefined} */
+export function gave(rows, about, link) {
+  const { last, of } = link;
+  if (last && of === meantBy(link)) return last;
+  // Kept by an earlier Creator, without what it was for.
+  try { return valuesFrom(rows, about, link); } catch { return of ? undefined : last; }
+}
+
 /** The name in the row that a connection without one means, by the table or as it was when the graphic last took something. */
 export function nameIn(rows, about, { row, ...link }) {
   if (!row || row.cells || row.who || row.from) return row?.from ?? null;
@@ -484,9 +496,8 @@ export function valuesFrom(rows, about, link) {
  */
 export function changedValues(before, after, about, link, values, next = link) {
   const now = valuesFrom(after, about, next);
-  let old = link.last;
   // It can have taken nothing for a while. Then what it was filled with last tells what the table changed.
-  if (!old) try { old = valuesFrom(before, about, link); } catch { old = {}; }
+  const old = gave(before, about, link) ?? {};
   // An agent may have written a number where the table has text.
   const held = (field) => String(values[field] ?? '');
   const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
@@ -549,16 +560,16 @@ export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
   const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).length && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand, beside }]) => [graphic, {
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, of, hand, beside }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
     ...(words(cells) && { cells }),
-    ...(words(last) && { last }),
+    ...(words(last) && { last, ...(typeof of === 'string' && { of }) }),
     ...(words(hand) && { hand }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row: rowIn(row) }),
     // A second table gives only the values that are named.
-    ...(typeof beside?.table === 'string' && words(beside.cells) && { beside: { table: beside.table, cells: beside.cells, ...(words(beside.last) && { last: beside.last }), ...(words(beside.hand) && { hand: beside.hand }) } }),
+    ...(typeof beside?.table === 'string' && words(beside.cells) && { beside: { table: beside.table, cells: beside.cells, ...(words(beside.last) && { last: beside.last, ...(typeof beside.of === 'string' && { of: beside.of }) }), ...(words(beside.hand) && { hand: beside.hand }) } }),
   }]));
 }
 const rowIn = ({ who, ...row }) => ({ ...row, ...(!row.cells && typeof who?.column === 'string' && typeof who.value === 'string' && { who }) });

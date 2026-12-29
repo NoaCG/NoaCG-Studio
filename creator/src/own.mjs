@@ -15,7 +15,7 @@ import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown }
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, nameIn, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, gave, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, meantBy, nameIn, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -47,8 +47,6 @@ function byHandStill(hand, now, cells) {
   return { kept, named: kept.filter(([field]) => cells[field] !== undefined) };
 }
 const same = (one, two) => String(one ?? '').trim().toLowerCase() === String(two ?? '').trim().toLowerCase();
-/** What a table gave a graphic, or gave it last when nothing was taken since. */
-function gave(rows, about, link) { try { return link.last ?? valuesFrom(rows, about, link); } catch { return undefined; } }
 /** Names the fields that keep a value from the table before, because the new one has nothing for them: they would
  *  be old beside new ones. When nobody knows what that table gave, it names every field that is left. */
 function stays(about, had, values, held) {
@@ -313,6 +311,7 @@ export class Own {
       }
       const link = was?.table === table ? was : { table, ...(was?.beside && { beside: was.beside }) };
       delete link.last;
+      delete link.of;
       delete link.hand;
       let filled;
       try { filled = fill(rows, about, link); } catch (error) { throw new Error(`${error.message} The agent can connect them when you ask it to.`); }
@@ -389,6 +388,7 @@ export class Own {
       if (from.length) said.push(`Its values from ${this.bench.project.sources?.[links[graphic].beside.table]?.label ?? links[graphic].beside.table} are still those of ${list(from)}. Ask the agent to change that.`);
       links[graphic].row = one.mark;
       delete links[graphic].last;
+      delete links[graphic].of;
       delete links[graphic].hand;
       const values = valuesFrom(rows, about, links[graphic]);
       const gone = about.fields.filter(({ field }) => had && Object.hasOwn(had, field) && !Object.hasOwn(values, field)).map(({ field, title }) => title ?? field);
@@ -1031,7 +1031,7 @@ export class Own {
       const about = aboutPart(await graphicAbout(folder, entry), link, part);
       // Kept for as long as nothing is taken, and with it whom the graphic shows.
       const had = gave(before, about, part);
-      if (had) part.last = had;
+      if (had) Object.assign(part, { last: had, of: meantBy(part) });
       from = nameIn(before, about, part);
       const held = await valuesOf(folder, entry);
       const { row, was, now: is, there } = followedRow(before, after, about, part, other);
@@ -1045,6 +1045,7 @@ export class Own {
       const { values, kept } = changedValues(before, after, about, part, held, next);
       if (row) part.row = row;
       delete part.last;
+      delete part.of;
       const wrote = await this.#put(graphic, values);
       // Beside the values of another table, what was typed is named also when both tables say the same.
       if (other) for (const { field, title } of about.fields) if (part.hand?.[field] === String(held[field] ?? '') && now[field] !== undefined && now[field] !== part.hand[field] && !kept.includes(title ?? field)) kept.push(title ?? field);
