@@ -42,5 +42,8 @@ export function publicationWords(state: PublicationState): { line: string | null
 /** Why a press made on a page that has found the publication since is not kept on that page. */
 export const FOUND_SINCE = 'This show is published, so this press did not stay on this page. Press again.';
 
+/** Said as publishing stops, here or on another page; taken down when the addresses are back. */
+export const NOT_PUBLISHED = 'Not published any more. Publish again to use the same links.';
+
 /** Said as a page finds the publication with something up that only this page showed. */
 export const WAS_ONLY_HERE = 'This show is published. What was up here was only on this page and never went on air.';
