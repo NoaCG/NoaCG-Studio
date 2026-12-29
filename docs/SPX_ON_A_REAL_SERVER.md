@@ -657,6 +657,6 @@ Full Court in SPX's own renderer, the same in both languages:
 - A rundown made from an earlier package keeps its number boxes. Take both folders of a new export.
 - The package with both formats and the OGraf export keep a number box on their HTML page, which is
   the source NoaCG and agents edit. In SPX, add the OGraf graphic or take the SPX export.
-- So does a CasparCG single file whose page has a definition of its own.
+- A CasparCG single file whose page has a definition of its own keeps its number box too.
 - Data without SPX's `epochID` on a page that SPX has not played an item on, such as SPX's API or a
   CasparCG client, is left as sent.
