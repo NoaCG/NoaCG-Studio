@@ -5,7 +5,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
-import { defineVariant, lineClass } from './shared';
+import { defineVariant, lineClass, emptiedLinesCss } from './shared';
 
 export const lt12: TemplateVariant = defineVariant(
   {
@@ -82,7 +82,9 @@ ${chip}${mask(0)}
   font-weight: var(--display-weight);  /* the family's display weight */
   line-height: 1.12;               /* wrapped headlines stay compact */
   color: var(--text-color);        /* primary text color */
-}`,
+}
+
+${emptiedLinesCss()}`,
       hasAccent: false, // the accent moments are the chip and the panel border, not a bar element
       tokens: {
         labelTracking: '0.24em',

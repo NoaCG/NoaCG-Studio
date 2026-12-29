@@ -187,6 +187,12 @@ ${opts.container ?? '.lower-third-box'} {
   width: calc(2px * var(--scale));  /* a hairline, not a bar — the accent is elsewhere */
   background: var(--text-color);    /* the panel's own text colour… */
   opacity: 0.22;                    /* …at a whisper, so it separates without competing */
+}
+/* A person with no text left goes, gap and all, and the divider with them. */
+.lower-third-person:not(:has(.lower-third-mask > :not(:empty))),
+.lower-third-person:not(:has(.lower-third-mask > :not(:empty))) + .lower-third-divider,
+${opts.container ?? '.lower-third-box'}:not(:has(> .lower-third-divider + * .lower-third-mask > :not(:empty))) > .lower-third-divider {
+  display: none;
 }`
       : ''
   }`;
