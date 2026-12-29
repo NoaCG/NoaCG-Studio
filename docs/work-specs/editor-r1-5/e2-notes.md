@@ -296,8 +296,8 @@ pre-repair Chromium probe j-5212 then reproduced three additional defects.
   equivalent plain cue wrote Reveal at 0.10 and the full Out. Both tools now
   use the same visible cue starts as key edits, keep authored span limits,
   and refuse when a placement would have to begin in the repeat-only tail
-  or on its arriving flag. An ordinary arriving flag keeps its existing
-  final-millisecond behavior. This is the second derived cue-clock repair.
+  or on its arriving flag. An ordinary arriving flag kept its
+  final-millisecond behavior here; #4931 later made it the whole arriving cue. This is the second derived cue-clock repair.
 - **Unrelated anchor keys.** An ordinary anchor key could be set, copied
   and pasted before the loop edit, then all three operations refused on
   the same unrelated artwork. The exact loop interpreter now keeps those
