@@ -770,6 +770,19 @@ test('a joined save the browser has no room for leaves the other tab\'s, and onl
   assert.deepEqual(await stored(), b.shows());
 });
 
+for (const [what, raw] of [['text that does not read', '{"id'], ['a value that is no list', '{"a":1}']]) {
+  test(`a production is saved over ${what}`, async () => {
+    data.set(SHOWS, raw);
+    const a = await tab(setCode);
+    assert.equal(a.store.shows.upsertShows([oldShow('new')]), null);
+    await settled(a);
+    assert.deepEqual(JSON.parse(data.get(SHOWS)).map((show) => show.id), ['new']);
+    assert.equal(a.store.shows.renameShowChecked('new', 'Named').error, null);
+    await settled(a);
+    assert.equal(JSON.parse(data.get(SHOWS)).find((show) => show.id === 'new').name, 'Named');
+  });
+}
+
 test('a list whose records have no ids of their own, or that is gone or unreadable, is stored as the tab has it', async () => {
   const odd = [{ id: 'd', name: '1' }, { id: 'd', name: '2' }, { name: '3' }, { name: '4' }, { id: 'x', name: 'X' }];
   put(SHOWS, odd);
@@ -891,6 +904,14 @@ for (const form of ['text', 'records']) {
     b.store.shows.renameShowChecked('x', 'Mine');
     await settled(b);
     assert.equal((await rawIn(SHOWS)).x.cues[0].values.f0, '');
+    // So do a copy of such a production and one that a sync brings, new here or not.
+    put(SHOWS, [quiz]);
+    const c = await tab(setCode);
+    const { show } = c.store.shows.duplicateShowChecked('x');
+    c.store.shows.upsertShows([{ ...quiz, name: 'Pulled' }, { ...quiz, id: 'z' }]);
+    await settled(c);
+    const after = await rawIn(SHOWS);
+    assert.deepEqual(['x', 'z', show.id].map((id) => after[id].cues[0].values.f0), ['', '', '']);
   });
 
   test(`a save of productions that changes nothing writes nothing, stored as ${form}`, async () => {

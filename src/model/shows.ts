@@ -827,9 +827,9 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
   for (const show of list) {
     const untouched = show.teamId ? undefined : stored(show);
     if (untouched) { personal.push(untouched); continue; }
-    // W11 (interaction phase 6): no write leaves a hidden word on a cue carrying its question's
-    // words, whichever writer put it there (a press, a paste of an earlier copy, a duplicate, an
-    // edit). A no-op for a production with no hidden words.
+    // W11 (interaction phase 6): no production a save changes or adds keeps a hidden word on a cue
+    // carrying its question's words, whichever writer put it there (a press, a paste of an earlier
+    // copy, a duplicate, an edit). A no-op for a production with no hidden words.
     if (!show.deleted) scrubAudienceCues(show);
     if (show.teamId) writeTeamShow(show, draft?.showId === show.id ? draft.text : undefined);
     else personal.push(show);
