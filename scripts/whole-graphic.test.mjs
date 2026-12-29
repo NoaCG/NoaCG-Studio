@@ -371,6 +371,22 @@ test('a name typed over an empty cell is protected when that cell is lost', asyn
   }
 });
 
+test('the server knows a name typed over an empty cell once a page has read', async () => {
+  const w = world(DISTRICT);
+  await w.read({ ...HARBOUR, District: '' });
+  w.type('District', 'Harbour ward');
+  await w.read({ ...HARBOUR, District: '' });
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await w.read({ ...MILL, District: NA }, { blind: true }), {});
+});
+
+test('after Publish a shared name that turns empty holds the other graphic’s list too', async () => {
+  const w = world({ Bug: [['Team A', 'text'], ['Score A', 'number'], ['Sponsor', 'text']], Lineup: [['Team A', 'text'], ['Players', 'lines']] });
+  await w.read({ 'Team A': 'Larks', 'Score A': '1', Sponsor: 'Acme', Players: 'Ravi' });
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  assert.deepEqual(await w.read({ 'Team A': '', 'Score A': '1', Sponsor: NA, Players: 'Kofi' }, { blind: true }), {});
+  assert.equal(w.state.status.waiting.graphics.length, 2);
+});
+
 test('a press for a broken list does not let a name through that is lost at the next read', async () => {
   const w = world(DISTRICT);
   await w.read(HARBOUR);

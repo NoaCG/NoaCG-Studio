@@ -145,7 +145,8 @@ export function waitingGraphics(o: {
     const key = shownKey(g.graphic);
     const past = new Set([snapshot[key], letThrough.get(key)].flatMap((note) => note?.split('\n') ?? []));
     if (lostNames.length > 0 && lostNames.every((p) => past.has(p))) memory[key] = lostNames.join('\n');
-    for (const p of paths) if (lost(p)) remember(p);
+    // Also what the operator typed over an empty cell, for as long as that cell stays empty.
+    for (const p of paths) if (lost(p) || (read[p] !== undefined && read[p] === snapshot[p])) remember(p);
     const figures = new Set(g.fields.filter((f) => f.kind === 'lines' || f.kind === 'image').map((f) => f.path));
     return {
       g,
@@ -157,7 +158,7 @@ export function waitingGraphics(o: {
       strange: lostNames.length > 0 && !memory[key] ? paths.filter((p) => moves(p) && (figures.has(p) || hasLetter(read[p]))) : [],
       // Never read before and no data to ask: whether the names changed is not known.
       unknown: !shown && paths.every((p) => snapshot[p] === undefined) ? paths.filter((p) => read[p] === undefined) : [],
-      unread: !shown && paths.every((p) => last(p) === undefined) && [...names].some((p) => read[p] !== undefined),
+      unread: !shown && paths.every((p) => last(p) === undefined) && g.fields.some((f) => f.kind === 'text' && f.path !== null && read[f.path] !== undefined),
       named: g.fields.some((f) => f.kind === 'text' && f.path !== null),
     };
   });
