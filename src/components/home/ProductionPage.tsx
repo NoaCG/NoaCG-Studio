@@ -4024,12 +4024,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (cueId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
+      turned.picked();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, cancelDraft, setRangeIds],
+    [flushDraft, cancelDraft, setRangeIds, turned],
   );
   /** Hold a folder's header: its panel opens, and SPACE, TAKE and Out act on the folder. Its first cue
    *  becomes the selected cue behind it, so if the folder goes the cursor stays where it stood. */
@@ -4037,13 +4038,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (folderId: string, rowId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
+      turned.picked();
       const first = rundown.members.get(folderId)?.[0];
       if (first) setSelectedCueId(first.id);
       setSelectedFolderRow({ folderId, rowId });
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, rundown, cancelDraft, setRangeIds],
+    [flushDraft, rundown, cancelDraft, setRangeIds, turned],
   );
   /** A row clicked in the rundown. With shift, the range runs from the cursor to it and nothing else
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */

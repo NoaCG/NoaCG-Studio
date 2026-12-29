@@ -77,6 +77,8 @@ export interface TakeTurned {
   /** The cursor went to `target` by itself, as when the row it was on was removed (#5014): a press meant for
    *  the row before is held too, though the button now stands for another. */
   moved: (target: string) => void;
+  /** The operator picked a row, also the one the cursor had just gone to: the next press is meant for it. */
+  picked: () => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
   held: (target: string, at: number) => 'on' | 'off' | 'step' | 'moved' | null;
 }
@@ -121,6 +123,11 @@ export function takeTurned(now: () => number, times = TURN_TIMES): TakeTurned {
       if (drawn === null || drawn.target !== target) { jumpTo = target; return; }
       turnedAt = now();
       jumped = true;
+    },
+    picked: () => {
+      if (jumped) turnedAt = null;
+      jumped = false;
+      jumpTo = null;
     },
     held: (target, at) => {
       if (turnedAt === null || drawn === null || drawn.target !== target || at >= turnedAt + times.hold) return null;
