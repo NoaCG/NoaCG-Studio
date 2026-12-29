@@ -205,6 +205,29 @@ test('two tabs that never hear each other keep both edits', async ({ page, conte
   expect(await names(await fresh(context))).toEqual(['Board', 'Clock A', 'New A', 'New B', 'Strap B']);
 });
 
+test('two tabs of a library stored as text that never hear each other keep what both saved (#5012)', async ({ page, context }) => {
+  await deafen(context);
+  await open(page);
+  await seed(page);
+  const other = await fresh(context);
+  const add = (to: Page, name: string) => to.evaluate(async (called) => {
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { createShowNamedChecked } = await __noacgImport('/src/model/shows.ts');
+    const { createDefaultTemplate } = await __noacgImport('/src/templates/defaultTemplate.ts');
+    const error = createGraphic(createDefaultTemplate(), { name: called }).error ?? createShowNamedChecked(called).error;
+    if (error) throw new Error(error);
+  }, name);
+  await Promise.all([add(page, 'From A'), add(other, 'From B')]);
+  await rename(other, 'Strap', 'Renamed by B');
+  await label(page, 'Friday', 0, 'Labelled by A');
+  for (const each of [page, other]) await settleDurableWrites(each);
+  const later = await fresh(context);
+  expect(await byRecord(later)).toBe(false);
+  expect(await names(later)).toEqual(['Board', 'Clock', 'From A', 'From B', 'Renamed by B']);
+  expect(await labels(later, 'Friday')).toEqual(['Labelled by A', expect.any(String)]);
+  expect(JSON.parse(await library(later)).shows.map((s: { name: string }) => s.name).sort()).toEqual(['Friday', 'From A', 'From B', 'Saturday']);
+});
+
 test('a tab hears another tab’s edit, and reads only that record again', async ({ page, context }) => {
   await open(page);
   await seed(page);

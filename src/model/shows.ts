@@ -37,7 +37,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { findHeld, heldReader, readHeld, replaceHeld, sameStored, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
+import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
@@ -1039,9 +1039,11 @@ export function createShowNamedChecked(name: string): { show: Show; error: strin
     outputSetup: { v: 1, destinations: [] },
     updatedAt: nowIso(),
   };
-  const all = loadAllShows();
-  all.push(show);
-  return { show, error: saveAll(all) };
+  if (!canAuthorAccount()) return { show, error: 'Account editing is paused. Sign in again; pending work is preserved.' };
+  // The others as they are stored, not in the shape they are read in: a save counts a record that
+  // differs as edited, and would put this tab's copy of it over another tab's edit (#5012).
+  const all = readRecords(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]');
+  return { show, error: storePersonal(() => writeHeld(SHOWS_KEY, [...all, show])) };
 }
 
 /**

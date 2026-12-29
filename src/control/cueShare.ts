@@ -25,6 +25,15 @@
  * apart, and only where nothing else tries: a read the cloud did not answer is sync's own to repeat,
  * and a team read is its poll's (`PullOutcome` 'away').
  *
+ * A LOG ENDS WITH ITS PUBLICATION (#5070, whose rules these are). Stop publishing deletes it, and the
+ * next Publish starts an empty one at the same address. So a page forgets what an ended log held, and
+ * cues count as announced only once they were sent: the page that publishes announces what it holds
+ * when the save of the publication confirms. A page that followed all along, having never noticed the
+ * stop, may miss a save made in between. When it learns that its log is a new one it waits for that
+ * announcement, a press with it, and reads by itself if none comes (the publisher may be closed).
+ * Not before: the record names no address until that save, so the page would take itself for not
+ * published in the middle of the press.
+ *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
 import { canonicalJson } from '../model/ografTyped.ts';
@@ -49,6 +58,10 @@ export const TRY_MS = [1000, 4000, 15_000] as const;
 
 /** The wait before the one more read after an answered read that did not bring the announced cues. */
 export const LOOK_AGAIN_MS = 4000;
+
+/** The wait before a page reads by itself for a new log on which nothing was announced: well over the
+ *  few seconds in which the publisher's record is saved (its answer, the debounce and a sync pass). */
+export const NEW_LOG_WAIT_MS = 10_000;
 
 /** What a read came to: it brought this production in; it failed, and nothing else brings the save;
  *  or it failed or is still out, and something else does (sync's own retry, the team poll). */
@@ -87,6 +100,10 @@ export interface CueShare {
    *  False when the press goes without the save: the page says so, and never holds the show. Once a
    *  read has failed, one press that waited in full is enough: the next ones go at once. */
   settled: () => Promise<boolean>;
+  /** This production is not published any more: what its log held is gone with it. */
+  logEnded: () => void;
+  /** The log this page follows was replaced by a new one: what was saved meanwhile may be missing. */
+  logReplaced: () => void;
   /** Drop every announcement and read still waiting for its time (the page is going). */
   dispose: () => void;
 }
@@ -121,7 +138,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     hash: string | null;
     /** When it was announced, by this page's clock. */
     at: number;
-    /** The last read of it failed. */
+    /** The last read of it failed, or none was made: one that anybody makes after it settles it. */
     failed: boolean;
     /** A read brought this production in after it: a press waits for it no more, and says nothing. */
     read: boolean;
@@ -129,7 +146,11 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     lookedAgain: boolean;
     /** A press has waited in full for it. */
     waited: boolean;
+    /** Nothing was announced yet: the log is new, and what was saved before it is not known. */
+    unheard: boolean;
   }
+  const owing = (hash: string | null, unheard = false): Owed =>
+    ({ hash, at: now(), failed: unheard, read: false, tries: 0, lookedAgain: false, waited: false, unheard });
   let owed: Owed | null = null;
   let tryTimer: unknown = null;
   const dropTry = () => {
@@ -148,6 +169,11 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
 
   /** The read that is out, then the render of what it brought; null when none is. */
   let pulling: Promise<void> | null = null;
+  /** Presses waiting for a read to end, or for the announcement on a new log. */
+  const presses: (() => void)[] = [];
+  const answerPresses = () => {
+    for (const answer of presses.splice(0)) answer();
+  };
   let pullAgain = false;
   let reads = 0;
 
@@ -161,6 +187,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   /** What the last read came to, for the save still owed. */
   const conclude = (outcome: PullOutcome) => {
     if (holds() || !owed) return;
+    owed.unheard = false;
     owed.failed = outcome !== 'read';
     owed.read ||= outcome === 'read';
     if (outcome === 'refused' && owed.tries < TRY_MS.length) tryLater(TRY_MS[owed.tries++]);
@@ -177,9 +204,10 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     }
     const run = async () => {
       let outcome: PullOutcome;
+      let mine: number;
       do {
         pullAgain = false;
-        const mine = ++reads;
+        const read = (mine = ++reads);
         let giveUp: unknown;
         let givenUp = false;
         const answer = io.pull().catch((): PullOutcome => 'refused');
@@ -194,14 +222,15 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
         // Given up, it still ends one day: what it came to then counts, unless a newer read is out.
         if (givenUp) void answer.then(async (late) => {
           await io.rendered();
-          if (mine === reads) conclude(late);
+          if (read === reads) conclude(late);
         });
         await io.rendered();
       } while (pullAgain);
-      conclude(outcome);
+      if (mine === reads) conclude(outcome);
     };
     pulling = run().finally(() => {
       pulling = null;
+      if (!owed?.unheard) answerPresses();
     });
   };
 
@@ -220,11 +249,12 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     sayTimer = null;
   };
   const say = (mine: Said) => {
+    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
+    if (!sent) return;
     lastAnnounced = now();
     lastLog = mine.hash;
     ownAnnounced = mine.hash;
-    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
-    if (sent) void Promise.resolve(sent).catch(() => {
+    void Promise.resolve(sent).catch(() => {
       if (said !== mine || mine.arrived) return;
       // Whether it arrived is not known, so neither is what the log holds.
       if (lastLog === mine.hash) lastLog = null;
@@ -251,7 +281,22 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     say(said);
   };
 
+  /** An announcement still being tried keeps its tries, for the log that is there by then. */
+  const forget = () => {
+    lastLog = null;
+    ownAnnounced = null;
+  };
+
   return {
+    logEnded: forget,
+    logReplaced: () => {
+      forget();
+      owed = owing(null, true);
+      // One that is out started too early to count, and one queued behind it would.
+      reads += 1;
+      pullAgain = false;
+      tryLater(NEW_LOG_WAIT_MS);
+    },
     saved: () => {
       if (announceTimer !== null) return;
       const wait = lastAnnounced + ANNOUNCE_GAP_MS - now();
@@ -280,14 +325,15 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
       dropTry();
-      owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
+      owed = owing(hash);
       // Already what this page holds: nothing to pull.
       if (!holds()) pull();
+      else if (!pulling) answerPresses();
     },
     settled: () => {
       if (holds() || !owed || owed.read) return Promise.resolve(true);
       if (owed.failed && owed.waited) return Promise.resolve(false);
-      if (!pulling) {
+      if (!pulling && !owed.unheard) {
         if (tryTimer === null) return Promise.resolve(false);
         dropTry();
         pull();
@@ -296,9 +342,9 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       return new Promise<boolean>((resolve) => {
         const timer = io.setTimeout(() => {
           waitingFor.waited = true;
-          resolve(false);
+          resolve(holds());
         }, PRESS_WAIT_MS);
-        void pulling!.then(() => {
+        presses.push(() => {
           io.clearTimeout(timer);
           resolve(!owed?.failed || holds());
         });

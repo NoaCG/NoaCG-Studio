@@ -150,7 +150,7 @@ export function putChanges(store: IDBObjectStore, key: RecordKey, list: string, 
 
 /** The stored order after an edit: the edit's own, unless other tabs added records it does not know.
  *  Those stay where they are, and the edit's new ones go before or after the rest, as it put them. */
-function inOrder(base: HeldList, next: HeldList, entries: Map<string, Entry>): Map<string, Entry> {
+function inOrder<T>(base: HeldList, next: HeldList, entries: ReadonlyMap<string, T>): Map<string, T> {
   const own = (next.records as Rec[]).map((r) => r.id), mine = new Set(own);
   let order = own;
   if ([...entries.keys()].some((id) => !mine.has(id))) {
@@ -159,6 +159,19 @@ function inOrder(base: HeldList, next: HeldList, entries: Map<string, Entry>): M
     order = [...first, ...[...entries.keys()].filter((id) => !first.has(id))];
   }
   return new Map(order.flatMap((id) => { const entry = entries.get(id); return entry ? [[id, entry] as const] : []; }));
+}
+
+/** What one edit of a list stored as text, from `base` to `next`, makes of the records `stored` now:
+ *  what another tab stored meanwhile stays, unless the edit changed that very record. Null where a
+ *  record cannot be told from the others by its id. */
+export function joinEdit(stored: readonly unknown[], base: readonly unknown[], next: readonly unknown[]): readonly unknown[] | null {
+  if (![stored, base, next].every(storable)) return null;
+  const from = shareList(base, []), to = shareList(next, [from]);
+  const { changed, removed } = changes(from, to);
+  const records = new Map((stored as readonly Rec[]).map((record) => [record.id, record]));
+  for (const record of changed) records.set(record.id, record);
+  for (const id of removed) records.delete(id);
+  return [...inOrder(from, to, records).values()];
 }
 
 /** The record a stored value and its designs stand for, or null when it does not read. */
