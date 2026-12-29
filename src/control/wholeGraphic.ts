@@ -81,7 +81,7 @@ const hasLetter = (text: string | undefined): boolean => text !== undefined && /
 /**
  * The paths that name a graphic: its first words up to the first number or list after them, and each
  * later text that stands directly before a number, a list or a text without a letter ("Team B" before
- * its score). `textOf` answers a path's texts, the new one and the one before.
+ * its score). `textOf` answers a path's texts: the new one, the one before and the one on screen.
  */
 export function namePaths(fields: FollowedGraphic['fields'], textOf: (path: string) => readonly (string | undefined)[]): Set<string> {
   const names = new Set<string>();
@@ -140,7 +140,7 @@ export function waitingGraphics(o: {
   };
   const facts = graphics.map((g) => {
     const paths = pathsOf(g);
-    const names = namePaths(g.fields, (p) => [read[p], last(p)]);
+    const names = namePaths(g.fields, (p) => [read[p], last(p), shown?.(p)]);
     const lostNames = [...names].filter(lost);
     const key = shownKey(g.graphic);
     const past = new Set([snapshot[key], letThrough.get(key)].flatMap((note) => note?.split('\n') ?? []));

@@ -361,6 +361,16 @@ test('random reads by pages and the server, and Publish: one name never stands a
   assert.ok(waited > 1000, `${waited} reads waited`);
 });
 
+test('a name typed over an empty cell is protected when that cell is lost', async () => {
+  for (const lost of [{ District: NA }, {}]) {
+    const w = world(DISTRICT);
+    await w.read({ ...HARBOUR, District: '' });
+    w.type('District', 'Harbour ward');
+    assert.deepEqual(await w.read({ ...lost, Counted: '82.5', Candidates: MILL.Candidates }), {});
+    assert.equal(w.state.status.waiting.graphics.length, 1);
+  }
+});
+
 test('a press for a broken list does not let a name through that is lost at the next read', async () => {
   const w = world(DISTRICT);
   await w.read(HARBOUR);
