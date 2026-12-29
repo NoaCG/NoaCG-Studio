@@ -422,4 +422,16 @@ test('stop publishing on the production page takes the graphic off the open outp
     expect(await outputSlug(), 'the same output link').toBe(slug);
   }).toPass({ timeout: 60_000 });
   expect(await onOutput(), 'the output stays empty').toBe('off');
+
+  // A text corrected while it is stopped reaches a page that never noticed the stop, once it is
+  // published again (#5070): that page follows the new log at the same address.
+  await settleSync(page);
+  await press();
+  await page.getByTestId('page-stop-yes').click();
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 60_000 });
+  await page.getByTestId('cue-field-f0').fill('Corrected Name');
+  await settleSync(page);
+  await expect(other.getByTestId('cue-field-f0')).not.toHaveValue('Corrected Name');
+  await publishProduction(page);
+  await expect(other.getByTestId('cue-field-f0')).toHaveValue('Corrected Name', { timeout: 30_000 });
 });
