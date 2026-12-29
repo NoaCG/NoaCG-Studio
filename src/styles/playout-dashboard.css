@@ -34,8 +34,11 @@
      `hidden` that `.app` sets: a `hidden` box is still a scroll container that
      `scrollIntoView` or a focus change can scroll by script, which would move everything in
      it. A `clip` box cannot be scrolled by anything. */
-  height: calc(100vh - var(--account-notice-height, 0px));
-  height: calc(100dvh - var(--account-notice-height, 0px));
+  height: calc(100vh - var(--notice-height));
+  height: calc(100dvh - var(--notice-height));
+  /* On a phone `.app` is as tall as the window at least, which would put the verbs under a notice. */
+  min-height: 0;
+  padding-bottom: 0;
   overflow: clip;
   /* The header's own height. */
   --pd-header-h: 50px;
@@ -512,7 +515,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 14px 12px;
+  padding: 0 14px calc(12px + var(--alert-room, 0px));
 }
 /* A sub-page (Data, Audience) has no rail, so it takes the whole width rather than leaving a
    380px column of nothing beside it, and it scrolls inside the body the way the control area
@@ -1825,7 +1828,7 @@ span.pd-mv-name { cursor: default; }
 /* The DATA workspace: the production's own tables. */
 /* Content-sized like every other block on this surface (§2): a production with twelve datasets
    makes a long page, not a tall pane with its own bar. */
-.pd-data { min-width: 0; padding: 14px 16px 24px; }
+.pd-data { min-width: 0; padding: 14px 16px calc(24px + var(--alert-room, 0px)); }
 .pd-data-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .pd-data-head h2 { margin: 0; font-size: 16px; }
 .pd-data-head .hint { max-width: 560px; margin: 0; }
@@ -1851,7 +1854,7 @@ span.pd-mv-name { cursor: default; }
 /* THE AUDIENCE WORKSPACE. One row per submission, and the row is built around the fact that
    there are TWO texts in it: what was sent (evidence, never edited) and what would go on air
    (the operator's). The broadcast version leads, because that is what the decision is about. */
-.pd-audience { padding: 16px 18px 24px; }
+.pd-audience { padding: 16px 18px calc(24px + var(--alert-room, 0px)); }
 .pd-aud-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .pd-aud-open { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .pd-aud-open input { width: auto; }
@@ -2759,6 +2762,8 @@ span.pd-mv-name { cursor: default; }
 /* A community pack's credit (spec AC-5): the foot's last line, quiet. */
 .pd-credit { margin: 0; font-size: 11px; color: var(--text-dim); }
 
+.pd-verbs-room { display: none; }
+
 /* ── Phone (docs/PLAYOUT_DASHBOARD.md §3) ──────────────────────────────────────
    One column: header, the two monitors STILL SIDE BY SIDE (seeing preview and air together is
    the whole point of the surface), the cue list, the editor, and a fixed bottom verb bar. */
@@ -2795,6 +2800,8 @@ span.pd-mv-name { cursor: default; }
   .pd-editor { order: 3; margin: 10px 12px 0; }
   .pd-activity { order: 4; padding: 8px 12px 0; }
   .pd-verbs { order: 5; }
+  /* Above the bar: its gap, and the room a failed save's notice asks for (StorageAlertNotice.tsx). */
+  .pd-verbs-room { display: block; order: 5; flex: none; height: calc(10px + var(--alert-room, 0px)); }
   /* In ONE scrolling column nothing may take its height from leftover space — there is none to
      take, and `flex: 1 1 0` collapsed the cue list to a sliver while its siblings overlapped
      each other. Every block is content-sized here; the PAGE scrolls, and only the cue list caps
@@ -2876,10 +2883,9 @@ span.pd-mv-name { cursor: default; }
     bottom: 0;
     z-index: 5;
     background: var(--bg);
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px) + var(--bar-rest, 0px));
     border-top: 1px solid var(--border);
     flex-wrap: nowrap;
-    margin-top: 10px;
   }
   .pd-verb { flex: 1 1 0; justify-content: center; min-height: 52px; padding: 0 10px; }
   /* The « Back and » Next pair holds two buttons, so it takes TAKE's wider share. */
@@ -3407,4 +3413,6 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pic-editor input:focus { z-index: 2; border-color: var(--accent); background: var(--bg); color: var(--text); font-size: min(var(--size), 26px); width: max(var(--wide), var(--typed)); }
 .pic-editor p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 0 16px; text-align: center; color: var(--text-dim); }
 .pic-going { position: absolute; z-index: 3; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 12px; }
-.typing-gone { position: fixed; left: 50%; bottom: 24px; z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
+.typing-gone { position: fixed; left: 50%; bottom: calc(24px + var(--notice-height)); z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
+/* On a phone the production page's verbs stand there, so it goes under the header. */
+@media (max-width: 900px) { .typing-gone { top: 52px; bottom: auto; } }

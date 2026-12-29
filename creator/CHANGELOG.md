@@ -16,6 +16,8 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
+- Before a whole show is made you normally see the list of its graphics first, and are asked once whether it is right.
+- Say a house rule once, such as "team names always in capitals", and every agent follows it in this project. The rules stand under Style, where you can change or remove them.
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan, and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.

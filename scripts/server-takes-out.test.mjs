@@ -91,6 +91,25 @@ function rig() {
   return { items, clock, page, store, takes, sent, plays, holds, answers, press, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
 }
 
+test('a Take may be on from its press until it is answered, and while it is not confirmed (#4863)', async () => {
+  const r = rig();
+  const held = r.hold('ONE');
+  assert.equal(r.takes.mayBeOn('c-one'), false);
+  const take = r.press('one');
+  assert.deepEqual([r.takes.mayBeOn('c-one'), r.takes.mayBeOn('c-two')], [true, false]);
+  await settle();
+  held.resolve();
+  await take;
+  r.takes.drawn();
+  assert.equal(r.takes.mayBeOn('c-one'), false, 'answered: the page has it on air');
+  r.answers.TWO = { state: 'server', detail: 'no answer', uncertain: true };
+  await r.press('two');
+  r.takes.drawn();
+  assert.equal(r.takes.mayBeOn('c-two'), true);
+  r.clock.run(UNCERTAIN_TAKE_MS);
+  assert.equal(r.takes.mayBeOn('c-two'), false);
+});
+
 test('a Take still out at All out is cut in the press itself, on its own layer, and is off once both are answered', async () => {
   const r = rig();
   const held = r.hold('ONE');
@@ -233,4 +252,49 @@ test('a cut that fails or is not confirmed is said, and what the page knows stan
   delete r.answers.clear;
   assert.deepEqual(await r.allOut().failed, []);
   assert.deepEqual([r.plays, r.up()], [{}, {}]);
+});
+
+test('the Takes a folder\'s Out must reach: still out or not confirmed, on CasparCG, until the cue is taken again or All out (fix-4919.md M1)', () => {
+  let drawn = false;
+  const takes = serverTakesOut(() => drawn, () => () => {});
+  const c = { id: 'c', sourceId: 'i' };
+  const item = { id: 'i', name: 'I' };
+  const at = { adapter: 'casparcg', channel: 2, layer: 10 };
+  const one = takes.begin(c, item);
+  const [open] = takes.open('c');
+  assert.deepEqual([open.slot(), open.unconfirmed, takes.open('other')], [undefined, false, []]);
+  takes.mayLeave(one, at, {});
+  assert.equal(open.slot(), at);
+  takes.end(one, { ok: false, uncertain: true });
+  assert.equal(takes.open('c')[0].unconfirmed, true);
+  assert.equal(open.over(), false);
+  const two = takes.begin(c, item);
+  assert.equal(open.over(), true);
+  const [, newer] = takes.open('c');
+  assert.equal(newer.over(), false);
+  takes.mayLeave(two, at, {});
+  takes.end(two, { ok: true });
+  assert.equal(takes.open('c').length, 1, 'an accepted Take has its mark');
+  takes.replaced(at);
+  assert.deepEqual([takes.open('c'), newer.over()], [[], false], 'an accepted Take still gets its Out');
+  const three = takes.begin(c, item);
+  const [refused] = takes.open('c');
+  takes.mayLeave(three, at, {});
+  takes.end(three, { ok: false });
+  assert.equal(refused.over(), true);
+  const four = takes.begin(c, item);
+  takes.mayLeave(four, at, {});
+  takes.end(four, { ok: false, uncertain: true });
+  const [unsure] = takes.open('c');
+  takes.replaced(at, 'template cue');
+  assert.equal(unsure.over(), false);
+  takes.replaced(at);
+  assert.equal(unsure.over(), true);
+  const obs = takes.begin(c, item);
+  takes.mayLeave(obs, { adapter: 'obs', scene: 's', source: 'x' }, {});
+  assert.deepEqual(takes.open('c'), []);
+  const last = takes.begin(c, item);
+  const [cut] = takes.open('c');
+  takes.stop();
+  assert.deepEqual([cut.over(), takes.open('c'), last.stopped], [true, [], true]);
 });

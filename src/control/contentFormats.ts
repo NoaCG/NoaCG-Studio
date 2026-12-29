@@ -29,6 +29,7 @@
 import type { TemplateType } from '../model/types';
 import type { FieldDescriptor } from '../model/fieldModel';
 import { tableSheet } from './sheetTable.js';
+import { numberText } from './numberText.js';
 import { detectSeparator, parseDelimited, serializeCsv } from '../model/csv.js';
 import { parseBehaviourData } from '../blocks/behaviourData.js';
 
@@ -578,31 +579,6 @@ export function parseScalarCsv(text: string, fields: FieldDescriptor[]): { value
     else if (read.has(d.key)) values[d.key] = read.get(d.key)!;
   }
   return { values, problems };
-}
-
-/** How spreadsheets write a number, each with the mark that groups its thousands. */
-const NUMBER_FORMS: [RegExp, RegExp | null][] = [
-  [/^\d+(?:\.\d+)?$/, null], // 39.4
-  [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null], // 39,4
-  [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g], // 1 234,5
-  [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g], // 1,234.5
-  [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g], // 1.234,5
-];
-
-/**
- * A cell as the text of a plain number ("39.4"), or null when it is none. A spreadsheet exports a
- * number the way it shows it, in its own language and with its percent sign. A lone comma before
- * exactly three digits ("1,234") is a thousand in English and a decimal in Finnish, so it is refused.
- */
-function numberText(raw: string): string | null {
-  const text = raw.trim();
-  if (Number.isFinite(Number(text))) return text;
-  const minus = /^[-\u2212]/.test(text);
-  const digits = text.slice(/^[-+\u2212]/.test(text) ? 1 : 0, text.endsWith('%') ? -1 : undefined).trim();
-  const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
-  if (!form) return null;
-  const plain = (form[1] ? digits.replace(form[1], '') : digits).replace(',', '.');
-  return minus ? `-${plain}` : plain;
 }
 
 /** The value a field takes from a cell, or null when its type cannot hold it. Empty clears.

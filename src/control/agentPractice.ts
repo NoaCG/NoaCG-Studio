@@ -44,6 +44,10 @@ export interface PracticeWays {
   stepAt: (folder: ShowFolder) => StepMemory;
   /** Why the folder's last Take did not take this cue. */
   missed: (cue: ShowCue) => string | undefined;
+  /** The fields of a graphic cue whose text comes from elsewhere: the production's data, a live candidate, a vote. */
+  fixed: (cue: ShowCue) => readonly string[];
+  /** Lay values over a cue for the rest of the practice, as a press that changes a score does (./practiceLayer.ts). */
+  give: (cueId: string, values: Record<string, string>) => void;
   /** The page's note line. */
   said: () => string;
   allOut: () => Promise<void>;
@@ -120,6 +124,7 @@ export function practiceState(ways: PracticeWays, cues: readonly ShowCue[], revO
     rows,
     open: openWords(ways.open(), (id) => cues.find((c) => c.id === id)?.label ?? 'A cue').slice(0, MOST_OPEN).map(short),
     untried: cues.filter((c) => !tried.has(c.id)).map((c) => c.id),
+    values: true,
   };
 }
 

@@ -846,9 +846,11 @@ export type ControlMessage =
   // applies `appearance` as it is.
   // `follow` (#3085, migration 0139): beside `typed`, the mark that hands the graphic's follow to the
   // server (control/typedFollow.ts). Renderers never read it.
+  // `run` (#4861): the cue a Take is of, for a clock that starts over with each (`data-new-run`,
+  // ./matchClockWire.ts `runOf`). A receiver that does not know it reads a resend, as before.
   // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
   // press (./voteMark.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; vote?: VoteMark }
+  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }

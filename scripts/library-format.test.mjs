@@ -160,7 +160,7 @@ async function tab() {
       store.durable.setItem(SHOWS, store.writeHeld(SHOWS, records));
     },
     /** A guarded edit: the change is made again on what is stored. */
-    guarded(id, name) {
+    guarded(id, name, options) {
       const read = store.heldReader(SHOWS), records = list(), record = records.find((r) => r.id === id);
       record.name = name(record.name);
       store.rebasedDurableSet(SHOWS, store.writeHeld(SHOWS, records), (current) => {
@@ -168,7 +168,7 @@ async function tab() {
         const own = stored.find((r) => r.id === id);
         own.name = name(own.name);
         return { value: store.writeHeld(SHOWS, stored) };
-      });
+      }, options);
     },
   };
 }
@@ -310,6 +310,73 @@ test('a page shown again after it closed keeps what it saved, though the library
   await settled(b);
   assert.deepEqual(b.shows(), { x: 'While closing', y: 'Shown again' });
   assert.deepEqual(await stored(), b.shows());
+});
+
+for (const form of ['text', 'records']) {
+  /** Close `a`, whose saves on the way the browser drops, and answer what a tab opened later reads. */
+  const dropped = async (a) => {
+    const before = new Map(data);
+    a.close();
+    const note = settings.get('spx-gfx-closing-saves') ?? null;
+    a.deafen();
+    await settled(a);
+    data.clear();
+    for (const [key, value] of before) data.set(key, value);
+    const next = await tab();
+    await settled(next);
+    return { note, shows: next.shows() };
+  };
+  const cueText = { cueCommit: { showId: 'x', cueId: 'c', id: { stream: 's', revision: 1 }, submitted: {}, text: () => ({}) } };
+
+  test(`a guarded edit dropped as the page closes is taken in by the next page, stored as ${form} (#3908)`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    a.guarded('x', to('Paused'));
+    assert.deepEqual((await dropped(a)).shows, { x: 'Paused', y: 'Y' });
+  });
+
+  test(`a cue's text and an edit on top of it leave no closing note, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    a.guarded('x', to('Typed'), cueText);
+    a.guarded('x', add(' and paused'));
+    assert.deepEqual(await dropped(a), { note: null, shows: { x: 'X', y: 'Y' } });
+  });
+
+  test(`an edit made before a cue's text is noted without that text, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    a.guarded('x', to('Paused'));
+    a.guarded('x', add(' and typed'), cueText);
+    assert.deepEqual((await dropped(a)).shows, { x: 'Paused', y: 'Y' });
+  });
+
+  for (const edit of ['edit', 'guarded']) test(`a save refused after the page is shown again does not come back at the next start: ${edit}, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    faults.refuse = true;
+    a[edit]('x', to('Refused'));
+    a.close();
+    assert.equal(settings.has('spx-gfx-closing-saves'), true);
+    a.showAgain();
+    await settled(a);
+    faults.refuse = false;
+    assert.deepEqual(a.shows(), { x: 'X', y: 'Y' });
+    const next = await tab();
+    await settled(next);
+    assert.deepEqual(next.shows(), { x: 'X', y: 'Y' });
+  });
+}
+
+test('a page shown again takes back its own closing note and no other page\'s', async () => {
+  const a = await tab(), b = await tab();
+  a.guarded('x', to('From A'));
+  b.guarded('y', to('From B'));
+  b.close();
+  a.close();
+  a.showAgain();
+  assert.deepEqual(Object.keys(JSON.parse(settings.get('spx-gfx-closing-saves')).lists[SHOWS]), ['y']);
+  await settled(a, b);
 });
 
 test('an account that could not take the workspace over leaves it as it was', async () => {

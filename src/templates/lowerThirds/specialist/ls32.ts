@@ -13,6 +13,8 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 import { TABULAR_FIGURES, hasLine, slot } from './shared';
 import { sampleName } from '../../shared/sampleNames';
 
@@ -170,7 +172,11 @@ ${goal}    </div>`,
   color: var(--accent);             /* the card's one coloured figure */
   margin-top: calc(4px * var(--scale));  /* tied to its label above */
   white-space: nowrap;              /* a goal figure never wraps */
-}`,
+}
+
+/* A long handle comes down in size before it breaks in two; the layout keeps its measure. */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
       hasAccent: true,
       tokens: { labelColor: 'var(--text-dim)' },
     };

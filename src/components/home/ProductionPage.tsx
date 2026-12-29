@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { takeBar } from '../save/StorageAlertNotice';
 import { clearedStore } from '../../control/fieldTable';
 import { endPractice, routeHash, startPractice, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
@@ -115,11 +116,11 @@ import {
 } from '../../control/serverPlayout';
 import { createServerPlayoutStore, type ServerPlayoutStore } from '../../control/serverPlayoutStore';
 import { createPlayoutSession, type AirPart, type DraftPart, type LogPart, type PlayoutSession } from '../../control/playoutSession';
-import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type CueEdit, type CueText } from '../../control/cueDraft';
+import { createCueDraft, unsentFields as fieldsUnsent, unsentNow, type CueDraft, type CueDraftAdapters, type CueEdit, type CueRecord, type CueText } from '../../control/cueDraft';
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, startsOver, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -133,7 +134,7 @@ import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
-import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
+import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -148,7 +149,7 @@ import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp, ografSure } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
-import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, READ_LATELY_MS, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
@@ -226,7 +227,7 @@ import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
 import { needsBox } from '../../control/exportAppearance';
-import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
+import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, pressAsksOtherwise, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import { brandIsNewer, lightPanel, lookExceptions, lookFiles, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, onAirLookFile, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
 import { createPublishedLogoFiles } from '../../control/publishedLogoFiles';
 import { asDesignedPatch, assetDataIn, documentStyle, facePickPatch, hasStyle, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
@@ -355,7 +356,7 @@ import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
 import Phone, { type PhoneRow } from './Phone';
-import type { PhoneCard } from './LiveCard';
+import type { CompactCard } from './LiveCard';
 import OperateText from './OperateText';
 import { rundownRuns, sceneBeside } from '../../control/operate';
 import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
@@ -381,7 +382,8 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
-import { createPhonePresses, phonePressLine, phoneStopOf } from '../../control/phonePresses';
+import { createDockUpdates, type WaitingCue } from '../../control/dockUpdate';
+import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf } from '../../control/phonePresses';
 import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
@@ -934,6 +936,8 @@ type ReaderPlan = [
 export default function ProductionPage({ id, sub, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
   /** Preparing the production and answering panels are the production page's (and the dock's). */
   const runsOnly = operate || phone;
+  /** The cards' presses run under the phone page's limit and are drawn without tools (obs-scene-operations AC-11). */
+  const compact = phone || dock;
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
   /** The changes announced before the first read, taken with it. */
@@ -1680,9 +1684,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     setPhoneBehind(true);
     if (hostedSlug) readLogNow(hostedSlug);
   };
-  /** The phone page's lock and its presses (control/phonePresses.ts), for this production. */
+  /** The phone page's lock and its presses (control/phonePresses.ts), or the presses of the Live dock's cards, for this production. */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
-  const phonePresses = useMemo(() => createPhonePresses({ ...DOCK_PRESS_IO, stopSending: () => { stopSending(); wokeUp.current(); } }), [id]);
+  const phonePresses = useMemo(() => createPhonePresses({ ...DOCK_PRESS_IO, stopSending: () => { stopSending(); wokeUp.current(); } }, dock ? DOCK_CARDS : ON_PHONE), [id, dock]);
   const phoneState = useSyncExternalStore(phonePresses.subscribe, phonePresses.get);
   useEffect(() => {
     if (!phone) return;
@@ -1703,6 +1707,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       phonePresses.dispose();
     };
   }, [phone, phonePresses]);
+  // The dock goes on while it is hidden. A press's age is still read before each attempt of it.
+  useEffect(() => {
+    if (!dock) return;
+    const unlook = onBeforeAttempt(phonePresses.check);
+    return () => {
+      unlook();
+      phonePresses.dispose();
+    };
+  }, [dock, phonePresses]);
+  /** The saved text that the dock offers to send (control/dockUpdate.ts). */
+  const dockUpdates = useMemo(() => createDockUpdates(DOCK_PRESS_IO.now), []);
+  /** What the dock's cards and its Update say of their last press. */
+  const [cardNote, setCardNote] = useState<string | null>(null);
   /** The last "Play now …" said of a graphic cue that went up. It goes once that cue is off air, or it reads as on air. */
   const playSaid = useRef<{ graphic: string; cueId: string; note: string } | null>(null);
   useEffect(() => {
@@ -2076,6 +2093,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   const clockSpecsRef = useRef(clockSpecs);
   clockSpecsRef.current = clockSpecs;
+  const newRunOn = (graphic: string) => startsOver(clockSpecs, graphic);
   /**
    * The graphics whose machine EVENTS may ride the fast road like a Take: every one that runs no
    * clock, so needs no server instant (matchClockWire `eventsNeedServerTime`, and
@@ -4090,8 +4108,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** What the phone page's buttons do (control/phoneVerbs.ts). */
   const phonePage = useRef<PhonePage | null>(null);
   const phoneVerbs = useMemo(
-    () => createPhoneVerbs(phonePresses, { verbs: () => verbs, page: () => phonePage.current!, liveCue: () => session.air.get().liveCue, online: () => navigator.onLine, note: setNote }),
-    [phonePresses, verbs, session],
+    () => createPhoneVerbs(phonePresses, { verbs: () => verbs, page: () => phonePage.current!, liveCue: () => session.air.get().liveCue, online: () => navigator.onLine, note: dock ? setCardNote : setNote }),
+    [phonePresses, verbs, session, dock],
   );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
@@ -4278,7 +4296,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // What is heard on air ends a phone press that was not confirmed. Read at every render: air can become
   // known again with nothing changed on it.
   useEffect(() => {
-    if (phone && airKnown.current) phonePresses.reconcile(liveCue);
+    if (compact && airKnown.current) phonePresses.reconcile(liveCue);
   });
 
   // The editor can move to another cue without a selection change: it follows the cue on air
@@ -4796,6 +4814,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** A cue's place and size differ from what its graphic holds applied (playout adjustments): a
    *  waiting change like an unsent value, counted by the fate line and the rundown row. */
   const placeUnsent = (cue: ShowCue, graphic: string) => placeWaiting(adjustStateOf(cue), appliedLooks[graphic]);
+  // A live candidate's fields come from its source, like a bound field: never "unsent". Nor a
+  // typed cue's (E1.2a): its native strings wait for Off, and its data is its envelope.
+  const neverUnsent = (graphic: string, cue: CueRecord): Readonly<Record<string, string>> => {
+    if (cue.typed !== undefined) return Object.fromEntries(Object.keys(cue.values).map((f) => [f, 'typed']));
+    // A running vote's counts are sent by the vote, never "unsent" (#3423).
+    const counts = followFigures[cue.id];
+    if (counts) return { ...boundFields(graphic), ...Object.fromEntries(Object.keys(counts).map((f) => [f, 'vote'])) };
+    const candidate = selectedFields(cue, show?.collections);
+    return candidate.length ? { ...boundFields(graphic), ...Object.fromEntries(candidate.map((f) => [f, 'candidate'])) } : boundFields(graphic);
+  };
   const { unsent, typed: typedWaiting, chipLabel, place, empty: pinsEmpty } = drawnDraft(() => ({
     unsent: unsentNow(
       cueDraft,
@@ -4805,16 +4833,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return cue ? [{ cue, graphic }] : [];
       }),
       airedData,
-      // A live candidate's fields come from its source, like a bound field: never "unsent". Nor a
-      // typed cue's (E1.2a): its native strings wait for Off, and its data is its envelope.
-      (graphic, cue) => {
-        if (cue.typed !== undefined) return Object.fromEntries(Object.keys(cue.values).map((f) => [f, 'typed']));
-        // A running vote's counts are sent by the vote, never "unsent" (#3423).
-        const counts = followFigures[cue.id];
-        if (counts) return { ...boundFields(graphic), ...Object.fromEntries(Object.keys(counts).map((f) => [f, 'vote'])) };
-        const candidate = selectedFields(cue, show?.collections);
-        return candidate.length ? { ...boundFields(graphic), ...Object.fromEntries(candidate.map((f) => [f, 'candidate'])) } : boundFields(graphic);
-      },
+      neverUnsent,
     ),
     // A typed cue's values against the envelope its layer aired (E2.1): an edit after a Take waits
     // for ✎ Update like a native one.
@@ -4984,6 +5003,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
+      mayBeOn: () => outTakes.mayBeOn(cue.id),
     };
     let passed = false;
     const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent, (accepted) => {
@@ -5001,7 +5021,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (taking) outTakes.end(taking, null);
       throw failure;
     }
-    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot);
+    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot, done.verb === 'out' && item.kind === 'template' ? cue.id : undefined);
     if (taking) outTakes.end(taking, outcome);
     const stopped = taking && stoppedOutcome(taking, outcome, label, passed);
     if (stopped) return stopped;
@@ -5145,6 +5165,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     lookStands: verbs.lookStands,
     graphicOf: cueGraphicName,
     layerPeers: (graphic) => layerPeersOf(graphic),
+    newRun: newRunOn,
     isUp: verbs.isUp,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
@@ -5325,6 +5346,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
+    newRun: newRunOn,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
     sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
@@ -5663,9 +5685,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     serverVerb,
-    takeGraphic: verbs.pressGraphic,
+    openTakes: outTakes.open,
+    unmarked: () => unmarkedFiles(serverPlayout.ownership.get(), (slot) => {
+      const read = slot.adapter === 'casparcg' ? serverPlayout.readAt(slot.channel) : undefined;
+      return read !== undefined && performance.now() - read <= READ_LATELY_MS;
+    }),
+    airsAt: (cue) => {
+      const item = playoutItemFor(cue);
+      const through = places.get(cue.id)?.folder;
+      return through ? folderSlotOf(through) : item && addressOfItem(item);
+    },
+    takeGraphic: (cue, label, press) => verbs.pressGraphic(cue, label, false, press),
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
+    judgeOut: verbs.judgeOut,
+    pressed: verbs.pressed,
+    outOf: verbs.outOf,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
@@ -6192,6 +6227,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     takeFolder, stepFolder, outFolder,
     stepAt: (folder) => session.folders.get().folderSteps[folder.id],
     missed: (cue) => session.folders.get().takeMisses[cue.id],
+    fixed: (cue) => [...Object.keys(boundFields(cueGraphicName(cue) ?? '')), ...candidateFields(cue), ...Object.keys(followPart.get()[cue.id] ?? {})],
+    give: (cueId, values) => verbPage.current?.writeLive(cueId, values),
     said: () => noteNow.current ?? '',
     allOut: async () => { await outAll(); },
     keeps: (cue) => isGraphicCue(cue) && sceneGraphicNames(show).has(cueGraphicName(cue) ?? ''),
@@ -6277,8 +6314,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
   /** Why the phone page can send nothing at all, or null. */
   const phoneAway = offline ? 'No connection. Nothing can be sent.' : backendConfigured && authStatus !== 'signed-in' ? (authStatus === 'loading' ? 'Checking who is signed in.' : 'Sign in to run this show.') : null;
-  /** What the phone page's cards grey: everything while it is locked or can send nothing, and what starts something while air is not heard. */
-  const phoneCard: PhoneCard = { startOff: phoneState.locked || !!phoneAway || !airKnown.current, outOff: phoneState.locked || !!phoneAway, heard: liveRecovered };
+  /** What the cards of the phone page and the dock grey: everything while it is locked or can send nothing, and what starts something while air is not heard. */
+  const compactCard: CompactCard = { startOff: phoneState.locked || !!phoneAway || !airKnown.current, outOff: phoneState.locked || !!phoneAway, heard: liveRecovered };
   const pinnedBlock = (graphic: string): LiveBlockView['actions'] | null => {
     const m = poolMachines.get(graphic);
     if (!m) return null;
@@ -6303,14 +6340,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
-        fire: (b) => void (phone ? phoneVerbs.bump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressHere(sel, b)),
-        ...(phone ? { phone: { off: phoneCard.startOff } } : {}),
+        fire: (b) => void (compact ? phoneVerbs.bump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressHere(sel, b)),
+        ...(compact ? { compact: { off: compactCard.startOff } } : {}),
         marks: marksOf(graphic),
         airLabel: sel.airCue?.label,
       }),
       liveNumberFields: [...g.numbers],
       editingIsLive: sel.editingIsLive,
-      bumpLive: phone
+      bumpLive: compact
         ? async (key, delta) => phoneVerbs.bump(graphic, () => verbs.bump(sel, key, delta), `${m.descriptors.find((d) => d.key === key)?.label ?? key} ${delta > 0 ? '+1' : '−1'}`, `${key}:${delta}`)
         : (key, delta) => verbs.bump(sel, key, delta),
       steps: stepsOf(graphic, sel),
@@ -6353,12 +6390,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       airKnown: airKnown.current,
       taking: phone ? (phoneOuting(phoneState.marks, b.graphic) ?? phoneTaking(phoneState.marks, takesNow, b.graphic)) : takesNow.get(b.graphic),
       published: !!hostedSlug,
-      ...(phone ? { phone: phoneCard } : {}),
+      ...(compact ? { compact: compactCard } : {}),
     };
   };
   const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
-    // The phone shows what was pinned, and nothing is selected there.
-    if (phone && !b.pinned) return [];
+    // The phone and the dock show what was pinned.
+    if (compact && !b.pinned) return [];
     const taking = phone ? phoneTaking(phoneState.marks, takesNow, b.graphic) : takesNow.get(b.graphic);
     const actions =
       // A pinned block always presses its graphic's on-air cue, even while another cue of it is
@@ -6389,14 +6426,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
     const unanswered = () => takesOut.get().get(b.graphic) === 'unanswered';
-    const out = !b.pinned
+    // The dock's cue rows have its Take and Out, so its cards draw neither.
+    const out = !b.pinned || dock
       ? undefined
       : phone
         // From the moment Play is pressed: an Out then replaces it.
         ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneVerbs.out(b.graphic) }
         : { live: !!cueId || taking === 'unanswered', press: () => { askedPress('out', partyOnAir(b.graphic)); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
-    const plays = b.pinned && poolMachines.has(b.graphic)
+    const plays = b.pinned && !dock && poolMachines.has(b.graphic)
       ? {
           list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeldFor(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
           press: (playId: string) => {
@@ -6406,7 +6444,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           },
         }
       : undefined;
-    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !phone, out, actions, card }];
+    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !compact, out, actions, card }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={pinCard} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls, judged as a pinned card judges whether to draw: pinning
@@ -6535,13 +6573,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
    *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
-  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false) => {
+  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false, made?: number) => {
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
     const judged = await dockPresses.press(cue.id, action, view, async () => {
       askedPress(action, partyOf(cue));
-      return (outcome = await verbs.press(cue, action, by));
+      return (outcome = await verbs.press(cue, action, by, made));
     });
     return { judged, outcome: outcome as DockOutcome | null };
   };
@@ -6650,13 +6688,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sendSceneReadyNow = async (sceneId: string, key: string) => {
     const scene = obsSceneList.find((sc) => sc.id === sceneId);
     if (!scene) return;
+    // One press, whenever its commands leave: a Take or an Out pressed meanwhile is the later one (#4878).
+    const made = verbs.pressed();
     const note = await sendSceneReady(
       {
         view: () => readyOf(session.air.get(), session.held.get()).get(sceneId),
         record: () => loadShows().find((x) => x.id === show.id),
         cueOnAir: (graphic) => cues.find((c) => c.id === session.air.get().liveCue[graphic]) ?? null,
         press: async (cue, action, retake) => {
-          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake);
+          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake, made);
           if ('refused' in judged) return { ok: false, note: judged.refused };
           if ('ignored' in judged) return { ok: false, note: 'an earlier press of it has no answer yet' };
           return outcome ?? { ok: false, uncertain: true, note: 'the page could not tell what became of it' };
@@ -6769,7 +6809,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         pressesUnsent > 0 ||
         sendingFolders.size > 0 ||
         clearing ||
-        pressesUnsettled(dockPresses.get().values()),
+        pressesUnsettled(dockPresses.get().values()) ||
+        phonePresses.get().marks.some((m) => m.state === 'sending'),
       airRead: airKnown.current,
       linksRead: !hostedSlug || livePresence.status === 'joined',
       links: dockLinks,
@@ -6786,6 +6827,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return why;
       },
     };
+    /** The on-air cues whose saved text differs from what air was last sent. A graphic this page has no
+     *  record of is not judged, as on the production page. */
+    const waiting: WaitingCue[] = !airKnown.current ? [] : Object.entries(liveCue).flatMap(([graphic, cueId]) => {
+      const cue = cues.find((c) => c.id === cueId);
+      const m = poolMachines.get(graphic);
+      const aired = airedData[graphic];
+      if (!cue || !m || !aired || typedAired[graphic]) return [];
+      const keys = new Set(fieldsUnsent(cue.values, aired, neverUnsent(graphic, cue)));
+      const fields = m.descriptors.filter((d) => keys.has(d.key)).map((d) => ({ key: d.key, label: d.label, value: cue.values[d.key] }));
+      const figures = new Set([...liveNumbersOf(m.descriptors, m.buttons).map((d) => d.key), ...eventMoves(m.buttons, m)]);
+      const place = pressAsksOtherwise(adjustStateOf(cue), appliedLooks[graphic]);
+      return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place }];
+    });
+    const offered = dockUpdates(waiting);
     return withTeamEdits(
       <LiveDock
         show={show}
@@ -6805,6 +6860,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
+        update={offered && { ...offered, can: offered.can && !compactCard.startOff }}
+        onUpdate={(offer) =>
+          phoneVerbs.bump(
+            offer.graphic,
+            async () => {
+              // Only the cue and the texts the button named; the verb judges both again as they leave.
+              const sel = liveSelection(offer.graphic, cuesRef.current, session.air.get().liveCue);
+              return sel.airCue?.id === offer.cueId ? verbs.updateText(sel, offer.texts) : { outcome: 'refused', note: `${offer.label} is no longer on air.` };
+            },
+            `Update, ${offer.label}`,
+            'update',
+          )
+        }
+        cards={blockViews}
+        cardLine={phoneAway && (blockViews.length > 0 || offered) ? phoneAway : (phonePressLine(phoneState.marks) ?? cardNote)}
         cueOnAir={cueOnAirNow}
         takeRefusal={ownTakeRefusal}
         presses={dockPresses}
@@ -6827,20 +6897,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const row = (id: string, name: string, graphic: string, live: boolean, play: PhoneRow['play']): PhoneRow => {
       const stop = phoneStopOf(phoneState.marks, [graphic]);
       const mark = stop && (id === graphic || stop.up![graphic] === id) ? stop : phoneState.marks.find((m) => m.kind === 'play' && m.cueId === id);
-      return { id, name, live, play, outOff: phoneCard.outOff || !(live || mark?.kind === 'play' || mark?.state === 'unconfirmed'), says: mark ? (mark.state === 'sending' ? 'Sending' : 'Not confirmed') : null };
+      return { id, name, live, play, outOff: compactCard.outOff || !(live || mark?.kind === 'play' || mark?.state === 'unconfirmed'), says: mark ? (mark.state === 'sending' ? 'Sending' : 'Not confirmed') : null };
     };
     const own = chips.flatMap((c) => {
       const cue = c.kind === 'cue' && !c.gone ? cues.find((x) => x.id === c.id) : undefined;
       const graphic = cue && isGraphicCue(cue) ? cueGraphicName(cue) : null;
       if (!cue || !graphic) return [];
       const [play] = cardPlays([cue], { several: false, up: liveCue[graphic] || null, out: phoneHeldFor(graphic), refusal: cuePlayRefusal });
-      return [{ graphic, row: row(cue.id, cue.label, graphic, c.live, { off: phoneCard.startOff || !!play.refused, ...(preparedCue(cue) ? {} : { elsewhere: ON_COMPUTER }) }) }];
+      return [{ graphic, row: row(cue.id, cue.label, graphic, c.live, { off: compactCard.startOff || !!play.refused, ...(preparedCue(cue) ? {} : { elsewhere: ON_COMPUTER }) }) }];
     });
     /** What an Out from here is taking off, still drawn until that is answered. */
     const stopping: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => m.up));
     const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live || stopping[r.graphic] === r.row.id).map((r) => r.graphic)]);
     const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
-    const unsure = phonePressLine(phoneState.marks);
+    const unsure = phonePressLine(phoneState.marks, (g) => takesNow.has(g));
     // What went wrong last comes before an older press that was not confirmed: each press clears the note.
     const wrong = note && !note.startsWith('✓') ? note : null;
     const text = phoneAway ?? (airing ? (wrong ?? unsure ?? note) : 'Checking what is on air.');
@@ -6865,7 +6935,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           if (graphic) phoneVerbs.out(graphic);
         }}
         onAllOut={phoneVerbs.allOut}
-        allOutOff={phoneCard.outOff || !view.allOutEnabled}
+        allOutOff={compactCard.outOff || !view.allOutEnabled}
         clearing={clearing}
         line={text ? { text, bad: !text.startsWith('✓') } : null}
       />
@@ -7327,7 +7397,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <div className="pd-verbcol">
         {/* The verbs, with the keys that fire them. All out lives in the header — it is the
             panic control and must not sit beside the ones used every minute. */}
-        <div className="pd-verbs" data-testid="production-verbs">
+        <div className="pd-verbs-room" />
+        <div className="pd-verbs" ref={takeBar} data-testid="production-verbs">
           {/* There is no → Preview button (2026-08-22). PREVIEW here is a local stage that
               already follows the selection, so the verb re-selected the cue that was on it and
               nothing else — while sitting second-loudest on a bar where every other control

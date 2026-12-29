@@ -689,6 +689,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
     /make a scene “NoaCG overlay” and add a Browser source with this link.*“Shutdown source when not visible” and “Refresh browser when scene becomes active” off/,
     /In every other scene, Add Existing and pick that source, or add the overlay scene as a Scene source/,
     /Keep it at the top of each scene's source list/,
+    /open Docks, Custom Browser Docks and add the Live dock link below/,
   ]);
   await expect(steps.getByTestId('obs-overlay-guide')).toHaveAttribute('href',/docs\/OBS_SCENES\.md$/);
   await steps.getByTestId('overlay-dock-copy').click();
@@ -720,7 +721,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect(panel.getByTestId('copy-output-url')).toHaveText('Link copied');
   // The steps are the same after the first publish, and the link they name is the one copied.
   await panel.getByTestId('obs-overlay-toggle').click();
-  await expect(panel.getByTestId('obs-overlay-steps').locator('li')).toHaveCount(3);
+  await expect(panel.getByTestId('obs-overlay-steps').locator('li')).toHaveCount(4);
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 

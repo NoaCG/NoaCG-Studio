@@ -1,0 +1,19 @@
+/* ── Parties together ── */
+.@-sum { left: 64px; top: 70px; transform-origin: 0 0; display: flex; align-items: baseline; line-height: 1; }
+.@-total { font-size: Z(300); line-height: 0.95; }
+.@-all { font-size: Z(100); margin-left: 0.25em; opacity: 0.6; }
+.@-verdict { position: absolute; right: 96px; top: 104px; width: 640px; display: flex; justify-content: flex-end; }
+.@-verdict .@-plate { padding: S(26) S(56) S(30) S(36); border-radius: 0 S(48) S(48) 0; }
+.@-verdict-line { font-size: Z(46); font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
+.@-short { display: flex; align-items: center; }
+.@-missing { font-size: Z(96); line-height: 1; margin-left: S(24); }
+.@-bed { left: 64px; top: calc(500px - var(--over)); width: 1200px; height: 150px; border: 4px solid currentColor; opacity: 0.25; }
+.@-goal { top: calc(470px - var(--over)); width: 8px; height: 210px; background: currentColor; z-index: 2; }
+.@-above { top: calc(704px - var(--over)); }
+.@-goal-words { position: absolute; bottom: calc(1080px - 456px + var(--over)); text-align: right; font-weight: 700; line-height: 1.2; }
+.@-total, .@-all, .@-above .@-num, .@-missing, .@-goal-number { font-variant-numeric: normal; }
+.@-goal-text { overflow-wrap: anywhere; }
+.@-bar { top: calc(500px - var(--over)); height: 150px; background: var(--party); }
+.@-other { top: calc(500px - var(--over)); height: 150px; display: flex; align-items: center; justify-content: center; }
+.@-other i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--party); opacity: 0.28; border-left: 2px solid var(--panel-bg); }
+.@-other span { position: relative; font-weight: 800; line-height: 1.1; white-space: nowrap; }

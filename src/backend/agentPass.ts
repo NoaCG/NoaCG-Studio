@@ -18,6 +18,8 @@ export interface AgentPress {
   args?: unknown;
   /** `next`: what `onAir[].step` said when the agent read it. */
   step?: unknown;
+  /** `take`, `retake`, `update` in a practice: texts for the cue, by field id (docs/work-specs/practice-run/spec.md Q19). */
+  values?: unknown;
   /** Set on a press made for a practice (docs/work-specs/practice-run/spec.md Q17). */
   practice?: unknown;
 }
@@ -55,6 +57,8 @@ export interface AgentPractice {
   open: string[];
   /** The cues nobody has tried since the page opened, by id. */
   untried: string[];
+  /** This page takes values with a press. One that does not say so would run the press without them. */
+  values: true;
 }
 
 /** This database has no agent passes yet: do not ask again until the page is opened anew. */

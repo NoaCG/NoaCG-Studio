@@ -72,6 +72,7 @@ export const tk11: TemplateVariant = defineTickerVariant(
   display: flex;                   /* center the label text inside the block */
   align-items: center;             /* vertical centering */
   flex-shrink: 0;                  /* never squeezed by the scrolling viewport */
+  max-width: 40%;                  /* a very long section wraps, so the stories keep a window */
   padding: 0 calc(38px * var(--scale));  /* generous horizontal breathing room */
   background: var(--accent);       /* the one solid accent surface */
   font-size: calc(24px * var(--scale) * var(--type-scale)); /* kicker scale — a label, not a headline */
@@ -118,6 +119,7 @@ export const tk11: TemplateVariant = defineTickerVariant(
   display: flex;                   /* center the text inside the cap */
   align-items: center;             /* vertical centering */
   flex-shrink: 0;                  /* never squeezed by the scrolling viewport */
+  max-width: 40%;                  /* a very long source wraps rather than leaving the strip */
   padding: 0 calc(33px * var(--scale));  /* mirrors the label block's breathing room */
   border-left: 1px solid rgba(255, 255, 255, 0.16); /* the keyline that ends the crawl */
   font-size: calc(20px * var(--scale) * var(--type-scale)); /* the quietest voice on the strip */
@@ -125,7 +127,7 @@ export const tk11: TemplateVariant = defineTickerVariant(
   letter-spacing: var(--label-tracking);  /* tracked caps breathe */
   text-transform: uppercase;       /* reads as an attribution stamp */
   color: var(--label-color);       /* the family's label colour */
-  white-space: nowrap;             /* the cap never wraps */
+  line-height: 1.25;               /* two rows stay inside the strip */
 }`,
     rowBuilderJs: `// renderTickerItem(text): one story followed by a small dim dot separator.
 function renderTickerItem(text) {

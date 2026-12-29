@@ -2,36 +2,20 @@
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
   "specs": {
-    "e2e/closed-box-keys.spec.ts": {
-      "since": "2026-12-28",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52228312879"
-    },
-    "e2e/configured/live-ready.spec.ts": {
-      "since": "2026-12-28",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52313271997"
-    },
     "e2e/configured/phone-page.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52359827642"
-    },
-    "e2e/output-debate-clock.spec.ts": {
-      "since": "2026-12-28",
-      "count": 6,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52312122418"
-    },
-    "e2e/production-controls.spec.ts": {
-      "since": "2026-12-28",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52334663977"
     }
   },
   "released": {
     "e2e/bridge-connect.spec.ts": {
       "count": 1,
       "last": "2026-12-15"
+    },
+    "e2e/closed-box-keys.spec.ts": {
+      "count": 1,
+      "last": "2026-12-28"
     },
     "e2e/comments.spec.ts": {
       "count": 2,
@@ -92,6 +76,10 @@
     "e2e/configured/late-send-abandoned.spec.ts": {
       "count": 17,
       "last": "2026-12-21"
+    },
+    "e2e/configured/live-ready.spec.ts": {
+      "count": 1,
+      "last": "2026-12-28"
     },
     "e2e/configured/ograf-typed-data.spec.ts": {
       "count": 1,
@@ -261,6 +249,10 @@
       "count": 1,
       "last": "2026-12-28"
     },
+    "e2e/output-debate-clock.spec.ts": {
+      "count": 6,
+      "last": "2026-12-28"
+    },
     "e2e/output-first-paint.spec.ts": {
       "count": 1,
       "last": "2026-12-27"
@@ -296,6 +288,10 @@
     "e2e/production-chat-intake.spec.ts": {
       "count": 3,
       "last": "2026-11-02"
+    },
+    "e2e/production-controls.spec.ts": {
+      "count": 1,
+      "last": "2026-12-29"
     },
     "e2e/production-data.spec.ts": {
       "count": 4,

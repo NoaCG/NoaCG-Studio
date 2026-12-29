@@ -2049,6 +2049,34 @@ test('All together: one Take starts every cue in it, a refused one is NOT TAKEN 
   await expect(cue(page, 'STING')).not.toContainText('ON AIR');
   expect(fake.actions.slice(2).map((a) => `${a.verb} ${a.slot.channel}-${a.slot.layer}`)).toEqual(['out 2-10', 'out 2-5']);
 
+  // The opener's Take gets no answer in time, so it has no mark. Out still reaches it, on its slot (#4919).
+  fake.refuse = (a) => (a.verb === 'take' && a.slot.layer === 10 ? 'No answer from CasparCG in time.' : null);
+  fake.unanswered = true;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'STING')).toContainText('ON AIR');
+  await expect(cue(page, 'OPENER')).not.toContainText('ON AIR');
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('production-note')).toHaveText('✓ Out: Folder 1');
+  expect(fake.actions.slice(6).map((a) => `${a.verb} ${a.slot.channel}-${a.slot.layer}`)).toEqual(['out 2-5', 'out 2-10']);
+  fake.unanswered = false;
+  // After a Bridge restart no clip has a mark. Out takes the graphic off, stops no clip it cannot name, and says so.
+  fake.refuse = () => null;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'OPENER')).toContainText('ON AIR');
+  await expect(cue(page, 'STING')).toContainText('ON AIR');
+  fake.restart();
+  await expect(cue(page, 'OPENER')).not.toContainText('ON AIR', { timeout: 10_000 });
+  await expect(cue(page, 'STING')).not.toContainText('ON AIR');
+  const before = fake.actions.length;
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('production-note')).toContainText('OPENER is still on 2-10, and this page cannot tell who put it there.');
+  await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toHaveCount(0);
+  expect(fake.actions.length).toBe(before);
+  await page.getByTestId('verb-out-all').click();
+  await expect.poll(() => fake.actions.slice(before).filter((a) => a.verb === 'out').length).toBe(2);
+
   // The server refuses the sting: the rest goes up, and the sting says why on its own row.
   fake.refuse = (a) => (a.verb === 'take' && a.slot.layer === 5 ? 'File not found' : null);
   await parkFocusOffControls(page);

@@ -158,7 +158,7 @@ test('paste on inspected Out preserves its interpreter and refuses a required up
   const old = await state(page);
   expect(old.js).toContain(oldBody);
   await copyIntoOut();
-  await expect(page.getByTestId('foundation-timeline').getByRole('alert')).toHaveText(/upgrade this animation/);
+  await expect(page.getByTestId('foundation-timeline').getByRole('alert')).toHaveText(/newer version of this graphic/);
   expect(await state(page)).toEqual(old);
 });
 

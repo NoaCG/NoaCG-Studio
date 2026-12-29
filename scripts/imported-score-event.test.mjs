@@ -608,6 +608,7 @@ function surface({ bound = {}, tree = {}, patchOk = true, pressMin, values = { f
   const page = {
     graphics: [{ name: 'Board' }], liveCue: { Board: 'c1' }, aired: { Board: { ...cue.values } },
     liveLayers: [{ graphic: 'Board' }], livePlayoutLayers: [],
+    newRun: () => false,
     graphicOf: (c) => c.graphic ?? null, cueView: (c) => ({ values: { ...c.values } }), resolvedOf: () => ({}),
     flush: () => Promise.resolve(), boundFields: () => bound, pressMin, selectionFor: () => ({ status: 'none' }),
     selectionAired: () => ({ landed: () => {}, undo: () => {} }), selectionStale: () => {},

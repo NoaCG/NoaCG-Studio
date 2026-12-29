@@ -332,6 +332,10 @@ async function answer(sessionId, prompt) {
     write('lower-third/css/template.css', 'b { color: gold }')();
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', name: 'done', rawInput: { result: 'ok' } });
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: text.includes('gone') ? `${picture}.gone.jpg` : picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Save the same again/.test(text)) {
+    const page = `lower-third/${fs.readdirSync(path.join(project, 'lower-third')).find((name) => name.endsWith('.html'))}`;
+    await edit(sessionId, page, fs.readFileSync(path.join(project, page), 'utf8'));
+    talk('It is as it was.');
   } else if (/^Write \S+: /.test(text)) {
     const [, name, words] = /^Write (\S+): ([\s\S]*)$/.exec(text);
     await edit(sessionId, name, words);
@@ -365,6 +369,19 @@ async function answer(sessionId, prompt) {
     talk('Left it.');
     if (text.includes('and go')) setTimeout(() => process.exit(3), 100);
     if (text.includes('and go')) return new Promise(() => {});
+  } else if (/^Plan a (?:lost )?show: /.test(text)) {
+    const cues = text.replace(/^[^:]*: /, '').split(', ').map((title) => ({ graphic: title, label: title }));
+    await edit(sessionId, 'rundown.json', JSON.stringify({ cues }));
+    talk('The running order is there.');
+    // Its program ends while the person reads the list.
+    if (text.includes('lost')) setTimeout(() => process.exit(3), 200);
+  } else if (prompt.some((part) => /the person's answer to the running order/.test(part.text))) {
+    const { cues } = JSON.parse(fs.readFileSync(path.join(project, 'rundown.json'), 'utf8'));
+    const left = cues.filter(({ graphic: title }) => !text.includes(`No ${title}`));
+    if (left.length < cues.length) await edit(sessionId, 'rundown.json', JSON.stringify({ cues: left }));
+    for (const { graphic: title } of left) await edit(sessionId, `${title}/index.html`, `<b>${title}</b>`);
+    talk(`Everything is there, by ${model}.`);
+    if (text.includes('ask me')) void ask(sessionId, 'Codex question', COLORS, { _meta: { codex: { delivery: 'async' } } });
   } else if (/^Plan a map/.test(text)) {
     if (text.includes('and begin')) await edit(sessionId, 'lower-third/index.html', '<b>MAP</b>');
     talk(text.includes('a page') ? 'It is on https://example.org/?map=1 now.' : 'I read what is there.\n\nWhich region should the map cover? I suggest five cities. You can leave it to me.');

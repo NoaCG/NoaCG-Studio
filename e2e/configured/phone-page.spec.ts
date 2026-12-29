@@ -9,71 +9,16 @@
 import { createClient } from '@supabase/supabase-js';
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
-import { publishProduction } from '../_publish';
-import { clearPublishedShows, deleteAccountByEmail, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, readyOf, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
-import { shutStatusPanel } from './_panel';
+import { deleteAccountByEmail, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
-const SCORE = 'Score and clock';
 const PHONE = devices['iPhone 13'];
 /** Whatever can change air or the show: a press, a figure, a publish, a save, the panel, a source.
  *  Also the end of a timed cue. The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
 const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|control_cue_arm\b|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
-
-const SHEETS = 'https://docs.google.com/**';
-
-/** Home Ice published from the computer. Its score card and four cues are pinned as it comes. The second
- *  celebration ends by itself and a graphic follows a Google Sheet, so a phone that ended or read anything
- *  would show it. A cue that is not pinned is made smaller, so a page that measures ahead loads its graphic,
- *  and a pinned one has a place of its own.
- *  `bound` connects the first team's score to the production's data. */
-async function publishHomeIce(page: Page, bound = false) {
-  await signIn(page);
-  await page.keyboard.press('Escape');
-  await clearPublishedShows(page);
-  // By its address: an account that already holds graphics opens on Home.
-  await page.goto('/app#/new');
-  await page.reload();
-  await page.locator('[data-entry="template"]').click();
-  await page.locator('[data-build-mode="kit"]').click();
-  await page.locator('.wz-browse-search').fill('ice hockey');
-  await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
-  await page.getByTestId('create-home-ice-go').click();
-  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
-  await page.route(SHEETS, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\n' }));
-  const sheetRead = page.waitForRequest(SHEETS, { timeout: 60_000 });
-  await page.evaluate(async ({ graphic, bound }) => {
-    const m = await __noacgImport('/src/model/shows.ts');
-    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-    if (bound) m.setFieldBindings(id, [{ graphic, fieldId: 'f1', path: 'match.home.score' }]);
-    const show = m.loadShows().find((s) => s.id === id)!;
-    const source = { id: 's1', kind: 'sheet' as const, label: 'Guests', config: { sheetId: 'sheet-1', gid: null, shape: 'values' as const } };
-    const { error, refused } = m.connectShowSource(id, source, [{ graphic: 'Player', fieldId: 'f0', path: 'sheet.s1.values.Name' }]);
-    if (error || refused.length) throw new Error(error ?? 'the sheet was refused');
-    m.setCueAuto(id, show.cues!.find((c) => c.label === 'Goal! Team 2')!.id, { after: 2, then: 'out' });
-    m.setCueAdjust(id, show.cues!.find((c) => c.sourceId === show.graphics.find((g) => g.name === 'Player')!.id)!.id, { scale: 0.9 });
-    m.setCueAdjust(id, show.cues!.find((c) => c.label === 'Penalty')!.id, { place: 'tr' });
-    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
-    if (failure) throw new Error(failure);
-  }, { graphic: SCORE, bound });
-  await publishProduction(page);
-  await sheetRead;
-  await shutStatusPanel(page);
-  return page.evaluate(async () => {
-    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-    const { loadShows } = await __noacgImport('/src/model/shows.ts');
-    return { id, output: loadShows().find((s) => s.id === id)!.outputSlug as string };
-  });
-}
-
-async function openOutput(browser: Browser, slug: string): Promise<Page> {
-  const air = await (await browser.newContext()).newPage();
-  await air.goto(`/output?production=${encodeURIComponent(slug)}`);
-  await expect.poll(async () => { const r = await readyOf(air); return !!r && r.of > 0 && r.n === r.of; }, { timeout: 60_000 }).toBe(true);
-  return air;
-}
 
 /** A phone that opened the link, still signed out. `sent` is what it has written so far. */
 async function openLink(browser: Browser, id: string) {
@@ -100,14 +45,6 @@ async function signInThere(phone: Page, email = E2E_EMAIL, password = E2E_PASSWO
   await phone.locator('.auth-card').getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
-async function hold(phone: Page, testId: string, ms = 1_300) {
-  const box = (await phone.getByTestId(testId).boundingBox())!;
-  await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await phone.mouse.down();
-  await phone.waitForTimeout(ms);
-  await phone.mouse.up();
-}
-
 /** As a phone hides a page: another app, or the screen off. */
 const hide = (phone: Page, hidden: boolean) =>
   phone.evaluate((h) => {
@@ -125,13 +62,6 @@ const unlock = async (phone: Page) => {
   await hold(phone, 'phone-unlock');
   await expect(phone.getByTestId('phone-lock')).toBeVisible();
 };
-
-/** The first team's score as the output shows it, and how often each graphic entered. */
-const scoreOn = async (air: Page) => {
-  for (const f of air.frames()) if (await f.locator('#much1').count().catch(() => 0)) return f.locator('#much1').textContent();
-  return null;
-};
-const plays = (air: Page) => air.evaluate(() => document.body.getAttribute('data-plays'));
 
 /** Controls under 44 px or outside the page's width, in words. */
 const misplaced = (phone: Page) =>
@@ -214,7 +144,12 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
     return REFUSED.test(here ?? '') ? goal : REFUSED.test(onComputer.join()) ? there : null;
   };
   await expect.poll(async () => (await scoreOn(air)) === '2' || !!(await lost())).toBe(true);
-  if ((await scoreOn(air)) !== '2') await (await lost())!.click();
+  if ((await scoreOn(air)) !== '2') {
+    const again = (await lost())!;
+    // Until it has heard the other goal, a page is refused again, on purpose (settleAnswer, control/seqSend.ts).
+    await expect((again === goal ? card(phone) : page.getByTestId('live-stack')).locator('.pd-card-value').first()).toHaveText('1');
+    await again.click();
+  }
   await expect.poll(() => scoreOn(air)).toBe('2');
   await expect(card(phone).locator('.pd-card-value').first()).toHaveText('2');
   await expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${SCORE}"]`).locator('#much1')).toHaveText('2');
@@ -304,7 +239,32 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await row(phone, 'Goal! Team 1').getByTestId('phone-play').click();
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Sending');
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Not confirmed', { timeout: 15_000 });
-  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output.');
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output. Play is back within 30 seconds.');
+  await phone.setViewportSize({ width: 360, height: 664 });
+  expect(await phone.getByTestId('phone-line').evaluate((p) => p.scrollHeight <= p.clientHeight), 'the line shows all of it').toBe(true);
+  // With a notice at the foot (here only the room it reserves) the page ends above it, and the buttons
+  // between head and foot scroll in what is left.
+  const reserve = (room: string) => phone.evaluate((px) => document.documentElement.style.setProperty('--storage-notice-height', px), room);
+  await reserve('200px');
+  const foot = (await phone.locator('.phone-foot').boundingBox())!;
+  const body = (await phone.locator('.phone-body').boundingBox())!;
+  expect(foot.y + foot.height, 'the page ends above a notice').toBeLessThanOrEqual(464);
+  expect(body.y + body.height, 'the buttons end above the foot').toBeLessThanOrEqual(foot.y + 0.5);
+  expect(body.height, 'the buttons keep some room').toBeGreaterThan(200);
+  await reserve('0px');
+  // A failed save stands above the foot, moves nothing, and every row can be scrolled clear of it (#4923).
+  const stood = await phone.locator('.phone-foot').boundingBox();
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+  const failed = phone.getByTestId('storage-alert');
+  const above = (await failed.boundingBox())!;
+  expect(await phone.locator('.phone-foot').boundingBox()).toEqual(stood);
+  expect(above.y + above.height, 'the notice ends above the foot').toBeLessThanOrEqual(stood!.y);
+  const lastOut = phone.getByTestId('phone-out').last();
+  await phone.locator('.phone-body').evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  const out = (await lastOut.boundingBox())!;
+  expect(out.y + out.height, 'the last Out is clear of the notice').toBeLessThanOrEqual(above.y);
+  await failed.getByTestId('storage-alert-close').click();
+  await phone.setViewportSize({ width: 390, height: 664 });
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();
   // Out has moved nothing yet, and the page does not say that it has. A Play on its layer would replace it.
@@ -327,10 +287,14 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await phone.unrouteAll({ behavior: 'ignoreErrors' });
 
   // Offline: every button is off.
+  const sync = await phone.evaluateHandle(() => __noacgImport('/src/backend/syncController.ts'));
   await phone.context().setOffline(true);
   await expect(phone.getByTestId('phone-line')).toHaveText('No connection. Nothing can be sent.');
   await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
   await expect(phone.getByTestId('verb-out-all')).toBeDisabled();
+  // A sync the connection cut says so on other pages, at the foot, where this one has its unlock button.
+  expect(await sync.evaluate(async (m) => { await m.syncNow(); return m.getSyncState().phase; })).toBe('error');
+  await expect(phone.getByTestId('account-save-notice')).toHaveCount(0);
   await phone.context().setOffline(false);
   await unlock(phone);
   await phone.waitForTimeout(30_000);
@@ -357,6 +321,13 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
       await deleteAccountByEmail(admin, stranger);
     }
   }
+  // The account is gone without a press on Sign out: the notice brings the way back in at once.
+  await phone.evaluate(async () => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    await (await getSupabase())!.auth.signOut({ scope: 'local' });
+  });
+  await expect(phone.getByTestId('phone-line')).toHaveText('Sign in to run this show.');
+  await expect(phone.getByTestId('account-save-notice').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await phone.context().close();
   await air.context().close();
 });
