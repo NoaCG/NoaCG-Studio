@@ -61,6 +61,7 @@ import {
   heldPress, onlyOuts,
   isStale,
   learnHead,
+  movedSince,
   replacesGraphic,
   readSendAnswer,
   senderBody,
@@ -2468,8 +2469,8 @@ async function sendControlVerbsOnce(
   // ALL OUT IS PACED to the server's burst cap: a press clearing more graphics than one window's
   // share leaves in waves a window apart, rather than being refused halfway with the rest of the
   // allowance spent. Numbered at the press, a later wave still skips what this page pressed since
-  // (the server does), and it leaves out what another screen pressed since (here: the head moved
-  // past the press's base), which the panic control was pressed before.
+  // (the server does), and it leaves out what another screen pressed since (`movedSince`), which the
+  // panic control was pressed before.
   const waves = one.allOut ? allOutWaves(batches.map((batch) => batch.length)) : [];
   let waveLanded = 0;
   let landed = 0;
@@ -2485,8 +2486,8 @@ async function sendControlVerbsOnce(
           const paced = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now())));
           await abortable(paced, heldWave ? pressStop : undefined);
         }
-        const base = senders[index]?.base;
-        if (session && base) items = batch.filter((item) => (session.revs.get(item.graphic) ?? 0) <= (base[item.graphic] ?? 0));
+        const sender = senders[index];
+        if (session && sender) items = batch.filter((item) => !movedSince(session, item.graphic, sender));
         sent.skipped.push(...new Set(batch.filter((item) => !items.includes(item)).map((item) => item.graphic)));
       }
       const each = items.length

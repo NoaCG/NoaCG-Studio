@@ -645,8 +645,9 @@ The production page presents:
     eight items and Out costs two). With per-layer Out no single verb clears the frame any
     more, and "get everything off" is the one an operator reaches for under pressure. Published,
     it clears what the server's heads say is on as well as what this page has up
-    (`control/allOut.ts`; playout-workflow-simplification D11), and every graphic of the
-    production when neither knows of any. It reads Clearing… until the heads say each is off,
+    (`control/allOut.ts`; playout-workflow-simplification D11), every graphic a Take of this page may
+    have put on air without an answer, on its way or owed (#5089), and every graphic of the
+    production when neither the page nor the heads know of any. It reads Clearing… until the heads say each is off,
     and names one that is not.
   - **A folder that still has members to send** (All together, with delays) is ended on every page by
     its Out and by All out (#4862). Their rows carry `ends`, which a page still holding members stops
