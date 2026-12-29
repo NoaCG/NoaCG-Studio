@@ -671,6 +671,13 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   /** An output address opens the renderer page, not the app. */
   const opensOutput=async(url:string)=>{const air=await page.context().newPage();const response=await air.goto(url);expect(response?.ok()).toBe(true);await expect(air).toHaveTitle('Output');await air.close();};
 
+  // A link from NoaCG Creator opens the panel with the OBS steps unfolded, once: a reload shows the page as ever.
+  await page.goto(`${origin}/app#/production/${id}/obs`);await page.reload();
+  await expect(panel.getByTestId('obs-overlay-steps')).toBeVisible();
+  await expect(panel.getByTestId('panel-publish')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>location.hash)).toBe(`#/production/${id}`);
+  await page.reload();await expect(page.getByTestId('production-status')).toBeVisible();await expect(panel).toBeHidden();
+
   // Scenes off, before the first publish: the Browser source row, its template file waiting for it.
   await openPanel();
   await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();

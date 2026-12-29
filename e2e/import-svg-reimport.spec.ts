@@ -1,5 +1,5 @@
 // covers: src/templates/importedDesign/reimport.ts, src/blocks/svgIdentity.ts
-// covers: src/components/wizard/import/draft.ts
+// covers: src/components/wizard/import/draft.ts, src/assets/embeddedMedia.ts
 // covers: src/components/wizard/shell/walkState.ts, src/components/wizard/steps/FinishStep.tsx, src/components/wizard/CreationWizard.tsx
 //
 // REIMPORT KEEPS THE WORK (docs/work-specs/jev-svg-import/spec.md, row 27, AC-15). Changed artwork
@@ -230,6 +230,72 @@ test('an edited identity on one of two look-alike layers is not moved onto the s
   }, [marks(true), marks(false)]);
   expect(r.moved).toBe(false);
   expect(r.unresolved).toContain('key');
+});
+
+// A save by an agent stores the large pictures of a graphic as files (assets/embeddedMedia.ts).
+test('a picture that was saved as a file is still the same layer; a changed or doubled one is named', async ({ page }) => {
+  await page.goto('/app');
+  const r = await page.evaluate(async (v1) => {
+    const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
+    const { liftEmbeddedMediaToKeep } = await __noacgImport('/src/assets/embeddedMedia.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+    const D = await __noacgImport('/src/components/wizard/import/draft.ts');
+    const A = await __noacgImport('/src/blocks/animData.ts');
+    const { commitSvgIdentity } = await __noacgImport('/src/blocks/svgIdentity.ts');
+    const { getTemplateParts } = await __noacgImport('/src/model/structure.ts');
+    const variant = variantsFor('imported-design').find((v) => v.id === 'svg01')!;
+    const build = (markup: string) => {
+      const patch = D.svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
+      return buildDraftTemplate(variant, mergeDraft(initialDraft(), { ...patch, name: 'Guest' }));
+    };
+    const picture = (fill: string) => `data:image/png;base64,${fill.repeat(800_000)}`;
+    const photo = (fill: string) => `<image id="f:Photo" x="900" y="60" width="140" height="140" href="${picture(fill)}"/>`;
+    const mark = `<g transform="translate(1100 20)"><image width="90" height="90" href="${picture('B')}"/></g>`;
+    const art = (...more: string[]) => v1.replace('</svg>', `${more.join('')}</svg>`);
+    const badge = '<text x="900" y="40" font-size="20" id="badge">LIVE</text>';
+
+    const baseline = build(art(photo('A'), mark));
+    const part = getTemplateParts(baseline.html, baseline.fields, true).filter((p) => />g:nth-of-type\(\d+\)>image:nth-of-type\(1\)$/.test(p.selector)).pop()!;
+    const done = commitSvgIdentity(baseline, part.selector);
+    const photoField = baseline.fields.find((f) => f.title === 'Photo')!.field;
+    const data = A.parseAnimData(done.template.js)!;
+    const keys = { opacity: [{ time: 0, value: 0 }, { time: 0.4, value: 1 }] };
+    data.steps[0].layers[done.selector] = keys;
+    data.steps[0].layers[`#${photoField}`] = keys;
+    const edited = { ...done.template, js: A.spliceAnimData(done.template.js, data)!, fields: done.template.fields.map((f) => (f.field === photoField ? { ...f, title: 'Portrait' } : f)) };
+    const prior = liftEmbeddedMediaToKeep(edited);
+    const over = (markup: string) => {
+      const answer = (template: typeof prior) => {
+        const out = D.svgReimported({ template, baseline }, build(markup))!;
+        const layers = A.parseAnimData(out.template.js)!.steps[0].layers;
+        return {
+          photo: out.template.fields.find((f) => f.field === photoField)?.title ?? null,
+          keys: JSON.stringify(layers[`#${photoField}`]?.opacity) === JSON.stringify(keys.opacity),
+          mark: JSON.stringify(layers[done.selector]?.opacity) === JSON.stringify(keys.opacity)
+            && new DOMParser().parseFromString(out.template.html, 'text/html').querySelector(done.selector)?.localName === 'image',
+          unresolved: out.unresolved.map((u) => `${u.kind}: ${u.label}`),
+        };
+      };
+      return { saved: answer(prior), inline: answer(edited) };
+    };
+    // A picture swapped in the editor before the save is another picture than the artwork's.
+    const swapped = { ...baseline, html: baseline.html.replace(picture('A'), 'images/own.png'), assets: [{ path: 'images/own.png', data: picture('D') }] };
+    return {
+      files: prior.assets.map((a) => a.path),
+      added: over(art(badge, photo('A'), mark)),
+      changed: over(art(photo('C'), mark)),
+      doubled: over(art(photo('A'), photo('A'), mark)),
+      swapped: D.svgReimported({ template: swapped, baseline }, build(art(photo('A'), mark)))!.unresolved.map((u) => `${u.kind}: ${u.label}`),
+    };
+  }, V1);
+  expect(r.files.length, 'the save took both pictures out').toBe(2);
+  expect(r.added.saved).toEqual({ photo: 'Portrait', keys: true, mark: true, unresolved: [] });
+  expect(r.changed.saved.unresolved).toEqual(['removed: Portrait']);
+  expect(r.doubled.saved.unresolved).toEqual(['ambiguous: Portrait']);
+  expect(r.swapped).toEqual(['removed: Photo']);
+  // The answer never depends on where the picture is kept.
+  for (const one of [r.added, r.changed, r.doubled]) expect(one.saved).toEqual(one.inline);
 });
 
 test('an earlier id another node of the new artwork holds is not given back', async ({ page }) => {

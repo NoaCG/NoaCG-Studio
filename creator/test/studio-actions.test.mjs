@@ -736,3 +736,102 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   place = path.join(`${folder}-movies`, 'Wipe.mov');
   assert.equal((await typed.actions.stinger('wipe', 'obs', '50')).saved, 'Wipe.mov');
 });
+
+test('what a person typed in a panel is known from what a button made, and comes back where the files still fit', () => {
+  const store = {};
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
+  const log = 'noacg-log-bug';
+  let [typed, said, runs, loads] = [{}, [], {}, 0];
+  const send = (data) => { store[log] = JSON.stringify({ data: { ...JSON.parse(store[log] ?? '{}').data, ...data } }); typed = {}; };
+  const files = { name: 'Anna', score: '0', clock: '10:00' };
+  /** The panel loads, once more when it asks for it. */
+  const load = (from, kept) => {
+    [runs, said] = [{}, []];
+    const window = { addEventListener: (kind, run, first) => { (runs[kind] ??= [])[first ? 'unshift' : 'push'](run); } };
+    let [gone, again] = [null, false];
+    const page = {
+      document: { head: { append: () => {} }, body: { classList: { toggle: () => {} } }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
+      window, addEventListener: (_kind, run) => { gone = run; }, location: { reload: () => { again = true; } }, localStorage: storage, sessionStorage: storage,
+      GRAPHICS: [{ channel: 'bug', setsClock: ['clock'], controls: Object.entries(files).map(([key, defaultValue]) => ({ key, defaultValue })), typedNow: () => typed }],
+      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: ({ creatorValues }) => said.push(creatorValues) },
+    };
+    new Function(...Object.keys(page), panelLook(from, kept))(...Object.values(page));
+    if (!again) return;
+    loads += 1;
+    gone();
+    load(from, kept);
+  };
+  /** Something happens in a box, or at a button. `work` is what the panel's own handler does. */
+  const event = (kind, box, work, isTrusted = true) => {
+    const [first, ...rest] = runs[kind];
+    const target = { closest: (what) => (box && (box === 'clear' ? what.includes('field-table-clear') : kind !== 'click' || (box === 'choice' && what.includes('.seg'))) ? {} : null) };
+    first({ type: kind, isTrusted, target });
+    work();
+    for (const run of rest) run({ type: kind, isTrusted, target });
+    return said.at(-1)?.byHand;
+  };
+  load(files, { opened: 'one', fields: {} });
+  assert.deepEqual(event('click', null, () => send({ name: 'Anna', score: '2', clock: '10:00' })), {}, 'a press is no typing');
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Bo' })), { name: { value: 'Bo', was: 'Anna' } });
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Eve' }), false), { name: { value: 'Eve', was: 'Anna' } }, 'what is sent later of a field that was typed in counts');
+  // Half a time is none, until the panel sends it.
+  assert.deepEqual(Object.keys(event('input', 'box', () => { typed = { clock: '7' }; })), ['name']);
+  assert.equal(event('change', 'box', () => send({ clock: '7:30' })).clock.value, '7:30');
+  // Emptied by a button and not sent: what was typed stays.
+  assert.equal(event('click', null, () => { typed = { name: '' }; }).name.value, 'Eve');
+  assert.equal(event('click', 'choice', () => send({ name: 'Cy' })).name.value, 'Cy');
+  // Its table's own "Clear all" counts once it is sent, also where nothing was typed before.
+  assert.equal(event('click', 'clear', () => { typed = { score: '' }; }).score, undefined);
+  assert.deepEqual(event('click', null, () => send({ score: '' })).score, { value: '', was: '0' });
+  assert.equal(event('input', 'box', () => send({ score: '0' })).score, undefined);
+  // A row that waits until it is left counts already.
+  assert.equal(event('input', 'box', () => { typed = { name: 'Dan' }; }).name.value, 'Dan');
+  const kept = said.at(-1).byHand;
+  // The agent changed one of them meanwhile. The files win there, and the other one comes back once.
+  for (const key of Object.keys(store)) delete store[key];
+  [typed, loads] = [{}, 0];
+  const now = { ...files, clock: '12:00' };
+  load(now, { opened: 'two', fields: kept });
+  assert.deepEqual([JSON.parse(store[log]).data.name, JSON.parse(store[log]).data.clock, loads], ['Dan', '12:00', 1]);
+  assert.deepEqual(event('focusout', 'box', () => {}), { name: { value: 'Dan', was: 'Anna' } });
+  // It is no text of the files, so it still goes along to Studio as typed.
+  assert.deepEqual([said.at(-1).was.name, said.at(-1).data.name], ['Anna', 'Dan']);
+  load(now, { opened: 'two', fields: kept });
+  assert.equal(loads, 1);
+  // A change in the files wins over it, also while the project is open.
+  load({ ...now, name: 'Fay' }, { opened: 'two', fields: kept });
+  assert.equal(JSON.parse(store[log]).data.name, 'Fay');
+  assert.deepEqual(event('focusout', 'box', () => {}), {});
+  // The same as in the files is nothing typed.
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Gus' })), { name: { value: 'Gus', was: 'Fay' } });
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Fay' })), {});
+});
+
+test('what was typed before the project was closed goes along to Studio, and the last words find their project', async () => {
+  const it = typing();
+  const kept = [];
+  Object.assign(it.bench, { keepTyped: (...what) => kept.push(what), typedIn: (name) => ({ opened: 'one', fields: name === 'clock' ? { f0: { value: 'Cid', was: 'Anna' } } : {} }) });
+  assert.deepEqual((await it.plan())[0], { Clock: { f0: 'Cid' } }, 'its panel was not on the screen since');
+  // The files say something else now, so they win.
+  it.files = { f0: 'Dora', f1: 3 };
+  assert.equal((await it.plan())[0], undefined);
+  const tell = (origin, byHand) => it.actions.values(origin, { data: {}, was: {}, files: {}, byHand });
+  tell('http://a', { f0: { value: '7:30@1798523366222/10:00/7:30', was: '10:00' } });
+  // Studio gets the words themselves, never this record of them.
+  Object.assign(it, { files: { f0: 'Anna', f1: 3 }, on: null });
+  it.actions.values('http://a', { data: { f0: 'Bo', f1: 3 }, was: { f0: 'Anna', f1: 3 }, files: it.files, byHand: { f0: { value: 'Bo', was: 'Anna' } } });
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bo' }, Clock: { f0: 'Cid' } });
+  kept.length = 1;
+  // A version that was not chosen is gone, and its last message with it.
+  const both = it.bench.graphics;
+  it.bench.graphics = both.slice(1);
+  tell('http://a', { f0: { value: 'Too late', was: 'Anna' } });
+  assert.equal(kept.length, 1);
+  it.bench.graphics = both;
+  // Closed already, and another one is open.
+  it.bench.project = { id: 'four', folder: root };
+  it.bench.graphics = [];
+  tell('http://a', { f0: { value: 'Last', was: 'Anna' } });
+  tell('http://unknown', { f0: { value: 'Last', was: 'Anna' } });
+  assert.deepEqual(kept, [['three', 'strap', { f0: { value: '7:30', was: '10:00' } }], ['three', 'strap', { f0: { value: 'Last', was: 'Anna' } }]]);
+});
