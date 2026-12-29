@@ -252,6 +252,24 @@ test('a clip whose Take is still on its way is asked about, and does not stay up
   await expect(ask(page)).toHaveCount(0);
 });
 
+test('Undo does not remove a cue whose Take is still on its way (#5007)', async ({ page }) => {
+  const fake = await production(page, ['ALPHA']);
+  await row(page, 'ALPHA').getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(rows(page)).toHaveCount(3);
+  const answer = Promise.withResolvers<void>();
+  fake.gate = (a) => (a.verb === 'take' ? answer.promise : undefined);
+  await rows(page).nth(2).getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect.poll(() => verbs(fake)).toEqual(['take']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('production-page')).toContainText('Take the affected cue off air before undoing this edit.');
+  await expect(rows(page)).toHaveCount(3);
+  answer.resolve();
+  await expect(rows(page).nth(2)).toContainText('ON AIR');
+});
+
 test('a clip taken again while its Out is on the way is asked about again', async ({ page }) => {
   const fake = await production(page, ['ALPHA']);
   await take(page, 'ALPHA');
@@ -307,6 +325,26 @@ test('a graphic up on a production that is not published goes without a question
   await page.keyboard.press('Delete');
   await expect(row(page, 'Hairline')).toHaveCount(0);
   await expect(ask(page)).toHaveCount(0);
+});
+
+test('the cue that is up takes its graphic off, though the graphic keeps another cue (#5007)', async ({ page }) => {
+  await production(page, ['ALPHA']);
+  await rows(page).first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(rows(page)).toHaveCount(3);
+  // In a folder, and from the row's menu.
+  await rows(page).first().getByTestId('select-cue').click();
+  await rows(page).nth(1).getByTestId('select-cue').click({ modifiers: ['Shift'] });
+  await page.getByTestId('new-folder').click();
+  await rows(page).first().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(rows(page).first()).toHaveClass(/up-here/);
+  await rows(page).first().getByTestId('cue-menu').click();
+  await page.getByTestId('delete-cue').click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 });
 
 test('the question and both answers are in view with a long name and a note, on a phone too', async ({ page }, info) => {

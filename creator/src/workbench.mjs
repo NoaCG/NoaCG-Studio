@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { rules } from './agents.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
@@ -45,6 +46,9 @@ const LOOKS = ['dots', 'blocks', 'draft'];
 
 const STARTING = 'Starting. The first time can take a minute';
 
+/** What was typed below the pictures, as a project's record holds it, without what no panel could read. */
+const typedOf = (kept) => Object.fromEntries(Object.entries(Object(kept)).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(Object(fields)).filter(([, one]) => typeof one === 'object' && one && 'value' in one && 'was' in one))]));
+
 export class Workbench {
   /** The project on the screen. */
   #open = null;
@@ -70,8 +74,10 @@ export class Workbench {
   startsWithin = 4000;
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
-  /** Messages that are being written, by their project, until they are on the disk. */
+  /** Messages that are being written, and what was typed below the pictures, by their project until they are on the disk. */
   #drafts = new Map();
+  /** What was typed below the pictures, by the id of the project. The last words can come when it was closed just now. */
+  #typed = new Map();
   #drafting = null;
   #drafted = Promise.resolve();
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
@@ -240,13 +246,13 @@ export class Workbench {
     let late = false;
     const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
     await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, get = '', version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting } });
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, part, missing, starting } });
       if (late) { show(); this.#takeFound(); }
     })).finally(() => clearTimeout(soon));
     show();
@@ -537,8 +543,12 @@ export class Workbench {
       await this.projects.update(id, { opened: new Date().toISOString() });
       return;
     }
+    // What was typed right before it was closed is on the disk first.
+    await this.#writeDrafts();
     const { project, history } = await this.projects.open(id);
-    const open = { project, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    // What is known here is newer than the disk, where the last write may have failed.
+    if (!this.#typed.has(id)) this.#typed.set(id, typedOf(project[REMEMBERED.typed]));
+    const open = { project, opened: randomUUID(), words: new Map(), history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -605,6 +615,7 @@ export class Workbench {
     this.#stopCheck(open);
     if (!open.jobs) await this.#finish(open);
     this.#leaveOwn();
+    await this.#writeDrafts();
   }
 
   async #finish(open) {
@@ -788,7 +799,41 @@ export class Workbench {
   keepDraft(id, draft) {
     const project = this.#alive.get(id)?.project;
     if (project) project.draft = draft;
-    this.#drafts.set(id, draft);
+    this.#later(id, { draft });
+  }
+
+  /** Keeps what a person typed below the picture of a graphic, with what its files said. It is not in the files: it comes
+   *  back in the same boxes when the project is opened again.
+   *  @param {Record<string, { value: unknown, was: unknown }>} fields all that were typed there, by their field */
+  keepTyped(id, graphic, fields) {
+    const { [graphic]: known, ...others } = this.#typed.get(id) ?? {};
+    if (isDeepStrictEqual(known ?? {}, fields)) return;
+    const typed = { ...others, ...(Object.keys(fields).length && { [graphic]: fields }) };
+    this.#typed.set(id, typed);
+    this.#later(id, { [REMEMBERED.typed]: typed });
+  }
+  /** The words of versions go with the choice between them, and back with its undo. `at` is that step. */
+  #swapWords({ project, words }, at) {
+    const then = words.get(at);
+    if (!then) return;
+    const now = this.#typed.get(project.id) ?? {};
+    words.set(at, Object.fromEntries(Object.keys(then).map((name) => [name, now[name]])));
+    const typed = Object.fromEntries(Object.entries({ ...now, ...then }).filter(([, fields]) => fields));
+    this.#typed.set(project.id, typed);
+    this.#later(project.id, { [REMEMBERED.typed]: typed });
+  }
+  /** The same for the panel of a graphic. `opened` is another one each time the project is opened. */
+  typedIn(graphic) { const { opened, project } = this.#need(); return { opened, fields: this.#typed.get(project.id)?.[graphic] ?? {} }; }
+
+  /** What to say where typed words wait for a disk that took no write. `id` is the project on the screen, if any. */
+  #unsaved(id) {
+    const waiting = [...this.#drafts].filter(([, change]) => change[REMEMBERED.typed]).map(([of]) => of);
+    if (!waiting.length) return null;
+    return `What you typed ${id && !waiting.includes(id) ? 'in another project' : 'below the picture'} could not be saved. Is the disk full?`;
+  }
+
+  #later(id, change) {
+    this.#drafts.set(id, { ...this.#drafts.get(id), ...change });
     this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
   }
 
@@ -796,9 +841,17 @@ export class Workbench {
   #writeDrafts() {
     clearTimeout(this.#drafting);
     this.#drafting = null;
-    const all = [...this.#drafts];
-    this.#drafts.clear();
-    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, draft]) => this.projects.update(id, { draft }))]).then(() => {});
+    // One after another: a write that fails late may not put its words over newer ones.
+    this.#drafted = this.#drafted.then(async () => {
+      const all = [...this.#drafts];
+      this.#drafts.clear();
+      await Promise.allSettled(all.map(([id, change]) => this.projects.update(id, change).catch(() => {
+        if (!change[REMEMBERED.typed]) return;
+        // As on a full disk. The next write takes them along, and the last one is when Creator closes.
+        this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
+        this.#say(this.#unsaved(this.#open?.project.id));
+      })));
+    });
     return this.#drafted;
   }
 
@@ -922,6 +975,11 @@ export class Workbench {
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
       const before = this.graphics.map(({ name }) => name);
+      if (moved && open.words.has(step.at)) {
+        // Their panels remember what stood in them, so each starts anew with the words that belong to it now.
+        await this.#letGo(open, Object.keys(open.words.get(step.at)));
+        this.#swapWords(open, step.at);
+      }
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
       const label = moved && open.project.labels?.[step.at];
@@ -1130,6 +1188,9 @@ export class Workbench {
           kept = base;
         });
         chosen = step;
+        // Before its panel loads again: the words below it are those of the version that was chosen.
+        open.words.set(step?.at, { ...Object.fromEntries(all.map((name) => [name])), [kept]: this.#typed.get(project.id)?.[graphic] });
+        this.#swapWords(open, step?.at);
         await this.own.recorded(step, was, history.steps, graphic === base ? undefined : base);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.

@@ -37,9 +37,14 @@ test('a delete that takes nothing off air asks nothing', () => {
   assert.deepEqual(said(del('bug'), air({ liveCue: { Strap: 'anna' } })), []);
 });
 
-test('a graphic goes off with its last cue only, whichever cue of it is up', () => {
+test('a graphic goes off with the cue that is up, or with its last cue (#5007)', () => {
   const up = air({ liveCue: { Strap: 'anna' } });
-  assert.deepEqual(said(del('anna'), up), [], 'Ben stays, so the strap stays up');
+  assert.deepEqual(said(del('anna'), up), ['air Anna'], 'Ben stays, and nothing would show that Anna is up');
+  assert.equal(removalLeaves(del('anna'), up)[0].row, 'anna');
+  assert.deepEqual(said(del('ben'), up), [], 'the strap stays up for Anna');
+  assert.deepEqual(said(del('anna', 'bug'), up), ['air Anna']);
+  assert.deepEqual(said(del('anna'), air({ liveCue: { Strap: 'anna' }, published: false })), ['quiet Anna']);
+  assert.deepEqual(said(del('anna'), air({ liveCue: { Strap: 'anna' }, known: false })), ['air Anna'], 'what it last heard counts');
   assert.deepEqual(said(del('anna', 'ben'), up), ['air Anna']);
   assert.deepEqual(said({ cueIds: [], sourceId: 'strap' }, up), ['air Anna']);
 });
@@ -54,6 +59,16 @@ test('a graphic whose Take is on its way, or was never answered, may be on air',
   for (const out of ['sending', 'unanswered']) {
     assert.deepEqual(said(del('bug'), air({ takingGraphic: (g) => (g === 'Bug' ? out : undefined) })), ['maybe Logo']);
   }
+});
+
+test('of a graphic that keeps a cue, a Take counts for the cue it is of', () => {
+  const state = air({ takingGraphic: (g) => (g === 'Strap' ? 'unanswered' : undefined), takingCue: (id) => id === 'anna' });
+  assert.deepEqual(said(del('anna'), state), ['maybe Anna']);
+  assert.deepEqual(said(del('ben'), state), []);
+  assert.deepEqual(said(del('anna', 'ben'), state), ['maybe Anna']);
+  // Ben is up and stays, whatever became of Anna: the answer to one question does not hold for the other.
+  assert.equal(answerStands(ask(del('anna'), state), removalLeaves(del('anna'), air({ liveCue: { Strap: 'ben' } })), air().cues), true);
+  assert.deepEqual(stillUp(del('anna'), air({ liveCue: { Strap: 'ben' } })), []);
 });
 
 test('a page that cannot read what is on air says so, for a graphic that would lose its last cue', () => {
