@@ -1140,6 +1140,19 @@ against it for now, because it would cost more in broken presets than it saves i
   An exported HTML page carries the same clock (`src/control/hiddenPage.ts`), and its relay block
   runs late rows the same way; a file exported before 27 December 2026 needs a new export. OBS may
   show the last picture it drew until the page's first new frame.
+- **An output that lost its connection plays no old event** (#5017). On a page that stayed visible,
+  an event (a goal, a reveal) that it gets more than five seconds after the press runs at the time
+  it was sent, whether a read of the log brings it or a connection that stood still lets the old
+  frame go: its values are there at once and its animation is over (`catchUpTimes` in
+  `src/output/lateness.ts`). Everything of that graphic in the same read goes with it, so a missed
+  Take before the event stands there without its entrance. A missed Take, step or Out otherwise
+  animates, because it brings the picture to what is on air now. So an output without its live
+  channel, which reads every 30 seconds, shows most scores without the goal's animation. Left as
+  they are: value changes without an event, OGraf packages, a graphic that animates with CSS or its
+  own timers, productions without the numbered log and exported pages. With a clock more than five
+  seconds wrong and no live row seen yet, or none since the clock was set or the computer slept, an
+  event can be judged wrongly; what is up at the end is
+  right either way.
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's
   log via PostgREST. Followers now receive rows as `row` broadcasts on the private

@@ -82,10 +82,11 @@ export interface OutputStage {
    *  row's position, asks for its outcome (`onOutcome`): exactly one per command (live-publishing
    *  G2 section 1). */
   apply(graphic: string, msg: ControlEventRow['msg'], at?: number, watch?: boolean): void;
-  /** Rows of one read of the log, some of them LATE (#4619): sent before this page was shown again.
-   *  `run` hands them over as ever, naming before each the time it was sent, or null for one that is
-   *  not late. A document gets its late commands together and runs them in one task, each at its own
-   *  time (preview/previewProtocol.ts 'late'); a package's land without animation. */
+  /** Rows of one read of the log, some of them LATE (./lateness.ts `catchUpTimes`).
+   *  `run` hands them over as ever, naming before each the time it was sent (Infinity: now, but
+   *  together with the late ones), or null for one that is not late. A document gets its late
+   *  commands together and runs them in one task, each at its own time (preview/previewProtocol.ts
+   *  'late'); a package's land without animation. */
   lateRows(run: (sentAt: (at: number | null) => void) => void): void;
   /** Each command given an `at`: `posted` (it reached the document or the package's Graphic),
    *  `skipped` (nothing to post), or failed with a reason. Once per command. */
