@@ -16,7 +16,7 @@
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
 // covers: api/_lib/me/{deliveryPlan,designStamp,media,mediaStore}.ts, cli/src/media.ts, src/model/{deliveryPlan,deliveredData}.ts
-// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql, supabase/migrations/0203_agent_replace_graphic_seen.sql
+// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql, supabase/migrations/0203_agent_replace_graphic_seen.sql, supabase/migrations/0206_agent_replace_keeps_previous.sql
 // covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
 // covers: supabase/migrations/0146_agent_add_to_team_production.sql, supabase/migrations/0147_agent_add_to_split_team_production.sql
 // covers: cli/src/commands/docs.ts, cli/src/commands/status.ts, cli/src/commands/save.ts, cli/src/commands/pack.ts, cli/src/commands/login.ts, cli/src/receipt.ts, cli/src/operations.ts, cli/src/auth.ts
@@ -706,6 +706,8 @@ test.describe('agent access (configured)', () => {
       const addPkg = pkg('Add');
       const addName = `CLI add ${tag}`;
       expect((await noacg(['scaffold', '--type', 'lower-third', '--name', addName, '--out', addPkg, '--json'], env)).code).toBe(0);
+      await mkdir(path.join(addPkg, 'images'), { recursive: true });
+      await writeFile(path.join(addPkg, 'images', 'logo.png'), randomBytes(40_000));
       const noEdit = await noacg(['save', addPkg, '--production', prodName, '--no-bench', '--json'], env);
       expect(noEdit.code).toBe(1);
       expect(JSON.parse(noEdit.stdout)).toMatchObject({ ok: false, reason: 'refused' });
@@ -770,6 +772,34 @@ test.describe('agent access (configured)', () => {
       expect(rest(replacedShow as never), 'nothing else of the record moved').toEqual(rest(body as never));
       expect(afterReplace.live, 'no live row: nothing published, taken or on air').toBe(0);
       expect(await libraryIds(page, addName), 'no second library copy').toEqual([addedId]);
+
+      // THE VERSION IT REPLACED IS KEPT (#4849), and Restore on Home puts it back in the library
+      // alone: the production's row stays as it was. The kept version's picture goes to the account's
+      // storage as the graphic's own does, and comes back whole for the next Restore.
+      type Kept = { updatedAt: string; template: { css: string }; previous?: { replacedAt: string; template: { css: string; assets: Array<{ data: string }> } } };
+      const keptLib = afterReplace.graphic as unknown as Kept;
+      expect(keptLib.previous?.replacedAt).toBe(keptLib.updatedAt);
+      expect(keptLib.previous?.template.css).not.toContain('.v2-fixed');
+      expect(JSON.stringify(replacedShow)).not.toContain('"previous"');
+      await page.goto('/app#/home/graphics');
+      const keptRow = page.getByTestId(`graphic-row-${addedId}`);
+      await keptRow.getByTestId('row-menu').click();
+      await keptRow.getByTestId('restore-graphic').click();
+      await expect(page.getByTestId('bulk-note')).toHaveText(`✓ Restored the previous version of “${addName}”. To use it in “${prodName}”, press Update there.`);
+      const cloudRow = (id: string) => page.evaluate(async (id) => {
+        const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+        return (await (await getSupabase())!.from('documents').select('body').eq('id', id).single()).data?.body as unknown;
+      }, id);
+      await expect.poll(async () => ((await cloudRow(addedId)) as Kept).template.css, { timeout: 30_000 }).not.toContain('.v2-fixed');
+      const restored = (await cloudRow(addedId)) as Kept;
+      expect(restored.previous?.template.css).toContain('.v2-fixed');
+      expect(restored.previous?.template.assets.at(-1)?.data).toMatch(/^spx-storage:/);
+      expect(await cloudRow(prod.production.id), 'the production is as the replace left it').toEqual(replacedShow);
+      const fetched = await page.evaluate(async (previous) => {
+        const { withStoredFiles } = await __noacgImport('/src/backend/syncController.ts');
+        return (await withStoredFiles(previous)).template.assets.at(-1)!.data.length;
+      }, restored.previous!);
+      expect(fetched, 'the picture, whole').toBeGreaterThan(53_000);
 
       // READ BACK (`noacg productions`): the key without the line is refused; with it, the rundown it
       // answers is the record's, found by name, and an unpublished production claims nothing on air.

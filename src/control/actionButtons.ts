@@ -36,6 +36,9 @@ export type ButtonContext = {
   offAir?: boolean;
   /** The machine accepts the event where it stands. */
   legal: (event: string) => boolean;
+  /** The word on the button this one waits for while the machine refuses it (controlModel
+   *  `openerOf`). Absent or undefined: the hover names none. */
+  first?: (event: string) => string | undefined;
   /** The event's option is on air (controlModel `isShowing`). Absent: nothing is marked. */
   showing?: (event: string) => boolean;
   /** The operator's word for a field. */
@@ -67,8 +70,8 @@ export type ActionButtons = {
   adjustWords: (button: MovingButton, labelOf: (key: string) => string | undefined, opts?: { delta?: boolean }) => string;
   /** The hover on a marked button. */
   showingTitle: (label: string) => string;
-  /** The hover on a button the machine greys out. */
-  illegalEventTitle: (label: string) => string;
+  /** The hover on a button the machine greys out; `first` is the press it waits for. */
+  illegalEventTitle: (label: string, first?: string) => string;
   /** A pick option's press: the event with its field set to the option, carrying no payload. */
   pickButton: (button: ControlButton, group: PickGroup, value: string) => ControlButton;
   /** The control as drawn, under the heading `section` (absent when none is drawn over it). */
@@ -113,7 +116,9 @@ export function createActionButtons(words: ButtonWords): ActionButtons {
   };
   const showingTitle = (label: string) => label + ' is on air now';
   // It names the BUTTON, never the machine's event id.
-  const illegalEventTitle = (label: string) => label + ' does nothing from where the graphic is now, so it is greyed out';
+  const illegalEventTitle = (label: string, first?: string) => first
+    ? 'Press ' + first + ' first. ' + label + ' waits for it.'
+    : label + ' does nothing from where the graphic is now, so it is greyed out';
 
   // Every key but the payload, in its order; the field set to the option.
   const pickButton = (button: ControlButton, group: PickGroup, value: string): ControlButton => {
@@ -141,7 +146,7 @@ export function createActionButtons(words: ButtonWords): ActionButtons {
       : !pressable
         ? 'The graphic is not on air. Take the cue first.'
         : !legal
-          ? illegalEventTitle(label)
+          ? illegalEventTitle(label, ctx.first && ctx.first(b.event))
           : moved
             ? // An adjust press moves a figure WITH the event, counted from what air shows; a `set`
               // press puts one back to a declared figure; an `add` press puts a line on a list.

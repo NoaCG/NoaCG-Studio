@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/liveControls.ts, src/control/liveCard.ts, src/control/fieldTable.ts, src/control/cueFieldGroups.ts, public/packs/*.noacgpack.json, src/control/controlModel.ts, src/control/panelActions.ts, src/templates/**
+// guards: src/control/liveControls.ts, src/control/liveCard.ts, src/export/controllerCards.ts, src/control/fieldTable.ts, src/control/cueFieldGroups.ts, public/packs/*.noacgpack.json, src/control/controlModel.ts, src/control/panelActions.ts, src/templates/**
 //
 // THE ONE-PRESS PICK RULE OVER EVERY CATALOG GRAPHIC, built for real (pinned live controls AC-3,
 // AC-4): `variant.create()` parses its html with `DOMParser`, so the bundled modules run in one
@@ -114,9 +114,9 @@ test('the live card holds every control and figure once, and a row per team only
   const dir = path.join(projectRoot, 'public', 'packs');
   const packs = readdirSync(dir).filter((f) => f.endsWith('.noacgpack.json')).map((f) => [f.replace('.noacgpack.json', ''), readFileSync(path.join(dir, f), 'utf8')]);
   const { checked, wrong, teams } = await inPage(
-    [...SHARED, `export { liveCardLayout } from '${src('control/liveCard.ts')}';`, `export { parsePack } from '${src('packs/graphicsPack.ts')}';`],
+    [...SHARED, `export { liveCardLayout } from '${src('control/liveCard.ts')}';`, `export { controllerCard } from '${src('export/controllerCards.ts')}';`, `export { parsePack } from '${src('packs/graphicsPack.ts')}';`],
     (packs) => {
-      const { CATALOG, arrangeControls, eventButtons, continueEvents, fieldDescriptors, pickOptions, liveNumberFields, liveCardLayout, parsePack } = window.NOACG_LIVE;
+      const { CATALOG, arrangeControls, eventButtons, continueEvents, fieldDescriptors, pickOptions, liveNumberFields, liveCardLayout, controllerCard, parsePack } = window.NOACG_LIVE;
       const wrong = [];
       const teams = {};
       let checked = 0;
@@ -133,6 +133,12 @@ test('the live card holds every control and figure once, and a row per team only
         const figures = [...card.numbers, ...card.teams.flatMap((t) => t.numbers)].map((n) => n.field.key);
         const events = (controls) => controls.map((c) => c.button.event).sort().join();
         if (events(drawn) !== events(arranged.sections.flatMap(([, c]) => c)) || figures.sort().join() !== numbers.map((n) => n.key).sort().join()) wrong.push(id);
+        // The exported controller's card, with the first button lifted and the last one hidden.
+        const arrange = buttons.length > 1 ? { [buttons[0].event]: { pinned: true }, [buttons.at(-1).event]: { hidden: true } } : undefined;
+        const baked = controllerCard({ name: id, buttons, fields: descriptors, arranged: arrangeControls(buttons, arrange, (b) => pickOptions(b, descriptors, path, buttons)) }, [], new Set(), []);
+        const on = [...baked.lifted, ...baked.more, ...[...baked.sections, ...baked.teams.flatMap((t) => t.sections)].flatMap((x) => x.controls)].map((c) => c.event);
+        const keys = [...baked.numbers, ...baked.teams.flatMap((t) => t.numbers)].map((n) => n.key);
+        if (on.sort().join() !== buttons.map((b) => b.event).sort().join() || keys.sort().join() !== numbers.map((n) => n.key).sort().join()) wrong.push(`${id}, exported`);
         const say = (t) => `${t.nameField}: ${[...t.numbers.map((n) => n.field.key), ...t.sections.flatMap((s) => s.controls.map((c) => c.control.button.event))].join(' ')}`;
         if (card.teams.length) teams[id] = card.teams.map(say).join(' | ');
       };

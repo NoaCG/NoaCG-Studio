@@ -27,6 +27,9 @@ export interface ControlEntry {
   updatedAt: string; // ISO
 }
 
+/** The most characters of code a saved record takes (api/_lib/me/graphicShape.ts). */
+export const RECORD_CODE_LIMITS = { html: 1_500_000, css: 1_000_000, js: 1_000_000 } as const;
+
 /**
  * The persisted library record, version 1. `TSpec`/`TThread`/`TLegibility` are the AI
  * provenance and legibility shapes (`GenerationSpec`, `AiThread`, `ProjectLegibility`) -
@@ -84,6 +87,24 @@ export interface GraphicDocBase<TSpec = unknown, TThread = unknown, TLegibility 
    * (AC-5) reads it. Additive optional (rule 6), absent on everything else.
    */
   fromPack?: PackStamp | null;
+  /**
+   * The version an agent's save wrote over, ONE only (docs/SAVED_CONTENT_MODEL.md): the database
+   * keeps it here as it replaces the design (migration 0206), and Restore swaps the two. Its files
+   * may be references to stored ones, fetched when it is restored (backend/assets.ts). Additive
+   * optional (rule 6).
+   */
+  previous?: PreviousVersion | null;
+}
+
+/** A design a graphic had before (`GraphicDocBase.previous`). */
+export interface PreviousVersion {
+  template: SpxTemplate;
+  baseline?: SpxTemplate;
+  origin?: GraphicOrigin | null;
+  /** The stamp of the last write that left this copy here: an agent's save, one more in a row, or a
+   *  Restore. It names the copy for a Restore, and equal to the record's `updatedAt` it tells the
+   *  database that nobody touched the graphic since (migration 0206). */
+  replacedAt: string;
 }
 
 /** Where a record came from (`GraphicDocBase.origin`). `item` is the DELIVERED ITEM's identity: a

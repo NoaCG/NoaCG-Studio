@@ -30,6 +30,8 @@
 /* What is up is taken off here: the one lit button of the pair. */
 :is(.pd-card.live:not(.local) .pd-card-out, .pd-card-stack .pd-pin-chip:is(.is-air, .is-last) .pd-pin-out):not(:disabled) { border-color: var(--up); background: color-mix(in srgb, var(--up) 22%, transparent); }
 
+/* A long cue name is cut inside its button, which its hover says whole. */
+.pd-card-play { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-card-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
 .pd-card-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .pd-card-main > .pd-live-name { font-size: 13px; font-weight: 600; max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

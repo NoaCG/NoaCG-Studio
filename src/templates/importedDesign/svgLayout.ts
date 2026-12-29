@@ -107,7 +107,7 @@ export function layoutDataJs(svg: DesignSvg, labelOf: (candidateId: string) => s
       {
         el: `f${i}`,
         ...(f.align ? { h: f.align.h, v: f.align.v } : {}),
-        ...(f.nudge ? { nudge: true } : {}),
+        ...(f.nudge ? { nudge: f.nudge } : {}),
         ...(f.oneLine ? { wrap: false as const } : {}),
         ...(f.box ? { box: boxToken(boxes.indexOf(f.box)) } : {}),
         ...(f.max ? { max: f.max } : {}),
@@ -123,7 +123,8 @@ export interface LayoutLine {
   el: string;
   h?: 'start' | 'middle' | 'end';
   v?: 'top' | 'middle' | 'bottom';
-  nudge?: boolean;
+  /** `'file'`: this and the alignment are the artwork's own, not the reader's. */
+  nudge?: boolean | 'file';
   wrap?: false;
   /** The box the author set, by its stamp token (`bK`). */
   box?: string;
@@ -139,7 +140,7 @@ export function layoutLineJs(l: LayoutLine, title: string): string {
   const inBox = l.box ? '; measured in the box you set' : '';
   const max = l.max ? `; too long past ${l.max} characters` : '';
   return `    // "${title}" - ${l.h && l.v ? `${SVG_ALIGN_WORD[l.h]}, ${l.v}` : 'as drawn'}${kept}${one}${inBox}${max}.
-    { el: '${l.el}'${l.h && l.v ? `, h: '${l.h}', v: '${l.v}'` : ''}${l.nudge ? ', nudge: true' : ''}${l.wrap === false ? ', wrap: false' : ''}${l.box ? `, box: '${l.box}'` : ''}${l.max ? `, max: ${l.max}` : ''} }`;
+    { el: '${l.el}'${l.h && l.v ? `, h: '${l.h}', v: '${l.v}'` : ''}${l.nudge === 'file' ? ", nudge: 'file'" : l.nudge ? ', nudge: true' : ''}${l.wrap === false ? ', wrap: false' : ''}${l.box ? `, box: '${l.box}'` : ''}${l.max ? `, max: ${l.max}` : ''} }`;
 }
 
 /** The said lines a built template's table carries, read back from its text. */
@@ -153,7 +154,7 @@ export function readLayoutLines(js: string): LayoutLine[] {
     return {
       el: m[1],
       ...(h && v ? { h, v } : {}),
-      ...(/nudge:\s*true/.test(rest) ? { nudge: true } : {}),
+      ...(/nudge:\s*true/.test(rest) ? { nudge: true } : /nudge:\s*'file'/.test(rest) ? { nudge: 'file' as const } : {}),
       ...(/wrap:\s*false/.test(rest) ? { wrap: false as const } : {}),
       ...(/box:\s*'(b\d+)'/.exec(rest) ? { box: /box:\s*'(b\d+)'/.exec(rest)![1] } : {}),
       ...(/max:\s*(\d+)/.exec(rest) ? { max: Number(/max:\s*(\d+)/.exec(rest)![1]) } : {}),

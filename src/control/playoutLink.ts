@@ -37,6 +37,7 @@ import type { OgrafAction } from './ografVerbs';
 import { OGRAF_NO_PLACE, wholeOgrafSlot } from './ografCues';
 import { ografAddress, ografAddresses } from './ografSetup';
 import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } from '../model/ografItem';
+import { sentNow, type Sent } from './answerOrder';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
@@ -485,6 +486,8 @@ export interface PlayoutResult {
   uncertain?: true;
   /** A named CasparCG Out was not sent: something else plays on the slot now. */
   replaced?: true;
+  /** When a CasparCG or OBS action left this page, for the order of late answers (./answerOrder.ts). */
+  sent?: Sent;
   /** What an OGraf server's answer says besides (`actOgraf`). */
   ograf?: OgrafAnswer;
 }
@@ -1310,10 +1313,12 @@ export async function act(settings: PlayoutSettings, action: PlayoutAction, canS
   // This road names the CasparCG server as its target: a graphic on an OGraf server never takes it.
   if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
   let named = false;
+  let left: Sent | undefined;
   const send = (nameless: boolean) => through(settings, '/act', (features) => {
     if (canSend && !canSend()) return null;
     const sent = nameless || !features.includes('out-guard') ? unnamedOut(action) : action;
     named = sent.verb === 'out' && !!(sent.expectedInstance ?? sent.expectedCue);
+    left = sentNow(casparAt(settings));
     return { action: sent };
   }, 'act', verify);
   let reply = await send(false);
@@ -1322,8 +1327,11 @@ export async function act(settings: PlayoutSettings, action: PlayoutAction, canS
     currentBridges.delete(settings.agentUrl);
     reply = await send(true);
   }
-  return reply?.result ?? null;
+  return reply ? { ...reply.result, ...(left ? { sent: left } : {}) } : null;
 }
+
+/** One CasparCG server behind one Bridge: the Bridge counts its generations for each apart. */
+const casparAt = (settings: PlayoutSettings) => JSON.stringify([settings.agentUrl, targetOf(settings)]);
 
 /** A CasparCG Out without the names of the playback it means, as a Bridge without `out-guard` takes it. */
 function unnamedOut(action: PlayoutAction): PlayoutAction {
@@ -1335,7 +1343,8 @@ function unnamedOut(action: PlayoutAction): PlayoutAction {
 /** The same, on its way before this returns, also to a Bridge not heard yet: All out's cut of a Take
  *  still out must reach the slot's queue ahead of whatever is taken there next (issue #4694). */
 export async function actAtOnce(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult> {
-  return (await through(settings, '/act', { action }, 'act', undefined, true)).result;
+  const sent = sentNow(casparAt(settings));
+  return { ...(await through(settings, '/act', { action }, 'act', undefined, true)).result, sent };
 }
 
 /** How long the page waits for `/osc`. The Bridge itself sends within 500 ms or refuses unsent;
@@ -2390,15 +2399,16 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
   if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
   if (!canSend()) return null;
   const answered = noteSendStarted();
+  const sent = sentNow(JSON.stringify([settings.agentUrl, obsTarget]));
   try {
     const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
     // No answer may mean it is still working on it, unless the Bridge no longer answers at all:
     // then it is said as not reached, as a CasparCG action is (`throughBridge`).
     if (!('http' in call)) {
       const { unreachable } = await probeHealth(settings.agentUrl);
-      if (unreachable) return unreachable;
+      if (unreachable) return { ...unreachable, sent };
     }
-    return readObsReply(settings, call, '/act').result;
+    return { ...readObsReply(settings, call, '/act').result, sent };
   } finally {
     answered();
   }

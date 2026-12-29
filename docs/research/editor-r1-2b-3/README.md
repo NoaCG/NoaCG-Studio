@@ -99,9 +99,10 @@ all mutated sources restored byte-for-byte. Reproduce with
 j-3082 matched zero cases because Windows quoting truncated its command; it is
 not counted as evidence, and the harness now refuses an empty named selection.
 
-The held In endpoint uses the timeline format's last stored millisecond for the
-new image's arriving visibility span. This keeps it visible at the hold while
-preserving the existing motion data and its millisecond precision. Image bindings
+An image or pen shape added at a held endpoint is visible from the start of the
+cue that arrives there (since #4931; it used to appear on the cue's last stored
+millisecond). At the end of Out it keeps that last millisecond, because there is
+no pose to hold. Existing motion data and its precision are unchanged. Image bindings
 carry the chosen extension and asset folder, including SVG files.
 
 ## Integration verification and review

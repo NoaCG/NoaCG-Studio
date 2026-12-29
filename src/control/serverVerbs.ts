@@ -17,8 +17,9 @@ import type { TakeContext } from './takeBlockers';
 import type { ServerTakeOut } from './serverTakesOut';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { obsRefused } from './obsTally.ts';
-import { applyAccepted, applyClearedSlot, applyEnding, applyGone, applyUnsureTake, namesItem, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
+import { answeredSince, applyAccepted, applyClearedSlot, applyEnding, applyGone, applyUnsureTake, namesItem, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
+import type { Sent } from './answerOrder';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
 
 export interface ServerVerbIo {
@@ -426,6 +427,7 @@ async function runVerb(
   const others = verb === 'out' && !!options.at && !!marked && (marked.cueId !== cue.id || slotAddress(marked.slot) !== slotAddress(options.at));
   const before = others ? undefined : marked;
   if (alreadyOff(store, io.now, intent, slotNow)) return { ok: false, note: `${label} was not sent: ${item.name} is no longer on ${slotAddress(slotNow)}.`, accepted: [], unheld: true, gone: true };
+  let left: Sent | undefined;
   const outcome = await runServerVerb({
     verb,
     cue: first.cue,
@@ -434,7 +436,11 @@ async function runVerb(
     live: before,
     slotNow,
     values: () => io.cueView(cue).values,
-    act: (action) => io.act(settings, action),
+    act: async (action) => {
+      const result = await io.act(settings, action);
+      left = result.sent;
+      return result;
+    },
     sequence: members,
     loop,
     ...(options.cut ? { cut: true, whatever: true } : {}),
@@ -444,6 +450,7 @@ async function runVerb(
   if (rejected) return { ok: false, note: `${label}: ${rejected}`, accepted: [] };
   if (outcome.gone && before) store.apply((parts) => applyGone(parts, item.id, before));
   for (const a of outcome.accepted) {
+    if (answeredSince(store.ownership.get(), a.slot, a)) a.late = true;
     store.apply((parts) =>
       applyAccepted(parts, {
         ...a,
@@ -462,7 +469,7 @@ async function runVerb(
     );
   }
   if (!outcome.ok) {
-    for (const at of [before?.slot, slotNow]) if (at?.adapter === 'obs') store.apply((parts) => obsRefused(parts, at));
+    for (const at of [before?.slot, slotNow]) if (at?.adapter === 'obs' && !answeredSince(store.ownership.get(), at, { sent: left })) store.apply((parts) => obsRefused(parts, at));
   }
   // Read the server at once rather than at the next half second: the clock and the rows then
   // show the server's own word for the clip that was just taken.
@@ -627,6 +634,7 @@ async function sendEnding(
       kept,
       ...(result.generation !== undefined ? { generation: result.generation } : {}),
       ...(result.session ? { session: result.session } : {}),
+      ...(result.sent ? { sent: result.sent } : {}),
       now: io.now(),
     }),
   );

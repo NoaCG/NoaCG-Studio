@@ -103,10 +103,10 @@ export function recordPublication(showId: string, published: Pick<PublishedCapab
   return setShowOutputSlug(showId, published.outputSlug ?? undefined, published.record);
 }
 
-export function useProductionPublish({ authStatus, signInOpen }: { authStatus: AuthUiState['status']; signInOpen: boolean }) {
+export function useProductionPublish({ authStatus, signInOpen, panelOpen = false }: { authStatus: AuthUiState['status']; signInOpen: boolean; panelOpen?: boolean }) {
   /** The Playout panel under the playout status (home/PlayoutStatusControl.tsx): opened by a press,
-   *  and by itself right after a publish, where the next step is. */
-  const [statusOpen, setStatusOpen] = useState(false);
+   *  by itself right after a publish, where the next step is, and by a link that leads to it. */
+  const [statusOpen, setStatusOpen] = useState(panelOpen);
   /** Setup › Links… (home/ProductionLinks.tsx). */
   const [linksOpen, setLinksOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -436,20 +436,22 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
     }
   });
 
-  /** Publish; the version it wrote, or null when it did not (the note says why). The readiness
-   *  flow owns preparation and reports the result in the status panel. */
-  const publishNow = async (): Promise<HeldVersion | null> => {
+  /** Publish; the version it wrote, null when it did not (the note says why), or 'sign-in' when the
+   *  press opened the sign-in dialog instead. The readiness flow owns preparation and reports the
+   *  result in the status panel. */
+  const publishNow = async (): Promise<HeldVersion | 'sign-in' | null> => {
     // Signing in reloads onto the account's library, which does not hold this production: the bring
     // moves it there first, and the moved production publishes when it opens. The in-page
     // follow-through below would publish here, in the library the reload is leaving.
     if (bring && needsSignIn && backendConfigured) {
       await bring(true);
-      return null;
+      return 'sign-in';
     }
     if (accountBlocks(PUBLISH_NEEDS_ACCOUNT)) {
       // Only a real sign-in prompt is worth finishing; the "still checking" answer is not one.
-      if (needsSignIn) publishAfterSignIn.current = true;
-      return null;
+      if (!needsSignIn) return null;
+      publishAfterSignIn.current = true;
+      return 'sign-in';
     }
     await io.beforePublish();
     await flushDraft(); await history.closeGroup();

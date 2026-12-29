@@ -43,6 +43,8 @@ export interface ShotOptions {
    *  video plate a full-HD PNG is about 0.9 MB, which an MCP answer of several frames cannot carry.
    *  A transparent frame stays PNG whatever this says. */
   compact?: boolean;
+  /** Read something off the settled page, just before the shutter. */
+  atRest?: (page: Page) => Promise<void>;
 }
 
 // ── What the caller called each argument ─────────────────────────────────────
@@ -207,6 +209,7 @@ export async function shoot(bench: BenchContext, appOrigin: string, html: string
       await new Promise((resolve) => setTimeout(resolve, settleMs));
     }, opts.settleMs ?? 1500);
     await rasterSettledFrame(page);
+    await opts.atRest?.(page);
     const image = await capture(page, opts);
     await keep(bench, image, outPath);
     return image;

@@ -1,4 +1,4 @@
-// covers: src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
+// covers: src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/{OscCueEditor,LockedCuesDialog}.tsx, src/control/oscSend.ts, src/model/controlCue.ts
@@ -1420,6 +1420,42 @@ test('Ctrl-click adds and drops a row, Shift+Down extends from the cursor, Escap
   await expect(page.getByTestId('range-count')).toHaveText('3 selected');
 });
 
+test('a click on a row beside its buttons selects it, so SPACE acts on the row that was clicked (#5009)', async ({ page }) => {
+  await production(page, [], { graphics: [{ name: 'Bug', layer: 5 }], folders: [{ labels: ['Bug'], name: 'Corner', mode: 'manual' }] });
+  const cue = (name: string) => page.locator('.pd-cue').filter({ hasText: name });
+  const held = (name: string) => cue(name).getByTestId('select-cue');
+  await held('Bug').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(cue('Bug').getByTestId('cue-up-here')).toBeVisible();
+  await held('Hairline').click();
+  await expect(held('Hairline')).toHaveAttribute('aria-current', 'true');
+
+  // Its menu keeps its own job, and moves no cursor.
+  await cue('Bug').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-actions-menu').press('Escape');
+  await expect(held('Hairline')).toHaveAttribute('aria-current', 'true');
+
+  await cue('Bug').getByTestId('cue-up-here').click();
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+
+  // With Shift it extends, as on the name; and a folder's header is held by its mark too.
+  await cue('Hairline').locator('.pd-cue-no').click({ modifiers: ['Shift'] });
+  await expect(cue('Hairline')).toHaveClass(/in-range/);
+  await expect(cue('Bug')).toHaveClass(/in-range/);
+  await page.getByTestId('folder-kind').click();
+  await expect(page.getByTestId('select-folder')).toHaveAttribute('aria-current', 'true');
+
+  // In a find's results, where leaving the box would draw the whole list under the pointer.
+  await held('Hairline').click();
+  await page.getByTestId('rundown-find').fill('Bug');
+  await page.getByTestId('rundown-find-match').locator('.pd-cue-no').click();
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
+});
+
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {
   // docs/CLIP_PLAYBACK_PLAN.md §20.3.
   await seedSettings(page);
@@ -1624,6 +1660,69 @@ test('One by one steps: each SPACE on its header takes the next cue and the grap
   await page.keyboard.press('0');
   await expect(cue(page, 'Strap B').getByTestId('cue-up-here')).toHaveCount(0);
   await expect(page.getByTestId('preview-what')).toHaveText('Strap A · next in Straps');
+});
+
+test("One by one: SPACE right after the operator's own move or Undo takes the next cue as it is now (#4876)", async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap A' }, { name: 'Strap B' }, { name: 'Strap C' }],
+    folders: [{ labels: ['Strap A', 'Strap B', 'Strap C'], name: 'Straps' }],
+  });
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Bumper' });
+  });
+  await holdFolder(page, 'Straps');
+  const take = page.getByTestId('verb-take');
+  /** SPACE as soon as the button names `next`, faster than any hand. */
+  const spaceOnceNext = (next: string) => page.evaluate((next) => new Promise<void>((done) => {
+    const button = document.querySelector('[data-testid="verb-take"]')!;
+    const look = () => {
+      if (!button.getAttribute('title')?.startsWith(next)) return;
+      watch.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+      done();
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(button, { attributes: true });
+  }), next);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+  await expect(take).toHaveAttribute('title', /^Take Strap B/);
+  await page.waitForTimeout(1200); // its own Take no longer explains a change
+
+  let pressed = spaceOnceNext('Take Strap C');
+  await drag(page, cue(page, 'Strap C'), cue(page, 'Strap B'), 'top');
+  await pressed;
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await expect(take).toHaveAttribute('title', /^Take Strap B/);
+  await page.waitForTimeout(1200);
+
+  // An Undo waits for the folder to be off air: C is moved first, and the Undo makes A first again.
+  await page.keyboard.press('0');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(take).toHaveAttribute('title', /^Take Strap A/);
+  await drag(page, cue(page, 'Strap C'), cue(page, 'Strap A'), 'top');
+  await expect(take).toHaveAttribute('title', /^Take Strap C/);
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Strap A');
+  await page.keyboard.press('ControlOrMeta+z');
+  await pressed;
+  await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+
+  // Something added to the held folder is the operator's own edit too.
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap B').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Bumper');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
+  await page.getByTestId('add-graphic').click();
+  await pressed;
+  await expect(cue(page, 'Bumper').getByTestId('cue-up-here')).toBeVisible();
 });
 
 test('One by one never stops a clip: a step past it leaves it playing, a cue taken by hand moves the step, and 0 stops the folder', async ({ page }) => {

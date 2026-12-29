@@ -12,6 +12,8 @@ import { HIDEABLE } from './_hidden';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
+import { holdKeyRepeats } from './_keys';
+import { takeSettled } from './_takeSettled';
 import { SHOT_FIELD, boardWithShotClock } from './_shotClock';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
@@ -315,6 +317,7 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
   // Two Takes before the relay has shown the first back: the later one stands alone. The layer starts
   // empty, because the button takes a cue that is still marked on air off instead.
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(row('Penalty')).not.toHaveClass(/on-air/);
   await row('Goal').click();
@@ -331,6 +334,177 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await take('Goal');
   await expect(row('Penalty')).not.toHaveClass(/on-air/);
   await expect(row('Clock')).toHaveClass(/on-air/);
+  await ctl.close();
+});
+
+// A PRESS ON A TAKE BUTTON THAT CHANGED UNDER IT, on the exported controller (#4915): the rule the
+// production page keeps (src/control/takeTurned.ts), carried here as its source.
+test('the exported controller: a press just after something else turned TAKE does nothing and says so, and a double click is one Take', async ({ page, context }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const downloading = page.waitForEvent('download');
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { downloadShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Late Show');
+    const tpl = variantsFor('lower-third')[0].create({});
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Guest' }).doc!.id });
+    const cue = shows.loadShows().find((s) => s.id === show.id)!.cues![0];
+    shows.updateShowCue(show.id, cue.id, { label: 'Guest', values: { f0: 'Guest' } });
+    await downloadShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+  });
+  const zip = await JSZip.loadAsync(readFileSync(await (await downloading).path()));
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://ctl-late.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#live-line')).toContainText('nothing on air');
+  const take = ctl.locator('#v-take');
+  const last = ctl.locator('#feed-last');
+  await ctl.locator('.cue', { hasText: 'Guest' }).click();
+  await expect(ctl.locator('#pvw-label')).toHaveText('Guest');
+  const cueRow = rows.find((r) => (r.msg as { t: string; cue?: string }).t === 'cue' && (r.msg as { cue?: string }).cue)!;
+  const graphic = cueRow.graphic;
+  const cue = (cueRow.msg as { cue: string }).cue;
+  /** Another window's rows, straight into the relay's log. */
+  const elsewhere = (...msgs: unknown[]) => {
+    for (const msg of msgs) rows.push({ id: rows[rows.length - 1].id + 1, at: Date.now(), graphic, stream: 'program', msg });
+  };
+  const program = () => rows.filter((r) => r.stream === 'program').length;
+  /** Click, or press SPACE, `ms` after the button's words change to `words`. */
+  const pressAfterTurn = (words: string, key = false, ms = 40) => ctl.evaluate(({ words, key, ms }) => new Promise<void>((done) => {
+    const button = document.getElementById('v-take')!;
+    const press = () => setTimeout(() => {
+      if (key) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      else button.click();
+      done();
+    }, ms);
+    const watch = new MutationObserver(() => { if (button.textContent!.includes(words)) { watch.disconnect(); press(); } });
+    watch.observe(button, { childList: true, subtree: true, characterData: true });
+  }), { words, key, ms });
+
+  // Another window takes the cue; this page's click, meant as Take, comes just after.
+  let pressed = pressAfterTurn('TAKE OFF');
+  elsewhere({ t: 'play' }, { t: 'cue', cue });
+  await pressed;
+  await ctl.waitForTimeout(400);
+  expect(program(), 'the late click sent nothing').toBe(2);
+  await expect(last).toContainText('Guest had just gone on air');
+  // Another window takes it off; this page's SPACE, meant as Take off, must not put it back.
+  pressed = pressAfterTurn('⟳ TAKE', true);
+  elsewhere({ t: 'stop' }, { t: 'cue', cue: null });
+  await pressed;
+  await ctl.waitForTimeout(400);
+  expect(program(), 'the late SPACE sent nothing').toBe(4);
+  await expect(last).toContainText('changed back to Take');
+
+  // Pressed again, it goes. This page's own Take never holds the Take off after it.
+  await ctl.waitForTimeout(700);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+  await ctl.waitForTimeout(400);
+  await take.click();
+  await expect(take).not.toContainText('TAKE OFF');
+  // Nor does its own Out hold the next Take.
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+
+  // Out is never held, whatever turned the button.
+  await ctl.keyboard.press('0');
+  await expect(take).not.toContainText('TAKE OFF');
+  await ctl.waitForTimeout(800);
+  elsewhere({ t: 'play' }, { t: 'cue', cue });
+  await expect(take).toContainText('TAKE OFF');
+  await ctl.locator('#v-out').click();
+  await expect(take).not.toContainText('TAKE OFF');
+
+  // A double click on Take whose second click comes after the relay has answered the first.
+  await ctl.waitForTimeout(800);
+  const before = program();
+  pressed = pressAfterTurn('TAKE OFF', false, 0);
+  await take.click();
+  await pressed;
+  await ctl.waitForTimeout(500);
+  await expect(take).toContainText('TAKE OFF');
+  expect(rows.filter((r) => r.stream === 'program').slice(before).map((r) => (r.msg as { t: string }).t)).not.toContain('stop');
+
+  // Take, Out and Take again, faster than a double click: the button says Take, so the click takes.
+  await ctl.locator('#v-out').click();
+  await expect(take).not.toContainText('TAKE OFF');
+  let read = () => {};
+  const unread = new Promise<void>((resolve) => { read = resolve; });
+  const logged = (url: URL) => url.origin === origin && url.pathname === '/relay/log';
+  await ctl.route(logged, async (route) => { await unread; return serve(route); });
+  await ctl.waitForTimeout(500);
+  const quick = program();
+  await ctl.evaluate(() => {
+    document.getElementById('v-take')!.click();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }));
+    document.getElementById('v-take')!.click();
+  });
+  await expect.poll(() => rows.filter((r) => r.stream === 'program').slice(quick).map((r) => (r.msg as { t: string }).t).filter((t) => t === 'play' || t === 'stop')).toEqual(['play', 'stop', 'play']);
+  // The three come back in one read, which is one change, and this page's own: Take off goes.
+  read();
+  await expect(take).toContainText('TAKE OFF');
+  await ctl.unroute(logged);
+  await ctl.waitForTimeout(500);
+  await take.click();
+  await expect(take).not.toContainText('TAKE OFF');
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+
+  // SPACE held down on the focused button is one press: one Take off, and no Take after it.
+  await expect(take).toBeFocused();
+  await ctl.waitForTimeout(500);
+  const took = program();
+  await ctl.keyboard.down(' ');
+  await holdKeyRepeats(ctl, 8);
+  await ctl.keyboard.up(' ');
+  await ctl.waitForTimeout(300);
+  expect(rows.filter((r) => r.stream === 'program').slice(took).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+
+  // A graphic that clears itself on PROGRAM turns the button too. This page's own Next that ends it does
+  // not hold the next Take, though it goes off long after the press.
+  type Frame = Window & { noacgMachine: { groups: { id: string; initial: string; defaultPath: string[]; transitions: object[] }[] }; noacgMachineState: () => object };
+  type Page = { stageFrames: { program: Record<string, HTMLIFrameElement> }; up: boolean };
+  const machineUp = (up: boolean) => ctl.evaluate((up) => { (window as unknown as Page).up = up; }, up);
+  await ctl.evaluate((name) => {
+    const page = window as unknown as Page;
+    const frame = page.stageFrames.program[name].contentWindow as Frame;
+    const main = frame.noacgMachine.groups[0];
+    const [last, exit] = main.defaultPath.slice(-2);
+    main.transitions.push({ trigger: 'operator', from: last, to: exit, event: 'clear' });
+    page.up = true;
+    frame.noacgMachineState = () => ({ groups: { [main.id]: page.up ? last : main.initial } });
+  }, graphic);
+  await ctl.waitForTimeout(1500);
+  pressed = pressAfterTurn('⟳ TAKE', true);
+  const cleared = program();
+  await machineUp(false);
+  await pressed;
+  await ctl.waitForTimeout(300);
+  expect(program(), 'SPACE as it cleared itself sent nothing').toBe(cleared);
+  await expect(last).toContainText('changed back to Take');
+  await ctl.waitForTimeout(700);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+  await machineUp(true);
+  await ctl.waitForTimeout(500);
+  await ctl.locator('#v-next').click();
+  await ctl.waitForTimeout(1500);
+  const ended = program();
+  pressed = pressAfterTurn('⟳ TAKE', true);
+  await machineUp(false);
+  await pressed;
+  await expect.poll(program, { message: 'the Take after its own Next goes' }).toBeGreaterThan(ended);
+  await expect(take).toContainText('TAKE OFF');
   await ctl.close();
 });
 
@@ -941,6 +1115,7 @@ test('a note taken off air in another log does not hide what is on air in this o
   await expect(board).toHaveCSS('opacity', '1', { timeout: 10_000 });
   // The board can be drawn before the controller reads its own Take back; a press before that Takes again.
   await expect(ctl.locator('#v-take')).toContainText('TAKE OFF', { timeout: 10_000 });
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
   const note = () => air.evaluate(() => JSON.parse(localStorage.getItem('noacg.relay.baseline.House Match Board.program') ?? '{}') as { cursor: number; from: number });
@@ -1109,7 +1284,8 @@ test('what was typed in the exported controller survives a reload, figures only 
   await open();
   await expect(field('F0 ·')).toHaveValue('ASHFORD');
   await expect(field('F2 ·')).toHaveValue('MARSTON');
-  await expect(field('F3 ·')).toHaveValue(prepared.other);
+  // The other window's goal is what was last sent, though the board is off air (#5015).
+  await expect(field('F3 ·')).toHaveValue('6');
 
   // A new show (#4158), with the page left open over it: opened again it has the names, and the
   // figures are the prepared ones.
@@ -1191,6 +1367,7 @@ test('relay recovery is never watchable, and a graphic that was never on air sta
   await expect(air.locator('#f5')).toHaveText('10:00', { timeout: 10_000 });
   // The take button IS the off switch once its cue is live - the controller relabels it.
   await expect(ctl.locator('#v-take')).toContainText('TAKE OFF', { timeout: 10_000 });
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(air.locator('.scoreboard')).toHaveCSS('opacity', '0', { timeout: 10_000 });
 
@@ -1577,7 +1754,7 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await expect(cueRow(second, 'Kick off')).toHaveClass(/on-air/);
   await cueRow(second, 'Kick off').click();
   await expect(second.locator('.field', { hasText: 'Score A' }).locator('input')).toHaveValue('90');
-  // A cue off air starts from its prepared values.
+  // A cue off air has what was last sent for it.
   await cueRow(second, 'Anna').click();
   await expect(second.locator('.field input').first()).toHaveValue('Anna Andersson');
 
@@ -1636,6 +1813,7 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
 
   // The per-graphic panel's Stop carries no cue row: a page opened after it does not say on air.
   await cueRow(second, 'Ben').click();
+  await takeSettled(second);
   await second.locator('#v-take').click();
   await expect(cueRow(second, 'Ben')).toHaveClass(/on-air/);
   await second.evaluate(async () => { await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Strap', stream: 'program', msg: { t: 'stop' } }) }); });
@@ -1704,6 +1882,7 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
 
   // Another cue there and the first one back, taken by the other window with no Out between.
   await take(a, 'c2');
+  await takeSettled(b);
   await take(b, 'c1');
   await a.locator('#cue-c1').click();
   await expect(field(a, 'F0')).toHaveValue('ONE');
@@ -1774,6 +1953,7 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
     holdReads();
     await a.waitForTimeout(300);
     await b.locator('#cue-c2').click();
+    await takeSettled(b);
     await b.locator('#v-take').click();
     await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
     const at = rows.length;
@@ -1825,6 +2005,214 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await a.waitForTimeout(300);
   await expect(field(a, 'F1')).toHaveValue(String(score + 3));
   for (const p of [a, b]) await p.close();
+});
+
+// ── OUT, A RELOAD, AND BACK ON (#5015): a page just opened gives a cue off air what was last sent for
+// it, as a page left open holds it, so the next Take goes on with the show. ──
+test('a cue off air keeps its score, clocks and names when the exported controller is opened again, until a new show or a corrected package (#5015)', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  const board = boardWithShotClock(await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    return { ...variantById('sb09')!.create({}), name: 'Board' };
+  }));
+  const packed = (name: string, score = '1') => page.evaluate(async ({ template, name, score }) => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const timer = {
+      name: 'Timer', js: '', assets: [],
+      fields: [
+        { field: 'f0', ftype: 'textarea' as const, title: 'Names', value: 'One\nTwo' },
+        { field: 'f1', ftype: 'textfield' as const, title: 'Time', value: '10:00' },
+      ],
+      html: '<div id="f0"></div><div class="cd-clock imported-design-clock" id="f1" data-count="down" data-start="10:00">10:00</div>',
+    };
+    const values = Object.fromEntries(template.fields.map((f) => [f.field, String(f.value ?? '')]));
+    return renderProductionControllerHtml({
+      show: 'Back on', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(template, null), file: 'g0.html', layer: 1 }, { ...emitGraphic(timer, null), file: 'g1.html', layer: 2 }],
+      cues: [
+        { id: 'c1', label: 'First match', graphic: 'Board', values: { ...values, f0: name, f1: '1', f3: score }, note: '' },
+        { id: 'c2', label: 'Second match', graphic: 'Board', values: { ...values, f1: '0', f3: '0' }, note: '' },
+        { id: 'c3', label: 'Interval', graphic: 'Timer', values: { f0: 'One\nTwo', f1: '10:00' }, note: '' },
+      ],
+    });
+  }, { template: board, name, score });
+  const files = new Map([['controller.html', await packed('HOME')], ['g0.html', '<p>g</p>'], ['g1.html', '<p>g</p>']]);
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://back-on.local';
+  type Values = Record<string, string>;
+  type Msg = { t: string; event?: string; data?: Values; cue?: string | null };
+  const open = async (browser = context) => {
+    const p = await browser.newPage();
+    await routeOrigin(p, origin, serve);
+    await p.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+    await expect(p.locator('#mode')).toHaveText('● SHOW');
+    await expect(p.locator('#live-line')).not.toBeEmpty();
+    return p;
+  };
+  const reload = async (p: Page) => {
+    await p.reload({ waitUntil: 'load' });
+    await expect(p.locator('#mode')).toHaveText('● SHOW');
+    await expect(p.locator('#live-line')).not.toBeEmpty();
+  };
+  type Page_ = { cueValues: (cue: unknown) => Values; cueById: (id: string) => unknown };
+  const held = (p: Page, id: string) => p.evaluate((cue) => { const w = window as unknown as Page_; return w.cueValues(w.cueById(cue)); }, id);
+  const program = (from = 0) => rows.slice(from).filter((r) => r.stream === 'program').map((r) => r.msg as Msg);
+  const last = (key: string, cue: string) => program().filter((m) => m.cue === cue && m.data?.[key] !== undefined).at(-1)?.data?.[key];
+  const field = (p: Page, key: string) => p.locator('.field', { hasText: new RegExp(`^${key} · `) }).locator('input[type="text"], input[type="number"], textarea').first();
+  const plus = (p: Page, key: string) => p.locator('.field', { hasText: new RegExp(`^${key} · `) }).locator('button.step', { hasText: '+' });
+  const button = (p: Page, name: string) => p.locator('#editor-events').getByRole('button', { name: `⚡ ${name}`, exact: true });
+  const select = (p: Page, id: string) => p.locator(`#cue-${id}`).click();
+  /** Takes the cue and gives the values its Take sent. */
+  const take = async (p: Page, id: string) => {
+    await select(p, id);
+    await takeSettled(p);
+    const from = rows.length;
+    await p.locator('#v-take').click();
+    await expect(p.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+    await expect(left.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+    return program(from).find((m) => m.t === 'update' && Object.keys(m.data ?? {}).length > 1)!.data!;
+  };
+  const off = async (p: Page, id: string, verb = '#v-out') => {
+    await p.locator(verb).click();
+    await expect(p.locator(`#cue-${id}`)).not.toHaveClass(/on-air/);
+    await expect(left.locator(`#cue-${id}`)).not.toHaveClass(/on-air/);
+  };
+
+  // LEFT OPEN all along, it presses nothing: it is what the page opened again must agree with.
+  const left = await open();
+  const ctl = await open();
+  await take(ctl, 'c1');
+  await plus(ctl, 'F3').click();
+  await plus(ctl, 'F3').click();
+  await expect.poll(() => last('f3', 'c1')).toBe('3');
+  await button(ctl, 'Start clock').click();
+  await button(ctl, 'Shot start').click();
+  await expect.poll(() => last(SHOT_FIELD, 'c1')).toMatch(/@1\d{12}\//);
+  await field(ctl, 'F2').fill('VISITORS');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => last('f2', 'c1')).toBe('VISITORS');
+  await button(ctl, 'Shot stop').click();
+  await expect.poll(() => last(SHOT_FIELD, 'c1')).toMatch(/^0:2\d@(p\d+)?\//);
+  await off(ctl, 'c1');
+
+  // The other cue of the board has its own score.
+  await take(ctl, 'c2');
+  await plus(ctl, 'F1').click();
+  await expect.poll(() => last('f1', 'c2')).toBe('1');
+  await off(ctl, 'c2');
+  // An imported clock, corrected while it runs, and its list of names.
+  await take(ctl, 'c3');
+  await field(ctl, 'F0').fill('One\nTwo\nThree');
+  await field(ctl, 'F1').fill('8:00');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => last('f0', 'c3')).toBe('One\nTwo\nThree');
+  await off(ctl, 'c3', '#v-allout');
+
+  // OPENED AGAIN: every cue as the page left open holds it, and nothing is sent by opening.
+  const before = rows.length;
+  await reload(ctl);
+  // In another browser too, which has none of the words typed in this one.
+  const elsewhere = await context.browser()!.newContext();
+  const second = await open(elsewhere);
+  for (const id of ['c1', 'c2', 'c3']) {
+    const want = await held(left, id);
+    expect(await held(ctl, id), id).toEqual(want);
+    expect(await held(second, id), id).toEqual(want);
+  }
+  expect(rows.length).toBe(before);
+  expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOME', f1: '1', f2: 'VISITORS', f3: '3' });
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '1', f3: '0' });
+  expect(await held(ctl, 'c3')).toEqual({ f0: 'One\nTwo\nThree', f1: '8:00' });
+  await elsewhere.close();
+
+  // THE NEXT TAKE GOES ON WITH THE MATCH: the score, and the clock running from where it was started.
+  expect(await take(ctl, 'c1')).toMatchObject({ f2: 'VISITORS', f3: '3' });
+  await button(ctl, 'Start clock').click();
+  await expect.poll(() => last('f5', 'c1')).toMatch(/@1\d{12}\//);
+  // When a running clock would reach 0:00, however its time is written.
+  const ends = (value?: string) => {
+    const [, m, s, at] = /^(\d+):(\d\d)@(1\d{12})\//.exec(value ?? '') ?? [];
+    return (Number(m) * 60 + Number(s)) * 1000 + Number(at);
+  };
+  const end = ends(last('f5', 'c1'));
+  await off(ctl, 'c1', '#v-allout');
+  // Pressed before the page has read the log, the Take waits for it. One read of it fails.
+  let lost = 0;
+  await ctl.route((url) => url.origin === origin && url.pathname === '/relay/log' && url.searchParams.get('after') === '0', (route) =>
+    route.request().frame() === ctl.mainFrame() && lost++ === 0 ? route.abort() : serve(route));
+  const from = rows.length;
+  await ctl.reload({ waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  await ctl.locator('#v-take').click();
+  await expect.poll(() => program(from).map((m) => m.t)).toEqual(['update', 'play', 'cue']);
+  expect(program(from)[0].data).toMatchObject({ f1: '1', f2: 'VISITORS', f3: '3' });
+  expect(ends(program(from)[0].data?.f5)).toBe(end);
+  // A window open meanwhile presses on; the page opened again after its Out has that goal too.
+  await expect(left.locator('#cue-c1')).toHaveClass(/on-air/);
+  await select(left, 'c1');
+  await plus(left, 'F3').click();
+  await expect.poll(() => last('f3', 'c1')).toBe('4');
+  await off(left, 'c1');
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toEqual(await held(left, 'c1'));
+  expect(await held(ctl, 'c1')).toMatchObject({ f3: '4' });
+  expect(ends((await held(ctl, 'c1')).f5)).toBe(end);
+  // A score typed and not sent stays as typed.
+  await select(ctl, 'c1');
+  await field(ctl, 'F3').fill('5');
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toMatchObject({ f1: '1', f3: '5' });
+  await select(ctl, 'c1');
+  await field(ctl, 'F3').fill('4');
+
+  // A button pressed on a cue that is not on air counts as well.
+  await select(ctl, 'c2');
+  await button(ctl, 'New shot').click();
+  await expect.poll(() => last(SHOT_FIELD, 'c2')).toMatch(/@1\d{12}\//);
+  const shot = await held(ctl, 'c2');
+  await reload(ctl);
+  expect(await held(ctl, 'c2')).toEqual(shot);
+
+  // A CORRECTED PACKAGE over this one, its log still there: what was corrected comes from the package,
+  // the rest goes on.
+  // A name still on air from the package before stays that package's, also when it is sent again.
+  await take(ctl, 'c1');
+  files.set('controller.html', await packed('HOMETOWN'));
+  await reload(ctl);
+  await select(ctl, 'c1');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program().at(-1)?.t).toBe('update');
+  expect((await held(ctl, 'c1')).f0).toBe('HOME');
+  await off(ctl, 'c1');
+  // What the graphic's own panel plays after a Stop of its own is no cue's.
+  await take(ctl, 'c2');
+  await ctl.evaluate(async () => {
+    const msgs = [{ t: 'stop' }, { t: 'update', data: { f1: '77' } }, { t: 'play' }, { t: 'stop' }];
+    await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ items: msgs.map((msg) => ({ graphic: 'Board', stream: 'program', msg })) }) });
+  });
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOMETOWN', f2: 'VISITORS', f3: '4' });
+  expect(ends((await held(ctl, 'c1')).f5)).toBe(end);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '1', f3: '0' });
+  files.set('controller.html', await packed('HOMETOWN', '2'));
+  await reload(ctl);
+  expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOMETOWN', f2: 'VISITORS', f3: '2' });
+  // The log of a package from before this does not say what a cue was prepared with.
+  const marked = rows.map((r) => r.msg);
+  for (const r of rows) r.msg = { ...(r.msg as Msg), prepared: undefined };
+  await reload(ctl);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '0', f3: '0' });
+  rows.forEach((r, i) => { r.msg = marked[i]; });
+
+  // A NEW SHOW (#4158) starts from the prepared values.
+  await left.close();
+  rows.length = 0;
+  await reload(ctl);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '0', f3: '0' });
+  expect((await held(ctl, 'c3')).f1).toBe('10:00');
+  await ctl.close();
 });
 
 // ── THE RELAY STOPS MID-SHOW (#4155) ──
@@ -2608,14 +2996,22 @@ for (const surface of ['controller.html', 'controlpanel.html'] as const) {
   test(`${surface}: Second half refused by the graphic changes no time, and is taken once the clock stops`, async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const other = await browser.newContext();
-    const { air, press, reads, clock, events } = await homeGround(page, context, other, surface);
+    const { air, ctl, press, reads, clock, events } = await homeGround(page, context, other, surface);
     // Before kick-off, then while the first half runs.
     await press('Second half');
     await expect.poll(events).toEqual(['secondHalf, refused']);
     await press('Start clock');
     await expect.poll(clock).toBe('running');
+    // The page says which press comes first, and that this one changed nothing (#5023).
+    if (surface === 'controller.html') {
+      await expect(ctl.getByRole('button', { name: /^(⚡ )?Second half$/ })).toHaveAttribute('title', 'Press Stop clock first. Second half waits for it.');
+    }
     await press('Second half');
     await expect.poll(events).toEqual(['secondHalf, refused', 'clockStart', 'secondHalf, refused']);
+    if (surface === 'controller.html') {
+      const activity = () => ctl.locator('#feed').evaluate((el) => Array.from(el.children).map((row) => (row.lastChild?.textContent ?? '')).filter((text) => text.includes('Second half')));
+      expect(await activity()).toEqual(['Second half changed nothing on Score and clock. Press Stop clock first.', 'Second half changed nothing on Score and clock.']);
+    }
     await expect.poll(reads).toMatch(/^0:0[2-9]$/);
     await press('Stop clock');
     await expect.poll(clock).toBe('stopped');

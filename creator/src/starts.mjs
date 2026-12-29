@@ -109,7 +109,7 @@ const fromOld = (raw) => ({ title: raw.title, graphics: raw.graphics.map(({ temp
 function fromJson(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
-  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not: Creator has none.' }) };
+  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not. Open the package in NoaCG Studio to get that too.' }) };
   return isOld(raw) ? fromOld(raw) : null;
 }
 
@@ -133,13 +133,18 @@ export async function readPackage(file) {
     const note = beside.length ? `${name} asks for other files, such as ${beside.slice(0, 3).join(', ')}. To bring them along, put the whole folder into a ZIP and open that.` : undefined;
     return { title: templates[0].title, graphics: [], tables: [], note, elsewhere: { bytes, files, templates, single, ...rest } };
   }
-  const note = told.length ? `Not taken from ${name}: ${told.slice(0, 5).join(', ')}${told.length > 5 ? ` and ${told.length - 5} more` : ''}. ${templates.length ? `${told.length > 1 ? 'They are' : 'It is'} in the file again when you export it.` : 'A graphic does not need such files.'}` : undefined;
+  let note = told.length ? `Not taken from ${name}: ${told.slice(0, 5).join(', ')}${told.length > 5 ? ` and ${told.length - 5} more` : ''}. ${templates.length ? `${told.length > 1 ? 'They are' : 'It is'} in the file again when you export it.` : 'A graphic does not need such files.'}` : undefined;
   if (templates.some(({ format }) => format === 'html') && [...files.keys()].some((one) => /\.ograf\.json$/i.test(one))) throw new Error(BROKEN);
-  if (templates.length) return { title: name.replace(/\.zip$/i, ''), graphics: [], tables: [], note, elsewhere: { bytes, files, templates, ...rest } };
+  const folderOf = (one) => one.split('/').slice(0, -1).join('/');
+  if (templates.length) {
+    // Those of NoaCG's beside it would need another way in than this one, so they are named.
+    const left = [...new Set(ours.map(folderOf))].filter((folder) => !templates.some(({ at }) => folderOf(at) === folder)).map((folder) => folder.split('/').at(-1) || folder).filter(Boolean);
+    if (left.length) note = [note, `Made with NoaCG, so open ${left.length > 1 ? 'them' : 'it'} in a ZIP of ${left.length > 1 ? 'their' : 'its'} own: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}.`].filter(Boolean).join(' ');
+    return { title: name.replace(/\.zip$/i, ''), graphics: [], tables: [], note, elsewhere: { bytes, files, templates, ...rest } };
+  }
   const names = [...files.keys()];
   // The page of a graphic is in the highest folder that has one of NoaCG's. Several folders are several graphics.
   // A whole show from NoaCG has pages to control it above its graphics, which are none.
-  const folderOf = (one) => one.split('/').slice(0, -1).join('/');
   const shows = names.filter((one) => /(^|\/)show_controlpanel\.s?html$/i.test(one)).map(folderOf);
   const folders = [...new Set(ours.map(folderOf))].filter((one, _, every) => !every.some((other) => other !== one && (other === '' || one.startsWith(`${other}/`))));
   if (folders.length) {

@@ -26,6 +26,8 @@ import {
   controlChannelName,
   eventButtons,
   eventLegality,
+  eventOpeners,
+  type EventOpeners,
   fieldDescriptors,
   machineStateNames,
   withPressMins,
@@ -34,6 +36,7 @@ import {
   OVERFLOW_NOTE_MANY,
   OVERFLOW_NOTE_ONE,
   type ArrangedControl,
+  type ArrangedControls,
   type ArrangeRead,
   type ControlButton,
 } from './controlModel';
@@ -84,6 +87,8 @@ export interface EmittedGraphic {
   events: ControlButton[];
   /** event -> group -> the states it fires from (the structural guard, precomputed). */
   legal: Record<string, Record<string, string[]>>;
+  /** The press each refused button waits for (controlModel `eventOpeners`). */
+  openers: EventOpeners;
   /** group -> state id -> the NAME the author gave it, so the chip never prints an id. */
   stateNames: Record<string, Record<string, string>>;
   images: EmittedImage[];
@@ -154,16 +159,21 @@ export interface PanelTemplate {
   assets: { path: string; data?: unknown }[];
 }
 
-/** `arrangeControls`, carrying only what a dependency-free page needs: which event to fire and
- *  the word to print. The declarations stay in `events`, so nothing is duplicated twice over. */
-function emitArrangement(
-  events: ControlButton[],
-  arrange: Record<string, ArrangeRead> | undefined,
-  pick?: (button: ControlButton) => PickGroup | null,
-): EmittedArrangement {
+/** A graphic's ⚡ controls as its production arranges them. `picks`: with the one-press pick groups, which
+ *  the production controller draws. */
+export function arrangementOf(template: PanelTemplate, arrange: Record<string, ArrangeRead> | undefined, picks?: boolean): ArrangedControls {
+  const events = eventButtons(template.js);
+  if (!picks) return arrangeControls(events, arrange);
+  const descriptors = fieldDescriptors(template.fields);
+  const path = continueEvents(template.js);
+  return arrangeControls(events, arrange, (button) => pickOptions(button, descriptors, path, events));
+}
+
+/** That, carrying only what a dependency-free page needs: which event to fire and the word to print. The
+ *  declarations stay in `events`, so nothing is duplicated twice over. */
+function emitArrangement(arranged: ArrangedControls): EmittedArrangement {
   const flat = (controls: ArrangedControl[]): EmittedAction[] =>
     controls.map((c) => (c.options ? { event: c.button.event, label: c.label, options: c.options } : { event: c.button.event, label: c.label }));
-  const arranged = arrangeControls(events, arrange, pick);
   return {
     pinned: flat(arranged.pinned),
     sections: arranged.sections.map(([section, controls]) => [section, flat(controls)]),
@@ -207,13 +217,6 @@ export function emitGraphic(
   },
 ): EmittedGraphic {
   const events = eventButtons(template.js);
-  const pick = opts?.pick
-    ? (() => {
-        const descriptors = fieldDescriptors(template.fields);
-        const path = continueEvents(template.js);
-        return (button: ControlButton) => pickOptions(button, descriptors, path, events);
-      })()
-    : undefined;
   const images = template.assets
     .filter((a) => isImageAsset(a.path))
     .map((a) => {
@@ -241,8 +244,9 @@ export function emitGraphic(
     ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, setsClock) } } : {}),
     events,
     legal: eventLegality(template.js),
+    openers: eventOpeners(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
-    arranged: emitArrangement(events, opts?.arrange, pick),
+    arranged: emitArrangement(arrangementOf(template, opts?.arrange, opts?.pick)),
     // The state NAMES, baked in: this page ships without React and cannot call
     // `formatMachineState`, but it must not print raw ids either — a student operating an
     // exported package has never seen "sealed". Resolved here, at generation time.

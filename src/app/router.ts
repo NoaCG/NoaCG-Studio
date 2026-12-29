@@ -23,6 +23,9 @@
 //                          rosters; docs/INTERACTIVE_PLAYOUT_PLAN.md D6). An unknown third
 //                          segment lands on the playout surface, so an old build (or a stale
 //                          link) degrades to the page that always exists.
+//   #/production/<id>/obs  the same page with the playout panel and its OBS steps open, once: NoaCG
+//                          Creator sends a person there after adding a show. The page then takes
+//                          the segment off the address
 //   #/dock/<id>            the same production page drawn as the LIVE DOCK, a 300 px column for
 //                          an OBS Custom Browser Dock (docs/work-specs/obs-scenes/spec.md OS6 K1).
 //   #/dock                 the PERMANENT dock link: the production this browser profile picked
@@ -75,7 +78,8 @@ export type Route =
   | { view: 'home'; section: string | null; item?: string }
   | { view: 'graphic'; id: string }
   | { view: 'control'; id: string }
-  | { view: 'production'; id: string; sub?: ProductionSub }
+  /** `obs`: with the playout panel and its OBS steps open. */
+  | { view: 'production'; id: string; sub?: ProductionSub; obs?: true }
   /** `id` null: the permanent link, whose production is the profile's pick (AC-9). */
   | { view: 'dock'; id: string | null }
   | { view: 'multiview'; id: string }
@@ -107,7 +111,7 @@ export function parseRoute(hash: string): Route {
       if (!parts[1]) return { view: 'home', section: 'productions' };
       return parts[2] === 'data' || parts[2] === 'audience' || parts[2] === 'host'
         ? { view: 'production', id: parts[1], sub: parts[2] }
-        : { view: 'production', id: parts[1] };
+        : { view: 'production', id: parts[1], ...(parts[2] === 'obs' && { obs: true as const }) };
     case 'dock':
       return { view: 'dock', id: parts[1] ?? null };
     case 'operate':
@@ -153,7 +157,7 @@ export function routeHash(route: Route): string {
     case 'production':
       return route.sub
         ? `#/production/${encodeURIComponent(route.id)}/${route.sub}`
-        : `#/production/${encodeURIComponent(route.id)}`;
+        : `#/production/${encodeURIComponent(route.id)}${route.obs ? '/obs' : ''}`;
     case 'dock':
       return route.id ? `#/dock/${encodeURIComponent(route.id)}` : '#/dock';
     case 'operate':

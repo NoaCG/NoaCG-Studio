@@ -136,7 +136,7 @@ test('zero-scale point inspection is safe and editing refuses a singular parent'
   expect(await (await frame(page)).locator(id).evaluate(el => el.getBoundingClientRect().width)).toBe(0);
   await page.getByRole('button', { name: 'Edit points', exact: true }).click(); await expect(page.locator('[data-pen-point]')).toHaveCount(3);
   const box = (await page.locator('[data-pen-point="0"]').boundingBox())!; await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByRole('alert')).toContainText('singular'); expect(await source(page)).toEqual(before); expect(errors).toEqual([]);
+  await expect(page.getByRole('alert')).toContainText('scaled to nothing'); expect(await source(page)).toEqual(before); expect(errors).toEqual([]);
 });
 
 test('raster graphic draws a path, supports layer scale/rotation, None paint and canceled edits', async ({ page }) => {
@@ -264,7 +264,7 @@ test('guards refuse unsupported geometry, driven source, CSS paint, changed topo
     check('motion', { ...t, js: t.js.slice(0, location.start) + JSON.stringify(unknown) + t.js.slice(location.end) }, { kind: 'path.create', geometry, time: 0 });
     return errors;
   }, id);
-  for (const [name, pattern] of Object.entries({ time: /placement time/, finite: /finite/, missing: /single SVG/, topology: /two|topology/, closed: /topology/, command: /M\/L\/C\/Z/, driven: /driven by code/, css: /driven by CSS/, cssAnimation: /driven by CSS/, independent: /independent SVG/, embedded: /driven by CSS/, svg: /SVG animation/, width: /Stroke width/, colour: /hex colour/, empty: /paint change/, paint: /CSS fill/, motion: /preserve exactly/ })) expect(errors[name], name).toMatch(pattern);
+  for (const [name, pattern] of Object.entries({ time: /placement time/, finite: /finite/, missing: /single SVG/, topology: /two|topology/, closed: /topology/, command: /M\/L\/C\/Z/, driven: /driven by code/, css: /driven by CSS/, cssAnimation: /driven by CSS/, independent: /independent SVG/, embedded: /driven by CSS/, svg: /SVG animation/, width: /Stroke width/, colour: /hex colour/, empty: /paint change/, paint: /CSS fill/, motion: /does not know all of this graphic/ })) expect(errors[name], name).toMatch(pattern);
   await page.evaluate(async id => { const s = (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState(); s.applyTemplate({ ...s.template, html: s.template.html.replace(/d="M [^"]+"/, 'd="M0 0 A20 20 0 0 1 50 50"') }); s.setSelectedParts([id]); }, id);
   await expect(page.getByRole('button', { name: 'Edit points', exact: true })).toBeDisabled(); await expect(page.getByTestId('path-reason')).toContainText('Other SVG commands');
 });
@@ -319,4 +319,23 @@ test('path paint, movement, playhead visibility and save/reopen execute on all e
     expect(paint.slice(0, 3)).toEqual(['rgb(250, 114, 0)', 'rgb(18, 52, 86)', '8px']); expect(paint[3]).toBeGreaterThan(700);
     expect(errors).toEqual([]); await output.close();
   }
+});
+
+test('on a new blank graphic the list holds no empty artwork row, and a pen shape is on screen from the start of In', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/app#/new');
+  await page.getByRole('button', { name: 'Blank graphic', exact: true }).click(); await ready(page);
+  const rows = () => page.locator('.ef-track').evaluateAll(els => els.map(el => el.getAttribute('data-selector')));
+  await expect.poll(rows).toEqual(['.imported-design', '.imported-design-box']);
+  const id = await draw(page);
+  expect(await rows()).toEqual(['.imported-design', '.imported-design-box', id]);
+  await page.getByRole('button', { name: 'Go to beginning', exact: true }).click(); await ready(page);
+  expect(await (await frame(page)).locator(id).evaluate(el => getComputedStyle(el).visibility)).toBe('visible');
+  // Artwork placed in that box from outside the editor is a layer again.
+  await page.evaluate(async () => {
+    const store = (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState();
+    store.setCss(store.template.css.replace(/(\.imported-design-art\s*\{[^}]*background: )transparent/, '$1#c02040'));
+  });
+  await expect.poll(rows).toContain('.imported-design-art'); await ready(page);
+  await point(page, 300, 900);
+  expect(await selection(page)).toEqual(['.imported-design-art']);
 });
