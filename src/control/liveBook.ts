@@ -364,16 +364,30 @@ function layOut(g: LiveGraphic, tab: string, choices: Choices): Laid | string {
   return { sheet: { kind: 'form', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), menus }, values };
 }
 
-const README = [
-  'What you save in this file goes to the graphics at once, also to one that is on air.',
-  '1. Open it in Excel. If a yellow bar shows, press Enable Editing in it. Turn AutoSave off.',
-  '2. Each graphic has a tab. Type in the cells with a border, then press Ctrl+S.',
-  '3. A graphic keeps what it had while something in its tab is not right.',
-  'The NoaCG tab is what the graphics read. Do not type in it or rename it.',
-  'A graphic whose cues have words of their own is not here. Those words have a file of their own: in the rundown of NoaCG, + Add, Cues in a spreadsheet.',
-];
+/** What the first tab says, for each program the workbook is made for. */
+const README = {
+  file: [
+    'What you save in this file goes to the graphics at once, also to one that is on air.',
+    '1. Open it in Excel. If a yellow bar shows, press Enable Editing in it. Turn AutoSave off.',
+    '2. Each graphic has a tab. Type in the cells with a border, then press Ctrl+S.',
+    '3. A graphic keeps what it had while something in its tab is not right.',
+    'The NoaCG tab is what the graphics read. Do not type in it or rename it.',
+    'A graphic whose cues have words of their own is not here. Those words have a file of their own: in the rundown of NoaCG, + Add, Cues in a spreadsheet.',
+  ],
+  sheet: [
+    'What you type in this Sheet goes to the graphics at once, also to one that is on air. A cell counts when you leave it.',
+    'Each graphic has a tab. Type in the cells with a border.',
+    'To take out a row of a list, empty its cells. Do not insert or delete rows, and do not rename or delete a tab.',
+    'A graphic keeps what it had while something in its tab is not right. A value you emptied may wait until it is put right too.',
+    'Anyone who has the link can read this whole Sheet.',
+    'The NoaCG tab is what the graphics read. Do not type in it.',
+    'A graphic whose cues have words of their own is not here. Those words have a file of their own: in the rundown of NoaCG, + Add, Cues in a spreadsheet.',
+  ],
+};
 
 type Rows = SheetRead & { ok: true };
+/** An Excel file, or the same workbook as a Google Sheet. */
+export type SheetKind = 'file' | 'sheet';
 
 export interface LiveBook {
   bytes: Uint8Array;
@@ -385,7 +399,7 @@ export interface LiveBook {
 }
 
 /** The live file of these graphics. One of which a value does not come back from the reader is left out. */
-export async function liveBook(view: LiveView, name: string, chosen: (graphic: string) => boolean): Promise<LiveBook> {
+export async function liveBook(view: LiveView, name: string, chosen: (graphic: string) => boolean, kind: SheetKind = 'file'): Promise<LiveBook> {
   const left: LiveBook['left'] = [];
   for (let graphics = view.can.filter((g) => chosen(g.name)); ; ) {
     const choices = new Choices();
@@ -397,12 +411,14 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
       return [];
     });
     // A dot parts the steps of a value's path, and the reader takes it for a space.
-    const all = laid.flatMap(({ g, values }) => g.fields.map((d) => ({ g, d, value: values.get(d.key)! })));
+    // Lists come last: a Sheet's link cannot tell an emptied value from what an error above it left empty.
+    const every = laid.flatMap(({ g, values }) => g.fields.map((d) => ({ g, d, value: values.get(d.key)! })));
+    const all = [...every.filter(({ d }) => d.kind !== 'lines'), ...every.filter(({ d }) => d.kind === 'lines')];
     const names = oneEach(all.map(({ g, d }) => asCell(`${g.name}: ${g.titles[d.key]}`).replace(/[.\s]+/g, ' ').trim()), [], (at, end) => at + end);
     const rows = all.map(({ g, d }, i): LiveRow => ({ graphic: g.name, field: d.key, kind: d.kind, name: names[i] }));
     const grid = (tab: string, widths: number[], cells: GridCell[][], hidden = false): BookSheet => ({ kind: 'form', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), hidden });
     const bytes = await bookFile([
-      grid(START, [100], [[{ text: asCell(name) || 'Live file', look: 'title' }], ...README.map((text): GridCell[] => [{ text, look: 'words' }])]),
+      grid(START, [100], [[{ text: asCell(name) || (kind === 'file' ? 'Live file' : 'Live sheet'), look: 'title' }], ...README[kind].map((text): GridCell[] => [{ text, look: 'words' }])]),
       ...laid.map((l) => l.sheet),
       grid(LIVE_TAB, [40, 90], [[{ text: 'Name', look: 'head' }, { text: 'Value', look: 'head' }], ...all.map(({ value }, i): GridCell[] => [{ text: names[i], look: 'name' }, { ...value, look: 'worked' }])]),
       ...(choices.cells.length > 0 ? [grid(CHOICES, [], choices.cells, true)] : []),
@@ -432,18 +448,18 @@ export function tooMuch(book: LiveBook, read: Rows, id: string, typed: boolean):
 // ── What connecting it does ───────────────────────────────────────────────────
 
 /** What a read of the file has for each row, by the row made for the field. */
-function liveValues(read: Rows, id: string, rows: readonly LiveRow[]): Map<LiveRow, { path: string; text: string }> {
-  const offered = new Map(offeredValues(id, 'values', sheetContent('values', read.rows, read.noValue, read.blanks), 'file').map((o: OfferedValue) => [o.path, o.sample]));
+function liveValues(read: Rows, id: string, rows: readonly LiveRow[], kind: SheetKind = 'file'): Map<LiveRow, { path: string; text: string }> {
+  const offered = new Map(offeredValues(id, 'values', sheetContent('values', read.rows, read.noValue, read.blanks), kind).map((o: OfferedValue) => [o.path, o.sample]));
   return new Map(rows.flatMap((row) => {
-    const path = `${sourcePrefix(id, 'file')}.values.${row.name}`;
+    const path = `${sourcePrefix(id, kind)}.values.${row.name}`;
     const text = offered.get(path);
     return text === undefined ? [] : [[row, { path, text }] as const];
   }));
 }
 
 /** What a read of the file would fill and change in the production as it is now. All of a graphic, or none of it. */
-export function planLive(view: LiveView, read: Rows, id: string, book: Pick<LiveBook, 'rows' | 'left'>): SheetPlan {
-  const found = liveValues(read, id, book.rows);
+export function planLive(view: LiveView, read: Rows, id: string, book: Pick<LiveBook, 'rows' | 'left'>, kind: SheetKind = 'file'): SheetPlan {
+  const found = liveValues(read, id, book.rows, kind);
   const plan: SheetPlan = { entries: [], fills: [], left: [...book.left], changes: [] };
   const byGraphic = new Map<string, LiveRow[]>();
   for (const row of book.rows) byGraphic.set(row.graphic, [...(byGraphic.get(row.graphic) ?? []), row]);
@@ -455,7 +471,7 @@ export function planLive(view: LiveView, read: Rows, id: string, book: Pick<Live
     if (g.fields.length !== rows.length || !rows.every(field)) { skip('its fields are others now'); continue; }
     const values = rows.map((row) => ({ row, d: field(row)!, at: found.get(row) })).map(({ row, d, at }) => ({ row, d, path: at?.path, to: at ? fieldValue(d, at.text) : null }));
     const wrong = values.find((v) => v.to === null);
-    if (wrong) { skip(`the file has nothing it can show for ${wrong.d.label}`); continue; }
+    if (wrong) { skip(`the ${kind === 'file' ? 'file' : 'Sheet'} has nothing it can show for ${wrong.d.label}`); continue; }
     plan.fills.push(name);
     for (const { row, path } of values) plan.entries.push({ graphic: name, fieldId: row.field, path: path! });
     for (const cue of g.cues.length > 0 ? g.cues : [{ label: g.name, values: g.values }]) {

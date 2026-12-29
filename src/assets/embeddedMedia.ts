@@ -7,6 +7,7 @@
 // (assetUtils.ts inlineAssetRefs), and a split that would not come back byte for byte is not made.
 // A graphic within the limit is returned as it is, so its published digest never moves.
 
+import { RECORD_CODE_LIMITS } from '../model/graphicDoc';
 import { matchesOf } from '../model/regexMatches';
 import type { AssetFile, SpxTemplate } from '../model/types';
 import { inlineAssetRefs, isDataUrl, uniqueAssetPath } from './assetUtils';
@@ -41,8 +42,8 @@ export function codeBytesOf(template: Pick<SpxTemplate, 'html' | 'css' | 'js'>):
 }
 
 /** `template` with its largest embedded pictures and fonts moved into its assets, as few as bring
- *  the code within the limit (all of them when none do). */
-export function liftEmbeddedMedia(template: SpxTemplate): SpxTemplate {
+ *  the code within the limit (all of them when none do). `takes` says which ones may move. */
+export function liftEmbeddedMedia(template: SpxTemplate, takes: (url: string) => boolean = () => true): SpxTemplate {
   let codeBytes = codeBytesOf(template);
   if (codeBytes <= MAX_CODE_BYTES) return template;
 
@@ -64,6 +65,7 @@ export function liftEmbeddedMedia(template: SpxTemplate): SpxTemplate {
   const bySize = [...uses].sort(([a, x], [b, y]) => b.length * y.count - a.length * x.count);
   for (const [url, { ext, count }] of bySize) {
     if (codeBytes <= MAX_CODE_BYTES) break;
+    if (!takes(url)) continue;
     // The extension is in the name too: `embedded.woff` would be read inside `embedded.woff2`.
     const path = uniqueAssetPath(`embedded-${ext}.${ext}`, assets);
     assets.push({ path, data: url });
@@ -72,11 +74,32 @@ export function liftEmbeddedMedia(template: SpxTemplate): SpxTemplate {
     codeBytes -= (url.length - path.length) * count;
   }
 
+  if (assets.length === template.assets.length) return template;
   const lifted = { ...template, html: html.join(''), css, assets };
   const comesBack = (['html', 'css'] as const).every(
     (pane) => inlineAssetRefs(lifted[pane], assets) === inlineAssetRefs(template[pane], template.assets),
   );
   return comesBack ? lifted : template;
+}
+
+/** A data URL that decodes and encodes back to the same text, as a stored file must: storage, a ZIP
+ *  and the content names on the server all read the payload, where an exporter's line breaks and
+ *  entities would damage it or give it another name. */
+function isCanonicalDataUrl(url: string): boolean {
+  const payload = /^data:[a-z0-9/+.-]+;base64,([A-Za-z0-9+/]+={0,2})$/.exec(url)?.[1];
+  if (!payload) return false;
+  try {
+    return btoa(atob(payload)) === payload;
+  } catch {
+    return false;
+  }
+}
+
+/** `template` as a saved record keeps it: as it is while a record takes its code, else lifted as a
+ *  publish lifts it, but for the pictures that would not make a sound file. */
+export function liftEmbeddedMediaToKeep(template: SpxTemplate): SpxTemplate {
+  if (template.html.length <= RECORD_CODE_LIMITS.html && template.css.length <= RECORD_CODE_LIMITS.css) return template;
+  return liftEmbeddedMedia(template, isCanonicalDataUrl);
 }
 
 /** The pictures and fonts still written into the code, in bytes: in a script, or in a form

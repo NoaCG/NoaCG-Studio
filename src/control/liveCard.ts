@@ -10,6 +10,7 @@
 
 import type { FieldDescriptor } from '../model/fieldModel';
 import type { ArrangedControl, ArrangedControls } from './controlModel';
+import type { PickGroup } from './liveControls';
 import { labelFields } from '../blocks/controlLabels.ts';
 import { movedKeys } from './controlModel.ts';
 import { groupCueFields } from './cueFieldGroups.ts';
@@ -224,39 +225,82 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
   };
 }
 
-/** What each team is called now: its name as the graphic has it, its declared title where there is
- *  none, and both where two teams read the same. */
-export function cardTeamNames(teams: readonly Pick<CardTeam, 'nameField' | 'title'>[], values: Readonly<Record<string, string>> | null): string[] {
-  const own = teams.map((t) => tidy(String((values && Object.prototype.hasOwnProperty.call(values, t.nameField) ? values[t.nameField] : '') ?? '')));
-  return teams.map((t, i) => {
-    if (!own[i]) return t.title;
-    return own.some((n, j) => j !== i && n.toLowerCase() === own[i].toLowerCase()) ? `${t.title}: ${own[i]}` : own[i];
-  });
+/** How the card stands, from its layout alone: nothing on air changes it. */
+export interface CardShape {
+  /** Teams make a band, the state, Play and Out one block at its left. With cues to tell apart, those need a
+   *  line of their own (the stack). With no teams it is a line. */
+  shape: 'stack' | 'band' | 'line';
+  /** A line of more buttons than stand beside the state in a laptop's window: there they get the line below it, whole. */
+  many: boolean;
+  /** Only figures: they stand side by side as cells, where rows with buttons need a line each. */
+  cells: boolean;
+  columns: (string | null)[] | null;
+  /** The columns before this one need no heading, so what is said over the teams has their place. */
+  bare: number;
+  /** One short group (a clock) stands beside the teams, two lines high; more than that has the lines below them. */
+  beside: boolean;
 }
 
-/** Each name in two parts where another begins alike ("Northview Basketball Blue" beside "… Gold"): cut
- *  short, the first part gives way and the part that tells them apart stays, from its word's start where
- *  it has one ("Harbour-Red"). `end` is empty otherwise. */
-export function cardNameParts(names: readonly string[]): { start: string; end: string }[] {
-  const lower = names.map((n) => n.toLowerCase());
-  return names.map((name, i) => {
-    let alike = 0;
-    lower.forEach((other, j) => {
-      let n = 0;
-      while (j !== i && other !== lower[i] && n < name.length && other[n] === lower[i][n]) n++;
-      alike = Math.max(alike, n);
-    });
-    if (alike < 4) return { start: name, end: '' };
-    let cut = alike;
-    while (cut > 0 && name[cut] !== ' ' && !/\p{P}/u.test(name[cut - 1])) cut--;
-    // One long word: cut where they differ, never inside a character.
-    if (cut === 0) for (cut = alike; cut > 0 && /[\p{M}\uDC00-\uDFFF]/u.test(name[cut] ?? ''); ) cut--;
-    return cut > 0 ? { start: name.slice(0, cut), end: name.slice(cut) } : { start: name, end: '' };
-  });
+/** `cues`: the card tells its graphic's cues apart, by named Plays or by the cue in its head. */
+export function cardShape(layout: CardLayout, cues: { namedPlays: boolean; namedCue: boolean }): CardShape {
+  const band = layout.teams.length > 0;
+  const shape = cues.namedPlays || (band && cues.namedCue) ? 'stack' : band ? 'band' : 'line';
+  const buttons = layout.sections.reduce((n, s) => n + s.controls.reduce((m, c) => m + (c.control.options?.options.length ?? 1), 0), 0);
+  const cells = band && layout.teams.every((t) => t.sections.length === 0 && t.numbers.length === 1);
+  const columns = cells ? null : layout.columns;
+  const [only] = layout.sections;
+  return {
+    shape,
+    many: shape === 'line' && layout.lifted.length + layout.numbers.length * 2 + buttons > 6,
+    cells,
+    columns,
+    bare: columns ? [...columns, ''].findIndex((c) => c !== null) : 0,
+    beside: !!columns && layout.sections.length === 1 && only.controls.length <= 4 && !only.controls.some((c) => c.control.options) && layout.lifted.length + layout.numbers.length + layout.more.length === 0,
+  };
 }
 
-/** A figure as the card shows it: a dash where the page has none to show. */
-export function cardFigure(field: string, values: Readonly<Record<string, string>> | null): string {
-  if (!values || !Object.prototype.hasOwnProperty.call(values, field)) return '\u2013';
-  return String(values[field] ?? '').trim() || '\u2013';
+// ── THE CARD AN EXPORT WRITES INTO ITS CONTROL PAGE (../export/controllerCards.ts makes it,
+// ./controllerCardsPageJs.ts draws it). ──
+
+/** One ⚡ control as the page draws it; its declaration stays in the graphic's `events`. */
+export interface BakedControl {
+  event: string;
+  label: string;
+  /** What the button says: its label without its team's name. */
+  words: string;
+  /** Its label reads a name from air, so it holds a fixed place. */
+  named?: true;
+  raises?: true;
+  options?: PickGroup;
+}
+
+export interface BakedSection {
+  section: string;
+  caption: string | null;
+  /** The heading that names its buttons in their hover. */
+  heading?: string;
+  controls: BakedControl[];
+}
+
+export interface BakedNumber {
+  key: string;
+  words: string | null;
+}
+
+/** One pinned graphic's card. */
+export interface ControllerCard extends CardShape {
+  graphic: string;
+  lifted: BakedControl[];
+  sections: BakedSection[];
+  teams: { nameField: string; title: string; numbers: BakedNumber[]; sections: BakedSection[] }[];
+  numbers: BakedNumber[];
+  more: BakedControl[];
+  /** Its Plays, each saying its cue's name where the graphic has several cues. */
+  plays: { cue: string; name: string | null }[];
+  /** The cues it should play exist, and this page airs none of them. */
+  noPlay?: true;
+  /** The one cue its names and figures are of while it is off air. */
+  meant: string | null;
+  /** Its head names the cue: some cue of the graphic has a name of its own. */
+  namesCue: boolean;
 }

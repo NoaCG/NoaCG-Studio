@@ -91,3 +91,17 @@ test('an Out that landed ends the unanswered Takes pressed before it, and none p
   assert.deepEqual(now(), { Score: 'unanswered', Strap: 'unanswered' });
   assert.equal(timers.size, 2, 'the older Take\'s timer is gone');
 });
+
+test('the newest Take of a graphic is the one that may hold it, until a later one landed (#5007)', async () => {
+  const { takes, take } = bench();
+  await take('Score', 'c1').answer({ ok: false, uncertain: true });
+  assert.equal(takes.newest('Score'), 'c1');
+  const failing = take('Score', 'c2');
+  assert.equal(takes.newest('Score'), 'c2');
+  assert.equal(takes.newest('Strap'), undefined);
+  await failing.answer({ ok: false });
+  assert.equal(takes.newest('Score'), 'c1', 'the one after it failed');
+  await take('Score', 'c2').answer({ ok: true });
+  assert.equal(takes.newest('Score'), undefined, 'the one after it is up');
+  assert.equal(takes.of('c1'), 'unanswered', 'and Play is still held by it');
+});

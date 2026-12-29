@@ -816,10 +816,13 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
   themselves, so its wording names the count ("Also deletes 3 pictures. Confirm?").
 - **A delete that takes something off air asks first** (#4924, `control/removalAir.ts`,
   `control/removalRun.ts`), in the status
-  slot, naming what goes: a published graphic that loses its last cue while it is up, and a CasparCG,
-  OBS, vMix or OGraf server cue that is up. So does a Take not answered yet ("may be on air"). The question
+  slot, naming what goes: a published graphic that is up and loses the cue that is on air or its last one
+  (#5007), and a CasparCG, OBS, vMix or OGraf server cue that is up. So does a Take not answered yet ("may be on air"). The question
   takes no focus, so SPACE stays Take. The Out goes before the row does, and one that does not go
   through keeps the cue. A page that cannot read what is on air says so and sends no Out.
+  A cue of that graphic that stays and was taken meanwhile is not taken off: no Out goes then.
+- **A click on a row's marks selects the row** (#5009), a folder's header too: only a row's buttons have
+  another job. A lost click would leave SPACE on the row held before.
 - **A graphic on air says for how long** (#4925, `control/airSince.ts`), on its row where a clip shows its
   remaining time: since its last Take, by the server's clock and the Take's own row in the log, so every
   page says the same after a reload too. What the page cannot know it leaves out: a graphic up on this
@@ -914,7 +917,9 @@ has any, in one write; a graphic without them is a chip in the strip above. Butt
 and keep their places, and Play and Out never share one spot, so a second press on either changes nothing.
 After Unpin a quick next press in the same place does nothing (`strayPress.ts`), because the card below
 has moved up under the pointer. **Edit buttons** opens the arranger under the card, which stays usable.
-The exported control page still draws the blocks this card replaced.
+The exported control page draws the same card, laid out at export (`export/controllerCards.ts`,
+`control/controllerCardsPageJs.ts`), without Pin and Edit buttons: both are fixed in a package. It also
+says what it cannot know, such as "Not answered yet" after a Take whose answer never came.
 
 Two of its controls were unreadable to their first real operator (acceptance pass, 2026-08-06),
 so both explain themselves ON the surface — a control that needs a document read to be understood

@@ -2,8 +2,8 @@
 // (scripts/e2e-lists.mjs). Only a published production has a graphic that viewers see, a Take another
 // page made, and an Out that the server answers or does not.
 //
-// A DELETE THAT TAKES A PUBLISHED GRAPHIC OFF AIR ASKS FIRST (#4924): one of two cues goes without a
-// question, the last one asks whoever took it, an Out that is not answered keeps the cue, and the yes
+// A DELETE THAT TAKES A PUBLISHED GRAPHIC OFF AIR ASKS FIRST (#4924): of two cues the one
+// that is not up goes without a question, the one that is up asks whoever took it, an Out that is not answered keeps the cue, and the yes
 // sends the Out before the cue goes, here and on the page that was still being asked. A server clip's
 // half is e2e/delete-on-air.spec.ts; the rules are scripts/removal-air.test.mjs.
 // covers: src/control/removalAir.ts, src/control/removalRun.ts, src/components/home/{RemovalQuestion,ProductionPage}.tsx
@@ -39,15 +39,17 @@ test('a delete that takes a published graphic off air asks first, on the page th
   await clearPublishedShows(page);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const id = await openProductionWithCurrent(page, `Delete on air ${Date.now()}`);
-  await rows(page).first().getByTestId('cue-menu').click();
-  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
-  await expect(rows(page)).toHaveCount(2);
+  for (const count of [2, 3, 4]) {
+    await rows(page).first().getByTestId('cue-menu').click();
+    await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+    await expect(rows(page)).toHaveCount(count);
+  }
   await publishProduction(page);
   await shutStatusPanel(page);
   const slug = await page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.hostedSlug ?? '', id);
   expect(slug, 'publishing mints a hosted control slug').toBeTruthy();
   const other = await openSecondProductionPage(page, id);
-  await expect(rows(other)).toHaveCount(2, { timeout: 30_000 });
+  await expect(rows(other)).toHaveCount(4, { timeout: 30_000 });
 
   // A Take whose answer has not come: up in nobody's map, and it may be on air already.
   const answer = Promise.withResolvers<void>();
@@ -61,7 +63,7 @@ test('a delete that takes a published graphic off air asks first, on the page th
   const sent = page.waitForRequest(SEND);
   await page.getByTestId('verb-take').click();
   await sent;
-  await rows(page).nth(1).getByTestId('select-cue').click({ modifiers: ['Shift'] });
+  await rows(page).nth(3).getByTestId('select-cue').click({ modifiers: ['Shift'] });
   await parkFocusOffControls(page);
   await page.keyboard.press('Delete');
   await expect(ask(page)).toContainText(/may be on air|is on air/);
@@ -70,13 +72,39 @@ test('a delete that takes a published graphic off air asks first, on the page th
   await expect(rows(page).first()).toContainText('ON AIR');
   await page.unroute(SEND, late);
 
-  // One of the two cues goes with nothing asked: the graphic stays up for the other.
-  await pressDelete(page, 1);
-  await expect(rows(page)).toHaveCount(1);
+  // A cue that is not up goes with nothing asked: the graphic stays up.
+  await pressDelete(page, 3);
+  await expect(rows(page)).toHaveCount(3);
   await expect(ask(page)).toHaveCount(0);
   expect(await airLog(page, slug)).toEqual(['play']);
   await settleSync(page);
+  await expect(rows(other)).toHaveCount(3, { timeout: 30_000 });
+
+  // The one that is up asks, though two others stay (#5007). Another screen takes one of them before the
+  // yes: the row goes, and what is up by then stays up.
+  await pressDelete(page);
+  await expect(ask(page)).toContainText('is on air. Take it off air and remove it?');
+  await rows(other).nth(1).getByTestId('select-cue').click();
+  await other.getByTestId('verb-take').click();
+  await expect(rows(page).nth(1)).toContainText('ON AIR', { timeout: 30_000 });
+  await page.getByTestId('removal-yes').click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).first()).toContainText('ON AIR');
+  expect(await airLog(page, slug)).toEqual(['play', 'play']);
+  await settleSync(page);
+  await expect(rows(other)).toHaveCount(2, { timeout: 30_000 });
+
+  // Nobody took another: it goes off air before its row does.
+  await pressDelete(page);
+  await page.getByTestId('removal-yes').click();
+  await expect(rows(page)).toHaveCount(1);
+  expect(await airLog(page, slug)).toEqual(['play', 'play', 'stop']);
+  await settleSync(page);
   await expect(rows(other)).toHaveCount(1, { timeout: 30_000 });
+  await rows(page).first().getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect(rows(page).first()).toContainText('ON AIR');
+  const before = ['play', 'play', 'stop', 'play'];
 
   // The page that did not take it is asked too.
   await expect(rows(other).first()).toContainText('ON AIR', { timeout: 30_000 });
@@ -92,16 +120,16 @@ test('a delete that takes a published graphic off air asks first, on the page th
   await expect(rows(page)).toHaveCount(1);
   await page.getByTestId('removal-no').click();
   await page.unroute(SEND, refuse);
-  expect(await airLog(page, slug)).toEqual(['play']);
+  expect(await airLog(page, slug)).toEqual(before);
 
   // The yes: the Out reaches every page before the cue goes, and the other page's question goes with it.
   await pressDelete(page);
   await expect(ask(page)).toContainText('is on air. Take it off air and remove it?');
   await page.getByTestId('removal-yes').click();
   await expect(rows(page)).toHaveCount(0);
-  expect(await airLog(page, slug)).toEqual(['play', 'stop']);
+  expect(await airLog(page, slug)).toEqual([...before, 'stop']);
   await expect(rows(other)).toHaveCount(0, { timeout: 60_000 });
   await expect(ask(other)).toHaveCount(0);
-  expect(await airLog(other, slug), 'nothing more was sent').toEqual(['play', 'stop']);
+  expect(await airLog(other, slug), 'nothing more was sent').toEqual([...before, 'stop']);
   await other.close();
 });

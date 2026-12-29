@@ -53,9 +53,11 @@ import {
   type SpxRundownEntry,
 } from './spxProject';
 import { EXPORT_TARGETS } from './registry';
-import { emitGraphic, renderShowControlPanelHtml } from '../control/controlPanelHtml';
-import { arrangeFor } from '../control/controlModel';
-import { pinnedGraphicsOf } from '../model/profile';
+import { arrangementOf, emitGraphic, renderShowControlPanelHtml } from '../control/controlPanelHtml';
+import { arrangeFor, fieldDescriptors } from '../control/controlModel';
+import { pinnedGraphicsOf, pinnedItemsOf } from '../model/profile';
+import { controllerCard } from './controllerCards';
+import liveCardCss from '../styles/live-card.css?raw';
 import { handOrderedMember } from '../model/handOrdered';
 import { controllerPins, controllerReplaces } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
@@ -237,6 +239,7 @@ export async function buildShowZip(from: Show, opts?: ShowExportOptions): Promis
       fileName: `${name}.html`,
       forSpx: true,
       appearance: opts?.appearances?.graphics[graphic.id],
+      values: [activeEntryValues(graphic, library), ...(show.cues ?? []).filter((cue) => cue.sourceId === graphic.id).map((cue) => cue.values)],
     });
   }
   root.file(
@@ -465,6 +468,36 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
       obsScenesOf(show),
     );
     const first = panelGraphics[0]?.template;
+    const graphics = panelGraphics.map(({ template, entries }, i) => ({
+      // The production's ARRANGE for this graphic, baked at export (§6e: ARRANGE renders on
+      // all three deployments). Keyed by the POOL graphic's name, the same key the bindings
+      // and the published panel use — not by the template's, which an imported graphic may
+      // have renamed out from under the show.
+      //
+      // `arrangeFor` applies the version gate itself, which matters most here: a profile a
+      // newer build wrote would otherwise be baked into a package that runs offline, with no
+      // way to correct it and no build in it that understands the rules it was arranged by.
+      ...emitGraphic(template, null, {
+        inlineAssets: true,
+        entries,
+        arrange: arrangeFor(show.profile, show.graphics[i]?.name),
+        pick: true,
+      }),
+      file: `${slug(template.name)}/${slug(template.name)}.html`,
+      layer: showGraphicLayer(show.graphics[i]),
+      ...(replaces[i].length > 0 ? { replaces: replaces[i] } : {}),
+    }));
+    const airs = new Set(cues.map((c) => c.id));
+    const { pinned } = pinnedFor(show, panelGraphics.map(({ template }) => template.name));
+    // THE LIVE CARDS (./controllerCards.ts), one per pinned graphic with something to press. A
+    // graphic's cues are the production's, by its pool id, the ones this page cannot air too.
+    const cards = (pinned ?? []).flatMap((name) => {
+      const i = graphics.findIndex((g) => g.name === name);
+      const own = (show.cues ?? []).filter((c) => c.sourceId === show.graphics[i]?.id);
+      const { template } = panelGraphics[i];
+      const arranged = arrangementOf(template, arrangeFor(show.profile, show.graphics[i]?.name), true);
+      return controllerCard({ name, buttons: graphics[i].events, fields: fieldDescriptors(template.fields), arranged }, own, airs, pinnedItemsOf(show.profile)) ?? [];
+    });
     root.file(
       'controller.html',
       renderProductionControllerHtml({
@@ -472,36 +505,19 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
         // Timed cues do not run here in build 1 (docs/RUNDOWN_AUTOMATION_PLAN.md §2.8): its wire is
         // a local relay with no durable log to count a deadline from. The rundown says so.
         ...((show.cues ?? []).some((c) => readAuto(c)) ? { timedCues: true } : {}),
-        graphics: panelGraphics.map(({ template, entries }, i) => ({
-          // The production's ARRANGE for this graphic, baked at export (§6e: ARRANGE renders on
-          // all three deployments). Keyed by the POOL graphic's name, the same key the bindings
-          // and the published panel use — not by the template's, which an imported graphic may
-          // have renamed out from under the show.
-          //
-          // `arrangeFor` applies the version gate itself, which matters most here: a profile a
-          // newer build wrote would otherwise be baked into a package that runs offline, with no
-          // way to correct it and no build in it that understands the rules it was arranged by.
-          ...emitGraphic(template, null, {
-            inlineAssets: true,
-            entries,
-            arrange: arrangeFor(show.profile, show.graphics[i]?.name),
-            pick: true,
-          }),
-          file: `${slug(template.name)}/${slug(template.name)}.html`,
-          layer: showGraphicLayer(show.graphics[i]),
-          ...(replaces[i].length > 0 ? { replaces: replaces[i] } : {}),
-        })),
+        graphics,
         cues,
         // PINNED LIVE CONTROLS (docs/work-specs/pinned-live-controls/spec.md), baked like ARRANGE:
         // past the profile's version gate, by the pool name, each named by its template's name as
         // the controller knows it; a pin naming no graphic in the pool is dropped (D7).
-        ...pinnedFor(show, panelGraphics.map(({ template }) => template.name)),
+        ...(pinned ? { pinned } : {}),
+        ...(cards.length > 0 ? { cards } : {}),
         // THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-7): the pinned cues this
         // controller airs, in pin order, and the pins it cannot honour, named once under the strip.
-        ...controllerPins(show.profile, show.cues ?? [], show.folders ?? [], new Set(cues.map((c) => c.id))),
+        ...controllerPins(show.profile, show.cues ?? [], show.folders ?? [], airs, new Set(cards.flatMap((card) => card.plays.map((p) => p.cue)))),
         width: first?.resolution.width ?? 1920,
         height: first?.resolution.height ?? 1080,
-      }),
+      }, liveCardCss),
     );
     sources = panelGraphics.map(({ template }, i) =>
       productionSource(

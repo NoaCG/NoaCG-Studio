@@ -324,14 +324,14 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, makers, fresh, material, halted = false, auto = false } = about;
+    const { points = [], versions, makers, fresh, on, material, halted = false, auto = false } = about;
     this.auto = auto;
     this.#begin();
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(material?.names.length && { given: material.names }) };
+    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), ...(material?.names.length && { given: material.names }) };
     let told = false;
     try {
       const noticed = await this.history.notice();

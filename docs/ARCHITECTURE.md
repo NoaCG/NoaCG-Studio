@@ -86,6 +86,8 @@ here and not in §6 are wrong - fix the code, not the table.
   validation (`productionGate` only - a production export is a door a library draft leaves
   through, and the builder itself refuses an invalid graphic so the promise holds for every
   caller, not only the dialog that shows the verdict; docs/AGENT_SAVE.md);
+  `export/showExport.ts` -> `styles/live-card.css` only (the exported control page draws the
+  production page's card and carries its look as text, not a copy of it, #4685);
   `export/targets/ograf.ts` -> `render/runtimeScript.ts` (the shared deterministic virtual clock)
 - `control` -> blocks, backend, audience (`audienceBrand` only - publishing carries the production's
   look into the audience plane's own state, and the audience domain owns that shape; a copy of the

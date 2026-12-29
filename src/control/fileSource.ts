@@ -194,7 +194,7 @@ export function readJsonFile(text: string): SourceRead {
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /** XML text as the cell holds it: entities, and Excel's own `_x000D_` escapes. */
-function xmlText(raw: string): string {
+export function xmlText(raw: string): string {
   return raw
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
       e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENTITIES[e] ?? m),
@@ -203,7 +203,7 @@ function xmlText(raw: string): string {
     .replace(/\r\n?/g, '\n');
 }
 
-const attrs = (text: string): Record<string, string> => {
+export const attrs = (text: string): Record<string, string> => {
   const out: Record<string, string> = {};
   // A relationship id is `r:id` whatever its namespace prefix.
   for (const m of text.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? 'r:id' : m[1]] = m[2];
@@ -260,7 +260,7 @@ function serialText(serial: number, f: CellFormat, date1904: boolean): string {
 }
 
 /** Column letters to a 0-based index: A is 0, AA is 26. */
-const columnOf = (ref: string): number | null => {
+export const columnOf = (ref: string): number | null => {
   const letters = /^([A-Z]+)\d*$/i.exec(ref)?.[1]?.toUpperCase();
   if (!letters) return null;
   let n = 0;
@@ -278,7 +278,7 @@ const sheetGone = (sheet: string): SheetRead & { ok: false } => ({
 });
 
 /** A workbook's zip, whether its dates count from 1904, and its sheets, before any of them is read. */
-async function openXlsx(bytes: ArrayBuffer | Uint8Array): Promise<{ zip: JSZipType; date1904: boolean; listed: { name: string; hidden: boolean; rel: Record<string, string> | undefined }[] } | (SheetRead & { ok: false })> {
+export async function openXlsx(bytes: ArrayBuffer | Uint8Array): Promise<{ zip: JSZipType; date1904: boolean; listed: { name: string; hidden: boolean; rel: Record<string, string> | undefined }[] } | (SheetRead & { ok: false })> {
   const JSZip = (await import('jszip')).default;
   let zip: InstanceType<typeof JSZip>;
   try {

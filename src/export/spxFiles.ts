@@ -28,6 +28,14 @@ function inPackage(value: string): { folder: string; name: string } | null {
   return m && !m[1].split('/').includes('..') ? { folder: `./${m[1]}`, name: m[2] } : null;
 }
 
+/** A field as SPX gets it, with `value` or its default: a file list as SPX lists it, and a number as a
+ *  text field. SPX's number box is the browser's own, which drops a mark its language does not use:
+ *  52,3 typed in an English browser was saved as 523 (#4945). The script in the package reads the
+ *  figure (spxText.ts), and `numeric` makes it a number again on import (model/spxDefinition.ts). */
+export function spxField(field: SpxField, value = field.value): SpxField {
+  return field.ftype === 'number' ? { ...field, value, ftype: 'textfield', numeric: true } : spxFileField(field, value);
+}
+
 /** The field with `value` (its default without one), as SPX can list it. Other fields are unchanged. */
 export function spxFileField(field: SpxField, value = field.value): SpxField {
   if (field.ftype !== 'filelist') return { ...field, value };

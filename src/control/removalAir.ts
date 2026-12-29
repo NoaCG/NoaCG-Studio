@@ -4,7 +4,8 @@
 // while one that takes nothing off air asks nothing.
 //
 // A graphic goes when it loses its last cue, and its LAYER says whether it is up, never a row: the row of
-// the cue on air may be deleted already. A server cue goes by itself, published or not, since it airs
+// the cue on air may be deleted already. One that keeps a cue goes when the cue that is up is deleted
+// (#5007): with that row gone nothing would show what is on air. A server cue goes by itself, published or not, since it airs
 // through NoaCG Bridge. Pure, with only `.ts` runtime imports (scripts/removal-air.test.mjs).
 
 import type { PlayoutItem, ShowCue } from '../model/shows';
@@ -29,8 +30,8 @@ export interface RemovalAir {
   onAir: ServerOnAir;
   /** A Take of this graphic that is still being sent, or was not answered (./takesOut.ts). */
   takingGraphic: (graphic: string) => TakeOut | undefined;
-  /** The same for a server cue, which may air before anything marks it (./serverTakesOut.ts), a vMix Take
-   *  that was not confirmed included (./serverState.ts). */
+  /** The same by cue. Of a graphic's cues only the one of its newest Take. A server cue may air before
+   *  anything marks it (./serverTakesOut.ts), a vMix Take that was not confirmed included (./serverState.ts). */
   takingCue: (cueId: string) => boolean;
   /** The page has read what is on air and hears every change. */
   known: boolean;
@@ -51,10 +52,12 @@ export interface Leaves {
   /** What the operator calls it: the cue's label, else the graphic's name. */
   name: string;
   graphic?: string;
+  /** Of a graphic: the removed cue that is up, or being taken. */
+  row?: string;
   cue?: ShowCue;
 }
 
-const whichOf = (l: Leaves) => (l.graphic !== undefined ? `g:${l.graphic}` : `c:${l.cue?.id}`);
+export const whichOf = (l: Leaves) => (l.graphic !== undefined ? `g:${l.graphic}` : `c:${l.cue?.id}`);
 
 /** The cues a removal takes, as the rundown stands. */
 export const removalCues = (removal: Removal, cues: readonly ShowCue[]): ShowCue[] =>
@@ -64,6 +67,13 @@ export const removalCues = (removal: Removal, cues: readonly ShowCue[]): ShowCue
 export const removalGrew = (removal: Removal, cues: readonly ShowCue[]): boolean =>
   removal.sourceId !== undefined && removalCues(removal, cues).some((c) => !removal.cueIds.includes(c.id));
 
+/** Whether the graphic keeps a cue: its Out is then for the removed one only (`Leaves.row`), since a cue
+ *  that stays may be taken before it goes. */
+export const keepsCue = (removal: Removal, graphic: string, air: Pick<RemovalAir, 'cues' | 'graphicNames'>): boolean => {
+  const own = removalCues(removal, air.cues).filter((c) => air.graphicNames.get(c.sourceId) === graphic);
+  return air.cues.some((c) => !own.includes(c) && own.some((o) => o.sourceId === c.sourceId));
+};
+
 /** What goes off air with it, graphics first, in the order their Outs are sent. */
 export function removalLeaves(removal: Removal, air: RemovalAir): Leaves[] {
   const leaving = removalCues(removal, air.cues);
@@ -72,14 +82,18 @@ export function removalLeaves(removal: Removal, air: RemovalAir): Leaves[] {
   const out: Leaves[] = [];
   for (const sourceId of new Set(leaving.map((c) => c.sourceId))) {
     const graphic = air.graphicNames.get(sourceId);
-    if (graphic === undefined || staying.has(sourceId)) continue;
-    const up = air.liveCue[graphic];
-    const taking = air.takingGraphic(graphic);
-    if (!up && !taking && (air.known || !air.published)) continue;
+    if (graphic === undefined) continue;
     const own = leaving.filter((c) => c.sourceId === sourceId);
-    const name = (own.find((c) => c.id === up) ?? (own.length === 1 && !up ? own[0] : undefined))?.label || graphic;
+    const rowUp = own.find((c) => c.id === air.liveCue[graphic]);
+    const row = rowUp ?? own.find((c) => air.takingCue(c.id));
+    const keeps = staying.has(sourceId);
+    const up = keeps ? rowUp : air.liveCue[graphic];
+    const taking = keeps ? row : air.takingGraphic(graphic);
+    // One that keeps a cue is not asked about unread: Out works from that cue once the page reads again.
+    if (!up && !taking && (keeps || air.known || !air.published)) continue;
+    const name = (up ? rowUp : row ?? (own.length === 1 ? own[0] : undefined))?.label || graphic;
     const how = air.practice || !air.published ? 'quiet' : up ? 'air' : taking ? 'maybe' : 'unseen';
-    out.push({ how, name, graphic });
+    out.push({ how, name, graphic, ...(row ? { row: row.id } : {}) });
   }
   for (const cue of leaving) {
     const item = air.items.find((i) => i.id === cue.sourceId);

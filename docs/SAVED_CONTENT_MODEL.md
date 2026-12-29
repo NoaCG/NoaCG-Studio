@@ -69,6 +69,11 @@ since the last explicit Save. The store (`templateStore`) tracks
   save opens the SAVE DIALOG: name the graphic (every save is standalone in the flat
   library).
 - **Save As / Duplicate** mints a new GraphicDoc id.
+- **Restore previous version** (a row's ⋯ menu) is there when an agent's save replaced the design:
+  the record keeps ONE earlier version, `previous` (docs/AGENT_SAVE.md §12), and Restore swaps the
+  two, so a second Restore undoes it. It writes the library record only. Productions keep their copy
+  and offer Update. Drafts of the replaced design, one in an editor project included, are detached
+  and keep their work; the open graphic, when unchanged, shows the restored design instead. There is no list of versions, by decision (docs/GOALS.md).
 - The autosave slot is the crash-safety net (reload restores edits, dirty flag included);
   Save is the durable, named, synced record. Both survive; they are never conflated.
 - Opening another document with unsaved changes asks first (Save / Discard / Cancel).

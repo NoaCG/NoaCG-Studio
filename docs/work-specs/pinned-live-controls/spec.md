@@ -85,7 +85,10 @@ a production that pins nothing, except where a graphic's own declaration gains t
     Revised 2026-12-27 (#4685, approved by Mirko the same day): on the compact card one **Pin** /
     **Unpin** covers the cue and its graphic's live controls, in one write. A cue's Unpin keeps the
     graphic's pin while another of its cues is pinned; the card's own pin takes its cues' pins too.
-    The normal look for everybody since 2026-12-28, on Mirko's word (#4685).
+    The normal look for everybody since 2026-12-28, on Mirko's word (#4685). The exported controller
+    draws the same card, worked out at export (`src/export/controllerCards.ts`), for each pinned
+    graphic with something to press: Play is refused while its cue is up, and Out takes off whatever
+    of the graphic is up.
 11. **Pinning is authored on the production page only**, as ARRANGE is; the hosted page and the
     export read the published profile.
 

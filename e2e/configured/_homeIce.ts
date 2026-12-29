@@ -46,11 +46,20 @@ export async function publishHomeIce(page: Page, bound = false) {
   await publishProduction(page);
   await sheetRead;
   await shutStatusPanel(page);
-  return page.evaluate(async () => {
+  const show = await page.evaluate(async () => {
     const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     return { id, output: loadShows().find((s) => s.id === id)!.outputSlug as string };
   });
+  // The record says that it is published a few seconds after the publish. A device that opens it before that
+  // notes it there itself (home/useHeldPublication.ts), which is no press of its own.
+  await expect
+    .poll(() => page.evaluate(async (id) => {
+      const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+      return (await sb.from('documents').select('output:body->>outputSlug').eq('id', id).maybeSingle()).data;
+    }, show.id), { timeout: 30_000 })
+    .toEqual({ output: show.output });
+  return show;
 }
 
 export async function openOutput(browser: Browser, slug: string): Promise<Page> {
@@ -62,6 +71,9 @@ export async function openOutput(browser: Browser, slug: string): Promise<Page> 
   await expect.poll(() => air.evaluate(() => (window as ReadyWindow).__noacgLive?.entry().log ?? null), { timeout: 60_000 }).toBe(true);
   return air;
 }
+
+/** The page has read the production's data: until then it refuses a press on a connected figure, and says so. */
+export const dataRead = (page: Page) => page.waitForResponse((r) => r.ok() && r.url().includes('/api/data/state'), { timeout: 90_000 });
 
 /** Hold a button for `ms`. */
 export async function hold(phone: Page, testId: string, ms = 1_300) {
