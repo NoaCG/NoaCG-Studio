@@ -193,7 +193,8 @@ Not Opened, because the file was downloaded and Apple has not checked it. The fi
 
 1. Press **Done**. Do not press **Move to Trash**: that throws the launcher away.
 2. Open **System Settings → Privacy & Security** and scroll down to **Security**. Press **Open
-   Anyway** beside "${launchers.command}", and confirm. The button is there for about an hour after
+   Anyway** beside "${launchers.command}" (if the button there says **Open**, press that first), and
+   confirm with the password you log in to the Mac with. The button is there for about an hour after
    a double-click; if it is gone, double-click the launcher again.
 3. If macOS then asks to install the command line developer tools, press **Install**, wait until it
    is ready and double-click the launcher again. They bring python3, which the launcher runs on, and
