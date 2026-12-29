@@ -412,7 +412,7 @@ import { publishActions, publishFacts, publishedFacts, useProductionPublish } fr
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
 import SampleNameQuestion from './SampleNameQuestion';
-import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, sameTake, type SampleAsk, type SampleTarget } from '../../control/sampleName';
+import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, type SampleAsk, type SampleGateIo, type SampleTarget } from '../../control/sampleName';
 import { removalCues } from '../../control/removalAir';
 import { partOut } from '../../control/removalRun';
 import { useFolderCollapse } from './useFolderCollapse';
@@ -5959,25 +5959,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     ? sampleStands(sampleAsk, sampleNamed(sampleAsk.named.map((n) => n.cueId))) : [];
   const asksSample = askStands.length > 0 ? sampleAsk : null;
   if (sampleAsk && !asksSample) setSampleAsk(null);
-  /** Before a Take of this page's own operator leaves, and before anything marks it: `held` while it asks,
-   *  `yes` when it is the second press, which answers. */
-  const askSample = (target: SampleTarget | null, at?: number): 'go' | 'held' | 'yes' => {
-    if (!target) return 'go';
-    const named = sampleNamed(target.cueIds);
-    const does = sampleAsks.judge(asksSample, target, named, at);
-    if (does === 'wait') return 'held';
-    if (does === 'ask') {
-      authoring.setRemovalAsk(null);
-      sampleAsks.asking();
-      setSampleAsk({ ...target, show: show.id, named });
-      return 'held';
-    }
-    if (does === 'yes') {
-      sampleAsks.said(asksSample!);
-      setSampleAsk(null);
-    }
-    return does;
-  };
+  const sampleIo: SampleGateIo = { show: show.id, standing: asksSample, named: sampleNamed, set: setSampleAsk, alone: () => authoring.setRemovalAsk(null) };
   const cueTarget = (cue: ShowCue, kind: 'take' | 'play'): SampleTarget | null => (isGraphicCue(cue) ? { kind, id: cue.id, cueIds: [cue.id] } : null);
   /** The cues a folder's Take would take, or the one of its next step. */
   const folderTakes = (folder: ShowFolder, kind: 'folder' | 'step'): string[] => {
@@ -6287,7 +6269,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       : decision.do === 'folder-take' || decision.do === 'folder-step' ? folderTarget(rundown.folders.get(decision.folderId)!, decision.do === 'folder-take' ? 'folder' : 'step')
       : null;
     if (!press?.panel) {
-      const asked = askSample(target, press?.at);
+      const asked = sampleAsks.press(sampleIo, target, press?.at);
       if (asked === 'held') return;
       if (asked === 'yes') answered = true;
     }
@@ -6658,7 +6640,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** A Play on the phone page, which asks first where it would go. */
   const phonePlay = (cueId: string) => {
     const cue = cues.find((c) => c.id === cueId);
-    if (cue && !compactCard.startOff && !cuePlayRefusal(cue) && !phoneHeldFor(cueGraphicName(cue) ?? '') && askSample(cueTarget(cue, 'play')) === 'held') return;
+    if (cue && !compactCard.startOff && !cuePlayRefusal(cue) && !phoneHeldFor(cueGraphicName(cue) ?? '') && sampleAsks.press(sampleIo, cueTarget(cue, 'play')) === 'held') return;
     phoneVerbs.play(cueId);
   };
   /** An Out on it. */
@@ -6891,7 +6873,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!cue) return;
     // Refused, or still out: the press says so itself.
     const goes = action === 'take' && !dockShut.current && !cueOnAirNow(cue) && !ownTakeRefusal(cue) && !['sending', 'unconfirmed'].includes(dockPresses.get().get(cue.id)?.phase ?? '');
-    if (goes && askSample(cueTarget(cue, 'take')) === 'held') return;
+    if (goes && sampleAsks.press(sampleIo, cueTarget(cue, 'take')) === 'held') return;
     // A refusal before sending says why in the note line, as a refused send already does.
     void pressDockCue(cue, action, 'button').then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
   };
@@ -6949,7 +6931,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
     if (chip.kind === 'folder') {
       const folder = folders.find((f) => f.id === chip.id);
-      const asked = folder && action === 'play' ? askSample(folderTarget(folder, 'folder')) : 'go';
+      const asked = folder && action === 'play' ? sampleAsks.press(sampleIo, folderTarget(folder, 'folder')) : 'go';
       if (asked === 'held') return;
       if (folder && asked !== 'yes') askedPress(action === 'play' ? 'take' : 'out', { folderId: folder.id });
       if (folder) void (action === 'play' ? takeFolder(folder) : outFolder(folder));
@@ -7021,28 +7003,27 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (confirmed?.key === key && confirmed.samples) sampleAsks.said({ named: confirmed.samples });
     if (note) setNote(note);
   };
-  /** Yes to the question: the Take it asked about, judged as it stands now. */
+  /** Yes to the question: the Take it asked about, judged as it stands now (control/sampleName.ts). */
   const answerSample = () => {
-    const ask = asksSample;
-    if (!ask) return;
-    setSampleAsk(null);
-    const folder = folders.find((f) => f.id === ask.id);
-    const cue = cues.find((c) => c.id === ask.id);
-    const said = () => sampleAsks.said(ask);
-    if (ask.kind === 'folder' || ask.kind === 'step') {
-      // Another list or another next cue: a yes never takes what it was not asked about, nor anything off.
-      if (!folder || !sameTake(ask, { ...ask, cueIds: folderTakes(folder, ask.kind) })) return setNote(`Take was not sent: ${folder ? folderName(folder) : 'the folder'} has changed since the question. Press again to take it.`);
-      if (folderTarget(folder, ask.kind)) said();
-      void (ask.kind === 'step' ? stepFolder(folder) : takeFolder(folder));
+    const { kind, id: of } = asksSample ?? {};
+    const folder = kind === 'folder' || kind === 'step' ? folders.find((f) => f.id === of) : undefined;
+    const cue = cues.find((c) => c.id === of);
+    if (folder && (kind === 'folder' || kind === 'step')) {
+      const takes = folderTakes(folder, kind);
+      const next = cues.find((c) => c.id === takes[0]);
+      const { send, note } = sampleAsks.answer(sampleIo, { what: folderName(folder), takes, refused: kind === 'folder' ? takeBlockerFor(folder) : next ? stepBlocker(next) : null });
+      if (note) setNote(note);
+      if (send) void (kind === 'step' ? stepFolder(folder) : takeFolder(folder));
       return;
     }
     if (!cue) return;
-    const refused = (phone || ask.kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null);
-    if (refused) return setNote(`Take was not sent: ${refused}`);
-    said();
+    const refused = (phone || kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null);
+    const { send, note } = sampleAsks.answer(sampleIo, { what: cue.label, takes: [cue.id], refused });
+    if (note) setNote(note);
+    if (!send) return;
     if (phone) phoneVerbs.play(cue.id);
     else if (dock || operate) pressBoundCue(cue.id, 'take');
-    else onVerb(ask.kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
+    else onVerb(kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
   };
   const sampleQuestion = asksSample && <SampleNameQuestion name={askStands[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
   /** The multiview's cards (obs-scene-operations AC-5): each scene as published, and Program. */

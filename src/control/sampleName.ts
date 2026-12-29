@@ -70,12 +70,34 @@ export const outEndsAsk = (ask: SampleAsk, of: { cueId?: string | null; folderId
 
 const answerKey = (cueId: string, name: string) => JSON.stringify([cueId, plain(name)]);
 
+/** What the page hands to a press or an answer. */
+export interface SampleGateIo {
+  show: string;
+  /** The question that stands, or null. */
+  standing: SampleAsk | null;
+  /** The cues of these that viewers would see with our sample name, and nobody said yes to yet. */
+  named: (cueIds: readonly string[]) => SampleAsk['named'];
+  set: (ask: SampleAsk | null) => void;
+  /** Another question of the page gives way: one stands at a time. */
+  alone: () => void;
+}
+
+/** What a yes would let go now. */
+export interface SampleAnswer {
+  /** What the note calls it. */
+  what: string;
+  /** The cues it would take: none once a step has nothing next. */
+  takes: readonly string[];
+  /** Why the page would refuse it, or null. */
+  refused: string | null;
+}
+
 /** What the page remembers of its answers, and the question that stands. */
 export function createSampleAsks() {
   const yes = new Set<string>();
   /** When the question that stands was drawn, by the clock of an event's `timeStamp`. */
   let drawnAt: number | null = null;
-  return {
+  const asks = {
     /** What the operator has not said yes to yet. */
     unanswered: (cueId: string, name: string | null) => name !== null && !yes.has(answerKey(cueId, name)),
     asking: () => { drawnAt = null; },
@@ -87,5 +109,38 @@ export function createSampleAsks() {
       if (!ask || !sameTake(ask, press) || named.some((n) => !ask.named.some((a) => a.cueId === n.cueId && plain(a.name) === plain(n.name)))) return 'ask';
       return drawnAt !== null && at - drawnAt >= SAMPLE_ANSWER_MS ? 'yes' : 'wait';
     },
+    ask: (io: SampleGateIo, target: SampleTarget, named: SampleAsk['named']) => {
+      io.alone();
+      asks.asking();
+      io.set({ kind: target.kind, id: target.id, cueIds: target.cueIds, show: io.show, named });
+    },
+    /** Before a Take of the page's own operator leaves, and before anything marks it: `held` while it asks,
+     *  `yes` when it is the second press, which answers. */
+    press: (io: SampleGateIo, target: SampleTarget | null, at?: number): 'go' | 'held' | 'yes' => {
+      if (!target) return 'go';
+      const named = io.named(target.cueIds);
+      const does = asks.judge(io.standing, target, named, at);
+      if (does === 'ask') asks.ask(io, target, named);
+      if (does === 'yes') {
+        asks.said(io.standing!);
+        io.set(null);
+      }
+      return does === 'ask' || does === 'wait' ? 'held' : does;
+    },
+    /** Yes to the question, judged as things stand now: whether the Take goes, or why not. It never takes
+     *  what it was not asked about, nor anything off. A name that came since is asked about first. */
+    answer: (io: SampleGateIo, now: SampleAnswer): { send: boolean; note: string | null } => {
+      const ask = io.standing;
+      if (!ask) return { send: false, note: null };
+      io.set(null);
+      if (!sameTake(ask, { ...ask, cueIds: now.takes })) return { send: false, note: `Take was not sent: ${now.what} has changed since the question. Press again to take it.` };
+      if (now.refused) return { send: false, note: `Take was not sent: ${now.refused}` };
+      asks.said(ask);
+      const since = io.named(now.takes);
+      if (since.length === 0) return { send: true, note: null };
+      asks.ask(io, ask, since);
+      return { send: false, note: null };
+    },
   };
+  return asks;
 }

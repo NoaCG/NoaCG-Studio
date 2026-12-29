@@ -79,3 +79,58 @@ test('a question stands for the names that would still air, the first of them fi
   assert.deepEqual(sampleStands(two, [{ cueId: 'b', name: 'marcus chen' }]), [two.named[1]]);
   assert.deepEqual(sampleStands(two, [{ cueId: 'a', name: 'Maija Virta' }]), []);
 });
+
+/** A page: the names that would air, the question that stands, and what a press or a yes came to. */
+const page = (names) => {
+  const asks = createSampleAsks();
+  const at = { standing: null, names, gaveWay: 0 };
+  const io = () => ({
+    show: 's',
+    standing: at.standing,
+    named: (ids) => ids.flatMap((id) => (asks.unanswered(id, at.names[id] ?? null) ? [{ cueId: id, name: at.names[id] }] : [])),
+    set: (next) => { at.standing = next; },
+    alone: () => { at.gaveWay += 1; },
+  });
+  return { at, asks, press: (target, time) => asks.press(io(), target, time), answer: (now) => asks.answer(io(), { what: 'Guests', refused: null, ...now }) };
+};
+const guests = { kind: 'folder', id: 'f', cueIds: ['a', 'b'] };
+const GO = { send: true, note: null };
+
+test('one question stands at a time, and the second press sends once', () => {
+  const p = page({ a: 'Alexandra Riva' });
+  assert.equal(p.press(null, 0), 'go');
+  assert.equal(p.press(cue('b'), 0), 'go');
+  assert.equal(p.press(cue('a'), 0), 'held');
+  assert.equal(p.at.gaveWay, 1);
+  p.asks.drew(100);
+  // A Take of another cue goes and leaves the question.
+  assert.equal(p.press(cue('b'), 2000), 'go');
+  assert.equal(p.press(cue('a'), 200), 'held');
+  assert.equal(p.press(cue('a'), 2000), 'yes');
+  assert.equal(p.at.standing, null);
+  assert.equal(p.press(cue('a'), 2100), 'go');
+});
+
+test('a yes sends what was asked, and a list or a next cue that changed sends nothing', () => {
+  const p = page({ a: 'Alexandra Riva' });
+  assert.deepEqual(p.answer({ takes: ['a'] }), { send: false, note: null }, 'nothing asked');
+  p.press(guests, 0);
+  assert.match(p.answer({ takes: ['a'] }).note, /Guests has changed since the question/);
+  p.press({ kind: 'step', id: 'f', cueIds: ['a'] }, 0);
+  assert.equal(p.answer({ takes: [] }).send, false, 'a step back at the top takes nothing off');
+  p.press(guests, 0);
+  assert.deepEqual(p.answer({ takes: ['a', 'b'], refused: 'its server is offline.' }), { send: false, note: 'Take was not sent: its server is offline.' });
+  // Refused or changed, nothing was remembered.
+  assert.equal(p.press(guests, 0), 'held');
+  assert.deepEqual(p.answer({ takes: ['a', 'b'] }), GO);
+  assert.equal(p.press(guests, 0), 'go');
+});
+
+test('a name that came to the folder since the question is asked about before anything airs', () => {
+  const p = page({ a: 'Alexandra Riva' });
+  p.press(guests, 0);
+  p.at.names.b = 'Marcus Chen';
+  assert.deepEqual(p.answer({ takes: ['a', 'b'] }), { send: false, note: null });
+  assert.deepEqual(p.at.standing.named, [{ cueId: 'b', name: 'Marcus Chen' }]);
+  assert.deepEqual(p.answer({ takes: ['a', 'b'] }), GO);
+});
