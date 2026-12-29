@@ -280,6 +280,16 @@ function CurrentMatchPicker({ source, status, control }: { source: ShowSource; s
   );
 }
 
+const PROBLEMS_SHOWN = 4;
+
+/** What a source's read could not use, a sentence each: the first few, and how many more there are. */
+export const problemWords = (status: SheetStatus | undefined): string[] => {
+  const all = status?.problems ?? [];
+  const more = all.length - PROBLEMS_SHOWN;
+  // One more takes the place of its own count.
+  return more > 1 ? [...all.slice(0, PROBLEMS_SHOWN).map((p) => `${p}.`), `And ${more} more.`] : all.map((p) => `${p}.`);
+};
+
 /** One source's line in the data panel: name, status, stale, the fix when it fails, and Pause. */
 export function SourceLine({ show, setShows, source, store, currentMatch }: { show: Show; setShows: (shows: Show[]) => void; source: ShowSource; store: SourceStatusStore; currentMatch?: CurrentMatchControl }) {
   const { status, now } = useSourceStatus(store, source.id);
@@ -305,8 +315,8 @@ export function SourceLine({ show, setShows, source, store, currentMatch }: { sh
       {currentMatch && <CurrentMatchPicker source={source} status={status} control={currentMatch} />}
       {/* The file's one click says the fix itself. */}
       {status?.state === 'failing' && status.fix && !fileAsk(status.error) && <span className="status-warn" data-testid="source-fix"> {status.fix}</span>}
-      {status?.problems.map((p) => (
-        <span key={p} className="status-warn" data-testid="source-problem"> {p}.</span>
+      {problemWords(status).map((p) => (
+        <span key={p} className="status-warn" data-testid="source-problem"> {p}</span>
       ))}
     </div>
   );
