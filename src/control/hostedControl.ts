@@ -2435,8 +2435,10 @@ async function countedFirst<R>(send: () => Promise<R>): Promise<R> {
 }
 
 async function sendControlVerbsOnce(
-  opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt'> & {
+  opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt' | 'applyHere'> & {
     batches: ControlSendItem[][];
+    /** `sendControlVerb`'s, told which batch these are. */
+    applyHere?: (items: ControlSendItem[], batch: number) => void;
     /** When the press was made, if its verb waited before sending (graphicVerbs.ts, a Take while a
      *  reloaded page boots, #2223): the first batch's window runs from it. Absent, now. */
     pressedAt?: number;
@@ -2444,7 +2446,7 @@ async function sendControlVerbsOnce(
     onLanded?: (batches: number, sofar: VerbSent) => void;
   },
 ): Promise<VerbSent> {
-  const { batches, pressedAt: pressed, onLanded, ...one } = opts;
+  const { batches, pressedAt: pressed, onLanded, applyHere, ...one } = opts;
   // ALL OUT ENDS EVERY EARLIER PRESS of this page (#2655 R7a): its verb calls `stopSending` the
   // moment it is pressed (graphicVerbs.ts), so a press made while it cuts the server's layers is a
   // press made after it. A caller that sends an All out with no press of its own ends them here.
@@ -2488,7 +2490,7 @@ async function sendControlVerbsOnce(
         sent.skipped.push(...new Set(batch.filter((item) => !items.includes(item)).map((item) => item.graphic)));
       }
       const each = items.length
-        ? await sendControlVerbOnce({ ...one, stop, ...(pressStop ? { allOutStop: pressStop } : {}), items, sender: senders[index], ...(index === 0 ? { pressedAt } : {}) })
+        ? await sendControlVerbOnce({ ...one, ...(applyHere ? { applyHere: (here: ControlSendItem[]) => applyHere(here, index) } : {}), stop, ...(pressStop ? { allOutStop: pressStop } : {}), items, sender: senders[index], ...(index === 0 ? { pressedAt } : {}) })
         : { skipped: [], superseded: [], pressedAgain: [] };
       waveLanded = Date.now();
       sent.skipped.push(...each.skipped);
@@ -2629,9 +2631,10 @@ async function sendSeqVerb(
   try {
     await (allOut ? leave({ waitedBehindHeld: false }) : seqQueue.run(keys, leave, { held, replaces: lane.replaces, passes: lane.passes, stop: lane.laneStop, outs: lane.outs, keepsOuts: !!lane.late }));
   } catch (e) {
-    if (isDropped(e)) throw droppedError(Array.from({ length: tried }, (_, i) => i).every((i) => rolledBack.has(i) || noNetwork.has(i)));
-    if (!left) throw notSentError((e as Error).message);
-    throw e;
+    // However it ended (#5062): no copy of it can have reached the server.
+    const neverSent = !left || Array.from({ length: tried }, (_, i) => i).every((i) => rolledBack.has(i) || noNetwork.has(i));
+    const said = isDropped(e) ? droppedError(neverSent) : left ? (e as Error) : notSentError((e as Error).message);
+    throw neverSent ? Object.assign(said, { neverSent }) : said;
   }
   return { skipped: settled.skipped, superseded: settled.outcome === 'superseded' };
 }

@@ -734,6 +734,30 @@ monitor.
   job is to show what it is about to publish. Checking a change before publishing it is therefore
   the ordinary case rather than a mode.
 
+### A dropped press leaves PROGRAM
+
+A published press moves this page's PROGRAM at once, before the server answers. When a late press is
+dropped (fix-4830) and no copy of it can have reached the server, PROGRAM goes back to what it showed
+before the press, together with the ON AIR mark and the page's record of what is aired (#5062,
+`control/ownPicture.ts`). It goes back at the drop, about four seconds after the press, not when the
+connection returns, and the status does not say "not confirmed" for it.
+
+- Several presses of one graphic are kept in order. A dropped one is left out, and the picture is
+  rebuilt from what stood before it with what landed or was heard from other screens since. When a later
+  Take or Out of this page is still there, nothing is drawn again. When an earlier Take landed while the
+  dropped one was still out, its entrance runs once more on this monitor.
+- A press whose outcome is unknown takes nothing back: the picture and "not confirmed" stay. That
+  includes a computer with Wi-Fi up and no internet behind it, where a copy may have left. When the row of
+  such a press is heard, it has landed, and a later dropped press is taken back as usual.
+- Known limit: a Take whose place on screen is still being measured when another Take of the graphic is
+  pressed and dropped goes back to its place before the measurement, on this monitor only.
+- While a Take is owed, Out goes on its graphic though no mark says that it is up (`failedSends.ts`
+  `owedTakes`): it may be on air, and pressed without a connection the Out is sent when it returns. That
+  holds for every failed Take PROGRAM still shows, one the server refused too, where Out clears this
+  monitor. It ends with the Take's own row, or a Take or Out of the graphic from this page that lands.
+  A held folder's Out does not follow this; All out is always there.
+- A graphic held for typed data this build cannot read is left as it is.
+
 ## 4b. The action log
 
 The command log has always recorded everything, because that is what makes recovery possible —

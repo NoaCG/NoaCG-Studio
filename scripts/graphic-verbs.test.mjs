@@ -84,10 +84,10 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       debtCalls.push(['landed', items.length]);
       return (shown) => shown;
     },
-    failed: (items, note) => {
+    failed: (items, note, _order, nothingHere) => {
       debtCalls.push(['failed', items.map((i) => `${i.graphic}:${i.msg.t}`), note]);
       // As the real record does: a failure carrying items is owed (failedSends.ts createSendDebts).
-      if (items.length > 0) owedCount = Math.max(owedCount, 1);
+      if (items.length > 0 && !nothingHere) owedCount = Math.max(owedCount, 1);
     },
     owed: () => owedCount,
     // Nothing in these walks lands a later press before an earlier one fails, unless a test says so.
@@ -324,6 +324,38 @@ test('a failed send says which failure it was, owes the failed batch and those a
   assert.equal((await plain).uncertain, undefined, 'a refusal is a definite failure');
 });
 
+test('a dropped press is taken back once its marker is, and is not owed; one that may have aired is neither (#5062)', async () => {
+  const drop = (more = {}) => Object.assign(new Error('the connection was down'), { dropped: true, aired: true, ...more });
+  const cue = graphicCue('goal', 'Strap');
+  const walk = async (error, back = true, landed = 0) => {
+    const r = rig({ fast: true });
+    const said = [];
+    Object.assign(r.sender, {
+      pressEnded: (press, came) => said.push([press, came('Strap')]),
+      takeBack: (press) => (said.push([press, 'back', r.liveCue().Strap ?? null]), back),
+    });
+    const taking = r.verbs.take(cue);
+    await settle();
+    r.sends[0].answer.reject(Object.assign(error, { landed }));
+    await taking;
+    return { said: said.map(([press, ...rest]) => [press.split(':')[1], ...rest]), note: r.notes.at(-1), owed: r.sender.debts().owed() };
+  };
+  const sure = await walk(drop());
+  assert.deepEqual(sure.said, [['0', 'back', null]], 'the marker is back first');
+  assert.equal(sure.note, 'Take was not sent: the connection was down. Take it again if you still want it.');
+  assert.equal(sure.owed, 0);
+  const kept = await walk(drop(), false);
+  assert.match(kept.note, /It is on this monitor only/);
+  assert.equal(kept.owed, 1);
+  const maybe = await walk(drop({ unanswered: true }));
+  assert.deepEqual(maybe.said, [['0', 'unknown']]);
+  assert.equal(maybe.owed, 1);
+  // Not dropped: stopped with a copy out, stopped before any left, refused.
+  assert.deepEqual((await walk(Object.assign(new Error('sending stopped'), { stopped: true, unanswered: true, aired: true }))).said, [['0', 'unknown']]);
+  assert.deepEqual((await walk(Object.assign(new Error('sending stopped'), { stopped: true, unanswered: true, aired: true, neverSent: true }))).said, [['0', 'nothing']]);
+  assert.deepEqual((await walk(Object.assign(new Error('no'), { aired: true }))).said, [['0', 'nothing']]);
+});
+
 test('an operator\'s Play or Take asks to be dropped when late and says what became of it; a Take nobody pressed then does not (#4830)', async () => {
   const drop = (more = {}) => Object.assign(new Error('the connection was down'), { dropped: true, ...more });
   const cue = graphicCue('goal', 'Strap');
@@ -345,7 +377,7 @@ test('an operator\'s Play or Take asks to be dropped when late and says what bec
     assert.equal(r.sends[0].dropLate, 'play', label);
     assert.equal(typeof r.sends[0].pressedAt, 'number', 'late counts from the press');
     assert.equal(r.sends[0].batches.flat().some((i) => i.msg.t === 'cue' && i.msg.direct), label.startsWith('Play'), 'only Play now is a direct Take');
-    assert.equal(await press(drop({ aired: true })), `${label} was not sent: the connection was down. It is on this monitor only. ${Again} if you still want it.`);
+    assert.equal(await press(drop({ aired: true })), `${label} was not sent: the connection was down. It is on this monitor only. ${Again} if you still want it.`, 'PROGRAM could not go back');
     assert.equal(
       await press(Object.assign(drop({ unanswered: true }), { message: 'the connection was lost' })),
       `${label} may have reached air; not confirmed (the connection was lost). Check the output before you ${again}.`,

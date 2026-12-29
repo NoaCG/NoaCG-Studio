@@ -121,6 +121,7 @@ import { createCueDraft, unsentFields as fieldsUnsent, unsentNow, type CueDraft,
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
+import { createOwnPicture, type TakenBack } from '../../control/ownPicture';
 import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, startsOver, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { AIR_READ_MS, airUnread } from '../../control/airReading';
 import { takenAt } from '../../control/airSince';
@@ -1396,6 +1397,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  unpublished Take never leaves this page. */
   const [sendingNow, setSendingNow] = useState(0);
   const [sendOwed, setSendOwed] = useState(false);
+  const [owedTakes, setOwedTakes] = useState<readonly string[]>([]);
   // A page left open across a deploy reloads for a code file it can no longer fetch, but never
   // while this production has anything up or a press on its way (app/deploySkew.ts, issue #758).
   // Set where the layers on air are derived, below.
@@ -1464,6 +1466,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
   const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
+  const machineStatesRef = useRef(machineStates);
+  machineStatesRef.current = machineStates;
   /** Per graphic, how far its countdown has come in the PROGRAM monitor, for PREVIEW (#4414). Never an
    *  output's report: its end is an instant on that computer's clock. */
   const [programCounts, setProgramCounts] = useQuietState<Record<string, CountState | undefined>>({});
@@ -1507,6 +1511,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** When each graphic's pose was reported and when a command last reached it, so a multiview card
    *  rebuilt after a command it never drew does not snap to the pose from before it. */
   const [poses] = useState(poseClock);
+  /** What this page's presses still out moved on PROGRAM (control/ownPicture.ts, #5062). */
+  const ownPicture = useMemo(() => (void session, createOwnPicture()), [session]);
   const noteMachineState = useCallback(
     (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[], answer = false) => {
       // Any answer after a send reflects it: the graphic takes its messages in order.
@@ -1540,6 +1546,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // Another production, or the same one published or unpublished: the last answer was not its.
   useEffect(() => {
     setSendOwed(false);
+    setOwedTakes([]);
     setLoggedAt(null);
     setOutputOgraf({});
     replacedOgraf.current.clear();
@@ -2272,11 +2279,30 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    * must happen once per ROW and is not what an operator is waiting for.
    */
   const applyCommand = useCallback(
-    (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
-      const { missed, out } = foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now));
+    (items: { graphic: string; msg: ControlEventRow['msg'] }[], press?: string) => {
+      const { missed, out } = foldProgram((air, specs, now) => {
+        const news = items.filter((item) => !session.applied.has(item.msg));
+        ownPicture.moving(air, news, now, (graphic) => ({ pose: poses.fresh(machineStatesRef.current)[graphic], steps: poses.steps().get(graphic) }), press);
+        return claimAndApply(air, items, session.applied, specs, now);
+      });
       poses.missed(missed, out);
     },
-    [session, foldProgram, poses],
+    [session, foldProgram, poses, ownPicture],
+  );
+  /** A press was dropped and nothing of it is on air (#5062): PROGRAM goes back to what stands without it. */
+  const takeBack = useCallback(
+    (press: string) => {
+      if (!session.alive()) return false;
+      let back: TakenBack | null = null;
+      const { missed, out } = foldProgram((air, specs, now) => (back = ownPicture.dropped(press, air, specs, now)));
+      const { clear, stood } = back as unknown as TakenBack;
+      // The pose it was rebuilt from is where it stands, should the next stage be the first to draw it.
+      for (const [graphic, { pose }] of stood) if (pose) poses.reported(graphic);
+      setMachineStates((m) => ({ ...m, ...Object.fromEntries([...stood].flatMap(([graphic, { pose }]) => (pose?.groups ? [[graphic, m[graphic] === undefined ? pose : { ...m[graphic], ...pose }]] : []))) }));
+      poses.missed(missed, out);
+      return clear;
+    },
+    [session, foldProgram, poses, ownPicture, setMachineStates],
   );
   /** Another screen's commands, told to the live candidates (control/selectionAir.ts
    *  `foreignSelection`); set below, once the layers' io exists. */
@@ -2302,6 +2328,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         setNote(settle);
         // A failed send landed after all: the log has it now.
         setSendOwed(sendDebts.current.owed() > 0);
+        setOwedTakes(sendDebts.current.owedTakes());
         setLoggedAt(Date.now());
         // A folder Take keeps each member's failure beside its cue; one that landed is no miss.
         folderPlayout.settleMisses(settle);
@@ -2310,12 +2337,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // Another page's save announced on the log: pull it now (control/cueShare.ts, #783).
       for (const item of items) cueShareRef.current?.heard(item.graphic, item.msg as { t: string; data?: Record<string, string> });
       typedFollow.heard(items, sentHere);
+      ownPicture.heard(items);
       // Each command once, on whichever road came first.
       heardFromOthers.current(items.filter((item) => !session.applied.has(item.msg)));
       // This page's own markers are the sender's to write (control/graphicVerbs.ts `heard`).
       applyCommand(heardMarkers.current(items, (msg) => session.applied.has(msg)));
     },
-    [applyCommand, folderPlayout, session, typedFollow],
+    [applyCommand, folderPlayout, session, typedFollow, ownPicture],
   );
 
   /** What presses changed while this page practises (control/practiceLayer.ts); empty on an ordinary page. */
@@ -3634,8 +3662,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // STAGE being fresh, not on the page being new.
   // Read through the part and a ref: the replay must use the FRESHEST answer at the moment a stage
   // comes up, and it must not re-run every time a take changes either of them.
-  const machineStatesRef = useRef(machineStates);
-  machineStatesRef.current = machineStates;
   /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreProgram`): at
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
@@ -4208,6 +4234,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
     armSpecFor: (cueId) => armEngine.current?.specFor(cueId) ?? null,
     applyHere: applyCommand,
+    pressEnded: ownPicture.ended,
+    takeBack,
     leaving: typedFollow.sending,
     fastEvent: (graphic) => fastEventGraphicsRef.current.has(graphic),
     // An imported duration's Take and a running clock's correction go slow, stamped by their row
@@ -4233,7 +4261,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       markWaits.sending(delta);
     },
     sent: markWaits.sent,
-    owed: setSendOwed,
+    owed: (still) => {
+      setSendOwed(still);
+      setOwedTakes(sendDebts.current.owedTakes());
+    },
     loggedAt: setLoggedAt,
     noOutput: () => setNoOutputTake(true),
     offOutputs: notYet.ask,
@@ -4930,6 +4961,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     clearing,
     anyUp: anyTakeOut || ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
+    selectedMayBeUp: !!selectedGraphic && owedTakes.includes(selectedGraphic),
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
   const { selectedLayerLive, airCue, editingCue, editingIsLive, selectedCueStaged, nextMoves } = view;
@@ -5420,7 +5452,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return sendNext();
   };
   const sendNext = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
-  const outLive = () => verbs.out(view);
+  const outLive = () => (selectedGraphic && !view.selectedLayerLive && owedTakes.includes(selectedGraphic) ? verbs.outGraphic(selectedGraphic) : verbs.out(view));
 
   /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
    *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
@@ -5546,7 +5578,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         .catch(() => null)
         .then((m) => {
           const resolved = placedAppearance(sent, place, m);
-          if (resolved && latest() && session.alive()) session.apply((parts) => ({ ...parts, air: placedLook(parts.air, graphic, sent, resolved) }));
+          if (!resolved || !latest() || !session.alive()) return;
+          const placed = (air: AirPart) => placedLook(air, graphic, sent, resolved);
+          session.apply((parts) => ({ ...parts, air: placed(parts.air) }));
+          ownPicture.corrected(graphic, placed);
         });
     },
     appearanceOf: (taken) => {
