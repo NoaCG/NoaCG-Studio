@@ -63,10 +63,6 @@ claims more than the current state in GOALS: what is already built belongs in Wh
 
 - Every graphic you export plays in other OGraf players, and theirs play in NoaCG.
 
-### next: NoaCG as an OGraf server
-
-- Let other systems control NoaCG's output through the OGraf Server API.
-
 ## 4. Behaviour and control
 
 ### Controls for any graphic
