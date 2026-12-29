@@ -1,10 +1,12 @@
 // The page is built from elements and text, never from HTML in a string.
 export const by = (id) => document.getElementById(id);
+/** Parts of a page, out of lists in any depth. What is not there is left out. */
+export const parts = (...all) => all.flat(Infinity).filter((one) => one !== null && one !== undefined && one !== false);
 export const make = (tag, props = {}, ...children) => {
   const { class: name, ...rest } = props;
   const element = Object.assign(document.createElement(tag), rest);
   if (name) element.className = name;
-  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  element.append(...parts(children));
   return element;
 };
 export const icon = (path) => {

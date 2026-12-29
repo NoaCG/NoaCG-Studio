@@ -476,6 +476,16 @@ export function fill(rows, about, link = {}) {
   return { values, rows: sheet.cues.map((cue, i) => ({ label: cue.label, mark: markOf(rows, first + i, columns), name: best !== undefined && cellOf(rows[first + i], best) ? { column: rows[0][best], value: cellOf(rows[first + i], best) } : null, place: first + i, values: cue.values })) };
 }
 
+/** The texts of a graphic that a table with a row for each has no column for. They keep what they say, such as the
+ *  sample of a design. A graphic that only lists its table has none.
+ *  @param {ReturnType<typeof fill>} filled what the table gave */
+export function withoutColumn(rows, about, link, filled) {
+  if (!filled.rows.length) return [];
+  const head = (rows.find((row) => row.some((cell) => cell.trim())) ?? []).map(norm);
+  const has = ({ field, title }) => Object.hasOwn(filled.values, field) || Object.hasOwn(link.columns ?? {}, field) || head.includes(norm(title ?? field)) || filled.rows.some(({ values }) => Object.hasOwn(values, field));
+  return about.fields.filter((one) => ['textfield', 'textarea', 'number'].includes(one.ftype) && String(one.value ?? '').trim() && !has(one));
+}
+
 /** The values of a connected graphic, or a plain reason why they cannot be told. */
 export function valuesFrom(rows, about, link) {
   const { values, rows: each } = fill(rows, about, link);

@@ -707,6 +707,9 @@ Three versions and upright video worked. The repairs after it:
   cue pressed once more ends it, and so does a new load of the graphic. A PNG and a stinger have the words that are on
   the picture. Not yet: changing the words of a cue there, cues of graphics that were made elsewhere, and the values
   that a spreadsheet of the show gives a cue in Studio. A graphic with one cue has no line.
+- **A table without a column for a text (29 December).** When a person connects a table to a graphic, a line names the
+  texts that it has no column for, once: the sample text of a design would stand on air beside the words of the table.
+  Nothing is guessed. Not named are empty fields, colors and pictures, and what the person typed below the picture.
 - **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
   only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
   first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
