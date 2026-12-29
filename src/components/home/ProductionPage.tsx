@@ -264,7 +264,12 @@ import {
   advanceLabel,
   canAdvance,
   hasSteps,
+  allControls,
+  type ArrangedControls,
+  type EventOpeners,
   eventLegality,
+  eventOpeners,
+  openerOf,
   fieldDescriptors,
   withPressMins,
   formatMachineState,
@@ -909,6 +914,8 @@ function writeSheetLease(key: string, lease: SheetLease): boolean {
  *  names, what Next asks, and what a pinned block draws and greys by. */
 interface PoolMachine extends ControlsMachine {
   js: string;
+  /** The press each greyed button waits for (controlModel `eventOpeners`). */
+  openers: EventOpeners;
   /** Where ⟲ Reset snaps it (controlModel `resetTarget`). */
   resetTo: Record<string, string> | null;
   stateNames: Record<string, Record<string, string>>;
@@ -4026,6 +4033,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
         path: continueEvents(tpl.js),
         legality: eventLegality(tpl.js),
+        openers: eventOpeners(tpl.js),
         foreign: declaredForeign(tpl.ograf),
         resetTo: resetTarget(tpl.js),
         stateNames: machineStateNames(tpl.js),
@@ -6104,12 +6112,19 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  by its number, so a restart can repeat it and a second press never goes further than was seen. */
   const stepBefore = selectedSteps?.live && selectedSteps.at ? selectedSteps.at - 1 : null;
 
+  /** The word on the button a greyed one waits for, as this page draws it. */
+  const waitsFor = (graphic: string | null, event: string, drawn: ArrangedControls) => {
+    const opener = graphic ? openerOf(poolMachines.get(graphic)?.openers ?? {}, event, machineStates[graphic]) : undefined;
+    return opener ? allControls(drawn).find((c) => c.button.event === opener)?.label : undefined;
+  };
+
   /** The selected graphic's ⚡ button (home/CueActions.tsx `actionButtonFor`), greyed against
    *  the machine state PROGRAM reports for it and pressed with the page's own selection. */
   const actionButton = actionButtonFor({
     live: selectedLayerLive,
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).
     legal: (event) => !!events.find((b) => b.event === event)?.typed || isEventLegal(legality, event, machineState),
+    first: (event) => waitsFor(selectedGraphic, event, arranged),
     showing: (event) => !!selectedGraphic && !waitingMarks.has(selectedGraphic) && isShowing(machineState, event),
     labelOf: (key) => descriptors.find((d) => d.key === key)?.label,
     aired: selectedGraphic ? (airedData[selectedGraphic] ?? null) : null,
@@ -6502,6 +6517,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       actionButton: actionButtonFor({
         live,
         legal: g.legal,
+        first: (event) => waitsFor(graphic, event, g.arranged),
         showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,

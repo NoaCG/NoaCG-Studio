@@ -483,8 +483,10 @@ export interface DesignSvgField {
    * puts it - the "wonky on purpose" case (owner, 2026-09-02: "what if you want to have the text
    * a little bit to the right, and it would fit the design?"). The number itself is measured at
    * play time and never stored; this only says to spend it. Absent = false, the snap he ruled for.
+   * `'file'` = the artwork said so (a Photoshop file), with its `align`: a re-import lets the
+   * reader's own answer win over it.
    */
-  nudge?: boolean;
+  nudge?: boolean | 'file';
   /**
    * KEEP IT ON ONE LINE: a longer value fills the room sideways and then gets smaller, and never
    * wraps (owner, 2026-11-20: every text field chooses what happens when the text gets longer).

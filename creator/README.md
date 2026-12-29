@@ -82,8 +82,10 @@ agent know them. A table is kept there as CSV. `material/data.json` says which g
 table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
 too. Where a table came from is only in Creator's own notes: a project folder names no Google Sheet.
 
-A refresh changes the fields whose cells changed. A row is found by a column that tells the rows apart.
-When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
+A refresh changes the fields whose cells changed. A row that a person chose is found by the name in it, so the
+graphic stays with the same player when the ranks change. A number beside the name tells two of one name apart,
+and finds a name that was corrected. A connection that an agent wrote to a rank alone stays with the rank, and
+the window says when another name has it. When the row is gone or there twice, the graphic stays as it was and the window says so. A text that a person
 changed by hand stays.
 
 What counts for the whole project, such as "team names always in capitals", stands in `material/rules.md`,

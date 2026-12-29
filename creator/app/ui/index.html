@@ -85,6 +85,7 @@
 </form>
 <div id="studio" popover aria-label="Add to Studio">
   <p id="signed" role="status"></p>
+  <div id="account" hidden><span></span><button type="button" id="otheraccount">Change account</button><button type="button" id="signout">Sign out</button><small></small></div>
   <fieldset id="studiowhere" hidden>
     <legend>Where</legend>
     <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
@@ -103,7 +104,7 @@
     <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
     <form id="sting" hidden><div id="stingset"></div><div id="stingtold" role="status"></div></form>
     <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
-    <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
+    <button type="button" id="pack"><span>NoaCG package<small>All graphics and their cues in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
   </details>
   <div id="saved" role="status"></div>
 </div>

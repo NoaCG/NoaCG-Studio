@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { bridgeFiles, closure, headersFor } from './write-bridge-files.mjs';
+import { bridgeFiles, closure, headersFor, licences, WORKER_PACKAGES } from './write-bridge-files.mjs';
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
@@ -53,6 +53,18 @@ test('a build that would give an incomplete list fails', (t) => {
   put('assets/worker.js', '');
   put('assets/bridge.js', 'new Worker("/assets/worker.js?dpl=1")');
   assert.throws(() => bridgeFiles(dist), /assets\/bridge\.js loads worker\.js/);
+});
+
+test('the licences name the code that only a worker uses, which Vite does not see', (t) => {
+  const dist = mkdtempSync(path.join(tmpdir(), 'noacg-bridge-licences-'));
+  t.after(() => rmSync(dist, { recursive: true, force: true }));
+  mkdirSync(path.join(dist, '.vite'));
+  writeFileSync(path.join(dist, '.vite/license.md'), '## zod');
+  const said = licences(dist);
+  for (const one of [/# ag-psd - [\d.]+ \(MIT\)[\s\S]*Agamnentzar/, /# pako - [\d.]+ \(\(?MIT[\s\S]*Vitaly Puzrin/, /# base64-js - [\d.]+ \(MIT\)[\s\S]*Jameson Little/, /pdf\.js[\s\S]*Mozilla Foundation[\s\S]*jpeg-js[\s\S]*notmasteryet[\s\S]*Apache License/]) assert.match(said, one);
+  // Another package in the worker's code belongs in the list too.
+  const used = ['worker.ts', 'read.ts', 'limits.ts', 'types.ts'].flatMap((file) => [...read(`src/assets/psd/${file}`).matchAll(/^import .* from '([^.'][^']*)'/gm)].map(([, name]) => name));
+  assert.deepEqual([...new Set(used)], WORKER_PACKAGES);
 });
 
 test('both builds of the site write the list, after the version it carries', () => {

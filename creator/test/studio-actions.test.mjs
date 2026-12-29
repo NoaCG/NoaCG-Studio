@@ -18,7 +18,7 @@ const bench = {
   graphic(name) { if (!this.graphics.some((one) => one.name === name)) throw new Error('This graphic is not there any more'); return { folder: path.join(root, name) }; },
   step: (label, work) => work({ project }),
   say: () => {},
-  view: async () => ({ cannot: [], checks: {} }),
+  view: async () => ({ cannot: [], checks: {}, entries: [], steps: [], agents: [] }),
   marks: async () => ({}),
   rememberFor: async (_id, change) => { Object.assign(project, change); },
 };
@@ -201,6 +201,16 @@ test('the button is there only when the command can plan, and the exports go whe
     ['validate', path.join('copy', 'strap'), '--zip', path.join(root, 'strap.zip')],
     ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening.json')],
   ]);
+  // An order goes along with both kinds of package, without what no package takes.
+  fs.writeFileSync(path.join(root, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Clock', label: 'Kick-off' }, { clip: 'opener', label: 'Opener' }, { graphic: 'Later', label: 'Later' }, { graphic: 'Strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] }));
+  const beside = fs.mkdtempSync(path.join(root, 'beside-'));
+  const ordered = studioActions({ ...parts('noacg save'), studio: { onCopy: async (project, graphics, work) => work(graphics, beside) } }).actions;
+  for (const [press, kind] of [[ordered.pack, []], [ordered.spx, ['--for', 'spx']]]) {
+    await press();
+    assert.deepEqual(run.at(-1).slice(3, -2), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...kind]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [{ graphic: 'Clock', label: 'Kick-off' }, { graphic: 'Strap', label: 'Anna' }]);
+  }
+  fs.rmSync(path.join(root, 'rundown.json'));
   // The picture has what is shown now, not what the files hold.
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
@@ -420,7 +430,7 @@ function set(rundown, { graphics = [{ name: 'strap', title: 'Strap' }, { name: '
   const kept = [];
   const own = {
     ...bench, graphics, project: { id: 'show', name: 'Evening', folder, ...more },
-    view: async () => ({ cannot: [], checks: {}, ...view }), marks: async () => ({ goal: 'm1' }),
+    view: async () => ({ cannot: [], checks: {}, entries: [], steps: [], agents: [], ...view }), marks: async () => ({ goal: 'm1' }),
     keepChecks: async (results, marks) => { kept.push([results, marks]); view.checks = Object.fromEntries(results.map(({ graphic }) => [graphic, 'fault'])); },
   };
   own.step = (label, work) => work({ project: own.project });
@@ -449,6 +459,31 @@ test('what is not made, cannot be shown or has a fault is named first, and nothi
   assert.deepEqual((await set(null, { view: { checks: { goal: 'fault' } } }).plan()).held.list.map(({ title }) => title), ['Goal']);
   assert.equal((await set(null, { graphics: [{ name: 'goal', title: 'Goal' }], view: { checks: { goal: 'fault' } } }).plan()).held.goes, false);
   assert.equal((await set(null, { view: { checks: { goal: 'owed' } } }).plan()).id, 'a1', 'the save checks it');
+});
+
+test('what an agent left in the middle is named before the press, and goes all the same', async () => {
+  const entries = [
+    { type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap', 'clock', 'goal'], kept: 'b' },
+    { type: 'done', agent: 'codex', end: 'stopped', changed: ['strap'], kept: 'c' },
+    { type: 'done', agent: 'codex', end: 'failed', changed: ['clock'], kept: 'd' },
+    { type: 'done', agent: 'codex', end: 'stopped', changed: ['goal'], kept: 'e' },
+  ];
+  const view = { entries, steps: ['a', 'b', 'c', 'd'], agents: [{ id: 'codex', name: 'Codex' }] };
+  const one = set(null, { view, studio: { plan: async (what) => (what.library ? { id: 'a1', library: { account: 'x', graphics: [{ name: 'strap', title: 'Strap', version: '1' }] } } : { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(null, what) }) } });
+  const names = { graphics: ['strap', 'clock', 'goal'] };
+  const asked = { ...names, where: { kind: 'new', name: 'News' } };
+  const short = [{ title: 'Strap', why: 'It was stopped' }, { title: 'Clock', why: 'Codex stopped before the end' }];
+  const told = await one.actions.before(asked);
+  assert.deepEqual(told.short, short, 'and not the one whose message was undone');
+  const plan = await one.plan({ seen: told.key });
+  assert.deepEqual([plan.id, plan.short, plan.asSeen], ['a1', short, true], 'one press is enough for what stood above it');
+  assert.deepEqual((await one.actions.plan({ ...names, where: { kind: 'library' } })).short, short);
+  // One more is stopped between the list and the press.
+  view.steps.push('e');
+  assert.equal((await one.plan({ seen: told.key })).asSeen, false);
+  // Finished by a later message.
+  entries.push({ type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap', 'clock', 'goal'], kept: 'e' });
+  assert.equal((await one.actions.before(asked)).short, undefined);
 });
 
 test('the list before the press comes from this computer, and only an answer that says the same is as seen', async () => {

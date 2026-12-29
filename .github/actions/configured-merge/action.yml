@@ -23,9 +23,8 @@ runs:
   steps:
     - uses: actions/download-artifact@v4
       with:
-        path: all-blob-reports
+        path: all-attempts
         pattern: ${{ inputs.artifact }}-blob-*
-        merge-multiple: true
 
     - name: Merge the shard reports
       id: merge
@@ -34,11 +33,18 @@ runs:
         PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
         SHARD_SPECS: ${{ inputs.shard-specs }}
       run: |
-        # The nightly's own check, for the same `report-<n>.zip` names.
+        # A shard that ran again sent a second report. Under one name the download kept the one with the
+        # higher id, which is not always the newer (run 52307297810), so the attempt is in the name.
+        # Then the nightly's own check, for the same `report-<n>.zip` names.
         missing="$(node --input-type=module -e '
-          import { existsSync, readdirSync } from "node:fs";
+          import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+          import { newestAttempts } from "./scripts/configured-shards.mjs";
           import { missingShards } from "./scripts/nightly-triage.mjs";
-          const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
+          mkdirSync("all-blob-reports", { recursive: true });
+          for (const sent of newestAttempts(existsSync("all-attempts") ? readdirSync("all-attempts") : [])) {
+            cpSync(`all-attempts/${sent}`, "all-blob-reports", { recursive: true });
+          }
+          const names = readdirSync("all-blob-reports");
           // One report per bin of files, so per stack rather than per runner.
           console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
         ')"

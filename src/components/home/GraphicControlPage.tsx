@@ -14,6 +14,8 @@ import {
   withPressMins,
   eventButtons,
   eventLegality,
+  eventOpeners,
+  openerOf,
   eventPayload,
   formatMachineState,
   illegalEventTitle,
@@ -341,6 +343,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   // over the command channel: a 'state' request/reply round trip in place of a direct
   // noacgMachineState() read, since the iframe carries no allow-same-origin.
   const legality = useMemo(() => (doc ? eventLegality(doc.template.js) : {}), [doc]);
+  const openers = useMemo(() => (doc ? eventOpeners(doc.template.js) : {}), [doc]);
   const [machineState, setMachineState] = useState<PreviewMachineState | null>(null);
   /** The field ids the graphic reported as too long to fit (`noacgTextOverflow()`). */
   const [overflow, setOverflow] = useState<string[]>([]);
@@ -848,7 +851,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                           onClick={() => fireEvent(b)}
                           title={
                             !legal
-                              ? illegalEventTitle(b.label)
+                              ? illegalEventTitle(b.label, eventSections.flatMap(([, own]) => own).find((o) => o.event === openerOf(openers, b.event, machineState))?.label)
                               : moved
                                 ? `Fires ${name} on the live graphic and moves ${moved} with it.`
                                 : b.payload?.length
