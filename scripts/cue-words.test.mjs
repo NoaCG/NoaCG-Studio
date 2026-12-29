@@ -56,6 +56,20 @@ test('a second value is added only when one does not tell all of them apart', ()
   ]);
 });
 
+test('a score never takes the place of words that tell the cues apart', () => {
+  const at = wordFieldsOf([field('score', 'number'), field('round', 'select'), field('side', 'select')]);
+  assert.deepEqual(
+    words(at, { score: '0', round: 'Semi', side: 'Home' }, { score: '1', round: 'Semi', side: 'Away' }, { score: '2', round: 'Final', side: 'Home' }, { score: '3', round: 'Final', side: 'Away' }),
+    ['Semi · Home', 'Semi · Away', 'Final · Home', 'Final · Away'],
+  );
+});
+
+test('values are compared as the row reads them, and a blank telling value reads the graphic by name', () => {
+  const at = wordFieldsOf([field('a', 'select'), field('b', 'select')]);
+  assert.deepEqual(words(at, { a: 'x' }, { b: 'x' }), ['x', '']);
+  assert.deepEqual(words(at, { a: 'Late' }, { a: '' }), ['Late', '']);
+});
+
 test('cues that differ in nothing have no words, so the row reads the graphic by name', () => {
   assert.deepEqual(words(strap, { name: 'Anna', title: 'Host', style: 'b' }, { name: 'Anna', title: 'Host', style: 'b' }), ['', '']);
   // A switch reads as no word, so it does not count as a difference.
