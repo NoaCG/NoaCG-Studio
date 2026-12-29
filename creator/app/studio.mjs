@@ -281,6 +281,15 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
    *  each time a project is opened, as the panel is. */
   const last = new Map();
+  /** Whose panel each address was: the id of the project, and the graphic. */
+  const panels = new Map();
+  /** What was typed there before the project was closed, for a panel that was not on the screen since. */
+  const beforeClosed = (name) => {
+    const fields = Object.entries(bench.typedIn?.(name)?.fields ?? {});
+    if (!fields.length) return {};
+    const was = Object.fromEntries(fields.map(([field, one]) => [field, one.was]));
+    return { data: Object.fromEntries(fields.map(([field, { value }]) => [field, value])), was, files: was };
+  };
   /** The values below a picture that a person typed or pressed there: others than the ones that its panel started from.
    *  `shown` has nothing to say about a graphic whose panel is not on the screen. */
   const typedIn = async (project, { name, origin }) => {
@@ -288,7 +297,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     // A panel that loads again just then may never answer.
     let end;
     const now = await Promise.race([shown(name), new Promise((resolve) => { end = setTimeout(resolve, 3000, null); })]).finally(() => clearTimeout(end));
-    const { data = {}, typed = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? {};
+    const { data = {}, typed = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? beforeClosed(name);
     const own = was && files && await bench.valuesOf(name).catch(() => null);
     if (!own || bench.project !== project) return {};
     const text = (value) => String(value ?? '');
@@ -399,7 +408,13 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** What stands below the picture of a graphic now, told by its panel: see `nowShown` for `told`.
        *  @param {string} origin the address of the panel. One of a project that was closed since is not known any more */
       values: (origin, told) => {
-        if (bench.graphics.some((one) => one.origin === origin)) last.set(`${bench.project.id} ${origin}`, Object(told));
+        const one = bench.graphics.find((graphic) => graphic.origin === origin);
+        if (one) { last.set(`${bench.project.id} ${origin}`, Object(told)); panels.set(origin, [bench.project.id, one.name]); }
+        // The last words can come when their project was left already.
+        const [id, name] = panels.get(origin) ?? [];
+        // One that was removed since, as a version that was not chosen, has no words.
+        const gone = bench.project?.id === id && !bench.graphics.some((graphic) => graphic.name === name);
+        if (id && !gone && told?.byHand) bench.keepTyped(id, name, Object.fromEntries(Object.entries(told.byHand).map(([field, { value, was }]) => [field, { value: typeof value === 'string' ? unstarted(value) : value, was }])));
       },
       signinstudio: () => { offered.clear(); return studio.signIn((address) => { page = address; }).finally(() => { page = null; }); },
       /** The page of the sign-in once more, for a browser that did not open or was closed. */
@@ -475,8 +490,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       },
       /** Where to look for it. */
       lookinstudio: () => openPage(pendingOf(bench.project)?.url ?? HOME),
-      /** The rundown where the graphics of this shape went last. */
-      openstudio: (upright) => (pageOf(bench.project, upright === true) ? openPage(pageOf(bench.project, upright === true)) : undefined),
+      /** The rundown where the graphics of this shape went last, with the panel open that has “Publish”, the link for OBS
+       *  and its steps (src/app/router.ts). */
+      openstudio: (upright) => { const at = pageOf(bench.project, upright === true); return at ? openPage(at.replace(/#\/production\/[^/?#]+$/, '$&/obs')) : undefined; },
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */

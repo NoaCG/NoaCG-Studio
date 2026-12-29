@@ -103,10 +103,10 @@ export function recordPublication(showId: string, published: Pick<PublishedCapab
   return setShowOutputSlug(showId, published.outputSlug ?? undefined, published.record);
 }
 
-export function useProductionPublish({ authStatus, signInOpen }: { authStatus: AuthUiState['status']; signInOpen: boolean }) {
+export function useProductionPublish({ authStatus, signInOpen, panelOpen = false }: { authStatus: AuthUiState['status']; signInOpen: boolean; panelOpen?: boolean }) {
   /** The Playout panel under the playout status (home/PlayoutStatusControl.tsx): opened by a press,
-   *  and by itself right after a publish, where the next step is. */
-  const [statusOpen, setStatusOpen] = useState(false);
+   *  by itself right after a publish, where the next step is, and by a link that leads to it. */
+  const [statusOpen, setStatusOpen] = useState(panelOpen);
   /** Setup › Links… (home/ProductionLinks.tsx). */
   const [linksOpen, setLinksOpen] = useState(false);
   const [busy, setBusy] = useState(false);
