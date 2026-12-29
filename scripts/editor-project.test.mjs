@@ -44,7 +44,7 @@ test('an unknown animation extension refuses insertion before calling the donor 
   assert.notEqual(changed, original.js);
   original.js = changed;
   const snapshot = structuredClone(original);
-  assert.throws(() => applyOperations(original, [{ kind: 'graphic.insert', variant: { create() { assert.fail('Donor build must not run on unsupported host data'); } }, placement: 'start', steps: false }]), /preserved/);
+  assert.throws(() => applyOperations(original, [{ kind: 'graphic.insert', variant: { create() { assert.fail('Donor build must not run on unsupported host data'); } }, placement: 'start', steps: false }]), /stays as it is/);
   assert.deepEqual(original, snapshot);
 });
 

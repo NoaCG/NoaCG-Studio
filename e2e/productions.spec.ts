@@ -283,6 +283,7 @@ test('a cue deleted while it is up goes off air before its row goes (#1630)', as
   try {
     await parkFocusOffControls(page);
     await page.keyboard.press('Delete');
+    await page.getByTestId('removal-yes').click(); // viewers see it, so the delete asks (#4924)
     await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out']);
     expect(bridge.actions[1]).toMatchObject({ verb: 'out', slot: { channel: 2, layer: 10 }, item: { kind: 'media', name: 'GAMMA' } });
     await page.waitForTimeout(300);
@@ -319,8 +320,7 @@ test('a cue deleted while it is up goes off air before its row goes (#1630)', as
   try {
     await row('DELTA TWO').getByTestId('cue-menu').click();
     await page.getByTestId('delete-graphic').click();
-    await expect(page.getByTestId('delete-graphic')).toContainText('Confirm?');
-    await page.getByTestId('delete-graphic').click();
+    await page.getByTestId('removal-yes').click();
     await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out', 'take', 'out']);
     expect(bridge.actions[3]).toMatchObject({ verb: 'out', slot: { channel: 2, layer: 20 }, item: { kind: 'media', name: 'DELTA' } });
   } finally {
@@ -1472,6 +1472,20 @@ test('Home says so when storage refuses a new production or a new name, even whi
   await page.getByTestId('rename-production-input').press('Enter');
   await expect(card.getByRole('alert')).toBeVisible();
   await expect(card.getByTestId('open-production-name')).toHaveText('Friday Show');
+});
+
+test('a new production keeps its typed name from the dashboard to the Productions section (#4985)', async ({ page }) => {
+  await page.goto('/app#/home');
+  const name = page.getByTestId('new-production-name');
+  await name.fill('Typed on Home');
+  await page.getByTestId('home-nav-productions').click();
+  await expect(page.getByTestId('import-pack-card')).toBeVisible();
+  await expect(name).toHaveValue('Typed on Home');
+  await page.getByTestId('new-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  // Made, so the field is ready for the next one.
+  await page.goto('/app#/home/productions');
+  await expect(name).toHaveValue('');
 });
 
 test('an empty production reads as a start: its empty line sits like a row, and Start production waits for a cue', async ({

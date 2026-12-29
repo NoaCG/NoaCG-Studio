@@ -11,9 +11,10 @@
 // rundown item is that same object with the item's own values and an `itemID`
 // (`addAllItemsToRundown`). The written files were walked on both servers (same record, §11).
 //
-// This module imports nothing at run time, so scripts/spx-rundown.test.mjs runs it in Node.
+// It imports only spxFiles.ts at run time, so scripts/spx-rundown.test.mjs runs it in Node.
 
 import type { SpxField, SpxSettings } from '../model/types';
+import { spxField } from './spxFiles.ts';
 
 /** The rundown's file name inside the project's `data/` folder. */
 export const SPX_RUNDOWN_NAME = 'rundown';
@@ -47,8 +48,9 @@ function spxCheckbox(value: string): string {
 function dataFields(fields: SpxField[], values: Record<string, string> = {}): Record<string, unknown>[] {
   // SPX's import gives a template without fields this one instruction row.
   if (fields.length === 0) return [{ ftype: 'instruction', value: 'No editable fields' }];
-  return fields.map((f) => {
-    let value = f.field && values[f.field] !== undefined ? values[f.field] : f.value;
+  return fields.map((own) => {
+    const f = spxField(own, own.field ? values[own.field] : undefined);
+    let { value } = f;
     if (f.ftype === 'checkbox') value = spxCheckbox(value);
     const entry: Record<string, unknown> = { field: f.field, ftype: f.ftype, title: f.title, value };
     if (f.prvar !== undefined) entry.prvar = f.prvar;

@@ -32,6 +32,10 @@
 // signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
 // covers: src/backend/partialWrites.ts, src/components/home/useAutoPublish.ts
 // covers: src/backend/productionCopies.ts, src/control/productionDataApi.ts, src/control/hostedControl.ts
+//
+// DRAW ON A PICTURE never opens the library, so an account change in another tab reloads neither of its
+// pages. Offline no page follows the account, so only a backend can show it.
+// covers: src/app/drawHash.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -49,6 +53,33 @@ import { awaitDurableReady, settleDurableWrites } from '../_durable';
 
 test.describe('anonymous visitor (open editor)', () => {
   test.skip(!SUPABASE_URL, 'set VITE_SUPABASE_URL to run the configured-mode suite');
+
+  test('an account change in another tab leaves a picture that a mixer is showing', async ({ page, context }) => {
+    await page.goto('/app#/draw');
+    const opened = context.waitForEvent('page');
+    await page.getByRole('button', { name: 'Open the picture window' }).click();
+    const picture = await opened;
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.getContext('2d')!.fillStyle = 'blue';
+      return c.toDataURL().split(',')[1];
+    });
+    await page.locator('input[type="file"]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await page.getByRole('button', { name: 'Take', exact: true }).click();
+    await expect(page.getByTestId('draw-held').locator('svg')).toBeVisible();
+    // The studio in a third tab reloads on the change; these two do not.
+    const studio = await context.newPage();
+    await studio.goto('/app#/home');
+    await expect(studio.locator('.topbar').first()).toBeVisible();
+    for (const p of [page, picture, studio]) await p.evaluate(() => { (window as unknown as { same: boolean }).same = true; });
+    const other = await context.newPage();
+    await other.goto('/favicon-32.png');
+    await other.evaluate(() => localStorage.setItem('spx-gfx-account', 'somebody'));
+    await expect.poll(() => studio.evaluate(() => (window as unknown as { same?: boolean }).same ?? false).catch(() => true)).toBe(false);
+    await expect(studio.locator('.topbar').first()).toBeVisible(); // the studio is back, so theirs would be too
+    for (const p of [page, picture]) expect(await p.evaluate(() => (window as unknown as { same?: boolean }).same)).toBe(true);
+    await expect(page.getByTestId('draw-held').locator('svg')).toBeVisible();
+  });
 
   test('creates a graphic and reaches export with no account', async ({ page }) => {
     // THE STUDENT'S OWN ROUTE, which is what this test is for: wizard → Finish → export, with
@@ -234,6 +265,9 @@ test.describe('anonymous visitor (open editor)', () => {
     await expect(start).toBeVisible();
     await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
     await expect(page.getByTestId('production-status')).toContainText('Not published');
+    // Nothing was tried, so the panel reports no failure and points at no note.
+    await expect(page.getByTestId('production-status-panel')).toBeVisible();
+    await expect(page.getByTestId('playout-panel-problems')).toHaveCount(0);
   });
 
   test('signed out, opening an empty production asks once, without holding anything up', async ({ page, browser }, testInfo) => {

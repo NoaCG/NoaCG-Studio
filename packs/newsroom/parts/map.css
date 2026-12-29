@@ -1,0 +1,18 @@
+.map { position: absolute; right: 0; bottom: 240px; margin-bottom: calc(186px * var(--scale) - 186px); width: 720px; height: calc(972px - 308px * var(--scale)); opacity: 0; }
+.map-box { display: flex; flex-direction: column; height: 100%; }
+.map .desk-bar { flex: none; min-height: S(16); padding: S(9) 96px S(9) S(48); }
+.map .desk-bar.is-bare { padding-top: 0; padding-bottom: 0; }
+.map .desk-label { max-width: 576px; }
+.map .desk-rule { flex: none; }
+.map-field { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--accent); }
+#map-world { position: absolute; left: 0; top: 50%; width: 720px; height: 640px; margin-top: -320px; }
+.map-land { fill: var(--panel-bg); }
+.map-water { fill: var(--accent); }
+.map-border { fill: none; stroke: var(--text-color); stroke-width: 2; stroke-opacity: 0.55; stroke-linejoin: round; }
+.map-open { stroke-dasharray: 1 7; stroke-linecap: round; stroke-width: 3; }
+.map-pin { position: absolute; left: 50%; top: 50%; width: S(44); height: S(44); margin: S(-22) 0 0 S(-22); border-radius: 50%; background: var(--alert); border: S(7) solid var(--panel-bg); box-shadow: 0 0 0 S(5) var(--text-color); }
+.map .desk-logo { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.map .desk-logo img { width: 100%; height: 100%; object-fit: cover; }
+.map .desk-sheet { position: relative; flex: none; border-top: S(3) solid var(--accent); padding: S(18) 96px S(22) S(48); }
+.map-place { max-width: 576px; font-size: Z(50); font-weight: 700; line-height: 1.14; letter-spacing: -0.01em; }
+.map-line { max-width: 576px; margin-top: S(2); font-family: var(--font-numeric); font-size: Z(30); font-weight: 500; line-height: 1.25; color: var(--text-dim); }

@@ -24,6 +24,7 @@ import type { AcceptedVerb, ServerLive, ServerOnAir } from './serverPlayout';
 import type { OgrafPlaces } from './ografCues';
 import { withoutItem, withTaken } from './serverPlayout.ts';
 import { slotAddress } from './playoutSlots.ts';
+import { isLate, type NewestAnswer, type OrderedAnswer } from './answerOrder.ts';
 import { effectiveEnd, type ClipEnd } from './cuePlayback.ts';
 import { isServerCue } from '../model/controlCue.ts';
 
@@ -52,6 +53,9 @@ export interface ServerOwnership {
   onAir: ServerOnAir;
   /** The last accepted generation per slot, by slot address. */
   generations: Readonly<Record<string, AcceptedGeneration>>;
+  /** The newest accepted Take, Out or Clear per slot, by slot address, which an older answer that comes
+   *  after it must not undo (./answerOrder.ts). Absent before the first. */
+  newest?: Readonly<Record<string, NewestAnswer>>;
   /** Cues that were up until the slot changed under them on the server, by item id. */
   replaced: Readonly<Record<string, { cueId: string; slot: Slot; file?: string }>>;
   unidentified: readonly UnidentifiedItem[];
@@ -96,6 +100,9 @@ export function applyUnsureTake(parts: ServerParts, slot: VmixPlayerSlot, cueId:
   return { ...parts, ownership: settle(ownership, { ...ownership, vmixUnsure }) };
 }
 
+/** Whether a vMix Take of this cue came back unconfirmed and nothing has settled it yet. */
+export const vmixCueUnsure = (own: ServerOwnership, cueId: string): boolean => Object.values(own.vmixUnsure ?? {}).some((u) => cueId in u.cues);
+
 /** Every vMix playback of this production that no cue of the rundown names, so only All out can end it:
  *  what a reading found (`vmixUnnamed`), and a clip this page took whose cue has gone since, which
  *  the next reading would find. */
@@ -120,6 +127,21 @@ function withoutUnnamed(own: ServerOwnership, address: string): ServerOwnership[
   const { [address]: _gone, ...rest } = own.vmixUnnamed ?? {};
   return rest;
 }
+
+/** The record replaced whole: an answer that does not say its order leaves none. */
+function withNewest(own: ServerOwnership, address: string, a: OrderedAnswer, off: boolean): ServerOwnership['newest'] {
+  const { [address]: _was, ...rest } = own.newest ?? {};
+  if (!a.sent) return rest;
+  return { ...rest, [address]: {
+    sent: a.sent,
+    ...(a.generation === undefined ? {} : { generation: a.generation }),
+    ...(a.session ? { session: a.session } : {}),
+    ...(off ? { off: true as const } : {}),
+  } };
+}
+
+/** Whether the page already has a newer answer for this slot. */
+export const answeredSince = (own: ServerOwnership, slot: Slot, a: OrderedAnswer): boolean => isLate(a, own.newest?.[slotAddress(slot)]);
 
 function withoutUnsure(own: ServerOwnership, address: string): ServerOwnership['vmixUnsure'] {
   const { [address]: _gone, ...rest } = own.vmixUnsure ?? {};
@@ -198,9 +220,11 @@ export function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwne
   if (unnamed) merged.vmixUnnamed = same(prev.vmixUnnamed, unnamed) ? prev.vmixUnnamed : unnamed;
   const unsure = next.vmixUnsure && Object.keys(next.vmixUnsure).length ? next.vmixUnsure : undefined;
   if (unsure) merged.vmixUnsure = same(prev.vmixUnsure, unsure) ? prev.vmixUnsure : unsure;
+  const newest = next.newest && Object.keys(next.newest).length ? next.newest : undefined;
+  if (newest) merged.newest = same(prev.newest, newest) ? prev.newest : newest;
   const ograf = next.ograf && Object.keys(next.ograf).length ? next.ograf : undefined;
   if (ograf) merged.ograf = same(prev.ograf, ograf) ? prev.ograf : ograf;
-  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed', 'vmixUnsure', 'ograf'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
+  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed', 'vmixUnsure', 'newest', 'ograf'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
 }
 
 /**
@@ -559,6 +583,13 @@ export function applyAccepted(
 ): ServerParts {
   const { ownership, timing } = parts;
   const at = slotAddress(a.slot);
+  if (answeredSince(ownership, a.slot, a)) {
+    // Its slot was emptied since, so a late Out may still take its own mark off.
+    const mark = ownership.onAir[a.itemId];
+    if (a.verb !== 'out' || !ownership.newest?.[at]?.off || !mark || slotAddress(mark.slot) !== at) return parts;
+    return { ...parts, ownership: settle(ownership, { ...ownership, onAir: withoutItem(ownership.onAir, a.itemId) }) };
+  }
+  const newest = a.verb === 'take' || a.verb === 'out' ? withNewest(ownership, at, a, a.verb === 'out') : ownership.newest;
   const generations =
     a.generation === undefined
       ? ownership.generations
@@ -587,7 +618,7 @@ export function applyAccepted(
       ...(a.readable ? { provisional: true } : {}),
     };
   } else if (a.verb === 'out') {
-    onAir = withoutItem(onAir, a.itemId);
+    if (onAir[a.itemId] && slotAddress(onAir[a.itemId].slot) === at) onAir = withoutItem(onAir, a.itemId);
     // An Out empties the whole vMix player, whichever file of a sequence it had reached by then.
     if (a.slot.adapter === 'vmix') onAir = Object.fromEntries(Object.entries(onAir).filter(([, live]) => slotAddress(live.slot) !== at));
     delete nextTiming[at];
@@ -607,7 +638,7 @@ export function applyAccepted(
   }
   return {
     ownership: settle(ownership, {
-      ...ownership, onAir, generations, replaced, unidentified, sequences,
+      ...ownership, onAir, generations, newest, replaced, unidentified, sequences,
       ...(a.verb === 'take' || a.verb === 'out' ? { obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at), vmixUnsure: withoutUnsure(ownership, at) } : {}),
     }),
     timing: nextTiming,
@@ -624,12 +655,13 @@ export function applyAccepted(
  */
 export function applyEnding(
   parts: ServerParts,
-  a: { itemId: string; slot: Slot; end: ClipEnd; then?: readonly SequenceEntry[]; kept: boolean; generation?: number; session?: string; now: number },
+  a: { itemId: string; slot: Slot; end: ClipEnd; then?: readonly SequenceEntry[]; kept: boolean; now: number } & OrderedAnswer,
 ): ServerParts {
   const { ownership, timing } = parts;
   const at = slotAddress(a.slot);
   const live = ownership.onAir[a.itemId];
-  if (!live) return parts;
+  // The clip it was sent for has been taken again or replaced since.
+  if (!live || answeredSince(ownership, a.slot, a)) return parts;
   const generations =
     a.generation === undefined
       ? ownership.generations
@@ -658,9 +690,32 @@ export function applyGone(parts: ServerParts, itemId: string, was: ServerLive): 
   return { ...parts, ownership: settle(parts.ownership, { ...parts.ownership, onAir: withoutItem(parts.ownership.onAir, itemId) }) };
 }
 
+/** A file on a slot where no cue is marked: an unidentified item, or what replaced a cue's clip. */
+export interface UnmarkedFile {
+  at: string;
+  file: string;
+  /** The cue whose run a Bridge restart stopped there. */
+  stoppedCue?: string;
+}
+
+/** `lately`: whether the page has read the slot recently enough to say so. */
+export function unmarkedFiles(own: ServerOwnership, lately: (slot: Slot) => boolean): UnmarkedFile[] {
+  const marked = new Set(Object.values(own.onAir).map((live) => slotAddress(live.slot)));
+  return [...own.unidentified, ...Object.values(own.replaced)]
+    .flatMap((u) => {
+      const at = slotAddress(u.slot);
+      if (!u.file || marked.has(at) || !lately(u.slot)) return [];
+      return [{ at, file: u.file, ...('sequenceStopped' in u && u.sequenceStopped && u.cueId ? { stoppedCue: u.cueId } : {}) }];
+    });
+}
+
 /** An explicit CLEAR acknowledges the entire slot, even when no cue owns its producer. */
-export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; generation?: number; session?: string }): ServerParts {
+export function applyClearedSlot(parts: ServerParts, action: { slot: Slot } & OrderedAnswer): ServerParts {
   const at = slotAddress(action.slot);
+  if (answeredSince(parts.ownership, action.slot, action)) {
+    // Late, and what came since emptied the slot too: only the marks it leaves may still go.
+    return parts.ownership.newest?.[at]?.off ? applyClearedSlot(parts, { slot: action.slot }) : parts;
+  }
   const exceptSlot = <T>(values: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(values).filter(([address]) => address !== at));
   const ownership = parts.ownership;
   return {
@@ -671,6 +726,7 @@ export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; gener
       unidentified: ownership.unidentified.filter(u => slotAddress(u.slot) !== at),
       obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at),
       // Only an accepted action settles a Take that may be playing: the page also lets go of a player it lost track of.
+      ...(action.sent ? { newest: withNewest(ownership, at, action, true) } : {}),
       ...(action.generation === undefined ? {} : { vmixUnsure: withoutUnsure(ownership, at) }),
       queued: exceptSlot(ownership.queued), sequences: exceptSlot(ownership.sequences),
       generations: action.generation === undefined ? ownership.generations : { ...ownership.generations, [at]: { generation: action.generation, ...(action.session ? { session: action.session } : {}) } },

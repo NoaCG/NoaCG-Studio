@@ -1,0 +1,22 @@
+.P { left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.P-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.P-half { position: absolute; top: 0; width: 960px; height: 1080px; overflow: hidden; }
+.P-left { left: 0; }
+.P-right { left: 960px; }
+.P-court { position: absolute; left: 0; top: 0; width: 960px; height: 1080px; opacity: 0.24; }
+.P-team { position: absolute; top: 0; height: 960px; width: 600px; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.P-left .P-team { left: 96px; }
+.P-right .P-team { right: 96px; }
+.P-name { font-size: Z(196); font-weight: 900; line-height: 1.04; letter-spacing: -0.01em; padding: 0.06em 0; }
+.P-logo { height: S(250); margin: 0 auto S(16); }
+.P-logo img { height: 100%; }
+.P-middle { position: absolute; left: 960px; top: 540px; width: 0; height: 0; display: flex; align-items: center; justify-content: center; }
+.P-circle { flex: none; min-width: S(380); min-height: S(380); border-radius: S(190); padding: S(40) S(44); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.P-circle .P-mask { max-width: S(370); }
+.P-message { font-size: Z(56); font-weight: 700; line-height: 1.15; }
+.P-time { font-size: Z(140); font-weight: 900; line-height: 1.05; font-family: var(--font-numeric); }
+.P-foot { position: absolute; left: 0; width: 1920px; bottom: 64px; display: flex; justify-content: center; }
+.P-event { padding: S(20) S(72) S(22); border-radius: S(80); text-align: center; }
+.P-event .P-mask { max-width: 1500px; margin: 0 auto; }
+.P-league { font-size: Z(56); line-height: 1.15; }
+.P-place { font-size: Z(34); font-weight: 600; line-height: 1.25; color: var(--text-dim); }

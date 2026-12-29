@@ -10,7 +10,7 @@ const LOOK = `
   header, .nolisten, .card > h2 { display:none !important; }
   main { max-width:none; padding:2px; }
   .card { border:0; padding:0; border-radius:0; box-shadow:none !important; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
-  .card > div:has(> .field) { flex:1 1 380px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .card > div:has(> .field) { flex:1 1 380px; min-width:0; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
   .num-input { min-width:56px; }
   .field:has(.num-input) { flex-basis:250px; }
   .field { flex:1 1 180px; min-width:0; border:0; padding:0; }
@@ -20,7 +20,8 @@ const LOOK = `
   input, textarea, select { background:#0e1014; border-color:#566074; }
   button { background:transparent; color:#c6ccd6; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  .ftable, .card > div:has(> .ftable) { flex:1 1 100%; min-width:0; }
+  .ftable, .card > div:has(> .ftable), .field:has(.ftable) { flex:1 1 100%; min-width:0; }
+  .ftable { overflow-x:auto; }
   .events { flex:1 1 100%; }
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
@@ -29,8 +30,9 @@ const LOOK = `
   .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;
 
-/** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */
-function panel(look, files) {
+/** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. `kept` holds what
+ *  a person typed in it before the project was closed: { opened, fields: { [key]: { value, was } } }. */
+function panel(look, files, kept) {
   // A page on its way in or out has nothing to work on. It is asked again when it has loaded.
   if (!document.head) return;
   const graphics = typeof GRAPHICS === 'undefined' ? [] : GRAPHICS;
@@ -42,11 +44,27 @@ function panel(look, files) {
     const line = new BroadcastChannel(graphics[0].channel);
     const click = (word) => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(word))?.click();
     let [there, answers, run] = [false, false, null];
+    // Many graphics have no states and never say whether they are on air. For those the last press counts, and a
+    // mark on their page tells whether it loaded again since.
+    const silent = graphics[0].stateNames && !Object.keys(graphics[0].stateNames).length;
+    const page = () => {
+      for (let at = 0; at < parent.length; at += 1) {
+        try { if (parent[at] !== window && parent[at].document.readyState === 'complete') return parent[at]; } catch { /* The page of another graphic. */ }
+      }
+      return null;
+    };
+    // The panel keeps only the newest messages, and the last press can be older than those.
+    const lastPress = () => {
+      const kept = `creator-last-${graphics[0].channel}`;
+      const pressed = (JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null')?.sent ?? []).findLast(({ msg }) => msg?.t === 'play' || msg?.t === 'stop')?.msg.t;
+      if (pressed) localStorage.setItem(kept, pressed);
+      return pressed ?? localStorage.getItem(kept);
+    };
     const end = () => { sessionStorage.removeItem('creator-press'); run = null; };
     window.creatorRun = () => { run ??= { left: 60, waited: 0, plays: 0, pressed: false }; };
     window.creatorEnd = end;
     line.onmessage = ({ data }) => {
-      if (data?.t === 'state') [there, answers] = [true, true];
+      if (data?.t === 'state') [there, answers] = [true, answers || data.state !== null];
       if (data?.t !== 'graphic-online') return;
       there = true;
       window.creatorRun();
@@ -54,28 +72,73 @@ function panel(look, files) {
     };
     // What a person presses counts from then on.
     document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
+    const [{ channel, setsClock = [], startTime }] = graphics;
+    const sentNow = () => JSON.parse(localStorage.getItem(`noacg-log-${channel}`) ?? 'null') ?? {};
+    const inBoxes = () => { const { data, typed } = sentNow(); return { ...data, ...(graphics[0].typedNow ? graphics[0].typedNow() : typed) }; };
+    // What a person typed comes back when the project is opened again. A button that empties a table or adds to a score
+    // is no typing, so it is known by comparing the values before the panel's own handlers and after them. Whatever is
+    // sent later of a field that was typed in counts too.
+    const CLEAR = '[data-testid="field-table-clear"]';
+    const ownHand = `creator-hand-${channel}`;
+    const handNow = () => JSON.parse(localStorage.getItem(ownHand) ?? 'null');
+    let [before, emptied] = [null, false];
+    const noteHand = () => {
+      const [hand, { was } = {}] = [handNow(), window.creatorFrom ?? {}];
+      if (!hand || !was) return hand;
+      const { data = {} } = sentNow();
+      const fields = { ...hand.fields };
+      if (before) {
+        const now = inBoxes();
+        for (const key of Object.keys(now)) {
+          if (!(key in was) || now[key] === (key in before ? before[key] : was[key])) continue;
+          // Half a time is none: a clock's box counts once it is sent. So does a table that was emptied.
+          const half = (emptied || setsClock.includes(key) || key === startTime) && now[key] !== data?.[key];
+          fields[key] = { ...(half ? { value: fields[key]?.value } : { value: now[key] }), was: was[key], sent: data?.[key] };
+        }
+        before = null;
+      }
+      for (const [key, one] of Object.entries(fields)) {
+        if (data?.[key] !== undefined && data[key] !== one.sent) fields[key] = { ...one, value: data[key], sent: data[key] };
+        if (fields[key].value === one.was) delete fields[key];
+      }
+      const next = { ...hand, fields };
+      if (JSON.stringify(next) !== JSON.stringify(hand)) localStorage.setItem(ownHand, JSON.stringify(next));
+      return next;
+    };
+    const typing = ({ isTrusted, type, target }) => isTrusted && Boolean(target?.closest?.(type === 'click' ? `.field .seg, .names-list [role="option"], .flist tbody button:not(.step), .flist thead button, .flist-order input, ${CLEAR}` : '.field[data-key], .ftable'));
+    for (const kind of ['input', 'change', 'blur', 'click', 'keydown']) window.addEventListener(kind, (event) => { before = typing(event) ? inBoxes() : null; emptied = Boolean(before && event.type === 'click' && event.target.closest(CLEAR)); }, true);
     // This page goes when another graphic is chosen, so the window hears of each value that was typed or pressed.
     let told = null;
     const tell = () => {
-      const { data, typed: kept } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
-      const typed = graphics[0].typedNow ? graphics[0].typedNow() : kept;
       const { files: from, was } = window.creatorFrom ?? {};
-      const values = JSON.stringify({ data: { ...data, ...typed }, was, files: from });
+      const hand = noteHand();
+      const byHand = hand && Object.fromEntries(Object.entries(hand.fields).filter(([, { value }]) => value !== undefined).map(([key, { value, was: old }]) => [key, { value, was: old }]));
+      const values = JSON.stringify({ data: inBoxes(), was, files: from, ...(byHand && { byHand }) });
       if (was && values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
     };
     // At once, after the panel's own handlers: the next click can be the one that takes this page away.
     for (const kind of ['input', 'change', 'focusout', 'click', 'keydown']) window.addEventListener(kind, tell);
     setInterval(() => {
       tell();
-      const on = document.querySelector('.card.on-air') !== null;
-      // As in Studio: only Play brings a graphic in. A graphic that never says whether it is there keeps all its buttons.
-      document.body.classList.toggle('creator-off', answers && !on && !run);
+      const on = silent ? lastPress() === 'play' : document.querySelector('.card.on-air') !== null;
+      // As in Studio: only Play brings a graphic in. A graphic that has states and does not tell them keeps all its buttons.
+      document.body.classList.toggle('creator-off', (answers || silent) && !on && !run);
+      const shows = silent && page();
+      if (shows && !run) shows.creatorSeen = true;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
       // The next load can come before this one is through.
       if (on && word !== 'Stop') sessionStorage.setItem('creator-air', '1');
       run.left -= 1;
-      if (!there) {
+      if (silent) {
+        if (!shows && run.left) return;
+        // A page that loaded again is empty.
+        const again = shows && !shows.creatorSeen && on && !['Play', 'Stop'].includes(word);
+        if (shows) shows.creatorSeen = true;
+        if (word) click(word);
+        if (again) click('Play');
+        end();
+      } else if (!there) {
         line.postMessage({ t: 'hello' });
         // A graphic without a state never answers.
         if (!run.left) { if (word) click(word); end(); }
@@ -115,6 +178,15 @@ function panel(look, files) {
     const before = (sent ? known : null) ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
     // A value that changed in the files wins over the one that this panel remembers.
     const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
+    const hand = JSON.parse(localStorage.getItem(`creator-hand-${channel}`) ?? 'null');
+    if (kept && hand?.opened !== kept.opened) {
+      // The first time since the project was opened. What was typed comes back where the files still say what they said then.
+      const fields = Object.fromEntries(Object.entries(kept.fields).filter(([key, { was }]) => key in now && now[key] === was).map(([key, { value, was }]) => [key, { value, was, sent: value }]));
+      localStorage.setItem(`creator-hand-${channel}`, JSON.stringify({ opened: kept.opened, fields }));
+      for (const [key, { value }] of Object.entries(fields)) { now[key] = value; if (!changed.includes(key)) changed.push(key); }
+    } else if (hand && changed.some((key) => key in hand.fields)) {
+      localStorage.setItem(`creator-hand-${channel}`, JSON.stringify({ ...hand, fields: Object.fromEntries(Object.entries(hand.fields).filter(([key]) => !changed.includes(key))) }));
+    }
     if (!changed.length) continue;
     // Written as the panel goes: until then an answer of the graphic makes it save its old values again.
     addEventListener('pagehide', () => {
@@ -133,7 +205,7 @@ function panel(look, files) {
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
 }
-export const panelLook = (files) => `(${panel})(${written(LOOK)}, ${written(files)})`;
+export const panelLook = (files, kept = null) => `(${panel})(${written(LOOK)}, ${written(files)}, ${written(kept)})`;
 
 /** A graphic without a panel yet, because it was never checked: it still shows itself. */
 export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';

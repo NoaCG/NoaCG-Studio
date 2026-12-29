@@ -1,4 +1,4 @@
-// guards: src/model/durableStore.ts, src/model/recordStore.ts
+// guards: src/model/durableStore.ts, src/model/recordStore.ts, src/model/templateSet.ts
 //
 // Orders of events between tabs that a browser test cannot hold still: a write refused while the next
 // one reads, a tab that writes before it has read another tab's edit, a page that closes. Several
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
 
 const SHOWS = 'spx-gfx-shows';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -19,8 +20,8 @@ const page = async () => { for (let i = 0; i < 30; i++) await null; };
 
 // ── One database, shared by every tab ─────────────────────────────────────────
 const data = new Map();
-/** `refuse`: every put throws. `aborts(request)`: abort the transaction this request belongs to. */
-const faults = { refuse: false, aborts: null };
+/** `refuse`: every put throws. `refusePut(key, value)`: this one does. `aborts(request)`: abort the transaction this request belongs to. */
+const faults = { refuse: false, refusePut: null, aborts: null };
 
 class Range {
   constructor(from, to) { this.from = from; this.to = to; }
@@ -53,7 +54,7 @@ function transaction() {
     getAllKeys: (key) => ask(() => named(key)),
     put(value, key) {
       usable();
-      if (faults.refuse) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
+      if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
       return ask(() => { values.set(key, value); });
     },
     delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
@@ -131,16 +132,23 @@ Object.defineProperty(globalThis, 'navigator', {
 const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
-writeFileSync(join(folder, 'entry.ts'), `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n`);
-const bundle = await rolldown({ input: join(folder, 'entry.ts'), platform: 'node', logLevel: 'silent' });
-const code = (await bundle.generate({ format: 'esm', codeSplitting: false })).output[0].code;
-await bundle.close();
+async function bundled(name, more = '') {
+  const input = join(folder, name);
+  writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n${more}`);
+  const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  return output[0].code;
+}
+const code = await bundled('entry.ts');
+/** The same with the functions that save a set of graphics as a production. */
+const setCode = await bundled('set-entry.ts', ['shows', 'library', 'templateSet'].map((name) => `export * as ${name} from ${JSON.stringify(join(model, `${name}.ts`))};\n`).join(''));
 
 let opened = 0;
 /** A tab: its own copy of the store, which has read the library. */
-async function tab() {
+async function tab(source = code) {
   const file = join(folder, `tab-${opened++}.mjs`);
-  writeFileSync(file, code);
+  writeFileSync(file, source);
   const own = globalThis.window = new EventTarget();
   const store = await import(pathToFileURL(file).href);
   await store.hydrateDurableStore();
@@ -160,7 +168,7 @@ async function tab() {
       store.durable.setItem(SHOWS, store.writeHeld(SHOWS, records));
     },
     /** A guarded edit: the change is made again on what is stored. */
-    guarded(id, name) {
+    guarded(id, name, options) {
       const read = store.heldReader(SHOWS), records = list(), record = records.find((r) => r.id === id);
       record.name = name(record.name);
       store.rebasedDurableSet(SHOWS, store.writeHeld(SHOWS, records), (current) => {
@@ -168,7 +176,7 @@ async function tab() {
         const own = stored.find((r) => r.id === id);
         own.name = name(own.name);
         return { value: store.writeHeld(SHOWS, stored) };
-      });
+      }, options);
     },
   };
 }
@@ -188,7 +196,7 @@ beforeEach(() => {
   data.clear();
   settings.clear();
   channels.length = 0;
-  Object.assign(faults, { refuse: false, aborts: null });
+  Object.assign(faults, { refuse: false, refusePut: null, aborts: null });
   data.set('__migrated-from-localstorage', 'done');
   data.set(SHOWS, JSON.stringify([{ id: 'x', name: 'X', graphics: [] }, { id: 'y', name: 'Y', graphics: [] }]));
 });
@@ -312,6 +320,73 @@ test('a page shown again after it closed keeps what it saved, though the library
   assert.deepEqual(await stored(), b.shows());
 });
 
+for (const form of ['text', 'records']) {
+  /** Close `a`, whose saves on the way the browser drops, and answer what a tab opened later reads. */
+  const dropped = async (a) => {
+    const before = new Map(data);
+    a.close();
+    const note = settings.get('spx-gfx-closing-saves') ?? null;
+    a.deafen();
+    await settled(a);
+    data.clear();
+    for (const [key, value] of before) data.set(key, value);
+    const next = await tab();
+    await settled(next);
+    return { note, shows: next.shows() };
+  };
+  const cueText = { cueCommit: { showId: 'x', cueId: 'c', id: { stream: 's', revision: 1 }, submitted: {}, text: () => ({}) } };
+
+  test(`a guarded edit dropped as the page closes is taken in by the next page, stored as ${form} (#3908)`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    a.guarded('x', to('Paused'));
+    assert.deepEqual((await dropped(a)).shows, { x: 'Paused', y: 'Y' });
+  });
+
+  test(`a cue's text and an edit on top of it leave no closing note, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    a.guarded('x', to('Typed'), cueText);
+    a.guarded('x', add(' and paused'));
+    assert.deepEqual(await dropped(a), { note: null, shows: { x: 'X', y: 'Y' } });
+  });
+
+  test(`an edit made before a cue's text is noted without that text, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    a.guarded('x', to('Paused'));
+    a.guarded('x', add(' and typed'), cueText);
+    assert.deepEqual((await dropped(a)).shows, { x: 'Paused', y: 'Y' });
+  });
+
+  for (const edit of ['edit', 'guarded']) test(`a save refused after the page is shown again does not come back at the next start: ${edit}, stored as ${form}`, async () => {
+    const a = await tab();
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    faults.refuse = true;
+    a[edit]('x', to('Refused'));
+    a.close();
+    assert.equal(settings.has('spx-gfx-closing-saves'), true);
+    a.showAgain();
+    await settled(a);
+    faults.refuse = false;
+    assert.deepEqual(a.shows(), { x: 'X', y: 'Y' });
+    const next = await tab();
+    await settled(next);
+    assert.deepEqual(next.shows(), { x: 'X', y: 'Y' });
+  });
+}
+
+test('a page shown again takes back its own closing note and no other page\'s', async () => {
+  const a = await tab(), b = await tab();
+  a.guarded('x', to('From A'));
+  b.guarded('y', to('From B'));
+  b.close();
+  a.close();
+  a.showAgain();
+  assert.deepEqual(Object.keys(JSON.parse(settings.get('spx-gfx-closing-saves')).lists[SHOWS]), ['y']);
+  await settled(a, b);
+});
+
 test('an account that could not take the workspace over leaves it as it was', async () => {
   const a = await tab();
   await a.store.storeLibraryByRecord();
@@ -354,4 +429,82 @@ test('a conversion stops between two lists once something may be on air', async 
   assert.equal(data.has(`${SHOWS}//index`), false);
   assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
   assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
+});
+
+// ── A set of graphics saved as one production (#5006) ─────────────────────────
+const template = (name) => ({ name, type: 'lower-third', html: '', css: '', js: '', assets: [], fields: [], resolution: { width: 1920, height: 1080 }, fps: 50 });
+const kit = (tab, name, opts) => tab.store.templateSet.saveTemplateSetToProduction(['One', 'Two', 'Three'].map(template), 'Set', { kind: 'new', name }, undefined, opts);
+const names = (tab) => tab.store.shows.loadShows().map((show) => [show.name, show.graphics.length]);
+const graphics = (tab) => tab.store.library.loadGraphics().length;
+
+for (const form of ['text', 'records']) {
+  const start = async () => {
+    data.set('spx-gfx-graphics', '[]');
+    const a = await tab(setCode);
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    return a;
+  };
+
+  test(`a kit is stored whole beside what another tab saved unheard, stored as ${form}`, async () => {
+    const a = await start(), b = await tab(setCode);
+    a.deafen();
+    b.edit('x', to('From B'));
+    await settled(b);
+    const [first, second] = await Promise.all([kit(a, 'Evening'), kit(b, 'Morning')]);
+    await settled(a, b);
+    const next = await tab(setCode);
+    assert.deepEqual(names(next).sort(), [['Evening', 3], ['From B', 0], ['Morning', 3], ['Y', 0]]);
+    for (const show of [first, second]) assert.deepEqual(next.store.shows.loadShows().find((s) => s.id === show.id), JSON.parse(JSON.stringify(show)));
+  });
+
+  test(`a refused kit leaves the page and the storage as they were, stored as ${form}`, async () => {
+    const a = await start();
+    const going = kit(a, 'Evening', { finish: () => { faults.refuse = true; } });
+    // The production's own write is the only one refused: the graphics can be taken back.
+    const seen = assert.rejects(going, /storage is full[^.]*\.$/);
+    while (!faults.refuse) await tick();
+    for (let i = 0; i < 6; i++) await tick();
+    faults.refuse = false;
+    await seen;
+    await settled(a);
+    const next = await tab(setCode);
+    for (const each of [a, next]) assert.deepEqual([names(each), graphics(each)], [[['X', 0], ['Y', 0]], 0]);
+  });
+
+  test(`a production edited in the same page while a kit lands keeps the edit, stored as ${form}`, async () => {
+    const a = await start(), going = kit(a, 'Evening');
+    while (!a.store.hasPendingShowsRebase()) await tick();
+    a.edit('x', to('Mine'));
+    await going;
+    await settled(a);
+    const next = await tab(setCode);
+    for (const each of [a, next]) assert.deepEqual(names(each), [['Mine', 0], ['Y', 0], ['Evening', 3]]);
+  });
+
+  for (const how of ['edit', 'guarded']) {
+    test(`a kit refused while the page edits another production (${how}) leaves no graphics, stored as ${form}`, async () => {
+      const a = await start(), going = kit(a, 'Evening');
+      const seen = assert.rejects(going, /storage is full[^.]*\.$/);
+      while (!a.store.hasPendingShowsRebase()) await tick();
+      // Refused where the database puts it; what is made behind it finds room.
+      faults.refusePut = (key, value) => key.startsWith(SHOWS) && String(value).includes('Evening');
+      a[how]('x', to('Mine'));
+      await seen;
+      await settled(a);
+      const next = await tab(setCode);
+      for (const each of [a, next]) assert.deepEqual([names(each).filter(([name]) => name === 'Evening'), graphics(each)], [[], 0]);
+      assert.deepEqual(names(next), names(a));
+    });
+  }
+}
+
+test('editing paused between the two writes of a kit stores no production, and says what is left', async () => {
+  settings.set('spx-gfx-account', 'u1');
+  const a = await tab(setCode);
+  const going = kit(a, 'Evening');
+  a.store.setAccountAuthoringEnabled(false);
+  await assert.rejects(going, /^Error: Account editing is paused.* New graphics still in the library: 3\.$/);
+  await settled(a);
+  const next = await tab(setCode);
+  assert.deepEqual([names(next), graphics(next)], [[], 3]);
 });

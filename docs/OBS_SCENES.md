@@ -50,8 +50,8 @@ and use it for all your productions.
 3. The dock opens as a small window. Sign in with your NoaCG email and password and pick the
    production.
 4. Drag the dock by its title to the left or right edge of the OBS window and let go when OBS marks
-   the place. OBS can make it so narrow that only the buttons show. Drag its inner edge until you can
-   read every name, about 300 pixels.
+   the place. OBS can make it very narrow. Drag its inner edge until each cue is one line, about 300
+   pixels.
 5. **Take** puts a graphic on air and **Out** takes it off.
 6. Close OBS once the normal way before the show, because OBS saves a new dock only then. After that
    the dock comes back in its place, signed in and on the same production, each time OBS starts.
@@ -68,7 +68,12 @@ the rundown's graphic cues as one **Overlay** block. What else it does is under
 press **Switch production** in the dock. The overlay's link never reports where OBS has it, so while
 the old one is loaded the dock refuses to switch and says why.
 
-**To change text or the score inside OBS**, add the production page as a second dock. Open the
+**To change the score inside OBS**, pin the scoreboard's live controls on the production page. Its
+buttons then stand in the dock too, above the cues. **To send a changed text**, type it on the
+production page, on any computer. While its graphic is on air, **Update** in the dock names the text
+and sends it.
+
+**To type inside OBS as well**, add the production page as a second dock. Open the
 production in your browser, copy the address from the address bar and add it in the same window under
 another name. It uses the same sign-in and has everything the page has, **Update** and a graphic's own
 buttons included. From about 1000 pixels wide it looks as it does in your browser, so leave it as a
@@ -197,6 +202,16 @@ pictures](#take-and-out-inside-obs).
   line. **Not confirmed** means no answer came: the cue offers nothing until the command is heard in
   the log or 30 seconds pass, and then says to check the output before you press again.
 - Unpublished, a press completes on this computer at once.
+- **Live controls**, above the cues, are the controls pinned on the production page: the score with its
+  minus and plus, and the graphic's buttons. They work while the graphic is on air. Click the heading
+  to fold them; this dock remembers it. A double click counts
+  once. A button marked **Hold** throws something away and needs a hold of one second.
+- **Update** sends the text saved on the production page to the cue on air. The line beside it names the
+  cue and the text, once nobody has changed it for three seconds. It sends that text and nothing else.
+  When only a figure differs, or the graphic has got another place, size or style, it says so: send that
+  on the production page.
+- With no answer in ten seconds, a live control or Update says **Not confirmed**. Look at the output
+  before you press again. The dock does not send it later. With no connection, nothing can be pressed there.
 - A scene whose graphics are not in their ready look says **Not ready** and has a **Ready** button
   that says what it will do, for example "Ready: Take 2, Out 1": a Take for each base graphic that
   is off, an Out for each on-demand graphic that is on. A scene already in its ready look says

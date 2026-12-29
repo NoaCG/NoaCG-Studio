@@ -1,3 +1,4 @@
+import { pageFoot } from '../save/StorageAlertNotice';
 import type { ReactNode } from 'react';
 import BrandLogo from '../BrandLogo';
 import HoldButton from './HoldButton';
@@ -44,7 +45,7 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
   onAllOut: () => void;
   allOutOff: boolean;
   clearing: boolean;
-  line: { text: string; bad: boolean } | null;
+  line: { text: string; tone: 'ok' | 'warn' | 'bad' } | null;
 }) {
   const row = (r: PhoneRow, press: (id: string) => void): ReactNode => (
     <div key={r.id} className={`phone-row${r.live ? ' live' : ''}`} data-testid="phone-row" data-on={r.live || undefined}>
@@ -85,8 +86,8 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
         )}
       </main>
       {!instead && (
-        <footer className="phone-foot">
-          <p className={line?.bad ? 'status-bad' : 'status-ok'} role="status" data-testid="phone-line">{line?.text}</p>
+        <footer className="phone-foot" ref={pageFoot}>
+          <p className={`status-${line?.tone ?? 'ok'}`} role="status" data-testid="phone-line">{line?.text}</p>
           {locked && <HoldButton className="primary phone-unlock" prefix="Hold to " label="unlock" disabled={unlockOff} onHold={onUnlock} testId="phone-unlock" />}
         </footer>
       )}

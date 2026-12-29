@@ -153,6 +153,8 @@ function TeamBands({
  */
 export default function ProductionsSection({
   productions,
+  newName,
+  onNewName,
   onOpen,
   onBrowseGraphics,
   onChanged,
@@ -161,6 +163,10 @@ export default function ProductionsSection({
   focusPackage,
 }: {
   productions: Show[];
+  /** The new production's typed name. Home holds it, because Home takes this section down and puts
+   *  another up: between the dashboard and Productions, and while a library arrives (#4985). */
+  newName: string;
+  onNewName: (name: string) => void;
   onOpen: (p: Show) => void;
   onBrowseGraphics?: (showId: string) => void;
   onChanged: () => void;
@@ -188,7 +194,6 @@ export default function ProductionsSection({
   // Enter, or when Home goes away (../useDeferredEdits); Escape puts the stored name back first.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<{ id: string; message: string } | null>(null);
-  const [newName, setNewName] = useState('');
   const [exportShow, setExportShow] = useState<Show | null>(null);
   // The pack door's state: which file is installing, and the outcome line.
   const [packBusy, setPackBusy] = useState<string | null>(null);
@@ -349,7 +354,7 @@ export default function ProductionsSection({
       });
       return;
     }
-    setNewName('');
+    onNewName('');
     onOpen(show);
   };
 
@@ -885,7 +890,7 @@ export default function ProductionsSection({
           <input
             value={newName}
             placeholder="Production name…"
-            onChange={(e) => setNewName(e.target.value)}
+            onChange={(e) => onNewName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && newName.trim()) void create(); }}
             data-testid="new-production-name"
           />

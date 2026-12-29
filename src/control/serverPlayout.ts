@@ -15,6 +15,7 @@
 import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult } from './playoutLink';
 import type { OgrafLive } from './ografCues';
+import type { Sent } from './answerOrder';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { RESEND_WINDOW_MS } from './failedSends.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
@@ -690,6 +691,8 @@ export interface MemberTake {
   /** Sent, and only its output can say whether it is on air: an imported OGraf package, whose
    *  Graphic answers on the output alone (control/ografOutcome.ts). */
   unconfirmed?: true;
+  /** A later press took its place, so there is nothing to say of it (#4878). */
+  replaced?: true;
   /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
    *  computer (its On Out is owed all the same), or a server Take not answered in time. */
   uncertain?: true;
@@ -876,6 +879,10 @@ export interface AcceptedVerb {
   /** The Bridge session that counted `generation`. */
   session?: string;
   instance?: string;
+  /** When it left this page (./answerOrder.ts). */
+  sent?: Sent;
+  /** The page already had a newer answer for the slot, so this one moved nothing. */
+  late?: true;
 }
 
 /** What one verb came to: whether it reached the server, the note line's sentence, and every
@@ -963,6 +970,7 @@ export async function runServerVerb({
       ...(r.generation !== undefined ? { generation: r.generation } : {}),
       ...(r.session ? { session: r.session } : {}),
       ...(r.instance ? { instance: r.instance } : {}),
+      ...(r.sent ? { sent: r.sent } : {}),
     });
   // A RE-TAKE after the cue was moved to another channel or layer: its first copy is still up
   // where it went, and nothing else knows it is there. Take that one off first, so the move is a

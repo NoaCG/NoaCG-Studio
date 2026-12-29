@@ -178,7 +178,8 @@ at \`http://localhost:<port>/\`, opens the operator page, and relays every comma
 ordered log, so that page reaches a graphic loaded by OBS or vMix, which run their own browser
 engine.
 
-1. Start the launcher and keep its window open.
+1. Start the launcher and keep its window open. **On a Mac, do this once before the show day:** see
+   "The first start on a Mac" below.
 2. ${sources.length > 0
     ? `Load each graphic in OBS or vMix as listed below.`
     : `Point the OBS/vMix browser source at the graphic ON THAT ADDRESS
@@ -187,13 +188,29 @@ engine.
 3. Operate from the page the launcher opened. Fully offline; no accounts, no internet.
 ${sources.length > 0 ? `\n${sourceListMd(sources)}\n` : ''}
 
+**The first start on a Mac.** macOS answers the first double-click with "${launchers.command}"
+Not Opened, because the file was downloaded and Apple has not checked it. The file is not damaged.
+
+1. Press **Done**. Do not press **Move to Trash**: that throws the launcher away.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**. Press **Open
+   Anyway** beside "${launchers.command}" (if the button there says **Open**, press that first), and
+   confirm with the password you log in to the Mac with. The button is there for about an hour after
+   a double-click; if it is gone, double-click the launcher again.
+3. If macOS then asks to install the command line developer tools, press **Install**, wait until it
+   is ready and double-click the launcher again. They bring python3, which the launcher runs on, and
+   need the internet this one time.
+4. If macOS asks whether Terminal may read the folder the package is in, press **Allow**.
+
+From then on a double-click starts it. A package you download later is asked about again.
+
 **Starting it again.** If the launcher stops during a show, start it again: what was on air comes
 back. After two hours or more without the launcher running, it starts a new show with nothing on
 air. A source that stayed open all that time keeps its picture until you take it off or reload it.
-To start clean sooner, take everything off air before you close the launcher.
+To start clean sooner, take everything off air, close the launcher${sources.length > 0 ? ' and the operator page' : ''}, and delete \`relay-log.jsonl\`.
 ${sources.length > 0 ? `
 **What you type** on the operator page stays in that browser, at the same address, also after a
-reload or a restart. Numbers, choices and clocks start again with each new show.
+reload or a restart. Numbers, choices and clocks stay for the whole show, on air or off, and start
+again with each new show.
 ` : ''}
 The last show is kept in \`relay-log.previous.jsonl\`. To go back to it within two hours, close the
 launcher, delete \`relay-log.jsonl\` if it is there, rename \`relay-log.previous.jsonl\` to
@@ -210,10 +227,7 @@ goes on program, and resets when the source leaves, so the next cut to it plays 
 again. Anywhere else it plays when the page loads. Once you play or stop it from the panel, you
 are in charge: cuts no longer move it.
 
-`}macOS note: the .command file may need one-time permission (System Settings → Privacy &
-Security), and python3 comes with the OS developer tools.
-
-${OBS_EVENT_SECTION}
+`}${OBS_EVENT_SECTION}
 
 ${panel ? `## The bundled control panel without the launcher
 

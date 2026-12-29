@@ -5,8 +5,8 @@
 // Run `npm run build` first - this imports the built `dist/`.
 
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { promises as fs, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import { readFrame, readPixels, third } from '../dist/stinger/alpha.js';
 import { frameMs, frameRate, judge, videoFormat } from '../dist/stinger/judge.js';
 import { MIXERS } from '../dist/stinger/mixers.js';
 import { movie, readWav, soundFits, writeWav } from '../dist/stinger/movie.js';
+import { replaceFiles } from '../dist/stinger/place.js';
 import { tga } from '../dist/stinger/tga.js';
 
 const exec = promisify(execFile);
@@ -264,6 +265,147 @@ test('a sound of exactly the length fits, one sample more does not', () => {
   assert.equal(soundFits(sound(samples + 1), 110, rate), false);
 });
 
+async function tree(dir) {
+  const found = {};
+  for (const entry of (await fs.readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile())) {
+    const file = path.join(entry.parentPath, entry.name);
+    found[path.relative(dir, file).replaceAll('\\', '/')] = await fs.readFile(file, 'utf8');
+  }
+  return found;
+}
+
+const put = (words) => (to) => writeFileSync(to, words);
+
+test('an earlier stinger stays whole until the new one is', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-place-'));
+  try {
+    const folder = path.join(dir, 'sting');
+    const sound = path.join(dir, 'sting-sound.wav');
+    await fs.mkdir(folder);
+    const old = [1, 2, 3].map((n) => path.join(folder, `sting_00${n}.png`));
+    for (const file of [...old, sound]) await fs.writeFile(file, 'old');
+    const before = await tree(dir);
+    const arriving = [{ to: old[0], put: put('new') }, { to: old[1], put: put('new') }, { to: sound, put: put('new') }];
+    const asItWas = /is as it was, and the new one is not written/;
+    // The disk is full halfway.
+    const full = { to: old[2], put: (to) => { writeFileSync(to, 'ne'); throw new Error('ENOSPC'); } };
+    assert.throws(() => replaceFiles([...arriving, full], old, folder), /is as it was, and the new one is not written: ENOSPC\.$/);
+    assert.deepEqual(await tree(dir), before);
+    // The last one cannot get to its place, when all the others are there.
+    const last = path.join(folder, 'sting_004.png');
+    assert.throws(() => replaceFiles([...arriving, { to: last, put: (to) => { writeFileSync(to, 'new'); mkdirSync(last); } }], old, folder), asItWas);
+    await fs.rmdir(last);
+    assert.deepEqual(await tree(dir), before);
+    assert.throws(() => replaceFiles([{ to: path.join(dir, 'no', 'x.mov'), put: put('new') }], [], 'x.mov'), /x\.mov is not written/);
+
+    // The computer went off while they changed places. Nothing is touched, and the person hears which files those are.
+    await fs.rename(old[0], `${old[0]}.noacg-old`);
+    await fs.writeFile(`${old[1]}.noacg-new`, 'new');
+    const cut = await tree(dir);
+    assert.throws(() => replaceFiles(arriving, old, folder), /was cut off, .*sting_001\.png\.noacg-old/);
+    assert.deepEqual(await tree(dir), cut);
+    // It went off after that, or one could not be removed: the one there is whole, and the rest is waste.
+    await fs.rm(`${old[1]}.noacg-new`);
+    await fs.writeFile(old[0], 'old');
+    assert.throws(() => replaceFiles([...arriving, full], old, folder), asItWas);
+    assert.deepEqual(await tree(dir), before);
+    // A folder is nobody's to replace.
+    assert.throws(() => replaceFiles([{ to: folder, put: put('new') }], [], folder), /sting is a folder/);
+    assert.deepEqual(await tree(dir), before);
+
+    replaceFiles(arriving, old, folder);
+    assert.deepEqual(await tree(dir), { 'sting/sting_001.png': 'new', 'sting/sting_002.png': 'new', 'sting-sound.wav': 'new' });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a stinger goes through a link, and not over a file that is locked', { skip: process.platform === 'win32' ? 'links need a right there' : false }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-link-'));
+  try {
+    const [real, link] = [path.join(dir, 'real.mov'), path.join(dir, 'link.mov')];
+    await fs.writeFile(real, 'old');
+    await fs.chmod(real, 0o664);
+    await fs.symlink(real, link);
+    replaceFiles([{ to: link, put: put('new') }], [], link);
+    assert.ok((await fs.lstat(link)).isSymbolicLink());
+    assert.deepEqual([await fs.readFile(real, 'utf8'), (await fs.stat(real)).mode & 0o777], ['new', 0o664]);
+    // Its file is away under the other name, and the way there goes through two links.
+    const second = path.join(dir, 'second.mov');
+    await fs.symlink(link, second);
+    await fs.rename(real, `${real}.noacg-old`);
+    await fs.writeFile(`${real}.noacg-new`, 'newer');
+    assert.throws(() => replaceFiles([{ to: second, put: put('newer') }], [], second), /was cut off, .*real\.mov\.noacg-old/);
+    assert.throws(() => replaceFiles([{ to: link, put: put('newer') }], [], link), /was cut off, .*real\.mov\.noacg-old/);
+    // Without the new one beside it, it is still the only one there is.
+    await fs.rm(`${real}.noacg-new`);
+    assert.throws(() => replaceFiles([{ to: real, put: put('newer') }], [], real), /was cut off, .*real\.mov\.noacg-old/);
+    await fs.rename(`${real}.noacg-old`, real);
+    await fs.symlink(path.join(dir, 'no', 'x.mov'), path.join(dir, 'away.mov'));
+    assert.throws(() => replaceFiles([{ to: path.join(dir, 'away.mov'), put: put('new') }], [], 'x'), /away\.mov is a link to .*, and that folder is not there/);
+    // Pictures in a linked folder: the same ones by two names.
+    const folders = ['pictures', 'to-pictures'].map((name) => path.join(dir, name));
+    await fs.mkdir(folders[0]);
+    await fs.symlink(folders[0], folders[1]);
+    for (const words of ['old', 'new']) replaceFiles([1, 2].map((n) => ({ to: path.join(folders[1], `s_00${n}.png`), put: put(words) })), words === 'old' ? [] : [1, 2].map((n) => path.join(folders[1], `s_00${n}.png`)), folders[1]);
+    assert.deepEqual(await tree(folders[0]), { 's_001.png': 'new', 's_002.png': 'new' });
+    await fs.chmod(real, 0o444);
+    // The administrator may write to every file.
+    if (process.getuid() === 0) return;
+    assert.throws(() => replaceFiles([{ to: real, put: put('newer') }], [], real), /real\.mov is open in another program, or may not be changed/);
+    assert.equal(await fs.readFile(real, 'utf8'), 'new');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Ctrl-C while the files change places leaves the new stinger whole', { skip: process.platform === 'win32' ? 'no signal can be sent there' : false }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-stop-'));
+  try {
+    const old = Array.from({ length: 20 }, (_, i) => path.join(dir, `s_${100 + i}.png`));
+    for (const file of old) await fs.writeFile(file, 'old');
+    const program = `import fs from 'node:fs'; import { replaceFiles } from ${JSON.stringify(new URL('../dist/stinger/place.js', import.meta.url).href)};
+      const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      replaceFiles(${JSON.stringify(old)}.map((to, i) => ({ to, put: (file) => { if (i === 1) fs.writeSync(1, 'halfway'); wait(20); fs.writeFileSync(file, 'new'); } })), [], 's');`;
+    const running = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const ended = new Promise((resolve) => { running.once('exit', resolve); });
+    await new Promise((resolve) => { running.stdout.once('data', resolve); });
+    running.kill('SIGINT');
+    await ended;
+    const files = await tree(dir);
+    assert.deepEqual([Object.keys(files).length, new Set(Object.values(files))], [20, new Set(['new'])]);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Only Windows holds a file that is open. Node opens one so that it can be moved, a mixer does not.
+test('a stinger that a mixer has open stays whole, and the message says what to close', { skip: process.platform === 'win32' ? false : 'Windows only' }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-open-'));
+  const held = [];
+  const hold = (file) => new Promise((resolve, reject) => {
+    const program = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'ReadWrite'); 'open'; [Console]::In.ReadLine()`]);
+    held.push(program);
+    program.stdout.once('data', resolve);
+    program.once('exit', () => reject(new Error('the file was not opened')));
+  });
+  try {
+    const [folder, movieFile] = [path.join(dir, 'sting'), path.join(dir, 'sting.mov')];
+    await fs.mkdir(folder);
+    const old = [1, 2, 3].map((n) => path.join(folder, `sting_00${n}.png`));
+    for (const file of [...old, movieFile]) await fs.writeFile(file, 'old');
+    const before = await tree(dir);
+    await hold(old[1]);
+    await hold(movieFile);
+    assert.throws(() => replaceFiles([{ to: old[0], put: put('new') }], old, folder), /is as it was.*sting_002\.png is open in another program.*Close it in the mixer/);
+    assert.throws(() => replaceFiles([{ to: movieFile, put: put('new') }], [], movieFile), /is as it was.*sting\.mov is open in another program.*Close it in the mixer/);
+    assert.deepEqual(await tree(dir), before);
+  } finally {
+    await Promise.all(held.map((program) => new Promise((done) => { program.once('exit', done); program.stdin.end('\n'); if (program.exitCode !== null) done(); })));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 async function stinger(...args) {
   return exec(process.execPath, [cli, 'stinger', ...args], { env: process.env }).then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }));
 }
@@ -314,6 +456,7 @@ test('a see-through cover is refused and writes no movie; the same design made s
     assert.ok(json.cutFrame - json.cover.start >= 2 && json.cover.end - json.cutFrame >= 2);
     assert.deepEqual([json.rate, json.setup.length], ['25/1', 2]);
     assert.doesNotMatch(json.notes.join(), /no rate was given/);
+    assert.doesNotMatch(json.notes.join(), /Nobody has tried/);
     const file = await fs.readFile(out);
     assert.equal(boxes(file)['/moov/trak/mdia/minf/stbl/stco'][0].readUInt32BE(4), json.frames);
     await fs.stat(json.picture);
@@ -330,12 +473,22 @@ test('a see-through cover is refused and writes no movie; the same design made s
     assert.match((await stinger(pkg, ...atem)).stderr, /holds other files \(notes\.txt\)/);
     assert.equal(await fs.readFile(path.join(folder, 'atem_900.tga'), 'utf8'), 'old');
     await fs.rename(path.join(folder, 'notes.txt'), path.join(folder, '.DS_Store'));
+    // What a computer that went off halfway left there goes too, and a folder in the way is nobody's to delete.
+    await fs.writeFile(path.join(folder, 'atem_002.tga.noacg-new'), 'half');
+    await fs.writeFile(path.join(folder, 'atem_800.tga.noacg-old'), 'old');
+    assert.match((await stinger(pkg, ...atem)).stderr, /was cut off, .*atem_800\.tga\.noacg-old/);
+    await fs.rm(path.join(folder, 'atem_002.tga.noacg-new'));
+    await fs.mkdir(`${folder}-sound.wav`);
+    assert.match((await stinger(pkg, ...atem)).stderr, /atem-sound\.wav is a folder/);
+    await fs.rmdir(`${folder}-sound.wav`);
     const pictures = JSON.parse((await stinger(pkg, ...atem)).stdout);
     const files = (await fs.readdir(folder)).filter((f) => f !== '.DS_Store').sort();
     assert.deepEqual([files.length, files[0]], [pictures.frames, 'atem_001.tga']);
     assert.equal((await fs.stat(path.join(folder, files[0]))).size, 18 + 1280 * 720 * 4);
     assert.equal(readWav(await fs.readFile(pictures.soundFile)).samples.length, 4800);
     assert.equal(pictures.cutFrame, json.cutFrame);
+    assert.match(pictures.notes.join(), /Nobody has tried this on a real ATEM 1 M\/E Production Studio 4K/);
+    assert.deepEqual((await fs.readdir(path.dirname(folder))).filter((f) => f.includes('.noacg')), []);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

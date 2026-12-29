@@ -19,7 +19,7 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import { notConfirmed, playoutTrouble, type ServerVerbOutcome } from './serverPlayout.ts';
-import { applyClearedSlot } from './serverState.ts';
+import { answeredSince, applyClearedSlot } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { storePart, type StorePart } from './storePart.ts';
 import { workerTimeout } from './workerTicker.ts';
@@ -41,10 +41,25 @@ export interface ServerTakeOut {
   stopped?: true;
   /** Never sent, because All out was pressed first. */
   held?: true;
+  /** Known not to be on: refused, or something newer was accepted there. */
+  off?: true;
   /** Its file was taken again after that All out: its late answer says nothing of the newer Take. */
   again?: true;
   /** Resolved once its outcome is in the page's map. */
   readonly settled: Promise<void>;
+}
+
+/** One Take that may be on, or still come on. */
+export interface OpenTake {
+  /** Where it was sent; nothing while it has not left the page. */
+  slot: () => Slot | undefined;
+  /** Its answer did not come in time. False: it is still waited for. */
+  unconfirmed: boolean;
+  settled: Promise<void>;
+  /** An Out made for this Take would stop something newer, or has nothing to stop: since this was asked
+   *  for the cue was taken again, All out was pressed, the server refused the Take, or it accepted
+   *  something newer on the slot of one not confirmed. */
+  over: () => boolean;
 }
 
 export interface ServerTakesOut {
@@ -59,10 +74,14 @@ export interface ServerTakesOut {
   end: (take: ServerTakeOut, outcome: Pick<ServerVerbOutcome, 'ok' | 'uncertain'> | null) => void;
   /** The page has drawn its on-air map as it stands, so its own All out reaches what was answered. */
   drawn: () => void;
-  /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays. */
-  replaced: (slot: Slot) => void;
+  /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays.
+   *  `cueId`: only that cue's, for the Out of a template, which leaves a clip there alone. */
+  replaced: (slot: Slot, cueId?: string) => void;
   /** A Take of this cue that is not answered, or not confirmed, so it may be on or still land. */
   mayBeOn: (cueId: string) => boolean;
+  /** The Takes of this cue that a folder's Out must reach (fix-4919.md M1): not answered yet, or not
+   *  confirmed. Not those All out has cut, nor one sent to another player than CasparCG. */
+  open: (cueId: string) => OpenTake[];
   /** All out was pressed: every Take here, those that never left the page included. */
   stop: () => ServerTakeOut[];
 }
@@ -74,6 +93,8 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
   /** Answered, and kept until the page has drawn that. */
   const undrawn = new Set<ServerTakeOut>();
   const settle = new Map<ServerTakeOut, () => void>();
+  /** The newest Take of each cue. */
+  const newest = new Map<string, ServerTakeOut>();
   const part = storePart(false);
   const drop = (take: ServerTakeOut) => {
     out.delete(take);
@@ -89,6 +110,7 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       const take: ServerTakeOut = { cue, item, settled: new Promise((resolve) => { done = resolve; }) };
       settle.set(take, done);
       out.add(take);
+      newest.set(cue.id, take);
       part.set(true);
       return take;
     },
@@ -110,16 +132,27 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       if (outcome?.uncertain && take.slot?.adapter === 'casparcg') {
         unconfirmed.add(take);
         after(UNCERTAIN_TAKE_MS, () => drop(take));
+      } else if (outcome && !outcome.ok && !outcome.uncertain && !take.lost) {
+        take.off = true;
+        drop(take);
       } else if ((outcome?.ok || outcome?.uncertain) && !isDrawn()) undrawn.add(take);
       else drop(take);
     },
     drawn: () => {
       for (const take of [...undrawn]) drop(take);
     },
-    replaced: (slot) => {
-      for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) drop(take);
+    replaced: (slot, cueId) => {
+      for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot) && (cueId === undefined || take.cue.id === cueId)) {
+        take.off = true;
+        drop(take);
+      }
     },
     mayBeOn: (cueId) => [...out].some((take) => take.cue.id === cueId),
+    open: (cueId) => {
+      const last = newest.get(cueId);
+      return [...out].filter((take) => take.cue.id === cueId && !take.stopped && !undrawn.has(take) && (!take.slot || take.slot.adapter === 'casparcg'))
+        .map((take) => ({ slot: () => take.slot, unconfirmed: unconfirmed.has(take), settled: take.settled, over: () => !!take.stopped || !!take.off || newest.get(cueId) !== last }));
+    },
     stop: () => {
       const all = [...out];
       for (const take of all) take.stopped = true;
@@ -176,12 +209,11 @@ export function cutTakes(
     await Promise.all(takes.map((take) => take.settled));
     io.wake();
     if (result.state !== 'ok') return `All out: ${notConfirmed(`the cut on ${address}`, result, playoutTrouble(result, slot))}`;
-    const { generation, session } = result;
-    const now = store.ownership.get().generations[address];
+    const { generation, session, sent } = result;
     // Something taken there since has answered already: it stays.
-    if (now && generation !== undefined && now.session === session && now.generation > generation) return null;
-    store.apply((parts) => applyClearedSlot(parts, { slot, generation, session }));
-    io.cleared(slot);
+    const late = answeredSince(store.ownership.get(), slot, result);
+    store.apply((parts) => applyClearedSlot(parts, { slot, generation, session, sent }));
+    if (!late) io.cleared(slot);
     return null;
   });
   const { onAir, obsHidden } = store.ownership.get();

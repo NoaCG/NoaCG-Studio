@@ -21,6 +21,7 @@ export const haveTeammateCreds = Boolean(E2E_TEAMMATE_EMAIL && E2E_TEAMMATE_PASS
 export type ReadyWindow = {
   __noacgLive?: {
     presence: () => string;
+    entry: () => { log: boolean | null };
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; is: { k: string; g?: string; d?: string }[] };
     summary: () => { rx: Record<string, number> };
   };

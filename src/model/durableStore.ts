@@ -66,9 +66,9 @@
 import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId } from './cueDraftCommit';
 import { accountKey, libraryAccount, unscopedKey } from './accountScope';
 import { uuid } from './id';
-import { HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
+import { heldAside, HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
 import * as byRecord from './recordStore.ts';
-import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing } from './closingSaves.ts';
+import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing, withdrawClosing } from './closingSaves.ts';
 import { isRecordKey, RECORD_KEYS, type RecordIndex, type RecordKey, type Unreadable } from './recordStore.ts';
 
 const DB_NAME = 'noacg-studio';
@@ -537,6 +537,10 @@ function idbReadRecord(target: IDBDatabase, key: string): Promise<unknown> {
 let pageClosing = false;
 /** A list's own writes that have not landed yet, the oldest first. */
 const unlanded = new Map<RecordKey, { before: DurableValue | null; value: DurableValue | null; account: string | null }[]>();
+/** The saves of a cue's text that have not landed yet: each leaves its own note (./owedCueEdit.ts). */
+const cueTextWrites = new Set<number>();
+/** What this page has noted since `pagehide` (./closingSaves.ts). */
+const notedClosing: { name: string; key: RecordKey; noted: Record<string, string> }[] = [];
 /** The lists saved as text since `pagehide`. */
 const savedClosing = new Set<RecordKey>();
 if (typeof window !== 'undefined') {
@@ -546,6 +550,7 @@ if (typeof window !== 'undefined') {
   }, { capture: true });
   window.addEventListener('pageshow', () => {
     pageClosing = false;
+    for (const { name, key, noted } of notedClosing.splice(0)) withdrawClosing(name, key, noted);
     // Shown again after all: where another tab has converted a list, what was saved is only in the text.
     for (const key of savedClosing) void adoptWrite(key, true, true).then(() => mergeOlderBuild(key));
     savedClosing.clear();
@@ -665,8 +670,9 @@ function noteClosing(key: RecordKey): void {
   const writes = (unlanded.get(key) ?? []).filter((write) => write.account === namespace);
   if (!writes.length) return;
   const records = (value: DurableValue | null) => (value === null ? null : heldRecordsOf(key, value)) ?? [];
+  const name = accountKey(CLOSING_SAVES_KEY, namespace);
   try {
-    keepClosing(accountKey(CLOSING_SAVES_KEY, namespace), key, writes.map(({ before }) => records(before)), records(writes[writes.length - 1].value));
+    notedClosing.push({ name, key, noted: keepClosing(name, key, writes.map(({ before }) => records(before)), records(writes[writes.length - 1].value)) });
   } catch { /* A list that does not read has nothing to note. */ }
 }
 
@@ -876,12 +882,32 @@ const guardedShowsWrites = new Map<string, number>();
 const SHOWS_CHANGED_BEFORE_SAVE = 'The production changed before this save. Try the edit again.';
 
 export function hasPendingShowsRebase(): boolean {
-  return guardedShowsWrites.has(accountKey('spx-gfx-shows', namespace));
+  return !apart && guardedShowsWrites.has(accountKey('spx-gfx-shows', namespace));
+}
+
+/** The list a build works on in the place of `key`'s own, while one runs (`buildApart`). */
+let apart: { key: RecordKey; value: DurableValue } | null = null;
+export const isBuildingApart = (): boolean => apart !== null;
+
+/**
+ * Run `build`, synchronous edits of `key`, on an empty list of its own instead of the stored one, and
+ * answer what it answers. Nothing is stored, held in the mirror or announced, so a record made in many
+ * edits costs its own size and not the library's once per edit (#5006: a kit of twelve graphics
+ * queued sixty whole libraries, and Chrome ran out of memory). The caller stores the finished
+ * record with one write. A build that throws has changed nothing.
+ */
+export function buildApart<T>(key: RecordKey, build: () => T): T {
+  if (apart) throw new Error('A build is already under way.');
+  assertAccountAuthoring();
+  apart = { key, value: indexes.has(key) ? byRecord.emptyList : '[]' };
+  try { return heldAside(key, build); }
+  finally { apart = null; }
 }
 
 function getItem(key: RecordKey): DurableValue | null;
 function getItem(key: string): string | null;
 function getItem(key: string): DurableValue | null {
+  if (apart?.key === key) return apart.value;
   if (!durableKeySet.has(key)) return lsGet(key);
   if (!hydrated || !usingIndexedDb) return lsGet(physical(key));
   return mirror.get(key) ?? null;
@@ -894,6 +920,10 @@ export const durable = {
    *  `rebasedDurableSet` does: for a record every tab writes a part of (the team outbox, #3198). */
   setItem(key: string, given: DurableValue, rebase?: (current: string | null) => { value: string } | { refused: string }): void {
     if (durableKeySet.has(key) && key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
+    if (apart?.key === key) {
+      apart.value = fitted(key, given, apart.value);
+      return;
+    }
     const previous = mirror.get(key) ?? null;
     const value = fitted(key, given, previous);
     if (rebase && durableKeySet.has(key)) {
@@ -1238,6 +1268,12 @@ export function rebasedDurableSet(
 ): void {
   // The team outbox keeps unsaved team work while account editing is paused, as `setItem` does.
   if (key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
+  if (apart?.key === key) {
+    // A build's list is nobody else's, so there is nothing to apply the change to again.
+    if (options?.cueCommit || options?.validateStored) throw new Error('A typed cue cannot be saved while a production is being built.');
+    apart.value = fitted(key, given, apart.value);
+    return;
+  }
   conditionalWrites.get(key)?.();
   const previous = mirror.get(key) ?? null;
   const value = fitted(key, given, previous);
@@ -1269,6 +1305,11 @@ export function rebasedDurableSet(
   const seq = writeSeq;
   const account = namespace, storedKey = accountKey(key, account);
   latestWrite.set(key, seq);
+  // This write reads before it puts, so a page that goes away in between drops it (#3908). A cue's text
+  // has its own note and proof, so neither that write nor one made on top of it is noted here.
+  const cueText = !!options?.cueCommit || !!options?.validateStored;
+  if (cueText) cueTextWrites.add(seq);
+  const landed = isRecordKey(key) && !cueTextWrites.size ? unlandedWrite(key, previous, value, account) : () => {};
   if (key === 'spx-gfx-shows') guardedShowsWrites.set(storedKey, seq);
   let committed: DurableValue | null = null;
   const settled = new Promise<string | null>((resolve) => {
@@ -1354,6 +1395,7 @@ export function rebasedDurableSet(
   if (key === 'spx-gfx-shows') void settled.then(() => {
     if (guardedShowsWrites.get(storedKey) === seq) guardedShowsWrites.delete(storedKey);
   });
+  void settled.then(() => { landed(); cueTextWrites.delete(seq); });
   trackWrite({ sequence: seq, key, value, committedValue: () => committed, account, settled });
 }
 

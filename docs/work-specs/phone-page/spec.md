@@ -77,6 +77,8 @@ Derived choices, all reversible.
   return the page says "Out not confirmed" until the air is known. A copy already on its way can still land.
 - D11. Offline: every button is off. Online but the air not heard yet: Play and card buttons are off, Out
   (last heard on air) and All out stay. One line in a place of fixed size says why. Nothing is queued.
+- D11b. An output that is not on the live channel gets presses up to 30 seconds late: the same line says
+  "Commands slow" in amber, after anything that went wrong and before a press that went well (#4981).
 - D12. Way in: on the computer, Setup > Links gets "Phone" with a link to copy (no QR code yet). The
   phone asks for the usual NoaCG sign-in. The link gives nobody access; rights are the production's own.
 - D13. Not published: the page says "Publish the show on the computer first."
@@ -163,3 +165,6 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   it or a reload.
 - The production record keeps the figure a press leaves on air, from the phone as from any other page.
 - Pinned graphics without live controls and without a pinned cue are not drawn.
+- Opening the page sends nothing to air. Like every page, it may save upkeep to the record, such as noting a publication
+  its record does not show yet. An unsaved edit elsewhere is merged with that, or kept as a conflicted copy when that
+  browser has no merge base.

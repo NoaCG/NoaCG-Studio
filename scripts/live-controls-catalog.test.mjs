@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/liveControls.ts, src/control/liveCard.ts, src/control/fieldTable.ts, src/control/cueFieldGroups.ts, public/packs/*.noacgpack.json, src/control/controlModel.ts, src/control/panelActions.ts, src/templates/**
+// guards: src/control/liveControls.ts, src/control/liveCard.ts, src/export/controllerCards.ts, src/control/fieldTable.ts, src/control/cueFieldGroups.ts, public/packs/*.noacgpack.json, src/control/controlModel.ts, src/control/panelActions.ts, src/templates/**
 //
 // THE ONE-PRESS PICK RULE OVER EVERY CATALOG GRAPHIC, built for real (pinned live controls AC-3,
 // AC-4): `variant.create()` parses its html with `DOMParser`, so the bundled modules run in one
@@ -114,9 +114,9 @@ test('the live card holds every control and figure once, and a row per team only
   const dir = path.join(projectRoot, 'public', 'packs');
   const packs = readdirSync(dir).filter((f) => f.endsWith('.noacgpack.json')).map((f) => [f.replace('.noacgpack.json', ''), readFileSync(path.join(dir, f), 'utf8')]);
   const { checked, wrong, teams } = await inPage(
-    [...SHARED, `export { liveCardLayout } from '${src('control/liveCard.ts')}';`, `export { parsePack } from '${src('packs/graphicsPack.ts')}';`],
+    [...SHARED, `export { liveCardLayout } from '${src('control/liveCard.ts')}';`, `export { controllerCard } from '${src('export/controllerCards.ts')}';`, `export { parsePack } from '${src('packs/graphicsPack.ts')}';`],
     (packs) => {
-      const { CATALOG, arrangeControls, eventButtons, continueEvents, fieldDescriptors, pickOptions, liveNumberFields, liveCardLayout, parsePack } = window.NOACG_LIVE;
+      const { CATALOG, arrangeControls, eventButtons, continueEvents, fieldDescriptors, pickOptions, liveNumberFields, liveCardLayout, controllerCard, parsePack } = window.NOACG_LIVE;
       const wrong = [];
       const teams = {};
       let checked = 0;
@@ -133,6 +133,12 @@ test('the live card holds every control and figure once, and a row per team only
         const figures = [...card.numbers, ...card.teams.flatMap((t) => t.numbers)].map((n) => n.field.key);
         const events = (controls) => controls.map((c) => c.button.event).sort().join();
         if (events(drawn) !== events(arranged.sections.flatMap(([, c]) => c)) || figures.sort().join() !== numbers.map((n) => n.key).sort().join()) wrong.push(id);
+        // The exported controller's card, with the first button lifted and the last one hidden.
+        const arrange = buttons.length > 1 ? { [buttons[0].event]: { pinned: true }, [buttons.at(-1).event]: { hidden: true } } : undefined;
+        const baked = controllerCard({ name: id, buttons, fields: descriptors, arranged: arrangeControls(buttons, arrange, (b) => pickOptions(b, descriptors, path, buttons)) }, [], new Set(), []);
+        const on = [...baked.lifted, ...baked.more, ...[...baked.sections, ...baked.teams.flatMap((t) => t.sections)].flatMap((x) => x.controls)].map((c) => c.event);
+        const keys = [...baked.numbers, ...baked.teams.flatMap((t) => t.numbers)].map((n) => n.key);
+        if (on.sort().join() !== buttons.map((b) => b.event).sort().join() || keys.sort().join() !== numbers.map((n) => n.key).sort().join()) wrong.push(`${id}, exported`);
         const say = (t) => `${t.nameField}: ${[...t.numbers.map((n) => n.field.key), ...t.sections.flatMap((s) => s.controls.map((c) => c.control.button.event))].join(' ')}`;
         if (card.teams.length) teams[id] = card.teams.map(say).join(' | ');
       };
@@ -153,6 +159,7 @@ test('the live card holds every control and figure once, and a row per team only
   each(['ig07'], 'f0: f2 | f3: f5 | f6: f8');
   each(['home-ice/Score and clock', 'home-ice/Score and clock, counting up'], 'f0: f1 goal1 less1 pen1 end1 pen2 end2 | f2: f3 goal2 less2 pen3 end3 pen4 end4');
   each(['home-ground/Score and clock'], 'f0: f1 f6 goal1 less1 red1 notRed1 | f2: f3 f7 goal2 less2 red2 notRed2');
+  each(['full-court/Score and clock'], 'f0: f1 f6 f8 one1 two1 three1 less1 foul1 time1 | f2: f3 f7 f9 one2 two2 three2 less2 foul2 time2');
   each(['baseline-basketball/Baseline Scorebug'], 'f0: f1 f11 f13 home1 home2 home3 homeUndo | f2: f3 f12 f14 away1 away2 away3 awayUndo');
   assert.deepEqual(teams, expected);
 });

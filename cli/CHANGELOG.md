@@ -12,6 +12,31 @@ internal names.
 
 ## Unreleased
 
+- **Your Photoshop file becomes a graphic with its layers.** `noacg psd design.psd --out design` writes an SVG with the
+  same layers, names and groups, ready for `noacg scaffold --svg`. Texts in one style stay text, so they become fields;
+  shapes in one colour stay shapes; everything else is a picture. The report says what each layer became, names what is
+  not as it was in Photoshop (clipping, drawn masks, shadows and other effects are not kept yet) and compares the
+  graphic with the finished picture inside the file. PSD and PSB, up to 200 MB and 300 layers. The file is read on your
+  computer and is not sent anywhere. An agent on an MCP server started with `--root` has it as `psd`.
+- **`noacg fonts add` brings the slanted faces your artwork uses.** A text in a slanted face got a tilted upright one,
+  which is wider.
+- **Tightly set lines stay tight.** A title on two lines, set closer than its own size, was pulled apart on air.
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
+- **A new stinger replaces an earlier one only when it is whole.** `noacg stinger` deleted the earlier pictures
+  before it wrote the new ones, so a full disk or a stop halfway left half a stinger. It now writes the new one beside
+  the earlier one, a movie too, and changes them at the end. While a mixer on Windows has the earlier one open, that
+  one stays as it is, and the command says which file to close.
+- **`noacg stinger` says when nobody has tried its files on that mixer.** That is so for vMix and every ATEM: the
+  files and the steps follow the makers' manuals. OBS and CasparCG are tried.
+
+## 0.25.0 - 2026-12-28
+
+This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons
+that fail in a live match, puts your own values into a practice, and ends commands that hung. Update, and nothing else
+changes by itself. The two notes about clocks say what a graphic you already have needs.
+
 - **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
   result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
   production page, and it now uses `noacg operate update "<cue>" --set f3=38.42` (also with take and retake). The practice

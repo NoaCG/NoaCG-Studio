@@ -671,7 +671,8 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     const switchRow = dock.getByTestId('dock-switch');
     /** Press Switch production from closed: the step it lands on. */
     const trySwitch = async () => {
-      if ((await switchRow.getAttribute('data-step')) !== 'closed') await switchRow.getByTestId('dock-switch-open').click();
+      // Twice when a refusal on show was over: that press asks again rather than closing.
+      for (let i = 0; i < 3 && (await switchRow.getAttribute('data-step')) !== 'closed'; i++) await switchRow.getByTestId('dock-switch-open').click();
       await switchRow.getByTestId('dock-switch-open').click();
       return switchRow.getAttribute('data-step');
     };
@@ -710,7 +711,8 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     await obs.setOffline(true);
     for (const ws of sockets.splice(0)) await ws.close();
     expect(await trySwitch()).toBe('refused');
-    await expect(switchRow.getByTestId('dock-switch-refused')).toContainText(/has not been read|cannot be heard/);
+    // Asked again until it settles: the reason can change between the press and the look.
+    await expect.poll(switchOutcome, { timeout: 30_000, intervals: [1_000] }).toMatch(/^refused: .*(has not been read|cannot be heard)/);
     cut = false;
     await obs.setOffline(false);
     await expect.poll(switchOutcome, { timeout: 90_000, intervals: [2_000], message: 'allowed once air and Presence are back' }).toBe('list');

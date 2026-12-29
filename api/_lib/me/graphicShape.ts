@@ -15,7 +15,7 @@
 // parsed in the browser, and the server re-stamps what a server must own (id, timestamps,
 // origin) and stores nothing it did not check the shape of.
 
-import { isGraphicDocShape, shapeOrigin, type GraphicDocBase } from '../../../src/model/graphicDoc.js';
+import { isGraphicDocShape, RECORD_CODE_LIMITS, shapeOrigin, type GraphicDocBase } from '../../../src/model/graphicDoc.js';
 
 export { shapeOrigin };
 import { DEFAULT_SETTINGS, TEMPLATE_TYPE_LABELS, type TemplateType } from '../../../src/model/types.js';
@@ -26,9 +26,7 @@ import { DEFAULT_SETTINGS, TEMPLATE_TYPE_LABELS, type TemplateType } from '../..
  *  the read cannot then fail on an individual limit nobody can see. */
 export const SHAPE_LIMITS = {
   name: 120,
-  html: 1_500_000,
-  css: 1_000_000,
-  js: 1_000_000,
+  ...RECORD_CODE_LIMITS,
   assetsTotal: 3_000_000,
   assetCount: 40,
   assetPath: 200,

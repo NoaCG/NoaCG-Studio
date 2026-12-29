@@ -1,0 +1,7 @@
+.channel { position: absolute; right: 0; top: 54px; opacity: 0; }
+.channel-box { max-width: 900px; }
+.channel .desk-bar { display: flex; align-items: center; min-height: S(66); padding: S(8) 96px S(8) S(32); }
+.channel-name { max-width: 480px; font-size: Z(36); font-weight: 700; line-height: 1.16; }
+.channel .desk-logo { flex: none; }
+.channel .desk-logo img { height: S(50); max-width: 200px; object-fit: contain; }
+.channel .desk-logo.has-image + .channel-name { margin-left: S(20); max-width: 300px; }

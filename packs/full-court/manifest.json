@@ -1,0 +1,37 @@
+{
+  "name": "Full Court",
+  "description": "A whole basketball game: opening, starting fives, score with clock, fouls and timeouts, big plays, a player, timeout, score by quarter, team numbers, player of the game, standings and commentators.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 14 },
+    { "slug": "names", "name": "Commentators", "type": "lower-third", "layer": 14 },
+    { "slug": "fives", "name": "Starting fives", "type": "matchup", "layer": 14 },
+    { "slug": "scorebug", "name": "Score and clock", "type": "scoreboard", "layer": 12 },
+    { "slug": "bigplay", "name": "Big play", "type": "lower-third", "layer": 14 },
+    { "slug": "player", "name": "Player", "type": "lower-third", "layer": 14 },
+    { "slug": "timeout", "name": "Timeout", "type": "lower-third", "layer": 14 },
+    { "slug": "quarters", "name": "Score by quarter", "type": "scoreboard", "layer": 14 },
+    { "slug": "numbers", "name": "Team numbers", "type": "infographic", "layer": 14 },
+    { "slug": "best", "name": "Player of the game", "type": "infographic", "layer": 14 },
+    { "slug": "table", "name": "Standings", "type": "infographic", "layer": 14 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening" },
+    { "graphic": "Commentators", "label": "Commentators" },
+    { "graphic": "Starting fives", "label": "Starting fives" },
+    { "graphic": "Score and clock", "label": "Score and clock", "note": "Points, clock, fouls and timeouts are buttons." },
+    { "graphic": "Big play", "label": "Three! Team 1", "values": { "f0": "Three!", "f2": "1" }, "duration": 3 },
+    { "graphic": "Big play", "label": "Three! Team 2", "values": { "f0": "Three!", "f2": "2" }, "duration": 3 },
+    { "graphic": "Big play", "label": "Dunk! Team 1", "values": { "f0": "Dunk!", "f2": "1" }, "duration": 3 },
+    { "graphic": "Big play", "label": "Dunk! Team 2", "values": { "f0": "Dunk!", "f2": "2" }, "duration": 3 },
+    { "graphic": "Player", "label": "Player" },
+    { "graphic": "Timeout", "label": "Timeout, team 1", "values": { "f2": "1" } },
+    { "graphic": "Timeout", "label": "Timeout, team 2", "values": { "f2": "2" } },
+    { "graphic": "Score by quarter", "label": "Score by quarter" },
+    { "graphic": "Team numbers", "label": "Team numbers" },
+    { "graphic": "Player of the game", "label": "Player of the game" },
+    { "graphic": "Standings", "label": "Standings" }
+  ],
+  "pins": [{ "graphic": "Score and clock" }, { "cue": "Three! Team 1" }, { "cue": "Three! Team 2" }],
+  "publish": ["full-court-sheet-empty.xlsx", "full-court-sheet-example.xlsx", "HOW-TO.md"]
+}

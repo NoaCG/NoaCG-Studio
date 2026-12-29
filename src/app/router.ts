@@ -23,6 +23,9 @@
 //                          rosters; docs/INTERACTIVE_PLAYOUT_PLAN.md D6). An unknown third
 //                          segment lands on the playout surface, so an old build (or a stale
 //                          link) degrades to the page that always exists.
+//   #/production/<id>/obs  the same page with the playout panel and its OBS steps open, once: NoaCG
+//                          Creator sends a person there after adding a show. The page then takes
+//                          the segment off the address
 //   #/dock/<id>            the same production page drawn as the LIVE DOCK, a 300 px column for
 //                          an OBS Custom Browser Dock (docs/work-specs/obs-scenes/spec.md OS6 K1).
 //   #/dock                 the PERMANENT dock link: the production this browser profile picked
@@ -35,6 +38,9 @@
 //                          graphics with their Out, and the shown scene's cues beside PREVIEW
 //   #/phone/<id>           the production page drawn for a phone: the pinned controls and nothing else
 //                          (docs/work-specs/phone-page/spec.md). Linked from nowhere yet
+//   #/draw                 draw on a frozen picture (docs/work-specs/draw-on-picture/spec.md). Linked
+//                          from nowhere yet
+//   #/draw/picture         the finished picture alone, in a window a video mixer takes as a source
 //   #/join-team/<code>     join a team by its code (docs/TEAMS_PLAN.md §6) — the link a teacher
 //                          pastes in the class chat. The surface under it is Home, and the code
 //                          rides the FRAGMENT, so it is never sent to a server in a request line.
@@ -72,12 +78,14 @@ export type Route =
   | { view: 'home'; section: string | null; item?: string }
   | { view: 'graphic'; id: string }
   | { view: 'control'; id: string }
-  | { view: 'production'; id: string; sub?: ProductionSub }
+  /** `obs`: with the playout panel and its OBS steps open. */
+  | { view: 'production'; id: string; sub?: ProductionSub; obs?: true }
   /** `id` null: the permanent link, whose production is the profile's pick (AC-9). */
   | { view: 'dock'; id: string | null }
   | { view: 'multiview'; id: string }
   | { view: 'operate'; id: string }
   | { view: 'phone'; id: string }
+  | { view: 'draw'; picture: boolean }
   | { view: 'join-team'; code: string }
   | { view: 'video' }
   | { view: 'new'; design?: string | null; step?: string | null };
@@ -103,13 +111,15 @@ export function parseRoute(hash: string): Route {
       if (!parts[1]) return { view: 'home', section: 'productions' };
       return parts[2] === 'data' || parts[2] === 'audience' || parts[2] === 'host'
         ? { view: 'production', id: parts[1], sub: parts[2] }
-        : { view: 'production', id: parts[1] };
+        : { view: 'production', id: parts[1], ...(parts[2] === 'obs' && { obs: true as const }) };
     case 'dock':
       return { view: 'dock', id: parts[1] ?? null };
     case 'operate':
       return parts[1] ? { view: 'operate', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'phone':
       return parts[1] ? { view: 'phone', id: parts[1] } : { view: 'home', section: 'productions' };
+    case 'draw':
+      return { view: 'draw', picture: parts[1] === 'picture' };
     case 'multiview':
       return parts[1] ? { view: 'multiview', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'join-team':
@@ -147,13 +157,15 @@ export function routeHash(route: Route): string {
     case 'production':
       return route.sub
         ? `#/production/${encodeURIComponent(route.id)}/${route.sub}`
-        : `#/production/${encodeURIComponent(route.id)}`;
+        : `#/production/${encodeURIComponent(route.id)}${route.obs ? '/obs' : ''}`;
     case 'dock':
       return route.id ? `#/dock/${encodeURIComponent(route.id)}` : '#/dock';
     case 'operate':
       return `#/operate/${encodeURIComponent(route.id)}`;
     case 'phone':
       return `#/phone/${encodeURIComponent(route.id)}`;
+    case 'draw':
+      return route.picture ? '#/draw/picture' : '#/draw';
     case 'multiview':
       return `#/multiview/${encodeURIComponent(route.id)}`;
     case 'join-team':

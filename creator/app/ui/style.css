@@ -69,6 +69,13 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #needed .ways { grid-area: 1 / 2 / 3 / 3; flex-direction: column; justify-content: center; }
 #needed #agents > button { align-self: flex-start; }
 #without { margin-left: -13px; color: var(--dim); }
+#browser:not([hidden]) { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px; }
+#agents .row:has(.steps) { flex-wrap: wrap; }
+#agents .steps { grid-column: 1 / -1; flex: 1 1 100%; min-width: 0; padding-top: 8px; white-space: normal; font-size: 13px; }
+.steps ol { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.steps .line { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.steps code { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; background: var(--raised); color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; user-select: all; }
+.steps > .quiet { margin: 6px 0 0 -13px; }
 
 #work { flex: 1; min-height: 0; display: flex; }
 #chat { width: clamp(300px, 27%, 400px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
@@ -129,6 +136,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 .work.good { color: var(--green); }
 .work.ask { color: var(--amber); }
 .work.bad { color: var(--red); }
+#noagent { margin: 0 16px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--mid); }
 #write { margin: 0 16px 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--edge); border-radius: 14px; background: var(--input); }
 #write:focus-within { border-color: var(--dim); }
 #message { border: 0; padding: 0; resize: none; background: none; outline: none; max-height: 200px; field-sizing: content; min-height: 42px; }
@@ -137,7 +145,6 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #style { display: inline-flex; flex: 0 3 auto; justify-content: flex-start; min-width: 31px; }
 #versions { display: inline-flex; flex: none; }
 #versions[aria-pressed=true] { background: var(--amber-ground); color: var(--amber); }
-#nobody { background: var(--amber-ground); color: var(--amber); }
 #style span { overflow: hidden; text-overflow: ellipsis; }
 #write #agent { min-width: 62px; }
 /* No room for a word of it beside Stop or the three versions: the icon alone. */
@@ -146,6 +153,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #write { container-type: inline-size; }
 @container (max-width: 300px) {
   #write > .row { gap: 4px; }
+  /* A short name such as “Opus 5.5” is whole. */
+  #write .chip { padding: 4px 6px; }
   #style span { display: none; }
   /* Stop takes its place while the agent works, when it cannot be changed anyway. */
   #write #agent:disabled { display: none; }
@@ -243,7 +252,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #glass { position: absolute; inset: 0; z-index: 1000; }
 #picture iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: none; color-scheme: light; }
 #fields { flex: none; display: flex; flex-direction: column; gap: 6px; }
-#fields > .row { flex: none; }
+#fields > .row { flex: none; flex-wrap: wrap; }
+#data { flex-wrap: wrap; min-width: 0; }
 #data select { padding: 4px 8px; font-size: 13px; max-width: 260px; }
 #data button { padding: 4px 9px; }
 #data span { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mid); }

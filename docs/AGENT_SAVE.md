@@ -603,6 +603,18 @@ under `x-noacg-operation`. It needs `graphics:create` and `graphics:update` (the
 - **Every personal copy** takes the new version, as the studio's Update would write each one
   (Update also replaces a copy's own script change, such as Connect data's own-reader removal).
 
+**The version before is kept** (#4849). `agent_replace_graphic_kept` (0206) runs the same replace and,
+in its transaction, puts the design it wrote over in the record's `previous`: `{ template, baseline?,
+origin?, replacedAt }`. One copy: a later replace takes the slot, and a replay, a refusal or the same
+design sent again leaves it. So do saves in a row: while the design written over is an agent's own
+save, less than an hour old and untouched since, the slot keeps the version before the first of them
+(only `replacedAt` moves). A save, rename or Restore by a person ends the row. Home's "Restore previous version" swaps the two, in the library only. An
+`unedited` update after a Restore is refused as edited in the studio (the restored design carries no
+design stamp); `--replace` works. A reviewer of
+a shared or delivered graphic never sees `previous`. Known limits: a version somebody liked between two saves
+in a row, without touching it, is not kept, a production's copy that differed from the library's is not kept, and
+the record grows by the size of the kept design (its pictures are references to stored files).
+
 **What reaches air.** No publication, live cue or `control_*` row is written. The outputs show the
 new version when the production is next published: with automatic updates off, at the operator's
 Publish changes; with them on, an open production page publishes the newer revision as it does any
@@ -613,7 +625,8 @@ offers its own Update there. Its own path, not a member of the set door's body, 
 without it answers 404 and a CLI never has a replace read as a save that makes a copy.
 
 **Rollback.** Revert the code: the route answers 404, which a CLI reports as `no-replace` with
-nothing saved. 0145 is one function; left in place it costs nothing. New versions already saved
+nothing saved. 0145 is one function; left in place it costs nothing. Without 0206 the API saves
+through 0145 and 0203 and keeps no version. New versions already saved
 stay as ordinary library records and copies.
 
 | Status | Code | When |
@@ -730,6 +743,13 @@ the reference the studio's own sync writes. A set that fits goes as it always di
    (none for a file the account has) and the storage used.
 2. Each part is a raw body of at most 4 MB, `?file=&type=&bytes=&part=`. The part that completes a file
    puts it together, and it is stored only when its content hash is its name.
+
+**Pictures written into the code.** An imported SVG carries its pictures inside `template.html`. When its
+html or css is over the record's limit, the bridge's `graphicDoc` takes the largest ones out as files, as
+a publish does (`src/assets/embeddedMedia.ts`); a smaller graphic is recorded as it is. A picture whose
+data would not make a sound file (wrapped base64) stays, and the save is refused when that leaves
+the code over the limit. The item
+identity and a recorded digest describe the package, not this record.
 
 No limit moved: about 9 MB of files in one graphic (`noacg validate` refuses more, naming the largest,
 before anything is sent), one request 4 MB, one file 20 MB, one account what `storage_quotas` says, one team

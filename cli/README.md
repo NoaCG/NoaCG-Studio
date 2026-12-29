@@ -127,10 +127,11 @@ npx @noacg/cli save ./football-scoreboard
 | `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. `types <id> --sheet designs.jpg` draws one type's designs side by side. |
 | `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |
-| `fonts add "<family>" <dir>` | A Google font into the package: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
+| `fonts add "<family>" <dir>` | A Google font into the package, with its slanted faces where the artwork uses them: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
 | `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... [--resolution 1080x1920] --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). It is 1920x1080 unless `--resolution` says otherwise. |
 | `scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic with exactly the fields you declare. |
 | `scaffold --svg <file.svg> [--as <type>] [--name N] --out <dir>` | Your own SVG artwork, imported as the studio imports it: the layer names, then the drawing itself, decide the fields and any behaviour. `--as quiz` (or `score`, `vote`, `none`...) says what it is when you know. A live vote board (layers `Question`, `Option 1`, `Bar 1` drawn at full length, `Vote count`) gets the Question, Options and Vote count fields and draws each bar at its share; a layer named `QR` draws the `Join link` field as a QR code. The naming rules are in the studio's SVG guide. |
+| `psd <file.psd> --out <dir> [--artboard "<name>"]` | Your own Photoshop file as an SVG with the same layers, for `scaffold --svg`. Texts and one-colour shapes stay editable, the rest become pictures. It also writes Photoshop's finished picture and a report: what each layer became, and whether the graphic looks the same. Clipping, drawn masks and effects are not kept yet, and the report names them. The file stays on your computer. `--list` shows its size and artboards. |
 | `picture <file> <dir>` | Copies a picture you or your agent made into the graphic's `images/` folder and prints the path to use, its size and the size limits. PNG, JPEG, WebP or GIF; it never replaces a file. A PNG or JPEG over 500 kB is written as WebP, with its transparency and at most 2160 pixels on its shorter side. |
 | `validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir>]` | The static gate + the live runtime bench, every finding as a teaching line, readiness rows, how much text each line takes, optional off/on-air/stress frames - and the package's generated half regenerated from the sources. Third-party OGraf packages: manifest conformance + a host-driven lifecycle check. |
 | `inspect <dir\|zip>` | The operator surface NoaCG derives from the graphic's own contract (inputs, buttons, steps). |
@@ -190,7 +191,8 @@ read and write packages wherever your account can. These options narrow that:
   path or through a link, is refused, and a relative path starts there. It guards against a path
   that leads out, not against another program on your computer that swaps files while it works.
 - With `--root`, `scaffold` also imports an SVG drawing from that folder (`svg`, `as` and `fill`, the
-  terminal's `--svg`, `--as` and `--fill`). A server without it does not offer that.
+  terminal's `--svg`, `--as` and `--fill`), `psd` converts a Photoshop file there and `fonts` adds a
+  Google font to a package there. A server without it does not offer these.
 - `--pictures-from <dir>`, beside `--root`, names a folder outside it that `picture` may copy from,
   such as the one your agent's image tool saves to. Repeat it for more folders. Nothing else is read
   there and nothing is written there.

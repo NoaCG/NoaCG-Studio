@@ -106,20 +106,19 @@ test('a pack whose rundown storage refuses says so and leaves nothing of itself 
   await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(10);
 
-  // Storage that refuses the removal as well: the message says so, and what stays is whole.
+  // Storage that refuses the removal as well: the message says what is left, and no production is.
   await page.goto('/app#/home/productions');
   await expect(card).toBeVisible();
   const before = await kept(page);
   await refuse(1, true);
   await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
-  await expect(card).toContainText('is still on Home');
+  await expect(card).toContainText(`New graphics still in the library: ${before.graphics.length}.`);
   const after = await kept(page);
-  expect(after.pooled).toHaveLength(2);
+  expect(after.pooled).toEqual(before.pooled);
   expect(after.graphics).toHaveLength(2 * before.graphics.length);
-  expect(after.graphics).toEqual(after.pooled.flat().sort());
 });
 
-test('a set whose earlier write was refused is taken back, also when a later one was stored', async ({ page }) => {
+test('a set with one refused edit in it stores nothing of its production', async ({ page }) => {
   await page.goto('/app#/home/productions');
   await expect(page.getByTestId('import-pack-card')).toBeVisible();
   const error = await page.evaluate(async () => {
@@ -131,7 +130,7 @@ test('a set whose earlier write was refused is taken back, also when a later one
       if (!String(value).includes('"loudnessTarget":-20')) return put.call(this, value, key);
       throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
     };
-    // The second write is made again on what the database holds, so it is stored without the first.
+    // The production is stored once, with every edit in it.
     const finish = (id: string) => {
       S.setShowLoudnessTarget(id, -20);
       S.setFieldBindings(id, [{ graphic: 'Strap', fieldId: 'f0', path: 'home.name' }]);
@@ -140,7 +139,7 @@ test('a set whose earlier write was refused is taken back, also when a later one
     return saveTemplateSetToProduction(set, 'Set', { kind: 'new', name: 'Evening' }, undefined, { finish }).then(() => null, (e: Error) => e.message);
   });
   expect(error).toMatch(/storage is full/i);
-  expect(error).not.toContain('still on Home');
+  expect(error).not.toContain('still in the library');
   expect(await kept(page)).toEqual({ graphics: [], pooled: [] });
 });
 

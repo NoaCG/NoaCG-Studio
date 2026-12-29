@@ -130,7 +130,9 @@ test('every catalog graphic emits a manifest that satisfies the OGraf v1 schema,
           const prop = manifest.schema.properties[field.field];
           if (!prop) continue;
           const drawn = prop.v_spx ? prop.v_spx.ftype : prop.type === 'boolean' ? 'checkbox' : prop.type === 'number' ? 'number' : 'textfield';
-          if (drawn !== field.ftype) failures.push(`${template.name} (SPX import): ${field.field} is a ${field.ftype}, SPX draws a ${drawn}`);
+          // SPX's number box loses a typed comma, so a number is drawn as a text box (#4945).
+          const wanted = field.ftype === 'number' ? 'textfield' : field.ftype;
+          if (drawn !== wanted || (field.ftype === 'number' && prop.type !== 'number')) failures.push(`${template.name} (SPX import): ${field.field} is a ${field.ftype}, SPX draws a ${drawn}`);
           if (field.ftype === 'dropdown' && JSON.stringify(prop.v_spx?.items) !== JSON.stringify((field.items ?? []).map((i) => ({ text: i.text, value: i.value })))) {
             failures.push(`${template.name} (SPX import): ${field.field}'s dropdown items differ`);
           }
@@ -771,19 +773,66 @@ test('values SPX 1.4.1 escaped reach the graphic as typed, and values from any o
     await spx.updateAction({ data: { f0: 'none', f1: 'none' } });
     const cleared = read(spx);
     const empty = read(await mount({ data: { f0: 'none', f1: 'none' }, rundownData: { fields: [] } }));
+    // An emptied field is left out of a rundown item's data (issue #4935); the item's id says so.
+    const emptied = read(await mount({ data: { epochID: '1' }, rundownData: { fields: [] } }));
+    const example = read(await mount({ data: { epochID: '1' } }));
     // Any other renderer sends no rundownData: what it sends is what the graphic gets.
     const other = await mount({ data: loaded });
     const otherRead = read(other);
     await other.updateAction({ data: { f1: 'none' } });
-    return { afterLoad, afterUpdate, cleared, empty, other: otherRead, otherNone: read(other).logo };
+    return { afterLoad, afterUpdate, cleared, empty, emptied, example, other: otherRead, otherNone: read(other).logo };
   }, { origin: mark.origin, loaded, updated: updatedSent });
   expect(result.afterLoad).toEqual({ caption: typed.f0, logo: `${mark.origin}/images/Q&A.png` });
   // Undone once only, so text typed as entities comes back as typed.
   expect(result.afterUpdate).toEqual({ caption: updated.f0, logo: `${mark.origin}/images/Q&A.png` });
   expect(result.cleared).toEqual({ caption: 'none', logo: null });
   expect(result.empty).toEqual({ caption: 'none', logo: null });
+  expect(result.emptied).toEqual({ caption: '', logo: null });
+  expect(result.example.caption).not.toBe('');
   expect(result.otherNone).toBe('none');
   expect(result.other).toEqual({ caption: loaded.f0, logo: `${mark.origin}/images/Q&amp;A.png` });
+});
+
+test('a figure typed in SPX is read by the OGraf graphic, and one from any other host is as sent', async ({ page }) => {
+  // Issue #4945: SPX draws the number as a text field, so 52,3 arrives as typed.
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const [score] = await serveCatalogPackages(page, ['House Scorebug']);
+  await spxLikeHost(page, score.origin, SPX_RENDERER_RULES);
+  const result = await page.evaluate(async (origin) => {
+    type Driver = HTMLElement & { load(p: unknown): Promise<unknown>; updateAction(p: unknown): Promise<unknown> };
+    const mod = await import(`${origin}/graphic.mjs`);
+    customElements.define('spx-figure-under-test', mod.default);
+    const shown = async (load: Record<string, unknown>) => {
+      const el = document.createElement('spx-figure-under-test') as Driver;
+      document.getElementById('div1')!.appendChild(el);
+      await el.load({ renderType: 'realtime', data: { f1: '52,3' }, ...load });
+      const read = () => graphicBody(el).querySelector('#f1')!.textContent;
+      const first = read();
+      await el.updateAction({ data: { f1: '1 234,5' } });
+      return [first, read()];
+    };
+    return { spx: await shown({ rundownData: { fields: [] } }), other: await shown({}) };
+  }, score.origin);
+  expect(result).toEqual({ spx: ['52.3', '1234.5'], other: ['52,3', '1 234,5'] });
+});
+
+test('an OGraf number whose default is 0 is not taken for emptied, because SPX leaves an untouched 0 out too', async ({ page }) => {
+  // SPX reads an OGraf default as `prop.default || ''` (issue #4935). A default that is not a
+  // number is written to the manifest as 0.
+  await page.goto('/app');
+  const list = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const template = variantById('sb05')!.create({});
+    const numbers = ['0', '', '52,3', '5', '-2'].map((value, i) => ({ field: `n${i}`, ftype: 'number' as const, title: 'Number', value }));
+    const zip = await ografTarget.build({ ...template, fields: [{ field: 'f0', ftype: 'textfield', title: 'Text', value: '0' }, ...numbers] }, { graphicUsage: 'live' });
+    const code = await zip.file(Object.keys(zip.files).find((n) => n.endsWith('graphic.mjs'))!)!.async('string');
+    return ['SPX_EMPTIABLE', 'SPX_NUMBERS'].map((name) => new RegExp(`const ${name} = (.*);`).exec(code)![1]);
+  });
+  expect(JSON.parse(list[0])).toEqual(['f0', 'n3', 'n4']);
+  // The figures SPX's text boxes hold are read, and an example with a comma airs as drawn (#4945).
+  expect(JSON.parse(list[1])).toEqual({ n0: [], n1: [], n2: ['52,3'], n3: [], n4: [] });
 });
 
 test("SPX 1.4.1's custom-action buttons reach the graphic through the package's handler, on the item's own layer", async ({ page }) => {
