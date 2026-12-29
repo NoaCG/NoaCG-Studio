@@ -337,6 +337,25 @@ function actionDurations(template: SpxTemplate, stepCount: number, actionIds: st
   ];
 }
 
+/** The clip DaVinci Resolve makes of a graphic nobody has trimmed yet: at least this long, and
+ *  never without this much time to read it between the entrance and the exit. */
+const CLIP_SECONDS = 6;
+const CLIP_READ_SECONDS = 3;
+
+/**
+ * The clip length DaVinci Resolve reads from its vendor block, in seconds (measured in 21.2.2:
+ * without it the clip is the entrance and exit alone, about two seconds). Only a starting length:
+ * the exit follows when the clip is trimmed. A graphic that leaves by itself gets the time that
+ * takes, its hold included. Whole seconds, rounded up, so no exit is cut short.
+ */
+function clipSeconds(template: SpxTemplate): number {
+  const data = parseAnimData(template.js);
+  if (!data || data.steps.length < 2) return CLIP_SECONDS;
+  const [play, stop] = actionDurations(template, 1, []).map((action) => Number(action.duration) / 1000);
+  if (timedOutMs(template) !== null) return Math.ceil(play);
+  return Math.max(CLIP_SECONDS, Math.ceil(play + CLIP_READ_SECONDS + stop));
+}
+
 /**
  * `renderRequirements` — the canvas and frame rate the graphic was AUTHORED for. Declared as
  * `ideal` rather than `exact`: the spec treats these as matching constraints, and an exact
@@ -562,6 +581,7 @@ export function buildOgrafManifest(
     ...(opts.noacg ? { v_noacg: opts.noacg } : {}),
     ...(hasSounds ? { v_noacg_audio: { version: 1, requires: 'web-audio', receivingHostRehearsal: true } } : {}),
     v_spx: spxManifestHint(template),
+    ...(usage !== 'live' ? { v_bmd: { duration: clipSeconds(template) } } : {}),
   };
 }
 

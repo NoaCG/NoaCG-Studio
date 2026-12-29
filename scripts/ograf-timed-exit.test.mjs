@@ -6,7 +6,7 @@
 // same timed exit, so its manifest declares the standard's `stepCount: 0` (playAction animates in
 // and out by itself), its playAction lasts the entrance, the hold and the exit, and the `v_spx`
 // block hands SPX the real out mode instead of `manual`. A graphic that waits or stays keeps its
-// steps. What the Graphic does on a renderer is e2e/ograf-lifecycle.spec.ts.
+// steps. A post-production export also carries the clip length DaVinci Resolve starts with. What the Graphic does on a renderer is e2e/ograf-lifecycle.spec.ts.
 //
 // Run: node --test scripts/ograf-timed-exit.test.mjs
 
@@ -79,6 +79,27 @@ test('a graphic that waits for Stop or stays keeps its steps and its out mode', 
     assert.equal(manifest.v_spx.out, out, `${out}/${steps}`);
   }
   assert.equal(playDuration(buildOgrafManifest(template({ out: 'manual' }))), 500, 'playAction is the entrance alone');
+});
+
+test('a post-production export says how long a clip DaVinci Resolve should start with (#5122)', () => {
+  const clip = (settings, js = ANIM, usage = 'post-production') => {
+    const manifest = buildOgrafManifest({ ...template(settings), js }, usage);
+    assert.deepEqual(validateOgrafManifest(manifest), []);
+    return manifest.v_bmd?.duration;
+  };
+  const slow = emitAnimRegion({
+    version: 2, root: '#box', speed: 1,
+    steps: [
+      { name: 'In', duration: 4.2, ease: 'none', layers: {} },
+      { name: 'Out', duration: 1, ease: 'none', layers: {} },
+    ],
+  });
+  assert.equal(clip({}), 6);
+  assert.equal(clip({}, ANIM, 'both'), 6);
+  assert.equal(clip({}, slow), 9, '4.2 s in, 3 s to read, 1 s out');
+  assert.equal(clip({ out: '1500' }), 3, 'one that leaves by itself: 0.5 s in, 1.5 s, 0.25 s out');
+  assert.equal(clip({ out: '20000' }), 21);
+  assert.equal(clip({}, ANIM, 'live'), undefined, 'the live manifest is as it was');
 });
 
 test('an out SPX does not know is sent as manual, never as written', () => {
