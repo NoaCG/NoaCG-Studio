@@ -716,8 +716,8 @@ The reader is today's reader of a shared Sheet, unchanged. New are only the perm
 *What the person is told before the press*
 
 5. The list says, before Google is asked: "Anyone who has its link can read all of it, hidden tabs and names not shown yet too. Leave out names that must stay private." and "What is typed in it goes on air at once, cell by cell". A Sheet has no Ctrl+S: a value goes out
-   when its cell is left. What belongs together outside a list goes out as it stands; an unfinished row holds a list whose rows were all complete when it was made, as in part 3.
-6. The first tab of the Sheet has words for Google Sheets: nothing about Ctrl+S, AutoSave or Enable Editing. They say to empty a row, never to delete or insert one, and what rule 15 says.
+   when its cell is left. What belongs together outside a list goes out as it stands; an unfinished row of a list holds that list, as in part 3.
+6. The first tab of the Sheet has words for Google Sheets: nothing about Ctrl+S, AutoSave or Enable Editing. They say to empty a row, never to delete or insert one, and what rule 15 says. A kit's first tab without words on files gets them under its own.
 
 *Making it*
 

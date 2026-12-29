@@ -164,9 +164,7 @@ test('every kit’s workbook says nothing of files in a Sheet, and only its word
     const [was, now] = await Promise.all([parseWorkbook(bytes), forGoogle(bytes).then(parseWorkbook)]);
     const said = now.sheets[0].rows.flat().join('\n');
     assert.doesNotMatch(said, /\bfile\b|Excel|Ctrl|AutoSave|\bSave\b/, path);
-    assert.match(said, /Do not insert or delete rows/);
-    assert.match(said, /Anyone who has its link/);
-    assert.match(said, /A value you emptied may wait/);
+    for (const once of [/In Google Sheets/g, /Do not insert or delete rows/g, /Anyone who has its link/g, /A value you emptied may wait/g, /A cell counts when you leave it/g]) assert.equal(said.match(once)?.length, 1, `${path} ${once}`);
     assert.deepEqual(now.sheets.slice(1), was.sheets.slice(1), path);
   }
 });
