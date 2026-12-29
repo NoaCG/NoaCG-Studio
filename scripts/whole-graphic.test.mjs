@@ -268,6 +268,58 @@ test('a press for a lost name is remembered although a number moved on meanwhile
   assert.deepEqual(await w.read({ ...MILL, District: NA, Counted: '84', Candidates: 'Ola Berg, 999' }), { Candidates: 'Ola Berg, 999' });
 });
 
+test('a press for a broken list does not let a name through that is lost at the next read', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA });
+  w.press();
+  const next = { District: NA, Counted: '5', Candidates: 'Quay person, 7' };
+  assert.deepEqual(await w.read(next), {});
+  assert.deepEqual(w.says(), ['District keeps its old values until B2 (#N/A) is fixed']);
+  assert.ok(!(shownKey('District') in w.state.snapshot));
+});
+
+test('what lets one graphic go does not let another go: a name typed by hand, and another lost name', async () => {
+  const w = world({ ...DISTRICT, Player: [['Player', 'text'], ['Bio', 'text'], ['Goals', 'number']] });
+  await w.read({ ...HARBOUR, Player: 'Ann', Bio: 'Ann bio', Goals: '1' });
+  const next = { ...MILL, Candidates: NA, Player: NA, Bio: 'Bo bio', Goals: '9' };
+  await w.read(next);
+  w.type('District', 'Mill ward');
+  assert.deepEqual(await w.read(next), { District: 'Mill ward', Counted: '82.5' });
+  assert.deepEqual(w.says(), ['Player keeps its old values until B5 (#N/A) is fixed']);
+
+  const bug = world({ Scorebug: SCOREBUG });
+  const lions = { 'Team A': 'Lions', 'Score A': '1', 'Team B': 'Bears', 'Score B': '2', Clock: '8:00', Sponsor: 'Acme' };
+  await bug.read(lions);
+  await bug.read({ ...lions, 'Team A': NA, Sponsor: 'Bolt' });
+  bug.press();
+  assert.deepEqual(await bug.read({ ...lions, 'Team A': NA, Sponsor: 'Core' }), { Sponsor: 'Core' });
+  assert.deepEqual(await bug.read({ ...lions, 'Team B': NA, Sponsor: 'Dyno' }), {}, 'the press was for the first team');
+});
+
+test('a press on a page that is one read behind counts, also when a list has moved on', async () => {
+  const w = world({ Player: [['Player', 'text'], ['Bio', 'text'], ['Games', 'lines']] });
+  await w.read({ Player: 'Ann', Bio: 'Ann bio', Games: 'Ann, 1' });
+  await w.read({ Player: NA, Bio: 'Bo bio', Games: 'Bo, 1' });
+  const older = w.state.status.waiting.writes;
+  await w.read({ Player: NA, Bio: 'Bo bio', Games: 'Bo, 2' });
+  w.put(older);
+  assert.deepEqual(await w.read({ Player: NA, Bio: 'Bo bio', Games: 'Bo, 2' }), { Bio: 'Bo bio', Games: 'Bo, 2' });
+  assert.equal(w.state.status.waiting, undefined);
+});
+
+test('a press that lands while the sheet is being read counts, also when that read fails', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA });
+  w.press();
+  await w.read(null);
+  assert.equal(w.state.status.waiting, undefined);
+  w.type('Counted', '83');
+  assert.deepEqual(await w.read({ ...MILL, Candidates: NA }), {});
+  assert.equal(getPath(w.tree, 'sheet.s1.values.Counted'), '83');
+});
+
 test('a lost name let through does not ask again until it was read once', async () => {
   const w = world(DISTRICT);
   await w.read(HARBOUR);
@@ -275,7 +327,7 @@ test('a lost name let through does not ask again until it was read once', async 
   await w.read(lost);
   w.press();
   await w.read(lost);
-  assert.equal(w.state.snapshot[shownKey('District')], '1');
+  assert.equal(w.state.snapshot[shownKey('District')], 'sheet.s1.values.District');
   assert.ok(!Object.keys(w.writes).some((key) => key.includes('#')), 'the note is no value');
   assert.deepEqual(await w.read({ ...lost, Candidates: 'Ola Berg, 995' }), { Candidates: 'Ola Berg, 995' });
   assert.deepEqual(await w.read({ ...lost, Candidates: 'Ola Berg, 996' }, { blind: true }), { Candidates: 'Ola Berg, 996' });
@@ -485,6 +537,24 @@ test('published and paused: the press works, and what the operator corrects afte
   await show.advance(5000);
   await show.advance(5000);
   assert.equal(show.values().Counted, '83');
+  a.reader.stop();
+});
+
+test('published and paused: a press for a broken list does not let a lost name through at Resume', async () => {
+  const show = publishedShow(csvOf({ ...MILL, Candidates: NA }));
+  const a = show.page('A', 'key-1');
+  await show.advance(0);
+  await show.advance(5000);
+  a.paused = true;
+  await show.advance(5000);
+  await a.press();
+  assert.equal(a.status.waiting, undefined);
+  show.csv = csvOf({ District: NA, Counted: '5', Candidates: 'Quay person, 7' });
+  a.paused = false;
+  await show.advance(5000);
+  await show.advance(5000);
+  assert.deepEqual(show.values(), { ...MILL, Candidates: HARBOUR.Candidates });
+  assert.equal(a.status.waiting?.graphics.length, 1);
   a.reader.stop();
 });
 

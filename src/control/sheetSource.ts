@@ -37,7 +37,7 @@
 import { fillList, STARTER_HEADERS, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
 import { isTableSheet, tableCells, type TableCell } from './sheetTable.js';
 import { parseDelimited } from '../model/csv.js';
-import { shownKey, waitingGraphics, waitingWords, type FollowedGraphic, type Waiting } from './wholeGraphic.js';
+import { namesNote, shownKey, waitingGraphics, waitingWords, type FollowedGraphic, type Waiting } from './wholeGraphic.js';
 import { isSourcePath, mergePatch, patchForPath, sourcePrefix, type JsonObject, type OfferedValue } from '../model/productionData.js';
 
 export { isSourcePath, sourceIdOf, sourcePaths, sourcePrefix } from '../model/productionData.js';
@@ -889,7 +889,7 @@ function letThrough(held: SheetReadState, shown: ((path: string) => string | und
   const { waiting, ...status } = held.status;
   if (!waiting || !shown || Object.keys(waiting.writes).length === 0 || Object.entries(waiting.writes).some(([path, text]) => shown(path) !== text)) return held;
   const said = new Set(waitingWords(waiting));
-  const notes = Object.fromEntries(waiting.graphics.map((w) => [shownKey(w.graphic), '1']));
+  const notes = Object.fromEntries(waiting.graphics.filter((w) => w.lost).map((w) => [shownKey(w.graphic), namesNote(w)]));
   return { ...held, snapshot: { ...held.snapshot, ...waiting.writes, ...notes }, status: { ...status, problems: status.problems.filter((p) => !said.has(p)) } };
 }
 
