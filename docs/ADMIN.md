@@ -411,8 +411,10 @@ Downloads per version are kept per day in `release_downloads` (migration 0210) b
   the day before means the file was replaced, and a withdrawn file keeps its last row.
 - **The command line tool:** npm's count of the last seven days per version, and of each day for all
   versions. It includes automatic installs, mirrors that copy each new version and our own runs.
-- **The Claude Code and Codex plugins:** nobody counts them. They are fetched straight from the
-  repository, and the repository's clone count is almost all our own CI.
+  The weekly rows overlap: do not add them up or subtract them.
+- **The Claude Code and Codex plugins:** nobody counts their installs. They are fetched straight
+  from the repository, whose clone count is mostly automated. Part of their use shows in the
+  command line tool's count, because they fetch it from npm when it is not installed.
 
 ## 7. Migrations
 
