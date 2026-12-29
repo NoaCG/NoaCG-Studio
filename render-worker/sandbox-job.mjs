@@ -18,6 +18,8 @@
 // Failures report 'render_failed', except Blob problems, which report 'upload_failed' -
 // a misconfigured store is an ops fault, not a broken graphic, and the two need telling
 // apart at a glance.
+// Only a status poll reads that file, so the end of the job is also reported to
+// api/render/complete (reportEnd): with the page closed, nobody polls.
 // Only @remotion/renderer, @vercel/blob, and node builtins are available in the sandbox,
 // so the PNG-sequence zip is hand-rolled (no jszip dependency).
 
@@ -25,7 +27,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSy
 import path from 'node:path';
 
 const [manifestPath, progressPath, blobPath] = process.argv.slice(2);
-const JOB_DIR = '/vercel/sandbox/noacg-job';
+const JOB_DIR = path.dirname(manifestPath);
 const SERVE_URL = '/vercel/sandbox/remotion-bundle';
 
 let lastWrite = 0;
@@ -62,6 +64,7 @@ const OUT = {
   'png-sequence': { ext: 'zip', contentType: 'application/zip' },
 };
 
+let end;
 try {
   mkdirSync(JOB_DIR, { recursive: true }); // ensure the progress/output dir before first write
   writeProgress({ state: 'provisioning', progress: 0 }, { force: true });
@@ -162,11 +165,38 @@ try {
     { state: 'complete', progress: 1, renderedFrames: totalFrames, totalFrames, outputBytes: size, blobUrl: blob.url, contentType: out.contentType },
     { force: true },
   );
+  end = { ok: true, blobUrl: blob.url, bytes: size, contentType: out.contentType };
 } catch (err) {
   const message = err instanceof Error ? err.message : String(err);
   const code = err?.progressCode ?? 'render_failed';
-  writeProgress({ state: 'failed', progress: 0, error: { code, message: message.slice(0, 2000) } }, { force: true });
-  process.exit(1);
+  const error = { code, message: message.slice(0, 2000) };
+  writeProgress({ state: 'failed', progress: 0, error }, { force: true });
+  end = { ok: false, error };
+}
+await reportEnd(end);
+process.exit(end.ok ? 0 : 1);
+
+/** Tell the service the job has ended, so it is recorded and this sandbox is stopped - usually
+ *  before the answer arrives. Never throws: the progress file still holds the result, and a
+ *  report that does not get through leaves the job to polling and the sandbox to its timeout. */
+async function reportEnd(result) {
+  const url = process.env.NOACG_COMPLETE_URL;
+  if (!url) return;
+  for (const waitMs of [0, 5_000, 20_000]) {
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-render-worker-secret': process.env.NOACG_WORKER_SECRET ?? '' },
+        body: JSON.stringify({ jobId: process.env.NOACG_JOB_ID, ...result }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.ok) return;
+      console.error('completion report refused:', res.status);
+    } catch (err) {
+      console.error('completion report failed:', err instanceof Error ? err.message : err);
+    }
+  }
 }
 
 /** Zip a directory of renderFrames output as frame-00000.png … — STORE (no compression),
