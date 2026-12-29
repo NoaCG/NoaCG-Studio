@@ -2,6 +2,7 @@
 // test/shows, as a real agent would: the running order first, then graphic by graphic, each looked at.
 //   STAND_IN_SHOW   the folder of one built show, with `first` and `second` in it (test/shows/make.mjs)
 //   STAND_IN_WAY    one thing to do otherwise: see WAYS
+//   STAND_IN_LIST   ends its turn after the running order, as Creator asks for, and goes on after the answer
 //   STAND_IN_PAUSE  milliseconds before each graphic, so that somebody can watch the set grow
 // What it does follows from the project and the message: an empty project gets the show, "Make the rest" gets
 // what is missing, the request of `second` gets the second version, and anything else gets an answer only.
@@ -80,12 +81,14 @@ async function graphic(sessionId, version, { folder }, { spoil, unseen } = {}) {
 
 /** The first request. @returns how the turn ended */
 async function deliver(sessionId) {
+  const listed = process.env.STAND_IN_LIST && fs.existsSync(path.join(project, 'rundown.json'));
   const rundown = orderOf('first');
   if (way === 'other-name') {
     const wrong = show.graphics.at(-1).name;
     rundown.cues = rundown.cues.map((one) => (one.graphic === wrong ? { ...one, graphic: `${wrong} 2` } : one));
   }
-  if (!['no-order', 'order-last'].includes(way)) await order(sessionId, rundown);
+  if (!listed && !['no-order', 'order-last'].includes(way)) await order(sessionId, rundown);
+  if (process.env.STAND_IN_LIST && !listed) return 'end_turn';
   const half = Math.ceil(show.graphics.length / 2);
   for (const [i, one] of show.graphics.entries()) {
     if (stopped) return 'cancelled';

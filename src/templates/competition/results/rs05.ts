@@ -133,11 +133,11 @@ export const rs05: TemplateVariant = defineResultsVariant(
 }
 
 /* The spotlight is a machine state: the selected tile brightens and takes an accent ring. */
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.42;
 }
 
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
   background: rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 0 0 calc(3px * var(--scale)) var(--accent);

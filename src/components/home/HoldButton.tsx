@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createHold, HOLD_MS } from '../../control/phonePresses';
+import './HoldButton.css';
 
 const IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (timer: unknown) => window.clearTimeout(timer as number) };
 
-/** A button of the phone page that takes a one second hold (docs/work-specs/phone-page/spec.md D8). A tap
- *  does nothing, and a finger that leaves the button ends the hold. */
-export default function HoldButton({ label, prefix = 'Hold: ', className, disabled, onHold, testId }: { label: string; prefix?: string; className?: string; disabled?: boolean; onHold: () => void; testId: string }) {
+/** A button of the phone page and the Live dock that takes a one second hold (docs/work-specs/phone-page/spec.md D8). A tap
+ *  does nothing, and a finger that leaves the button ends the hold. `mark`: what its last press came to. */
+export default function HoldButton({ label, prefix = 'Hold: ', className, disabled, onHold, testId, title, mark }: { label: string; prefix?: string; className?: string; disabled?: boolean; onHold: () => void; testId: string; title?: string; mark?: Record<string, string | undefined> }) {
   const done = useRef(onHold);
   done.current = onHold;
   const [holding, setHolding] = useState(false);
@@ -47,7 +48,9 @@ export default function HoldButton({ label, prefix = 'Hold: ', className, disabl
       }}
       onKeyUp={up}
       onBlur={up}
+      title={title}
       data-testid={testId}
+      {...mark}
     >
       {prefix}{label}
     </button>

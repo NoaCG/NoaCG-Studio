@@ -2286,7 +2286,7 @@ test('docs skill prints the procedure without its front matter, for a session wi
 // validate finding that fires only on a declared live operation left unmet. Both rules live in the
 // app's src (the bridge runs them), read here directly: Node strips the types.
 const { livePanel } = await import('../../src/control/livePanel.ts');
-const { missingLiveControls } = await import('../../src/validation/liveControlsCheck.ts');
+const { clearedButNeverStarted, missingLiveControls, teamNamesOnButtons } = await import('../../src/validation/liveControlsCheck.ts');
 const { describeInspection } = await import('../dist/commands/inspect.js');
 
 const select = (key, label, values) => ({ key, label, kind: 'select', defaultValue: values[0], options: values.map((v) => ({ label: v, value: v })) });
@@ -2405,6 +2405,34 @@ test('validate never flags a prep field for having no control: Answers shown, a 
   assert.deepEqual(live(machine(['pause', 'resume'], [{ event: 'pause' }, { event: 'resume' }]), ['f0', 'f2']), []);
   // A score with no +1 control: its number already has the derived stepper.
   assert.deepEqual(live(machine([]), ['f0', 'f4']), []);
+});
+
+test('validate says when the buttons name the teams in more than one way, or by the name typed now', () => {
+  const text = (field, title, value) => ({ field, title, value, ftype: 'textfield' });
+  const teams = [text('f0', 'Home team', 'Kettula Foxes'), text('f1', 'Away team', 'Rantasuo Icebreakers'), text('f2', 'Status', 'Final')];
+  const found = (labels, fields = teams) => teamNamesOnButtons(machine([], labels.map((label) => ({ event: 'x', label }))), fields).map((i) => i.message);
+  // As one set of buttons came out: two words for the same empty field, and a short name written out.
+  const [mixed, ...more] = found(['Goal {f0|A}', 'Goal {f1|B}', '-1 {f0|Home}', '-1 {f1|Away}', 'Clear KET 1', 'Clear RAN 1']);
+  assert.equal(more.length, 0);
+  assert.match(mixed, /in 3 ways: "Goal A", "-1 Home", "Clear KET 1"/);
+  assert.match(found(['Goal Kettula Foxes', 'Goal Rantasuo Icebreakers'])[0], /^The button "Goal Kettula Foxes" names a team by the name typed now/);
+  // One way, only one side, or words that name no team.
+  for (const labels of [['Goal {f0|A}', 'Goal {f1|B}', '-1 {f0|A}', '-1 {f1|B}', 'Clear {f0|A} 1'], ['Home +1', 'Away +1', 'Plan A'], ['Final', 'Interval', 'Reset KET'], []]) {
+    assert.deepEqual(found(labels), [], labels.join());
+  }
+  // Letters that stand for answers are no teams.
+  assert.deepEqual(found(['Lock A', 'Lock B', 'Home +1', 'Away +1'], [...teams, text('f5', 'Answer A', 'Oslo')]), []);
+});
+
+test('validate says when a button clears something timed and only typing starts it', () => {
+  const fields = [{ field: 'f6', title: 'Penalty 1: number', value: '', ftype: 'number' }, { field: 'f7', title: 'Penalty 1: time left', value: '2:00', ftype: 'textfield' }];
+  const found = (...controls) => clearedButNeverStarted(machine([], controls), fields).map((i) => i.message);
+  const clear = { event: 'clear', label: 'Clear 1', set: { f6: '', f7: '2:00' } };
+  assert.match(found(clear)[0], /"Clear 1" clears "Penalty 1: number" and its time, but no button starts it/);
+  assert.deepEqual(found(clear, { event: 'penalty', label: 'Penalty 1', payload: ['f6'], set: { f7: '2:00' } }), []);
+  // A text without a time of its own comes back whenever it is typed again.
+  assert.deepEqual(found({ event: 'clear', set: { f6: '' } }), []);
+  assert.deepEqual(found({ event: 'reset', set: { f7: '20:00' } }), []);
 });
 
 test('scaffold --svg prints each mapping box as bound, filled with its reason, or the name that would fill it', () => {

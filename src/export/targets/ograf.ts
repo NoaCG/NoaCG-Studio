@@ -36,7 +36,7 @@ import type { ControlEntry } from '../../model/library';
 import type { ExportTarget, GraphicUsage } from '../registry';
 import { componentHashOf } from './ografImport';
 import { buildStarterInto, spxLayerFor, withPlayoutLayer } from './spxStarter';
-import { SPX_TYPED_JS } from '../spxText';
+import { emptiableFields, keepsNoFileWord, SPX_TYPED_JS } from '../spxText';
 import { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage } from './ografSchema';
 
 export { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage };
@@ -1495,6 +1495,9 @@ function withPackagePaths(data) {
 // after a load() that carried SPX's own rundownData, which no other renderer sends, so values
 // from any other host are used exactly as sent.
 ${SPX_TYPED_JS}
+// The fields SPX leaves out when an operator emptied them (issue #4935). Not a number whose default
+// is 0: SPX leaves that one out untouched too, and the graphic's own 0 has to stay.
+const SPX_EMPTIABLE = ${JSON.stringify(emptiableFields(template.fields.filter((f) => schemaDefault(f) !== 0)))};
 
 // Non-real-time rendering runs in an isolated, virtual-clock document. The document is
 // recreated for every seek, so no prior playback, timer, GSAP state, or seek order can leak.
@@ -2300,7 +2303,7 @@ class Graphic extends HTMLElement {
   // A real-time payload as the template should get it: as typed when SPX escaped it, with the
   // file-list paths resolved inside the package.
   _asSent(data) {
-    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS) : data);
+    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS, ${keepsNoFileWord(template)}, SPX_EMPTIABLE) : data);
   }
 
   // True when the graphic's state machine says every group is back at its initial state.

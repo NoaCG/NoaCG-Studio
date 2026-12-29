@@ -100,6 +100,106 @@ test('B04 basic opacity preserves motion and survives history and reopening', as
   expect(refused).toContain('animated');
 });
 
+test('B04 typed text is kept when the text is left without Apply, and dropped by Cancel or Escape', async ({ page }) => {
+  await seed(page);
+  const title = async () => (await source(page)).fields.find(f => f.field === 'f0')!.value;
+  const layer = page.locator('.ef-track[data-selector="#f0"] .ef-layer');
+  const text = page.locator('.ef-inspector').getByRole('textbox', { name: 'Artwork text', exact: true });
+  const selection = page.locator('.ef-selection rect');
+  const artboard = (await page.locator('.ef-artboard').boundingBox())!;
+  const original = await title();
+  await text.fill('Discarded');
+  await page.locator('.ef-inspector .ef-text-editor').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(text).toHaveValue(String(original));
+  await text.fill('Discarded');
+  await text.press('Escape');
+  await expect(text).toHaveValue(String(original));
+  expect(await title()).toBe(original);
+
+  // An empty part of the canvas.
+  await text.fill('Kept by the canvas');
+  await page.mouse.click(artboard.x + artboard.width * .9, artboard.y + artboard.height * .1);
+  await expect.poll(title).toBe('Kept by the canvas');
+  await expect(selection).toHaveCount(0);
+  await ready(page);
+
+  // The text itself on the canvas: the press saves, moves nothing and complains about nothing.
+  await layer.click();
+  await expect(selection).toHaveCount(1);
+  await text.fill('Kept by the artwork');
+  const css = (await source(page)).css, shown = (await selection.boundingBox())!;
+  await page.mouse.click(shown.x + shown.width / 2, shown.y + shown.height / 2);
+  await expect.poll(title).toBe('Kept by the artwork');
+  await ready(page);
+  expect((await source(page)).css).toBe(css);
+  await expect(page.locator('.ef-stage [role="alert"], .ef-inspector [role="alert"]')).toHaveCount(0);
+
+  // Another layer, from the editor over the canvas.
+  await expect(selection).toHaveCount(1);
+  const again = (await selection.boundingBox())!;
+  await page.mouse.dblclick(again.x + again.width / 2, again.y + again.height / 2);
+  await page.locator('.ef-inline-text textarea').fill('Kept by a layer');
+  await page.locator('.ef-track[data-selector="#f1"] .ef-layer').click();
+  await expect.poll(title).toBe('Kept by a layer');
+  await ready(page);
+
+  // One Undo takes the typed text back.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(title).toBe('Kept by the artwork');
+  await ready(page);
+
+  // A press with the Anchor tool, and Alt-click, which picks the layer behind.
+  await layer.click();
+  await page.getByRole('button', { name: 'anchor tool', exact: true }).click();
+  await text.fill('Kept by the anchor');
+  const place = (await selection.boundingBox())!, middle = [place.x + place.width / 2, place.y + place.height / 2] as const;
+  await page.mouse.click(...middle);
+  await expect.poll(title).toBe('Kept by the anchor');
+  await ready(page);
+  await expect(page.locator('.ef-stage-error')).toHaveCount(0);
+  await page.getByRole('button', { name: 'select tool', exact: true }).click();
+  await text.fill('Kept by Alt');
+  await page.keyboard.down('Alt'); await page.mouse.click(...middle); await page.keyboard.up('Alt');
+  await expect.poll(title).toBe('Kept by Alt');
+  await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts)).toEqual(['.lower-third-box']);
+  await ready(page);
+});
+
+test('B04 saving while text is being typed saves what is typed', async ({ page }) => {
+  await seed(page);
+  const text = page.locator('.ef-inspector').getByRole('textbox', { name: 'Artwork text', exact: true });
+  await saveThroughDialog(page, 'Typed title');
+  await page.locator('.ef-track[data-selector="#f0"] .ef-layer').click();
+  for (const [typed, save] of [
+    ['Saved by the button', () => page.getByTestId('save-graphic').click()],
+    ['Saved by the keys', () => text.press('Control+s')],
+  ] as const) {
+    await text.fill(typed);
+    await save();
+    await expect(page.getByTestId('save-status')).toHaveText('Saved');
+    await ready(page);
+    await settleDurableWrites(page);
+    await page.reload(); await ready(page);
+    await expect((await preview(page)).locator('#f0')).toHaveText(typed);
+    await page.locator('.ef-track[data-selector="#f0"] .ef-layer').click();
+  }
+  // Typing goes on where it was, from the panel and from the editor over the canvas.
+  await text.fill('Late');
+  await text.press('Control+s');
+  await ready(page);
+  await page.keyboard.type(' news');
+  await expect(text).toHaveValue('Late news');
+  await text.press('Control+Enter');
+  await ready(page);
+  const shown = (await page.locator('.ef-selection rect').boundingBox())!;
+  await page.mouse.dblclick(shown.x + shown.width / 2, shown.y + shown.height / 2);
+  await page.locator('.ef-inline-text textarea').fill('Over the canvas');
+  await page.keyboard.press('Control+s');
+  await ready(page);
+  await page.keyboard.type(' too');
+  await expect(text).toHaveValue('Over the canvas too');
+});
+
 for (const name of ['catalog', 'svg']) test('B04 artwork content, appearance and structure on ' + name, async ({ page }) => {
   await seed(page, name);
   const initial = await source(page);
@@ -448,7 +548,7 @@ test('B03 linked/unlinked, negative and zero scale, Shift/Alt pivot and singular
   expect(await page.evaluate(async () => {
     try { (await __noacgImport('/src/components/editorFoundation/useArtworkGesture.ts')).inverseDelta([0, 0, 0, 1], { x: 5, y: 0 }); return ''; }
     catch (e) { return String(e); }
-  })).toContain('singular');
+  })).toContain('scaled to nothing');
 });
 
 for (const name of ['catalog', 'svg']) test('B04 edited ' + name + ' survives save/reopen and SPX/CasparCG/OGraf export', async ({ page }) => {
@@ -761,7 +861,7 @@ test('E5F unsupported whole graphic sources refuse without mutation', async ({ p
     const reset = editComposition(changed, { x: 0, y: 0, scale: 1 });
     return { refused, values: compositionValues(changed), resetEqual: JSON.stringify(reset) === JSON.stringify(template) };
   }, await source(page));
-  for (const result of results.refused) { expect(result.reason).toContain('source is preserved'); expect(result.same).toBe(true); }
+  for (const result of results.refused) { expect(result.reason).toContain('stays as it is'); expect(result.same).toBe(true); }
   expect(results.values).toEqual({ x: 123, y: -45, scale: .75 }); expect(results.resetEqual).toBe(true);
 });
 

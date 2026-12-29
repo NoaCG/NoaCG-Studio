@@ -12,6 +12,8 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { pickDesign } from './_browse';
+import { bootstrapGraphic, openProductionWithCurrent } from './_create';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 
 // THE LAYER SCALE (src/styles/base.css): what is allowed to paint over what.
 //
@@ -266,4 +268,214 @@ test('a notice is still readable over the full-screen wizard, which is a page an
     const hit = await topmostAt(page, rect.x + rect.width / 2, rect.y + rect.height / 2);
     expect(hit, `${cls} is behind the wizard shell instead of on top of it`).toContain(cls);
   }
+});
+
+/** The controls that a pointer at their middle would not reach, once each is scrolled into view. */
+const covered = (page: Page, selector: string, block: ScrollLogicalPosition = 'nearest') =>
+  page.locator(selector).evaluateAll((all, to) =>
+    all.filter((el) => {
+      el.scrollIntoView({ block: to });
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return box.width > 0 && !(hit && el.contains(hit));
+    }).map((el) => el.textContent), block);
+
+test('no notice at the foot covers a Take or an Out on a page that runs a show (#4757)', async ({ page }) => {
+  // The real warning, from a browser that offers no IndexedDB.
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined }));
+  await bootstrapGraphic(page);
+  await openProductionWithCurrent(page, 'Friday Show');
+  const warning = page.getByTestId('storage-health-notice');
+  await expect(warning).toBeVisible();
+  const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
+  for (const saveNotice of [false, true]) {
+    if (saveNotice) {
+      // The save notice needs an account, so this is its markup and the room it reserves
+      // (components/useNoticeHeight.ts), which e2e/sync-dot.spec.ts reads off the real one.
+      const put = () => page.evaluate(() => {
+        const el = document.createElement('aside');
+        el.className = 'account-save-notice';
+        el.innerHTML = '<span>Not saved to cloud. Pending work stays on this device.</span><button>Retry cloud save</button>';
+        document.body.append(el);
+        document.documentElement.style.setProperty('--account-notice-height', `${el.getBoundingClientRect().height + 16}px`);
+      });
+      await put();
+    }
+    for (const [width, height] of [[360, 664], [390, 844], [844, 360], [900, 700], [1024, 600], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      for (const verb of ['verb-take', 'verb-out', 'verb-out-all']) await expect(page.getByTestId(verb)).toBeVisible();
+      expect(await covered(page, '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]'), `${width} px, save notice ${saveNotice}`).toEqual([]);
+      if (!saveNotice) continue;
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+      await expect(page.getByTestId('storage-alert')).toBeVisible();
+      expect(await covered(page, '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]'), `${width} px, with a failed save too`).toEqual([]);
+      await page.getByTestId('storage-alert-close').click();
+      await page.waitForTimeout(700);
+    }
+  }
+  for (const [route, root] of [['operate', '.operate'], ['dock', '.live-dock'], ['phone', '.phone']]) {
+    await page.goto(`/app#/${route}/${id}`);
+    await page.reload();
+    await expect(warning).toBeVisible();
+    await expect(page.locator(root)).toBeVisible();
+    for (const [width, height] of [...(route === 'dock' ? [[80, 500], [149, 500]] : []), [300, 700], [390, 664], [1024, 600], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      // The dock and a narrow or low Operate scroll as one page: what is under the warning scrolls clear
+      // of it. The phone page has no buttons for an unpublished show; e2e/configured/phone-page.spec.ts
+      // checks those.
+      expect(await covered(page, `${root} button:not(:disabled)`, 'center'), `${route}, ${width} px`).toEqual([]);
+      const foot = await page.evaluate((sel) => {
+        scrollTo(0, document.documentElement.scrollHeight);
+        const el = document.querySelector(sel)!;
+        return el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom) - document.querySelector('.storage-health-notice')!.getBoundingClientRect().top;
+      }, root);
+      expect(foot, `${route}, ${width} px: what it holds ends above the warning`).toBeLessThanOrEqual(0);
+      if (route === 'operate' && width > 900) {
+        expect((await page.locator('.operate-cue-list').boundingBox())!.height, `${width} px: the cue list keeps room for three rows`).toBeGreaterThan(120);
+        await expect(page.locator('.operate-head'), 'All out stays with the window scrolled').toBeInViewport({ ratio: 1 });
+      }
+    }
+  }
+});
+
+const VERBS = '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]';
+const places = (page: Page, selector: string) => page.locator(selector).evaluateAll((all) => all.map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); }));
+
+/** One whole frame is on the screen: what the page fits to its size before it draws has been fitted. */
+const drawn = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+const fail = (page: Page, message: string) => page.evaluate((m) => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: m } })), message);
+
+for (const [route, root] of [['production', '.playout-dashboard'], ['operate', '.operate'], ['dock', '.live-dock'], ['phone', '.phone']]) {
+  test(`a failed save is a notice on the ${route} page: it covers and moves no Take or Out (#4923)`, async ({ page }) => {
+    await bootstrapGraphic(page);
+    await openProductionWithCurrent(page, 'Friday Show');
+    const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
+    const alert = page.getByTestId('storage-alert');
+    // Pinned on the production page: its Play and Out come before the monitors on a narrow window.
+    await page.getByTestId('cue-menu').first().click();
+    await page.getByTestId('cue-pin').first().click();
+    await expect(page.getByTestId('pin-chip')).toBeVisible();
+    if (route !== 'production') await page.goto(`/app#/${route}/${id}`);
+    await expect(page.locator(root)).toBeVisible();
+    // 820x1180 leaves a little free space under the narrow TAKE bar and 390x1500 a lot.
+    for (const [width, height] of [...(route === 'dock' ? [[80, 500], [149, 500], [239, 500]] : []), [300, 700], [390, 664], [390, 1500], [820, 1180], [1024, 600], [1366, 768]]) {
+      if (route === 'production' && width < 360) continue;
+      const at = `${route}, ${width} x ${height} px`;
+      await page.setViewportSize({ width, height });
+      // Where the page stands before any save has failed: the room stays once it is given.
+      await page.evaluate(() => document.documentElement.style.removeProperty('--alert-room'));
+      const buttons = `${VERBS}, ${root} header button, .phone-foot, [data-testid=dock-take], [data-testid=dock-out]`;
+      // At rest: a size the page measures, such as the dock's shortened name, follows a drawn frame later.
+      let before: number[][] = [];
+      await expect.poll(async () => {
+        const was = JSON.stringify(before);
+        await drawn(page);
+        await page.waitForTimeout(100);
+        before = await places(page, buttons);
+        return JSON.stringify(before) === was;
+      }, { message: `${at}: at rest` }).toBe(true);
+      await fail(page, 'Browser storage is full.');
+      await expect(alert).toBeVisible();
+      await drawn(page);
+      await expect(alert.getByTestId('storage-alert-close'), at).toBeInViewport({ ratio: 1 });
+      expect((await alert.boundingBox())!.height, `${at}: within the room it is given`).toBeLessThanOrEqual(128);
+      expect(await places(page, buttons), `${at}: nothing moved`).toEqual(before);
+      expect(await covered(page, VERBS), at).toEqual([]);
+      const stuck = await covered(page, `${root} button:not(:disabled)`, 'start');
+      expect((await covered(page, `${root} button:not(:disabled)`, 'center')).filter((b) => stuck.includes(b)), `${at}: all can be scrolled clear`).toEqual([]);
+      // Closed with a list at its end, nothing moves under the finger.
+      const scrolled = await places(page, `${root} button`);
+      await alert.getByTestId('storage-alert-close').click();
+      await expect(alert).toHaveCount(0);
+      expect(await places(page, `${root} button`), `${at}: closing moves nothing`).toEqual(scrolled);
+      await page.waitForTimeout(700); // home/strayPress.ts holds the place for a moment
+    }
+  });
+}
+
+test('a failed save during a show takes no key, waits behind the one before it, and stays until closed (#4923)', async ({ page }) => {
+  await armStorageFailure(page);
+  await bootstrapGraphic(page);
+  await openProductionWithCurrent(page, 'Friday Show');
+  const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
+  const alert = page.getByTestId('storage-alert');
+  // A real refused save in the background, two failures, and the keys stay the show's.
+  await expect(page.getByTestId('verb-take')).toBeVisible();
+  await fillStorage(page);
+  await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    useTemplateStore.getState().setCss('/* refused */');
+    window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
+  });
+  await expect(alert).toContainText('Saving to this browser');
+  await freeStorage(page);
+  await fail(page, 'Another reason.');
+  await fail(page, 'Another reason.');
+  await expect(alert).toContainText('(and 1 more)');
+  await expect(alert).toContainText(/storage is full/i);
+  await page.keyboard.press('Escape');
+  await alert.getByTestId('storage-alert-close').focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+  await alert.getByTestId('storage-alert-close').dblclick();
+  await expect(alert, 'a double press does not close the next one unread').toContainText('Another reason.');
+
+  // The page beside this one, with the notice still open, keeps its room.
+  await page.evaluate((show) => { location.hash = `#/production/${show}/data`; }, id);
+  await expect(page.locator('.pd-data')).toHaveCSS('padding-bottom', '160px');
+  await expect(alert).toContainText('Another reason.');
+
+  // Not closed here, it is the dialog on Home; and a notice again on the way back.
+  await page.evaluate(() => { location.hash = '#/home/productions'; });
+  await expect(page.getByRole('dialog', { name: 'Could not save' })).toContainText('Another reason.');
+  await page.evaluate((show) => { location.hash = `#/production/${show}`; }, id);
+  await expect(page.getByRole('alert').filter({ hasText: 'Another reason.' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Could not save' })).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/home/productions'; });
+  await fail(page, 'A third reason.');
+  await page.getByTestId('storage-alert-close').dblclick();
+  await expect(page.getByRole('dialog', { name: 'Could not save' }), 'nor does it in the dialog').toContainText('A third reason.');
+});
+
+test('blocks that come and go under a failed save leave the narrow TAKE bar where the page alone has it (#4923)', async ({ page }) => {
+  await bootstrapGraphic(page);
+  await openProductionWithCurrent(page, 'Friday Show');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const barStands = async (at: string) => {
+    // Compared once: taking the room away and giving it back settles the bar, so a retry would pass.
+    await page.waitForTimeout(500);
+    const now = await places(page, VERBS);
+    expect(await covered(page, VERBS), at).toEqual([]);
+    await page.evaluate(async () => {
+      const root = document.documentElement.style;
+      root.removeProperty('--alert-room');
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    });
+    const alone = await places(page, VERBS);
+    await page.evaluate(() => document.documentElement.style.setProperty('--alert-room', '136px'));
+    expect(now, at).toEqual(alone);
+  };
+  await barStands('with the look panel');
+  await page.getByTestId('look-close').click();
+  await expect(page.getByTestId('production-look')).toHaveCount(0);
+  await barStands('look panel closed');
+  for (const pinned of [1, 0]) {
+    await page.getByTestId('cue-menu').first().click();
+    await page.getByTestId('cue-pin').first().click();
+    await expect(page.getByTestId('pin-chip')).toHaveCount(pinned);
+    await barStands(`${pinned} pinned`);
+  }
+  // A page beside it hides the bar and all the space it had taken; the notice stays in the window.
+  await page.setViewportSize({ width: 390, height: 1500 });
+  await barStands('a lot of free space');
+  await page.evaluate(() => { location.hash = `${location.hash}/data`; });
+  await expect(page.locator('.pd-data')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('storage-alert-close')).toBeInViewport({ ratio: 1 });
 });

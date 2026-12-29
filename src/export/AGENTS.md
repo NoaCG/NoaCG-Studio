@@ -316,8 +316,8 @@ export-time reflow, stretching, or cropping.
   `DATAROOT/<production>/profile.json` and `data/rundown.json`, one rundown item per cue over a
   pool graphic with the cue's values (one per graphic when there are no cues), in SPX's own file
   shape, so the operator copies two folders and opens the show in SPX
-  (docs/SPX_ON_A_REAL_SERVER.md §11). It imports nothing at run time: scripts/spx-rundown.test.mjs
-  runs it in Node against SPX's sample item. `relpath` assumes the package folder sits directly
+  (docs/SPX_ON_A_REAL_SERVER.md §11). It imports only spxFiles.ts at run time:
+  scripts/spx-rundown.test.mjs runs it in Node against SPX's sample item. `relpath` assumes the package folder sits directly
   in SPX's `ASSETS/templates`, which the README says.
 - **spxLeftBehind.ts** - what the SPX production package (`buildShowZip`) SAYS it drops
   (docs/CONTROL_PANEL_ANY_GRAPHIC.md §6h), written into its README and GETTING-ON-AIR.md. The

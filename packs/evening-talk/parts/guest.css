@@ -1,0 +1,22 @@
+.guest { position: absolute; right: 120px; top: 140px; width: 600px; opacity: 0; }
+.guest.has-photo { width: 950px; }
+.guest.is-wide { width: 1080px; }
+.guest.is-bare { width: 460px; }
+.guest-box { position: relative; }
+.guest-strip { padding: S(12) S(36) S(10); }
+.guest-small { font-size: Z(36); font-weight: 700; line-height: 1.25; }
+/* A photo stands on the left, as high as the card, and the card gets wider for it. */
+.guest-photo { display: none; position: relative; flex: none; width: S(350); min-height: S(440); overflow: hidden; }
+.guest-photo.has-image { display: block; }
+.guest-photo img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.guest-panel { display: flex; }
+.guest-words { flex: 1 1 0; min-width: 0; padding: S(26) S(36) S(30); }
+.guest-valance:not(.is-gone) + .guest-panel > .guest-words { padding-top: S(44); }
+.guest-who { font-size: Z(64); font-weight: 800; line-height: 1.08; letter-spacing: -0.01em; }
+.guest-what { color: var(--text-dim); font-size: Z(34); font-weight: 700; line-height: 1.24; margin-top: S(6); }
+.guest-facts { font-size: Z(31); font-weight: 600; line-height: 1.26; }
+.guest-fact { padding: 0.42em 0; text-wrap: balance; border-top: 2px solid rgba(128, 128, 128, 0.4); overflow-wrap: anywhere; }
+.guest-fact:first-child { margin-top: 0.7em; }
+.guest-fact:last-child { padding-bottom: 0; }
+.guest-line.is-empty + .guest-line.is-empty + .guest-facts .guest-fact:first-child { margin-top: 0; border-top: 0; }
+.guest.is-bare .guest-photo { flex: 1 1 0; }

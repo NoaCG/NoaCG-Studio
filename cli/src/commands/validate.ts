@@ -16,6 +16,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient, COMPONENT_EDITED, type BridgeValidation, type NormalizeResult, type SpxTemplate } from '../bridgeClient.js';
 import { sourceDigest } from '../digest.js';
+import { motionHint } from '../motionHint.js';
 import { ografBench } from '../ografBench.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { describeShotFailure, describeUnpressed, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
@@ -233,6 +234,9 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     // The digest says which version of the sources this report is about (cli/src/digest.ts).
     Object.assign(report, { ok: validation.ok && !rundownFailed, digest: sourceDigest(template), validation, normalize: { ...normalized, template: undefined }, stale: pkg.imported.noacg?.stale ?? false });
 
+    const hint = motionHint(template);
+    if (hint) report.motionHint = hint.replace(/^Motion:\s+/, '');
+
     let thumbnail: Thumbnail | undefined;
     const stateLines: string[] = [];
     let shotFailure: string | undefined;
@@ -278,6 +282,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     out.result(report);
     out.say(describeValidation(validation));
     for (const line of describeNormalize(normalized)) out.say(line);
+    if (hint) out.say(hint);
     out.say(`Digest:    ${report.digest as string}`);
     if (report.screenshots) out.say(`Screenshots: ${Object.values(report.screenshots as Record<string, string>).join(', ')}`);
     if (stateLines.length) out.say(['States the events reach, one frame each:', ...stateLines].join('\n'));

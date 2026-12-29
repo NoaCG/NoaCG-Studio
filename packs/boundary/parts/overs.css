@@ -1,0 +1,15 @@
+.P { left: 240px; bottom: 262px; width: 1440px; }
+.P-box { width: 1440px; }
+.P-head { display: flex; align-items: center; min-height: 96px; padding: 0 20px 0 32px; }
+.P-club { flex: 0 1 auto; max-width: 700px; }
+.P-team { font-size: Z(74); font-weight: 900; line-height: 1.08; }
+.P-what { flex: 0 1 auto; margin-left: auto; max-width: 460px; }
+.P-title { font-size: Z(42); font-weight: 700; line-height: 1.15; text-align: right; }
+.P-total { flex: none; margin-left: 28px; font-size: Z(64); }
+.P-what.is-empty + .P-total { margin-left: auto; }
+.P-chart { height: 520px; padding: 24px 32px 16px; display: flex; align-items: flex-end; }
+.P-over { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.P-bar { display: block; width: calc(100% - 6px); max-width: 90px; min-height: 3px; background: var(--text-color); border-radius: 3px 3px 0 0; }
+.P-ball { display: block; width: 24px; height: 24px; border-radius: 50%; margin-bottom: 4px; background: var(--accent); border: 3px solid var(--text-color); }   /* a wicket */
+.P-runs { font-family: var(--font-numeric); font-size: Z(28); font-weight: 800; line-height: 1.25; }
+.P-at { height: 34px; margin-top: 6px; font-family: var(--font-numeric); font-size: Z(24); font-weight: 600; line-height: 34px; white-space: nowrap; }

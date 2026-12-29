@@ -1,0 +1,42 @@
+/* ── What the whole set shares ── */
+/* The set's one shape is the ring printed on a ballot paper. A party is a ring in its colour, and a
+   count or a turnout is a ring that fills. Plates have a straight left edge and a round right end. */
+.noacg-data-source { display: none; }  /* read by the template, never drawn */
+.@root {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0;
+  font-family: var(--font-heading); font-weight: 600; line-height: 1.2; color: var(--text-color);
+}
+.@-ink {                           /* never seen: js/template.js reads the three colours here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  background: var(--accent);
+  border: 0 solid var(--panel-bg);
+  outline-color: var(--text-color);
+}
+.@-on { background: var(--accent); color: var(--on-accent, var(--panel-bg)); }  /* --on-accent: js/template.js picks what reads */
+.@-off { background: var(--panel-bg); color: var(--text-color); }
+.@-plate { display: block; width: -moz-fit-content; width: fit-content; }
+.@-mask { overflow: hidden; }
+.@-mask > span { display: block; overflow-wrap: anywhere; padding-right: 0.05em; text-wrap: balance; }
+.@-mask.is-empty, .@-plate.is-empty { display: none; }
+.@-num { font-family: var(--font-numeric); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; white-space: nowrap; }
+.@-dim { color: var(--text-dim); }
+/* A party's ring. A short name that is too long for it makes it an oval, never a cut word. */
+.@-ring {
+  display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 3.3em; min-height: 3.3em; padding: 0.2em 0.3em;
+  border: 0.36em solid var(--party); border-radius: 1.65em;
+  background: var(--panel-bg); color: var(--text-color);
+  font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; text-align: center; overflow-wrap: anywhere;
+}
+/* A colour that is close to the plate behind it gets an edge. */
+.@-edge { box-shadow: inset 0 0 0 3px var(--text-color); }
+.@-ring.@-edge { box-shadow: 0 0 0 2px var(--text-color); }
+/* The vote itself: a cross drawn in the ring, for somebody who is elected. */
+.@-cross { display: block; width: 1.3em; height: 1.3em; flex: none; }
+.@-cross circle, .@-cross path { fill: none; stroke: currentColor; }
+.@-cross circle { stroke-width: 10; }
+.@-cross path { stroke-width: 11; stroke-linecap: round; }
+/* A ring that fills. */
+.@-dial { display: block; }
+.@-dial circle { fill: none; stroke: currentColor; }
+.@-dial .@-track { opacity: 0.2; }

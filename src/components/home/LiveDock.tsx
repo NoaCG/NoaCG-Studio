@@ -2,12 +2,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { overlayCues, sceneCueMap } from '../../model/obsScenes';
+import { pageLocal } from '../../model/practicePage';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
 import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
 import { useOperatorHere } from './useOperatorHere';
+import LiveCard from './LiveCard';
+import type { LiveBlockView } from './LiveControls';
+import type { DockUpdateOffer } from '../../control/dockUpdate';
 import { liveArm, readyPress, type ReadyArm, type ReadyView } from '../../control/sceneReady';
 import { instanceWords, seenWords } from '../../control/multiview';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
@@ -16,6 +20,8 @@ import { clockText } from '../../control/serverState';
 import { NO_LINKS, type DockChoice } from '../../control/dockPick';
 import { OwnReaderLine, SourceLine, type CurrentMatchControl, type OwnSheetReader } from './SourcesLine';
 import './LiveDock.css';
+
+const NO_CARDS: readonly LiveBlockView[] = [];
 
 /**
  * THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6): the production page drawn as a 300 px
@@ -49,6 +55,10 @@ export default function LiveDock({
   writeDeadline,
   noLinks = false,
   switcher,
+  cards = NO_CARDS,
+  cardLine = null,
+  update = null,
+  onUpdate,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
@@ -93,6 +103,13 @@ export default function LiveDock({
   noLinks?: boolean;
   /** The permanent dock link's switch (AC-9), only on bare `#/dock`. */
   switcher?: DockSwitcher;
+  /** The live controls pinned on the production page, a card each (AC-11). */
+  cards?: readonly LiveBlockView[];
+  /** What the cards' last press came to, when there is something to say. */
+  cardLine?: string | null;
+  /** A saved text to send to the cue on air (AC-12), and the press that sends it. */
+  update?: DockUpdateOffer | null;
+  onUpdate?: (offer: DockUpdateOffer) => void;
 }) {
   // AC-1, #3367: OBS's browser dock shows no `title` tooltip, so a shortened name is drawn whole by
   // the dock itself, over what is below it, on hover and keyboard focus.
@@ -233,6 +250,8 @@ export default function LiveDock({
           ))}
         </section>
       )}
+      <Cards key={show.id} cards={cards} here={here} />
+      {onUpdate && <UpdatePlace offer={update} onUpdate={onUpdate} line={cardLine} />}
       {overlay && <OverlayBlock cues={overlay} cueOnAir={cueOnAir} takeRefusal={takeRefusal} marks={marks} now={now} onPress={onPress} />}
       {layout && (
         <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
@@ -317,6 +336,85 @@ export default function LiveDock({
   );
 }
 
+/** Whether this dock's cards are folded, kept in its browser profile. */
+const FOLDED_KEY = 'spx-gfx-dock-cards-folded';
+const readFolded = (): boolean => {
+  try {
+    return pageLocal().getItem(FOLDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const keepFolded = (folded: boolean) => {
+  try {
+    if (folded) pageLocal().setItem(FOLDED_KEY, '1');
+    else pageLocal().removeItem(FOLDED_KEY);
+  } catch {
+    // A profile that refuses storage keeps the choice for this load only.
+  }
+};
+const noPin = { pinned: true, disabled: true, toggle: () => {} };
+
+/**
+ * THE PINNED LIVE CONTROLS (AC-11), the production page's own card for each. The cue rows are under
+ * them, so nothing here changes height by itself (K5): a pin that arrives or goes while the operator is
+ * at the dock shows once both the pointer and the focus have left.
+ */
+function Cards({ cards, here }: { cards: readonly LiveBlockView[]; here: boolean }) {
+  const [folded, setFolded] = useState(readFolded);
+  /** The cards as last drawn. */
+  const drawn = useRef(cards);
+  const shown = here ? drawn.current.map((was) => cards.find((b) => b.graphic === was.graphic) ?? was) : cards;
+  useEffect(() => {
+    drawn.current = shown;
+  });
+  if (shown.length === 0) return null;
+  return (
+    <section className="live-dock-section" data-testid="dock-cards">
+      <button
+        type="button"
+        className="live-dock-scene-head"
+        aria-expanded={!folded}
+        onClick={() => {
+          keepFolded(!folded);
+          setFolded(!folded);
+        }}
+        data-testid="dock-cards-fold"
+      >
+        <span className="live-dock-fold" aria-hidden="true">{folded ? '▸' : '▾'}</span>
+        <span className="live-dock-scene-name">Live controls</span>
+      </button>
+      {!folded && (
+        <div className="pd-card-stack">
+          {shown.map((b) => b.card && (
+            // One unpinned while the operator is at the dock keeps its room, and nothing of it can be pressed.
+            <div key={b.graphic} className="live-dock-card" inert={!cards.some((c) => c.graphic === b.graphic)}>
+              <LiveCard block={b} card={b.card} pin={noPin} />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * UPDATE (AC-12): one place of one height above the cue rows. First what the last press of a card or of
+ * Update came to; then which saved text waits to be sent, and to which cue.
+ */
+function UpdatePlace({ offer, onUpdate, line }: { offer: DockUpdateOffer | null; onUpdate: (offer: DockUpdateOffer) => void; line: string | null }) {
+  const says = offer ? `${offer.label}${offer.more > 0 ? ` (and ${offer.more} more)` : ''}. ${offer.says}` : 'No changed text to send';
+  return (
+    <section className="live-dock-section live-dock-update" data-testid="dock-update">
+      <p className="status-warn" role="status" data-testid="dock-card-line">{line}</p>
+      <p className={offer ? undefined : 'hint'} title={says} data-testid="dock-update-says">{says}</p>
+      <button type="button" disabled={!offer?.can} onClick={() => offer && onUpdate(offer)} data-testid="dock-update-press" data-sends-first>
+        Update
+      </button>
+    </section>
+  );
+}
+
 /** The scenes' Ready buttons as an operator presses them: the one waiting for its confirm, and those
  *  being sent. The dock and Operate press through it. */
 export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefined, onReady: ((sceneId: string, key: string) => Promise<void>) | undefined) {
@@ -381,6 +479,10 @@ type SwitchStep = { step: 'list' } | { step: 'refused'; why: string } | { step: 
  * Switch production (AC-9): refused with the reason in the cases of R2; otherwise the list, then one
  * question naming both productions. A switch sends nothing; the page ends this production's session
  * and lets its panel lease go before the next one starts.
+ *
+ * A refusal is read again at every draw, so its words never outlast their reason. Only a press opens
+ * or closes the line, and it keeps the height it opened with whatever it says since: the cue rows are
+ * under it, and none may move under a pointer or between two taps (K5).
  */
 function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId: string }) {
   const [at, setAt] = useState<SwitchStep | null>(null);
@@ -396,16 +498,21 @@ function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId:
     setAt({ step: 'list' });
   };
   const others = switcher.choices?.filter((c) => c.id !== currentId) ?? null;
+  const why = at?.step === 'refused' ? switcher.refusal() : null;
+  /** The refusal on show is over: the button starts a switch again, which reads the conditions anew. */
+  const over = at?.step === 'refused' && !why;
   return (
     <section className="live-dock-switch" data-testid="dock-switch" data-step={at?.step ?? 'closed'}>
       <div className="live-dock-row">
-        <button type="button" onClick={at ? () => setAt(null) : begin} aria-expanded={!!at} data-testid="dock-switch-open">
-          {at ? 'Cancel' : 'Switch production'}
+        <button type="button" onClick={at && !over ? () => setAt(null) : begin} aria-expanded={!!at} data-testid="dock-switch-open">
+          {at && !over ? 'Cancel' : 'Switch production'}
         </button>
       </div>
       {at?.step === 'refused' && (
-        <p className="live-dock-note status-warn" data-testid="dock-switch-refused">
-          Cannot switch now. {at.why}
+        <p className={`live-dock-note live-dock-switch-why ${over ? 'status-ok' : 'status-warn'}`}>
+          <span data-testid="dock-switch-refused">{over ? 'You can switch now.' : why === at.why ? `Cannot switch now. ${why}` : 'Cannot switch now.'}</span>
+          {/* Unseen: the words it opened with, which hold its height. */}
+          <span className="live-dock-switch-held" aria-hidden="true">Cannot switch now. {at.why}</span>
         </p>
       )}
       {at?.step === 'list' &&
@@ -591,7 +698,7 @@ function DeadlineSection({ paths, value, write, now }: { paths: readonly Deadlin
   if (!path) {
     return (
       <section className="live-dock-section hint" data-testid="dock-deadline-none">
-        Break deadline: no countdown start time is bound to data.
+        To set the break time here, bind the countdown&apos;s start time to a value you type, under Data, Advanced, on the production page.
       </section>
     );
   }

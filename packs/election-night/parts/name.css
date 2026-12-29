@@ -1,0 +1,10 @@
+/* ── A name ── */
+.@-box { position: absolute; left: 96px; bottom: 190px; display: flex; align-items: center; }
+.@-box > .@-ring { position: relative; z-index: 1; flex: none; font-size: Z(44); max-width: 300px; margin-right: S(-30); }
+.@-plates { max-width: 1000px; }
+.@-top { padding: S(13) S(54) S(16) S(36); border-radius: 0 S(42) 0 0; }
+.@-low { padding: S(12) S(46) S(15) S(36); border-radius: 0 0 S(36) 0; }
+.@-ring + .@-plates .@-plate { padding-left: S(56); }
+.@-mask { max-width: 800px; }
+.@-who { font-size: Z(58); font-weight: 800; line-height: 1.14; letter-spacing: -0.03em; }
+.@-what { font-size: Z(31); font-weight: 600; line-height: 1.24; color: var(--text-dim); }

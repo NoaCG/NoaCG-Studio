@@ -36,6 +36,7 @@ import { refuseSaveOnly, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, mustBePackageFolder, notRegenerated, regenerateInPlace, sourcesOf } from './commands/validate.js';
+import { motionHint } from './motionHint.js';
 import { insideRoot, picturesFrom, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, flagList, parseArgs, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
@@ -393,7 +394,7 @@ async function validate(input: Input): Promise<Result> {
   const normalized = await b.normalize(pkg.imported.template);
   const template = normalized.template;
   const validation = await b.validate(template, { bench: input.bench ?? true, houseContract: input.houseContract ?? true });
-  const content: Content = text([describeValidation(validation), ...describeNormalize(normalized)].join('\n'));
+  const content: Content = text([describeValidation(validation), ...describeNormalize(normalized), ...[motionHint(template)].filter(Boolean)].join('\n'));
   let thumbnail: Thumbnail | undefined;
   let shotFailure: string | undefined;
   if (input.screenshots) {

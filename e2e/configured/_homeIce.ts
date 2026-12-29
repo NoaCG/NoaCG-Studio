@@ -1,0 +1,78 @@
+// Home Ice published on a real backend, its output, and the first team's score there: for the specs of
+// the pages that run a show beside the production page (phone-page.spec.ts, dock-cards.spec.ts).
+
+import { expect, type Browser, type Page } from '@playwright/test';
+import { publishProduction } from '../_publish';
+import { clearPublishedShows, readyOf, signIn } from './_helpers';
+import { shutStatusPanel } from './_panel';
+
+export const SCORE = 'Score and clock';
+const SHEETS = 'https://docs.google.com/**';
+
+/** Home Ice published from the computer. Its score card and four cues are pinned as it comes. The second
+ *  celebration ends by itself and a graphic follows a Google Sheet, so a phone that ended or read anything
+ *  would show it. A cue that is not pinned is made smaller, so a page that measures ahead loads its graphic,
+ *  and a pinned one has a place of its own.
+ *  `bound` connects the first team's score to the production's data. */
+export async function publishHomeIce(page: Page, bound = false) {
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  // By its address: an account that already holds graphics opens on Home.
+  await page.goto('/app#/new');
+  await page.reload();
+  await page.locator('[data-entry="template"]').click();
+  await page.locator('[data-build-mode="kit"]').click();
+  await page.locator('.wz-browse-search').fill('ice hockey');
+  await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
+  await page.getByTestId('create-home-ice-go').click();
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
+  await page.route(SHEETS, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\n' }));
+  const sheetRead = page.waitForRequest(SHEETS, { timeout: 60_000 });
+  await page.evaluate(async ({ graphic, bound }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    if (bound) m.setFieldBindings(id, [{ graphic, fieldId: 'f1', path: 'match.home.score' }]);
+    const show = m.loadShows().find((s) => s.id === id)!;
+    const source = { id: 's1', kind: 'sheet' as const, label: 'Guests', config: { sheetId: 'sheet-1', gid: null, shape: 'values' as const } };
+    const { error, refused } = m.connectShowSource(id, source, [{ graphic: 'Player', fieldId: 'f0', path: 'sheet.s1.values.Name' }]);
+    if (error || refused.length) throw new Error(error ?? 'the sheet was refused');
+    m.setCueAuto(id, show.cues!.find((c) => c.label === 'Goal! Team 2')!.id, { after: 2, then: 'out' });
+    m.setCueAdjust(id, show.cues!.find((c) => c.sourceId === show.graphics.find((g) => g.name === 'Player')!.id)!.id, { scale: 0.9 });
+    m.setCueAdjust(id, show.cues!.find((c) => c.label === 'Penalty')!.id, { place: 'tr' });
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, { graphic: SCORE, bound });
+  await publishProduction(page);
+  await sheetRead;
+  await shutStatusPanel(page);
+  return page.evaluate(async () => {
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return { id, output: loadShows().find((s) => s.id === id)!.outputSlug as string };
+  });
+}
+
+export async function openOutput(browser: Browser, slug: string): Promise<Page> {
+  const air = await (await browser.newContext()).newPage();
+  await air.goto(`/output?production=${encodeURIComponent(slug)}`);
+  await expect.poll(async () => { const r = await readyOf(air); return !!r && r.of > 0 && r.n === r.of; }, { timeout: 60_000 }).toBe(true);
+  return air;
+}
+
+/** Hold a button for `ms`. */
+export async function hold(phone: Page, testId: string, ms = 1_300) {
+  const box = (await phone.getByTestId(testId).boundingBox())!;
+  await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await phone.mouse.down();
+  await phone.waitForTimeout(ms);
+  await phone.mouse.up();
+}
+
+/** The first team's score as the output shows it, and how often each graphic entered. */
+export const scoreOn = async (air: Page) => {
+  for (const f of air.frames()) if (await f.locator('#much1').count().catch(() => 0)) return f.locator('#much1').textContent();
+  return null;
+};
+export const plays = (air: Page) => air.evaluate(() => document.body.getAttribute('data-plays'));
+

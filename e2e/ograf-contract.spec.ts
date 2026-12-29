@@ -305,7 +305,7 @@ test('a graphic carrying an explicit machine shows its state and event buttons o
   expect(seed.events.length).toBeGreaterThan(0);
   await page.goto(`/app#/production/${seed.showId}`);
   await expect(page.getByTestId('production-page')).toBeVisible();
-  await expect(page.getByTestId('machine-state-chip').first()).toBeVisible();
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
   const escaped = seed.events[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   await expect(page.getByRole('button', { name: new RegExp(escaped, 'i') }).first()).toBeVisible();
 });

@@ -53,6 +53,13 @@ test('one never answered holds until its cue is up, or its command can no longer
   assert.deepEqual(now(), {});
 });
 
+test('one that landed is over, also when Outs sent after it were not answered (#4830)', async () => {
+  const { take, now, timers } = bench();
+  await take('Score', 'c1').answer({ ok: true, uncertain: true });
+  assert.deepEqual(now(), {});
+  assert.equal(timers.size, 0);
+});
+
 test('a newer Take still being sent is what is said, and a listener hears only changes', async () => {
   const { takes, take, now } = bench();
   let heard = 0;

@@ -1,0 +1,11 @@
+.P { left: 120px; bottom: 262px; }
+.P-box { display: flex; align-items: stretch; }
+.P-hold { flex: none; display: flex; align-items: center; padding: 0 S(26); }
+.P-number { font-size: Z(128); }
+.P-number .P-mask { max-width: 380px; }
+.P-words { flex: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
+.P-top { padding: S(12) S(56) S(14) S(36); }
+.P-low { padding: S(8) S(44) S(11) S(36); }
+.P-words .P-mask { max-width: 1000px; }
+.P-name { font-size: Z(88); font-weight: 900; line-height: 1.1; }
+.P-line { font-size: Z(42); font-weight: 700; line-height: 1.2; }
