@@ -201,6 +201,16 @@ test('the button is there only when the command can plan, and the exports go whe
     ['validate', path.join('copy', 'strap'), '--zip', path.join(root, 'strap.zip')],
     ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening.json')],
   ]);
+  // An order goes along with both kinds of package, without what no package takes.
+  fs.writeFileSync(path.join(root, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Clock', label: 'Kick-off' }, { clip: 'opener', label: 'Opener' }, { graphic: 'Later', label: 'Later' }, { graphic: 'Strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] }));
+  const beside = fs.mkdtempSync(path.join(root, 'beside-'));
+  const ordered = studioActions({ ...parts('noacg save'), studio: { onCopy: async (project, graphics, work) => work(graphics, beside) } }).actions;
+  for (const [press, kind] of [[ordered.pack, []], [ordered.spx, ['--for', 'spx']]]) {
+    await press();
+    assert.deepEqual(run.at(-1).slice(3, -2), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...kind]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [{ graphic: 'Clock', label: 'Kick-off' }, { graphic: 'Strap', label: 'Anna' }]);
+  }
+  fs.rmSync(path.join(root, 'rundown.json'));
   // The picture has what is shown now, not what the files hold.
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);

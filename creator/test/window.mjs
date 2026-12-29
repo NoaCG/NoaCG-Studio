@@ -578,6 +578,8 @@ async function studio() {
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan:has-text("not changed from here")');
   assert.deepEqual(await window.locator('#studioplan .row button').allInnerTexts(), ['Add again']);
+  await window.click('#studioplan button:has-text("Add again")');
+  await window.waitForSelector('#studioplan:has-text("as new. What is in the rundown already stays there as it is")');
   await see('5d2 published');
   // The file goes where the person says, and the list tells that it is there.
   const out = path.join(root, 'strap for air.zip');
