@@ -38,7 +38,7 @@ export default function PhoneWaiting({ slug, live, off, sending, verbs, onTree, 
     heard: (sure) => heard.current(sure, Object.keys(look.state.get().waiting).length === 0),
   }), [slug]);
   useEffect(() => {
-    look.look();
+    look.start();
     document.addEventListener('visibilitychange', look.look);
     window.addEventListener('online', look.look);
     return () => {

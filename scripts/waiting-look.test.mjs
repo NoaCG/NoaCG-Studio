@@ -128,7 +128,11 @@ test('stopped, it is silent, and an answer that comes then is nothing; it can st
   await r.pass(10 * LOOK_MS);
   assert.equal(r.asks.length, 1);
   assert.deepEqual(r.look.state.get().waiting, {});
+  // A press that ends after the page has gone.
   r.look.look();
+  await r.pass(10 * LOOK_MS);
+  assert.equal(r.asks.length, 1);
+  r.look.start();
   await r.asks[1].answer(card);
   assert.deepEqual(r.look.state.get().waiting, card);
 });

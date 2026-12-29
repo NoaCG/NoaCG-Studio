@@ -29,9 +29,11 @@ export interface WaitingLookIo {
 export interface WaitingLook {
   /** `old`: last heard, since the newest question has no answer. */
   state: StorePart<{ waiting: WaitingBySource; old: boolean }>;
-  /** Ask now: as the page opens, comes back or has pressed. */
+  /** The page opens: ask, and keep asking. */
+  start: () => void;
+  /** Ask now: as the page comes back or has pressed. Nothing after `stop`. */
   look: () => void;
-  /** The page is gone, or `look` starts it anew. */
+  /** The page is gone. */
   stop: () => void;
   /** A press ended without an answer. The server may still be at it, so for a moment no answer tells. */
   doubt: () => void;
@@ -53,6 +55,7 @@ export function createWaitingLook(io: WaitingLookIo): WaitingLook {
   let again = false;
   let failed = 0;
   let doubtUntil = 0;
+  let stopped = false;
   let heardAt = io.now();
 
   const show = (waiting: WaitingBySource, old: boolean) =>
@@ -64,7 +67,7 @@ export function createWaitingLook(io: WaitingLookIo): WaitingLook {
 
   function look(): void {
     io.clearTimeout(timer);
-    if (!io.awake()) return;
+    if (stopped || !io.awake()) return;
     if (asking) {
       // The answer under way may be from before what this question is about.
       again = true;
@@ -102,9 +105,14 @@ export function createWaitingLook(io: WaitingLookIo): WaitingLook {
 
   return {
     state,
+    start() {
+      stopped = false;
+      look();
+    },
     look,
     doubt: () => { doubtUntil = io.now() + DOUBT_MS; },
     stop() {
+      stopped = true;
       io.clearTimeout(timer);
       asking?.abort();
       asking = null;
