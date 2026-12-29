@@ -305,6 +305,8 @@ test('the question and both answers are in view with a long name and a note, on 
     expect(over, `answers cut or covered at ${width}`).toBe(0);
     const text = await ask(page).locator('span').evaluate((el) => el.scrollHeight - el.clientHeight);
     expect(text, `the question is cut at ${width}`).toBeLessThanOrEqual(1);
+    // PROGRAM's heading keeps the time of day beside a clip's long name (#4925).
+    if (width !== 360) await expect(page.getByTestId('time-of-day')).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath(`ask-${width}.png`) });
   }
   // Scrolled down to a cue far from the top, the question is still in view.

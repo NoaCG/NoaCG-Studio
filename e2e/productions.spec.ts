@@ -1474,6 +1474,20 @@ test('Home says so when storage refuses a new production or a new name, even whi
   await expect(card.getByTestId('open-production-name')).toHaveText('Friday Show');
 });
 
+test('a new production keeps its typed name from the dashboard to the Productions section (#4985)', async ({ page }) => {
+  await page.goto('/app#/home');
+  const name = page.getByTestId('new-production-name');
+  await name.fill('Typed on Home');
+  await page.getByTestId('home-nav-productions').click();
+  await expect(page.getByTestId('import-pack-card')).toBeVisible();
+  await expect(name).toHaveValue('Typed on Home');
+  await page.getByTestId('new-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  // Made, so the field is ready for the next one.
+  await page.goto('/app#/home/productions');
+  await expect(name).toHaveValue('');
+});
+
 test('an empty production reads as a start: its empty line sits like a row, and Start production waits for a cue', async ({
   page,
 }) => {
