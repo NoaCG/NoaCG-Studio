@@ -1667,14 +1667,19 @@ test('a working agent shows how long it works, and which graphic changed last wi
   await silent;
   assert.deepEqual([(await bench.view()).since, (await bench.view()).latest], [null, null]);
   // The time in which it waits for the person is not its own.
-  const asks = bench.send('Run one and then two');
+  const asks = bench.send('Change it and ask');
   const asked = async () => (await bench.view()).waiting[0];
   await until(asked);
   const [first, began] = [await asked(), (await bench.view()).since];
+  // What it changed before the question is known at once, and what happens during the wait is not its work.
+  const change = (await bench.view()).latest;
+  assert.equal(change.name, 'lower-third');
+  put('a-first/index.html', 0);
   await wait(300);
   await bench.answer(first, 'allow');
   await until(async () => await asked() && await asked() !== first);
   assert.ok((await bench.view()).since >= began + 300);
+  assert.deepEqual((await bench.view()).latest, change);
   await bench.stop();
   await asks;
 });
@@ -1682,12 +1687,27 @@ test('a working agent shows how long it works, and which graphic changed last wi
 test('each of several agents has a time of its own, and no change of the one before', async () => {
   const third = { ...agent, id: 'third', name: 'Third' };
   const { connect } = make();
-  let seen;
-  await open({ agents: [agent, third], connect: async (start) => { if (start.agent.id === 'third') seen = await bench.view(); return connect(start); } });
-  await answerAll(bench.send('A clock', [], [{ agent: 'stand-in' }, { agent: 'third' }, { agent: 'third' }]));
-  const first = (await bench.view()).entries.find(({ type }) => type === 'done');
-  assert.ok(seen.since >= Date.parse(first.at));
-  assert.equal(seen.latest, null);
+  let begins;
+  await open({ agents: [agent, third], connect: async (start) => { if (start.agent.id === 'third') begins = await bench.view(); return connect(start); } });
+  const asked = async (by) => { await until(async () => { const one = await bench.view(); return one.by === by && one.waiting.length; }); const one = await bench.view(); return { ...one, answer: () => bench.answer(one.waiting[0], 'allow') }; };
+  const makers = [{ agent: 'stand-in' }, { agent: 'third' }, { agent: 'third' }];
+  const sent = bench.send('A clock, and ask after it', [], makers);
+  const first = await asked('stand-in');
+  assert.ok(first.latest, 'its change is known');
+  await first.answer();
+  const second = await asked('third');
+  assert.equal(begins.latest, null);
+  assert.ok(second.since > first.since);
+  await second.answer();
+  await sent;
+  await bench.undo();
+  // The first one's last change came after the last look, and the second did nothing yet.
+  const again = bench.send('A clock, and ask before it', [], makers);
+  await (await asked('stand-in')).answer();
+  const next = await asked('third');
+  assert.equal(next.latest, null);
+  await next.answer();
+  await again;
 });
 
 test('Stop counts also in the moment before the agent has the message', async () => {

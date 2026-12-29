@@ -269,13 +269,16 @@ export class Conversation {
   #watch() {
     const was = this.#seenFiles;
     if (!this.#mark()) return;
-    const names = this.#graphics().sort((a, b) => b.length - a.length);
-    const found = [...new Set([...this.#seenFiles.keys(), ...was.keys()])].filter((file) => this.#seenFiles.get(file) !== was.get(file)).map((file) => {
+    const files = [...new Set([...this.#seenFiles.keys(), ...was.keys()])].filter((file) => this.#seenFiles.get(file) !== was.get(file));
+    if (!files.length) return;
+    let names;
+    // The folder can go away between the two.
+    try { names = this.#graphics().sort((a, b) => b.length - a.length); } catch { return; }
+    const found = files.map((file) => {
       const time = Number(this.#seenFiles.get(file)?.split(' ')[1]);
       // A copy can keep an old time, and one that is gone has none.
       return { at: time > this.#marked - LOOKS_EVERY * 2 && time <= this.#marked ? time : this.#marked, name: names.find((name) => file.startsWith(path.join(this.project, name) + path.sep)) ?? null };
     });
-    if (!found.length) return;
     this.latest = found.sort((a, b) => Boolean(b.name) - Boolean(a.name) || b.at - a.at)[0];
     this.onChange();
   }
