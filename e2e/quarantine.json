@@ -7,11 +7,6 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52625393958"
     },
-    "e2e/configured/connector-oauth.spec.ts": {
-      "since": "2026-12-29",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52546741688"
-    },
     "e2e/configured/update-after-correction.spec.ts": {
       "since": "2026-12-29",
       "count": 1,
@@ -58,6 +53,10 @@
     "e2e/configured/connector-grants.spec.ts": {
       "count": 1,
       "last": "2026-10-13"
+    },
+    "e2e/configured/connector-oauth.spec.ts": {
+      "count": 1,
+      "last": "2026-12-29"
     },
     "e2e/configured/dashboard-hosted-walk.spec.ts": {
       "count": 6,
