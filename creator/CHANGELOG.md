@@ -16,6 +16,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
 - What you type below a picture stays with the project, also after you close it.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
+- While an agent works, a line above the message says for how long, and which graphic it changed last.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
