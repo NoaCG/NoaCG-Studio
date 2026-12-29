@@ -13,8 +13,9 @@ const SHEETS = 'https://docs.google.com/**';
  *  celebration ends by itself and a graphic follows a Google Sheet, so a phone that ended or read anything
  *  would show it. A cue that is not pinned is made smaller, so a page that measures ahead loads its graphic,
  *  and a pinned one has a place of its own.
- *  `bound` connects the first team's score to the production's data. */
-export async function publishHomeIce(page: Page, bound = false) {
+ *  `bound` connects the first team's score to the production's data. `sheet.csv` is what the Sheet holds,
+ *  read anew each time; its row "Line" fills the player's second line. */
+export async function publishHomeIce(page: Page, bound = false, sheet = { csv: 'Name,Value\nName,Ann Lee\n' }) {
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -27,22 +28,22 @@ export async function publishHomeIce(page: Page, bound = false) {
   await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
   await page.getByTestId('create-home-ice-go').click();
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
-  await page.route(SHEETS, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\n' }));
+  await page.route(SHEETS, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: sheet.csv }));
   const sheetRead = page.waitForRequest(SHEETS, { timeout: 60_000 });
-  await page.evaluate(async ({ graphic, bound }) => {
+  await page.evaluate(async ({ graphic, bound, line }) => {
     const m = await __noacgImport('/src/model/shows.ts');
     const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
     if (bound) m.setFieldBindings(id, [{ graphic, fieldId: 'f1', path: 'match.home.score' }]);
     const show = m.loadShows().find((s) => s.id === id)!;
     const source = { id: 's1', kind: 'sheet' as const, label: 'Guests', config: { sheetId: 'sheet-1', gid: null, shape: 'values' as const } };
-    const { error, refused } = m.connectShowSource(id, source, [{ graphic: 'Player', fieldId: 'f0', path: 'sheet.s1.values.Name' }]);
+    const { error, refused } = m.connectShowSource(id, source, [{ graphic: 'Player', fieldId: 'f0', path: 'sheet.s1.values.Name' }, ...(line ? [{ graphic: 'Player', fieldId: 'f1', path: 'sheet.s1.values.Line' }] : [])]);
     if (error || refused.length) throw new Error(error ?? 'the sheet was refused');
     m.setCueAuto(id, show.cues!.find((c) => c.label === 'Goal! Team 2')!.id, { after: 2, then: 'out' });
     m.setCueAdjust(id, show.cues!.find((c) => c.sourceId === show.graphics.find((g) => g.name === 'Player')!.id)!.id, { scale: 0.9 });
     m.setCueAdjust(id, show.cues!.find((c) => c.label === 'Penalty')!.id, { place: 'tr' });
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
-  }, { graphic: SCORE, bound });
+  }, { graphic: SCORE, bound, line: sheet.csv.includes('\nLine,') });
   await publishProduction(page);
   await sheetRead;
   await shutStatusPanel(page);

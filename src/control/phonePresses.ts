@@ -29,7 +29,8 @@ const BEAT_MS = 1_000;
 export const ASLEEP_MS = 5_000;
 
 export interface PhonePress {
-  kind: 'play' | 'card' | 'out' | 'all';
+  /** `values`: "Show the new values" of a sheet, which `graphic` then names (`valuesOf`). */
+  kind: 'play' | 'card' | 'values' | 'out' | 'all';
   /** Null for All out. */
   graphic: string | null;
   /** The cue a Play puts up. */
@@ -47,6 +48,9 @@ export interface PhonePress {
 export interface PhoneMark extends PhonePress {
   state: 'sending' | 'unconfirmed';
 }
+
+/** The `graphic` of a press of `values`: no graphic's own name. */
+export const valuesOf = (sourceId: string): string => `source ${sourceId}`;
 
 /** What a press came to: `settled` when it landed or the page has said why not. */
 export type PhoneResult = 'settled' | 'unknown';
@@ -71,6 +75,8 @@ export interface PhonePresses {
   check: () => void;
   /** What is on air, as heard: a press not confirmed is over once air shows what it did. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
+  /** What waits for a cell was heard anew: it says what a press of `values` came to. */
+  valuesHeard: () => void;
   dispose: () => void;
 }
 
@@ -156,7 +162,7 @@ export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHON
 
   const press = (o: Out, run: () => Promise<PhoneResult>) => {
     // A new press on the graphic replaces what an older one left unsaid; one on All out replaces all.
-    unsure = o.mark.kind === 'all' ? [] : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
+    unsure = o.mark.kind === 'all' ? unsure.filter((m) => m.kind === 'values') : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
     if (out.length === 0) lastBeat = io.now();
     out = [...out, o];
     say();
@@ -193,6 +199,8 @@ export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHON
         // The sender drops an Out that a Play replaces, and the Play is over in ten seconds: with both gone
         // the graphic would stay up. So the Out is answered first.
         if (phoneStopOf(out.map((o) => o.mark), mark.layer ?? [mark.graphic!])) return false;
+      } else if (mark.kind === 'values') {
+        if (out.some((o) => o.mark.graphic === mark.graphic)) return false;
       } else {
         const last = tapped.get(key);
         if (last !== undefined && now - last < PHONE_TAP_MS) return false;
@@ -207,7 +215,7 @@ export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHON
       if (part.get().locked) return false;
       if (mark.kind === 'out' && out.some((o) => o.mark.kind === 'out' && o.mark.graphic === mark.graphic)) return false;
       // The presses this one replaces have nothing more to say: the sender drops them (graphicVerbs.ts).
-      const replaced = out.filter((o) => o.limit && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
+      const replaced = out.filter((o) => o.limit && o.mark.kind !== 'values' && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
       out = out.filter((o) => !replaced.includes(o));
       for (const o of replaced) o.limit!.abort();
       const o: Out = { mark: { ...mark, state: 'sending' }, at: io.now(), limit: null };
@@ -218,11 +226,17 @@ export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHON
     reconcile(live) {
       const left = unsure.flatMap((m) => {
         if (m.kind === 'all' || m.kind === 'out') return narrowed(m, (graphic, cueId) => live[graphic] === cueId) ?? [];
+        if (m.kind === 'values') return m;
         // A card's press is over with its graphic.
         return (m.kind === 'play' ? live[m.graphic!] !== m.cueId : !!live[m.graphic!]) ? m : [];
       });
       if (left.length === unsure.length && left.every((m, i) => m === unsure[i])) return;
       unsure = left;
+      say();
+    },
+    valuesHeard() {
+      if (!unsure.some((m) => m.kind === 'values')) return;
+      unsure = unsure.filter((m) => m.kind !== 'values');
       say();
     },
     dispose() {
