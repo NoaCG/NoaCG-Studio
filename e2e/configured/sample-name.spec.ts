@@ -163,6 +163,8 @@ test('a Take of our sample name asks, one more press or the button answers, and 
 
   // F4: another page airs it while the question stands. The question goes, and nothing takes it off.
   const other = await openSecondProductionPage(page, id);
+  // The row just added has reached the other computer, so both mean the same one.
+  await expect(rows(other)).toHaveCount(4, { timeout: 60_000 });
   await select(page, 2);
   await page.keyboard.press('Space');
   await expect(ask(page)).toBeVisible();
