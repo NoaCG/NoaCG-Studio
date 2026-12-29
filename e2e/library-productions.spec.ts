@@ -272,6 +272,13 @@ test('restoring the version an agent replaced leaves productions alone and lets 
     return { agent: doc.template.css.includes('.agent-v2'), kept: doc.previous!.template.css.includes('.agent-v2'), show: JSON.stringify(show), offersUpdate: !!newerLibraryDesign(copy, loadGraphics()) };
   }, { id, showId: seeded.productionAId });
 
+  // Opening or changing a draft saves it 0.8 seconds later. Written out before storage starts to
+  // refuse, or that save is the one refused, and its dialog covers the page.
+  const settleDrafts = async (p: Page) => {
+    await p.evaluate(() => { window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush')); });
+    await settleDurableWrites(p);
+  };
+
   // Two tabs have it open: this one unchanged, the other with an edit of its own.
   await openDraft(page);
   await expect.poll(() => draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true });
@@ -284,7 +291,7 @@ test('restoring the version an agent replaced leaves productions alone and lets 
     applyTemplate({ ...template, css: `${template.css}\n.by-hand{}` });
   });
   await expect.poll(() => draft(other)).toMatchObject({ graphicId: id, dirty: true, mine: true });
-  await settleDurableWrites(other);
+  await settleDrafts(other);
 
   // By the hash: a new load would open whichever tab's draft was written last.
   await page.evaluate(() => { location.hash = '#/home/graphics'; });
@@ -294,6 +301,7 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   expect(before.agent).toBe(true);
 
   // Refused by the storage, nothing happened: the design, the kept version and both drafts stay.
+  await settleDrafts(page);
   await fillStorage(page);
   await row.getByTestId('row-menu').click();
   await row.getByTestId('restore-graphic').click();
@@ -317,8 +325,10 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   await row.getByTestId('row-menu').click();
   await row.getByTestId('restore-graphic').click();
   await expect.poll(async () => (await records(page)).agent).toBe(true);
+  await expect(page.getByTestId('bulk-note')).toContainText('✓ Restored');
 
   // Where the drafts cannot be written, they could not let go of the design either: nothing is restored.
+  await settleDrafts(page);
   const slot = await page.evaluate(async () => {
     const { durable } = await __noacgImport('/src/model/durableStore.ts');
     const raw = durable.getItem('spx-gfx-project')!;
