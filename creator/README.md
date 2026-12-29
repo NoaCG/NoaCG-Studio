@@ -77,6 +77,7 @@ The agent is told about both with its next message.
 
 ## What a person brings
 
+A Photoshop file stays where it is: its layers, its finished picture and a report come into `material` as a folder.
 Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
 agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
 table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
@@ -168,6 +169,7 @@ no account names, but look at it before you pass it on.
 | `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
 | `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
 | `src/policy.mjs` | What an agent may do without a question |
+| `src/photoshop.mjs` | Has `noacg psd` read a Photoshop file, puts its layers into `material`, and says what is not as it was |
 | `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
 | `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
 | `src/trial.mjs` | The steps and what must be true after each |

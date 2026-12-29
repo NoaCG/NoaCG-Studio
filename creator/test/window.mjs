@@ -1164,6 +1164,18 @@ try {
   await window.waitForSelector('#now:has-text("waits for the internet connection")');
   await see('1a3 no connection');
   await window.context().setOffline(false);
+  // How long it works, and which graphic changed last. A change is a sign of life: only without one it says that nothing was heard.
+  const works = await view();
+  const ago = (minutes) => Date.now() - minutes * 60_000 - 1000;
+  const changed = (minutes) => draw({ ...works, since: ago(7), quiet: ago(5), latest: { at: ago(minutes), name: 'lower-third' } });
+  await changed(1);
+  await window.waitForSelector('#far:has-text("7 min so far. Last change: “Strap”, 1 min ago")');
+  assert.doesNotMatch(await window.textContent('#now'), /nothing heard/);
+  await see('1a4 how long');
+  await changed(4);
+  await window.waitForSelector('#now:has-text("nothing heard for 4 minutes")');
+  await see('1a5 nothing heard');
+  await drawReal();
   fs.writeFileSync(path.join(root, 'memory.json.seen'), '');
   await window.waitForSelector('#talk > details:has-text("What it thought")');
   await until(async () => (await view()).state, 'idle');
@@ -1489,13 +1501,13 @@ try {
   const corner = (i, beside, pick) => { const at = pick(...parts.map((one) => one[i])); return i % 2 ? ground.y + at * ground.height + beside : ground.x + at * ground.width + beside; };
   await window.mouse.click(ground.x + ground.width - 20, ground.y + 20);
   await until(() => window.isVisible('#points'), false);
-  const draw = async () => {
+  const scribble = async () => {
     await window.mouse.move(corner(0, -8, Math.min), corner(1, -8, Math.min));
     await window.mouse.down();
     await window.mouse.move(corner(2, 0, Math.max), corner(3, 0, Math.max), { steps: 5 });
     await window.mouse.move(corner(2, 8, Math.max), corner(3, 8, Math.max), { steps: 3 });
   };
-  await draw();
+  await scribble();
   await until(() => window.isVisible('#box'), true);
   await see('4a box');
   await window.mouse.up();

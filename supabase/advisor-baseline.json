@@ -798,6 +798,11 @@
       "level": "WARN",
       "detail": "Function `public.control_show_resolve(p_slug text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_show_resolve`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_control_show_stop_p_show uuid, p_created timestamp with time zone, p_force boolean": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_show_stop(p_show uuid, p_created timestamp with time zone, p_force boolean)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_show_stop`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_control_source_commit_p_slug text, p_source text, p_claim text, p_writes jsonb, p_state jsonb": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",

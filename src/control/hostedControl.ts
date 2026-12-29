@@ -698,6 +698,8 @@ export async function publishControlShow(
   /** The shared data the publishing page shows, read as the write leaves: what a new row starts from.
    *  Absent, or undefined where the page has not read it, this browser's stored tree does. */
   shownData?: () => JsonObject | undefined,
+  /** A second try: there was a publication a moment ago, so with none now somebody stopped it (#5031). */
+  again = false,
 ): Promise<PublishedCapabilities | null> {
   // THE LIBRARY->AIR GATE, before anything else - including the backend check: an invalid
   // graphic cannot publish, and that is true of this function whoever calls it and wherever it
@@ -732,6 +734,7 @@ export async function publishControlShow(
     : inParts
       ? await smallPublishedRead(sb, show, library)
       : await readPublishedWhole(sb, show.id);
+  if (again && !prev) throw new Error('Publishing was stopped meanwhile. Press Publish to publish again.');
   const held = readPayloadVersion(prev?.ver);
   const heldPanel = readPanel(prev?.panel);
   const scenes = { before: readObsScenes(prev?.scenes) ?? [], after: built.scenes ?? [] };
