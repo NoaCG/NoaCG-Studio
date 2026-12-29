@@ -121,6 +121,7 @@ import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, startsOver, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { AIR_READ_MS, airUnread } from '../../control/airReading';
 import { takenAt } from '../../control/airSince';
 import { newestMarkerRow } from '../../control/asRunRead';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -139,6 +140,7 @@ import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type Take
 import { answeredSince, applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
+import { folderLineOver, type FolderLine } from '../../control/folderLine';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
@@ -162,6 +164,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
+import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
@@ -1550,6 +1553,19 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** The production's live state is recovered from the wire (its resolve and the rows after it):
    *  until then an empty on-air map is not evidence that a graphic is off air. */
   const [liveRecovered, setLiveRecovered] = useState(false);
+  /** The server knows no production at this page's address. */
+  const [airMissing, setAirMissing] = useState(false);
+  /** The first reading took too long to still call it checking (control/airReading.ts). */
+  const [airLate, setAirLate] = useState(false);
+  const asksAir = !!hostedSlug && backendConfigured && practised === null;
+  useEffect(() => {
+    if (!asksAir || liveRecovered) return;
+    const timer = window.setTimeout(() => setAirLate(true), AIR_READ_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setAirLate(false);
+    };
+  }, [asksAir, liveRecovered, hostedSlug]);
   /** False once this page has gone (it is keyed by production): a Take it still owes is dropped. */
   const pageLiveRef = useRef(true);
   useEffect(() => {
@@ -1560,6 +1576,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   }, []);
   useEffect(() => {
     setLiveRecovered(false);
+    setAirMissing(false);
     setPublishedReaders(new Set());
     setFormerReadersState(show ? storedFormerReaders(show.id) : new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per production, not per record write
@@ -2303,6 +2320,32 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
   const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? cues[0] ?? null);
+  /** THE CURSOR MOVED AND NOBODY HERE MOVED IT (#5014): the held row was removed elsewhere, or came back, or
+   *  a cue landed above the first one while none was picked. A press meant for the row before is held. With
+   *  the removed row's graphic still up the cursor stays on that graphic, so Out reaches it
+   *  (control/heldRow.ts). `row` is the held cue, or the one behind a held folder. */
+  const cursorWas = useRef<{ showId: string; picked: string; target: string | null; row: HeldRow | null } | null>(null);
+  useLayoutEffect(() => {
+    if (!show) return;
+    const was = cursorWas.current;
+    const at = Math.max(0, cues.findIndex((c) => c.id === selectedCueId));
+    const now = cues[at];
+    const picked = JSON.stringify([selectedCueId, selectedFolderRow]);
+    const target = selectedFolder?.id ?? now?.id ?? null;
+    cursorWas.current = { showId: show.id, picked, target, row: now ? { id: now.id, sourceId: now.sourceId, at } : null };
+    // The operator's own choice stands, whatever else came with it.
+    if (!was || was.showId !== show.id || was.picked !== picked) return;
+    const gone = was.row && !cues.some((c) => c.id === was.row!.id) ? was.row : null;
+    const graphic = gone && graphicByPoolId.get(gone.sourceId)?.name;
+    const next = gone && graphic ? rowAfter(gone, cues, session.air.get().liveCue[graphic]) : null;
+    if (next && next !== selectedCueId) {
+      setSelectedCueId(next);
+      const scene = cues.find((c) => c.id === next)?.folderId;
+      setOperateSceneId((id) => (id === scene ? id : null));
+    }
+    const to = selectedFolder ? target : next ?? target;
+    if (to && was.target && to !== was.target) turned.moved(to);
+  }, [show, cues, selectedCueId, selectedFolderRow, selectedFolder, graphicByPoolId, session, turned]);
   /** Only whether the SELECTED cue's Take is out (control/serverTaking.ts): another cue's renders nothing here. */
   const selectedTaking = useSyncExternalStore(serverTakes.part.subscribe, () => !!selectedCue && serverTakes.has(selectedCue.id));
   /** Where the keyboard stands: the held header, or the row showing the selected cue - its folder's
@@ -3424,6 +3467,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // Read anew, the revisions are known without the rows: an Out of another page could be among them.
       folderPlayout.endWaiting('this page read the show again');
       poses.asked();
+      setAirMissing(false);
       fastEventGraphicsRef.current = new Set();
       publishedSchemas.reset();
     },
@@ -3447,6 +3491,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
     },
     level: () => setPhoneBehind(false),
+    unresolved: () => setAirMissing(true),
     recovered: (resolved) => {
       // What air holds is now known here: the wire's own answer and the rows after it.
       setLiveRecovered(true);
@@ -4010,12 +4055,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     (cueId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
+      turned.picked();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, cancelDraft, setRangeIds],
+    [flushDraft, cancelDraft, setRangeIds, turned],
   );
   /** Hold a folder's header: its panel opens, and SPACE, TAKE and Out act on the folder. Its first cue
    *  becomes the selected cue behind it, so if the folder goes the cursor stays where it stood. */
@@ -4023,13 +4069,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     (folderId: string, rowId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
+      turned.picked();
       const first = rundown.members.get(folderId)?.[0];
       if (first) setSelectedCueId(first.id);
       setSelectedFolderRow({ folderId, rowId });
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, rundown, cancelDraft, setRangeIds],
+    [flushDraft, rundown, cancelDraft, setRangeIds, turned],
   );
   /** A row clicked in the rundown. With shift, the range runs from the cursor to it and nothing else
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */
@@ -4320,6 +4367,20 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   });
   /** This page has read what is on air and hears every change; true while unpublished. */
   const airKnown = useRef(true);
+  /** The last folder's Take where every cue went, until none of them is on air (control/folderLine.ts). */
+  const folderLine = useRef<FolderLine | null>(null);
+  useEffect(() => {
+    const line = folderLine.current;
+    if (!line) return;
+    const known = airKnown.current && (!line.cues.some(isServerCue) || (bridgeOk && !serverOwnership.unidentified.length));
+    const up = (cue: ShowCue) =>
+      cueOnAir(cue, { items: playoutItems, ownership: serverOwnership, liveCue, graphicName: cueGraphicName })
+      || Object.values(serverOwnership.vmixUnsure ?? {}).some((unsure) => cue.id in unsure.cues);
+    if (!folderLineOver(line, up, known)) return;
+    folderLine.current = null;
+    setNote((shown) => (shown === line.text ? null : shown));
+    // `airKnown` is read as this render set it: the four after `note` are what moves it.
+  }, [note, liveRecovered, offline, resolveWaiting, follow, bridgeOk, serverOwnership, playoutItems, liveCue, cueGraphicName]);
   /** A press of this page, or a folder's, is still on its way. */
   const peopleSending = useRef(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
@@ -5776,6 +5837,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
     note: noteTake,
     noteOver: (shown, text) => setNote((now) => (now === shown ? text : now)),
+    noteUp: (text, up) => {
+      // Read now: a second Take can write the same line, and then nothing redraws before it all goes off.
+      const now = { items: playoutItems, ownership: serverPlayout.ownership.get(), liveCue: session.air.get().liveCue, graphicName: cueGraphicName };
+      folderLine.current = { text, cues: up, seen: up.some((c) => cueOnAir(c, now)) };
+      noteTake(text);
+    },
   };
   const { take: takeFolder, out: outFolder, step: stepFolder, off: stepOff } = folderPlayout;
   /** Whether a cue is on air now, from the store as it stands and liveCue as last set. */
@@ -6561,6 +6628,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  output, while a server cue airs through NoaCG Bridge either way (studio-day-playout D16). */
   const airingLayers = started ? [...liveLayers, ...sureServerLayers] : sureServerLayers;
   const upHereLayers = started ? [] : liveLayers;
+  const airWords = airUnread({ asks: asksAir, read: liveRecovered, offline, waiting: resolveWaiting, missing: airMissing, late: airLate });
   const readySummary = readiness.summary.show ? readiness.summary : null;
   const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, cueFolders, graphicOfCue) })).find(c => c.reason) : null;
   const bridgeFact: StatusFacts['bridge'] = playoutRelevance.bridge
@@ -7133,6 +7201,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onReady={programReady}
       onOverflow={notePreviewOverflow}
       air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
+      unread={airWords}
       onStopSending={stopEverySend}
       serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
       multiview={multiview}
@@ -7627,7 +7696,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
                 monitor's grey while a server cue beside it still airs (studio-day-playout D16). */}
             <span className="pd-onair-line" data-testid="live-cue-chip">
               {airingLayers.length === 0 && upHereLayers.length === 0 && unsureLayers.length === 0 ? (
-                <span className="muted">○ {said('nothing on air')}</span>
+                <span className="muted">○ {airWords ?? said('nothing on air')}</span>
               ) : (
                 <>
                   {airingLayers.length > 0 && (

@@ -643,6 +643,27 @@ test('All together (W1): the run registered at the press with no save wait, each
   assert.deepEqual(r.saves, [r.log.length], 'one save, once every send of the run was made');
 });
 
+test('a Take where every cue went names what it put up, so its line can end (#5010); one with a failure is a plain note', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  const ups = [];
+  r.page.noteUp = (text, cues) => ups.push([text, cues.map((c) => c.id)]);
+  r.hold();
+  const take = async (bug) => {
+    const done = r.fp.take(TOGETHER);
+    for (const id of ['take vt', 'take bed', 'strap', 'bug']) {
+      await settle();
+      r.answer(id, id === 'bug' ? bug : { ok: true, note: '✓', accepted: [] });
+    }
+    await done;
+  };
+  await take({ ok: true, note: '✓' });
+  assert.deepEqual(ups, [['✓ Take: Opening, 4 of 4 on air', ['vt', 'bed', 'strap', 'bug']]]);
+  assert.deepEqual(r.notes, []);
+  await take({ ok: false, note: 'BUG was refused' });
+  assert.equal(ups.length, 1);
+  assert.deepEqual(r.notes, ['Take: Opening, 3 of 4 on air. BUG was refused.']);
+});
+
 test('a second Take of a folder still being sent sends nothing; a refused plan sends nothing and says why', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
   r.hold();
