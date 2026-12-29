@@ -18,7 +18,7 @@ inputs:
     required: true
   artifact:
     description: >
-      What the artifact names start with: `<artifact>-blob-<n>` for the report, which
+      What the artifact names start with: `<artifact>-blob-<n>-<attempt>` for the report, which
       configured-merge reads, and `<artifact>-results-<n>` for traces.
     required: true
 
@@ -103,7 +103,7 @@ runs:
       uses: actions/upload-artifact@v4
       if: ${{ !cancelled() }}
       with:
-        name: ${{ inputs.artifact }}-blob-${{ inputs.shard-index }}
+        name: ${{ inputs.artifact }}-blob-${{ inputs.shard-index }}-${{ github.run_attempt }}
         path: blob-report/
         retention-days: 14
         if-no-files-found: ignore

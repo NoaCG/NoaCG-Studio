@@ -422,6 +422,10 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.deepEqual([...CI_YML.matchAll(/^ {10}artifact: (.+)$/gm)].map((m) => m[1]), ['configured-selected', 'configured-selected']);
   assert.deepEqual([...suite.matchAll(/^ {10}artifact: (.+)$/gm)].map((m) => m[1]), ['configured', 'configured']);
   assert.match(suite, /steps\.merge\.outputs\.missing != ''/);
+  // The attempt is in the name, and only the newest one of each shard is judged.
+  assert.match(shardAction, /name: \$\{\{ inputs\.artifact \}\}-blob-\$\{\{ inputs\.shard-index \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(action('configured-merge'), /path: all-attempts\n {8}pattern: \$\{\{ inputs\.artifact \}\}-blob-\*\n\n/);
+  assert.match(action('configured-merge'), /newestAttempts\(existsSync\("all-attempts"\)/);
   // The shared stack still asserts migrations, grants and the realtime publication, and the accounts sign in.
   const stack = readFileSync(new URL('../.github/actions/configured-stack/action.yml', import.meta.url), 'utf8');
   for (const must of [/schema_migrations/, /has_table_privilege/, /supabase_realtime/, /pg_default_acl/, /grant_type=password/, /version: 2\.111\.0/]) assert.match(stack, must);

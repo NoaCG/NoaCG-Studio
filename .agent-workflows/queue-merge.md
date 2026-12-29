@@ -112,9 +112,9 @@ land that branch through the cloud path below). A spec that is a coverage proof
 (`docs/template-library/coverage.json`) is never quarantined: `enter` refuses it and, with
 `--queue`, opens or updates its `Flaky coverage proof: <spec>` issue; without `--queue` open that
 issue yourself (`gh api repos/<owner>/<repo>/issues`) and fix the race. A spec under
-`e2e/configured/` has its second try inside the run, so its first red already shows a flake: record
-the run in an issue for that spec first, then re-run the failed jobs once for this pull request. The
-re-run never replaces the quarantine entry or the repair. A whole re-run (`gh run rerun <run>` without
+`e2e/configured/` gets its second try inside the run: one this branch does not touch, which the
+verdict job names with `then passed`, is a flake already. Quarantine it as above, then re-run
+the failed jobs once for this pull request. One that failed both tries is a failure to repair. A whole re-run (`gh run rerun <run>` without
 `--failed`) of a push run on `main` is no verdict: it plans the shards again and can end red on
 abandoned shards or missing blob reports (#2325). Ask the owner only when the
 fix needs a product decision or a change well outside the pull request's scope.
