@@ -33,12 +33,14 @@ export interface SeqSession {
   /** Per graphic, whether the head at that revision says it is on: what All out clears whatever
    *  this page's own list believes (playout-workflow-simplification D11). */
   on: Map<string, boolean>;
-  /** Per graphic, the page and press the head at that revision names as its last. */
-  last: Map<string, { by?: string; press?: number }>;
+  /** The last row of the log this page has heard; null before any. */
+  heard: number | null;
+  /** The smallest delay seen from a live row's writing to its arrival, by the two clocks (#5092). */
+  offset: number | null;
 }
 
 export function createSeqSession(epoch: string | null, graphics: Record<string, HeadSummary> | null | undefined): SeqSession {
-  const session: SeqSession = { epoch, revs: new Map(), on: new Map(), last: new Map() };
+  const session: SeqSession = { epoch, revs: new Map(), on: new Map(), heard: null, offset: null };
   learnHead(session, epoch, graphics);
   return session;
 }
@@ -58,7 +60,7 @@ export function learnHead(
     if (session.epoch !== null) {
       session.revs.clear();
       session.on.clear();
-      session.last.clear();
+      session.heard = null;
     }
     session.epoch = epoch;
   }
@@ -66,22 +68,19 @@ export function learnHead(
     const rev = summary?.rev;
     const known = session.revs.get(graphic) ?? 0;
     const fresh = typeof rev === 'number' && Number.isFinite(rev) && rev > known;
-    if (fresh) {
-      session.revs.set(graphic, rev);
-      session.last.set(graphic, { by: summary.by, press: summary.press });
-    }
+    if (fresh) session.revs.set(graphic, rev);
     // `on` belongs to the revision it came with: an older summary never overwrites a newer one.
     if (typeof summary?.on === 'boolean' && (fresh || rev === known || rev === undefined)) session.on.set(graphic, summary.on);
   }
 }
 
-/** Whether another page changed `graphic` after `press` was made, as the server judges it (0071 step
- *  6): moved past the revision the press saw, and not by an earlier press of its own page, whose row
- *  may be heard only now (#5089). */
-export function movedSince(session: SeqSession, graphic: string, press: Pick<SenderBody, 'id' | 'press' | 'base'>): boolean {
-  if ((session.revs.get(graphic) ?? 0) <= (press.base[graphic] ?? 0)) return false;
-  const last = session.last.get(graphic);
-  return !(last?.by === press.id && (last.press ?? 0) < press.press);
+/** Rows of the log this page has heard, in order; `live`: as they were written, not read back. */
+export function hearRows(session: SeqSession, rows: readonly { seq: number; created_at?: string }[], live: boolean, now: number): void {
+  for (const { seq, created_at: written } of rows) {
+    session.heard = Math.max(session.heard ?? 0, seq);
+    const delay = live && written ? now - Date.parse(written) : NaN;
+    if (Number.isFinite(delay)) session.offset = Math.min(session.offset ?? Infinity, delay);
+  }
 }
 
 /** The `p_sender` body for one payload, read at press time. */

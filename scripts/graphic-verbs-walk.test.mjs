@@ -449,7 +449,7 @@ async function walk(seed, road, steps) {
     verbsSkipped: (e) => (Array.isArray(e?.skipped) ? e.skipped : []),
     verbSentItems: (e) => (Array.isArray(e?.sent) ? e.sent : null),
     headsSay: () => null,
-    headsStillOn: async () => [],
+    headsStillOn: async () => [], logMark: () => null,
     adjustedValue,
     movedKeys,
     pressSend,

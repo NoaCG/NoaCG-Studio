@@ -280,7 +280,7 @@ function productionPage() {
     verbsSkipped: (e) => e.skipped ?? [],
     verbSentItems: (e) => e.items ?? null,
     headsSay: () => null,
-    headsStillOn: async () => [],
+    headsStillOn: async () => [], logMark: () => null,
     adjustedValue: (current, delta) => String(Number(current ?? 0) + delta),
     movedKeys: () => [],
     pressSend: () => ({ fields: {}, tree: [] }),

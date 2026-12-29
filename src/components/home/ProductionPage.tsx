@@ -292,6 +292,7 @@ import { withLiveLabels } from '../../blocks/controlLabels';
 import {
   clearAllCueBatches,
   headsSay,
+  logMark,
   headsStillOn,
   controlOutputSeenAt,
   controlShowBySlug,
@@ -727,6 +728,7 @@ const GRAPHIC_VERB_IO: GraphicVerbIo = {
   verbsSkipped,
   verbSentItems,
   headsSay,
+  logMark,
   headsStillOn,
   adjustedValue,
   movedKeys,

@@ -648,7 +648,9 @@ The production page presents:
     (`control/allOut.ts`; playout-workflow-simplification D11), every graphic a Take of this page may
     have put on air without an answer, on its way or owed (#5089), and every graphic of the
     production when neither the page nor the heads know of any. It reads Clearing… until the heads say each is off,
-    and names one that is not.
+    and names one that is not. Sent late, more than 4 s after the press because no answer came, it
+    first reads the log from the press on, for at most 1.5 s: what another page put on air since
+    stays up and is named (`control/lateAllOut.ts`, #5092).
   - **A folder that still has members to send** (All together, with delays) is ended on every page by
     its Out and by All out (#4862). Their rows carry `ends`, which a page still holding members stops
     on, and the graphics still to come get the same `stop`, so a page that did not hear it is refused.

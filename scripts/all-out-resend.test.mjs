@@ -34,7 +34,7 @@ const standInClient = {
 /** The send module, bundled once. */
 async function bundled() {
   const entry = path.join(dir, 'entry.ts');
-  writeFileSync(entry, `export { controlShowBySlug, sendControlVerb, sendControlVerbs, stopSending, stillSendingCount } from ${JSON.stringify(path.join(root, 'src/control/hostedControl.ts'))};`);
+  writeFileSync(entry, `export { controlShowBySlug, followControlLog, sendControlVerb, sendControlVerbs, stopSending, stillSendingCount } from ${JSON.stringify(path.join(root, 'src/control/hostedControl.ts'))};`);
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix, standInClient], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
@@ -314,7 +314,10 @@ test('an All out refused for a republish after its cut copy answered late that i
   assert.notEqual(failed.maybeLanded, true);
 });
 
-test("an All out's later wave still clears what this page's own earlier Take turns out to have put up, and leaves another screen's newer Take (#5089)", async () => {
+/** One row of the numbered log, written by another screen now. */
+const logRow = (seq, graphic, t) => ({ id: seq, seq, graphic, msg: { t, snd: { i: 'another-screen', b: 'dev', p: 1, at: Date.now() } }, created_at: new Date().toISOString() });
+
+test("an All out's later wave still clears what this page's own earlier Take turns out to have put up, and one another screen updated; it leaves and names another screen's newer Take (#5089, #5092)", async () => {
   const names = Array.from({ length: 24 }, (_, i) => `G${i}`);
   const sent = [];
   let own;
@@ -322,6 +325,7 @@ test("an All out's later wave still clears what this page's own earlier Take tur
     rpc(name, args) {
       const answer = async () => {
         if (name === 'control_show_resolve') return { data: { id: 'p', title: 'P', epoch: EPOCH, seq: 0, graphics: {}, all_out_once: true }, error: null, status: 200 };
+        if (name === 'control_tail_seq') return { data: { epoch: EPOCH, rows: [logRow(2, 'G21', 'update'), logRow(3, 'G23', 'play')], head: { seq: 3, graphics: { G23: { rev: 3, on: true } } } }, error: null, status: 200 };
         const graphics = [...new Set(args.p_items.map((i) => i.graphic))];
         if (!args.p_sender.all_out) return { data: { ok: true, epoch: EPOCH, head: { graphics: {} }, skipped: [], all_out_once: true }, error: null, status: 200 };
         own ??= args.p_sender;
@@ -340,4 +344,117 @@ test("an All out's later wave still clears what this page's own earlier Take tur
   const came = await m.sendControlVerbs({ slug: SLUG, showId: null, batches, allOut: true });
   assert.deepEqual(sent, names.filter((g) => g !== 'G23'));
   assert.deepEqual(came.skipped, ['G23']);
+  assert.deepEqual(came.newer, ['G23']);
+});
+
+test('an All out nobody answered for 4 s reads the log first and leaves up what another screen put on air since; whatever becomes of the read, it goes (#5092)', async () => {
+  const busy = { data: null, error: { message: 'canceling statement due to lock timeout', code: '55P03' }, status: 500 };
+  const ok = (data) => ({ data, error: null, status: 200 });
+  const tail = (rows, on = ['G', 'H']) => ok({ epoch: EPOCH, rows, head: { seq: 900, graphics: Object.fromEntries(on.map((g) => [g, { rev: 9, on: true }])) } });
+  const taken = () => tail([logRow(11, 'G', 'stop'), logRow(12, 'G', 'play')]);
+  const page = (first) => tail([first, ...Array.from({ length: 499 }, (_, i) => logRow(first.seq + 1 + i, 'Else', 'update'))]);
+  // `answers`: what each All out copy gets, the last for all after it; `read`: what each read of the log gets.
+  const lost = [nobody, nobody, nobody, nobody, 'lands'];
+  const cases = {
+    taken: { answers: lost, read: [taken], went: [['H']], skipped: ['G'], newer: ['G'] },
+    updated: { answers: lost, read: [() => tail([logRow(11, 'G', 'update'), logRow(12, 'H', 'event')])], went: [['G', 'H']] },
+    all: { answers: lost, read: [() => tail([logRow(11, 'G', 'play'), logRow(12, 'H', 'play')])], went: [], skipped: ['G', 'H'], newer: ['G', 'H'] },
+    takenOff: { answers: lost, read: [() => tail([logRow(11, 'G', 'play'), logRow(12, 'G', 'stop')], ['H'])], went: [['H']], skipped: ['G'] },
+    refusedRead: { answers: lost, read: [() => nobody], went: [['G', 'H']] },
+    noRead: { answers: lost, read: [hang], went: [['G', 'H']] },
+    published: { answers: lost, read: [() => ok({ epoch: 'another', reset: true, rows: [], head: { seq: 1, graphics: {} } })], went: [['G', 'H']] },
+    secondPage: { answers: lost, read: [() => page(logRow(11, 'Else', 'update')), taken], went: [['H']], skipped: ['G'], newer: ['G'], reads: 2 },
+    firstPageOnly: { answers: lost, read: [() => page(logRow(11, 'G', 'play')), hang], went: [['H']], skipped: ['G'], newer: ['G'], reads: 2 },
+    foundThenBusy: { answers: [nobody, nobody, nobody, nobody, busy, 'lands'], read: [taken, () => nobody], went: [['H'], ['H']], skipped: ['G'], newer: ['G'], reads: 2 },
+    busy: { answers: [...Array(11).fill(busy), 'lands'], read: [taken], went: [['G', 'H']], reads: 0 },
+    soon: { answers: [nobody, 'lands'], read: [taken], went: [['G', 'H']], reads: 0 },
+  };
+  const seen = Object.fromEntries(Object.keys(cases).map((slug) => [slug, { copies: [], reads: [] }]));
+  globalThis.__allOutBackend = {
+    rpc(name, args) {
+      const { answers, read } = cases[args.p_slug] ?? {};
+      const { copies, reads } = seen[args.p_slug] ?? {};
+      const answer = async () => {
+        const next = (list, of) => of[Math.min(list.length, of.length) - 1];
+        if (name === 'control_show_resolve') return ok({ id: args.p_slug, title: 'P', epoch: EPOCH, seq: 10, graphics: { G: { rev: 1, on: true }, H: { rev: 2, on: true } }, all_out_once: true });
+        if (name === 'control_tail_seq') return reads.push(args.p_after), next(reads, read)();
+        if (name !== 'control_send_seq') return { data: null, error: { message: `no ${name} here`, code: 'PGRST202' }, status: 404 };
+        copies.push({ sender: args.p_sender, graphics: [...new Set(args.p_items.map((i) => i.graphic))] });
+        const said = next(copies, answers);
+        return said === 'lands' ? ok({ ok: true, epoch: EPOCH, head: { graphics: {} }, skipped: [], all_out_once: true }) : said;
+      };
+      return { abortSignal() { return this; }, then: (resolve, reject) => answer().then(resolve, reject) };
+    },
+  };
+  const m = await load();
+  const batches = [['G', 'H'].flatMap((graphic) => [{ graphic, msg: { t: 'stop', sound: false } }, { graphic, msg: { t: 'cue', cue: null } }])];
+  await Promise.all(Object.entries(cases).map(async ([slug, { answers, went, skipped = [], newer, reads = 1 }]) => {
+    assert.equal((await m.controlShowBySlug(slug)).ok, true);
+    const came = await m.sendControlVerbs({ slug, showId: null, batches, allOut: true });
+    const { copies } = seen[slug];
+    assert.deepEqual(copies.slice(answers.length - (slug === 'foundThenBusy' ? 2 : 1)).map((c) => c.graphics), went, `${slug}: what the last copies carried`);
+    assert.deepEqual([came.skipped, came.newer], [skipped, newer], `${slug}: what it left up`);
+    assert.equal(seen[slug].reads.length, reads, `${slug}: reads of the log`);
+    assert.equal(seen[slug].reads[0] ?? 10, 10, `${slug}: read from the press`);
+    assert.ok(copies.every((c) => c.sender.all_out && c.sender.press === copies[0].sender.press), `${slug}: one press, sent as All out`);
+  }));
+});
+
+test('an All out of several batches pressed offline: each is judged as it leaves, this page keeps showing what stays up, and one learnt from its own row still names it (#5092)', async () => {
+  const ok = (data) => ({ data, error: null, status: 200 });
+  const names = (n) => Array.from({ length: n }, (_, i) => `G${i}`);
+  const batchesOf = (graphics) => Array.from({ length: Math.ceil(graphics.length / 4) }, (_, b) => graphics.slice(b * 4, b * 4 + 4).flatMap((graphic) => [{ graphic, msg: { t: 'stop', sound: false } }, { graphic, msg: { t: 'cue', cue: null } }]));
+  const shows = {
+    // Another screen takes G5 after 5 s; the connection is back after 7.
+    eight: { count: 8, lost: (copy) => copy <= 4, takes: 'G5', at: 5_000 },
+    // The same with a second wave.
+    wide: { count: 24, lost: (copy) => copy <= 4, takes: 'G22', at: 5_000 },
+    // The first batch lands 3.4 s after the press and the second goes unanswered past 4 s.
+    second: { count: 8, lost: (copy) => copy <= 3 || copy === 5 || copy === 6, takes: 'G5', at: 4_500, moved: true },
+    // The first copy lands, its answer is lost, and the page hears its own rows before the next copy.
+    heard: { count: 2, lost: (copy) => copy <= 4, takes: 'G0', at: 5_000, landsUnanswered: true },
+    // The same with the graphic in the second batch.
+    heardEight: { count: 8, lost: (copy) => copy <= 4, takes: 'G5', at: 5_000, landsUnanswered: true },
+    // The second batch's read and first copies go unanswered, then the graphic is taken.
+    retried: { count: 8, lost: (copy) => copy <= 4 || copy === 6 || copy === 7, unread: 2, takes: 'G5', at: 8_300, moved: true },
+  };
+  const state = Object.fromEntries(Object.entries(shows).map(([slug, show]) => [slug, { ...show, copies: 0, reads: 0, went: [], monitor: [], rows: [] }]));
+  const headOf = (s) => {
+    const on = Object.fromEntries(names(s.count).map((g) => [g, { rev: 1, on: true }]));
+    for (const { graphic, msg, seq } of s.rows) if (msg.t === 'play' || msg.t === 'stop') on[graphic] = { rev: seq, on: msg.t === 'play' };
+    return { seq: s.rows.at(-1)?.seq ?? 10, graphics: on };
+  };
+  const channel = { state: 'closed', on: () => channel, subscribe: (said) => (setTimeout(() => said('SUBSCRIBED'), 5), channel) };
+  globalThis.__allOutBackend = {
+    channel: () => channel,
+    removeChannel: async () => {},
+    rpc(name, args) {
+      const s = state[args.p_slug];
+      const answer = async () => {
+        if (name === 'control_show_resolve') return ok({ id: args.p_slug, title: 'P', epoch: EPOCH, ...headOf(s), all_out_once: true });
+        if (name === 'control_tail_seq') return (s.reads += 1) === s.unread ? nobody : ok({ epoch: EPOCH, rows: s.rows.filter((r) => r.seq > args.p_after), head: headOf(s) });
+        if (name !== 'control_send_seq') return { data: null, error: { message: `no ${name} here`, code: 'PGRST202' }, status: 404 };
+        s.copies += 1;
+        if (s.landsUnanswered && s.copies === 1) s.rows = args.p_items.map((item, i) => ({ ...item, id: 11 + i, seq: 11 + i, created_at: new Date().toISOString() }));
+        if (s.lost(s.copies)) return nobody;
+        s.went.push(...new Set(args.p_items.map((i) => i.graphic)));
+        return ok({ ok: true, epoch: EPOCH, head: { graphics: {} }, skipped: [], all_out_once: true });
+      };
+      return { abortSignal() { return this; }, then: (resolve, reject) => answer().then(resolve, reject) };
+    },
+  };
+  const m = await load();
+  await Promise.all(Object.entries(state).map(async ([slug, s]) => {
+    const resolved = await m.controlShowBySlug(slug);
+    setTimeout(() => s.rows.push({ ...logRow(20, s.takes, 'play') }), s.at);
+    let stop = () => {};
+    if (s.landsUnanswered) setTimeout(async () => { stop = await m.followControlLog({ showId: slug, from: 10, tail: async () => [], onRow: () => {}, seq: resolved.value.seq }); }, s.at + 500);
+    const came = await m.sendControlVerbs({ slug, showId: slug, batches: batchesOf(names(s.count)), allOut: true, applyHere: (items) => s.monitor.push(...new Set(items.map((i) => i.graphic))) });
+    stop();
+    assert.deepEqual([came.skipped, came.newer], [[s.takes], [s.takes]], slug);
+    // What its own rows said had landed needs no further copy.
+    const rest = names(s.count).slice(s.landsUnanswered ? 4 : 0);
+    assert.deepEqual(s.went, rest.filter((g) => g !== s.takes), `${slug}: what went`);
+    if (!s.moved && rest.includes(s.takes)) assert.ok(!s.monitor.includes(s.takes), `${slug}: this page's own monitor keeps it`);
+  }));
 });

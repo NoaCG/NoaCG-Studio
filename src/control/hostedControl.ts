@@ -41,17 +41,18 @@ import { isForeignGraphic, productionStage, verifyForeignPackage } from '../mode
 import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
+import { judgeRows, lateAllOut, type LateAllOut, type LogMark } from './lateAllOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, droppedError, headBusyError, isDropped, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { watchLatePress, type LatePressIo } from './latePress';
 import { backendReachable } from '../backend/reachable';
-import { noteSend, withSender, type ScenePosition } from './livePath';
+import { noteSend, senderOf, withSender, type ScenePosition } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
 import { readPublishedKeys, readPublishedOutput } from './publishedRead';
 import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
-import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
+import { SEQ_TAIL_PAGE, createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
 import { uuid } from '../model/id';
 import type { FolderEnds } from './folderEnds';
 import {
@@ -61,7 +62,7 @@ import {
   heldPress, onlyOuts,
   isStale,
   learnHead,
-  movedSince,
+  hearRows,
   replacesGraphic,
   readSendAnswer,
   senderBody,
@@ -1534,6 +1535,8 @@ function seqPlanFor(slug: string, row: Record<string, unknown>): SeqPlan {
   // A page that resolves again (a reconnect) keeps what it learned in the same epoch.
   const session = seqSessions.get(slug) ?? createSeqSession(epoch, {});
   learnHead(session, epoch, graphics);
+  // The heads just learnt hold every row up to this one.
+  if (row.seq !== undefined && row.seq !== null) hearRows(session, [{ seq: Number(row.seq) }], false, Date.now());
   seqSessions.set(slug, session);
   return {
     epoch,
@@ -1732,10 +1735,11 @@ function readSeqTail(data: unknown): SeqTail<SeqLogRow> | null {
 
 /** The operator page's numbered tail (proto 2): rows after `after` in seq order, or null when the
  *  read failed - which is "nothing known", never "nothing missed". */
-export async function hostedControlTailSeq(slug: string, after: number, epoch: string | null): Promise<SeqTail<SeqLogRow> | null> {
+export async function hostedControlTailSeq(slug: string, after: number, epoch: string | null, signal?: AbortSignal): Promise<SeqTail<SeqLogRow> | null> {
   const sb = await getSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.rpc('control_tail_seq', { p_slug: slug, p_after: after, p_epoch: epoch });
+  const read = sb.rpc('control_tail_seq', { p_slug: slug, p_after: after, p_epoch: epoch });
+  const { data, error } = await (signal ? read.abortSignal(signal) : read);
   if (error) return null;
   return readSeqTail(data);
 }
@@ -2097,6 +2101,8 @@ async function sendControlVerbOnce(opts: {
   dropLate?: 'play' | 'all';
   /** Called if this batch, sent until it lands, is still being sent as the old 4 s window ends. */
   stillSending?: () => void;
+  /** All out on the numbered road: what it leaves to a Take made after it, once it is late (#5092). */
+  lateAllOut?: LateAllOut;
 }): Promise<VerbSent> {
   const now = opts.pressedAt ?? Date.now();
   const { showId } = opts;
@@ -2279,6 +2285,7 @@ async function sendControlVerbOnce(opts: {
         stop: heldAllOut ? ownAllOutStop : opts.allOut ? new AbortController().signal : pressStop.signal,
         outs: spared,
         ...(late ? { late: { ready: late.ready, goNow: goNow.signal } } : {}),
+        ...(opts.lateAllOut ? { lateAllOut: opts.lateAllOut } : {}),
         // Ended by a later replacing press: no further attempt, and a wait between two ends now.
         // An attempt already on its way still gets its answer (up to 8 s); if the later press lands
         // first, the record finds this one already paid (failedSends.ts `wouldOwe`). An All out
@@ -2319,6 +2326,13 @@ async function sendControlVerbOnce(opts: {
       noteSend(true);
       if (bootHeld && showId) heldPressLanded(showId);
       if (session && sender) sent.pressedAgain = presses.since(opts.slug, sender);
+      // An All out learnt from its own row, not from an answer: what stands on air over it is read here.
+      const { lateAllOut: newest } = opts;
+      if (newest) {
+        if (Date.now() >= newest.mark.at + RESEND_WINDOW_MS) newest.late = true;
+        await readNewer(opts.slug, newest);
+        sent.skipped = Object.keys(sender?.base ?? {}).filter((graphic) => newest.named.has(graphic));
+      }
       return sent;
     }
     noteSend(false);
@@ -2445,9 +2459,13 @@ async function sendControlVerbsOnce(
     pressedAt?: number;
     /** Called as each batch lands, with how many have and what those came to so far. */
     onLanded?: (batches: number, sofar: VerbSent) => void;
+    /** All out: where the log stood as it was pressed (`logMark`). Absent, now. */
+    mark?: LogMark | null;
   },
 ): Promise<VerbSent> {
-  const { batches, pressedAt: pressed, onLanded, applyHere, ...one } = opts;
+  const { batches, pressedAt: pressed, onLanded, applyHere, mark: marked, ...one } = opts;
+  // Read before anything is waited for.
+  const mark = one.allOut ? (marked ?? logMark(one.slug)) : null;
   // ALL OUT ENDS EVERY EARLIER PRESS of this page (#2655 R7a): its verb calls `stopSending` the
   // moment it is pressed (graphicVerbs.ts), so a press made while it cuts the server's layers is a
   // press made after it. A caller that sends an All out with no press of its own ends them here.
@@ -2469,9 +2487,10 @@ async function sendControlVerbsOnce(
   // ALL OUT IS PACED to the server's burst cap: a press clearing more graphics than one window's
   // share leaves in waves a window apart, rather than being refused halfway with the rest of the
   // allowance spent. Numbered at the press, a later wave still skips what this page pressed since
-  // (the server does), and it leaves out what another screen pressed since (`movedSince`), which the
-  // panic control was pressed before.
+  // (the server does), and it leaves up what another page has put on air since, as any late All out
+  // (`readNewer`).
   const waves = one.allOut ? allOutWaves(batches.map((batch) => batch.length)) : [];
+  const newest = mark ? lateAllOut(mark) : undefined;
   let waveLanded = 0;
   let landed = 0;
   try {
@@ -2486,18 +2505,27 @@ async function sendControlVerbsOnce(
           const paced = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now())));
           await abortable(paced, heldWave ? pressStop : undefined);
         }
-        const sender = senders[index];
-        if (session && sender) items = batch.filter((item) => !movedSince(session, item.graphic, sender));
+        if (newest) newest.late = true;
+      }
+      // Read here for a batch after the first, before this page's own monitor follows it.
+      if (newest && index > 0) {
+        if (newest.late) {
+          if (Date.now() >= newest.readAgain) await readNewer(one.slug, newest, pressStop);
+          newest.fresh = true;
+        }
+        items = batch.filter((item) => !newest.left.has(item.graphic));
         sent.skipped.push(...new Set(batch.filter((item) => !items.includes(item)).map((item) => item.graphic)));
       }
       const each = items.length
-        ? await sendControlVerbOnce({ ...one, ...(applyHere ? { applyHere: (here: ControlSendItem[]) => applyHere(here, index) } : {}), stop, ...(pressStop ? { allOutStop: pressStop } : {}), items, sender: senders[index], ...(index === 0 ? { pressedAt } : {}) })
+        ? await sendControlVerbOnce({ ...one, ...(applyHere ? { applyHere: (here: ControlSendItem[]) => applyHere(here, index) } : {}), ...(newest ? { lateAllOut: newest } : {}), stop, ...(pressStop ? { allOutStop: pressStop } : {}), items, sender: senders[index], ...(index === 0 ? { pressedAt } : {}) })
         : { skipped: [], superseded: [], pressedAgain: [] };
+      const newer = [...new Set(batch.map((item) => item.graphic))].filter((graphic) => newest?.named.has(graphic));
+      if (newer.length > 0) sent.newer = [...(sent.newer ?? []), ...newer];
       waveLanded = Date.now();
-      sent.skipped.push(...each.skipped);
+      sent.skipped.push(...each.skipped.filter((graphic) => !sent.skipped.includes(graphic)));
       sent.superseded.push(...each.superseded);
       landed += 1;
-      onLanded?.(landed, { skipped: [...sent.skipped], superseded: [...sent.superseded], pressedAgain: presses.since(one.slug, ...senders.slice(0, landed).filter((s): s is SenderBody => !!s)) });
+      onLanded?.(landed, { ...sent, skipped: [...sent.skipped], superseded: [...sent.superseded], pressedAgain: presses.since(one.slug, ...senders.slice(0, landed).filter((s): s is SenderBody => !!s)) });
     }
   } catch (e) {
     // What the batches before it came to rides along: a graphic one of them skipped did not get it.
@@ -2566,7 +2594,7 @@ async function sendSeqVerb(
   sender: SenderBody,
   resend: { deadline: number; stillNewest: () => boolean },
   allOut: boolean,
-  lane: { held: boolean; replaces: (key: string) => boolean; passes: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal; outs: boolean; late?: { ready: () => Promise<void>; goNow: AbortSignal } },
+  lane: { held: boolean; replaces: (key: string) => boolean; passes: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal; outs: boolean; late?: { ready: () => Promise<void>; goNow: AbortSignal }; lateAllOut?: LateAllOut },
 ): Promise<{ skipped: string[]; superseded: boolean }> {
   const graphics = Object.keys(sender.base);
   const keys = graphics.map((graphic) => `${slug}:${graphic}`);
@@ -2580,6 +2608,8 @@ async function sendSeqVerb(
   // which only a dropped press asks (#4830 L8). `tried`: how many attempts were made.
   const noNetwork = new Set<number>();
   let tried = 0;
+  /** The attempt before was answered "try again": the connection works (#5092). */
+  let answeredBusy = false;
   const mayHaveLanded = (before: number) => Array.from({ length: before }, (_, i) => i).some((i) => !rolledBack.has(i));
   const send = ({ waitedBehindHeld }: { waitedBehindHeld: boolean }) => {
     // A press that waited behind a held one gets its window from when it leaves (R7b); any other
@@ -2597,17 +2627,35 @@ async function sendSeqVerb(
         // refuses it on a head published since the press, which cannot know whether that copy
         // landed on the one before. Until then it goes as it always did, applied whatever the epoch.
         const copy = allOut && uncertain() ? { ...sender, held: true as const } : sender;
+        // A LATE ALL OUT leaves up what was put on air after it (#5092, ./lateAllOut.ts). It goes in
+        // this same attempt, whatever became of the read.
+        const newest = lane.lateAllOut;
+        if (newest) {
+          if (attempt > 0 && !answeredBusy && Date.now() >= newest.mark.at + RESEND_WINDOW_MS) newest.late = true;
+          // A copy sent for 4 s only has no time for a read of its own.
+          if (held && newest.late && !newest.fresh) await readNewer(slug, newest, signal);
+          newest.fresh = false;
+        }
+        const spared = newest ? graphics.filter((graphic) => newest.left.has(graphic)) : [];
+        if (spared.length > 0 && spared.length === graphics.length) {
+          settled = { outcome: 'landed', skipped: spared };
+          return;
+        }
+        const going = spared.length > 0 ? wire.filter((item) => !spared.includes(item.graphic)) : wire;
+        const named = spared.length > 0 ? graphics.filter((graphic) => !spared.includes(graphic)) : graphics;
+        answeredBusy = false;
         try {
           // An All out is refused only as superseded (a later All out of this page stands over it:
           // said as it is) or across a republish (read below).
-          const answer = await sendSeqBatch(slug, wire, copy, signal, held);
+          const answer = await sendSeqBatch(slug, going, copy, signal, held);
           const readLog = followReads.get(session);
           if (answer && !answer.ok) readLog?.();
-          settled = settleAnswer(session, answer, graphics, sender.id, uncertain() && !allOut ? { press: sender.press } : undefined, !!readLog);
+          settled = settleAnswer(session, answer, named, sender.id, uncertain() && !allOut ? { press: sender.press } : undefined, !!readLog);
           // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
-          if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
+          if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, named, sender), ...spared])] };
         } catch (e) {
           if (isWroteNothing(e)) rolledBack.add(attempt);
+          answeredBusy = isWroteNothing(e);
           if ((e as { noNetwork?: unknown }).noNetwork === true) noNetwork.add(attempt);
           // A held All out refused across a republish is no exception (#3001): its first, unmarked
           // copy may still commit on the new head (0130 step 4 refuses held copies only).
@@ -2638,6 +2686,50 @@ async function sendSeqVerb(
     throw neverSent ? Object.assign(said, { neverSent }) : said;
   }
   return { skipped: settled.skipped, superseded: settled.outcome === 'superseded' };
+}
+
+/** Where the log and the clock stand now, for an All out being pressed; null off the numbered road. */
+export function logMark(slug: string): LogMark | null {
+  const session = seqSessions.get(slug);
+  return session ? { epoch: session.epoch, seq: session.heard, at: Date.now(), offset: session.offset, on: new Map(session.on) } : null;
+}
+
+/** Read the log since an All out was pressed, and what it leaves up (./lateAllOut.ts). Never throws and
+ *  never takes longer than one short attempt: with no answer, or a log that a publish began anew, what
+ *  the rows read so far say is all there is, and All out goes on as it always did. */
+async function readNewer(slug: string, all: LateAllOut, signal?: AbortSignal): Promise<void> {
+  const { epoch, seq } = all.mark;
+  if (epoch === null || seq === null) return;
+  all.readAgain = 0;
+  const cut = new AbortController();
+  const ended = new Promise<null>((resolve) => cut.signal.addEventListener('abort', () => resolve(null), { once: true }));
+  const end = () => cut.abort();
+  const timer = setTimeout(end, ATTEMPT_TIMEOUT_MS);
+  signal?.addEventListener('abort', end, { once: true });
+  const rows: SeqLogRow[] = [];
+  let head: SeqTail<SeqLogRow>['head'];
+  try {
+    for (let after = seq; ; after = rows[rows.length - 1].seq) {
+      const tail: SeqTail<SeqLogRow> | null = await Promise.race([hostedControlTailSeq(slug, after, epoch, cut.signal), ended]);
+      // No answer: the batches that leave next do not wait for one too before their first copy.
+      if (!tail) all.readAgain = Date.now() + RESEND_WINDOW_MS;
+      if (!tail || tail.reset || tail.epoch !== epoch) break;
+      rows.push(...tail.rows);
+      head = tail.head ?? head;
+      if (tail.rows.length < SEQ_TAIL_PAGE) break;
+    }
+  } catch {
+    all.readAgain = Date.now() + RESEND_WINDOW_MS;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', end);
+  }
+  const graphics = head?.graphics;
+  const read = rows.map(({ graphic, msg, created_at: written }) => {
+    const from = sentHere(msg) ? senderOf(msg) : null;
+    return { graphic, t: msg.t, written, ...(from ? { own: from.at } : {}) };
+  });
+  judgeRows(all, read, graphics ? (graphic) => graphics[graphic]?.on === true : null);
 }
 
 /**
@@ -2878,6 +2970,7 @@ export async function followControlLog(opts: {
       epoch: plan.epoch,
       tail: plan.tail,
       onRows: (rows, replayed) => {
+        hearRows(plan.session, rows, !replayed, Date.now());
         const bracket = replayed && rows.length > 0;
         if (bracket) opts.onReplay?.(true);
         try {
