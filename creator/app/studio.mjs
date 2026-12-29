@@ -7,9 +7,10 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
+import { behind, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
+import { layersFor } from '../src/layers.mjs';
 import { versionsOf } from '../src/versions.mjs';
 import { cutShort, lastOn } from './ui/ends.mjs';
 import { inLibrary, inLibraryNow, lastFor, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
@@ -249,7 +250,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
-      graphics: going.map(({ name }) => name), titles, all, production, upright,
+      graphics: going.map(({ name }) => name), titles, all, production, upright, ...(target.kind === 'there' && { there: true }),
       ...(file && { equipment: { upright, hasWide, taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
       ...(asked.repeat === 'update' || asked.repeat === 'add' ? { repeat: asked.repeat } : {}),
     };
@@ -273,8 +274,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
   /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue,
    *  what was typed below the pictures and the files of the graphics. So a press on it is a press on these and on no later ones. */
-  const keyOf = async (project, { graphics, production }, { held, short }, show, typed) => createHash('sha256')
-    .update(JSON.stringify([production, held, short, show, typed, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
+  const keyOf = async (project, { graphics }, { held, short }, show, typed) => createHash('sha256')
+    .update(JSON.stringify([held, short, show, typed, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
 
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
@@ -409,6 +410,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
+  /** The layers of the graphics for a package, the same as in a new rundown. */
+  const layered = async (folders, own) => { const layers = await layersFor(folders, own.map(({ name }) => name)); return layers ? ['--layer', layers.join(',')] : []; };
   /** The running order of these graphics for a package, with what was `typed` before the place was asked. A package takes only graphics:
    *  a clip or a device has no place in its rundown, and one that is not made yet neither. */
   const cuesOf = async (own, typed, beside) => {
@@ -570,7 +573,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const own = ours(bench.graphics).filter((one) => isUpright(one) === (upright === true));
         const { name } = bench.project;
         const typed = await typedOf(bench.project, own);
-        return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await cuesOf(own, typed, beside), '--for', 'spx', '--out', file]);
+        return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await layered(folders, own), ...await cuesOf(own, typed, beside), '--for', 'spx', '--out', file]);
       },
       /** One graphic as it stands on the picture, in its full size and with nothing around it. */
       still: async (graphic) => {
@@ -642,12 +645,20 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       },
       stopstinger: () => drawing?.stop.abort(),
       copy: (text) => copy(String(text)),
+      /** What a file for SPX or for NoaCG Studio leaves behind.
+       *  @param {boolean | null} upright the shape that goes, or null for both */
+      behind: async (upright) => {
+        const file = await readRundown(bench.project.folder);
+        const titles = ours(bench.graphics).filter((one) => upright === null || isUpright(one) === upright).map(({ title }) => title);
+        // In one with a fault it can be unknown what belongs to what. "Add to Studio" says the fault.
+        try { return file ? behind(file, { titles, all: bench.graphics.map(({ title }) => title) }) : []; } catch { return []; }
+      },
       /** All the graphics in one file for NoaCG Studio, with the cues in their order. */
       pack: async () => {
         const own = ours(bench.graphics);
         const { name } = bench.project;
         const typed = await typedOf(bench.project, own);
-        return write(`${name}.json`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await cuesOf(own, typed, beside), '--out', file]);
+        return write(`${name}.json`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await layered(folders, own), ...await cuesOf(own, typed, beside), '--out', file]);
       },
       /** How one that was made elsewhere differs from the way it came. */
       changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic), false); return { same, changed, added, removed }; },

@@ -489,9 +489,19 @@ async function studio() {
   assert.equal(await window.evaluate(() => { document.getElementById('tostudio').click(); return document.getElementById('studioname').hidden; }), true);
 
   // A new one with nothing to think about is added with the one press.
-  await window.fill('#production', 'Quiz night');
-  await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  // The list and its button stay while the name is typed, and the button takes the name as it stands.
+  await window.waitForSelector('#studioplan .named');
+  await window.evaluate(() => {
+    const plan = document.getElementById('studioplan');
+    globalThis.wasEmpty = false;
+    globalThis.watching = new MutationObserver(() => { globalThis.wasEmpty ||= !plan.childElementCount; });
+    globalThis.watching.observe(plan, { childList: true });
+  });
+  await window.fill('#production', '');
+  assert.equal(await window.isDisabled('#studioplan .named'), true);
+  await window.locator('#production').pressSequentially('Quiz night');
+  assert.equal(await window.evaluate(() => { globalThis.watching.disconnect(); return globalThis.wasEmpty; }), false);
+  await window.click('#studioplan .named');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
   fs.rmSync(added);

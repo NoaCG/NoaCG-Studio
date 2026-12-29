@@ -1100,7 +1100,26 @@ const keepDraft = (id, text) => {
   drafts.set(id, text);
   void creator.do('draft', id, text).catch(() => { /* it is still here until Creator closes */ });
 };
-by('message').addEventListener('input', () => { if (project) keepDraft(project, by('message').value); });
+/** How many changes the project had since Undo by key emptied the message, or null when it did not. With fewer now, some
+ *  were undone later than the message. */
+let emptied = null;
+/** The undo or redo that runs. */
+let moved = Promise.resolve();
+const move = (way) => { moved = Promise.all([moved, act(way)]); };
+/** Redo by key in a message that Undo emptied: what was undone last comes back first. */
+const redoHere = () => {
+  const of = project;
+  moved = moved.then(async () => {
+    const now = emptied !== null && await creator.do('view').catch(() => null);
+    if (project !== of) return;
+    if (now && now.redo && now.steps.length < emptied) return act('redo');
+    if (document.activeElement === by('message')) document.execCommand('redo');
+  });
+};
+by('message').addEventListener('input', ({ inputType }) => {
+  emptied = inputType === 'historyUndo' && !by('message').value ? view.steps.length : null;
+  if (project) keepDraft(project, by('message').value);
+});
 /** Puts a text back into the message of a project that is not on the screen any more. */
 const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolean).join('\n'));
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
@@ -1117,6 +1136,7 @@ creator.onView((next) => {
     project = view.project?.id;
     if (project && !drafts.has(project)) drafts.set(project, view.draft);
     by('message').value = drafts.get(project) ?? '';
+    emptied = null;
     ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
     selected = null;
     points = [];
@@ -1126,6 +1146,7 @@ creator.onView((next) => {
     seen = null;
     brought = undefined;
   }
+  if (emptied !== null) emptied = Math.max(emptied, view.steps.length);
   hearSignIn();
   draw();
   // Sent, or put back without a key.
@@ -1193,6 +1214,7 @@ const send = async () => {
   if (!text) return;
   if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
+  emptied = null;
   // Before it goes, so that it is never both sent and still to be sent.
   keepDraft(project, '');
   spokenSent();
@@ -1218,8 +1240,8 @@ by('write').addEventListener('mousedown', (event) => { if (event.target.closest(
 by('write').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
 by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!event.repeat) void send(); } });
 by('stop').addEventListener('click', () => act('stop'));
-by('undo').addEventListener('click', () => act('undo'));
-by('redo').addEventListener('click', () => act('redo'));
+by('undo').addEventListener('click', () => move('undo'));
+by('redo').addEventListener('click', () => move('redo'));
 by('nobody').addEventListener('click', () => by('options').showModal());
 by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
@@ -1263,10 +1285,11 @@ window.addEventListener('keydown', (event) => {
   if (!(event.ctrlKey || event.metaKey) || (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) && !(event.target.id === 'message' && !event.target.value) && !tuneKept(event.target))) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
+  const again = key === 'y' || event.shiftKey;
   event.preventDefault();
   // The rows leave a number alone that somebody is in. It has to show what comes back.
   if (event.target.type === 'number') event.target.blur();
-  void act(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+  if (again && event.target.id === 'message' && emptied !== null) redoHere(); else move(again ? 'redo' : 'undo');
 });
 
 // Someone who installed an agent comes back to the window.

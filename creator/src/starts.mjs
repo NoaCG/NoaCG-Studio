@@ -8,6 +8,7 @@ import { BASICS, basics } from './basics.mjs';
 import { inWords } from './check.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
 import { fieldsOf, withDefault } from './handedit.mjs';
+import { marked } from './layers.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
 import { freshPage } from './page.mjs';
 import { toCsv } from './tables.mjs';
@@ -82,8 +83,11 @@ function templateOf(one) {
   };
 }
 
+/** One of a set, with the layer that the set gives it. */
+const ofSet = (set, { name, template }) => ({ name, template, place: { set, layer: Number(template.settings.playlayer) } });
+
 /** The chosen graphics of Basics, in the person's colors. They need no download. */
-export const readBasics = (designs, look) => basics(designs, look).map((one) => ({ name: one.name, template: templateOf(one) }));
+export const readBasics = (designs, look) => basics(designs, look).map((one) => ofSet(BASICS.id, { name: one.name, template: templateOf(one) }));
 
 /** An old project, by the form of its saved file. */
 const isOld = (raw) => Boolean(raw && Array.isArray(raw.graphics) && typeof raw.title === 'string' && Number.isInteger(raw.rev) && raw.graphics.every((one) => one?.template));
@@ -196,7 +200,7 @@ function withPictures(html, names) {
 
 /**
  * The chosen graphics of a set, and the Excel file that fills them, where it has one.
- * @param {{ set: string, sheet?: string, name: string }} kit
+ * @param {{ id: string, set: string, sheet?: string, name: string }} kit
  * @param {string[]} names of its graphics
  * @param {typeof fetch} request
  */
@@ -211,7 +215,7 @@ export async function readSet(kit, names, request = fetch) {
   const graphics = names.map((name) => all.find((one) => one.name === name));
   // The set on the site can be newer than this Creator.
   if (graphics.includes(undefined)) throw new Error(`${kit.name} has changed since this Creator was made. Get the newest Creator.`);
-  return { graphics, workbook };
+  return { graphics: graphics.map((one) => ofSet(kit.id, one)), workbook };
 }
 
 /** Opens NoaCG's own maker once for several graphics. */
@@ -231,7 +235,7 @@ export async function maker() {
 
 /**
  * Writes graphics as folders of a project. All of them, or none.
- * @param {{ name: string, files?: Map<string, Buffer>, template?: object, type?: string }[]} graphics
+ * @param {{ name: string, files?: Map<string, Buffer>, template?: object, type?: string, place?: { set: string, layer: number } }[]} graphics `place`: for one of a set
  * @param {{ make: typeof maker, progress?: (done: number, all: number) => void, used?: string[] }} options `used` as for `freeName`
  * @returns {Promise<string[]>} the folders
  */
@@ -241,8 +245,9 @@ export async function write(project, graphics, { make = maker, progress = () => 
   try {
     for (const [i, one] of graphics.entries()) {
       progress(i + 1, graphics.length);
-      const files = one.files ?? await open.files(one.template ?? await open.scaffold(one));
       const folder = await freeName(project, one.name, used);
+      const template = one.place ? { ...one.template, html: marked(one.template.html, one.place, folder) } : one.template;
+      const files = one.files ?? await open.files(template ?? await open.scaffold(one));
       made.push(folder);
       await put(path.join(project, folder), files);
     }

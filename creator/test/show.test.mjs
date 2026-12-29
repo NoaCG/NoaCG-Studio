@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, behind, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -384,4 +384,15 @@ test('the rows are the ones that the server stores and the command plans', async
       }
     }
   } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
+test('what a package leaves behind is named, and only what the show really has', () => {
+  const all = ['Strap', 'Clock'];
+  const says = (rundown, titles = all) => behind({ cues: [{ graphic: 'Strap', label: 'Anna' }], ...rundown }, { titles, all });
+  assert.deepEqual(says({}), []);
+  assert.deepEqual(says({ folders: [], pins: [], bindings: {}, data: {} }), []);
+  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }), ['folders', 'pins', 'shared values']);
+  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }, ['Clock']), [], 'of graphics that do not go');
+  assert.deepEqual(says({ cues: [{ label: 'Camera', osc: { device: 'Lights', address: '/a' } }] }), ['device cues']);
+  assert.deepEqual(says({ cues: [{ label: 'Film', clip: { name: 'Film' } }] }), ['clips']);
 });

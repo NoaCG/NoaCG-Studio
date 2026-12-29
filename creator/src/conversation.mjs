@@ -181,6 +181,14 @@ export class Conversation {
   #tools = true;
   #late = null; // the end of an agent that was stopped while it was starting
   #agent = null;
+  #by = null;
+  #prepares = false;
+  #renews = false;
+  #stops = 0;
+  #closed = false;
+  #cut = false; // whether closing ended a message, and not the person
+  /** What waits until an agent is prepared or a conversation renewed. */
+  #queued = Promise.resolve();
   #questions = [];
   #looks = null;
   /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
@@ -290,8 +298,11 @@ export class Conversation {
     return true;
   }
 
-  /** The agent of the running message, or of the last one. */
-  get by() { return this.#agent; }
+  /** The agent of the running message, or of the last one. It can still have to be started. */
+  get by() { return this.#by; }
+
+  /** Whether the agent is only started, to hear its models: nobody asked it for anything, and it touches no file. */
+  get preparing() { return this.#prepares && this.state === 'starting'; }
 
   /** The questions that are open now. */
   get waiting() { return this.#questions.map(({ entry }) => entry); }
@@ -315,18 +326,22 @@ export class Conversation {
    *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
    *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
    *  @param {boolean} [about.halted] Stop was pressed already
-   *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not */
-  send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
+   *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not
+   *  @returns {Promise<false | void>} false when the project was closed before it could begin */
+  send(agent, text, about = {}) { return this.#run(async (halted) => (this.#closed ? false : this.#send(agent, text, { ...about, halted: about.halted || halted }))); }
 
   /** Starts the agent without a message, to hear which models it offers. */
   async prepare(agent, auto) {
     // The question comes with the first message.
     if (this.undecided(agent)) return undefined;
-    return this.#run(async () => {
+    return this.#run(async (halted) => {
+      if (halted || this.#closed) return;
       this.auto = auto;
-      this.#begin();
+      this.#prepares = true;
+      this.#begin(agent);
       try { await this.#ready(agent); } catch (error) { this.#trouble(agent, error); }
       this.#set('idle');
+      this.#prepares = false;
       await this.#save();
     });
   }
@@ -334,25 +349,37 @@ export class Conversation {
   /** The agent's next message starts a conversation that knows nothing of this one. */
   renew(agent) {
     return this.#run(async () => {
-      await this.#session?.close();
-      this.#session = null;
-      this.sessions = without(this.sessions, agent.id);
-      await this.remember(this.sessions);
-      this.#add({ type: 'fresh', agent: agent.id });
-      await this.#save();
+      this.#renews = true;
+      try {
+        await this.#session?.close();
+        this.#session = null;
+        this.sessions = without(this.sessions, agent.id);
+        await this.remember(this.sessions);
+        this.#add({ type: 'fresh', agent: agent.id });
+        await this.#save();
+      } finally { this.#renews = false; }
     });
   }
 
   /** The agent is started again before its next message, as after a sign-in. */
   restart() { this.#agent = null; }
 
-  #run(work) {
+  /** @param {(halted: boolean) => Promise<void>} work hears whether Stop was pressed before it could begin */
+  #run(work, halted = false) {
+    // Neither says so in its state. What comes after waits its turn, and belongs to the new conversation.
+    if (this.preparing || this.#renews) {
+      const stops = this.#stops;
+      const later = this.#running.catch(() => {}).then(() => this.#run(work, halted || this.#stops !== stops));
+      this.#queued = Promise.allSettled([this.#queued, later]);
+      return later;
+    }
     if (this.state !== 'idle') return Promise.reject(new Error('The agent is still working'));
-    this.#running = work();
+    this.#running = work(halted);
     return this.#running;
   }
 
-  #begin() {
+  #begin(agent) {
+    this.#by = agent.id;
     this.#set('starting');
     this.stopped = false;
     this.#halt = Promise.withResolvers();
@@ -361,7 +388,7 @@ export class Conversation {
   async #send(agent, text, about) {
     const { points = [], versions, makers, fresh, on, material, halted = false, auto = false } = about;
     this.auto = auto;
-    this.#begin();
+    this.#begin(makers?.[0].agent ?? agent);
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
@@ -548,17 +575,22 @@ export class Conversation {
 
   async stop() {
     this.stopped = true;
+    this.#stops += 1;
     this.#halt.resolve(null);
     if (this.state !== 'starting') await this.#session?.cancel();
   }
 
   /** Ends everything, a running message too: what it changed is kept before the project is let go. */
   async close() {
+    this.#closed = true;
+    // One that the person stopped just before stays stopped.
+    this.#cut ||= this.state !== 'idle' && !this.stopped;
     if (this.state !== 'idle') {
       await this.stop();
       await this.#session?.close();
     }
     await this.#running.catch(() => {});
+    await this.#queued;
     await this.#session?.close();
     // One that was still starting ends too, before the folder is let go.
     if (this.#late) await Promise.race([this.#late, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
@@ -574,6 +606,7 @@ export class Conversation {
       if (this.stopped && parts.length) break;
       this.#speaking = null;
       this.#refused = this.#silent = this.#sent = false;
+      this.#by = agent.id;
       this.#set('starting');
       try {
         const part = await this.#work(agent, text, { ...about, model, versions: noteFor(numbers, base), unchecked: parts.length ? [] : about.unchecked });
@@ -680,7 +713,7 @@ export class Conversation {
       agent: agent.id,
       // 'refused': some agents end their turn at a no, some of them without a word. The person can be
       // offered to go on.
-      end: this.stopped ? 'stopped' : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
+      end: this.stopped ? (this.#cut ? 'interrupted' : 'stopped') : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
       ...(end === 'end_turn' && !this.stopped && asksIn(this.entries.findLast(({ type }) => type === 'agent' || type === 'person')) && { asks: true }),
       pictures: this.#looks.pictures,
       checks: [],
@@ -873,17 +906,24 @@ export class Conversation {
   async #news(agent, first) {
     const known = this.sessions[agent.id];
     const last = this.entries.findLast((entry) => entry.type === 'done');
-    if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first].filter(Boolean).join('\n');
+    const back = this.history.isUndone(last?.kept);
+    // The window can have been closed before the agent got a message at all, also twice in a row. So what was asked is
+    // told once more, but nothing that was taken back or belongs to an earlier conversation.
+    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
+    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
+    const asked = this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+    const again = asked && `The person had asked for this:\n${asked}`;
+    if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first, again && `From Creator: this window was closed before the last message was done. ${again}`].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
     const about = this.known();
     // The house rules go with every message by themselves.
     const own = files?.filter((name) => counts(name, about) && name !== `${FOLDER}/${RULES}`);
-    if (own?.length === 0) return null;
+    if (own?.length === 0 && !asked) return null;
     const names = own && [...new Set(own.map((name) => { const folder = strangerOf(name, about); return folder ? `files in the folder ${JSON.stringify(shorten(folder))}` : name; }))];
-    const which = names && names.length <= 20 ? `: ${names.join(', ')}` : '';
+    const which = names?.length && names.length <= 20 ? `: ${names.join(', ')}` : '';
     // Without this an agent took the half of a graphic that was gone for one it had never begun.
-    if (last?.end === 'stopped' && this.history.isUndone(last.kept)) return `From Creator, not from the person: the person stopped your last answer in the middle and then took back everything you had made in it${which}. Look at the files before you go on, and begin it again only when the person asks for it.`;
-    if (last?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on.`;
+    if (back && ['stopped', 'interrupted'].includes(last.end)) return `From Creator, not from the person: ${last.end === 'stopped' ? 'the person stopped your last answer in the middle and then took back' : 'this window was closed in the middle of your last answer, and then the person took back'} everything you had made in it${which}. Look at the files before you go on, and begin it again only when the person asks for it.`;
+    if (last?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on. ${again}`.trim();
     return `From Creator, not from the person: since your last message files were changed or changes were undone${which}. Read them again before you change anything, and keep those changes.`;
   }
 
