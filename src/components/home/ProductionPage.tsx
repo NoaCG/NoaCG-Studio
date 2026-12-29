@@ -127,7 +127,8 @@ import { newestMarkerRow } from '../../control/asRunRead';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
-import { createSheetReader, connectedFields, createSourceStatusStore, latestWriter, pathValue, type SheetLease, type SheetReader, type SheetReaderOptions } from '../../control/sheetSource';
+import { followedGraphics } from '../../control/wholeGraphic';
+import { createSheetReader, connectedFields, createSourceStatusStore, latestWriter, patchOf, pathValue, type SheetLease, type SheetReader, type SheetReaderOptions } from '../../control/sheetSource';
 import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
 import { currentMatchPath, currentToSay, pickMarks, pickOf } from '../../control/bracketAdapter';
@@ -218,7 +219,7 @@ import { groupCueFields } from '../../control/cueFieldGroups';
 import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, withPins, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
 import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { useGraphicsOnAir } from './useGraphicsOnAir';
-import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
+import { DataIndicator, DataWaitingNote, OldValuesNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
 import ProductionHostWorkspace from './ProductionHostWorkspace';
 import { resultFigureFields } from '../../control/resultStaging';
@@ -3255,6 +3256,15 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           },
           connected: () => new Set(sourcePaths(bindingsRef.current, sourceId).map((p) => p.path)),
           accept: sourceAccept,
+          graphics: () => followedGraphics(bindingsRef.current, sourceId, fieldsOf),
+          shown: () => {
+            const { liveData: tree, treeRead: read, optimistic } = session.data.get();
+            if (hostedSlug && (!read || optimistic)) return null;
+            return (path) => {
+              const value = getPath(tree, path);
+              return value === undefined || value === null ? undefined : String(value);
+            };
+          },
           paused: () => Boolean(sourcesRef.current?.find((s) => s.id === sourceId)?.paused),
           write: dataSession.applySourcePatch,
           onStatus: (status) => sourceStatus.set(sourceId, status),
@@ -7220,6 +7230,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     />
   );
 
+  /** The graphics that keep their old values whole, and the press that lets the new ones go. */
+  const wholeNote = (
+    <OldValuesNote
+      show={show}
+      live={liveCue}
+      store={sourceStatus}
+      tree={liveData}
+      onShow={(sourceId, writes) => void dataSession.applySourcePatch(patchOf(writes)).then(() => sourceStatus.poke(sourceId))}
+    />
+  );
+
   if (operate) {
     return withTeamEdits(
       <Operate
@@ -7228,7 +7249,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         connection={
           !hostedSlug ? null : offline ? 'Offline' : resolveWaiting ? 'The server is not answering' : follow?.status !== 'SUBSCRIBED' ? 'Connecting' : null
         }
-        monitors={<PanelBoundary name="monitors">{monitors}</PanelBoundary>}
+        monitors={<PanelBoundary name="monitors">{monitors}{wholeNote}</PanelBoundary>}
         text={
           <PanelBoundary name="editor" resetKey={editingCue?.id ?? null}>
             <OperateText
@@ -7745,6 +7766,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             rest OVER the control area, so reading a long one moves nothing either. */}
         <div className="pd-status-slot" tabIndex={(note && !sub) || rundownNote ? 0 : undefined} data-testid="status-slot">
           <div className="pd-status-msgs">
+            {!sub && wholeNote}
             {!sub && productionNote}
             <div ref={rundownFeedback} className="pd-rundown-feedback" />
             {!sub && removal && <RemovalQuestion ask={removal} cues={cues} graphicByPoolId={graphicByPoolId} items={playoutItems} onYes={() => void confirmRemoval()} onNo={() => authoring.setRemovalAsk(null)} />}

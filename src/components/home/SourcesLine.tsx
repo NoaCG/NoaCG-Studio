@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import LibMenu from './LibMenu';
 import { hasReaderLine, noacgReads, setShowSourcePaused, sourceKindWord, type Show, type ShowSource } from '../../model/shows';
+import { waitingWords, type Waiting } from '../../control/wholeGraphic';
 import { SHEET_READ_MS, type SheetStatus, type SourceStatusStore } from '../../control/sheetSource';
 import { FEED_READ_MS } from '../../control/feedSource';
 import { jsonEveryMs } from '../../control/jsonSource';
@@ -10,7 +11,7 @@ import { useNow } from './ClipClock';
 import { liveDataUrl, ownReaderGate, type OwnReaderGate } from '../../control/liveData';
 import type { GraphicDoc } from '../../model/library';
 import type { SavedGraphic } from '../../model/packets';
-import { sourcePaths } from '../../model/productionData';
+import { getPath, sourcePaths, type JsonObject } from '../../model/productionData';
 import { heldListOnAir, heldListsWaiting } from '../../control/contentFormats';
 import { canAuthorAccount } from '../../model/durableStore';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
@@ -466,6 +467,33 @@ export function DataWaitingNote({ show, onAir }: { show: Show; onAir: OnAir }) {
   return (
     <div className="pd-data-waiting hint" data-testid="source-waiting" title={`On air: ${waiting.join(', ')}`}>
       <strong>Newer data shows on the next Take</strong>
+    </div>
+  );
+}
+
+/**
+ * The graphics that keep their old values whole because a cell is broken (control/wholeGraphic.ts), and
+ * the press that puts the new values out all the same. Under the monitors, so it is there before a Take
+ * and after one, whichever page or key pressed it.
+ */
+export function OldValuesNote({ show, live, tree, store, onShow }: { show: Show; live: LiveCueMap; tree: JsonObject; store: SourceStatusStore; onShow: (sourceId: string, writes: Record<string, string>) => void }) {
+  const sources = (show.sources ?? []).filter(hasReaderLine);
+  // One string, so a status that moves without changing it renders nothing.
+  const key = useSyncExternalStore(store.subscribe, () => JSON.stringify(sources.flatMap((s) => (store.get(s.id)?.waiting ? [[s.id, store.get(s.id)!.waiting]] : []))));
+  const read = useMemo(() => JSON.parse(key) as [string, Waiting][], [key]);
+  // Let through already, by this press or another page's: the next read says so too.
+  const waiting = read.filter(([, one]) => Object.entries(one.writes).some(([path, text]) => getPath(tree, path) !== text));
+  if (waiting.length === 0) return null;
+  return (
+    <div className="pd-old-values" data-testid="old-values-note" role="status">
+      {waiting.map(([sourceId, one]) => (
+        <div key={sourceId}>
+          <strong>{waitingWords(one, (graphic) => !!live[graphic]).map((words) => `${words}.`).join(' ')}</strong>{' '}
+          <button type="button" onClick={() => onShow(sourceId, one.writes)} data-testid="show-new-values">
+            Show the new values
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

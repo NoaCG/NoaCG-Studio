@@ -1,0 +1,390 @@
+// guards: src/control/wholeGraphic.ts, src/control/sheetSource.ts, api/_lib/dataTick.ts
+//
+// A GRAPHIC KEEPS ITS OLD VALUES WHOLE WHEN A CELL IS BROKEN (docs/work-specs/type-on-graphic/spec.md,
+// Part 6; #4898). Everything goes through `nextReadState`, which the browser reader and the server tick
+// share: a small world keeps the production's data and what was last written, and each `read` is one read.
+import './lib/tsResolve.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+
+const { cellName, createSheetReader, initialStatus, missedStatus, nextReadState, pathValue, readSheet } = await import('../src/control/sheetSource.ts');
+const { connectedFields } = await import('../src/control/sourceMapping.ts');
+const { readCsvFile } = await import('../src/control/fileSource.ts');
+const { followedGraphics, namePaths, shownKey, WAITING_MAX, waitingWords } = await import('../src/control/wholeGraphic.ts');
+const { fieldDescriptors } = await import('../src/control/controlModel.ts');
+const { applyPatch, getPath, patchForPath, sourcePaths } = await import('../src/model/productionData.ts');
+const { parsePack } = await import('../src/packs/graphicsPack.ts');
+const { runDataTick } = await import('../api/_lib/dataTick.ts');
+
+const FTYPE = { text: 'textfield', number: 'number', lines: 'textarea', image: 'filelist', toggle: 'checkbox' };
+const DISTRICT = { District: [['District', 'text'], ['Counted', 'number'], ['Candidates', 'lines']] };
+const SCOREBUG = [['Team A', 'text'], ['Score A', 'number'], ['Team B', 'text'], ['Score B', 'number'], ['Clock', 'text'], ['Sponsor', 'text']];
+const HARBOUR = { District: 'Harbour ward', Counted: '100', Candidates: 'Ida Falkner, 1204' };
+const MILL = { District: 'Mill ward', Counted: '82.5', Candidates: 'Ola Berg, 990' };
+const NA = '#N/A';
+
+const quote = (text) => `"${text.replace(/"/g, '""')}"`;
+const csvOf = (values) => ['Name,Value', ...(Array.isArray(values) ? values : Object.entries(values)).map(([k, v]) => `${quote(k)},${quote(v)}`)].join('\n');
+const sheetRead = (values) => readSheet(async () => ({ ok: true, status: 200, text: async () => csvOf(values) }), { sheetId: 'x', gid: '0' }, AbortSignal.timeout(1000));
+/** The rows an Excel file gives: a broken cell is empty, and named beside them. */
+const excelRead = async (values) => {
+  const entries = Object.entries(values);
+  return { ok: true, rows: [['Name', 'Value'], ...entries.map(([k, v]) => [k, v === NA ? '' : v])], noValue: entries.flatMap(([, v], i) => (v === NA ? [{ row: i + 1, col: 1, why: NA }] : [])) };
+};
+const textRead = async (values) => readCsvFile(csvOf(values));
+
+/** `graphics`: name -> its fields in order, [label, kind, followed?]; each field follows the row of its label. */
+function world(graphics, { kind = 'sheet', reads = sheetRead } = {}) {
+  const pathOf = (label) => `${kind}.s1.values.${label}`;
+  const fields = Object.fromEntries(Object.entries(graphics).map(([g, list]) => [g, fieldDescriptors(list.map(([label, k], i) => ({ field: `f${i}`, ftype: FTYPE[k], title: label, value: '' })))]));
+  const bindings = Object.fromEntries(Object.entries(graphics).map(([g, list]) => [g, Object.fromEntries(list.flatMap(([label, , off], i) => (off === false ? [] : [[`f${i}`, pathOf(label)]])))]));
+  const fieldsOf = (g) => fields[g] ?? null;
+  const w = {
+    bindings,
+    tree: {},
+    state: { snapshot: {}, content: null, status: initialStatus('this') },
+    writes: {},
+    /** One read. `blind`: by a reader that does not know the production's data (the server). */
+    read: async (values, { blind = false } = {}) => {
+      const result = values === null ? { ok: false, error: 'no answer', fix: '' } : await reads(values);
+      const turned = nextReadState(w.state, result, {
+        sourceId: 's1',
+        shape: 'values',
+        connected: new Set(sourcePaths(bindings, 's1').map((p) => p.path)),
+        accept: (path, text) => pathValue(connectedFields(bindings, path, fieldsOf), text),
+        graphics: followedGraphics(bindings, 's1', fieldsOf),
+        shown: blind ? undefined : (path) => getPath(w.tree, path),
+      }, 1000, 'this');
+      w.state = turned.next;
+      w.put(turned.writes);
+      w.writes = Object.fromEntries(Object.entries(turned.writes).map(([p, v]) => [p.split('.').slice(3).join('.'), v]));
+      return w.writes;
+    },
+    put: (writes) => { for (const [path, text] of Object.entries(writes)) w.tree = applyPatch(w.tree, patchForPath(path, text)); },
+    type: (label, text) => w.put({ [pathOf(label)]: text }),
+    press: () => w.put(w.state.status.waiting.writes),
+    says: (onAir) => waitingWords(w.state.status.waiting, onAir),
+  };
+  return w;
+}
+
+for (const [name, options, cell] of [
+  ['a Google Sheet', { reads: sheetRead }, 'B4 (#N/A)'],
+  ['an Excel file', { kind: 'file', reads: excelRead }, 'B4 (#N/A)'],
+  ['a text file', { kind: 'file', reads: textRead }, 'B4 (#N/A)'],
+]) {
+  test(`${name}: a new name with a broken cell leaves the graphic whole, and the repair changes all of it in one update`, async () => {
+    const w = world(DISTRICT, options);
+    assert.deepEqual(await w.read(HARBOUR), HARBOUR);
+    for (let i = 0; i < 3; i += 1) assert.deepEqual(await w.read({ ...MILL, Candidates: NA }), {});
+    assert.deepEqual(w.says(), [`District keeps its old values until ${cell} is fixed`]);
+    assert.equal(w.state.status.problems[0], w.says()[0], 'the source’s line says it first');
+    assert.deepEqual(w.says((g) => g === 'District'), [`On air: District keeps its old values until ${cell} is fixed`]);
+    assert.deepEqual(await w.read(MILL), MILL);
+    assert.equal(w.state.status.waiting, undefined);
+    assert.deepEqual(w.state.status.problems, []);
+  });
+}
+
+test('the name goes back: nothing waits, and nothing was ever written', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA });
+  assert.deepEqual(await w.read(HARBOUR), {});
+  assert.equal(w.state.status.waiting, undefined);
+});
+
+test('what a graphic waits for: a missing row, a name that stands twice, a value the field cannot hold', async () => {
+  for (const [read, cell] of [
+    [{ District: 'Mill ward', Counted: '82.5' }, 'Candidates (missing)'],
+    [[['District', 'Mill ward'], ['Counted', '82.5'], ['Candidates', 'a'], ['Candidates', 'b']], 'Candidates (twice)'],
+    [{ ...MILL, Counted: 'most' }, 'Counted (“most”)'],
+  ]) {
+    const w = world(DISTRICT);
+    await w.read(HARBOUR);
+    assert.deepEqual(await w.read(read), {});
+    assert.deepEqual(w.says(), [`District keeps its old values until ${cell} is fixed`]);
+  }
+});
+
+test('a lost name: other words, a list or a picture wait with it, and numbers alone go on', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  assert.deepEqual(await w.read({ ...MILL, District: NA }), {});
+  assert.deepEqual(w.says(), ['District keeps its old values until B2 (#N/A) is fixed']);
+  assert.deepEqual(await w.read({ ...HARBOUR, District: NA, Counted: '100.5' }), { Counted: '100.5' }, 'a live count goes on');
+  assert.equal(w.state.status.waiting, undefined);
+
+  const bug = world({ Scorebug: SCOREBUG });
+  const score = { 'Team A': 'Larks', 'Score A': '1', 'Team B': 'Otters', 'Score B': '0', Clock: '8:00', Sponsor: 'Weir Lane' };
+  await bug.read(score);
+  assert.deepEqual(await bug.read({ ...score, 'Team A': NA, 'Score A': '2', Clock: '7:59' }), { 'Score A': '2', Clock: '7:59' });
+});
+
+test('a broken cell that names nobody never stops a live score', async () => {
+  const w = world({ Scorebug: SCOREBUG });
+  const score = { 'Team A': 'Larks', 'Score A': '1', 'Team B': 'Otters', 'Score B': '0', Clock: '8:00', Sponsor: 'Weir Lane' };
+  await w.read(score);
+  assert.deepEqual(await w.read({ ...score, 'Score A': '2', Sponsor: NA }), { 'Score A': '2' });
+  assert.deepEqual(await w.read({ ...score, 'Score A': '3', Clock: '7:01', Sponsor: NA }), { 'Score A': '3', Clock: '7:01' });
+  // The next match, let through by the button: its score then goes on as well.
+  const next = { ...score, 'Team A': 'Gulls', 'Score A': '0', Sponsor: NA };
+  assert.deepEqual(await w.read(next), {});
+  w.press();
+  await w.read(next);
+  assert.equal(w.state.status.waiting, undefined);
+  assert.deepEqual(await w.read({ ...next, 'Score A': '1' }), { 'Score A': '1' });
+});
+
+test('only the second team changes: its old score never stands under the new name', async () => {
+  const w = world({ Scorebug: SCOREBUG });
+  const score = { 'Team A': 'Larks', 'Score A': '1', 'Team B': 'Otters', 'Score B': '4', Clock: '8:00', Sponsor: '' };
+  await w.read(score);
+  assert.deepEqual(await w.read({ ...score, 'Score A': '0', 'Team B': 'Gulls', 'Score B': NA }), {});
+});
+
+test('a cell that never had a value, or an empty one, holds nothing', async () => {
+  const w = world(DISTRICT);
+  assert.deepEqual(await w.read({ ...HARBOUR, Candidates: NA }), { District: 'Harbour ward', Counted: '100' });
+  assert.deepEqual(await w.read({ ...MILL, Candidates: NA }), { District: 'Mill ward', Counted: '82.5' });
+  const empty = world(DISTRICT);
+  await empty.read({ ...HARBOUR, Candidates: '' });
+  assert.deepEqual(await empty.read({ ...MILL, Candidates: NA }), { District: 'Mill ward', Counted: '82.5' });
+  // Unless the operator put something there meanwhile: that is what would stay on screen.
+  empty.type('Candidates', 'Typed');
+  assert.deepEqual(await empty.read({ ...HARBOUR, Candidates: NA }), {});
+});
+
+test('a field connected while its graphic waits comes with the rest', async () => {
+  const w = world({ District: [...DISTRICT.District, ['Photo', 'image']] });
+  delete w.bindings.District.f3;
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA, Photo: 'mill.png' });
+  w.bindings.District.f3 = 'sheet.s1.values.Photo';
+  assert.deepEqual(await w.read({ ...MILL, Candidates: NA, Photo: 'mill.png' }), {});
+  assert.deepEqual(await w.read({ ...MILL, Photo: 'mill.png' }), { ...MILL, Photo: 'mill.png' });
+});
+
+test('two graphics: one that shares nothing goes on; a shared name waits whole; a shared number waits alone', async () => {
+  const score = { 'Team A': 'Larks', 'Score A': '1', 'Team B': 'Otters', 'Score B': '0', Clock: '8:00', Sponsor: 'Weir Lane' };
+  const apart = world({ ...DISTRICT, Scorebug: SCOREBUG });
+  await apart.read({ ...HARBOUR, ...score });
+  assert.deepEqual(await apart.read({ ...MILL, Candidates: NA, ...score, 'Score A': '2' }), { 'Score A': '2' });
+  assert.equal(apart.says().length, 1);
+
+  const named = world({ Lineup: [['Team A', 'text'], ['Players', 'lines']], Scorebug: SCOREBUG });
+  await named.read({ ...score, Players: 'Ravi' });
+  assert.deepEqual(await named.read({ ...score, 'Team A': 'Gulls', 'Score A': '0', Players: NA }), {}, 'no new team above the old score');
+  assert.deepEqual(named.says((g) => g === 'Scorebug'), [
+    'On air: Scorebug keeps its old values, waiting with Lineup for B8 (#N/A)',
+    'Lineup keeps its old values until B8 (#N/A) is fixed',
+  ]);
+  assert.deepEqual(await named.read({ ...score, 'Team A': 'Gulls', 'Score A': '0', Players: 'Kofi' }), { 'Team A': 'Gulls', 'Score A': '0', Players: 'Kofi' });
+
+  const number = world({ Player: [['Player', 'text'], ['Photo', 'image'], ['Score A', 'number']], Scorebug: SCOREBUG });
+  await number.read({ ...score, Player: 'Ida', Photo: 'ida.png' });
+  assert.deepEqual(await number.read({ ...score, 'Score A': '2', Clock: '7:00', Player: 'Ola', Photo: NA }), { Clock: '7:00' });
+  assert.deepEqual(number.says((g) => g === 'Scorebug')[0], 'On air: Scorebug keeps its old Score A, waiting with Player for B9 (#N/A)');
+});
+
+test('a chain of three waits together, however the graphics are ordered', async () => {
+  const three = { C: [['Coach', 'text'], ['City', 'text']], B: [['Team', 'text'], ['City', 'text']], A: [['Team', 'text'], ['Players', 'lines']] };
+  const w = world(three);
+  await w.read({ Coach: 'Ada', City: 'Oslo', Team: 'Larks', Players: 'Ravi' });
+  assert.deepEqual(await w.read({ Coach: 'Bo', City: 'Bergen', Team: 'Gulls', Players: NA }), {});
+  assert.deepEqual(w.state.status.waiting.graphics.map((g) => [g.graphic, g.with]), [['A', undefined], ['B', 'A'], ['C', 'A']]);
+});
+
+test('the name changes twice: the second one, all good, goes out whole', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA });
+  const quay = { District: 'Quay ward', Counted: '10', Candidates: 'Bo Lind, 4' };
+  assert.deepEqual(await w.read(quay), quay);
+});
+
+test('it goes on waiting through a failed read, another reader and Publish', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  const broken = { ...MILL, Candidates: NA };
+  await w.read(broken);
+  await w.read(null);
+  assert.equal(w.says().length, 1, 'a failed read keeps the line and its button');
+  assert.deepEqual(await w.read(broken, { blind: true }), {}, 'the server knows it from what was last written');
+  // Publish starts with nothing written: the production's data still shows the old name.
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  assert.deepEqual(await w.read(broken), {});
+  // And a reader that has neither (a page that closed before its first read, then the server) waits too.
+  w.state = { snapshot: {}, content: null, status: initialStatus('server') };
+  assert.deepEqual(await w.read(broken, { blind: true }), {});
+  assert.deepEqual(await w.read(broken, { blind: true }), {});
+  assert.deepEqual(await w.read(MILL, { blind: true }), MILL);
+});
+
+test('the button: the new values go out, then one by one; the next name asks again', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA });
+  assert.deepEqual(w.state.status.waiting.writes, { 'sheet.s1.values.District': 'Mill ward', 'sheet.s1.values.Counted': '82.5' });
+  w.press();
+  await w.read({ ...MILL, Counted: '83', Candidates: NA });
+  assert.equal(w.state.status.waiting, undefined);
+  assert.deepEqual(w.tree.sheet.s1.values, { District: 'Mill ward', Counted: '83', Candidates: HARBOUR.Candidates });
+  assert.deepEqual(await w.read({ ...MILL, Counted: '84', Candidates: NA }, { blind: true }), { Counted: '84' }, 'the server goes on from there');
+  assert.deepEqual(await w.read({ District: 'Quay ward', Counted: '1', Candidates: NA }), {});
+});
+
+test('a press that was not written leaves the graphic waiting', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  await w.read({ ...MILL, Candidates: NA });
+  await w.read({ ...MILL, Candidates: NA });
+  assert.ok(w.state.status.waiting);
+});
+
+test('a lost name let through does not ask again until it was read once', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  const lost = { ...MILL, District: NA };
+  await w.read(lost);
+  w.press();
+  await w.read(lost);
+  assert.equal(w.state.snapshot[shownKey('District')], '1');
+  assert.ok(!Object.keys(w.writes).some((key) => key.includes('#')), 'the note is no value');
+  assert.deepEqual(await w.read({ ...lost, Candidates: 'Ola Berg, 995' }), { Candidates: 'Ola Berg, 995' });
+  assert.deepEqual(await w.read({ ...lost, Candidates: 'Ola Berg, 996' }, { blind: true }), { Candidates: 'Ola Berg, 996' });
+  await w.read(MILL);
+  assert.equal(w.state.snapshot[shownKey('District')], undefined);
+  assert.deepEqual(await w.read({ ...HARBOUR, District: NA }), {});
+});
+
+test('the operator writes the new name by hand: it is on screen, so nothing waits', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  w.type('District', 'Mill ward');
+  assert.equal((await w.read({ ...MILL, Candidates: NA })).Counted, '82.5');
+  // A value typed over one that did not change still wins.
+  const kept = world(DISTRICT);
+  await kept.read(HARBOUR);
+  kept.type('District', 'Harbour ward (recount)');
+  assert.deepEqual(await kept.read({ ...HARBOUR, Counted: '99', Candidates: NA }), { Counted: '99' });
+});
+
+test('more than the published record can hold is written one by one', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  assert.equal(Object.keys(await w.read({ ...MILL, Counted: NA, Candidates: 'x'.repeat(WAITING_MAX) })).length, 2);
+});
+
+test('a missed read keeps what waits in the status', () => {
+  const waiting = { graphics: [{ graphic: 'District', cells: ['B4 (#N/A)'] }], writes: { a: 'b' } };
+  assert.deepEqual(missedStatus({ ...initialStatus('this'), waiting }, { error: 'x', fix: '' }, 1, 'this').waiting, waiting);
+});
+
+test('the browser reader: a page that has not read the data yet waits, and Pause and Resume keep waiting', async () => {
+  let now = 1000;
+  const timers = [];
+  const run = async () => {
+    for (let i = 0; i < 40; i += 1) await new Promise((done) => setImmediate(done));
+  };
+  const advance = async (ms) => {
+    now += ms;
+    for (const t of timers.splice(0)) if (t.at <= now) t.run(); else timers.push(t);
+    await run();
+  };
+  let lease = null;
+  let csv = csvOf({ ...MILL, Candidates: NA });
+  let paused = false;
+  let tree = null;
+  const writes = [];
+  const statuses = [];
+  const w = world(DISTRICT);
+  const reader = createSheetReader({
+    key: 'k', sourceId: 's1', link: { sheetId: 'x', gid: '0' }, shape: 'values', tab: 'A', world: 'local',
+    io: {
+      now: () => now,
+      setTimer: (go, ms) => { const t = { run: go, at: now + ms }; timers.push(t); return t; },
+      clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+      fetch: async () => ({ ok: true, status: 200, text: async () => csv }),
+      readLease: () => lease,
+      writeLease: (_key, next) => { lease = structuredClone(next); },
+      reportError: (error) => { throw error; },
+    },
+    connected: () => new Set(sourcePaths(w.bindings, 's1').map((p) => p.path)),
+    graphics: () => followedGraphics(w.bindings, 's1', (g) => fieldDescriptors(DISTRICT[g].map(([label, k], i) => ({ field: `f${i}`, ftype: FTYPE[k], title: label, value: '' })))),
+    shown: () => tree && ((path) => getPath(tree, path)),
+    paused: () => paused,
+    write: async (patch) => { writes.push(patch); tree = applyPatch(tree ?? {}, patch); return true; },
+    onStatus: (s) => statuses.push(s),
+  });
+  await advance(0);
+  assert.deepEqual(writes, [], 'nothing written before the data is known');
+  tree = { sheet: { s1: { values: { ...HARBOUR } } } };
+  await advance(5000);
+  assert.deepEqual(writes, []);
+  paused = true;
+  await advance(5000);
+  assert.equal(statuses.at(-1).state, 'paused');
+  assert.ok(statuses.at(-1).waiting, 'the button works while paused');
+  paused = false;
+  await advance(5000);
+  assert.deepEqual(writes, []);
+  csv = csvOf(MILL);
+  await advance(5000);
+  assert.deepEqual(writes, [{ sheet: { s1: { values: MILL } } }], 'one update');
+  reader.stop();
+});
+
+test('the server’s own read: an empty record waits, and one that knows the old name waits', async () => {
+  const commits = [];
+  const due = (id) => ({
+    slug: 'show', source: { id, kind: 'sheet', config: { sheetId: 'x', gid: '0', shape: 'values' } },
+    bindings: { District: { f0: `sheet.${id}.values.District`, f1: `sheet.${id}.values.Counted`, f2: `sheet.${id}.values.Candidates` } },
+    fields: { District: [{ field: 'f0', ftype: 'textfield' }, { field: 'f1', ftype: 'number' }, { field: 'f2', ftype: 'textarea' }] },
+  });
+  const snapshot = Object.fromEntries(Object.entries(HARBOUR).map(([k, v]) => [`sheet.b.values.${k}`, v]));
+  await runDataTick({
+    now: () => 1000,
+    due: async () => [due('a'), due('b')],
+    lease: async (_slug, source, claim) => (claim ? { ok: false } : { ok: true, claim: source, snapshot: source === 'b' ? snapshot : {}, content: null, status: {} }),
+    commit: async (_slug, source, _claim, writes, state) => (commits.push({ source, writes, state }), { ok: true }),
+    record: async () => {},
+    fetch: async () => ({ ok: true, status: 200, text: async () => csvOf({ ...MILL, Candidates: NA }) }),
+    setTimer: () => 0,
+    clearTimer: () => {},
+  });
+  assert.deepEqual(commits.sort((a, b) => a.source.localeCompare(b.source)).map((c) => [c.source, c.writes, c.state.status.waiting.graphics]), [
+    ['a', {}, [{ graphic: 'District', cells: ['B4 (#N/A)'] }]],
+    ['b', {}, [{ graphic: 'District', cells: ['B4 (#N/A)'] }]],
+  ]);
+});
+
+test('a list, and a source read without its graphics, are as before', () => {
+  const state = { snapshot: { 'sheet.s1.lines': 'one' }, content: null, status: initialStatus('this') };
+  const graphics = [{ graphic: 'News', fields: [{ path: 'sheet.s1.lines', kind: 'lines' }] }];
+  const turned = nextReadState(state, { ok: true, rows: [['two'], ['three']] }, { sourceId: 's1', shape: 'lines', connected: new Set(['sheet.s1.lines']), graphics }, 1, 'this');
+  assert.deepEqual(turned.writes, { 'sheet.s1.lines': 'two\nthree' });
+});
+
+test('the names of the kits’ own graphics', () => {
+  const packs = new URL('../public/packs/', import.meta.url);
+  const names = {};
+  for (const file of readdirSync(packs).filter((f) => f.endsWith('.noacgpack.json'))) {
+    for (const { template } of parsePack(readFileSync(new URL(file, packs), 'utf8')).pack.graphics) {
+      const fields = fieldDescriptors(template.fields ?? []);
+      const text = new Map(fields.map((f) => [f.key, f.defaultValue]));
+      const label = new Map(fields.map((f) => [f.key, f.label]));
+      names[template.name] = [...namePaths(fields.map((f) => ({ path: f.key, kind: f.kind })), (p) => [text.get(p)])].map((p) => label.get(p));
+    }
+  }
+  assert.deepEqual(names['Baseline Scorebug'], ['Team A', 'Team B']);
+  assert.ok(names.District[0] === 'District');
+  assert.ok(names.Player.includes('Player name'));
+  assert.ok(names.Wicket.includes('Batter who is out'));
+  assert.deepEqual(names.Score.filter((n) => /^(Batter|Bowler)/.test(n)), ['Batter 1', 'Batter 2', 'Bowler']);
+  assert.ok(names['Party totals'].includes('Status'), 'a known cost: a status in words before the numbers is a name');
+  assert.deepEqual(names.Turnout.slice(0, 1), ['Turnout heading']);
+});
+
+test('a cell is named as the spreadsheet names it', () => assert.equal(cellName({ row: 3, col: 1 }), 'B4'));
