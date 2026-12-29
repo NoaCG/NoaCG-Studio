@@ -470,6 +470,11 @@ if (typeof window !== 'undefined') {
 export function isGraphicSuperseded(graphicId: string): boolean {
   return deviceIds(SUPERSEDED_KEY).includes(graphicId);
 }
+/** Does the working slot hold a draft linked to `graphicId`, the active one or a retained one? */
+export function slotLinksTo(graphicId: string): boolean {
+  const w = authoringWorkspace();
+  return loadProject()?.graphicId === graphicId || (readableWorkspace(w) && w.documents.some((d) => d.saved.graphicId === graphicId));
+}
 /** A library record lost a sync conflict (backend/sync.ts): another device's version now holds
  *  its id, and this device's own lives on as a "(conflicted copy)", `copy`. The draft linked to
  *  the record links to the copy instead (`linkAfterLoss`), the record that holds its saved work,

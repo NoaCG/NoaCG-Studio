@@ -334,7 +334,9 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   });
   await row.getByTestId('row-menu').click();
   await row.getByTestId('restore-graphic').click();
-  await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” is restored, but your open draft was not saved.');
+  await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” is restored, but a draft of it was not saved.');
+  // Longer than an autosave waits: none is left to be refused on its own.
+  await page.waitForTimeout(1000);
   await page.evaluate(() => (window as unknown as { freeDrafts: () => void }).freeDrafts());
   expect((await records(page)).agent).toBe(true);
   await expect(page.getByTestId('storage-alert')).toHaveCount(0);
@@ -364,6 +366,33 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   await row.getByTestId('restore-graphic').click();
   await expect(page.getByTestId('bulk-note')).toContainText('was not restored.');
   expect(await records(page)).toEqual(undone);
+
+  // The slot stops taking writes only while the library's is on its way: no draft write even starts,
+  // and a document that is not this graphic's is not marked for it.
+  const status = () => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().saved);
+  await page.evaluate(async () => {
+    const { saved, setSaved } = (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState();
+    setSaved({ ...saved, status: 'idle' });
+  });
+  const own = await status();
+  expect(own.graphicId).toBeNull();
+  await page.evaluate(async ({ raw, id }) => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    durable.setItem('spx-gfx-project', JSON.stringify({ ...JSON.parse(raw), graphicId: id }));
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function closeSlot(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (String(key).startsWith('spx-gfx-graphics')) {
+        IDBObjectStore.prototype.put = put;
+        queueMicrotask(() => durable.setItem('spx-gfx-project', JSON.stringify({ ...JSON.parse(raw), graphicId: id, workspace: { v: 99 } })));
+      }
+      return put.call(this, value, key);
+    };
+  }, { raw: slot, id });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('is restored, but a draft of it was not saved.');
+  expect((await records(page)).agent).toBe(!undone.agent);
+  expect(await status()).toEqual(own);
   await page.evaluate(async (raw) => (await __noacgImport('/src/model/durableStore.ts')).durable.setItem('spx-gfx-project', raw), slot);
 
   await page.getByTestId('home-search').fill('');

@@ -17,7 +17,7 @@ import {
   updateGraphic,
   type GraphicDoc,
 } from '../model/library';
-import { authoringWorkspace, bindWorkspaceDocument, workspaceGeneration, workspaceDocumentOwner, workspaceRefusal, restoreRefusedDocument, conflictCopyOf, endMint, graphicSuperseded, isConflictCopy, isGraphicSuperseded, linkAfterLoss, mintReservedGraphicId, releaseReservation, saveProject } from '../model/project';
+import { authoringWorkspace, bindWorkspaceDocument, workspaceGeneration, workspaceDocumentOwner, workspaceRefusal, restoreRefusedDocument, conflictCopyOf, endMint, graphicSuperseded, isConflictCopy, isGraphicSuperseded, linkAfterLoss, mintReservedGraphicId, releaseReservation, saveProject, slotLinksTo } from '../model/project';
 import { designLocked, type PreviousVersion } from '../model/graphicDoc';
 import { captureDurableWrites, commitDurableReceipt, commitDurableWrites, unsettledWrites, libraryInUse, type DurableWriteReceipt } from '../model/durableStore';
 import { normalizeThread } from '../model/aiThread';
@@ -403,6 +403,7 @@ export function restorePreviousVersion(id: string, version: PreviousVersion): Pr
     if (failure || !doc) return { restored: false, error: failure };
     const reopen = before.saved.graphicId === id && !before.saved.dirty && !replacedSince(before) && !changedSince(before);
     const { kind } = useDocKindStore.getState();
+    const owed = reopen || slotLinksTo(id);
     const drafts = captureDurableWrites(SLOT_KEY, () => {
       graphicSuperseded(id, null, true);
       if (!reopen) return;
@@ -413,9 +414,11 @@ export function restorePreviousVersion(id: string, version: PreviousVersion): Pr
     }).receipts;
     const open = useTemplateStore.getState();
     // Each write holds the whole slot, so the last one answers for them all.
-    const refused = (await Promise.all(drafts.map(commitDurableReceipt))).pop() ?? null;
-    if (!refused || replacedSince(open)) return { restored: true, error: null };
-    open.setSaved({ ...useTemplateStore.getState().saved, dirty: true, status: 'failed' });
+    const refused = drafts.length ? (await Promise.all(drafts.map(commitDurableReceipt))).pop()
+      : owed ? workspaceRefusal() ?? 'Your work could not be saved to browser storage.' : null;
+    if (!refused) return { restored: true, error: null };
+    // Another graphic open here is not the draft that was refused.
+    if (before.saved.graphicId === id && !replacedSince(open)) open.setSaved({ ...useTemplateStore.getState().saved, dirty: true, status: 'failed' });
     return { restored: true, error: refused };
   });
 }

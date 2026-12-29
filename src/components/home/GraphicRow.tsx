@@ -204,7 +204,7 @@ export default function GraphicRow({
       .join(', ');
     onNote(!restored
       ? `“${g.name}” was not restored. ${error}`
-      : error ? `“${g.name}” is restored, but your open draft was not saved. ${error}`
+      : error ? `“${g.name}” is restored, but a draft of it was not saved. ${error}`
       : `✓ Restored the previous version of “${g.name}”.${names ? ` To use it in ${names}, press Update there.` : ''}`);
     onChanged();
   };
