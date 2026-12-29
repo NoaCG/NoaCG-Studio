@@ -12,7 +12,7 @@ import type { Show } from '../../model/shows';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { createSourceStatusStore } from '../../control/sheetSource';
 import { createDockPresses } from '../../control/dockPress';
-import type { DockUpdateOffer } from '../../control/dockUpdate';
+import { noOfferWords, type DockUpdateOffer } from '../../control/dockUpdate';
 import type { PanelAnswerState } from '../control/PanelControl';
 import LiveDock from './LiveDock';
 import { obsScenesOf } from '../../model/obsScenes';
@@ -74,6 +74,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
   const switchedTo: string[] = [];
   /** Update's place (AC-12): what it offers, the line over it, and the cues it was pressed for. */
   let update: DockUpdateOffer | null = null;
+  let noUpdate = noOfferWords([]);
   let cardLine: string | null = null;
   const updated: string[] = [];
   const choices = [
@@ -139,6 +140,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
             render();
           }}
           update={update}
+          noUpdate={noUpdate}
           onUpdate={(offer) => updated.push(offer.cueId)}
           cardLine={cardLine}
           deadlineValue={() => null}
@@ -204,9 +206,10 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       ({ noLinks, health } = next);
       render();
     },
-    /** What Update's place offers, and the last press's line. */
-    offerUpdate(next: { offer: DockUpdateOffer | null; line: string | null }) {
+    /** What Update's place offers or says instead, and the last press's line. */
+    offerUpdate(next: { offer: DockUpdateOffer | null; none?: string; line: string | null }) {
       update = next.offer;
+      noUpdate = next.none ?? noOfferWords([]);
       cardLine = next.line;
       render();
     },

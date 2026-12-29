@@ -415,6 +415,9 @@ press, a hold and lost connections, for an own and a connected figure.
 - It offers a text once it has not changed for three seconds, since a pause while typing saves. A
   button that has come to mean another cue answers after one second. A goal, plus or minus beside a waiting
   text neither takes the text away nor starts its three seconds again (#5053).
+- With nothing to offer it says why (#5054): no changed text, a changed text that still waits its three seconds,
+  or that the dock is still checking, or cannot see, what is on air. After that every text waits its three seconds again, since
+  the dock may not have read yet what it missed.
 - The press sends the texts the place showed and nothing else of the cue. A figure that a live button moves
   is never sent, since that could take back a goal whose save has not arrived. Where only a figure differs, or
   another place, size or style is asked for, the place points to the production page. A graphic placed by its
