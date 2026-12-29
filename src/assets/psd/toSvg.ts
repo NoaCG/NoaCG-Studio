@@ -240,8 +240,8 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
       if (top >= 0) { fill = paints[top].paint; if (!look.interior) strength = 1; paints = paints.slice(top + 1); }
       after.push(...look.lines.flatMap((l) => (l.side === 'outside' ? [] : [l.side === 'center' ? `<g${drawn(l, l.width)}>${again()}</g>` : `<g ${inside()}><g${drawn(l, l.width * 2)}>${again()}</g></g>`])));
     }
-    // Its fill opacity counts for its own paint, and where the file says so for the colours over it and for what is cut to it.
-    const whole = strength < 1 && ((look?.together && others.length > 0) || (look?.interior && paints.length > 0));
+    // Its fill opacity counts for its own paint and line, and where the file says so for the colours over it and for what is cut to it.
+    const whole = strength < 1 && ((look?.together && others.length > 0) || (look?.interior && paints.length > 0) || (!!line && !others.length));
     const first = [stands ? `<g${painted(fill, whole ? 1 : strength)}${faint}>${own.replace(/( id="[^"]*"[^>]*?) fill="[^"]*"/, '$1')}</g>` : faint ? `<g${faint}>${own}</g>` : own];
     const within: string[] = [];
     let layers = '';
@@ -259,11 +259,12 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     }
     const over = paints.map(({ paint, opacity }) => `<g${painted(paint, opacity)}>${again()}</g>`);
     const faded = (parts: string[]) => [`<g opacity="${+strength.toFixed(3)}">`, ...parts, '</g>'];
-    if (!whole) out.push(...first, ...within, ...over);
-    else if (!look!.interior) out.push(...faded([...first, ...within]), ...over);
+    const edge = line ? around(line, ' fill="none"') : '';
+    const rim = edge ? [faint ? `<g${faint}>${edge}</g>` : edge] : [];
+    if (!whole) out.push(...first, ...within, ...over, ...(rim.length && strength < 1 ? faded(rim) : rim));
+    else if (line || !look!.interior) out.push(...faded([...first, ...within, ...rim]), ...over);
     else if (look!.together || !others.length) out.push(...faded([...first, ...within, ...over]));
     else out.push(...faded([...first, ...over]), ...within);
-    if (line) { const drawn = around(line, ' fill="none"'); out.push(faint ? `<g${faint}>${drawn}</g>` : drawn); }
     return [...out, ...after].join('\n');
   };
   const draw = async (node: PsdNode, fixed?: string): Promise<string> => {

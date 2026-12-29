@@ -462,7 +462,7 @@ test('shadows, lines, colours and gradients are drawn as in Photoshop, and a wro
   expect(long.round).toBeLessThan(short.round);
 });
 
-const FADING = ['the logo under fading colours is missing', 'what is cut to them is whole', 'a layer cut to a plate has no line', 'a line runs through its shape', 'the light comes from the other side', 'a hollow shape has no shadow inside'] as const;
+const FADING = ['the logo under fading colours is missing', 'what is cut to them is whole', 'a layer cut to a plate has no line', 'a line runs through its shape', 'the light comes from the other side', 'a hollow shape has no shadow inside', 'a faint line is whole'] as const;
 /** Colours that fade out, a line on a layer that is cut, one round two outlines, and the light of the file. */
 async function fading(page: Page, wrong?: (typeof FADING)[number]) {
   const is = (what: typeof wrong) => wrong === what;
@@ -474,6 +474,7 @@ async function fading(page: Page, wrong?: (typeof FADING)[number]) {
   const logo: Ink = { d: outlineOf(box(600, 60, 70, 45)), fill: '#e03131' }, green: Ink = { d: outlineOf(strip), fill: '#2b8a3e' };
   const plate: Ink = { d: outlineOf(PLATE), fill: '#0b1f3a' }, square: Ink = { d: outlineOf(lit), fill: '#12b886' };
   const hollow: Ink = { d: outlineOf(box(430, 240, 180, 110)), fill: '#0000', line: { color: '#f76707', width: 10 } };
+  const edged: Ink = { d: outlineOf(box(790, 400, 100, 70)), fill: '#ffd43b', line: { color: '#e64980', width: 16 } };
   const layers: Layer[] = [
     { name: 'Logo', ...await paint(page, [logo]) }, fade('Scrim', scrim, '#1864ab', {}),
     fade('Strip', strip, '#c2255c', await paint(page, [run(strip, '#c2255c')])), { name: 'Photo', ...await paint(page, [green]), clipping: true },
@@ -481,6 +482,7 @@ async function fading(page: Page, wrong?: (typeof FADING)[number]) {
     shape('Bubble', '#495057', [{ at: box(700, 250, 150, 70), does: 'combine' }, { at: tail, does: 'combine' }], {}, { effects: { stroke: [edgeLine(14, '#fab005', 'outside')] } }),
     shape('Lit', '#12b886', [{ at: lit, does: 'combine' }], {}, { effects: { dropShadow: [castShadow(0, 20, 90, 1, { useGlobalLight: true })] } }),
     shape('Hollow', '#ffffff', [{ at: box(430, 240, 180, 110), does: 'combine' }], {}, { vectorStroke: { strokeEnabled: true, fillEnabled: false, lineWidth: pixels(10), lineAlignment: 'center', content: { type: 'color', color: colour('#f76707') } }, effects: { dropShadow: [castShadow(0, 40, 180, 1)] } }),
+    shape('Edged', '#ffd43b', [{ at: box(790, 400, 100, 70), does: 'combine' }], {}, { fillOpacity: 0.5, vectorStroke: { strokeEnabled: true, fillEnabled: true, lineWidth: pixels(16), lineAlignment: 'center', content: { type: 'color', color: colour('#e64980') } }, effects: { dropShadow: [castShadow(0, 20, 180, 1, { color: colour('#74c0fc'), blendMode: 'normal' })] } }),
   ];
   const finished = await paint(page, [
     { d: outlineOf(box(0, 500, 960, 40)), fill: '#ffffff' }, ...(is('the logo under fading colours is missing') ? [] : [logo]), run(scrim, '#1864ab'),
@@ -489,6 +491,7 @@ async function fading(page: Page, wrong?: (typeof FADING)[number]) {
     ...bubble.map((b) => ({ ...b, fill: '#fab005', edge: 14 })), ...bubble, ...(is('a line runs through its shape') ? [{ ...bubble[1], fill: '#fab005', edge: 14, within: bubble[0] } as Ink] : []),
     { ...square, fill: '#000000', soft: { by: 0, alpha: 1, dx: is('the light comes from the other side') ? -20 : 20, dy: 0 } }, square,
     { ...hollow, line: { color: '#000000', width: 10 }, soft: { by: 0, alpha: 1, dx: 40, dy: 0 } }, ...(is('a hollow shape has no shadow inside') ? [{ ...hollow, fill: '#000000', out: true, line: undefined } as Ink] : []), hollow,
+    { ...edged, fill: '#74c0fc', line: { color: '#74c0fc', width: 16 }, soft: { by: 0, alpha: 1, dx: 20, dy: 0 } }, { ...edged, out: true }, { ...edged, soft: { by: 0, alpha: 0.5, dx: 0, dy: 0 } }, ...(is('a faint line is whole') ? [{ ...edged, fill: '#0000' }] : []),
   ], { whole: true });
   return psd([shape('Ground', '#ffffff', [{ at: box(0, 500, 960, 40), does: 'combine' }], {}), ...layers], finished, { imageResources: { globalAngle: 180 } });
 }
@@ -497,7 +500,7 @@ test('colours that fade out hide only what they cover, and a line stays on the e
   await toBridge(page);
   const made = await convert(page, await fading(page));
   expect(made.refused).toBeUndefined();
-  expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual(['Ground: editable: ', 'Logo: picture: ', 'Scrim: editable: ', 'Strip: picture: a picture, because its colours fade out', 'Photo: picture: ', 'Plate: editable: ', 'Frame: editable: ', 'Bubble: editable: ', 'Lit: editable: ', 'Hollow: editable: ']);
+  expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual(['Ground: editable: ', 'Logo: picture: ', 'Scrim: editable: ', 'Strip: picture: a picture, because its colours fade out', 'Photo: picture: ', 'Plate: editable: ', 'Frame: editable: ', 'Bubble: editable: ', 'Lit: editable: ', 'Hollow: editable: ', 'Edged: editable: ']);
   expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [] });
   for (const wrong of FADING) {
     const seen = await compare(page, await convert(page, await fading(page, wrong)));
