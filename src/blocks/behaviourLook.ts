@@ -28,12 +28,12 @@ export function setLookEntrance(template: SpxTemplate, selector: string, entranc
     throw new Error('Choose a drawn look and Cut, Fade or Pop.');
   }
   if (!['function noacgLookShow(', 'function noacgPop(', 'function noacgRepaint(', 'function noacgSnap(', 'function noacgResetGraphic(', 'function noacgResetPointers('].every(name => template.js.includes(name))) {
-    throw new Error('This saved runtime does not support look entrances. Its source is preserved.');
+    throw new Error('This saved runtime does not support look entrances. The graphic stays as it is.');
   }
   const begins = template.js.split(START).length - 1, ends = template.js.split(END).length - 1;
   const installed = begins === 1 && ends === 1 && template.js.includes(LOOK_ENTRANCE_RUNTIME);
   if ((begins || ends) && !installed) {
-    throw new Error('This look entrance runtime has custom changes. Its source is preserved.');
+    throw new Error('This look entrance runtime has custom changes. The graphic stays as it is.');
   }
   const doc = new DOMParser().parseFromString(template.html, 'text/html');
   const nodes = doc.querySelectorAll(selector);

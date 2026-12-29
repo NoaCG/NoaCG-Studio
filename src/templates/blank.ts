@@ -120,3 +120,15 @@ export function createAuthoringBlankTemplate(res: Resolution = DEFAULT_GRAPHICS_
   }
   return { ...template, name: 'Untitled graphic', css: template.css.replace(placeholder, 'background: transparent;') };
 }
+
+/** The blank's empty artwork box while nobody has used it: no content, still transparent, and named by
+ *  no motion or code. It exists for the source contract above and paints nothing, so the editor does
+ *  not list it as a layer. Any other artwork, a brand panel or a key on it makes it a layer again. */
+export function unusedBlankArtwork(template: SpxTemplate): string | null {
+  const name = PREFIX + '-art', selector = '.' + name;
+  if (template.html.split(name).length !== 2 || !template.html.includes(`<div class="${name}"></div>`) || template.js.includes(name)) return null;
+  const rules = template.css.split(selector).length === 2 && template.css.match(new RegExp('\\' + selector + '\\s*\\{([^{}]*)\\}'));
+  if (!rules) return null;
+  const body = rules[1].replace(/\/\*[\s\S]*?\*\//g, '');
+  return /(?:^|;)\s*background:\s*transparent\s*;/.test(body) && !/background-|border|outline|shadow|filter|mask/.test(body) ? selector : null;
+}

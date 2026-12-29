@@ -43,7 +43,7 @@ export function readOrganization(template: Pick<SpxTemplate, 'html'>): EditorOrg
       }
     }
     return value;
-  } catch { throw new Error('This source has unsupported organization metadata. Its source is preserved.'); }
+  } catch { throw new Error('This source has unsupported organization metadata. The graphic stays as it is.'); }
 }
 export function inspectOrganization(template: Pick<SpxTemplate, 'html'>) {
   try { return { ...readOrganization(template), reason: '' }; }

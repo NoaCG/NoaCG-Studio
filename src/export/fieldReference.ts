@@ -182,6 +182,10 @@ ${examples.length ? examples.join('\n') : '   | `f0` | … |'}
 
 *Send as JSON* on or off both work — the template accepts either form.
 
+For a field with several lines, such as a list or a table, type \`\\n\` where a new line begins
+(\`one\\ntwo\`). Do not press Enter: a line break typed that way stops the whole update, and
+nothing changes on air.
+
 Saving a filled-in item into the client's **Data** library lets you reuse it: the keys are the
 same ids, so a stored data set built for this graphic keeps working after a re-export.`;
 }

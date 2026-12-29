@@ -19,7 +19,7 @@ import { asCell, NAME, oneEach, same, tabNamesOf, valueOf, wordOf } from './cell
 import { sheetFields } from './cueSheet';
 import { cueOff, cueWhy, graphicTyping, LOOK_AGAIN, quizBoard } from './cueTyping';
 import { norm } from './quizSheet';
-import { cellName, type NoValueCell } from './sheetSource';
+import { cellName, CUES_MARK, type NoValueCell } from './sheetSource';
 
 /** Empty rows under the cues of each tab, for new ones. */
 export const EMPTY_ROWS = 20;
@@ -120,7 +120,7 @@ export function bookView(show: Show, making = false): BookView {
 
 // ── Making the file ───────────────────────────────────────────────────────────
 
-const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
+export const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
 const headingsOf = (fields: readonly FieldDescriptor[]) => [NAME_HEADING, ...oneEach(fields.slice(1).map(headingOf), [NAME_HEADING, NUMBER_HEADING], (name, end) => name + end), NUMBER_HEADING];
 
 const tabNames = (graphics: readonly BookGraphic[]) => tabNamesOf(graphics.map((g) => g.name), [HIDDEN, READ_ME, 'History']);
@@ -143,7 +143,7 @@ export interface MadeBook {
 
 export function makeBook(view: BookView, newId: () => string): MadeBook {
   const file = newId();
-  const meta: string[][] = [['NoaCG cues', String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
+  const meta: string[][] = [[CUES_MARK, String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
   const words: MadeBook['words'] = {};
   const tabs = tabNames(view.graphics);
   const sheets = view.graphics.map((g, i): BookSheet => {
@@ -177,7 +177,7 @@ export function makeBook(view: BookView, newId: () => string): MadeBook {
         ...(d.kind === 'lines' ? { wrap: true } : {}),
         ...(d.kind === 'toggle' ? { menu: ['yes', 'no'] } : d.kind === 'select' ? { menu: d.options?.map((o) => wordOf(d, o.value)) } : {}),
       })),
-      { heading: NUMBER_HEADING, width: 16, grey: true },
+      { heading: NUMBER_HEADING, width: 20, grey: true },
     ];
     return { kind: 'table', name: tabs[i], columns, rows, off };
   });
@@ -217,10 +217,12 @@ export interface ReadBook {
 }
 
 const NOT_OURS = 'NoaCG did not make this file. To make cues from a list of your own, use Import cues in a cue’s menu.';
+const LIVE = 'This file feeds the graphics by itself, so it is not read here. For the words of single cues, save the file from this window.';
 const NO_TAB = 'NoaCG’s own hidden tab is missing, so this file cannot be read. Make a new file, and copy the words into it.';
 
 export function readBook(sheets: readonly ParsedSheet[]): { ok: true; book: ReadBook } | { ok: false; error: string } {
-  const meta = sheets.find((s) => s.rows[0]?.[0] === 'NoaCG cues');
+  const meta = sheets.find((s) => s.rows[0]?.[0] === CUES_MARK);
+  if (!meta && sheets.some((s) => s.name === HIDDEN && s.rows[0]?.[0] === 'Name' && s.rows[0]?.[1] === 'Value')) return { ok: false, error: LIVE };
   if (!meta) return { ok: false, error: sheets.some((s) => s.rows.some((r) => r.includes(NUMBER_HEADING))) ? NO_TAB : NOT_OURS };
   if (!(Number(meta.rows[0][1]) <= VERSION)) return { ok: false, error: 'This file was made by a later version of NoaCG. Reload the page and read it again.' };
   const lines = (kind: string) => meta.rows.filter((r) => r[0] === kind).map((r) => r.slice(1).map((c) => c ?? ''));
