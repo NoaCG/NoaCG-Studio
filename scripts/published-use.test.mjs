@@ -1,8 +1,8 @@
 // guards: src/control/publishedUse.ts
 //
 // PUBLISHED PRODUCTIONS TIDY (#2304): the productions list shows each published production's last
-// use, marks the ones unused for 30 days, and refuses Stop publishing while the output may be on air,
-// or asks first when nothing says it is (#4387). The list and the press are e2e/configured/production-links.spec.ts.
+// use and marks the ones unused for 30 days. Stop publishing always asks, naming what is on air, and
+// never refuses (#5041); deleting still waits for an open output (#4387). The list and the press are e2e/configured/production-links.spec.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
