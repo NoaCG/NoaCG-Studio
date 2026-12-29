@@ -109,7 +109,7 @@ const fromOld = (raw) => ({ title: raw.title, graphics: raw.graphics.map(({ temp
 function fromJson(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
-  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not: Creator has none.' }) };
+  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not. Open the package in NoaCG Studio to get that too.' }) };
   return isOld(raw) ? fromOld(raw) : null;
 }
 

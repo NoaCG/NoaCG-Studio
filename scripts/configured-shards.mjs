@@ -123,6 +123,19 @@ export function planConfigured({ suite, reports = [], shards = CONFIGURED_SHARDS
   };
 }
 
+/**
+ * The report artifacts the verdict reads: each shard's newest attempt, out of every
+ * `<artifact>-blob-<shard>-<attempt>` a re-run left (configured-merge/action.yml).
+ */
+export function newestAttempts(names) {
+  const newest = new Map();
+  for (const name of names) {
+    const [, shard, attempt] = /^(.+-blob-\d+)-(\d+)$/.exec(name) ?? [];
+    if (shard && !(newest.get(shard)?.attempt >= Number(attempt))) newest.set(shard, { name, attempt: Number(attempt) });
+  }
+  return [...newest.values()].map((n) => n.name);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values, positionals } = parseArgs({
     options: { 'github-output': { type: 'boolean' }, specs: { type: 'string' } },

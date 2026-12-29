@@ -100,12 +100,13 @@ export const AGENTS = {
     minVersion: '1.5.0',
     mode: 'default',
     auto: 'auto',
-    keys: /^(GEMINI_|GOOGLE_)/i,
+    // The last one makes it bill a Google Cloud project.
+    keys: /^(GEMINI_|GOOGLE_|AGY_ADC_AUTH$)/i,
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
     readsFolder: true,
     usesGit: true,
     args: ['acp', '--process-per-session'],
-    needs: 'Needs a Google account, free or paid',
+    needs: 'Needs a Google account. The free plan has a weekly limit',
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     get: { win32: 'irm https://antigravity.google/cli/install.ps1 | iex', other: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
     update: 'agy update',
@@ -136,7 +137,7 @@ export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' }
 
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
  *  another server, without a word. They reach an agent only when the person chose that for it. */
-export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
+export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AGY_ADC_AUTH|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
