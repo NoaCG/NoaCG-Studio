@@ -1017,11 +1017,11 @@ jobs:
       - uses: ./.github/actions/playwright-chromium
 
       - name: Download the shards' reports
-        uses: actions/download-artifact@v5
+        uses: ./.github/actions/download-reports
         with:
           path: all-blob-reports
           pattern: blob-report-*
-          merge-multiple: true
+          flat: true
 
       # `--shards` is how many reports there must be; `--shard-specs` is the plan's assignment, which
       # names the files of a shard that left none; `--changed` is what this change edits - the
@@ -1453,11 +1453,11 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Download shard reports
-        uses: actions/download-artifact@v5
+        uses: ./.github/actions/download-reports
         with:
           path: all-blob-reports
           pattern: blob-report-*
-          merge-multiple: true
+          flat: true
 
       - name: Merge shard reports
         env:
@@ -1586,6 +1586,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read # the shards' reports
     steps:
       - uses: actions/checkout@v5
         id: code

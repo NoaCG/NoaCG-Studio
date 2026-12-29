@@ -3,7 +3,8 @@ description: >
   Merge the reports configured-shard uploaded into configured-report.json, and name every shard that
   sent none. One copy for configured-suite.yml's verdict and ci.yml's selected one. A missing report
   does not fail this step: the caller's last step fails the run on `missing`, after the verdict has
-  said what did run. The job checks out and installs node_modules.
+  said what did run. The job checks out, installs node_modules and has
+  `actions: read`.
 
 inputs:
   shard-specs:
@@ -21,16 +22,7 @@ outputs:
 runs:
   using: composite
   steps:
-    # The action gives up on a report whose download stands still, with every test done (run
-    # 52560377153). So a second try; only its failure ends the job.
-    - uses: actions/download-artifact@v4
-      id: reports
-      continue-on-error: true
-      with:
-        path: all-attempts
-        pattern: ${{ inputs.artifact }}-blob-*
-    - uses: actions/download-artifact@v4
-      if: ${{ steps.reports.outcome != 'success' }}
+    - uses: ./.github/actions/download-reports
       with:
         path: all-attempts
         pattern: ${{ inputs.artifact }}-blob-*

@@ -309,6 +309,10 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.covered == '' }}
     runs-on: ubuntu-latest
     # Room for an uncached install (7.7 minutes measured, see the header) before the verdict.
+    permissions:
+      contents: read
+      actions: read # the shards' reports
+      issues: write # the rolling-issue steps
     timeout-minutes: 20
     # For the `quarantine` job: the specs to enter, and each quarantined spec's outcome.
     outputs:
@@ -438,7 +442,7 @@ jobs:
             SUMMARY="$(printf 'Not every shard is in this verdict (shard jobs: %s%s). %s' "$SHARDS" "${MISSING:+; no report from shard ${MISSING}}" "${SUMMARY:-}")"
           fi
           if [ -z "$SUMMARY" ] && [ "$MERGE" = "failure" ]; then
-            SUMMARY="The shard jobs ended ${SHARDS}, but their reports could not be downloaded or merged, so there is no verdict. \"Re-run failed jobs\" repeats only that part."
+            SUMMARY="The shard jobs ended ${SHARDS}, but their reports could not be downloaded or merged, so there is no verdict on the tests."
           fi
           BODY="$(printf 'The configured suite failed at %s.\n\n%s\n\nThis tier brings up a LOCAL Supabase stack on the runner, so it no longer depends on any hosted project or credential. What it can still go red for without a code fault: a Docker image pull, `supabase start` health checks, or a Supabase CLI change. The container logs are in the run; check those before bisecting.\n\nRun: %s\n\n<!-- %s -->' \
             "${{ github.sha }}" "${SUMMARY:-the stack or the account never came up - see the run log}" "$RUN_URL" "$MARKER")"
