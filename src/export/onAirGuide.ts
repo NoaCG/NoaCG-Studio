@@ -198,6 +198,7 @@ Not Opened, because the file was downloaded and Apple has not checked it. The fi
 3. If macOS then asks to install the command line developer tools, press **Install**, wait until it
    is ready and double-click the launcher again. They bring python3, which the launcher runs on, and
    need the internet this one time.
+4. If macOS asks whether Terminal may read the folder the package is in, press **Allow**.
 
 From then on a double-click starts it. A package you download later is asked about again.
 

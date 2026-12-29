@@ -64,7 +64,10 @@ test('the press a greyed button waits for is read off the graphic, and only when
   assert.equal(waits('clockStop', 'stopped'), undefined);
   assert.equal(waits('goal1', 'running'), undefined);
   assert.equal(openerOf(soccer, 'halfTime', null), undefined);
-  assert.equal(openerOf(eventOpeners(pack('full-court')), 'halfTime', { groups: { clock: 'running' } }), 'clockStop');
+  const basketball = eventOpeners(pack('full-court'));
+  assert.equal(openerOf(basketball, 'halfTime', { groups: { clock: 'running' } }), 'clockStop');
+  // At the break only Undo break leads on, and it would take HT off the air.
+  assert.deepEqual(Object.values(basketball).filter((groups) => 'break' in groups.clock), []);
   assert.deepEqual(eventOpeners(''), {});
 });
 

@@ -588,12 +588,14 @@ export type EventOpeners = Record<string, Record<string, Record<string, string>>
 /**
  * WHICH PRESS A GREYED BUTTON WAITS FOR: Half-time does nothing while the clock runs, and Stop clock
  * is what it waits for. Read off the same arrows as `eventLegality`. Named only when exactly one of
- * the graphic's own buttons leads there; never a destructive one, and never the waiting button's
- * opposite, which its press would only offer again (Start clock is no way to Stop clock).
+ * the graphic's own buttons leads there; never a destructive one, never one that changes a value on
+ * air by itself (Undo break takes HT off), and never the waiting button's opposite, which its press
+ * would only offer again (Start clock is no way to Stop clock).
  */
 export function eventOpeners(js: string): EventOpeners {
   const out: EventOpeners = {};
   const buttons = eventButtons(js);
+  const openers = buttons.filter((b) => !b.destructive && !b.adjust && !b.set && !b.add && !b.remove);
   for (const group of parseAnimData(js)?.machine?.groups ?? []) {
     const arrows = group.transitions.filter((t) => t.trigger === 'operator');
     const fires = (event: string, from: string) => arrows.some((t) => t.event === event && t.from === from);
@@ -601,8 +603,7 @@ export function eventOpeners(js: string): EventOpeners {
       const own = arrows.filter((t) => t.event === event);
       for (const { id } of own.length > 0 ? group.states : []) {
         if (fires(event, id)) continue;
-        const ways = buttons.filter((b) => !b.destructive
-          && arrows.some((t) => t.event === b.event && t.from === id && own.some((o) => o.from === t.to && !fires(b.event, o.to))));
+        const ways = openers.filter((b) => arrows.some((t) => t.event === b.event && t.from === id && own.some((o) => o.from === t.to && !fires(b.event, o.to))));
         if (ways.length === 1) ((out[event] ??= {})[group.id] ??= {})[id] = ways[0].event;
       }
     }
