@@ -100,6 +100,73 @@ test('a starter download is a valid OGraf package with the modification guide in
   await expect(card.locator('[data-note]')).toContainText('EBU OGraf v1 schema');
 });
 
+test('every starter comes back into the studio as an editable graphic', async ({ page }) => {
+  await page.goto('/ograf');
+  const read = await page.evaluate(async () => {
+    const { STARTERS } = await __noacgImport('/src/ograf/starters.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const { importDroppedTemplate, isForeignGraphic } = await __noacgImport('/src/components/wizard/templateFile.ts');
+    const out: Record<string, unknown>[] = [];
+    for (const [name, variant] of STARTERS) {
+      const made = variant!.create();
+      const open = async (usage: 'live' | 'both') => {
+        const zip = await ografTarget.build(made, { graphicUsage: usage });
+        return { zip, back: await importDroppedTemplate(new File([await zip.generateAsync({ type: 'blob' })], 'starter.zip')) };
+      };
+      const { zip, back } = await open('live');
+      const shape = ({ type, name: called, fields, settings }: typeof made) =>
+        JSON.stringify({ type, called, fields: fields.map((f) => [f.field, f.title, f.value]), layer: settings.playlayer, out: settings.out });
+      out.push({
+        name,
+        foreign: isForeignGraphic(back.template),
+        stale: back.noacg?.stale,
+        same: shape(back.template) === shape(made),
+        // What tells NoaCG Creator that the package is ours (creator/src/elsewhere.mjs `inOurForm`).
+        beside: ['css/template.css', 'js/template.js'].every((file) => Object.keys(zip.files).some((n) => n.endsWith(`/${file}`))),
+        panel: Object.keys(zip.files).some((n) => n.endsWith('controlpanel.html')),
+        // One for a renderer without real time would lose that on the way back, so it stays a finished package.
+        both: isForeignGraphic((await open('both')).back.template),
+      });
+    }
+    return out;
+  });
+  expect(read).toHaveLength(6);
+  for (const one of read) expect(one).toEqual({ name: one.name, foreign: false, stale: false, same: true, beside: true, panel: false, both: true });
+});
+
+test('a renamed copy keeps its name, and a hand edit or a production\'s place keeps the package finished', async ({ page }) => {
+  await page.goto('/ograf');
+  const read = await page.evaluate(async () => {
+    const { STARTERS } = await __noacgImport('/src/ograf/starters.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const { importDroppedTemplate, isForeignGraphic } = await __noacgImport('/src/components/wizard/templateFile.ts');
+    const made = { ...STARTERS.get('Hairline')!.create(), name: 'House & <Ident> 2' };
+    const open = async (zip: Awaited<ReturnType<typeof ografTarget.build>>) => (await importDroppedTemplate(new File([await zip.generateAsync({ type: 'blob' })], 'x.zip'))).template;
+    const copy = await open(await ografTarget.build(made));
+    const zip = await ografTarget.build(made);
+    const [at] = Object.keys(zip.files).filter((n) => n.endsWith('/graphic.mjs'));
+    const written = await zip.file(at)!.async('string');
+    zip.file(at, written.replace(/\n/g, '\r\n'));
+    const fromWindows = await open(zip);
+    zip.file(at, written.replace('font-weight: 400', 'font-weight: 900'));
+    const byHand = await open(zip);
+    // The same change in a component that was given another name.
+    const [manifestAt] = Object.keys(zip.files).filter((n) => n.endsWith('.ograf.json'));
+    zip.file(at.replace('graphic.mjs', 'mine.mjs'), await zip.file(at)!.async('string')).remove(at);
+    zip.file(manifestAt, (await zip.file(manifestAt)!.async('string')).replace('"graphic.mjs"', '"mine.mjs"'));
+    const renamed = await open(zip);
+    const { readPackage } = await __noacgImport('/src/bridge/bridgeApi.ts');
+    const overBridge = await readPackage(await zip.generateAsync({ type: 'uint8array' }));
+    const placed = await ografTarget.build(made, { appearance: { frame: { x: 40, y: 0, scale: 1.2, ox: 0, oy: 0 } } } as never);
+    return {
+      name: copy.name,
+      foreign: [copy, fromWindows, byHand, renamed, await open(placed)].map(isForeignGraphic),
+      overBridge: [overBridge.kind, overBridge.componentEdited],
+    };
+  });
+  expect(read).toEqual({ name: 'House & <Ident> 2', foreign: [false, false, true, true, true], overBridge: ['ograf', true] });
+});
+
 test('the page and its downloads need no third-party host', async ({ page }) => {
   const attempted: string[] = [];
   await page.route(
