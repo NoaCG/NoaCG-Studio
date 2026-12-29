@@ -1641,6 +1641,64 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(page.getByTestId('data-indicator'), 'no source, no indicator').toHaveCount(0);
 });
 
+test('a new name with a broken cell keeps the graphic on air whole until the cell is fixed, or until the operator lets it go (#4898)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.clock.install();
+  const tab = await stubSheet(page, 'Name,Value\nName,Ann Lee\nRole,Chief Editor\n');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Broken cell');
+  const review = await readSheetTab(page);
+  await review.getByTestId('cue-connect-pick-f1').selectOption({ label: 'Role' });
+  await review.getByTestId('cue-connect-confirm').click();
+  const note = page.getByTestId('old-values-note');
+  const preview = page.frameLocator('iframe[title="Cue preview"]');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
+  await expect(preview.locator('#f1')).toHaveText('Chief Editor');
+
+  // Off air: PREVIEW keeps both values, the line names the cell, and a Take airs what PREVIEW shows.
+  tab.csv = 'Name,Value\nName,Bo Chen\nRole,#N/A\n';
+  await nextRead(page);
+  await expect(note).toContainText('Hairline keeps its old values until B3 (#N/A) is fixed.', { timeout: 15_000 });
+  await expect(preview.locator('#f0')).toHaveText('Ann Lee');
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('#f0')).toHaveText('Ann Lee');
+  await expect(note).toContainText('On air: Hairline keeps its old values');
+  await note.getByTestId('show-new-values').click({ trial: true });
+  await openDataPanel(page);
+  await expect(page.getByTestId('source-problem').first()).toHaveText('Hairline keeps its old values until B3 (#N/A) is fixed.');
+  await page.keyboard.press('Escape');
+
+  // Repaired: both values change in one update, so no frame ever holds one of each.
+  await program.locator('#f0').evaluate((name) => {
+    const seen = new Set<string>();
+    const look = () => seen.add(`${name.textContent} / ${name.ownerDocument.getElementById('f1')!.textContent}`);
+    new MutationObserver(look).observe(name.ownerDocument.body, { subtree: true, childList: true, characterData: true });
+    (window as unknown as { seen: Set<string> }).seen = seen;
+  });
+  tab.csv = 'Name,Value\nName,Bo Chen\nRole,Reporter\n';
+  await nextRead(page);
+  await expect(program.locator('#f0')).toHaveText('Bo Chen', { timeout: 15_000 });
+  await expect(program.locator('#f1')).toHaveText('Reporter');
+  expect(await program.locator('#f0').evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(['Bo Chen / Reporter']);
+  await expect(note).toHaveCount(0);
+
+  // The operator's choice, on Operate as well: the new values go out, the broken cell's field stays.
+  await page.goto(`/app#/operate/${showId}`);
+  await expect(page.locator('.operate')).toBeVisible();
+  tab.csv = 'Name,Value\nName,Cy Dale\nRole,#REF!\n';
+  await nextRead(page);
+  await expect(note).toContainText('until B3 (#REF!) is fixed', { timeout: 15_000 });
+  await page.getByTestId('operate-rundown').getByRole('button', { name: 'Take' }).click();
+  await expect(program.locator('#f0')).toHaveText('Bo Chen');
+  await expect(note).toContainText('On air: Hairline');
+  await note.getByTestId('show-new-values').click();
+  await expect(program.locator('#f0')).toHaveText('Cy Dale');
+  await expect(program.locator('#f1')).toHaveText('Reporter');
+  await expect(note).toHaveCount(0);
+  await nextRead(page);
+  await expect(note).toHaveCount(0);
+});
+
 test('the header Data indicator stays whichever cue is selected, its panel tells checked from changed, and pauses there', async ({ page }) => {
   test.setTimeout(120_000);
   await page.clock.install();
