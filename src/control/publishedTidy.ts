@@ -105,13 +105,15 @@ export async function stopPublishing(id: string, { agreed = null, slug: known, b
       const [state, serverNow] = await Promise.all([sb.rpc('control_show_resolve', { p_slug: slug }), serverClock(sb, slug)]);
       return state.error ? null : { answer: state.data, serverNow };
     },
-    async send(items, press, giveUpMs) {
+    async send(items, press, epoch, giveUpMs) {
       const stop = new AbortController();
       const timer = setTimeout(() => stop.abort(), giveUpMs);
-      const { data, error } = await sb.rpc('control_send_seq', { p_slug: slug, p_items: items.map(({ graphic, msg }) => ({ graphic, msg: withSender(msg, pressed) })), p_sender: { id: sender, press, base: {}, all_out: true } }).abortSignal(stop.signal);
+      const { data, error } = await sb.rpc('control_send_seq', { p_slug: slug, p_items: items.map(({ graphic, msg }) => ({ graphic, msg: withSender(msg, pressed) })), p_sender: { id: sender, press, base: {}, all_out: true, ...(epoch ? { epoch, held: true } : {}) } }).abortSignal(stop.signal);
       clearTimeout(timer);
-      const { ok, head, epoch } = (data ?? {}) as { ok?: boolean; epoch?: string; head?: { seq?: number } };
-      if (!error && ok === true && typeof head?.seq === 'number') return { kind: 'landed', seq: head.seq, epoch: epoch ?? null };
+      const { ok, head, why, epoch: log } = (data ?? {}) as { ok?: boolean; epoch?: string; why?: string; head?: { seq?: number } };
+      if (!error && ok === true && typeof head?.seq === 'number') return { kind: 'landed', seq: head.seq, epoch: log ?? null };
+      // `held` has the server refuse an All out too on another log than `epoch` (0130).
+      if (!error && why === 'epoch') return { kind: 'other' };
       // Switched off for this account, no such function, or an answer this cannot read: no use trying on.
       return { kind: !error || error.code === '42501' || error.code === 'PGRST202' ? 'never' : 'again' };
     },

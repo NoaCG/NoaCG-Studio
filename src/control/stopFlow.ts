@@ -23,8 +23,9 @@ export interface StopIo {
   /** `control_show_resolve` and the server's clock, or null when the server did not answer. */
   read: () => Promise<{ answer: unknown; serverNow: number | null } | null>;
   /** One batch of Outs, `press` its number: the server applies each number once, and none below the
-   *  newest it applied. `landed` with the log and its number after it, `again` worth trying, `never` not. */
-  send: (items: ControlSendItem[], press: number, giveUpMs: number) => Promise<{ kind: 'landed'; seq: number; epoch: string | null } | { kind: 'again' | 'never' }>;
+   *  newest it applied, and none on another log than `epoch`. `landed` with the log and its number after
+   *  it, `again` worth trying, `never` not, `other` when it was published again. */
+  send: (items: ControlSendItem[], press: number, epoch: string | null, giveUpMs: number) => Promise<{ kind: 'landed'; seq: number; epoch: string | null } | { kind: 'again' | 'never' | 'other' }>;
   /** The log after a number, or null when the read failed. */
   tail: (after: number, epoch: string | null) => Promise<{ reset?: boolean; rows: readonly { seq: number; graphic: string; msg: unknown }[] } | null>;
   /** `control_show_stop` (migration 0207): its answer, `absent` on a server without it, null with no answer. */
@@ -38,6 +39,7 @@ export interface StopIo {
 }
 
 const UNREACHED = 'Could not reach the server. Try again.';
+const AGAIN = 'It was published again just now, so nothing was stopped. Try again.';
 export const NOT_THE_OWNER = 'Only the team owner can stop publishing this production.';
 /** How often graphics are taken off on one yes: the first time, and once more if they come back on. */
 const OFF_ROUNDS = 2;
@@ -80,8 +82,15 @@ export async function runStop(io: StopIo, { agreed, before, onStep }: { agreed: 
     const up = [...(air?.on ?? []), ...(air?.maybe ?? [])];
     if (up.length && !force) {
       if (round >= OFF_ROUNDS) return asks(stuckQuestion(up, agreed, true));
+      // The log just read is this publication's only while the row is: the Outs name that log, so that
+      // none reaches a later publication, which has the same address.
+      const row = await io.row();
+      if (row === null) return failed(UNREACHED);
+      if (row === 'other') return failed(AGAIN);
+      if (row === 'gone') return { kind: 'stopped' };
       onStep?.('off');
-      const sent = await sendOuts(io, up, () => (press += 1));
+      const sent = await sendOuts(io, up, at.epoch, () => (press += 1));
+      if (sent === 'other') return failed(AGAIN);
       if (!sent) return asks(stuckQuestion(up, agreed, false));
       off = true;
       if (outputOpen(at.facts) !== false) {
@@ -95,7 +104,7 @@ export async function runStop(io: StopIo, { agreed, before, onStep }: { agreed: 
     switch (ended.kind) {
       case 'stopped': case 'gone': return { kind: 'stopped', ...(unconfirmed.size ? { note: unconfirmedNote([...unconfirmed]) } : {}) };
       case 'denied': return failed(NOT_THE_OWNER);
-      case 'other': return failed('It was published again just now, so nothing was stopped. Try again.');
+      case 'other': return failed(AGAIN);
       case 'failed': return failed(`Could not stop publishing.${off ? ' Its graphics are off air, and it is still published.' : ''} Try again.`);
       case 'unread': return failed(`The server did not answer, so it is not known whether publishing stopped.${off ? ' Its graphics are off air.' : ''} Try again.`);
     }
@@ -150,7 +159,7 @@ interface Sent { outs: Map<string, number>; epoch: string | null; oids: Set<stri
 
 /** The Outs of `names` as All out sends them, in batches. They are
  *  tried until they land or the time is up, and never after it. Null when they did not all land. */
-async function sendOuts(io: StopIo, names: readonly string[], number: () => number): Promise<Sent | null> {
+async function sendOuts(io: StopIo, names: readonly string[], log: string | null, number: () => number): Promise<Sent | 'other' | null> {
   let epoch: string | null = null;
   const oids = new Set<string>();
   const outs = new Map<string, number>();
@@ -166,7 +175,8 @@ async function sendOuts(io: StopIo, names: readonly string[], number: () => numb
     for (;;) {
       const left = until - io.now();
       if (left <= 0) return null;
-      const said = await io.send(items, press, Math.min(left, 4_000));
+      const said = await io.send(items, press, log, Math.min(left, 4_000));
+      if (said.kind === 'other') return 'other';
       if (said.kind === 'never') return null;
       if (said.kind === 'landed') {
         for (const { graphic } of batch) outs.set(graphic, said.seq);

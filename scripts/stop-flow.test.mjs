@@ -21,8 +21,9 @@ function server({ on = [], live = {}, output = 200, seenAgo = 1_000, over = {} }
   };
   const base = {
     read: async () => ({ answer: w.published ? { live_cue: { v: 2, layers: {} }, graphics: structuredClone(w.heads), live: w.live, epoch: w.epoch, seq: w.seq, output_seen_at: seenAgo === null ? null : new Date(now - seenAgo).toISOString() } : null, serverNow: now }),
-    send: async (items, press) => {
+    send: async (items, press, epoch) => {
       now += 50;
+      if (epoch !== w.epoch) return { kind: 'other' };
       // As control_send_seq: a number it knows is answered and not applied, one below the newest refused.
       if (press === w.newest) return { kind: 'landed', seq: w.seq, epoch: w.epoch };
       if (press < w.newest) return { kind: 'never' };
@@ -208,6 +209,23 @@ test('published again meanwhile, not the owner, or no answer at all: nothing is 
   const down = server({ over: { read: async () => null } });
   assert.deepEqual(await down.press(), { kind: 'failed', message: 'Could not reach the server. Try again.' });
   assert.equal((await server({ over: { stop: async (w) => { w.published = false; return { outcome: 'gone' }; } } }).yes()).kind, 'stopped');
+});
+
+test('published again while the Outs leave: none reaches the new publication', async () => {
+  // It has the same address and may have the same graphic up. Between two batches, or before the first.
+  const again = (w) => { w.epoch = 'e2'; w.heads = { G0: { on: true, cue: 'c' } }; };
+  const on = Array.from({ length: 12 }, (_, i) => `G${i}`);
+  const between = server({ on, over: { send: async (w, real, ...a) => { const said = await real(...a); if (w.sends.length === 1) again(w); return said; } } });
+  const lost = server({ on, over: { send: async (w, real, ...a) => { if (w.epoch === 'e1') { again(w); return { kind: 'again' }; } return real(...a); } } });
+  const before = server({ on, over: { row: async (w) => { again(w); return 'other'; } } });
+  for (const [s, sends] of [[between, 1], [lost, 0], [before, 0]]) {
+    const end = await s.yes();
+    assert.equal(end.kind, 'failed');
+    assert.match(end.message, /published again just now, so nothing was stopped/);
+    assert.deepEqual([s.sends.length, s.onNow(), s.stops.length, s.published], [sends, ['G0'], 0, true]);
+  }
+  // Stopped by somebody else before the first Out: that is what was asked for.
+  assert.deepEqual(await server({ on, over: { row: async () => 'gone' } }).yes(), { kind: 'stopped' });
 });
 
 test('a server without 0207: what is on air is read again, and a report in between is tried past', async () => {

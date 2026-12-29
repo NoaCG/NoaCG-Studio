@@ -1109,8 +1109,9 @@ so the productions list now helps without taking anything down by itself:
      output alone reports, with no word of it from the heads (a republish starts them empty), is said as "may
      still show". The production page also names what keeps playing on a playout server.
   2. *Off air.* A yes sends an ordinary Out for each graphic, scene graphics included, under a sender of its
-     own, with the message that ends other pages' folders. They are tried for 10 s and never after it. Nothing
-     goes to a CasparCG, vMix, OBS or OGraf server. The production page first ends what it may still send.
+     own, with the message that ends other pages' folders. They are tried for 10 s and never after it, and
+     name the log they belong to (`epoch` with `held`), so the server refuses them on a later publication,
+     which has the same address. Nothing goes to a CasparCG, vMix, OBS or OGraf server. The production page first ends what it may still send.
   3. *The output's time.* With an output open, at least 3 s, and until one reports that it has run each Out
      (`state.run`), at most 35 s: one whose live connection is blocked reads the log every 30 s. After that
      the stop goes on, and the page says that no output confirmed. With several outputs open, the first
