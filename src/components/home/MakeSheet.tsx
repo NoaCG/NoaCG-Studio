@@ -68,8 +68,11 @@ interface Note {
   ok: boolean;
   sheet?: MadeSheet;
 }
-/** What was last said of a Sheet that is not connected, by production: it stands when the tab is opened again. */
-const leftOver = new Map<string, Note>();
+/** What was last said of each Sheet that is not connected, by production and Sheet: it stands until the page is
+ *  loaded again, whatever is said or opened after it. */
+const leftOver = new Map<string, Map<string, Note>>();
+const leftOf = (show: string) => [...(leftOver.get(show)?.values() ?? [])];
+const keepLeft = (show: string, sheet: MadeSheet, text: string) => leftOver.set(show, new Map(leftOver.get(show)).set(sheet.id, { text, ok: false, sheet }));
 
 /** What a Sheet that is not connected leaves in the person's Drive. */
 const leftInDrive = (name: string, { shared }: MadeSheet) =>
@@ -103,7 +106,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const kit = useMemo(() => kitSheetFor(show), [show]);
   const offered = useMemo(() => kit !== null || liveFileFor(show), [kit, show]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<Note | null>(() => leftOver.get(show.id) ?? null);
+  const [note, setNote] = useState<Note | null>(() => leftOf(show.id).pop() ?? null);
   /** The workbook under review: the kit's, or the operator's own once it is saved (`handle`). */
   const [book, setBook] = useState<Book | null>(null);
   /** Graphics whose tick was taken away. */
@@ -121,12 +124,13 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const key = useRef<string | null>(null);
   /** Google may be making the Sheet, and has not said so yet. */
   const uploading = useRef(false);
+  /** Google never said whether it made one, in this card. */
+  const lost = useRef(false);
 
   const say = (text: string, ok = false, sheet?: MadeSheet) => {
-    const now = { text, ok, sheet };
-    if (sheet && !ok) leftOver.set(show.id, now);
-    else leftOver.delete(show.id);
-    setNote(now);
+    if (sheet && ok) leftOver.get(show.id)?.delete(sheet.id);
+    else if (sheet) keepLeft(show.id, sheet, text);
+    setNote({ text, ok, sheet });
   };
   const nameOf = (made: Book) => (made.live ? `${show.name} live` : show.name);
   // Until it is saved, a file of this production is made again when the production or a tick changes.
@@ -156,6 +160,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const open = async (kind: SheetKind) => {
     const no = (openNo.current += 1);
     setNote(null);
+    lost.current = false;
     const id = `s${uuid().replace(/-/g, '').slice(0, 10)}`;
     if (kind === 'sheet') loadGoogle().then(setOauth, () => no === openNo.current && say('Google’s sign-in could not be loaded. Check your connection, then close this and open it again.'));
     if (!kit) {
@@ -205,7 +210,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     const name = nameOf(book);
     const allowed = key.current ? { key: key.current } : askGoogle(oauth, GOOGLE_CLIENT_ID!);
     let { sheet } = book;
-    const failed = (why: string, made?: 'unknown') => (sheet ? say(`${why} ${leftInDrive(name, sheet)}`, false, sheet) : say(made ? why : `${why} Nothing was made.`));
+    const failed = (why: string, made?: 'unknown') => (sheet ? say(`${why} ${leftInDrive(name, sheet)}`, false, sheet) : say(made ? why : `${why} ${lost.current ? `Google may have made “${name}” before: look in your Google Drive.` : 'Nothing was made.'}`));
     setNote(null);
     setBusy('Waiting for Google…');
     try {
@@ -219,7 +224,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
         sheet = now;
         uploading.current = false;
         // The tab may be left before the end.
-        leftOver.set(show.id, { text: leftInDrive(name, now), ok: false, sheet: now });
+        keepLeft(show.id, now, leftInDrive(name, now));
         if (going()) setBook((was) => was && { ...was, sheet: now });
         else say(leftInDrive(name, now), false, now);
       }, going);
@@ -228,6 +233,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
       if (!made) return;
       if ('error' in made) {
         if (made.expired) key.current = null;
+        if (made.made) lost.current = true;
         return failed(made.error, made.made);
       }
       setBusy('Reading it back…');
@@ -277,15 +283,20 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     }
   };
 
-  const said = note && (
-    <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">
-      {note.text}{note.sheet && <> <a href={sheetAddress(note.sheet.id, null)} target="_blank" rel="noreferrer">Open the Sheet</a></>}
-    </p>
+  const words = ({ text, sheet }: Note) => <>{text}{sheet && <> <a href={sheetAddress(sheet.id, null)} target="_blank" rel="noreferrer">Open the Sheet</a></>}</>;
+  const said = (
+    <>
+      {note && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{words(note)}</p>}
+      {leftOf(show.id).filter(({ sheet }) => sheet!.id !== note?.sheet?.id && sheet!.id !== book?.sheet?.id).map((left) => (
+        <p key={left.sheet!.id} className="status-warn" data-testid="make-sheet-left">{words(left)}</p>
+      ))}
+    </>
   );
   if (!book && (!offered || show.graphics.length === 0)) return said;
   const airing = plan && onAir ? plan.fills.filter((g) => onAir.has(g)) : [];
   const changes = plan?.changes.length ?? 0;
   const live = book?.live;
+  const what = book?.kind === 'sheet' ? 'Google Sheet' : google && !book ? 'sheet' : 'Excel file';
   const saved = book !== null && (book.handle !== null || book.sheet !== null);
   const large = !!live && !saved && tooMuch(live, book.read, book.id, false);
   // A graphic that cannot go in has its reason below, not a tick.
@@ -293,7 +304,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   return (
     <section className="pd-source-card pd-make-sheet" data-testid="make-sheet">
       <div className="pd-source-head">
-        <h3>{((what) => (kit && !live ? `${what === 'sheet' ? 'A' : what === 'Google Sheet' ? 'A' : 'An'} ${what} that looks like your graphics` : `One ${what} for your graphics`))(book?.kind === 'sheet' ? 'Google Sheet' : google && !book ? 'sheet' : 'Excel file')}</h3>
+        <h3>{kit && !live ? `${what === 'Excel file' ? 'An' : 'A'} ${what} that looks like your graphics` : `One ${what} for your graphics`}</h3>
         <span className="pd-source-actions">
           {canSaveFiles()
             ? !book && <button type="button" className="primary" disabled={busy !== null} onClick={() => void open('file')} data-testid="make-sheet-open">{busy ?? (google ? 'Make my Excel file…' : 'Make my sheet…')}</button>

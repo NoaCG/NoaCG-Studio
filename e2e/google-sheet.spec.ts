@@ -190,6 +190,9 @@ test('nothing is connected, and no second Sheet made, when anything is not right
   await save.click();
   await expect(note).toContainText('Look for “Evening live” in your Google Drive before you press again.');
   await expect(note).not.toContainText('Nothing was made');
+  google.refuse['/upload/'] = [403];
+  await save.click();
+  await expect(note).toHaveText('Google refused to make the Sheet (403). Google may have made “Evening live” before: look in your Google Drive.');
 
   // What fails after the making keeps the Sheet, and the next press goes on with it.
   google.refuse['/v4/'] = [500];
@@ -247,6 +250,9 @@ test('nothing is connected, and no second Sheet made, when anything is not right
   google.shows = {};
   await open.click();
   await expect(note).toHaveCount(0);
+  // The shared Sheet that is left stays named, whatever is opened next.
+  const left = data.getByTestId('make-sheet-left');
+  await expect(left).toContainText('Anyone who has its link can read it.');
   const before = google.times('/test-permission');
   google.before['/test-permission'] = async () => {
     delete google.before['/test-permission'];
