@@ -388,7 +388,8 @@ import {
 } from '../../control/cueAuto';
 import { createCueArmWire, type CueArmWire } from '../../control/cueArmWire';
 import { workerTimeout } from '../../control/workerTicker';
-import { createFolderPlayout, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
+import type { OwedTakes } from '../../control/failedSends';
+import { createFolderPlayout, takesInDoubt, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
 import { startCueArmEngine, writeArms, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
 import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type CueTypedForm, type CueTypedSwitch, type OwnReader } from './CueEditor';
@@ -1398,7 +1399,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  unpublished Take never leaves this page. */
   const [sendingNow, setSendingNow] = useState(0);
   const [sendOwed, setSendOwed] = useState(false);
-  const [owedTakes, setOwedTakes] = useState<readonly string[]>([]);
+  const [owedTakes, setOwedTakes] = useState<Readonly<OwedTakes>>({});
   // A page left open across a deploy reloads for a code file it can no longer fetch, but never
   // while this production has anything up or a press on its way (app/deploySkew.ts, issue #758).
   // Set where the layers on air are derived, below.
@@ -1547,7 +1548,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // Another production, or the same one published or unpublished: the last answer was not its.
   useEffect(() => {
     setSendOwed(false);
-    setOwedTakes([]);
+    setOwedTakes({});
     setLoggedAt(null);
     setOutputOgraf({});
     replacedOgraf.current.clear();
@@ -4930,6 +4931,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** Would » Next move the selected layer's graphic? False on its last step (a quiz on its Reveal),
    *  where the press used to do nothing on air while the log still wrote "Next step". */
   const advances = !!selectedGraphic && canAdvance(poolMachines.get(selectedGraphic)?.js ?? '', machineState);
+  /** A Take of one of these cues may be on air though nothing marks its graphic (#5062, #5078). */
+  const mayBeUp = (of: readonly ShowCue[]) => takesInDoubt(of, cueGraphicName, owedTakes, (graphic) => liveCue[graphic] ?? null, liveCue).off.length > 0;
   /** THE VERB BAR'S FACTS (control/verbView.ts): what each verb would do and whether it may go, from
    *  this render. The bar greys with it, the dispatcher decides with it, the panel lights from it,
    *  and the verbs take it as the selection they act on. */
@@ -4961,6 +4964,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           up: folderUp(selectedFolder.id),
           stepped: typeof folderSteps[selectedFolder.id] === 'string',
           owesOut: folderPlayout.owesOut(selectedFolder.id),
+          mayBeUp: mayBeUp(rundown.members.get(selectedFolder.id) ?? []),
           step: heldStep,
           stepBlocked: heldStepCue ? stepBlocker(heldStepCue) : null,
           takeBlocked: heldStep ? null : takeBlockerFor(selectedFolder),
@@ -4972,7 +4976,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     clearing,
     anyUp: anyTakeOut || ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
-    selectedMayBeUp: !!selectedGraphic && owedTakes.includes(selectedGraphic),
+    selectedMayBeUp: !!selectedGraphic && selectedGraphic in owedTakes,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
   const { selectedLayerLive, airCue, editingCue, editingIsLive, selectedCueStaged, nextMoves } = view;
@@ -5463,7 +5467,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return sendNext();
   };
   const sendNext = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
-  const outLive = () => (selectedGraphic && !view.selectedLayerLive && owedTakes.includes(selectedGraphic) ? verbs.outGraphic(selectedGraphic) : verbs.out(view));
+  const outLive = () => (selectedGraphic && !view.selectedLayerLive && selectedGraphic in owedTakes ? verbs.outGraphic(selectedGraphic) : verbs.out(view));
 
   /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
    *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
@@ -5903,6 +5907,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     takeGraphic: (cue, label, press) => verbs.pressGraphic(cue, label, false, press),
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
+    onLayer: verbs.onLayer,
+    owedTakes: () => sendDebts.current.owedTakes(),
     judgeOut: verbs.judgeOut,
     pressed: verbs.pressed,
     outOf: verbs.outOf,
@@ -6880,6 +6886,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     folders,
     isGraphic: (c) => isGraphicCue(c),
     cueOnAir: cueOnAirNow,
+    mayBeUp,
     // A Take still being sent counts: its Out is the press that stops it.
     folderOnAir: (f) => folderUp(f.id),
     // What the folder owes is sent by its Out, the verb bar's too (control/folderPlayout.ts `owesOut`).
