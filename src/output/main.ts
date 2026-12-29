@@ -81,7 +81,7 @@ import {
 } from '../control/outputRecovery';
 import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
-import { createLateness } from './lateness';
+import { catchUpTimes, createLateness, NOW } from './lateness';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
@@ -1367,7 +1367,7 @@ async function boot(): Promise<void> {
   // history, replayed hidden as it always was. ──
   /** True once the live follow has started: before it, rows are the boot's catch-up. */
   let following = false;
-  /** When the row being applied was sent, if it is late. */
+  /** When the row being applied was sent, if it is late (./lateness.ts `catchUpTimes`). */
   let lateFrom: number | null = null;
   /** `from`: the position of the hold's first command, kept when making room drops it. */
   const holds = new Map<string, { rows: HeldRow<ControlEventRow['msg']>[]; from: number }>();
@@ -1706,7 +1706,7 @@ async function boot(): Promise<void> {
     }
     // A late row (#4619) has been waiting since it was sent, so a Take from long ago is released
     // without its entrance.
-    const entry = { at, msg: row.msg, createdAt: row.created_at, receivedAt: lateFrom ?? Date.now(), ...(lateFrom === null ? {} : { sentAt: lateFrom }) };
+    const entry = { at, msg: row.msg, createdAt: row.created_at, receivedAt: Math.min(lateFrom ?? NOW, Date.now()), ...(lateFrom === null ? {} : { sentAt: lateFrom }) };
     const hold = holds.get(graphic);
     if (hold) {
       hold.rows.push(entry);
@@ -2355,21 +2355,22 @@ async function boot(): Promise<void> {
           if (readPast.has(row)) apply(row, 'tail', true, false);
           else apply(row, replayed ? 'tail' : 'log', !quiet?.has(row.seq));
         };
-        if (replayed) {
-          for (const row of rows) lateness.read(row.created_at);
-          stage.lateRows((sentAt) => {
-            for (const row of rows) {
-              sentAt((lateFrom = lateness.sentAt(row.created_at)));
-              handOver(row);
-            }
-          });
-          lateFrom = null;
-        } else {
+        if (replayed) for (const row of rows) lateness.read(row.created_at);
+        const run = rows.filter((row) => !readPast.has(row));
+        const times = catchUpTimes(run, !replayed, lateness, { onAir: (graphic) => liveGraphics.has(graphic), isPackage: (graphic) => packages.has(graphic) });
+        const runsAt = new Map(run.map((row, i) => [row, times[i]]));
+        if (!replayed) for (const row of rows) lateness.live(row.created_at);
+        // Old rows a stalled connection let go: their sounds are over too.
+        const old = !replayed && times.some((at) => at !== null);
+        if (old) stage.setSoundQuiet(true);
+        stage.lateRows((sentAt) => {
           for (const row of rows) {
-            lateness.live(row.created_at);
+            sentAt((lateFrom = runsAt.get(row) ?? null));
             handOver(row);
           }
-        }
+        });
+        lateFrom = null;
+        if (old) stage.setSoundQuiet(false);
         for (const row of rows) if (!readPast.has(row)) heard(row.msg.t);
         markHeld(mark);
         if (replayed && rows.length) stage.setSoundQuiet(false);
