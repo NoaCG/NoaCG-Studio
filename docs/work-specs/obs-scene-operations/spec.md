@@ -413,7 +413,8 @@ press, a hold and lost connections, for an own and a connected figure.
   counted there. It keeps its room while empty, so no row moves.
 - A cue with something to send goes before one that only differs in what the dock never sends.
 - It offers a text once it has not changed for three seconds, since a pause while typing saves. A
-  button that has come to mean another cue answers after one second.
+  button that has come to mean another cue answers after one second. A goal, plus or minus beside a waiting
+  text neither takes the text away nor starts its three seconds again (#5053).
 - The press sends the texts the place showed and nothing else of the cue. A figure that a live button moves
   is never sent, since that could take back a goal whose save has not arrived. Where only a figure differs, or
   another place, size or style is asked for, the place points to the production page. A graphic placed by its

@@ -16,6 +16,7 @@ import {
   duplicateShowChecked,
   graphicLayer,
   loadShows,
+  clearShowPublication,
   setShowOutputSetup,
   setShowOutputSlug,
   setShowProfile,
@@ -385,7 +386,7 @@ import {
 import { createCueArmWire, type CueArmWire } from '../../control/cueArmWire';
 import { workerTimeout } from '../../control/workerTicker';
 import { createFolderPlayout, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
-import { startCueArmEngine, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
+import { startCueArmEngine, writeArms, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
 import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type CueTypedForm, type CueTypedSwitch, type OwnReader } from './CueEditor';
 import { actionButtonFor } from './CueActions';
@@ -425,6 +426,7 @@ import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { allOutTargets } from '../../control/allOut';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
+import StopPublishing from './StopPublishing';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { teamShowsStatus } from '../../model/teamShows';
 import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessView } from '../control/OutputHealth';
@@ -2222,16 +2224,30 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   // The addresses can also come with the record's own sync.
   const slugWas = useRef({ id, slug: hostedSlug });
+  /** What a stop on this page has to say beyond that it stopped. */
+  const stopSaid = useRef<string | null>(null);
+  const missing = !show;
   useEffect(() => {
+    // A record that is away for a moment (the team's list loads again) says nothing about publishing.
+    if (missing) return;
     const was = slugWas.current;
     slugWas.current = { id, slug: hostedSlug };
-    if (was.id !== id || was.slug || !hostedSlug) return;
+    if (was.id !== id || !was.slug === !hostedSlug) return;
     const { liveCue: up } = session.air.get();
     const rehearsed = Object.keys(up).filter((graphic) => up[graphic]);
+    if (!hostedSlug) {
+      // PUBLISHING STOPPED, here or on another page (#5031): no graphic of it is on air from here any more,
+      // and no timed cue may fire. What plays on a playout server keeps its marks and its Out.
+      writeArms(session, {});
+      if (rehearsed.length) endRehearsal(rehearsed);
+      setNote(stopSaid.current ?? 'Not published any more. Publish again to use the same links.');
+      stopSaid.current = null;
+      return;
+    }
     if (!rehearsed.length) return;
     endRehearsal(rehearsed);
     setNote(WAS_ONLY_HERE);
-  }, [id, hostedSlug, session, endRehearsal]);
+  }, [id, missing, hostedSlug, session, endRehearsal]);
 
   /**
    * WHAT THE OPERATOR SEES, from whichever road the command arrived on.
@@ -7433,6 +7449,25 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
               </button>
             )}
           </span>
+          {started && inStudio && backendConfigured && authStatus === 'signed-in' && (
+            <StopPublishing
+              show={show}
+              account={user?.id ?? null}
+              busy={busy || flowBusy || !!autoPublish.view?.running}
+              before={() => {
+                stopSending({ keepAllOuts: true });
+                folderPlayout.endWaiting('publishing was stopped');
+              }}
+              playing={sureServerLayers.map((l) => l.label)}
+              onNote={setNote}
+              onStopped={(note) => {
+                const { shows, kept } = keptWrite(() => ({ shows: clearShowPublication(show.id), error: null }));
+                stopSaid.current = note ?? null;
+                setShows(shows);
+                void kept.then((failure) => failure && setNote(failure));
+              }}
+            />
+          )}
         </>
       }
       liveLayers={liveLayers}

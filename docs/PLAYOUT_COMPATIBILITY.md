@@ -26,11 +26,12 @@ own browser, so the template has to work there too (measured on SPX 1.4.1 and 1.
 |---|---|---|
 | CasparCG 2.3.x (the `v2.3.3-lts-stable` download) | Chromium 71 | measured 2026-09-10 — **unsupported for authoring**, see §2; flex `gap` is shimmed |
 | OBS Studio 30.x | Chromium 103 | an OBS not updated since 2023 — below the floor |
-| vMix 27+ | Chromium 115 | measured 2026-10-12 on 29.0.0.49 (`docs/VMIX_ON_A_REAL_HOST.md`), below the floor |
+| vMix 27 to 29 | Chromium 115 | measured 2026-10-12 on 29.0.0.49 (`docs/VMIX_ON_A_REAL_HOST.md`), below the floor |
 | **CasparCG 2.4.x** | **Chromium 117** | **THE SUPPORTED FLOOR** |
 | OBS Studio 31.x and 32.x | Chromium 127 | measured 2026-09-30 on 32.2.1 (`docs/OBS_ON_A_REAL_HOST.md`) |
 | CasparCG 2.5.x | Chromium 142 | measured 2026-08-07 |
 | OBS Studio 33.x | Chromium 150 | measured 2026-12-05 on 33.0.1 (`docs/OBS_ON_A_REAL_HOST.md` §12) |
+| vMix 30 | Chromium 152 | from its [release notes](https://www.vmix.com/software/download.aspx) of 2026-12-07, not measured |
 | SPX Graphics | on air, the host that loads its renderer; its monitor copy, the operator's browser | measured 2026-09-30 |
 
 `PLAYOUT_ENGINES` and `SUPPORTED_FLOOR` in `src/validation/engineSupport.ts` are the source of
@@ -93,7 +94,9 @@ What is deliberately excluded, and why:
 - **vMix 27 to 29 (115).** Below the floor by two versions, measured on vMix 29.0.0.49
   (`docs/VMIX_ON_A_REAL_HOST.md`). It sits above the catalogue's ceiling of 111, so today's
   designs render there as designed; what it would lose is the three features in §3. A production
-  of three catalogue graphics aired correctly in it.
+  of three catalogue graphics aired correctly in it. vMix's [release notes](https://www.vmix.com/software/download.aspx) give 115 for vMix 27 and
+  name no new version for 28 or 29. vMix 30 moves to 152, above the floor; nobody here has run it
+  yet.
 
 The catalogue's own ceiling is **111** (`color-mix()`), so it clears the floor with room. The
 floor's value is not what it forbids today; it is what it catches tomorrow.
