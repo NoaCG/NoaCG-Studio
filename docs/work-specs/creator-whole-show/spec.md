@@ -65,7 +65,8 @@ Everything below is a derived choice.
 - **S7.** One key of the file is Creator's own and never goes to the command: `"stays": { "Score": true, "Backdrop": "behind" }`, by the title
   of a graphic. `true` stays up until it is taken off, `"behind"` stays up under all the others, `false` gives way to the next one. A graphic
   that it does not name gives way. Of a template set the mark in its page says it: graphics with one number take turns, so they give way, and
-  one that is alone on its number stays, over them or behind them. The first message tells an agent to write it with
+  one that is alone on its number stays, over them or behind them. That cannot tell every role, such as two scores of which one
+  is used, so in a show that has other graphics too the agent names those of the set as well. The first message tells an agent to write it with
   the running order, `{}` when nothing stays. It goes with the title when a graphic gets another name, and Undo, and what the next message
   says of the changes, cover it. A file without it means what it meant before: each graphic has a layer of its own, or that of its set.
 
