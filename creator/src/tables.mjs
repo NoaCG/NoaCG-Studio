@@ -39,6 +39,12 @@ async function unknownIn(broken, read) {
 /** Whether what a graphic takes from a table depends on a cell with an error in it. */
 export async function isUnknown({ broken }, about, link) {
   if (!broken) return false;
+  // The person it shows can stand in another row by now. Under an error the name is not to be found.
+  const { who } = link.row ?? {};
+  if (who) {
+    const at = columnOf(broken.rows, who.column);
+    if (placesOf(broken.rows, at, who.value).length === 1 || broken.cells.some(({ col }) => col === at)) return isUnknown({ broken }, about, { ...link, row: { column: who.column, value: cellOf(broken.rows[placesOf(broken.rows, at, who.value)[0]] ?? [], at) || who.value } });
+  }
   const place = placeOf(broken.rows, link.row);
   const own = ({ row }) => place < 0 || row === 0 || row === place;
   const tried = (read) => (rows) => { try { return read(rows); } catch (error) { return { error: error.message }; } };
@@ -247,26 +253,87 @@ export async function graphicAbout(folder, entry) {
 /** Whether the columns of a newer table have all names of the ones before. */
 export const sameColumns = (before, after) => before.some((name) => name.trim()) && before.every((name) => !name.trim() || after.some((one) => norm(one) === norm(name)));
 
-/** A column that tells the rows apart: one that says so, or the first where every cell differs. */
-function keyColumn([header, ...rows]) {
-  const apart = (at) => { const cells = rows.map((row) => (row[at] ?? '').trim()); return cells.every(Boolean) && new Set(cells).size === cells.length; };
-  const all = header.map((_, at) => at).filter((at) => header[at].trim() && apart(at));
-  return all.find((at) => /^(id|key|code|nro|no\.?|nr\.?|#)$/i.test(header[at].trim())) ?? all[0] ?? -1;
+const cellOf = (row, at) => (row[at] ?? '').trim();
+const columnOf = (rows, name) => rows[0].findIndex((one) => norm(one) === norm(name));
+/** Where a word stands in a column, in any case of its letters. */
+const placesOf = (rows, at, word) => rows.flatMap((row, i) => (i > 0 && at >= 0 && norm(row[at]) === norm(word) ? [i] : []));
+
+const NUMBERED = /^(id|key|code|nro|no\.?|nr\.?|#)$/i;
+const NAMED = /^((full |player'?s? )?name|player|team|candidate|speaker|guest|artist|(koko )?nimi|pelaaja|joukkue|ehdokas|puhuja|vieras|artisti)$/i;
+
+/** Whether a column says only in which place a row stands: 1, 2, 3. */
+const counts = (rows, at) => at >= 0 && rows.slice(1).map((row) => Number(cellOf(row, at) || NaN)).sort((a, b) => a - b).every((value, i) => value === i + 1);
+
+/** The columns that can tell the rows apart.
+ *  @param {string[]} labels what the person reads for each row when choosing one
+ *  @returns {{ key: number, names: number[] }} `key`: one that says so, or the first where every cell differs.
+ *   `names`: those that hold names, the best first */
+function columnsOf([header, ...rows], labels = []) {
+  const once = header.map((_, at) => at).filter((at) => header[at].trim() && header.filter((name) => norm(name) === norm(header[at])).length === 1);
+  const cells = (at) => rows.map((row) => cellOf(row, at));
+  const apart = (at) => { const all = cells(at); return all.every(Boolean) && new Set(all.map(norm)).size === all.length; };
+  const all = once.filter(apart);
+  const key = all.find((at) => NUMBERED.test(header[at].trim())) ?? all[0] ?? -1;
+  const words = once.filter((at) => { const full = cells(at).filter(Boolean); return full.filter((cell) => /^\p{L}/u.test(cell)).length > full.length / 2; });
+  const first = [words.find((at) => NAMED.test(header[at].trim())), words.find((at) => labels.length === rows.length && cells(at).every((cell, i) => cell && cell === labels[i]))];
+  return { key, names: [...new Set([...first, ...words.filter(apart)])].filter((at) => at !== undefined) };
 }
 
-/** Which row a graphic shows, so that it is found again when rows moved. */
-function markOf(rows, at, named) {
-  const key = named ? keyColumn(rows) : -1;
-  return key < 0 ? { cells: rows[at] } : { column: rows[0][key], value: rows[at][key].trim() };
+/** Which row a graphic shows, so that it is found again when rows moved. A number can be a rank, which another one
+ *  has the next day. So the name in the row counts, and it stands beside the number as `who`. */
+function markOf(rows, at, columns) {
+  const { key, names: [best] } = columns;
+  const value = (column) => ({ column: rows[0][column], value: cellOf(rows[at], column) });
+  const who = best !== undefined && cellOf(rows[at], best) && placesOf(rows, best, cellOf(rows[at], best)).length === 1 ? value(best) : null;
+  const numbered = key >= 0 && NUMBERED.test(rows[0][key].trim());
+  if (who) return numbered && key !== best ? { ...value(key), who } : who;
+  // Two of one name: a mere place in the order does not tell which of them is meant.
+  return key < 0 || (best !== undefined && counts(rows, key)) ? { cells: rows[at] } : value(key);
 }
 
 /** @returns {number} the place of the marked row, or -1 when no row or more than one fits */
 export function placeOf(rows, mark) {
   if (!mark) return -1;
-  const column = rows[0].findIndex((name) => norm(name) === norm(mark.column));
-  const fits = rows.flatMap((row, at) => ((mark.cells ? JSON.stringify(row) === JSON.stringify(mark.cells) : at > 0 && column >= 0 && (row[column] ?? '').trim() === mark.value) ? [at] : []));
-  return fits.length === 1 ? fits[0] : -1;
+  const column = columnOf(rows, mark.column);
+  const fits = rows.flatMap((row, at) => ((mark.cells ? JSON.stringify(row) === JSON.stringify(mark.cells) : at > 0 && column >= 0 && cellOf(row, column) === mark.value) ? [at] : []));
+  if (fits.length !== 1 || (mark.who && norm(rows[fits[0]][columnOf(rows, mark.who.column)]) !== norm(mark.who.value))) return -1;
+  return fits[0];
 }
+
+/**
+ * The row that a graphic shows in a newer reading of its table: the same person, also when another one has the number now.
+ * @returns {{ row?: object, was?: string, now?: string, there?: boolean }} `row` is the mark in the newer table. When another name
+ *   stands in it, `was` and `now` say so, and `there` whether the earlier one is still in the table
+ */
+export function followedRow(before, after, about, link) {
+  const { row } = link;
+  if (!row || row.cells) return { row };
+  if (!row.who) {
+    // An agent wrote it, or an earlier Creator. It can mean whoever is first, so it holds.
+    let one;
+    try { one = fill(before, about, link).rows.find(({ place }) => place === placeOf(before, row)); } catch { /* no rows to compare */ }
+    const [is, at] = [placeOf(after, row), one?.name ? columnOf(after, one.name.column) : -1];
+    if (is < 0 || at < 0 || norm(after[is][at]) === norm(one.name.value)) return { row };
+    return { row, was: one.name.value, now: cellOf(after[is], at) || 'nobody', there: placesOf(after, at, one.name.value).length > 0 };
+  }
+  const { column, who } = row;
+  const [key, name] = [columnOf(after, column), columnOf(after, who.column)];
+  const own = placesOf(after, name, who.value);
+  // Two of one name now: the number tells them apart, unless it is only their place in the order.
+  const place = own.length === 1 ? own[0] : counts(after, key) ? undefined : own.find((at) => cellOf(after[at], key) === row.value);
+  if (place !== undefined) {
+    const value = key < 0 ? '' : cellOf(after[place], key);
+    return { row: value && placesOf(after, key, value).length === 1 ? { column, value, who } : who };
+  }
+  const [at] = placesOf(after, key, row.value);
+  const now = at === undefined || name < 0 ? '' : cellOf(after[at], name);
+  // A name that is new in the table, beside the number of the earlier one, was corrected. Any other belongs to somebody else.
+  const had = placesOf(before, columnOf(before, column), row.value).length > 0;
+  if (!own.length && now && (!had || placeOf(before, row) > 0) && !placesOf(before, columnOf(before, who.column), now).length) return { row: { column, value: row.value, who: { column: who.column, value: now } }, was: who.value, now, there: false };
+  throw gone(row);
+}
+
+const gone = (row) => new Error(`"${row?.who?.value ?? row?.value ?? 'The chosen row'}" is not one row of the table any more. Choose a row again.`);
 
 const LINE = /\{([^{}]+)\}/g;
 
@@ -306,8 +373,8 @@ function cellsOf(rows, { fields, assets }, cells) {
  * @param {string[][]} rows
  * @param {Awaited<ReturnType<typeof graphicAbout>>} about
  * @param {{ columns?: Record<string, string>, lists?: Record<string, string>, cells?: Record<string, string> }} link
- * @returns {{ values: Record<string, string>, rows: { label: string, mark: object, values: Record<string, string> }[] }}
- *   `values` come from the whole table, and each of `rows` adds those of one row
+ * @returns {{ values: Record<string, string>, rows: { label: string, mark: object, name: { column: string, value: string }|null, values: Record<string, string> }[] }}
+ *   `values` come from the whole table, and each of `rows` adds those of one row. `name`: who or what the row is about
  */
 export function fill(rows, about, link = {}) {
   const besides = about.fields.filter(({ field }) => link.cells?.[field] !== undefined);
@@ -353,7 +420,9 @@ export function fill(rows, about, link = {}) {
   }
   // A question list may come without a first row of names. Then the first row is a question too.
   const first = rows.length - sheet.cues.length;
-  return { values, rows: sheet.cues.map((cue, i) => ({ label: cue.label, mark: markOf(rows, first + i, first > 0), place: first + i, values: cue.values })) };
+  const columns = first > 0 ? columnsOf(rows, sheet.cues.map((cue) => cue.label)) : { key: -1, names: [] };
+  const [best] = columns.names;
+  return { values, rows: sheet.cues.map((cue, i) => ({ label: cue.label, mark: markOf(rows, first + i, columns), name: best !== undefined && cellOf(rows[first + i], best) ? { column: rows[0][best], value: cellOf(rows[first + i], best) } : null, place: first + i, values: cue.values })) };
 }
 
 /** The values of a connected graphic, or a plain reason why they cannot be told. */
@@ -364,18 +433,19 @@ export function valuesFrom(rows, about, link) {
   const row = each.find((one) => one.place === place);
   // A graphic that only lists the table has no row of its own, even when the note names one.
   if (!row && link.lists && !link.columns && (!link.row || !Object.keys(each[0].values).length)) return values;
-  if (!row) throw new Error(`"${link.row?.value ?? 'The chosen row'}" is not one row of the table any more. Choose a row again.`);
+  if (!row) throw gone(link.row);
   return { ...values, ...row.values };
 }
 
 /**
  * What a new reading of the table changes in a graphic.
  * @param {Record<string, string>} values what the graphic holds now
+ * @param {object} [next] the connection in the newer table, when its row has another mark there
  * @returns {{ values: Record<string, string>, kept: string[] }} `kept` names the fields that changed in the
  *   table and that a person had changed by hand: what a person wrote stays
  */
-export function changedValues(before, after, about, link, values) {
-  const now = valuesFrom(after, about, link);
+export function changedValues(before, after, about, link, values, next = link) {
+  const now = valuesFrom(after, about, next);
   let old = {};
   // Its row can have been gone for a while. Then what it was filled with last tells what the table changed.
   try { old = valuesFrom(before, about, link); } catch { old = link.last ?? {}; }
@@ -448,11 +518,12 @@ export function readLinks(text) {
     ...(words(cells) && { cells }),
     ...(words(last) && { last }),
     ...(words(hand) && { hand }),
-    ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),
+    ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row: rowIn(row) }),
     // A second table gives only the values that are named.
     ...(typeof beside?.table === 'string' && words(beside.cells) && { beside: { table: beside.table, cells: beside.cells, ...(words(beside.last) && { last: beside.last }), ...(words(beside.hand) && { hand: beside.hand }) } }),
   }]));
 }
+const rowIn = ({ who, ...row }) => ({ ...row, ...(!row.cells && typeof who?.column === 'string' && typeof who.value === 'string' && { who }) });
 /** Whether a text shows this value: alone, or also among other words when it is a time or a number with decimals. */
 export const showsValue = (all, value) => {
   const text = String(all ?? '').trim();

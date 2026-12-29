@@ -15,7 +15,7 @@ import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown }
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { aboutPart, bytesOf, changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -283,7 +283,7 @@ export class Own {
       const rows = await this.#rows(project, link.table);
       const { rows: each } = fill(rows, aboutPart(await graphicAbout(folder, entry), link), link);
       const at = placeOf(rows, link.row);
-      return { table: link.table, rows: each.map(({ label, place }) => ({ label, place, now: place === at })) };
+      return { table: link.table, rows: each.map(({ label, name, place }) => ({ label: name && !/\p{L}/u.test(label) ? [label, name.value].filter(Boolean).join(' · ') : label, place, now: place === at })) };
     } catch { return { table: link.table, rows: [] }; }
   }
 
@@ -373,21 +373,27 @@ export class Own {
   }
 
   /** @param {number} place of the row in the table */
-  row(graphic, place) {
-    return this.bench.step('Another row', async ({ project }) => {
+  async row(graphic, place) {
+    const said = [];
+    await this.bench.step('Another row', async ({ project }) => {
       const { folder, entry } = this.bench.graphic(graphic);
       const links = await this.#links(project);
       const rows = await this.#rows(project, links[graphic].table);
       const about = aboutPart(await graphicAbout(folder, entry), links[graphic]);
       const one = fill(rows, about, links[graphic]).rows.find((row) => row.place === place);
       if (!one) throw new Error('This row is not there any more.');
+      const had = gave(rows, about, links[graphic]);
       links[graphic].row = one.mark;
       delete links[graphic].last;
       delete links[graphic].hand;
-      await this.#put(graphic, valuesFrom(rows, about, links[graphic]));
+      const values = valuesFrom(rows, about, links[graphic]);
+      const gone = about.fields.filter(({ field }) => had && Object.hasOwn(had, field) && !Object.hasOwn(values, field)).map(({ field, title }) => title ?? field);
+      if (gone.length) said.push(`This row says nothing for ${list(gone)}, so what the row before had there stays.`);
+      await this.#put(graphic, values);
       await this.#keepLinks(project, links);
       return [graphic];
     });
+    if (said.length) this.bench.say(said.join(' '));
   }
 
   /** Where the person changes a table. One that an agent made becomes an Excel file of the person's own
@@ -1022,12 +1028,19 @@ export class Own {
       const had = gave(before, about, part);
       if (had) part.last = had;
       const held = await valuesOf(folder, entry);
-      const now = valuesFrom(after, about, part);
-      const { values, kept } = changedValues(before, after, about, part, held);
+      const { row, was, now: is, there } = followedRow(before, after, about, part);
+      // Another one's numbers beside a name that was typed here would be on air as one.
+      if (there && (part.hand || Object.values(link.beside?.cells ?? {}).includes(was))) throw new Error(`It follows ${part.row.column} ${part.row.value}, which is ${is} now and was ${was}. Choose a row again.`);
+      const next = row ? { ...part, row } : part;
+      const now = valuesFrom(after, about, next);
+      const { values, kept } = changedValues(before, after, about, part, held, next);
+      if (row) part.row = row;
       delete part.last;
       const wrote = await this.#put(graphic, values);
       // Beside the values of another table, what was typed is named also when both tables say the same.
       if (other) for (const { field, title } of about.fields) if (part.hand?.[field] === String(held[field] ?? '') && now[field] !== undefined && now[field] !== part.hand[field] && !kept.includes(title ?? field)) kept.push(title ?? field);
+      // A table of one row, such as the match of today, has nobody else in it.
+      if (was && after.length > 2) said.push(`${title} shows ${is} now. It was ${was}.${there ? ` Choose the row of ${was} to follow it.` : ''}`);
       if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
       if (had || other) said.push(...stays(about, had, now, held).map((one) => `${title}: ${one}`));
       return wrote;
