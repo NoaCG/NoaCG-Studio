@@ -70,7 +70,8 @@ export function slantedWeights(html: string, family: string): number[] {
   const found = new Set<number>();
   type Look = { tag: string; family: string; weight: number; italic: boolean };
   const open: Look[] = [];
-  for (const [, close, name, attrs, single] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)(svg|g|a|text|tspan|textPath)\b((?:"[^"]*"|'[^']*'|[^"'>])*?)(\/?)>/gi)) {
+  for (const [, close, name, attrs, single] of html.matchAll(/<!--[\s\S]*?-->|<(\/?)(svg|g|a|text|tspan|textPath)\b((?:"[^"]*"|'[^']*'|[^"'>])*?)(\/?)>/gi)) {
+    if (!name) continue; // a comment, read whole so that nothing inside it counts
     const tag = name.toLowerCase();
     if (close) {
       const at = open.map((look) => look.tag).lastIndexOf(tag);

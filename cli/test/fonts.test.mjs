@@ -180,6 +180,7 @@ test('slantedWeights reads a slant off the text, its runs, its group and its sty
   assert.deepEqual(of(`<text font-family="&quot;Roboto Mono&quot;, x" font-weight="bold">a<tspan font-style="oblique">b</tspan></text>`), [700]);
   assert.deepEqual(of(`<g font-weight="900" style="font-style: italic"><text style="font-family:'Roboto Mono'">a</text></g><text font-family="Roboto Mono">b</text>`), [900]);
   assert.deepEqual(of(`<text font-family="Roboto Mono"><tspan font-style="italic" font-family="Inter">a</tspan><tspan>b</tspan></text>`), []);
+  assert.deepEqual(of(`<text font-family="Roboto Mono"><!-- was <tspan font-style="italic">a</tspan> </text> --><tspan font-weight="300" font-style="italic">b</tspan></text>`), [300]);
 });
 
 test('parseMetadata reads the licence, the wght axis and only the upright weights', () => {
