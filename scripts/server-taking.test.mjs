@@ -89,3 +89,18 @@ test('All out lets a cue go at once, and its old Take settling later takes no ne
   t.run(PRESS_DRAW_MS);
   assert.equal(taking.has('v1'), true);
 });
+
+test('a Take waits until its answer, and is held one draw gap longer (#4924)', async () => {
+  const t = timers();
+  const taking = serverTaking(t.after);
+  assert.equal(taking.waits('v1'), false);
+  const take = deferred();
+  taking.mark('v1', take.promise);
+  assert.equal(taking.waits('v1'), true);
+  take.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual([taking.waits('v1'), taking.has('v1')], [false, true]);
+  t.run(PRESS_DRAW_MS);
+  assert.deepEqual([taking.waits('v1'), taking.has('v1')], [false, false]);
+});

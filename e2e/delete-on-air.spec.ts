@@ -245,10 +245,13 @@ test('a clip taken again while its Out is on the way is asked about again', asyn
   await page.keyboard.press('Delete');
   await page.getByTestId('removal-yes').click();
   await expect.poll(() => verbs(fake)).toEqual(['take', 'out']);
-  // Re-take: the page still draws the clip on air.
+  // Re-take: the page still draws the clip on air. A press just after the first Take's answer is held
+  // (control/serverTaking.ts), and a machine presses that fast.
   await parkFocusOffControls(page);
-  await page.keyboard.press('r');
-  await expect.poll(() => verbs(fake)).toEqual(['take', 'out', 'take']);
+  await expect(async () => {
+    if (verbs(fake).length < 3) await page.keyboard.press('r');
+    await expect.poll(() => verbs(fake), { timeout: 500 }).toEqual(['take', 'out', 'take']);
+  }).toPass();
   answer.resolve();
   await expect(ask(page)).toContainText('“ALPHA” is on air. Take it off air and remove it?');
   await expect(row(page, 'ALPHA')).toContainText('ON AIR');

@@ -52,8 +52,7 @@ export function removalRun(io: RemovalIo) {
     // With what could not be seen either, which the answer has to cover too.
     if (missed.length) return io.askLater({ ...removal, showId: io.showId, leaves: [...missed, ...leaves.filter((l) => l.how === 'unseen')], missed: true });
     // Read once more: Take is free while the Outs are on their way. A Take that an Out came after on the
-    // server is let go one draw gap after its answer (./serverTaking.ts), so what looks up is read again
-    // past it.
+    // server can be let go a moment after that Out's answer, so what looks up is read again a little later.
     let up = stillUp(removal, io.air());
     if (up.length) {
       await io.wait(2 * PRESS_DRAW_MS);
