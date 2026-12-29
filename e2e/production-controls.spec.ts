@@ -187,7 +187,11 @@ async function seedPublishedProduction(page: Page, variant?: string) {
     const { createShowNamed, addGraphicToShow, setShowHostedSlug, setShowOutputSlug, loadShows } = await __noacgImport('/src/model/shows.ts');
     const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
     const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
-    const { doc, error } = createGraphic((variant ? variantById(variant)! : variantsFor('lower-third')[0]).create({}), { name: 'Guest Strap' });
+    const { isSamplePerson } = await __noacgImport('/src/control/sampleName.ts');
+    const made = (variant ? variantById(variant)! : variantsFor('lower-third')[0]).create({});
+    // A typed name: a published Take of our own sample asks first (sample-name.spec.ts).
+    const fields = made.fields.map((f) => (typeof f.value === 'string' && isSamplePerson(f.value) ? { ...f, value: 'Maija Virta' } : f));
+    const { doc, error } = createGraphic({ ...made, fields }, { name: 'Guest Strap' });
     if (error || !doc) throw new Error(error ?? 'seed failed');
     const show = createShowNamed('Evening News');
     addGraphicToShow(show.id, doc.template, { graphicId: doc.id });

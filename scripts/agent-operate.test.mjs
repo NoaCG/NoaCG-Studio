@@ -71,6 +71,12 @@ test('take, retake, update, next and out reach the graphic verbs, direct, and sa
   assert.deepEqual(calls, [['take', 'c1', 'Take', true], ['take', 'c1', 'Re-take', true], ['update', 'c1'], ['next', 'c1'], ['out', 'Name']]);
 });
 
+test('a Take of our own sample name is not held, and its answer says what aired (#5073)', async () => {
+  const { press, calls } = rig({ sampleOf: (cue) => (cue.id === 'c1' ? 'Alexandra Riva' : null) });
+  assert.deepEqual(await press('take', 'c1', { rev: cueRevision(anna) }), { n: 1, outcome: 'ran', note: 'On air with our sample name, “Alexandra Riva”.', label: 'Anna' });
+  assert.equal(calls.length, 1);
+});
+
 test('AC-4: every server and device cue is refused by name, and a published production altogether', async () => {
   const { page, press, calls } = rig();
   for (const cue of [clip, place, device]) {

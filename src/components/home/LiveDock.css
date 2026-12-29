@@ -197,3 +197,6 @@
   .live-dock .live-dock-ready button { grid-area: 2 / 1; }
   .live-dock .live-dock-ready .live-dock-dim { grid-area: 3 / 1; }
 }
+/* The question before our sample name airs: last, where the note stands, so it moves no control (K5). */
+.live-dock .pd-sample-ask { position: static; flex-wrap: wrap; padding: 6px; font-size: 12px; }
+.live-dock .pd-sample-ask span { flex-basis: 100%; }
