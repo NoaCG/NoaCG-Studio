@@ -35,10 +35,9 @@ export interface TakesOut {
 export function createTakesOut(io: {
   setTimeout: (run: () => void, ms: number) => unknown;
   clearTimeout: (timer: unknown) => void;
-  /** The cue last heard on a graphic (./graphicVerbs.ts `heardUp`). Absent: another cue ends nothing. */
-  heardUp?: (graphic: string) => string | null;
-  /** How many cues of other screens were heard on a graphic since this page's last press there left (`othersHeard`). */
-  others?: (graphic: string) => number;
+  /** Whether a cue's Take with no answer may still be what airs (./graphicVerbs.ts `mayBeUp`): something newer that
+   *  landed there, or another screen's cue, ends it. Absent: neither does. */
+  mayBeUp?: (graphic: string, cueId: string) => boolean;
   /** The cue there once this page's presses still out land (`onLayer`): a marker that a failed Take gave back
    *  says nothing while an Out before it is on its way. Absent: the marker is believed. */
   next?: (graphic: string) => string | null;
@@ -46,7 +45,7 @@ export function createTakesOut(io: {
   ended?: (cueId: string) => void;
 }): TakesOut {
   const part = storePart<ReadonlyMap<string, TakeOut>>(new Map());
-  let takes: { graphic: string; cueId: string; state: TakeOut; press: number; timer?: unknown; heard?: string | null }[] = [];
+  let takes: { graphic: string; cueId: string; state: TakeOut; press: number; timer?: unknown }[] = [];
   const say = () => {
     const now = new Map<string, TakeOut>();
     // One still being sent says more than an older one that was not answered.
@@ -77,8 +76,6 @@ export function createTakesOut(io: {
       void sent.then((answer) => {
         if (answer?.ok || !answer?.uncertain || !takes.includes(take)) return done();
         take.state = 'unanswered';
-        // Another screen's cue heard since it left counts as heard since. `reconcile` finds it.
-        take.heard = io.others?.(graphic) ? undefined : io.heardUp?.(graphic);
         take.timer = io.setTimeout(done, UNCONFIRMED_MS);
         say();
       }, done);
@@ -87,15 +84,7 @@ export function createTakesOut(io: {
     reconcile(live) {
       if (!takes.some((t) => t.state === 'unanswered')) return;
       over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId && (!io.next || io.next(t.graphic) === t.cueId));
-      if (!io.heardUp) return;
-      // What was up before it may still be: only a cue heard since says that this Take is not what airs.
-      for (const t of takes) {
-        if (t.state !== 'unanswered') continue;
-        const heard = io.heardUp(t.graphic);
-        if (heard === t.heard) continue;
-        t.heard = heard;
-        if (heard) end((x) => x === t);
-      }
+      if (io.mayBeUp) end((t) => t.state === 'unanswered' && !io.mayBeUp!(t.graphic, t.cueId));
     },
     dispose: () => over(() => true),
   };

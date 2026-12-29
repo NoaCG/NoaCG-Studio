@@ -256,6 +256,7 @@ test('a reserve does not depend on when the webfonts arrive', async ({ browser }
 // its rows from a list builds them again on Take and on every Update, and only the Update fitted
 // them: 54 designs changed size on air at the first one. `long` puts a name far past its room in the
 // first row, which must be fitted at the Take already.
+// A name a little too long gives up only what it must: tt01's fills its column, and is not dropped to 71%.
 const LONG_ROW = 'Deportivo Alavés Sociedad Anónima Deportiva Fundación';
 test('an update that changes nothing leaves every list as the take showed it', async ({ page }) => {
   test.setTimeout(120_000);
@@ -293,6 +294,12 @@ test('an update that changes nothing leaves every list as the take showed it', a
           if (at >= 0) moved.push([id, words, taken[at].join(' '), 'became', String(updated[at]?.slice(1).join(' '))].join(' '));
           if (id === 'st01') small[words] = Math.min(...[...doc.querySelectorAll('.results-board-row-name')].map((el) => parseFloat(win.getComputedStyle(el).fontSize)));
         }
+        if (id === 'tt01') {
+          win.update(JSON.stringify({ ...own, f2: own.f2.replace(/^[^|]+/, 'Nico Hülkenberg ') }));
+          const name = doc.querySelector('.results-board-row-name'), range = doc.createRange();
+          range.selectNodeContents(name);
+          small.fills = name.style.fontSize && range.getClientRects().length === 1 ? range.getBoundingClientRect().width / name.clientWidth : 0;
+        }
         checked.push(id);
       } finally { frame.remove(); }
     };
@@ -303,6 +310,7 @@ test('an update that changes nothing leaves every list as the take showed it', a
   expect(moved, 'Changed size on air at an Update that changed nothing (width, height, type size). Rows ' +
     'rebuilt by play() have to be fitted there as update() fits them, and a row that fits is never held.').toEqual([]);
   expect(small.long, 'a name that is really too long still shrinks').toBeLessThan(small.own);
+  expect(small.fills, 'a name a little too long is smaller, on one row, and uses the width it has').toBeGreaterThan(0.93);
 });
 
 // A FITTED SIZE HOLDS THROUGH WHAT AN OPERATOR DOES NEXT. A snap (Back, Reset, a recovery) clears every

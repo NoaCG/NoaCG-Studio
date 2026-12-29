@@ -201,8 +201,8 @@ profile, where the prototype had it, for two reasons that were checked:
 
 It never travels to the output, so changing a page must not ask for Publish. That needs a line of its own: the check compares every
 top-level field that is not named in `NOT_PUBLISHED` (`src/model/publishedRecord.ts`). Two cases remain, both only words on
-the page and both ended by the next publish: a show published from a tab older than this feature, and a show published before the check had a
-fingerprint, where any edit counts by its time. Each has a test that says so.
+the page and both ended by the next publish: a show with pages that a tab older than this feature published, or that such a tab looks at after a newer one published it (reload old tabs before a trial), and a show published before the check had a
+fingerprint, where any edit counts by its time. The older publish and the time each have a test.
 A button whose cue is deleted stays, grey, and says so; it is never pointed at another cue.
 
 **D9. Arrange.** One button turns it on and off. While it is on, buttons on the board send nothing, the board has a

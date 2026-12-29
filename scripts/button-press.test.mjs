@@ -31,7 +31,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
   const mark = (graphic, cue) => { live = { ...live, [graphic]: cue ?? undefined }; };
   const markers = createMarkerSender({ live: () => live, mark, ordered: () => true, mintOid: (i) => `o${i}` });
   const dock = createDockPresses(clock);
-  const takes = createTakesOut({ ...clock, heardUp: markers.heardUp, others: markers.othersHeard, next: markers.onLayer, ended: dock.over });
+  const takes = createTakesOut({ ...clock, mayBeUp: markers.mayBeUp, next: markers.onLayer, ended: dock.over });
   const log = [];
   const sends = [];
   const notes = [];
@@ -291,7 +291,7 @@ test('a double click is one press, on Take and on Out, whenever the answer comes
     await b.wait(200);
     await b.press('A');
     assert.deepEqual([b.log, b.notes], [['out A'], []], `answered after ${answer} ms`);
-    await b.wait(400);
+    await b.wait(750);
     await b.press('A');
     assert.deepEqual(b.log, ['out A', 'take A']);
   }
@@ -325,7 +325,7 @@ test('a press just after another screen turned the button is held and explained;
 });
 
 test('a run of clicks never ends in a Take', async () => {
-  for (const [every, answer] of [[450, 950], [450, 3000], [300, 100], [300, 950], [650, 3000]]) {
+  for (const [every, answer] of [[450, 950], [450, 3000], [410, 100], [450, 100], [600, 100], [300, 100], [300, 950], [650, 3000]]) {
     const b = board();
     await b.up('A');
     await b.press('A');
@@ -341,6 +341,19 @@ test('a run of clicks never ends in a Take', async () => {
     await b.wait(800);
     await b.press('A');
     assert.equal(b.log.at(-1), 'take A', 'and after a pause the cue can be taken');
+  }
+});
+
+test('a Take 0.4 to 0.7 s after the own Out turned the button is held, and says so', async () => {
+  for (const [ms, goes, words] of [[390, false, 0], [410, false, 1], [690, false, 1], [710, true, 0]]) {
+    const b = board();
+    await b.up('A');
+    await b.press('A');
+    await b.wait(100);
+    await b.last().lands();
+    await b.wait(ms);
+    await b.press('A');
+    assert.deepEqual([b.log.includes('take A'), b.notes.length], [goes, words], `${ms} ms`);
   }
 });
 
@@ -384,7 +397,7 @@ test('an Out pressed again after one with no answer turns the button as its own'
   await b.last().lands();
   const said = b.notes.length;
   await b.press('A');
-  await b.wait(450);
+  await b.wait(750);
   assert.equal(b.notes.length, said, 'the second half of a double click, not a turn by another');
   await b.press('A');
   assert.deepEqual(b.log, ['out A', 'out A', 'take A']);

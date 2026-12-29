@@ -916,6 +916,17 @@ async function own() {
   // Nobody wrote a message here, and the check of that edit still has a word.
   await window.waitForSelector('#state.good:has-text("Checked, no problem found")');
   await see('11 standings');
+  // A table has no states, so it cannot say that it is off air. Its last press does, and Refresh leaves it on.
+  const onAir = () => graphicFrame().locator('body').evaluate((body) => [...body.querySelectorAll('*')].some((one) => !one.children.length && /home united/i.test(one.textContent) && one.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  const its = window.frameLocator('#panels iframe');
+  const off = () => window.frames().find((one) => one.url().includes('controlpanel.html')).evaluate(() => document.body.classList.contains('creator-off'));
+  await until(onAir, true);
+  await its.locator('.actions button:has-text("Stop")').click();
+  await until(off, true);
+  await until(onAir, false);
+  await its.locator('.actions button:has-text("Play")').click();
+  await until(off, false);
+  await until(onAir, true);
 
   await window.click('#home');
   await window.click('#earlier button:has-text("Old show")');
