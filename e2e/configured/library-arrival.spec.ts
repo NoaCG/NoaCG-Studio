@@ -169,6 +169,93 @@ test.describe('library arriving on a new browser (configured)', () => {
   });
 });
 
+// AN ACCOUNT WITH BRANDS AND NO GRAPHICS, PRODUCTIONS OR VIDEOS (#4985). Once the cloud has been
+// listed Home knows that nothing it lists is on its way, and shows its sections. The rest of the
+// first pass, its failure and its next try must leave them there: the arrival used to come back for
+// a moment, and a production name typed meanwhile was gone. The account is minted as above.
+const BRANDS_EMAIL = 'e2e-library-brands@noacg.local';
+
+test.describe('an account with nothing for Home to bring (configured)', () => {
+  test.skip(!canRun, 'needs E2E_EMAIL/E2E_PASSWORD + SUPABASE_SERVICE_ROLE_KEY');
+
+  let admin: SupabaseClient;
+  let userId = '';
+
+  test.beforeAll(async () => {
+    admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
+    userId = await mintAccount(admin, BRANDS_EMAIL, PASSWORD);
+  });
+
+  test.afterAll(async () => {
+    if (!admin || !userId) return;
+    const { error } = await admin.auth.admin.deleteUser(userId);
+    if (error) console.warn(`library-arrival: the brands account was not deleted: ${error.message}`);
+  });
+
+  test('a production name typed during the first pass stays in its field', async ({ page }) => {
+    const id = crypto.randomUUID();
+    const body = { id, name: 'House look', updatedAt: new Date().toISOString(), deleted: false };
+    const { error } = await admin.from('documents').insert({ id, user_id: userId, kind: 'look', name: body.name, body, deleted: false });
+    if (error) throw new Error(error.message);
+
+    // The brand's own record waits for the test, and so does the end of the pass that brought it.
+    let answerRecord!: (ok: boolean) => void;
+    let answer = new Promise<boolean>((resolve) => (answerRecord = resolve));
+    let listed = false;
+    await page.route(isWholeRecordFetch, async (route) => {
+      listed = true;
+      if (await answer) await route.continue();
+      else await route.fulfill({ status: 503, body: '{"message":"unavailable"}' });
+    });
+    let endPass!: () => void;
+    const passMayEnd = new Promise<void>((resolve) => (endPass = resolve));
+    let passEnding = false;
+    await page.route(/\/rest\/v1\/documents/, async (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      passEnding = true;
+      await passMayEnd;
+      await route.continue();
+    });
+
+    try {
+      await signInOnHome(page, BRANDS_EMAIL, PASSWORD, { settle: false });
+      // Signing in reloads the page, so the name is typed once the new page has listed the cloud.
+      await expect.poll(() => listed, { timeout: 20_000 }).toBe(true);
+      const name = page.getByTestId('new-production-name');
+      const arrival = page.locator('[data-testid^="library-arrival"]');
+      await expect(name).toBeVisible({ timeout: 20_000 });
+      await name.fill('Typed early');
+
+      // The pass fails, and says so on the cloud chip; Home has nothing to say about it.
+      answerRecord(false);
+      const chip = page.getByTestId('sync-status');
+      await expect(chip).toHaveText('Not synced', { timeout: 20_000 });
+      await expect(arrival).toHaveCount(0);
+      await expect(name).toHaveValue('Typed early');
+
+      // The next try lists the cloud again, writes the brand, and is still under way.
+      answer = Promise.resolve(true);
+      await chip.click();
+      await page.getByTestId('sync-action').click();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => passEnding, { timeout: 20_000 }).toBe(true);
+      await expect(page.getByTestId('home-nav-looks')).toContainText('1');
+      await expect(arrival).toHaveCount(0);
+      await expect(name).toHaveValue('Typed early');
+
+      endPass();
+      await settleSync(page);
+      await expect(name).toHaveValue('Typed early');
+      await page.getByTestId('new-production').click();
+      await expect(page.getByTestId('production-page')).toBeVisible();
+    } finally {
+      answerRecord(true);
+      endPass();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });
+});
+
 // Past the shared client's limit on a request nobody answers (backend/supabase.ts).
 const PAST_THE_LIMIT = 76_000;
 

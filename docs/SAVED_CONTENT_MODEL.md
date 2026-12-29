@@ -113,8 +113,9 @@ long part, fetching the whole records. A first pass that FAILS, or completes whi
 refuses what it pulled (recorded as `pullsOwed` in the account's sync metadata, so it survives a
 reload), says the library has not reached this browser yet, with Try again, rather than falling
 back to the empty hint. A first pass that
-lists an empty cloud is a new account after all and gets the first-run hint as before, and once any
-pass has completed, Home behaves exactly as it did. Pinned by `e2e/configured/library-arrival.spec.ts`
+lists no graphics, productions or videos to bring gets the first-run hint as before, and keeps it to
+the end of that pass, a failure and the next try included, so nothing typed on Home meanwhile is
+lost (#4985); the cloud chip carries the rest. Once any pass has completed, Home behaves exactly as it did. Pinned by `e2e/configured/library-arrival.spec.ts`
 (there is no sync offline, so no offline spec can reach it).
 
 **Account work has an explicit cloud-confirmation state** (studio evening reliability, 2026-10-05).

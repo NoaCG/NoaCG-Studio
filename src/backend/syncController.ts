@@ -74,7 +74,11 @@ function setState(next: SyncState): void {
   // only a confirmed pass (or a workspace with no account) resets it.
   if (next.phase === 'synced' || (next.phase === 'offline' && !libraryInUse())) unconfirmedSince = undefined;
   else if (unconfirmedSince === undefined) unconfirmedSince = Date.now();
-  state = unconfirmedSince === undefined ? next : { ...next, unconfirmedSince };
+  // What the cloud was found to hold stands for the whole first pass. A state set later in it (a
+  // record just written, a failure, the next try) has not listed again, and without the count Home
+  // would take an account with nothing to bring for one whose library is still on its way (#4985).
+  const incoming = next.firstPass ? (next.incoming ?? state.incoming) : undefined;
+  state = { ...next, ...(incoming && { incoming }), ...(unconfirmedSince !== undefined && { unconfirmedSince }) };
   listeners.forEach((fn) => fn(state));
 }
 
