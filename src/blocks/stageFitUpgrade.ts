@@ -22,8 +22,9 @@ function mark(text: string): number {
  * A staged graphic carries the fit as code, so one saved earlier still measures whatever text is
  * there when its fonts are in. Only the two openings the measuring hangs on are swapped, and they are
  * known word for word in every version the product has emitted. The three versions of 21 August
- * 2026, before `stageFitBoxes`, lack what it needs and are left as they are. The fit itself stays the
- * version the graphic was saved with. A runtime where an opening was rewritten is left as written.
+ * 2026, before `stageFitBoxes`, lack what it needs and are left as they are. The three after them have
+ * no `stageLayoutHeight`: they get the measuring and keep the panel's full height. The fit itself stays
+ * the version the graphic was saved with. A runtime where an opening was rewritten is left as written.
  */
 export function upgradeStageFit(js: string): string {
   if (!js.includes('function fitStagedText() {')) return js;

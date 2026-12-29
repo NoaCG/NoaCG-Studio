@@ -683,7 +683,7 @@ test('fonts that are ready before the body, and a measurement that fails, keep t
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts') as any;
     const out: Record<string, unknown[]> = {};
     const size = (win: any, el: any) => Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10;
-    for (const id of ['qz01', 'card04', 'lt64']) {
+    for (const id of ['qz01', 'card35', 'ig02']) {
       const template = variantById(id).create({});
       const whole = composeDocument(template) as string;
       const at = whole.indexOf(template.js.slice(0, 200)), start = whole.lastIndexOf('<script', at);
@@ -698,11 +698,15 @@ test('fonts that are ready before the body, and a measurement that fails, keep t
         const win = frame.contentWindow as any;
         for (let i = 0; i < 2; i++) { await win.document.fonts.ready; await new Promise((r) => setTimeout(r, 30)); }
         const f0 = win.document.querySelectorAll('[id="f0"]');
-        const read = [f0.length, size(win, f0[0]), f0[0].textContent.slice(0, 12), win.stageCalibrated, win.stageFitBoxes()[0].style.visibility];
+        const box = win.stageFitBoxes()[0];
+        const read = [f0.length, f0[0].textContent.slice(0, 12), win.stageCalibrated, box.style.visibility, box.offsetHeight,
+          Math.min(...[...box.querySelectorAll('*')].filter((el: any) => !el.children.length && el.offsetWidth && el.textContent.trim().length > 60).map((el) => size(win, el)))];
         frame.remove();
         return read;
       };
-      const early = (win: any) => win.update(JSON.stringify({ f0: 'Sent' }));
+      const long = 'Sent with the page and far too long for the room of any line that was drawn here, which is why it has to get smaller to stay inside';
+      const early = (win: any) => win.update(JSON.stringify(Object.fromEntries(template.fields.filter((f: any) => /^text/.test(f.ftype) && f.value.length > 3)
+        .map((f: any) => [f.field, f.ftype === 'textarea' ? f.value.split('\n').concat(f.value.split('\n')).map((l: string) => l.replace(/^[^|]+/, long)).join('\n') : long]))));
       out[id] = [
         await sizes(whole),
         await sizes(whole.slice(0, start) + soon + whole.slice(start)),
@@ -714,7 +718,10 @@ test('fonts that are ready before the body, and a measurement that fails, keep t
   });
   for (const [id, [whole, files, sent, failed]] of Object.entries(got) as [string, unknown[][]][]) {
     expect(files, `${id}: the example text with the fonts ready before the body`).toEqual(whole);
-    expect(failed, `${id}: a measurement that fails`).toEqual(sent);
-    expect(sent.slice(0, 1).concat(sent.slice(2)), id).toEqual([1, 'Sent', true, '']);
+    // The reserves it falls back to are those of the substitute face, so a row's height apart is right.
+    expect(failed.slice(0, 4), `${id}: a measurement that fails`).toEqual(sent.slice(0, 4));
+    expect(failed[5], `${id}: the long words are fitted all the same`).toBe(sent[5]);
+    expect(Math.abs(Number(failed[4]) - Number(sent[4])), `${id}: in the design's rows, not one each`).toBeLessThan(60);
+    expect(sent.slice(0, 4), id).toEqual([1, 'Sent with th', true, '']);
   }
 });

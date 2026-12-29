@@ -170,6 +170,7 @@ function stageChanged(drawn) {
 }
 
 function stageRunCalibration(calibrate) {
+  stageCalibrated = false;
   stageMeasuring = true;
   stageDrawn.forEach(function (drawn) { drawn.box.stageFull = null; });
   try {
@@ -247,7 +248,7 @@ function stageMeasureDrawn(calibrate) {
     else drawn.box.setAttribute('data-stage-room', room);
     drawn.box.style.minHeight = room === null ? '' : pins[0].set.minHeight;
   });
-  stageLayRowsOut();
+  try { stageLayRowsOut(); } catch (e) { if (window.console) console.error(e); }   // the words are fitted all the same
   if (typeof repairPodiumRows === 'function') setTimeout(repairPodiumRows, 0);
 }
 
@@ -935,10 +936,8 @@ function fitOneStagedLine(el) {
     if (fill) el.setAttribute('data-stage-fill', fill);
     if (stageCalibrated) el.noacgStageLate = true;
   }
-  // A real HEIGHT, not a max-height. A cap stops the line growing and lets it SHRINK, so a
-  // short value still moves the panel - just in the other direction, which is the same defect
-  // wearing the opposite sign. Measured 2026-08-20: with a cap, alert still moved 16px and
-  // public-info 27px between a short value and a long one, entirely at the short end.
+  // A real HEIGHT, not a max-height, while the words are fitted: under a cap the text that was
+  // there before would decide the room of this one. stageGiveRowsBack lets it go afterwards.
   // INLINE-BLOCK, never block. A height needs a block-level box, but promoting an inline span
   // to full block makes it fill its parent instead of shrink-wrapping, which re-wraps the row
   // around it and clipped 9 designs sideways at their OWN content.
