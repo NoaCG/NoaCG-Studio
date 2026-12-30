@@ -1,4 +1,4 @@
-// "Add to Studio": puts the graphics of a project in a production of NoaCG Studio, off air. The work is
+// "Add to Playout": puts the graphics of a project in a production of NoaCG Studio, off air. The work is
 // `noacg save`, the same as in a terminal or an agent's. Here is only what the window adds: the order,
 // folders and pins that the person keeps with the project, and one answer it can show.
 // What is added is a copy, made when the plan was asked for. The plan speaks about that copy, so nothing
@@ -51,9 +51,9 @@ export const answerOf = (args, { onLine, signal, entry = noacgEntry() } = {}) =>
 const fits = (storage) => !storage?.adds || storage.used + storage.adds <= storage.limit;
 
 const PUBLISHED = 'This rundown is published, so Creator does not change its graphics. Add them again as new, or choose another rundown.';
-const UNKNOWN = 'NoaCG Studio did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
+const UNKNOWN = 'NoaCG did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
 export const CHANGED = 'Something changed since you looked, so nothing was added. Look at it again.';
-const DELETED = 'This was added before, but it or a part of it was deleted in NoaCG Studio since. Look there, or try again to add it as new.';
+const DELETED = 'This was added before, but it or a part of it was deleted in NoaCG since. Look there, or try again to add it as new.';
 /** Whether the production of a receipt is still there. */
 const stands = (receipt) => receipt?.resources?.some(({ kind, state }) => kind === 'production' && state !== 'missing') === true;
 export const NOT_FOUND = 'This rundown was not found in your account. Choose another one, or make a new one.';
@@ -73,9 +73,9 @@ const deleted = (sending, receipt, production) => ({
   // The command adds first, so nothing was updated.
   ...((stands(receipt) || leftAll(receipt)) && { about: { ...aboutOf(sending, stands(receipt) ? production : undefined, Object.fromEntries(Object.entries(sending.graphics).filter(([name]) => !sending.updates?.includes(name)))), library: leftAll(receipt) } }),
 });
-const NOT_NOW = 'NoaCG Studio could not be asked. Look at your connection, or sign in again.';
+const NOT_NOW = 'NoaCG could not be asked. Look at your connection, or sign in again.';
 const FAULTS = 'The check found something, so nothing was added.';
-const UNLIKE = 'NoaCG Studio would make other cues than the ones Creator can show you, so nothing can be added from here. Look for a newer Creator.';
+const UNLIKE = 'NoaCG would make other cues than the ones Creator can show you, so nothing can be added from here. Look for a newer Creator.';
 /** How long the command knows an adding again, and so does it only once. */
 export const KNOWN_FOR = 24 * 60 * 60 * 1000;
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -177,7 +177,7 @@ export class Studio {
    *  @returns {Promise<{ rundowns: { id: string, name: string, team?: string, updatedAt?: string, published: boolean }[], more: boolean } | { problem: string }>} */
   async rundowns() {
     const { productions, more, error } = await this.answer(['productions']);
-    if (!Array.isArray(productions)) return { problem: /\bmay not read\b/.test(error ?? '') ? 'This sign-in may not see your rundowns. Sign in again and allow it.' : error || 'NoaCG Studio did not answer.' };
+    if (!Array.isArray(productions)) return { problem: /\bmay not read\b/.test(error ?? '') ? 'This sign-in may not see your rundowns. Sign in again and allow it.' : error || 'NoaCG did not answer.' };
     return {
       rundowns: productions.filter(({ id }) => typeof id === 'string').slice(0, MOST_RUNDOWNS).map(({ id, name, team, updatedAt, published }) => ({ id, name: String(name ?? ''), ...(team && { team: String(team) }), ...(updatedAt && { updatedAt }), published: published === true })),
       more: Boolean(more) || productions.length > MOST_RUNDOWNS,
@@ -301,7 +301,7 @@ export class Studio {
       ...(result.leftToDo && { leftToDo: result.leftToDo.map(toYou) }),
     };
     if (error) return { ...about, error, reason, ...(refused.length ? { refused } : part && error !== result.error && { repair: error }) };
-    if (plan && !fits(plan.storage)) return { ...about, error: 'These files do not fit in your NoaCG Studio storage. Make them smaller, or delete some there.', reason: 'quota' };
+    if (plan && !fits(plan.storage)) return { ...about, error: 'These files do not fit in your NoaCG storage. Make them smaller, or delete some there.', reason: 'quota' };
     if (about.show && plan.production.isNew && !samePlan(about.show.rows, plan.cues)) return { ...about, error: UNLIKE, reason: 'unlike' };
     if (!plan?.graphics?.some((one) => one.action === 'update')) return about;
     if (plan.production.published) return { ...about, error: PUBLISHED, reason: 'published' };
@@ -332,7 +332,7 @@ export class Studio {
       if (fields.length) lost.push({ graphic: one.poolName, fields: [...new Set(fields.map(({ id, title }) => title || id))] });
       const text = meaningOf(this.#filled(production, there, one), now);
       const elsewhere = [...new Set(one.alsoIn ?? [])].map((name) => `“${name}”`);
-      if (text) meant.push({ graphic: one.poolName, text: `In “${one.poolName}”, ${text}. Cues in Studio keep the values they have${elsewhere.length ? `, also in ${list(elsewhere)}` : ''}. Check them before they go on air.` });
+      if (text) meant.push({ graphic: one.poolName, text: `In “${one.poolName}”, ${text}. Cues in Playout keep the values they have${elsewhere.length ? `, also in ${list(elsewhere)}` : ''}. Check them before they go on air.` });
     }
     return { lost, ...(meant.length && { meant }) };
   }
@@ -463,7 +463,7 @@ export class Studio {
       // new look can add it. A production that is still there keeps what it got.
       if (reason === 'deleted') return deleted(sending, result.receipt, production);
       // What the command says after this is for a terminal.
-      return { ok: false, error: plainly(String(error || 'NoaCG Studio did not answer.'), sending).replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...(said.length && { notes: said }), ...about }) };
+      return { ok: false, error: plainly(String(error || 'NoaCG did not answer.'), sending).replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...(said.length && { notes: said }), ...about }) };
     }
     if (sending.what.library) return { ok: true, message: IN_LIBRARY, notes: [], ...about };
     const titles = new Map(sending.lost.map((one) => [one.graphic, one.fields]));

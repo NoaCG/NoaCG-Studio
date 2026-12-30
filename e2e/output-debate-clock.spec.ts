@@ -988,11 +988,11 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
   await expect.poll(() => left(), { timeout: 20_000 }).toBeLessThan(held - 2);
   await expect.poll(() => apart(), { timeout: 20_000, message: 'after Resume' }).toBeLessThanOrEqual(1);
 
-  // Off air, PREVIEW waits at the length its next Take starts from.
+  // Off air, PREVIEW waits at the length its next Take starts from: ten minutes and the one added.
   await page.getByTestId('verb-out').click();
-  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(600);
+  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(660);
   await page.waitForTimeout(1_200);
-  expect(await left(own), 'PREVIEW after its Out').toBe(600);
+  expect(await left(own), 'PREVIEW after its Out').toBe(660);
 });
 
 // A graphic drawn in PREVIEW behind another cue shows what PROGRAM shows of it: its match clock through

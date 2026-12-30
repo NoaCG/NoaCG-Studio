@@ -1,4 +1,4 @@
-// What a running order means, for the strip, the chat and "Add to Studio".
+// What a running order means, for the strip, the chat and "Add to Playout".
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -193,10 +193,10 @@ test('every kind of message is said whole, with what the file left out', () => {
     Lights: ['Desk, 10.0.0.5, port 53000', '/go “main” 5 0.5 (decimal)', '/off'],
     Dimmer: ['Later, address to fill in, port 8000', '/dim'],
     Marker: ['http://10.0.0.6/mark', 'POST, with the text: a\nb'],
-    Note: ['MIDI output to choose in Studio', 'Note on, channel 2, note 60, velocity 127'],
+    Note: ['MIDI output to choose in Playout', 'Note on, channel 2, note 60, velocity 127'],
     Program: ['X32', 'Program change, channel 1, program 4'],
-    'Next cue': ['MIDI output to choose in Studio', 'Show Control: go, the desk\'s next cue, lighting, every device'],
-    'Cue 12.10': ['MIDI output to choose in Studio', 'Show Control: go, cue 12.10 of list 1, sound, device 3'],
+    'Next cue': ['MIDI output to choose in Playout', 'Show Control: go, the desk\'s next cue, lighting, every device'],
+    'Cue 12.10': ['MIDI output to choose in Playout', 'Show Control: go, cue 12.10 of list 1, sound, device 3'],
     Camera: ['Companion, 127.0.0.1:8000', 'Press the button in row 0, column 2 of page 1, “Cameras”: “Wide”'],
     Timer: ['Companion, 10.0.0.7:8000', 'Press the button in row 1, column 0 of page 2, “Clocks”: whatever its text is then'],
   });

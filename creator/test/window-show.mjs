@@ -186,7 +186,7 @@ async function talkShow() {
   await window.waitForSelector('#studioplan button:has-text("Add without it")');
   await see('6 held back');
   await window.click('#studioplan button:has-text("Add without it")');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   const { production, graphics } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
   assert.deepEqual([production, graphics.length], ['Tonight', SHOWS['talk-show'].graphics.length - 1]);
@@ -236,7 +236,7 @@ async function election() {
   await until(async () => order().slice(0, 2).join(), [two, one].join());
   // What is added is what the list shows, so it is drawn anew first.
   await window.waitForSelector(`#studioplan li:first-child:has(span:text-is("${two}"))`);
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   await see('9 election');
   await app.close();

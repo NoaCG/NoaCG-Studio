@@ -23,7 +23,7 @@
 // reads the shared engine's own numbers and repaints on its paint hook; only the held mark is a
 // state, because it is one - the operator pressed Pause.
 
-import { countdownType, minuteGroups } from '../types/clocks';
+import { countdownType, minuteGroups, minuteMoves } from '../types/clocks';
 import type { TypeBranch, TypeGroup, TypeMachine } from '../types/graphicType';
 import type { BehaviourRecipe, RecipeContext } from './recipe';
 import { rolesOf, withRepaint } from './recipe';
@@ -76,9 +76,8 @@ function countdownMachine(ctx: RecipeContext): TypeMachine {
           ],
         },
         // +1 min / -1 min (#3443): the catalog clocks' own one-state groups, so a press moves the
-        // time left and never restarts the count. ARMED, the press does nothing (the engine's
-        // `addClockTime` has no count to move): the board shows the length, and Start counts the
-        // length the field says, so the field stays the one place that sets what Start begins.
+        // time left and never restarts the count. The length moves with it (`minuteMoves`), so ARMED
+        // the board shows the new length and Start counts it.
         ...minuteGroups(),
       ],
     },
@@ -102,15 +101,19 @@ export const countdownRecipe: BehaviourRecipe = {
   // appends at the entrance's end), so the card arrives showing the full count with nothing lit.
   path: (ctx) => ({ entrance: 'On air', entranceCalls: ['noacgClockReset'], ...(countdownWaitsForStart(ctx.options) ? { holdClock: true } : {}) }),
   machine: countdownMachine,
-  controls: () => [
-    { event: START_EVENT, label: 'Start', section: 'Clock', order: 1 },
-    { event: PAUSE_EVENT, label: 'Pause', section: 'Clock', order: 2 },
-    // Destructive: it throws away a count that is on air, with no confirmation dialog anywhere
-    // in this product - a danger control is how the surveyed tools guard exactly that.
-    { event: RESET_EVENT, label: 'Reset', section: 'Clock', order: 3, destructive: true },
-    { event: 'removeMinute', label: '−1 min', section: 'Clock', order: 4 },
-    { event: 'addMinute', label: '+1 min', section: 'Clock', order: 5 },
-  ],
+  controls: (ctx) => {
+    const length = ctx.fieldKey('clock');
+    const moves = length ? minuteMoves(length) : null;
+    return [
+      { event: START_EVENT, label: 'Start', section: 'Clock', order: 1 },
+      { event: PAUSE_EVENT, label: 'Pause', section: 'Clock', order: 2 },
+      // Destructive: it throws away a count that is on air, with no confirmation dialog anywhere
+      // in this product - a danger control is how the surveyed tools guard exactly that.
+      { event: RESET_EVENT, label: 'Reset', section: 'Clock', order: 3, destructive: true },
+      { event: 'removeMinute', label: '−1 min', section: 'Clock', order: 4, ...moves?.removeMinute },
+      { event: 'addMinute', label: '+1 min', section: 'Clock', order: 5, ...moves?.addMinute },
+    ];
+  },
   paint: () => [
     { gauge: 'bar', from: 'clock:fraction' },
     // The last stretch PULSES while the clock runs and holds still while it is paused; zero

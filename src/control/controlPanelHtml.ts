@@ -1283,7 +1283,10 @@ GRAPHICS.forEach(function (g) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      stage(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
+      // On air a countdown's length counts from what was sent: its press is one minute of that count,
+      // and a length typed and not sent is not part of it.
+      var from = e.countLength === ak && onAirHere() ? lastSent[ak] : baseOf(ak);
+      stage(ak, adjustedValue(from, adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {

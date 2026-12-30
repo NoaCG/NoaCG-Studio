@@ -72,12 +72,12 @@ test('each kit finds its own workbook, which fills every graphic and changes onl
   }
 });
 
-test('no button of a kit changes a field that a row fills', async () => {
+test('no button of a kit changes a field that a row fills, but for a countdown\'s length', async () => {
   for (const [id] of PACKS) {
     const show = production(id);
     const plan = await planOf(show);
     for (const g of show.graphics) {
-      const pressed = new Set(eventButtons(g.template.js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((m) => Object.keys(m ?? {}))));
+      const pressed = new Set(eventButtons(g.template.js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((m) => Object.keys(m ?? {}).filter((key) => key !== b.countLength))));
       const rows = new Set(kitSheetFor(show).rows);
       for (const d of fieldDescriptors(g.template.fields)) if (pressed.has(d.key)) assert.ok(!rows.has(d.label), `${id} ${g.name} ${d.label}`);
       assert.ok(!plan.entries.some((e) => e.graphic === g.name && pressed.has(e.fieldId)));

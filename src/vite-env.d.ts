@@ -4,6 +4,9 @@
  *  read it as `typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__`. */
 declare const __NOACG_E2E__: boolean | undefined;
 
+/** True on every build and server a test or a measurement starts (vite.config.ts). Read it the same way. */
+declare const __NOACG_TEST_RUN__: boolean | undefined;
+
 declare module '*?raw' {
   const content: string;
   export default content;
