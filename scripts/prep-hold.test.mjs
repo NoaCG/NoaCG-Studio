@@ -139,3 +139,39 @@ test('with nothing else to say, the position goes out after HOLD_MS, once for al
   o.advance(60_000);
   assert.deepEqual(o.calls, [{ at: HOLD_MS, v: 1, p: 7 }]);
 });
+
+test('a preparation that began before its check came waits for it: still one call', () => {
+  const o = output();
+  o.busy = true;
+  o.hold.start(true);
+  o.advance(100);
+  o.busy = false;
+  o.say({ v: 2 });
+  o.hold.settle();
+  o.advance(200);
+  assert.deepEqual(o.calls, [], 'ready alone would leave the answer 10 s behind it');
+  // The check reads the version once more, and then nothing is left to wait for.
+  o.state.ack = 'p1';
+  o.busy = true;
+  o.hold.start();
+  o.hold.answered();
+  o.advance(100);
+  assert.deepEqual(o.calls, []);
+  o.busy = false;
+  o.hold.settle();
+  o.advance(60_000);
+  assert.deepEqual(o.calls, [{ at: 400, v: 2, ack: 'p1' }]);
+});
+
+test('with no check to come, the version is said after HOLD_MS, and the next hold waits for nothing old', () => {
+  const o = output();
+  o.hold.start(true);
+  o.say({ v: 2 });
+  o.hold.settle();
+  o.advance(60_000);
+  assert.deepEqual(o.calls, [{ at: HOLD_MS, v: 2 }]);
+  o.hold.start();
+  o.say({ v: 3, ack: 'p2' });
+  o.hold.settle();
+  assert.deepEqual(o.calls[1], { at: 60_000, v: 3, ack: 'p2' });
+});

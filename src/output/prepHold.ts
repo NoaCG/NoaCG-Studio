@@ -6,8 +6,13 @@
 //
 // THE HOLD starts when a check or a request that starts a preparation arrives, and ends when nothing
 // is being read or run any more, or after HOLD_MS. While it lasts the output says nothing about its
-// readiness, the version it takes over or the check's answer; then one call says all of it. What a
-// command did, a scene change and a join never ask here: they go out as they always did.
+// readiness, the version it takes over or the check's answer; then one call says all of it.
+//
+// A preparation can also start before the check of the same publish is here: by the page's Presence
+// entry, or by the output's own look every 30 s. It then waits for that check too, HOLD_MS at most, or
+// the answer would wait out the 10 s behind "ready".
+//
+// What a command did, a scene change and a join never ask here: they go out as they always did.
 //
 // A ROW THAT ONLY PAGES READ (a marker, typing, a page's own notes) changes nothing here but the
 // position this output has read to. The page writes one with every publish, a moment before the
@@ -22,8 +27,11 @@ import { FIRST_WORD_MS } from '../control/presenceGate.ts';
 export const HOLD_MS = FIRST_WORD_MS;
 
 export interface PrepHold {
-  /** A preparation is about to start. One already held goes on to its own end. */
-  start(): void;
+  /** A preparation is about to start. One already held goes on to its own end. `unasked`: the check
+   *  that belongs to it has not come yet. */
+  start(unasked?: boolean): void;
+  /** A check was answered: nothing is left to wait for but what is being read or run. */
+  answered(): void;
   /** Readiness, a version or an answer changed: said now, or with the rest when the hold ends. */
   say(): void;
   /** The position moved and nothing else: said with whatever comes next, HOLD_MS from now at most. */
@@ -43,15 +51,21 @@ export function createPrepHold(o: {
   let timer: unknown = null;
   let held = false;
   let later = false;
+  /** The check of the publish being prepared is still to come. */
+  let unasked = false;
   const end = () => {
     if (!held) return;
     held = false;
+    unasked = false;
     o.clearTimer(timer);
     timer = null;
     o.touch();
   };
   const say = () => {
     if (!held) o.touch();
+  };
+  const settle = () => {
+    if (!unasked && !o.busy()) end();
   };
   return {
     say,
@@ -63,13 +77,17 @@ export function createPrepHold(o: {
         say();
       }, HOLD_MS);
     },
-    start() {
+    start(alone = false) {
+      unasked = alone;
       if (held) return;
       held = true;
       timer = o.setTimer(end, HOLD_MS);
     },
-    settle() {
-      if (!o.busy()) end();
+    settle,
+    answered() {
+      unasked = false;
+      say();
+      settle();
     },
   };
 }

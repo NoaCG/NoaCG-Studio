@@ -877,7 +877,7 @@ async function boot(): Promise<void> {
   /** Every request to prepare a version comes through here, whoever asks. */
   const prepareFor = (prep: PrepRequest) => {
     if (preparer.knows(prep.id)) return;
-    prepHold.start();
+    prepHold.start(ack.id !== prep.id);
     preparer.request(prep);
     // One that waits for its turn keeps nothing back.
     prepHold.settle();
@@ -1945,7 +1945,7 @@ async function boot(): Promise<void> {
       ack = { id: row.msg.id, ...(sent !== null && Date.now() - sent > PING_LATE_MS ? { late: true as const } : {}) };
       dbg('ping', ack.id);
       prepareForCheck(ack.id);
-      prepHold.say();
+      prepHold.answered();
       return;
     }
     // A row for a graphic outside a scene link's scope is read past (R6): the position above has
