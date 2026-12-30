@@ -1440,7 +1440,7 @@ span.pd-mv-name { cursor: default; }
   box-shadow: 0 0 8px rgba(246, 166, 35, 0.55);
 }
 .pd-editor-switch { font-size: 12px; padding: 4px 9px; }
-.pd-editor-switch.active { border-color: var(--accent); color: var(--accent); }
+.pd-editor-picture.active { border-color: var(--accent); color: var(--accent); }
 /* Stop publishing's question (home/StopPublishing.tsx). */
 .lib-menu.pd-stop-ask { width: min(380px, calc(100vw - 32px)); padding: 10px 12px; gap: 8px; }
 .pd-stop-ask p { margin: 0; font-size: 13px; line-height: 1.4; white-space: pre-line; }
@@ -3140,7 +3140,7 @@ span.pd-mv-name { cursor: default; }
   /* The ⋯ host takes the menu slot; a flat row's trailing delete button shares it. */
   .lib-row > .lib-menu-host, .lib-row > button:last-child { grid-area: menu; align-self: start; }
   .lib-actions button,
-  .lib-menu-host > button, .pd-editor-head > .pd-editor-switch { min-height: 44px; min-width: 44px; }
+  .lib-menu-host > button, .pd-editor-picture { min-height: 44px; min-width: 44px; }
   .lib-create-row input { max-width: none; flex: 1; }
 }
 

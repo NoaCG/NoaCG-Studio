@@ -20,7 +20,7 @@ import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
 import type { SharedOrder } from '../fields/handOrder';
 import { useListRows } from '../fields/useListRows';
-import { framePicture, grown, NOTHING, placeStyle, type PictureView } from './picturePlace';
+import { framePicture, grown, NOTHING, placeStyle, SILENT_WORDS, type PictureView } from './picturePlace';
 
 /** A field typed on the picture. */
 export interface PictureField {
@@ -191,14 +191,15 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
     return now;
   }, [values, fields, held]);
   const asked = useRef<{ id: number; shape: string; doc: number; cells: ValueCell[]; fresh: boolean; answered: number }>({ id: 0, shape: '', doc: 0, cells: [], fresh: true, answered: 0 });
-  /** The copy left the page's questions without an answer, and is out of the page. */
+  /** The copy left the page's questions without an answer, and is out of the page for good, also when the
+   *  graphic's design changes: only the button starts another. */
   const [gone, setGone] = useState(false);
   const waiting = useRef({ asked: true, heard: false, seconds: 0 });
   const silent = useRef(onSilent);
   silent.current = onSilent;
   useEffect(() => {
+    if (gone) return;
     waiting.current = { asked: true, heard: false, seconds: 0 };
-    setGone(false);
     setSettled((n) => -Math.abs(n));
     // Seconds that this page ran and was seen in, one by one: a sleep is one, whatever the clock says.
     const watch = setInterval(() => {
@@ -210,7 +211,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
       silent.current();
     }, 1000);
     return () => clearInterval(watch);
-  }, [doc]);
+  }, [doc, gone]);
   const cells = fields.flatMap((field) => cellsOf(field, drawn[field.descriptor.key] ?? '')).slice(0, MOST);
   const shape = cells.map((c) => `${c.field}.${c.row}.${c.col}`).join();
   const data = JSON.stringify(drawn);
@@ -367,7 +368,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
         setFocused(null);
       }}>
       {none && !gone && <p role="status">{NOTHING}</p>}
-      {gone ? <p role="status">The picture is not answering. Change the values below.</p> : <iframe key={doc} ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"
+      {gone ? <p role="status">{SILENT_WORDS}</p> : <iframe key={doc} ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"
         onLoad={({ currentTarget }) => {
           waiting.current.asked = false;
           setSettled((n) => (n > 0 ? n + 1 : n));

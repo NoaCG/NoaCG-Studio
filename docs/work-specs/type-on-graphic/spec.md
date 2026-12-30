@@ -196,9 +196,9 @@ opens the picture above the boxes, the next closes it.
    opened in a page its height is not known, so it changes once, just before the picture appears, and not at
    all if a box below has the focus then. After that a graphic opens at the height it had. Where a picture
    finds nothing to type on, or keeps a search word, its place says "Nothing on the graphic to type on here.
-   Use the boxes below." and keeps its height; when that cue is opened again the place is one line high from
-   the start, with the same words. One that stops or cannot be loaded leaves its place empty until another cue is
-   opened, so nothing moves under a press.
+   Use the boxes below." and keeps its height; when that cue is opened again with the same values,
+   the place is one line high from the start and stays so until the next opening. One that stops or cannot
+   be loaded keeps its place and says so there, so nothing moves under a press.
    The place is as large as the graphic with a small margin: at most 0.6 of its size on a screen of 1080
    lines, no wider than a monitor and no higher than the whole canvas would be. When a text grows past it,
    the graphic is drawn smaller in the same place, once no box on the picture has the focus.
@@ -207,7 +207,8 @@ opens the picture above the boxes, the next closes it.
    page and asked nothing more. Any answer of that document counts, also to an older question. Only seconds in which the page
    itself runs and is seen count, one by one, so a sleep or a hidden tab adds none and starts it anew.
    In its place stands "The picture is not answering. Change the values below." The button is
-   then no longer pressed in, and pressing it tries again. This tab opens the graphic without a picture until
+   then no longer pressed in, and pressing it tries again; a changed design, or fields that go and come
+   back, do not. This tab opens the graphic without a picture until
    then, also over a reload; switching it off and on in View settings does not count as trying. The
    person's choice stays as it was: a fault never changes it. To close such a picture for good, press the
    button twice. After a failure to load the picture's

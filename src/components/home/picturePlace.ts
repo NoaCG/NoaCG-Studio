@@ -6,6 +6,7 @@ import type { GraphicBox, GraphicFraming } from '../../preview/frameGraphic';
 export type PictureView = GraphicBox | null | 'nothing';
 
 export const NOTHING = 'Nothing on the graphic to type on here. Use the boxes below.';
+export const SILENT_WORDS = 'The picture is not answering. Change the values below.';
 
 interface Size {
   width: number;

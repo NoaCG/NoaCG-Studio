@@ -2114,7 +2114,7 @@ export default function CueEditor({
         {(onPicture.length > 0 || pictureShows) && !fieldsFolded && pictureOffered() && (
           <button
             type="button"
-            className={`pd-editor-switch${pictureRuns ? ' active' : ''}`}
+            className={`pd-editor-switch pd-editor-picture${pictureRuns ? ' active' : ''}`}
             aria-pressed={pictureRuns}
             onClick={() => {
               choosePicture(pictureOf, !pictureRuns);

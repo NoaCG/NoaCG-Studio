@@ -451,13 +451,16 @@ test('a graphic opens on its picture by a press alone, is remembered, and View s
   await page.waitForTimeout(900); // a table opens nothing by itself
   await expect(place(page)).toHaveCount(0);
 
-  // The button takes no letters: Space is Out while the graphic is up, and the picture stays.
+  // The button keeps the focus and takes no key: Space is Out, then Take, and the picture stays.
   await toggle(page).click();
   await expect(picture).toBeVisible();
-  const title = await below('F0 · Title').inputValue();
-  await expect(air).toContainText(title);
+  await expect(toggle(page)).toBeFocused();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
   await page.keyboard.press(' ');
-  await expect(page.getByTestId('program-stage')).not.toContainText(title);
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await expect(air).toContainText(await below('F0 · Title').inputValue());
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
 
   // Another cue of it, a reload and a new tab open it so.
@@ -476,6 +479,7 @@ test('a graphic opens on its picture by a press alone, is remembered, and View s
 
   // The dialog keeps the operator's keys from the verbs: Space there switches, and airs nothing.
   await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-view').click();
   const offer = page.getByTestId('view-settings').getByRole('checkbox', { name: 'Edit on the graphic' });
@@ -494,20 +498,32 @@ test('a graphic opens on its picture by a press alone, is remembered, and View s
   await expect(place(page)).toHaveCount(0);
 });
 
-test('a field that gets a source leaves the picture, and the last one leaves its place', async ({ page }) => {
-  const { on } = await onAir(page, 'Hairline');
-  await on('Name').fill('Ann');
+/** Every field of the graphic follows the source, or none does. */
+const followed = (page: Page, all: boolean) => page.evaluate(async (all) => {
+  const shows = await __noacgImport('/src/model/shows.ts');
+  const show = shows.loadShows().find((one) => location.hash.includes(one.id))!;
+  const [graphic] = show.graphics;
+  for (const { field } of graphic.template.fields) shows.setFieldBinding(show.id, graphic.name, field, all ? `match.${field}` : null);
+}, all);
+
+test('a field that gets a source leaves the picture, and the last one leaves its place as it is', async ({ page }) => {
+  const { on, below } = await onAir(page, 'Hairline', {}, true, false);
+  // A box below has the focus, so the place stands at the size of the whole canvas.
+  await toggle(page).click();
+  await below('F0 · Name').focus();
+  await expect(on('Name')).toBeVisible();
+  const height = async () => (await place(page).boundingBox())!.height;
+  const before = await height();
   await change(page, 'source', 'Hairline');
   await expect(on('Name')).toHaveCount(0);
-  const height = (await place(page).boundingBox())!.height;
-  await page.evaluate(async () => {
-    const shows = await __noacgImport('/src/model/shows.ts');
-    const show = shows.loadShows().find((one) => location.hash.includes(one.id))!;
-    for (const field of show.graphics[0].template.fields) shows.setFieldBinding(show.id, show.graphics[0].name, field.field, `match.${field.field}`);
-  });
+  await expect(page.getByTestId('picture-editor')).toBeVisible();
+  await followed(page, true);
   await expect(place(page)).toHaveText('Nothing on the graphic to type on here. Use the boxes below.');
-  expect((await place(page).boundingBox())!.height).toBe(height);
+  expect(await height()).toBe(before);
   await expect(toggle(page)).toBeVisible();
+  await followed(page, false);
+  await expect(on('Name')).toBeVisible();
+  expect(await height()).toBe(before);
 });
 
 test('a cue left within half a second loads nothing, and the picture keeps its height', async ({ page }) => {
@@ -613,6 +629,13 @@ test('a picture that does not answer goes, and the letters typed on it are in th
   await expect(on('Name')).toHaveCount(0);
   expect((await place(page).boundingBox())!.height).toBe(height);
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false'); // the next press tries again
+  await followed(page, true);
+  await expect(below('F0 · Name')).not.toBeEditable();
+  await followed(page, false);
+  await expect(below('F0 · Name')).toBeEditable();
+  await page.waitForTimeout(900);
+  await expect(place(page).locator('iframe')).toHaveCount(0); // nothing but a press starts it anew
+  await below('F0 · Name').fill('Deaf Ann');
   await page.getByTestId('verb-update').click();
   await expect(air).toContainText('Deaf Ann');
 
