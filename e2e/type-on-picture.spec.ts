@@ -663,6 +663,23 @@ test('folding the fields starts no picture that has stopped', async ({ page }) =
   await expect(place(page).locator('iframe')).toHaveCount(1);
 });
 
+test('the button moves no box when a value is typed on air, and a wide graphic stays on a phone’s page', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const { below } = await onAir(page, 'House Scorebug', {}, false);
+  const top = async () => (await page.locator('.pd-fields').boundingBox())!.y;
+  const before = await top();
+  await below('F0 · Team A').fill('ZZ');
+  await expect(page.getByTestId('cue-unsent')).toContainText('1 change');
+  expect(await top()).toBe(before);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await toggle(page).click();
+  await expect(page.getByTestId('picture-editor').locator('input').first()).toBeVisible();
+  const fields = (await page.locator('.pd-fields').boundingBox())!;
+  const shown = (await place(page).boundingBox())!;
+  expect(shown.x + shown.width).toBeLessThanOrEqual(fields.x + fields.width);
+});
+
 test('a picture whose first answer comes late is shown', async ({ page }) => {
   // It also draws its own values a little later than a search word, so that answer still has the word.
   const late = `var draw = window.update; update = window.update = function (d) { if (JSON.stringify(d).indexOf('Alexandra') < 0) draw(d); else setTimeout(function () { draw(d); }, 300); };

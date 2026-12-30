@@ -1369,6 +1369,8 @@ span.pd-mv-name { cursor: default; }
   min-width: 160px;
   max-width: 340px;
 }
+/* On a computer it gives way first, so "1 change not on air yet" fits beside the buttons and moves no box below. */
+@media (min-width: 901px) { .pd-cue-title { flex: 1 1 200px; } }
 .pd-cue-title:hover { border-color: var(--border); }
 .pd-cue-title:focus { border-color: var(--accent); background: var(--bg); outline: none; }
 .pd-editor-fate { font-size: 12px; }
@@ -3476,7 +3478,7 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
    shows only the graphic until it is entered. No wider than a monitor above it, except where that is too
    small to type on: a monitor's width is a share of the column or follows its height. A graphic that is
    small, or higher than wide, takes less (components/home/picturePlace.ts). */
-.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); max-width: min(var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
+.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); max-width: min(100%, var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
 .pic-editor iframe { position: absolute; left: 50%; top: 50%; border: 0; transform-origin: center; pointer-events: none; }
 .pic-editor input { position: absolute; width: var(--wide); padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: transparent; font-size: var(--size); line-height: 1; cursor: text; }
 .pic-editor input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }
