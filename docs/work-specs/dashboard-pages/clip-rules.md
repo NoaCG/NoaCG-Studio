@@ -155,8 +155,9 @@ the phone page too where they show them.
 - "On air" and "Off air" without the doubt where the source is read though the page never asked for the Bridge's own status.
 - A folder's pin can say "On air?" for a file that nobody claims while its Out is grey: Out goes by the cues known to be up. All out takes the file off.
 
-**Out of a graphic on an OGraf server:** Out of one cue no longer takes another cue of the same graphic off. It is refused, with the reason, while another graphic is on its way
-to that place. Behind a Take that was sent over another cue it waits for that Take's answer. Out of a Take that has not left yet stops it and says so.
+**Out of a graphic on an OGraf server:** Out of one cue no longer takes another cue of the same graphic off. While another cue is on its way to that
+place, Out of the cue that is up still goes, by the name of its playback; any other Out there is refused, with the reason. Behind a Take that was sent over another cue it waits for that Take's answer. Out of a Take that has not left yet stops it and says so.
 
 **An Out message to a device that surely was not sent stays owed.** So Out of the cue and its folder stays offered, each All out sends it again, it outlives a reload, Undo and Redo
-cannot remove the cue, and Practice does not start. When it can never go, because its device was removed from the show, that lasts until the device is back or the cue is deleted.
+cannot remove the cue, and Practice does not start. When it can never go, because its device was removed from the show, that lasts until the device is
+back, the cue or its Out message is changed and Out is pressed again, or the cue is deleted.
