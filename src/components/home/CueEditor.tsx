@@ -24,7 +24,7 @@ import { listClearing, linkedFields } from '../../control/listShapes';
 import { orderRuleOf } from '../../control/listOrder';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
-import { pictureMode, pictureShown, pictureTrial, showPicture } from '../../model/pictureTrial';
+import { choosePicture, pictureKey, pictureOffered, pictureOpen, pictureStopped, pictureStops, pictureTrial } from '../../model/pictureTrial';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
@@ -1776,8 +1776,9 @@ export default function CueEditor({
   renders.current += 1;
   /** Whether this cue's picture shows: settled when it is opened, so that a field that gets a source
    *  while it is typed in does not take the picture away. */
-  const picture = useRef({ cue: '', mode: pictureMode(), shown: false });
-  const [, setPicturePresses] = useState(0);
+  const picture = useRef({ cue: '', offered: pictureOffered(), shown: false });
+  const [picturePresses, setPicturePresses] = useState(0);
+  const [, setPictureStops] = useState(0);
   /** Why the last layer change was refused (setCueLayer), cleared by the next one. */
   const [layerRefused, setLayerRefused] = useState<{ cueId: string; error: string } | null>(null);
   const layerRefusal = layerRefused?.cueId === editingCue.id ? layerRefused.error : null;
@@ -1946,10 +1947,13 @@ export default function CueEditor({
         sharedOrder: orderFor(editingCue, d.key),
       };
     });
-  if (picture.current.cue !== editingCue.id || picture.current.mode !== pictureMode()) {
-    picture.current = { cue: editingCue.id, mode: pictureMode(), shown: pictureShown(poolGraphic.id, onPicture.length, onPicture.some((one) => listColumns(one.descriptor) !== null)) };
+  const pictureOf = pictureKey(poolGraphic);
+  if (picture.current.cue !== editingCue.id || picture.current.offered !== pictureOffered()) {
+    picture.current = { cue: editingCue.id, offered: pictureOffered(), shown: onPicture.length > 0 && pictureOpen(pictureOf) };
   }
   const { shown: pictureShows } = picture.current;
+  /** One that stopped answering is open no more: the next press tries it again. */
+  const pictureRuns = pictureShows && !pictureStopped(pictureOf);
   /** The box of one field, in a band or in a cell of the table. */
   const fieldBox = (key: string) => {
     const d = descriptorByKey.get(key);
@@ -2107,18 +2111,19 @@ export default function CueEditor({
           fed={fed.filter((source) => source.kind !== 'youtube')}
           onDisconnect={(source) => disconnect(Object.keys(bound).filter((f) => isSourcePath(source.id, bound[f])))}
         />
-        {onPicture.length > 0 && !fieldsFolded && pictureMode() !== 'off' && (
+        {(onPicture.length > 0 || pictureShows) && !fieldsFolded && pictureOffered() && (
           <button
             type="button"
-            className="pd-editor-switch"
+            className={`pd-editor-switch${pictureRuns ? ' active' : ''}`}
+            aria-pressed={pictureRuns}
             onClick={() => {
-              showPicture(poolGraphic.id, !pictureShows);
-              picture.current.shown = !pictureShows;
+              choosePicture(pictureOf, !pictureRuns);
+              picture.current.shown = !pictureRuns;
               setPicturePresses((n) => n + 1);
             }}
             data-testid="picture-toggle"
           >
-            {pictureShows ? 'Hide picture' : 'Show picture'}
+            Edit on the graphic
           </button>
         )}
         {/* Phone only (the bottom bar carries TAKE/Next/Out): Update belongs beside the
@@ -2178,7 +2183,7 @@ export default function CueEditor({
 
       {!fieldsFolded && (
       <div id="pd-setup-fields">
-      {pictureShows && <PictureSlot key={`${editingCue.id}:${pictureMode()}`} graphic={poolGraphic.id} cue={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
+      {pictureShows && <PictureSlot key={`${editingCue.id}:${picturePresses}`} onSilent={() => { pictureStops(pictureOf); setPictureStops((n) => n + 1); }} graphic={poolGraphic.id} cue={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
       <div className="pd-fields">
         {/* LOAD A DATA ROW (the Data workspace's other half): a table whose column names
             match this graphic's field titles offers its rows here. Loading fills the

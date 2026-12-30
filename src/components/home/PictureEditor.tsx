@@ -20,7 +20,7 @@ import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
 import type { SharedOrder } from '../fields/handOrder';
 import { useListRows } from '../fields/useListRows';
-import { framePicture, grown, placeStyle, type PictureView } from './picturePlace';
+import { framePicture, grown, NOTHING, placeStyle, type PictureView } from './picturePlace';
 
 /** A field typed on the picture. */
 export interface PictureField {
@@ -152,7 +152,7 @@ const SILENT = { first: 15, later: 5 };
 /** Milliseconds after which a search word that still stands in the graphic is there to stay. */
 const KEEPS = 3000;
 
-export default function PictureEditor({ template, fields, values, onUpdate, view, onView, onSilent }: {
+export default function PictureEditor({ template, fields, values, onUpdate, view, none, onView, onSilent }: {
   template: SpxTemplate;
   /** The fields that may be typed on the picture. */
   fields: PictureField[];
@@ -162,6 +162,8 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
   onUpdate: (() => void) | null;
   /** What its place was made for, undefined before anything is known, and what it turns out to be. */
   view: PictureView | undefined;
+  /** None of its values was found when it was opened: a line says so in its place. */
+  none: boolean;
   /** `still`: its place must not move now. */
   onView: (view: PictureView, still: boolean) => void;
   /** The graphic's copy does not answer any more. */
@@ -329,7 +331,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wordless, keeps, calm, some, box, gone]);
   const placedIn = (field: PictureField): Placed => ({ row, col, value }) => {
-    const place = found.get(`${field.descriptor.key}.${row}.${col}`);
+    const place = none ? undefined : found.get(`${field.descriptor.key}.${row}.${col}`);
     if (!place) return null;
     const { scale, tx, ty } = framing;
     const size = Math.min(48, Math.max(13, place.size * scale));
@@ -354,7 +356,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
   const onDrawn = useCallback((id: string, value: string) => setHeld((all) => (all[id] === value ? all : { ...all, [id]: value })), []);
 
   return (
-    <div className="pic-editor" ref={stage} hidden={view === 'nothing'} style={placeStyle(view, template.resolution)} data-testid="picture-editor" data-found={found.size} data-cells={cells.length}
+    <div className="pic-editor" ref={stage} style={placeStyle(view, template.resolution)} data-testid="picture-editor" data-found={found.size} data-cells={cells.length}
       onFocus={(e: FocusEvent<HTMLElement>) => {
         typedIn.current = e.target;
         setFocused(e.target.dataset.on ?? null);
@@ -364,6 +366,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
         typedIn.current = null;
         setFocused(null);
       }}>
+      {none && !gone && <p role="status">{NOTHING}</p>}
       {gone ? <p role="status">The picture is not answering. Change the values below.</p> : <iframe key={doc} ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"
         onLoad={({ currentTarget }) => {
           waiting.current.asked = false;
@@ -372,7 +375,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
           // A graphic whose first part has no size, as an emptied one, never says that it has settled.
           setTimeout(() => frame.current === currentTarget && settle(), 800);
         }}
-        style={{ width: across, height: down, transform: framingTransform(framing), visibility: wordless && view !== undefined ? undefined : 'hidden' }} />}
+        style={{ width: across, height: down, transform: framingTransform(framing), visibility: wordless && view !== undefined && !none ? undefined : 'hidden' }} />}
       {fields.map((field) => {
         const id = field.descriptor.key;
         const placed = placedIn(field);
