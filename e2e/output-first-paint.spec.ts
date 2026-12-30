@@ -7,6 +7,7 @@
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
 import { test, expect, type Frame, type Page } from '@playwright/test';
+import { installDoor } from './_door';
 import { HIDEABLE } from './_hidden';
 
 /**
@@ -116,7 +117,7 @@ const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, sb05, dc01, drift, 
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 // The tower as the wizard makes it, with its machine. Loaded only for the test that presses it.
-if (keys.includes('tower')) variants.tower = (await import('/src/templates/catalog.ts')).variantById('tt01');
+if (keys.includes('tower')) variants.tower = (await __noacgImport('/src/templates/catalog.ts')).variantById('tt01');
 const graphics = [];
 let design;
 keys.forEach((id, i) => {
@@ -159,6 +160,7 @@ window.__stageReady = true;
  *  asserts on `swapped` AFTER navigating: an assertion thrown inside a route handler leaves the
  *  navigation unanswered, so the run reports a timeout instead of what actually went wrong. */
 async function mountHarness(page: Page): Promise<{ swapped: boolean }> {
+  await installDoor(page.context());
   const result = { swapped: false };
   await page.route('**/first-paint/boot.js*', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: HARNESS }),
