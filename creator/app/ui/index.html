@@ -40,6 +40,7 @@
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
     <div id="talk"></div>
+    <div id="choose" role="group" aria-label="Choose an agent" hidden></div>
     <div id="noagent" hidden><p>With an agent, you say here what to make or change.</p><button type="button" id="nobody" class="first">Set up an agent</button></div>
     <div id="now" role="status" hidden></div>
     <small id="far" hidden></small>
@@ -156,9 +157,9 @@
 <dialog id="privacy" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
   <h3>What leaves this computer</h3>
-  <p>Your messages go to the company behind the agent you chose: <span class="claude">Anthropic for Claude, </span>OpenAI for Codex, Google for Antigravity. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
+  <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
   <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex and Antigravity can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. The agent’s own settings can allow it more.</p>
-  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <span class="claude"><a href="https://code.claude.com/docs/en/data-usage">Anthropic</a>, </span><a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>.</p>
+  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>.</p>
   <p>“Add to Playout” sends your graphics and the rundown, with its texts, values and notes, to NoaCG when you press the button. “Add to my graphics” sends only the graphics.</p>
   <p>The microphone writes what you say into your message. On Windows and Linux, Creator can do this by itself. It asks before it downloads what it needs, about 480 MB, and after that your voice stays on this computer. Creator does not keep the sound. The text goes to the agent when you send the message.</p>
   <p>You can also use your computer’s own dictation. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s, which can send it to Apple.</p>

@@ -2,7 +2,7 @@
 // Five new requests for one signed-in agent, each in a project of its own in Creator's window. Not for
 // the automatic checks: it uses the plan of whoever is signed in. It never signs in, and adds nothing to
 // NoaCG Studio.
-//   node window-quality.mjs <program> <new folder for the report> <claude|codex|antigravity> [requests, such as 2-5] [more]
+//   node window-quality.mjs <program> <new folder for the report> <codex|antigravity> [requests, such as 2-5] [more]
 // After each graphic it waits for a file fix-<n>.txt in that folder: "ok", "not seen", or a correction in plain words.
 // "more" makes three others instead, all in one project.
 // "page <folder>" in place of the program makes one page of the pictures of all agents, without their names
@@ -26,7 +26,7 @@ if (program === 'page' && given) {
   process.exit();
 }
 if (!program || !given || !id || fs.existsSync(given)) {
-  console.error('Usage: node window-quality.mjs <program> <new folder for the report> <claude|codex|antigravity>');
+  console.error('Usage: node window-quality.mjs <program> <new folder for the report> <codex|antigravity>');
   process.exit(2);
 }
 const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 160"><rect width="160" height="160" rx="36" fill="#0b6e4f"/><path d="M44 36v88M44 84l52-48M66 66l34 58" stroke="#fff" stroke-width="18" fill="none" stroke-linecap="round"/><circle cx="126" cy="38" r="12" fill="#ffb400"/><text x="182" y="76" font-family="Arial,sans-serif" font-weight="700" font-size="52" fill="#0b6e4f">Kampus</text><text x="182" y="130" font-family="Arial,sans-serif" font-weight="700" font-size="52" fill="#ffb400">Live</text></svg>';
@@ -288,14 +288,6 @@ try {
   note(`# Quality trial with ${id}, ${new Date().toISOString()}, ${process.platform}`);
   await window.waitForSelector('#agents .row', { state: 'attached' });
   await wait(process.env.CREATOR_APP ? 2 : 15);
-  // Its own data folder does not have the part yet that Claude Code needs.
-  const part = window.locator('#agents .row:has-text("Claude") button:has-text("Get it")');
-  if (id === 'claude' && (await view()).agents.find((one) => one.id === id)?.part) {
-    if (!await part.isVisible()) await window.click('#settings');
-    await part.click();
-    for (let left = 150; left && (await view()).agents.find((one) => one.id === id).part; left -= 1) await wait(1);
-    if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
-  }
   const about = (await view()).agents.find((one) => one.id === id);
   note(`- ${about?.name} ${about?.version}, Creator ${(await view()).version}, problem: ${about?.problem ?? 'none'}`);
   if (!about || about.problem) throw new Error(`${id} cannot be used here`);

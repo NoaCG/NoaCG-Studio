@@ -907,16 +907,20 @@ export class Conversation {
   /** Whether this agent never heard how to work with the NoaCG tools. */
   #untold({ id }) { return !this.sessions[id] || this.sessions[id].untold === true; }
 
+  /** What goes along with the next message, because the window was closed before it was answered. That can have happened
+   *  before the agent got it at all, also twice in a row. Nothing that was taken back or belongs to an earlier conversation. */
+  get unanswered() {
+    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
+    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
+    return this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+  }
+
   /** What the agent cannot know by itself. */
   async #news(agent, first) {
     const known = this.sessions[agent.id];
     const last = this.entries.findLast((entry) => entry.type === 'done');
     const back = this.history.isUndone(last?.kept);
-    // The window can have been closed before the agent got a message at all, also twice in a row. So what was asked is
-    // told once more, but nothing that was taken back or belongs to an earlier conversation.
-    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
-    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
-    const asked = this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+    const asked = this.unanswered;
     const again = asked && `The person had asked for this:\n${asked}`;
     if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first, again && `From Creator: this window was closed before the last message was done. ${again}`].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);

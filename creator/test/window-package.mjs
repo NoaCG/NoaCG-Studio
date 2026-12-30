@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The packaged window, as a person starts it: it opens, looks for the agents and makes a project. With Claude
-// Code on this computer, its missing part is fetched by the button that a person presses.
+// The packaged window, as a person starts it: it opens, looks for the agents and makes a project. With
+// WITH_CODEX, that program is on this computer and has to be found.
 // With WITHOUT_SITE, on a computer that cannot reach noacg.studio, it checks with the page that came along.
 //   node test/window-package.mjs <program> [folder for pictures]
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ const app = await _electron.launch({ executablePath, args: process.getuid?.() ==
 try {
   const window = await app.firstWindow();
   window.setDefaultTimeout(30_000);
-  await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
+  await window.waitForSelector('#agents .row >> nth=1', { state: 'attached' });
   // With one that is ready, the list is in the settings. It moves there when that one is found, so it can still go
   // away between two looks. Only a list that can be seen has its lines apart.
   const list = async () => {
@@ -29,21 +29,9 @@ try {
   await window.waitForTimeout(1000);
   const rows = await list();
   console.log(rows.map((row) => row.replace(/\s+/g, ' ')).join('\n'));
-  assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Claude', 'Codex', 'Antigravity']);
+  assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Codex', 'Antigravity']);
   if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'first.png') }); }
-  const part = window.locator('#agents .row:has-text("Claude") button:has-text("Get it")');
-  if (process.env.GET_PART) {
-    assert.ok(!rows[1].includes('is not installed'), rows[1]);
-    if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'part.png') }); }
-    await part.click();
-    // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
-    await window.locator('#agents .row:has-text("Claude"):has-text("through a small part")').waitFor({ state: 'detached', timeout: 120_000 });
-    // Nobody is signed in to it here. While its program is asked, the row says that it is installed.
-    const [row] = await list();
-    console.log(row.replace(/\s+/g, ' '));
-    assert.match(row, /^Claude\n(Needs a paid Claude plan|Not signed in|Installed)/);
-    if (pictures) await window.screenshot({ path: path.join(pictures, 'part-there.png') });
-  }
+  if (process.env.WITH_CODEX) assert.ok(!rows[0].includes('is not installed'), rows[0]);
   if (await window.isVisible('#options')) await window.click('#options button:has-text("Close")');
   // Nobody is signed in on a new computer, so the page to sign in on comes first.
   if (await window.isVisible('#without')) await window.click('#without');

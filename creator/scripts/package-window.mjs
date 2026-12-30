@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 // Makes a folder with the window in it: nothing to install, only to double-click.
-//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude] [--without-page] [--for=linux-x64]
+//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-page] [--for=linux-x64]
 // It is for Windows unless --for names another system: linux-x64, darwin-arm64 or darwin-x64. Those for a Mac
 // can only be made on one, because a Mac starts nothing without a signature, and only its own tool makes one.
-// Claude Code is connected through a part of Anthropic's that is not open source. It never goes along: the
-// window gets it from npm when a person asks for it (src/part.mjs). With --without-claude the window says that
-// Claude Code is not in this version yet.
 // The page of noacg.studio that checks graphics goes along, for a computer that cannot reach it. --without-page
 // leaves it out, for a test that does not need it.
 import { execFileSync } from 'node:child_process';
@@ -16,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { logo, name as nameProgram } from './icon.mjs';
 import { licences } from './licences.mjs';
+import { refuseNotOurs } from './not-ours.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [folder, tools] = process.argv.slice(2).filter((one) => !one.startsWith('--'));
@@ -76,8 +74,7 @@ for (const name of windows ? ['koffi', '@koromix/koffi-win32-x64'] : []) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
-// Anthropic's own part is not free software and never goes along: a person gets it from npm (src/part.mjs).
-for (const name of process.argv.includes('--without-claude') ? ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp'] : ['@anthropic-ai/claude-agent-sdk']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
+refuseNotOurs(path.join(app, 'node_modules'));
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
 // Help shows them, and a Mac's program is moved to another folder.
@@ -108,7 +105,7 @@ if (windows) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   '',
   'It needs Google Chrome or Microsoft Edge to make graphics. Windows has Edge already.',
   '',
-  `To make graphics in a chat, you also need ${process.argv.includes('--without-claude') ? '' : 'Claude Code, '}Codex or Antigravity on this computer, signed in`,
+  'To make graphics in a chat, you also need Codex or Antigravity on this computer, signed in',
   'to your own account. Your messages use that account.',
   '',
   'Your projects are ordinary folders in Documents, in "NoaCG Creator".',
@@ -129,7 +126,7 @@ if (mac) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   '',
   'It needs Google Chrome or Microsoft Edge to make graphics.',
   '',
-  `To make graphics in a chat, you also need ${process.argv.includes('--without-claude') ? '' : 'Claude Code, '}Codex or Antigravity on this Mac, signed in`,
+  'To make graphics in a chat, you also need Codex or Antigravity on this Mac, signed in',
   'to your own account. Your messages use that account.',
   '',
   'Your projects are ordinary folders in Documents, in "NoaCG Creator". The Mac asks once whether Creator may',
