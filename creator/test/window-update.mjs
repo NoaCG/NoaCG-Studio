@@ -238,11 +238,10 @@ try {
   step('All of it went through.');
 } catch (error) {
   await see('fault').catch(() => {});
+  // A question can be open that nobody answers.
+  try { app.process().kill('SIGKILL'); } catch { /* it has ended */ }
   throw error;
 } finally {
-  // After a fault a question can be open that nobody answers.
-  const { pid } = app.process();
-  await Promise.race([app.close().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 10_000).unref(); })]);
-  try { process.kill(pid); } catch { /* it has ended */ }
+  await app.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
