@@ -240,8 +240,10 @@ export function reconcile(
     if (l.updatedAt === r.updatedAt) {
       // Same version - already in sync. A kind that MERGES can carry one time over two different
       // contents (two edits in one millisecond, two merges of different pairs), so a version this
-      // side has not seen in the cloud before is pulled once and merged; the merge is idempotent.
-      if (MERGED_ON_PULL.includes(l.kind) && !l.deleted && !r.deleted && pending?.cloud?.get(key) !== r.updatedAt) plan.toLocal.push(r);
+      // side has not seen in the cloud before, or still owes, is pulled once and merged; the merge is
+      // idempotent.
+      const unseen = pending?.cloud?.get(key) !== r.updatedAt || pending?.pull?.has(key) === true;
+      if (MERGED_ON_PULL.includes(l.kind) && !l.deleted && !r.deleted && unseen) plan.toLocal.push(r);
       continue;
     }
 
@@ -538,7 +540,7 @@ export async function runSync(
     skipPull.add(recordKey(r));
     if (losers.has(recordKey(r))) pendingConflict.add(recordKey(r));
   };
-  const notThere = () => new Error('The cloud no longer holds this record. The next pass looks again.');
+  const notThere = () => new Error('The cloud did not return this record. The next pass asks again.');
   for (const r of plan.toLocal) if (r.summary) owePull(r, notThere());
   const unfilled = plan.toLocal.filter((r) => hasStorageSentinel(r.body));
   const filled = remote.withFiles && unfilled.length > 0
