@@ -257,3 +257,32 @@ for (const retried of [false, true]) test(`a merge one tab pushed${retried ? ', 
   const kept = [...remote.rows.values()].flatMap((r) => Object.values(labels(r)));
   assert.ok(kept.includes('A there'), `the other device's edit is kept: ${kept}`);
 });
+
+for (const known of [false, true]) {
+  test(`two tabs fetch one production at once and the first closes before its round ends, ${known ? 'known' : 'new'} here: the next edit goes up (#5159)`, async () => {
+    const meta = new Map();
+    const first = loadSync(meta);
+    const second = loadSync(meta);
+    const remote = side(known ? [production(await now(), [cue('a', 'Before')])] : []);
+    const local = side([], { merges: true });
+    await first.runSync(local, remote);
+    remote.rows.set('p1', production(await now(), [cue('a', 'Older name')]));
+    // The second tab has listed its library. The first one now stores the version and is gone, so its
+    // round saves no notes and keeps no base.
+    const result = await second.runSync(local, { ...remote, async list(kind) {
+      const listed = await remote.list(kind);
+      if (kind === 'show') {
+        await new Promise((stored) => {
+          void first.runSync({ ...local, async putMany(records) { await local.putMany(records); stored(); return new Promise(() => {}); } }, remote);
+        });
+      }
+      return listed;
+    } });
+    assert.equal(result.failures.length, 0);
+
+    local.rows.set('p1', production(await now(), [cue('a', 'Corrected name')]));
+    const next = await second.runSync(local, remote);
+    assert.deepEqual([copies(local), copies(remote), lostOf(next)], [[], [], []], 'no copy, nothing lost');
+    assert.deepEqual(labels(remote.rows.get('p1')), { a: 'Corrected name' }, 'the correction is in the production');
+  });
+}
