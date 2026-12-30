@@ -82,6 +82,7 @@ export const SITE_PAGES = {
   '/svg-templates': { file: 'svg-templates.html', name: 'SVG templates' },
   '/whats-new': { file: 'whats-new.html', name: "What's new" },
   '/roadmap': { file: 'roadmap.html', name: 'Roadmap' },
+  '/changelog': { file: 'changelog.html', name: 'Changelog' },
 };
 
 export const SITE_HEADER_MARKER = '<!--site:header-->';

@@ -5,6 +5,9 @@ import type { GraphicBox, GraphicFraming } from '../../preview/frameGraphic';
  *  found. */
 export type PictureView = GraphicBox | null | 'nothing';
 
+export const NOTHING = 'Nothing on the graphic to type on here. Use the boxes below.';
+export const SILENT_WORDS = 'The picture is not answering. Change the values below.';
+
 interface Size {
   width: number;
   height: number;
@@ -18,7 +21,7 @@ const largest = (canvas: Size) => (LARGEST * 1080) / Math.min(canvas.width, canv
 /** The size of the picture's place, as its style: around the graphic's own part, never higher than the
  *  whole canvas would be. The width it may take is the stylesheet's (`.pic-editor`). */
 export function placeStyle(view: PictureView | undefined, canvas: Size): CSSProperties {
-  if (view === 'nothing') return { height: 0, minHeight: 0 };
+  if (view === 'nothing') return {}; // one line high, by the stylesheet
   const whole = canvas.width / canvas.height;
   if (!view) return { aspectRatio: whole, maxHeight: 560 };
   // A small one keeps room to type in beside it.

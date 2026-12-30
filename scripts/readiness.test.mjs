@@ -246,6 +246,22 @@ test('#3541: the scope digest is the set of graphic names, in any order', () => 
   assert.notEqual(sceneScopeDigest(['A B']), sceneScopeDigest(['A', 'B']));
 });
 
+test('while this page waits for the outputs, the publish reads done and each output is getting the change (#5183)', () => {
+  const updating = read({ published: V13, updating: true });
+  assert.equal(updating.outputs[0].state, 'Getting the change');
+  assert.equal(updating.summary.leadShort, 'Published, updating outputs');
+  assert.equal(updating.summary.tone, 'warn', 'never green before the output says it holds the version');
+  assert.match(updating.outputs[0].detail[0], /still shows v12/);
+  const chg = (c) => [output({ ready: { n: 4, of: 4, v: V12, is: [], chg: { v: V13, of: 1, n: 0, ...c } } })];
+  assert.equal(read({ published: V13, updating: true, peers: chg({ s: 'preparing' }) }).outputs[0].state, 'Getting the change');
+  assert.equal(read({ published: V13, updating: true, peers: chg({ s: 'preparing', b: ['Scorebug'] }) }).outputs[0].state, 'Updating outputs: Scorebug loading');
+  // What the output has said for good keeps its own words.
+  assert.equal(read({ published: V13, updating: true, peers: chg({ s: 'waiting', n: 1, air: 2 }) }).outputs[0].state, 'Behind: showing v12');
+  assert.match(read({ published: V13, updating: true, peers: chg({ s: 'failed', is: [{ k: 'script', g: 'Glass Quiz' }] }) }).outputs[0].state, /^Change failed/);
+  // One that holds it is ready, though the run still waits for another.
+  assert.equal(read({ published: V12, updating: true }).outputs[0].state, 'Ready for playout');
+});
+
 test('a newer version being prepared reads as the plan words it', () => {
   const chg = (c) => [output({ ready: { n: 4, of: 4, v: V12, is: [], chg: { v: V13, of: 1, n: 0, ...c } } })];
   // Behind, but on its way: amber "Updating outputs" while the change loads (live-publishing O2).

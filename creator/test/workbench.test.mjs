@@ -336,6 +336,7 @@ test('nothing is edited or undone while the agent works or asks', async () => {
   await bench.undo();
   const { notice, undo, state, waiting } = await bench.view();
   assert.deepEqual([notice, undo, state], ['Wait until the agent is done.', null, 'waiting']);
+  assert.equal(bench.cutsOff, true);
   assert.equal(read('strap', 'index.html'), PAGE);
   bench.answer(waiting[0], 'refuse');
   await sent;
@@ -600,6 +601,15 @@ test('an agent works on while the person looks at the list or at another project
   assert.equal(await work(), null);
 });
 
+test('an agent that ended with a question waits for the person, but closing cuts nothing off', async () => {
+  const id = await open();
+  const sent = bench.send('Plan a map');
+  await bench.close();
+  await sent;
+  await until(async () => (await bench.view()).projects.find((one) => one.id === id).work === 'waiting');
+  await until(() => !bench.cutsOff);
+});
+
 test('a message sent just before the project is left goes out, and what waits behind it too', async () => {
   const id = await open();
   const sent = [bench.send('One'), bench.send('Two')];
@@ -650,6 +660,26 @@ test('a message that is on its way when its project is closed for good starts no
     await bench.open(id);
     assert.equal((await bench.view()).later[0].text, `Explain in about ${way}`);
   }
+});
+
+test('the end tells when a message on its way could not be kept', async () => {
+  await open();
+  const reached = Promise.withResolvers();
+  const go = Promise.withResolvers();
+  const { brand, take } = bench.own;
+  let taken = false;
+  bench.own.take = async (project) => { const material = await take.call(bench.own, project); taken = true; return material; };
+  bench.own.brand = async (project) => { if (taken) { reached.resolve(); await go.promise; } return brand.call(bench.own, project); };
+  const sent = bench.send('Hello').catch(() => {});
+  await reached.promise;
+  const ended = bench.end();
+  await wait(20);
+  const update = bench.projects.update.bind(bench.projects);
+  bench.projects.update = async (id, change) => { if (change.later) throw new Error('ENOSPC'); return update(id, change); };
+  go.resolve();
+  assert.equal(await ended, false);
+  await sent;
+  assert.equal(await bench.end(), true);
 });
 
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {

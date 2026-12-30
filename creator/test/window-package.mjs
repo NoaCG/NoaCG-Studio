@@ -61,6 +61,13 @@ try {
   await window.click('#new button');
   await window.waitForSelector('#empty');
   if (process.env.WITHOUT_SITE) console.log(await withoutSite(window));
+  // Help names the commit, and the texts of the licences lie where it looks for them.
+  assert.match((await window.evaluate(() => window.creator.do('view'))).build.commit, /^[0-9a-f]{40}$/);
+  await app.evaluate(({ shell }) => { globalThis.texts = []; shell.openPath = async (file) => { globalThis.texts.push(file); return ''; }; });
+  for (const which of ['creator', 'parts', 'electron', 'chromium']) await window.evaluate((one) => window.creator.do('licence', one), which);
+  const texts = await app.evaluate(() => globalThis.texts);
+  assert.equal(texts.length, 4);
+  for (const file of texts) assert.ok(fs.statSync(file).size > 500, file);
   // The keys for voice typing reach Windows, so what they need came with the package.
   if (process.platform === 'win32') await window.evaluate(() => window.creator.do('dictate'));
   // Without this entry Windows shows none of its messages.

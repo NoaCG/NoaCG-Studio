@@ -892,13 +892,13 @@ export type ControlMessage =
   // press (./voteMark.ts). Renderers never read it.
   | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
-  // stage draws its Take settled.
+  // stage draws its Take settled, and so does a rebuilt PROGRAM (`airState.ts` `restoreItems`).
   | { t: 'play'; settled?: true }
   // `ends`: the Out or All out that wrote it also ends waiting folders (./folderEnds.ts); renderers
   // never read it. A cue marker carries it too, and a Take's the ending presses its page had `seen`.
   | { t: 'stop'; sound?: false; ends?: FolderEnds }
   // `after` is the rebuild's own, never on the wire (./outputRecovery.ts `stepsBack`).
-  | { t: 'next'; after?: number }
+  | { t: 'next'; after?: number; settled?: true }
   // `step` (#1775, migration 0166): one step of an imported OGraf package, Back, a Goto or a step that
   // skips its animation (./ografSteps.ts). The output judges it against the package's own last answer;
   // a NoaCG graphic has a state machine, not steps, and every renderer of one reads past it.
@@ -912,10 +912,11 @@ export type ControlMessage =
   // `typed` (docs/work-specs/playout-ograf-controls/spec.md, E2.1): a foreign OGraf custom action's
   // typed arguments in E1's action envelope, naming this event; sent only to outputs that read it.
   | { t: 'event'; event: string; payload?: Record<string, string>; at?: number; typed?: TypedActionCall }
-  // `awards`: a score board's latched scoring rows (figure group -> field), from the report a
-  // reboot recovers (#1908); only a boot sends it, and a graphic without a score board ignores it.
+  // `awards`: a score board's latched scoring rows (figure group -> field), from the state a
+  // rebuilt graphic is put back to (#1908): a report at a boot, or an exported control panel's log
+  // (#5161). A graphic without a score board ignores it.
   // `lit`: whom a lit row's number found, and `count`: a countdown's count, put back the same way
-  // (#4760, #4174).
+  // (#4760, #4174); no control panel sends `count`.
   | { t: 'snap'; snap: Record<string, string> | null; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }
   | { t: 'hello' };
 
