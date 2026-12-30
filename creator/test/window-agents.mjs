@@ -118,7 +118,7 @@ async function whole() {
     note(`- Back in the project, above the picture: ${await window.innerText('#state')} (picture: ${await see('back while it works')})`);
   } });
   note(`  above the picture: ${await window.innerText('#state')}`);
-  note(`  beside the switch: ${await window.innerText('#rules span')}`);
+  note(`  beside the switch: ${await window.innerText('#rule')}`);
   await say('noacg whoami', 'Run the command `noacg whoami` and tell me its answer word for word.', { minutes: 5 });
 
   note('\n## Ask');
@@ -126,7 +126,7 @@ async function whole() {
   await say('a second graphic in Ask', 'Make a clock for the corner of the screen, in the same style.');
   await say('echo in Ask', 'Run the command `echo hello`.', { minutes: 5 });
   await say('a change in Ask', 'Make the name a little larger and look at the result.', { minutes: 10 });
-  note(`  beside the switch: ${await window.innerText('#rules span')}`);
+  note(`  beside the switch: ${await window.innerText('#rule')}`);
   await window.click('#auto');
 
   await stopAndUndo();
@@ -225,7 +225,7 @@ async function tune(graphic) {
 async function newest() {
   note('\n## A question in plain words');
   await say('asked in plain words', 'We need a graphic for our game night. Do not make anything yet. Ask me one short question about it in plain words in the chat, not with a question tool, and stop there.', { minutes: 5 });
-  note(`  the switch shows "${await window.locator('#steps [aria-checked="true"]').innerText()}", beside it: ${await window.innerText('#rules span')}`);
+  note(`  the switch shows "${await window.locator('#steps [aria-checked="true"]').innerText()}", beside it: ${await window.innerText('#rule')}`);
   note(`  above the picture or in its place: ${(await window.innerText('#state')) || 'nothing'}, the end of the chat: ${(await window.innerText('#talk')).trim().split('\n').at(-1)}`);
 
   note('\n## Many values, and a spreadsheet');

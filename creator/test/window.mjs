@@ -110,7 +110,7 @@ async function another() {
   await window.click('#another');
   await say('The results of the evening');
   await window.waitForSelector('#talk .person:has-text("New graphic"):has-text("The results of the evening")');
-  await window.waitForSelector('#empty:has-text("as soon as it is ready")');
+  await window.waitForSelector('#empty:has-text("shows here when it is done")');
   await see('1c2 on its way');
   await until(async () => (await view()).graphics.length, 2);
   await until(async () => (await view()).graphics.find(({ name }) => name === 'results')?.title.length > 0, true);
@@ -167,7 +167,7 @@ async function versions() {
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
   assert.equal(await window.isVisible('#three'), false);
   // The other two come first, each with its check.
-  await window.waitForSelector('#strip .set button:has-text("Version 2")', { timeout: 60_000 });
+  await window.waitForSelector('#strip .making:has-text("Version")', { timeout: 60_000 });
   assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
   // Three checks, each as long as one may take elsewhere.
   await until(async () => (await view()).state, 'idle', 75);
@@ -1305,15 +1305,29 @@ try {
   await see('1b style');
   await window.keyboard.press('Escape');
 
-  // Auto is on from the start. What the agent may do is always there to read, and one click changes it.
-  assert.match(await window.innerText('#rules'), /works by itself. It asks only when a step looks risky/);
+  // Auto is on from the start. One short line tells what the agent may do, and the rest is a press away. One click changes it.
+  assert.equal(await window.innerText('#rule'), 'Works by itself. Check its facts.');
   await window.click('#ask');
   await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
   // It offers its models when its list is opened.
-  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
-  await window.click('#rules summary');
+  assert.equal(await window.innerText('#rule'), 'Asks before some steps. Check its facts.');
+  const places = () => window.evaluate(() => ['write', 'talk', 'doing', 'steps'].map((id) => { const { top, height } = document.getElementById(id).getBoundingClientRect(); return [id, top, height]; }));
+  const stands = await places();
+  await window.click('#morerules');
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
-  await window.click('#rules summary');
+  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
+  assert.deepEqual(await places(), stands);
+  await see('1b2 more');
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#rules'), false);
+  // Whatever stands there, for every agent and state, it is one line and moves nothing.
+  const real = await view();
+  for (const change of [{ brief: 'Works by itself.' }, { brief: 'Asks before some steps.' }, { brief: 'Asks before every command.' }, { autoMissing: true }, { pays: 'key', brief: 'Asks before every command.' }]) for (const state of ['idle', 'working']) for (const asks of [false, true]) {
+    await draw({ ...real, state, asks, ...(state === 'working' && { since: Date.now() - 1_900_000, quiet: Date.now() - 1_500_000, latest: { at: Date.now() - 1_500_000, name: 'lower-third' } }), agents: real.agents.map((one) => (one.id === real.agent ? { ...one, ...change } : one)) });
+    await window.waitForTimeout(60);
+    assert.deepEqual([await places(), await window.evaluate(() => { const at = document.getElementById('rule'); return [at.scrollWidth <= at.clientWidth, at.getClientRects().length, at.offsetHeight < 24]; })], [stands, [true, 1, true]], `${JSON.stringify(change)} ${state} ${asks}: ${await window.innerText('#rule')}`);
+  }
+  await drawReal();
   await window.click('#agent');
   // The agent's "Default" stands there under the name of its model, and what is chosen shows without opening the list.
   await window.waitForSelector('#who:has-text("For complex work. Stand-in recommends it for your account.")');
@@ -1767,7 +1781,8 @@ try {
   await say('Hello');
   await until(() => window.getAttribute('#auto', 'aria-checked'), 'false');
   assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
-  assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
+  assert.match(await window.innerText('#rule'), /No Auto here, so it asks/);
+  assert.match(await window.textContent('#rules'), /Stand-in has no Auto here, so it asks/);
   await see('7 no auto');
   await app.close();
   // The site cannot be reached, and Creator has a copy of its page from before.
