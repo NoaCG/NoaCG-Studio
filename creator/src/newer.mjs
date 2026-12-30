@@ -2,15 +2,15 @@
 // releases on GitHub, the same list that the download page reads. Nothing about the person is sent.
 
 export const RELEASES = 'https://api.github.com/repos/NoaCG/NoaCG-Studio/releases?per_page=100';
-/** Where a person gets Creator, and how to report a fault. */
-export const PAGE = 'https://noacg.studio/creator';
+/** Where a person gets Creator, how to report a fault, and what changed in every version. */
+const PAGES = { get: 'https://noacg.studio/creator', report: 'https://noacg.studio/creator#report', changes: 'https://noacg.studio/changelog#creator' };
 
-/** For the time before that page is there. */
-const MEANWHILE = { report: 'https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml', get: 'https://github.com/NoaCG/NoaCG-Studio/releases' };
-/** @param {'report'|'get'} why to report a fault, or to get a newer version */
+/** For the time before those pages are there. */
+const MEANWHILE = { report: 'https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml', get: 'https://github.com/NoaCG/NoaCG-Studio/releases', changes: 'https://github.com/NoaCG/NoaCG-Studio/blob/main/creator/CHANGELOG.md' };
+/** @param {'report'|'get'|'changes'} why */
 export async function whereTo(why, get = fetch) {
-  const there = await get(PAGE, { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5_000) }).then(({ ok }) => ok, () => false);
-  return there ? `${PAGE}${why === 'report' ? '#report' : ''}` : MEANWHILE[why];
+  const there = await get(PAGES[why], { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5_000) }).then(({ ok }) => ok, () => false);
+  return there ? PAGES[why] : MEANWHILE[why];
 }
 
 const TAG = /^creator-v(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?$/;
@@ -19,7 +19,7 @@ const parts = (tag) => TAG.exec(tag)?.slice(1).map((part) => (part === undefined
 const after = (one, other) => { const at = one.findIndex((part, index) => part !== other[index]); return at !== -1 && one[at] > other[at]; };
 
 /** The file of a release for this computer. A system without one hears of no newer version. */
-const forThis = (platform, processor) => ({ win32: /\.exe$/, darwin: new RegExp(`-mac-(${processor}|universal)\\.(dmg|zip)$`), linux: /-amd64\.deb$/ })[platform] ?? /^$/;
+const forThis = (platform, processor) => ({ win32: /-Setup\.exe$/, darwin: new RegExp(`-mac-(${processor}|universal)\\.(dmg|zip)$`), linux: /-amd64\.deb$/ })[platform] ?? /^$/;
 
 /** A release is withdrawn by the word in its title. Its files are deleted then, and the page stays to say why.
  *  @param {string} version the one that runs
@@ -35,11 +35,22 @@ export function compare(version, releases, { platform = process.platform, arch =
   return { newer, withdrawn };
 }
 
-/** Without the internet, or when GitHub does not answer, there is no news. */
-export async function askForNewer(version, get = fetch) {
+/** What a Creator for Windows fetches of a version to install it by itself: the installer and the proof that it is
+ *  ours. Null for a version that is withdrawn, is not in the list, or lacks one of them. */
+export function filesOf(version, releases) {
+  const release = releases.find(({ tag_name, draft }) => !draft && tag_name === `creator-v${version}`);
+  if (!release || /withdrawn/i.test(release.name ?? '')) return null;
+  const [setup, proof] = ['', PROOF].map((end) => release.assets?.find(({ name }) => name === `${setupOf(version)}${end}`));
+  return setup && proof ? { name: setup.name, from: setup.browser_download_url, size: setup.size, proof: proof.browser_download_url } : null;
+}
+export const setupOf = (version) => `NoaCG-Creator-${version}-Setup.exe`;
+export const PROOF = '.sigstore.json';
+
+/** The public list, or null without the internet and when GitHub does not answer. */
+export async function releasesOf(get = fetch) {
   try {
-    const answer = await get(RELEASES, { credentials: 'omit', signal: AbortSignal.timeout(10_000) });
-    if (answer.ok) return compare(version, await answer.json());
-  } catch { /* the next start asks again */ }
-  return { newer: null, withdrawn: false };
+    const answer = await get(RELEASES, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    const list = answer.ok ? await answer.json() : null;
+    return Array.isArray(list) ? list : null;
+  } catch { return null; }
 }

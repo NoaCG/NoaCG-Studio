@@ -86,7 +86,7 @@ export class Workbench {
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
    *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
-  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, place: null, noAuto: {} };
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, updates: false, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
 
   /**
@@ -146,6 +146,7 @@ export class Workbench {
       sounds: this.#choices.sounds,
       // Which drawing stands on the canvas while an agent works, or none.
       building: this.#choices.building && (open?.look ?? this.#choices.look ?? LOOKS[0]),
+      updates: this.#choices.updates,
       place: this.#choices.place,
       agents: this.#agents.map((one) => {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
@@ -242,7 +243,8 @@ export class Workbench {
     return [...alive, ...[...this.#ended].filter(([id]) => !this.#alive.has(id)).map(([id, one]) => ({ id, ...one, state: 'idle', here: false }))];
   }
 
-  async findAgents() {
+  /** What the person chose at an earlier start. */
+  async choicesRead() {
     // `keys` is from an earlier build. A yes there holds while there is a key.
     // Once: later the newest ones are here, and a read could come back with older ones.
     this.#read ??= fs.readFile(this.#choicesFile, 'utf8').then((text) => {
@@ -250,6 +252,11 @@ export class Workbench {
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
     }).catch(() => { /* nothing chosen yet */ });
     await this.#read;
+    return this.#choices;
+  }
+
+  async findAgents() {
+    await this.choicesRead();
     // Two looks can run at the same time, as after a return to the window. For each agent the newest look counts.
     const look = this.#looks += 1;
     const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true }); };
@@ -363,7 +370,7 @@ export class Workbench {
   }
 
   /** Whether small messages come, or sounds, when an agent is done or waits, and whether the canvas moves while it works. */
-  async setNews(what, on) { if (['messages', 'sounds', 'building'].includes(what)) await this.#choose({ [what]: on }); }
+  async setNews(what, on) { if (['messages', 'sounds', 'building', 'updates'].includes(what)) await this.#choose({ [what]: on }); }
 
   async setPlace(place) { await this.#choose({ place }); }
 
@@ -537,16 +544,17 @@ export class Workbench {
   open(id) { return this.#through(() => (this.#open?.project.id === id ? null : this.#enter(id))); }
   /** Back to the list. An agent that works goes on. */
   close() { return this.#through(() => this.#leave()); }
-  /** Ends everything, before the window closes. What agents changed is kept. */
+  /** Ends everything, before the window closes. What agents changed is kept.
+   *  @returns {Promise<boolean>} whether everything is on the disk */
   async end() {
-    await this.#writeDrafts();
+    const before = await this.#writeDrafts();
     await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
       await this.own.photoshop.settled();
     });
     // The page can have said something meanwhile.
-    await this.#writeDrafts();
+    return await this.#writeDrafts() && before;
   }
 
   async #enter(id) {
@@ -860,7 +868,8 @@ export class Workbench {
     this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
   }
 
-  /** Ends when all of them are on the disk, also those that an earlier call began with. */
+  /** Ends when all of them are on the disk, also those that an earlier call began with.
+   *  @returns {Promise<boolean>} false when one of these could not be written */
   #writeDrafts() {
     clearTimeout(this.#drafting);
     this.#drafting = null;
@@ -868,12 +877,15 @@ export class Workbench {
     this.#drafted = this.#drafted.then(async () => {
       const all = [...this.#drafts];
       this.#drafts.clear();
+      let kept = true;
       await Promise.allSettled(all.map(([id, change]) => this.projects.update(id, change).catch(() => {
+        kept = false;
         if (!change[REMEMBERED.typed]) return;
         // As on a full disk. The next write takes them along, and the last one is when Creator closes.
         this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
         this.#say(this.#unsaved(this.#open?.project.id));
       })));
+      return kept;
     });
     return this.#drafted;
   }
