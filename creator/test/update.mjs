@@ -201,9 +201,11 @@ try {
   const busy = path.join(data, 'update', next.name);
   fs.mkdirSync(path.dirname(busy), { recursive: true });
   fs.copyFileSync(next.file, busy);
+  // Without internet it leaves the installer of this test where it is.
+  online = false;
   const stays = spawn(program, { stdio: 'ignore' });
   await later(8000);
-  assert.notEqual(install({ file: busy }, '/UPDATE'), 0);
+  assert.equal(install({ file: busy }, '/UPDATE'), 2);
   assert.ok(fs.existsSync(path.join(data, 'update', 'busy')));
   assert.deepEqual([versionThere(), stays.exitCode, clean()], [first.version, null, true]);
   await endAll();
@@ -224,7 +226,7 @@ try {
   const letNew = hold(path.join(`${folder}.new`, 'resources'));
   await until('the old one was moved', () => fs.existsSync(`${folder}.old`), 180);
   const letOld = hold(path.join(`${folder}.old`, 'resources'));
-  assert.notEqual(await gaveUp, 0);
+  assert.equal(await gaveUp, 2);
   assert.deepEqual([versionThere(), contents(`${folder}.old`)], [null, whole]);
   await Promise.all([letNew(), letOld()]);
   fs.rmSync(`${folder}.new`, { recursive: true, force: true });
@@ -240,7 +242,7 @@ try {
   const failed = new Promise((resolve) => { held.once('exit', resolve); });
   await until('the new files are there', () => fs.existsSync(path.join(`${folder}.new`, 'resources')));
   const letGo = hold(path.join(`${folder}.new`, 'resources'));
-  assert.notEqual(await failed, 0);
+  assert.equal(await failed, 2);
   assert.equal(contents(folder), whole);
   assert.ok(!has(ONCE, 'NoaCG Creator'));
   await letGo();
@@ -261,7 +263,7 @@ try {
   try {
     fs.symlinkSync(mount, programs, 'junction');
     const was = contents(folder);
-    assert.notEqual(install({ file: busy }, '/UPDATE'), 0);
+    assert.equal(install({ file: busy }, '/UPDATE'), 2);
     assert.equal(contents(folder), was);
     assert.ok(clean());
     assert.ok(!fs.existsSync(path.join(data, 'update', 'busy')), 'it did not come as far as changing places');
