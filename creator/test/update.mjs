@@ -78,6 +78,8 @@ const open = async () => {
 };
 const see = async (name) => { if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const notice = (step_) => until(`the notice says ${step_}`, () => window.evaluate(async (wanted) => { const { release: now } = await window.creator.do('view'); return Boolean(now.newer) && now.step === wanted; }, step_));
+/** A folder that a program stands in cannot be renamed or removed. */
+const hold = (where) => { const holder = spawn('ping', ['-n', '900', '127.0.0.1'], { cwd: where, stdio: 'ignore' }); return () => new Promise((resolve) => { holder.once('exit', resolve); holder.kill(); }); };
 const ended = () => until('the installer ended', () => !setups(), 180);
 
 try {
@@ -157,6 +159,12 @@ try {
   await notice('ready');
   await window.click('#getnewer');
   await until('the installer began', () => setups() > 0);
+  // Something holds the new folder for a moment longer. The old version is there, and nothing of the new one is left.
+  await until('the new files are there', () => ['NoaCG Creator.exe', path.join('resources', 'app')].every((one) => fs.existsSync(path.join(`${folder}.new`, one))));
+  const letLast = hold(path.join(`${folder}.new`, 'resources'));
+  await until('the installer takes the new files away', () => !fs.existsSync(path.join(`${folder}.new`, 'NoaCG Creator.exe')), 180);
+  await later(1500);
+  await letLast();
   await ended();
   await until('the old one opened again', () => running() > 0);
   assert.equal(versionThere(), first.version);
@@ -218,8 +226,6 @@ try {
 
   step('Something holds the new files and then the old ones too: the program is back after the next start of Windows');
   const whole = contents(folder);
-  // A folder that a program stands in cannot be renamed.
-  const hold = (where) => { const holder = spawn('ping', ['-n', '900', '127.0.0.1'], { cwd: where, stdio: 'ignore' }); return () => new Promise((resolve) => { holder.once('exit', resolve); holder.kill(); }); };
   const stuck = spawn(busy, ['/S', '/UPDATE'], { stdio: 'ignore' });
   const gaveUp = new Promise((resolve) => { stuck.once('exit', resolve); });
   await until('the new files are there', () => fs.existsSync(path.join(`${folder}.new`, 'resources')));
