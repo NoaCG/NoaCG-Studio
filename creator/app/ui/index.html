@@ -65,7 +65,7 @@
   <div id="rules" popover></div>
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
-    <div class="row"><div id="state" hidden></div></div>
+    <div class="row"><div id="state" hidden></div><span class="space"></span><div id="picked" class="row" role="group" aria-label="Choose graphics" hidden></div></div>
     <div id="strip"></div>
     <div id="room">
       <div id="picture"><div id="glass" hidden></div><div id="marks"></div><div id="box" hidden></div></div>
@@ -91,6 +91,8 @@
 <div id="studio" popover aria-label="Export">
   <div id="places" role="tablist" aria-orientation="vertical" aria-label="Where to"></div>
   <div id="place" role="tabpanel">
+    <h3 id="placename"></h3>
+    <fieldset id="whichones" aria-label="Which graphics"></fieldset>
     <section data-place="studio">
       <p id="signed" role="status"></p>
       <div id="account" hidden><span></span><button type="button" id="otheraccount">Change account</button><button type="button" id="signout">Sign out</button><small></small></div>
@@ -101,18 +103,18 @@
         <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
         <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
         <div id="rundowns" aria-live="polite" hidden></div>
-        <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
+        <label><input type="radio" name="where" value="library"><span>My graphics, no rundown</span></label>
       </fieldset>
       <div id="studioplan" aria-live="polite"></div>
       <button type="button" id="openstudio" hidden></button>
     </section>
-    <section data-place="asitcame" hidden><h3></h3><p id="asitwas"></p><p id="asittyped" hidden>What you typed below the picture is only for looking at it here. The file keeps its own words.</p><button type="button" class="first" id="asitcame">Save the file</button></section>
-    <section data-place="spx" hidden><h3>SPX</h3><p>All graphics with their rundown, as a ready SPX project. The README in it says where it goes.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
-    <section data-place="casparcg" hidden><h3>CasparCG</h3><p><b class="which"></b> as a template for a CasparCG server. GETTING-ON-AIR.md in it says how to play it.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
-    <section data-place="ograf" hidden><h3>OGraf</h3><p><b class="which"></b> for other playout programs that play OGraf.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>
-    <section data-place="still" hidden><h3>Picture (PNG)</h3><p><b class="which"></b> as it stands now, with a transparent background. To show it to somebody, or as a still in OBS.</p><button type="button" class="first" id="still">Save the picture</button></section>
-    <section data-place="stinger" hidden><h3>Stinger</h3><p><b class="which"></b> as a transparent movie for OBS or CasparCG. It hides the cut from one picture to the next.</p><form id="sting"><div id="stingset"></div><div id="stingtold" role="status"></div></form></section>
-    <section data-place="pack" hidden><h3>NoaCG package</h3><p>All graphics and their cues in one file, as a backup or for somebody else to open in NoaCG Playout.</p><p id="packbehind" class="dim" role="status"></p><button type="button" class="first" id="pack">Save the package</button></section>
+    <section data-place="asitcame" hidden><p id="asitwas"></p><p id="asittyped" hidden>What you typed below the picture is only for looking at it here. The file keeps its own words.</p><button type="button" class="first" id="asitcame">Save the file</button></section>
+    <section data-place="spx" hidden><p>A ready SPX project: the graphics as templates, and their cues as a rundown.</p><p>You get one ZIP. README.md in it says where its two folders go.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
+    <section data-place="casparcg" hidden><p>HTML templates for a CasparCG server. GETTING-ON-AIR.md beside each says how to play it.</p><p class="zips">You get one ZIP, with a folder for each graphic.</p><p class="dim">Without the cues. To run cues on a CasparCG server, use NoaCG Playout with NoaCG Bridge.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
+    <section data-place="ograf" hidden><p>Graphics in the open OGraf format, for playout programs that open it.</p><p class="zips">You get one ZIP, with a folder for each graphic.</p><p class="dim">Without the cues: OGraf has no rundown.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>
+    <section data-place="still" hidden><p><b class="which"></b> as it stands now, with a transparent background. To show it to somebody, or as a still in OBS.</p><button type="button" class="first" id="still">Save the picture</button></section>
+    <section data-place="stinger" hidden><p><b class="which"></b> as a transparent movie for OBS or CasparCG. It hides the cut from one picture to the next.</p><form id="sting"><div id="stingset"></div><div id="stingtold" role="status"></div></form></section>
+    <section data-place="pack" hidden><p>The graphics with their cues, folders and pins in one file. It opens in Creator on another computer, and in NoaCG Playout.</p><p class="dim">The chat, the steps of undo, your own files and links to spreadsheets stay here.</p><p id="packbehind" class="dim" role="status"></p><button type="button" class="first" id="pack">Save the backup file</button></section>
     <div id="saved" role="status"></div>
   </div>
 </div>

@@ -42,6 +42,8 @@ const titleOf = (row) => text(row?.graphic);
 /** The kind of a row that is no graphic's, or undefined. */
 export const kindOf = (row) => (isRecord(row) ? SHOW_ROW_KINDS.find((kind) => row[kind] !== undefined) : undefined);
 const labelOf = (row) => text(row?.label) || titleOf(row);
+/** The names of the rows. */
+export const labelsOf = (rundown) => (rundown?.cues ?? []).map(labelOf);
 const unique = (list) => [...new Set(list)];
 const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${name}”`));
 /** Without the keys that hold nothing. */
@@ -342,11 +344,12 @@ const rowsOf = (rundown, titles) => handoverRows(rundown.cues.map((row) => ({ la
  * @param {boolean} [what.equipment] whether the rows without a graphic go to this production: see `equipmentGoes`
  * @param {boolean} [what.existing] a production that is there takes graphics and their cues, and nothing else.
  *   The titles are then the ones that `addedBy` finds in the plan: an updated graphic brings no cues
+ * @param {boolean} [what.part] the person chose some of the graphics: shared data goes only where one of them follows it
  * @returns {{ rundown: object, rows: number[], torn: { name: string, without: string[] }[], idle: string[] }}
  *   `rows`: the places in the project's file of the rows that go. `torn`: folders that lost a part, and what.
  *   `idle`: sheets that nothing in the whole file follows, so Studio would refuse them.
  */
-export function partFor(rundown, { titles, all, equipment = false, existing = false }) {
+export function partFor(rundown, { titles, all, equipment = false, existing = false, part = false }) {
   const going = new Set(titles.map(text));
   const built = rowsOf(rundown, all);
   const goes = (row) => (built[row].graphic ? going.has(built[row].graphic) : equipment && !existing);
@@ -370,26 +373,28 @@ export function partFor(rundown, { titles, all, equipment = false, existing = fa
   const pinned = pins.filter((pin) => (pin.cue ? built.some(({ label }, row) => label === pin.cue && goes(row)) : pin.folder ? kept.some(({ name }) => name === pin.folder) : going.has(pin.graphic)));
   // Studio takes folders and pins only beside rows, and all that is left can be graphics without one.
   const own = !cues.length && (kept.length || pinned.length) ? titles.map((title) => ({ graphic: text(title), label: text(title) })) : cues;
+  const bindings = Object.fromEntries(Object.entries(rundown.bindings ?? {}).filter(([title]) => going.has(text(title))));
   return {
     rundown: { cues: own, ...filled({
       folders: kept,
       pins: pinned,
       devices: equipment ? rundown.devices : [],
       sheets: sheets.filter(({ name }) => follows(name, (title) => going.has(title))),
-      data: rundown.data,
-      bindings: Object.fromEntries(Object.entries(rundown.bindings ?? {}).filter(([title]) => going.has(text(title)))),
+      data: part && !Object.keys(bindings).length ? undefined : rundown.data,
+      bindings,
     }) },
     rows, torn, idle,
   };
 }
 
-/** What a package of these graphics leaves behind of the running order, in the person's words: it takes only their cues.
- *  @param {{ titles: string[], all: string[], spx?: boolean }} which as for `partFor`. The file for SPX is written
- *    without the notes, and every cue in it stays until it is taken out */
+/** What a file of these graphics leaves behind of the running order, in the person's words.
+ *  @param {{ titles: string[], all: string[], part?: boolean, spx?: boolean }} which as for `partFor`. The file for SPX takes only
+ *    the cues, without the notes, and every cue in it stays until it is taken out. The backup file takes folders and pins too */
 export function behind(rundown, { spx, ...which }) {
-  const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: true }).rundown;
+  // Nobody who chose some graphics expects the equipment in the file.
+  const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: !which.part }).rundown;
   const [clips, devices] = [cues.some((one) => kindOf(one) === 'clip'), cues.some((one) => kindOf(one) && kindOf(one) !== 'clip')];
-  return [folders && 'folders', pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values', spx && cues.some(({ note }) => note) && 'notes', spx && cues.some(({ duration }) => duration) && 'how long cues stay'].filter(Boolean);
+  return [spx && folders && 'folders', spx && pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values', spx && cues.some(({ note }) => note) && 'notes', spx && cues.some(({ duration }) => duration) && 'how long cues stay'].filter(Boolean);
 }
 
 /** The graphics that come into a production as new ones, by the command's plan. */
@@ -403,11 +408,12 @@ export const addedBy = (plan) => plan.graphics.filter(({ action }) => action ===
  * @param {{ id: string, name: string } | null} now.taken the production that took them before
  * @param {boolean} [now.existing] whether this adding goes to a production that is there
  * @param {boolean} [now.here] whether the person pressed "Add them here too"
+ * @param {boolean} [now.part] whether the person chose some of the graphics: then they go only by that press
  * @returns {{ goes: boolean, where: string | null, offer: boolean }} `where`: the production that has them; null
  *   when none has them yet. `offer`: whether "Add them here too" can be pressed
  */
-export function equipmentGoes({ upright, hasWide, taken, existing = false, here = false }) {
-  const goes = !existing && (here || (!taken && upright !== hasWide));
+export function equipmentGoes({ upright, hasWide, taken, existing = false, here = false, part = false }) {
+  const goes = !existing && (here || (!part && !taken && upright !== hasWide));
   return { goes, where: taken?.name ?? null, offer: !existing && !goes };
 }
 

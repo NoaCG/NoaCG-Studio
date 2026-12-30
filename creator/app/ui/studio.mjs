@@ -1,6 +1,7 @@
 // "Export": a panel below its button, with a place for everything that a graphic or the show can go to. For NoaCG Studio
 // it says what will be added and where, and then does it. Studio hears of the graphics only after the press.
-import { by, draft, make, parts } from './dom.mjs';
+import * as picks from './chosen.mjs';
+import { by, draft, fresh, make, parts } from './dom.mjs';
 import { drawWayOut, kindOf } from './elsewhere.mjs';
 import { drawPlaces, openPlace, opens, startPlaces } from './places.mjs';
 
@@ -13,7 +14,10 @@ let asked = 0; // only the answer to the last question is shown
 let project = null;
 let without = null; // what the person chose to go on without
 let here = false; // whether the equipment cues go along though another production has them
-let upright = false; // the shape of the graphic on the picture: each shape has a rundown of its own
+let upright = false; // the shape that goes: each shape has a rundown of its own
+let tall = null; // the shape that the person pressed, where both are among the chosen ones
+let picking = false; // whether the list of graphics to choose from is open
+let went = null; // what was chosen when the panel was drawn last
 /** Where the person wants the graphics: { kind: 'last' | 'new' | 'another' | 'library', id?, name? }. The list and the
  *  plan below it speak about this one, and are thrown away with it. */
 let where = null;
@@ -25,6 +29,18 @@ let rolled = 0; // how far the list of cues was moved. It is drawn again after e
 const shaped = (one) => one.height > one.width;
 /** Those that Studio can take. One that was made elsewhere stays here. */
 const ours = () => view.graphics.filter((one) => !one.elsewhere);
+/** Those of them that the person chose, or all. */
+const meant = () => (picks.choice() ? ours().filter(({ name }) => picks.isChosen(name)) : ours());
+/** The places where the shapes go apart. */
+const BY_SHAPE = ['studio', 'spx'];
+/** What goes to a place now. */
+const going = (place) => (BY_SHAPE.includes(place) && !(place === 'studio' && where?.kind === 'library') ? meant().filter((one) => shaped(one) === upright) : meant());
+const namesOf = (those) => those.map(({ name }) => name);
+/** Whether some that could go stay here. */
+const isPart = (place) => { const all = going(place).length; return all < (BY_SHAPE.includes(place) && where?.kind !== 'library' ? ours().filter((one) => shaped(one) === upright) : ours()).length; };
+/** Two versions of one design cannot be in one rundown. */
+const twoVersions = (those) => those.some(({ name, version }) => version && those.some((one) => one.name !== name && version.all.includes(one.name)));
+const NONE = 'Choose a graphic';
 
 const say = (...lines) => {
   const place = by('studioplan');
@@ -122,6 +138,7 @@ function drawAgainst(against, ask) {
     fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
     fresh.length > 0 && row(action('Make a new rundown with the whole show', () => {
       by('production').value = '';
+      if (picks.choice()) picks.choose(null);
       choose('new');
       here = true;
       say(line('The cues that are in Playout already come along again.', { class: 'dim' }));
@@ -130,10 +147,9 @@ function drawAgainst(against, ask) {
   ];
 }
 
-const bothShapes = () => new Set(ours().map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a rundown of their own.' : 'Only the wide graphics. The upright ones have a rundown of their own.', { class: 'dim' });
-const madeElsewhere = () => {
-  const those = view.graphics.filter((one) => one.elsewhere).map(({ title }) => title);
-  return those.length > 0 && line(`Not added, because ${those.length > 1 ? 'they were' : 'it was'} made elsewhere: ${named(those)}`, { class: 'dim' });
+const madeElsewhere = (what = 'Not added') => {
+  const those = view.graphics.filter((one) => one.elsewhere && (!picks.choice() || picks.isChosen(one.name))).map(({ title }) => title);
+  return those.length > 0 && line(`${what}, because ${those.length > 1 ? 'they were' : 'it was'} made elsewhere: ${named(those)}`, { class: 'dim' });
 };
 const nearlyFull = (storage) => Boolean(storage) && storage.used + storage.adds > 0.8 * storage.limit;
 
@@ -168,24 +184,25 @@ async function drawBefore() {
   const asks = question();
   if (!asks) return say();
   // The person's own graphics take both shapes.
-  if (asks.where.kind === 'library' && ours().some((one) => one.version)) return say(line('Choose one of the versions first.'));
+  if (!asks.graphics.length) return say(madeElsewhere(), row(Object.assign(action(NONE), { disabled: true })));
+  if (twoVersions(going('studio'))) return say(line(VERSIONS));
   const told = await act('before', asks);
   if (mine !== asked) return;
   if (!told) return say();
   if (!told.show) return drawPlan(told);
   const known = asks.where.kind !== 'new';
-  const { show, key, short, stays = [], without: gone = [] } = told;
+  const { show, key, short, stays = [], without: gone = [], part } = told;
   // The name can be typed on while the list stands: the key is of what is read here, and the name goes as it is at the press.
-  const add = action('Add to Playout', () => look(undefined, undefined, known ? undefined : key));
+  const add = action(counting('Add # to Playout', asks.graphics.length - gone.length), () => look(undefined, undefined, known ? undefined : key));
   add.classList.toggle('named', !known);
   say(
     drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
-    bothShapes(),
     madeElsewhere(),
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
     drawStays(stays, drawBefore),
+    !known && isPart('studio') && line(`Graphics that you add later come last in the rundown${part ? ', and folders, pins and shared values go along only now' : ''}.`, { class: 'dim' }),
     line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Playout.', { class: 'dim' }),
     row(add),
   );
@@ -206,7 +223,7 @@ function drawLibrary({ id, library, typed = [], short, without: gone = [] }, cha
     typed.length > 0 && drawTyped(typed),
     id && line(`This sends ${more ? 'these graphics' : 'this graphic'} to NoaCG Studio. The rundown, with its texts, values and notes, stays on this computer.`, { class: 'dim' }),
     !id && line('Nothing new to add.'),
-    row(id && action('Add to my graphics', () => add(id, false))),
+    row(id && action(counting('Add # to my graphics', library.filter(({ goes }) => goes).length), () => add(id, false))),
   );
 }
 const drawTyped = (typed) => line(`What you typed under the picture of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in NoaCG`);
@@ -231,6 +248,9 @@ function drawSeveral({ name, rundowns }) {
 const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [], still = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
   && ![leftOut, lost, typed, follow, renamed, still].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
+/** A button says how many it takes, when it is more than one. */
+const counting = (words, count) => words.replace(' #', count > 1 ? ` ${count}` : '');
+const VERSIONS = 'Choose one of the versions first.';
 const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** What Studio says to it, before anything there changes. */
@@ -259,7 +279,6 @@ function drawPlan(told, changed = told.changed) {
     changed && line(changed, { class: 'bad' }),
     drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
-    bothShapes(),
     madeElsewhere(),
     line(production.isNew ? 'A new rundown' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
     renamed.map(({ title, before }) => line(`“${title}” was added before as “${before}”. It would come as a new one`)),
@@ -285,7 +304,7 @@ function drawPlan(told, changed = told.changed) {
     stop && ['published', 'unknown'].includes(reason) && row(again, reason === 'unknown' && action('Sign in again', signIn, false)),
     !stop && row(ask
       ? [!only && action('Update', () => look('update')), again]
-      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Playout', () => add(id, production.isNew))),
+      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action(counting('Add # to Playout', graphics.filter((one) => one.action === 'add').length), () => add(id, production.isNew))),
   );
 }
 
@@ -294,7 +313,7 @@ const question = (repeat, only) => {
   const { kind, id, name } = where ?? {};
   const target = kind === 'new' ? { kind, name: by('production').value.trim() } : kind === 'library' ? { kind } : id ? { kind: 'there', id } : { kind: 'old', name };
   if (!kind || (kind === 'new' && !target.name) || (kind === 'another' && !id)) return null;
-  return { graphics: only ?? ours().filter((one) => kind === 'library' || shaped(one) === upright).map(({ name }) => name), where: target, ...(repeat && { repeat }), ...(without && { without }), ...(here && { here }) };
+  return { graphics: only ?? namesOf(going('studio')), where: target, ...(repeat && { repeat }), ...(without && { without }), ...(here && { here }) };
 };
 
 /** Asks what would happen there.
@@ -317,7 +336,7 @@ async function look(repeat, changed, seen, only) {
 /** @param {string} id of the plan that is shown */
 async function add(id, isNew) {
   const mine = asked += 1;
-  const other = [by('studiowhere'), ...by('account').querySelectorAll('button')];
+  const other = [by('studiowhere'), by('whichones'), ...by('account').querySelectorAll('button')];
   for (const one of other) one.disabled = true;
   say(line('Adding…', { class: 'now' }));
   const result = await act('addtostudio', id);
@@ -377,7 +396,6 @@ async function opened() {
   const mine = asked += 1;
   forget();
   if (!ours().length) return say(madeElsewhere());
-  if (view.graphics.some((one) => one.version && shaped(one) === upright)) return say(line('Choose one of the versions first.'));
   say(line('One moment…', { class: 'now' }));
   const [account, went] = [act('account'), await act('wentlast', upright)];
   if (mine !== asked) return;
@@ -426,6 +444,7 @@ function choose(kind, one, draws = true) {
   by('picked').textContent = one?.name ?? 'Another rundown…';
   by('picked').title = one?.name ?? '';
   by('rundowns').hidden = true;
+  drawWhich();
   asked += 1;
   say();
   rolled = 0;
@@ -455,23 +474,136 @@ function drawRundowns({ rundowns, more, problem }) {
 /** The next time the panel opens where something went last. */
 const used = (place) => { if (view.place !== place) void act('place', place); };
 
-/** A file is written where the person says. */
-const exported = async (place, ...what) => {
-  by(place).disabled = true;
-  by('saved').textContent = '';
-  const file = await act(...what);
-  by(place).disabled = false;
-  if (!file) return;
-  if (opens() === place) by('saved').textContent = `Saved as ${file}`;
-  if (place !== 'asitcame') used(place);
-};
+/** What the person reads below the button of a file. */
+const tell = (...lines) => by('saved').replaceChildren(...parts(lines));
+/** A file that was not written because of a graphic with a fault, until its place was open. */
+let unread = null;
 
-/** What of the running order the file does not hold. Nothing is said where nothing is missing. */
+/** A file is written where the person says.
+ *  @param {string} place */
+const exported = async (place, ...what) => {
+  by(place).disabled = by('whichones').disabled = true;
+  tell();
+  unread = null;
+  const of = view.project?.id;
+  const told = await act(...what);
+  by(place).disabled = by('whichones').disabled = false;
+  drawButtons();
+  if (view.project?.id !== of) return;
+  if (told?.held) {
+    unread = { place, of, held: told.held, again: (...more) => exported(place, ...more), what };
+    if (opens() === place) drawFaulty(); else drawProgress();
+    return;
+  }
+  if (!told) return;
+  if (opens() === place) tell(told.stopped ? 'Stopped. No file was written.' : `Saved as ${told}`);
+  if (typeof told === 'string' && LAST.includes(place)) used(place);
+};
+/** The places that the panel opens at again. The others are about one graphic, and seldom the next thing too. */
+const LAST = ['spx', 'casparcg', 'ograf', 'pack'];
+
+/** Some have a fault, and nothing was written: the person says what becomes of them. */
+function drawFaulty() {
+  const { place, held: { list: those, others, key, repair: asks, unreadable }, what } = unread;
+  const them = those.length > 1 ? 'them' : 'it';
+  // The names stand second or third in what was asked.
+  const without = what.map((one) => (Array.isArray(one) ? one.filter((name) => !those.some((faulty) => faulty.name === name)) : one));
+  tell(
+    line(`Not saved. ${those.length > 1 ? 'These need' : 'This one needs'} attention:`, { class: 'bad' }),
+    make('ul', {}, those.map(({ title }) => make('li', {}, title))),
+    unreadable?.length > 0 && line(`In ${named(unreadable)} the list of fields cannot be read, and a file would be without them.`),
+    row(
+      view.agent && action('Repair', () => write(asks)),
+      others > 0 && action(`Save without ${them}`, () => exported(place, ...without.slice(0, 3)), false),
+      key && action('Save anyway', () => exported(place, ...what.slice(0, 3), key), false),
+    ),
+  );
+}
+
+/** What the file does not hold, or what is to be known of it. Nothing is said where nothing is missing. */
 async function drawBehind(place) {
   const says = by(`${place}behind`);
-  says.textContent = '';
-  const names = await act('behind', place === 'spx' ? upright : null);
-  if (names?.length && opens() === place) says.textContent = `Not in this file: ${list(names)}.${place === 'pack' ? ' “Add to Playout” takes them along to a new rundown.' : ''}`;
+  const names = namesOf(going(place));
+  const mine = `${place} ${names}`;
+  says.dataset.of = mine;
+  const [left = [], about] = names.length ? await Promise.all([act('behind', place === 'spx' ? upright : null, names), place === 'pack' && act('aboutbackup', names)]) : [];
+  if (says.dataset.of !== mine) return;
+  const cannot = place === 'pack' && !picks.choice() ? view.cannot.map(({ name }) => name) : [];
+  says.replaceChildren(...parts([
+    left?.length > 0 && line(`Not in this file: ${list(left)}.`),
+    about?.broken && line('The cues are not in it, because their order in rundown.json needs a repair first.', { class: 'bad' }),
+    about?.faulty.length > 0 && line(`${named(about.faulty)} ${about.faulty.length > 1 ? 'need' : 'needs'} attention, and ${about.faulty.length > 1 ? 'go' : 'goes'} in as ${about.faulty.length > 1 ? 'they are' : 'it is'}.`),
+    cannot.length > 0 && line(`Not in this file, because it cannot be shown: ${named(cannot)}.`, { class: 'bad' }),
+    about?.numbered.length > 0 && line(`A name that is there twice gets a number: ${named(about.numbered)}.`),
+    madeElsewhere('Not in this file'),
+  ]));
+}
+
+// ── Which graphics ──
+
+/** "All", only the one on the picture, or some: the same choice as in the row above the picture. */
+function drawWhich() {
+  const place = opens();
+  const host = by('whichones');
+  const all = ours();
+  const chosen = meant();
+  const mixed = BY_SHAPE.includes(place) && new Set(chosen.map(shaped)).size > 1;
+  const byShape = mixed && !(place === 'studio' && where?.kind === 'library');
+  const shows = by('studio').matches(':popover-open') && [...BY_SHAPE, 'casparcg', 'ograf', 'pack'].includes(place) && all.length > 1;
+  const own = graphic && !graphic.elsewhere ? graphic : null;
+  const only = Boolean(own) && !picking && picks.howMany() === 1 && picks.isChosen(own.name);
+  if (!fresh('whichones', shows, place, all.map(({ name, title, thumbnail }) => [name, title, thumbnail]), picks.choice(), picking, own?.name, byShape, upright)) return;
+  const { activeElement } = document;
+  const held = host.contains(activeElement) ? activeElement.id : null;
+  const rolledTo = host.querySelector('ul')?.scrollTop ?? 0;
+  const press = (id, text, on, onclick) => make('button', { type: 'button', id, ariaPressed: String(on), title: text, onclick }, text);
+  const some = Boolean(picks.choice()) && !only;
+  host.replaceChildren(...parts(!shows ? [] : [
+    make('div', { class: 'seg', role: 'group', ariaLabel: 'Which graphics' },
+      press('goall', all.length === 2 ? 'Both' : `All ${all.length}`, !picks.choice(), () => { picking = false; picks.choose(null); }),
+      own && press('goonly', `Only “${own.title}”`, only, () => { picking = false; picks.choose([own.name]); }),
+      press('gosome', some ? `${chosen.length} chosen` : 'Choose…', some, () => { picking = true; picks.choose(picks.howMany() ? picks.choice() : namesOf(all)); })),
+    some && make('div', { class: 'pick' },
+      make('div', { class: 'row' }, make('span', {}, `${chosen.length} of ${all.length}`), make('span', { class: 'space' }),
+        make('button', { type: 'button', id: 'goevery', onclick: () => picks.choose(namesOf(all)) }, 'Select all'), make('button', { type: 'button', id: 'gonone', onclick: () => { picking = true; picks.choose([]); } }, 'Clear')),
+      make('ul', {}, all.map(({ name, title, version, thumbnail }) => make('li', {}, make('label', { title }, make('input', { type: 'checkbox', id: `go-${name}`, checked: picks.isChosen(name), onchange: () => { picking = true; picks.toggle(name, true); } }), thumbnail ? make('img', { src: thumbnail, alt: '' }) : make('i'), make('span', {}, version ? `${title}, ${version.number ? `version ${version.number}` : 'original'}` : title))))),
+      line(`${picks.HOLD}-click on the pictures above the canvas does the same.`)),
+    byShape && line('Wide and upright graphics go one after the other.'),
+    byShape && make('div', { class: 'seg', role: 'group', ariaLabel: 'Shape' }, [false, true].map((is) => press(is ? 'goupright' : 'gowide', `${chosen.filter((one) => shaped(one) === is).length} ${is ? 'upright' : 'wide'}`, upright === is, () => { tall = is; drawStudio(view, graphic); }))),
+  ]));
+  const [ul] = host.querySelectorAll('ul');
+  if (ul) ul.scrollTop = rolledTo;
+  if (held) (by(held) ?? host.querySelector('button'))?.focus();
+}
+
+/** The buttons of the files say how many they take. */
+function drawButtons() {
+  for (const [place, words] of Object.entries({ spx: 'Save # for SPX', casparcg: 'Save # for CasparCG', ograf: 'Save # as OGraf', pack: 'Save the backup file' })) {
+    const those = going(place);
+    const wrong = place === 'spx' && twoVersions(those);
+    by(place).textContent = !those.length ? NONE : wrong ? VERSIONS.slice(0, -1) : counting(words, those.length);
+    by(place).disabled = !those.length || wrong || Boolean(view.making);
+    for (const zips of by('place').querySelectorAll(`[data-place=${place}] .zips`)) zips.hidden = those.length < 2;
+  }
+}
+
+/** Something else goes than what the panel speaks about: what it said of the other is thrown away, and where it goes stays. */
+function chosenAnew(shape) {
+  const now = JSON.stringify([view.project?.id, upright, namesOf(meant())]);
+  const same = went === now;
+  went = now;
+  drawWhich();
+  drawButtons();
+  if (same || !by('studio').matches(':popover-open')) return;
+  tell();
+  unread = null;
+  if (['spx', 'pack'].includes(opens())) void drawBehind(opens());
+  if (!asking) return;
+  if (shape || !where) return void opened();
+  [without, here] = [null, false];
+  asked += 1;
+  say();
+  void drawBefore();
 }
 
 // ── A stinger ──
@@ -526,16 +658,19 @@ const drawingNow = () => `Drawing${isDrawn() ? '' : ` “${view.drawing.title}�
 const can = (place) => {
   const own = ours().length > 0;
   if (place === 'studio') return own || view.graphics.length > 0;
+  // These take the chosen ones, whatever is on the picture.
+  if (['casparcg', 'ograf'].includes(place)) return own;
   if (place === 'asitcame') return Boolean(graphic?.elsewhere);
   if (place === 'spx') return own && view.spx;
   if (place === 'pack') return own;
   if (place === 'stinger') return sting?.of === which();
-  return ['casparcg', 'ograf', 'still'].includes(place) && own && !graphic?.elsewhere;
+  return place === 'still' && own && !graphic?.elsewhere;
 };
 
 /** Where the panel opens: at what waits for the person, else where something went last, else at Studio. */
 function first() {
   if (view.unsettled) return 'studio';
+  if (unread && unread.of === view.project?.id) return unread.place;
   if (can('stinger') && hasNews()) return 'stinger';
   const place = can(view.place) ? view.place : 'studio';
   if (place !== 'studio' || ours().length) return place;
@@ -554,6 +689,7 @@ async function openFirst() {
   openPlace(first());
   // What went well needs no reading. What did not waits until its place was open.
   if (told?.saved) delete told.short;
+  if (unread?.place === opens()) drawFaulty();
   drawProgress();
 }
 
@@ -570,11 +706,22 @@ function drawProgress() {
   const open = by('studio').matches(':popover-open');
   if (open && opens() === 'stinger' && told?.of === which()) delete told.short;
   // What came of it belongs to its project, and waits there as long as its graphic is there.
-  const said = told?.project === view.project?.id && view.graphics.some(({ name }) => told.of === `${told.project} ${name}`) ? told.short : null;
-  place.hidden = !view.drawing && (open || !said);
-  stop.hidden = !view.drawing;
-  const words = view.drawing ? drawingNow() : said ?? '';
+  const held = unread && !open && unread.of === view.project?.id ? `${NOT_SAVED[unread.place]} is not saved: a graphic needs attention` : null;
+  const said = held ?? (told?.project === view.project?.id && view.graphics.some(({ name }) => told.of === `${told.project} ${name}`) ? told.short : null);
+  const makes = view.making?.project === view.project?.id ? view.making : null;
+  place.hidden = !view.drawing && !makes && (open || !said);
+  stop.hidden = !view.drawing && !makes;
+  const words = view.drawing ? drawingNow() : makes ? checkingNow() : said ?? '';
   if (text.textContent !== words) text.textContent = words;
+}
+
+const NOT_SAVED = { spx: 'The file for SPX', casparcg: 'The file for CasparCG', ograf: 'The OGraf file', pack: 'The backup file' };
+/** The ZIP that is being made, where it was asked for. */
+const checkingNow = () => (view.making.done < view.making.all ? `Checking the graphics, ${view.making.done} of ${view.making.all}…` : 'Writing the file…');
+function drawMaking() {
+  if (!view.making || view.making.project !== view.project?.id || opens() !== view.making.place) return;
+  const [was] = by('saved').querySelectorAll('.now');
+  if (was) was.textContent = checkingNow(); else tell(line(checkingNow(), { class: 'now' }), row(action('Stop', () => act('stopzip'), false)));
 }
 
 async function sound(wanted) {
@@ -622,7 +769,12 @@ export function startStudio(ask) {
   act = ask;
   const list = by('studio');
   startPlaces((place) => {
-    by('saved').textContent = '';
+    tell();
+    by('placename').textContent = by(`to-${place}`)?.firstChild.textContent ?? '';
+    drawWhich();
+    drawButtons();
+    if (unread?.place === place) drawFaulty();
+    drawMaking();
     drawProgress();
     if (['spx', 'pack'].includes(place)) void drawBehind(place);
     // Nobody who only wants a file is told to sign in, and Studio is not asked for them either.
@@ -631,10 +783,10 @@ export function startStudio(ask) {
     void opened();
   });
   // The choice is not there from the first moment, only once it is known who is signed in.
-  list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); asking = false; openPlace(null); });
+  list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); [asking, picking, tall] = [false, false, null]; openPlace(null); drawStudio(view, graphic); });
   list.addEventListener('toggle', ({ newState }) => {
     by('signed').textContent = '';
-    if (newState !== 'open') { asked += 1; drawProgress(); return; }
+    if (newState !== 'open') { asked += 1; [picking, tall] = [false, null]; unread = null; picks.settle(namesOf(ours())); drawWhich(); drawProgress(); return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void drawWayOut(graphic);
@@ -655,12 +807,13 @@ export function startStudio(ask) {
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
-  for (const [place, what] of [['still', 'still'], ['ograf', 'ograf'], ['casparcg', 'ograf']]) by(place).addEventListener('click', () => exported(place, what, chosen().name));
+  by('still').addEventListener('click', () => exported('still', 'still', chosen().name));
+  for (const place of ['ograf', 'casparcg']) by(place).addEventListener('click', () => exported(place, 'zip', place, namesOf(going(place))));
   by('asitcame').addEventListener('click', () => exported('asitcame', 'asitcame', graphic.name));
-  by('spx').addEventListener('click', () => exported('spx', 'spx', upright));
+  by('spx').addEventListener('click', () => exported('spx', 'spx', upright, namesOf(going('spx'))));
   by('sting').addEventListener('submit', (event) => { event.preventDefault(); void saveSting(); });
-  by('drawing').querySelector('button').addEventListener('click', () => act('stopstinger'));
-  by('pack').addEventListener('click', () => exported('pack', 'pack'));
+  by('drawing').querySelector('button').addEventListener('click', () => act(view.drawing ? 'stopstinger' : 'stopzip'));
+  by('pack').addEventListener('click', () => exported('pack', 'pack', namesOf(going('pack'))));
 }
 
 /** @param {object} next what the program shows
@@ -670,18 +823,24 @@ export function drawStudio(next, current) {
   graphic = current;
   // With an empty canvas no graphic is chosen. The shape stays while the project has graphics of it.
   const has = (tall) => ours().some((one) => shaped(one) === tall);
-  const shape = graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false);
-  if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; forget(); }
+  const on = (is) => meant().some((one) => shaped(one) === is);
+  const shape = on(true) !== on(false) ? on(true)
+    : tall ?? (graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false));
+  const other = project !== view.project?.id || upright !== shape;
+  if (other) { if (project !== view.project?.id) unread = null; project = view.project?.id; upright = shape; by('production').value = ''; forget(); }
   for (const name of by('place').querySelectorAll('.which')) name.textContent = chosen() ? `“${chosen().title}”` : '';
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Playout` : '';
   drawSide();
-  const draws = JSON.stringify([view.drawing, which()]);
+  const draws = JSON.stringify([view.drawing, view.making, which()]);
   if (draws !== drew) { drawSting(); drawProgress(); }
   drew = draws;
   const ready = Boolean(view.studio && view.project && view.graphics.length);
   by('tostudio').hidden = !ready;
   by('tostudio').disabled = view.state !== 'idle';
+  by('tostudio').textContent = picks.howMany() ? `Export (${picks.howMany()})` : 'Export';
   if ((!ready || by('tostudio').disabled) && by('studio').matches(':popover-open')) by('studio').hidePopover();
+  chosenAnew(other);
+  drawMaking();
 }

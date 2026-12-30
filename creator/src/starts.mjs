@@ -5,12 +5,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { BASICS, basics } from './basics.mjs';
-import { inWords } from './check.mjs';
+import { showIn } from './backup.mjs';
+import { openBridge } from './bridge.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
 import { fieldsOf, withDefault } from './handedit.mjs';
 import { marked } from './layers.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
-import { freshPage } from './page.mjs';
 import { toCsv } from './tables.mjs';
 import { OUTSIDE, readZip } from './zip.mjs';
 
@@ -118,14 +118,20 @@ const fromOld = (raw) => ({ title: raw.title, graphics: raw.graphics.map(({ temp
 function fromJson(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
-  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) return { title: raw.name, graphics: raw.graphics.map((one) => ({ name: one.name, template: templateOf(one) })), tables: [], ...(raw.cues?.length && { note: 'The graphics are here. The rundown of this package is not. Open the package in NoaCG Playout to get that too.' }) };
+  if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) {
+    if (Number(raw.version) > 3) throw new Error('This file was made with a newer NoaCG. Get the newest Creator, then open it again.');
+    // One made elsewhere, and one that Playout builds from its own designs, have no page of NoaCG's in the file.
+    const [own, others] = [false, true].map((is) => raw.graphics.filter((one) => Boolean(one?.foreign || one?.recipe) === is));
+    if (!own.length) throw new Error('There is no graphic in this file that Creator can open. Open it in NoaCG Playout.');
+    return { title: String(raw.name ?? ''), graphics: own.map((one) => ({ name: one?.name, template: templateOf(Object(one)) })), tables: [], backup: showIn({ ...raw, graphics: own }, others.map((one) => String(one.name))) };
+  }
   return isOld(raw) ? fromOld(raw) : null;
 }
 
 /**
  * A package or an old project, read and not yet written.
- * @returns {Promise<{ title: string, graphics: { name: string, files?: Map<string, Buffer>, template?: object }[], tables: object[], note?: string, elsewhere?: object }|null>}
- *   null for a file that is something else. `single`: it is a page, and no ZIP. `elsewhere`: a template that was made elsewhere, with its `templates` to choose from
+ * @returns {Promise<{ title: string, graphics: { name: string, files?: Map<string, Buffer>, template?: object }[], tables: object[], note?: string, backup?: object, elsewhere?: object }|null>}
+ *   null for a file that is something else. `backup`: the running order of a backup file, as `showIn` reads it. `single`: it is a page, and no ZIP. `elsewhere`: a template that was made elsewhere, with its `templates` to choose from
  */
 export async function readPackage(file) {
   const name = path.basename(file);
@@ -225,16 +231,12 @@ export async function readSet(kit, names, request = fetch) {
 
 /** Opens NoaCG's own maker once for several graphics. */
 export async function maker() {
-  const [{ BridgeClient }, { closeBrowser }] = await Promise.all([import('@noacg/cli/dist/bridgeClient.js'), import('@noacg/cli/dist/browser.js')]);
-  const bridge = await BridgeClient.connect().catch(async ({ message }) => {
-    await closeBrowser();
-    throw new Error(inWords(message));
-  });
+  const { bridge, close } = await openBridge();
   return {
     /** @param {{ type: string, design: string, name: string, palette?: string }} one */
     scaffold: async ({ type, design, name, palette }) => (await bridge.scaffold({ type, design, name, ...(palette && { style: { palette } }) })).template,
     files: async (template) => (await unpack(await bridge.exportPackage(template))).files,
-    close: async () => { await bridge.close(); await closeBrowser(); void freshPage(); },
+    close,
   };
 }
 

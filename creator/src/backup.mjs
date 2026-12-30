@@ -1,0 +1,145 @@
+// The running order in a backup file. The file is the package that NoaCG Playout opens too
+// (src/packs/graphicsPack.ts of NoaCG Studio), and it can come from anybody: only what is known here is read, and
+// what stays behind has a name.
+import { deliveredDuration, readHandover } from './shared/studio.mjs';
+import { fault, labelsOf, RUNDOWN } from './show.mjs';
+
+/** More rows than this are no show. */
+const MOST = 2000;
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value) => typeof value === 'string';
+const list = (names) => new Intl.ListFormat('en').format(names);
+
+/** A cue with the keys that Creator holds, or null for one of no graphic in the file. */
+function cueIn(row, titles) {
+  if (!isRecord(row) || !isText(row.graphic) || !titles.includes(row.graphic.trim()) || (row.label !== undefined && !isText(row.label))) return null;
+  const { graphic, label, values, note, duration } = row;
+  const texts = isRecord(values) ? Object.entries(values).filter(([, value]) => isText(value)) : [];
+  return {
+    graphic: graphic.trim(), label: (label?.trim() || graphic.trim()).slice(0, 120),
+    ...(texts.length && { values: Object.fromEntries(texts) }), ...(hasNote(row) && { note }), ...(isTimed(row) && { duration }),
+  };
+}
+/** What Studio takes too. */
+const hasNote = ({ note }) => isText(note) && note !== '' && note.length <= 500;
+const isTimed = ({ duration }) => deliveredDuration(duration) !== null;
+
+/** What Playout can say of a cue and Creator cannot. */
+const ONLY_THERE = ['selection', 'ends', 'delayMs', 'hotkey', 'handOrdered', 'typed', 'typedArgs', 'accentColor'];
+
+/** The running order as far as it stands: what cannot be used of it goes, the least first.
+ *  @param {object} show @param {string[]} titles of all graphics
+ *  @returns {{ show: object | null, left: string[] }} */
+function usable({ cues, folders, pins }, titles, besides = null) {
+  const tries = [[{ folders, pins }, []], [{ folders }, ['pins']], [{ pins }, ['folders']], [{}, ['folders', 'pins']]];
+  for (const [more, left] of tries) {
+    const show = { cues, ...(more.folders?.length && { folders: more.folders }), ...(more.pins?.length && { pins: more.pins }) };
+    if (!fault(besides ? together(besides, show) : show, titles)) return { show: cues.length || show.folders || show.pins ? show : null, left: left.filter((one) => ({ folders, pins })[one]?.length) };
+  }
+  return { show: null, left: ['the running order'] };
+}
+const together = (one, other) => ({
+  ...one, cues: [...one.cues, ...other.cues],
+  ...((one.folders ?? other.folders) && { folders: [...one.folders ?? [], ...other.folders ?? []] }),
+  ...((one.pins ?? other.pins) && { pins: [...one.pins ?? [], ...other.pins ?? []] }),
+});
+
+/** The folders or the pins of a file, in the form of NoaCG Studio, or null when they cannot be read. */
+const partIn = (raw, key) => {
+  const read = readHandover({ [key]: raw?.[key] });
+  return typeof read === 'string' ? null : read[key] ?? [];
+};
+
+/**
+ * What a package says of its running order.
+ * @param {object} raw the package, with the graphics that Creator can open
+ * @param {string[]} [others] the names of the other ones
+ * @returns {{ show: { cues: object[], folders?: object[], pins?: object[] } | null, left: string[], stays: Record<string, boolean | 'behind'> | null }}
+ *   `left`: what does not come along, in words. `stays`: which graphics stay up, as `rundown.json` says it, null
+ *   where each of them does, or 'other' where Creator cannot say it
+ */
+export function showIn(raw, others = []) {
+  const all = Array.isArray(raw.graphics) ? raw.graphics.filter(isRecord) : [];
+  // A graphic can bring its own cues where the file has no order of all of them.
+  const rows = Array.isArray(raw.cues) && raw.cues.length ? raw.cues : all.flatMap(({ name, cues }) => (Array.isArray(cues) ? cues.map((one) => (isRecord(one) ? { ...one, graphic: name } : one)) : []));
+  const titles = all.map(({ name }) => String(name).trim());
+  const cues = rows.slice(0, MOST).map((row) => cueIn(row, titles));
+  const lost = rows.length - cues.filter(Boolean).length;
+  const [folders, pins] = ['folders', 'pins'].map((key) => partIn(raw, key));
+  const { show, left } = usable({ cues: cues.filter(Boolean), folders: folders ?? [], pins: pins ?? [] }, titles);
+  return {
+    show, stays: staysBy(all),
+    left: [
+      ...others.map((name) => `“${name}”, which opens only in NoaCG Playout`),
+      ...left, folders === null && 'folders', pins === null && 'pins', lost > 0 && show && (lost > 1 ? `${lost} cues` : 'one cue'),
+      (raw.data !== undefined || raw.bindings !== undefined || raw.collections !== undefined) && 'shared data',
+      rows.some((row) => isRecord(row) && isText(row.note) && row.note !== '' && !hasNote(row)) && 'notes that are too long',
+      raw.brand !== undefined && 'the brand',
+      (raw.soundAssets !== undefined || all.some((one) => one.sounds !== undefined)) && 'sounds',
+      rows.some((row) => isRecord(row) && ONLY_THERE.some((key) => row[key] !== undefined)) && 'settings of cues that only Playout has',
+    ].filter(Boolean),
+  };
+}
+
+/** Which graphics stay up, by the layers of the file: a Take replaces what is on the same one. */
+function staysBy(all) {
+  const by = Map.groupBy(all.filter(({ layer }) => Number.isFinite(layer)), ({ layer }) => layer);
+  const shared = [...by].filter(([, on]) => on.length > 1).map(([layer]) => layer);
+  // Creator knows one layer whose graphics replace each other. With two of them nobody can say it here.
+  if (shared.length !== 1) return shared.length ? 'other' : null;
+  return Object.fromEntries([...by].flatMap(([layer, on]) => on.map(({ name }) => [String(name).trim(), layer === shared[0] ? false : layer > shared[0] || 'behind'])));
+}
+
+const numbered = (name, taken) => {
+  for (let n = 1; ; n += 1) {
+    // Studio takes no longer label than this.
+    const one = n === 1 ? name : `${name.slice(0, 114)} ${n}`;
+    if (!taken.has(one)) { taken.add(one); return one; }
+  }
+};
+
+/**
+ * The names under which graphics come into a project: a cue finds its graphic by the name.
+ * @param {string[]} names of those that come @param {string[]} titles of those that are there @param {object | null} rundown the project's
+ * @returns {string[]}
+ */
+export function namesFor(names, titles, rundown) {
+  // One that is only planned has its name too: the one that comes is not it.
+  const taken = new Set([...titles.map((one) => one.trim()), ...labelsOf(rundown), ...(rundown?.cues ?? []).map(({ graphic }) => String(graphic ?? '').trim())]);
+  return names.map((name) => numbered(name.trim(), taken));
+}
+
+/**
+ * The running order of a project after the one of a file came to it, at its end.
+ * @param {object | null} rundown the project's
+ * @param {{ cues: object[], folders?: object[], pins?: object[] }} show of `showIn`
+ * @param {Map<string, string>} names of the graphics that came: in the file, and in the project now
+ * @param {string[]} before the titles of the graphics that were there
+ * @returns {{ rundown: object | null, left: string[] }} null when nothing of it can be used
+ */
+export function joined(rundown, show, names, before) {
+  const titles = [...before, ...names.values()];
+  // One that is there and has no cue would go behind those that come, so it gets the one that Studio would make.
+  const own = [...new Set(before.map((one) => one.trim()))].filter((title) => !rundown?.cues.some(({ graphic }) => String(graphic ?? '').trim() === title));
+  const into = { ...rundown, cues: [...rundown?.cues ?? [], ...own.map((title) => ({ graphic: title, label: title }))] };
+  const labels = new Set(labelsOf(into));
+  const folders = new Set((partIn(into, 'folders') ?? []).map(({ name }) => name));
+  // A graphic without a cue is found by its name, so its new one goes for a label too.
+  const said = new Map();
+  for (const [was, now] of names) { said.set(was, now); labels.add(now); }
+  for (const { label } of show.cues) if (!said.has(label)) said.set(label, numbered(label, labels));
+  const held = new Map((show.folders ?? []).map(({ name }) => [name, numbered(name, folders)]));
+  const to = (map, name) => map.get(name) ?? name;
+  const comes = {
+    cues: show.cues.map((cue) => ({ ...cue, graphic: to(names, cue.graphic), label: to(said, cue.label) })),
+    folders: show.folders?.map((one) => ({ ...one, name: to(held, one.name), cues: one.cues.map((label) => to(said, label)) })),
+    pins: show.pins?.map((pin) => ({ ...pin, ...(pin.cue && { cue: to(said, pin.cue) }), ...(pin.folder && { folder: to(held, pin.folder) }), ...(pin.graphic && { graphic: to(names, pin.graphic) }) })),
+  };
+  // One that has a fault already is not made worse, and not repaired here either.
+  if (fault(into, titles)) return { rundown: null, left: [`the running order, because ${RUNDOWN} in this project needs a repair first`] };
+  const { show: fits, left } = usable(comes, titles, into);
+  return { rundown: fits && together(into, fits), left };
+}
+
+/** @param {string[]} left of `showIn` and `joined` */
+export const leftBehind = (left) => (left.length ? `Not taken from the file: ${list([...new Set(left)])}.` : undefined);

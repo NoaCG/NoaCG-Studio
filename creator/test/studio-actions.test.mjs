@@ -194,21 +194,22 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
-  await now.actions.ograf('strap');
-  await now.actions.pack();
-  assert.deepEqual(run.slice(2), [
-    ['validate', path.join('copy', 'strap'), '--zip', path.join(root, 'strap.zip')],
-    ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening.json')],
-  ]);
-  // An order goes along with both kinds of package, without what no package takes.
-  fs.writeFileSync(path.join(root, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Clock', label: 'Kick-off' }, { clip: 'opener', label: 'Opener' }, { graphic: 'Later', label: 'Later' }, { graphic: 'Strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] }));
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, unsettled: false, spx: false, drawing: null, making: null, inStudio: null, uprightInStudio: null }, { studio: true, unsettled: false, spx: false, drawing: null, making: null, inStudio: null, uprightInStudio: null }, 1]);
+  const both = ['strap', 'clock'];
+  await now.actions.pack(both);
+  assert.deepEqual(run.slice(2), [['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening backup.json')]]);
+  // A part has another name, so it does not take the place of the whole.
+  assert.equal(await now.actions.pack(['clock']), 'Evening (Clock).json');
+  await assert.rejects(now.actions.pack([]), /Choose a graphic first/);
+  // The order goes along with both kinds of file, and the pins with the backup: SPX has no place for them.
+  fs.writeFileSync(path.join(root, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Clock', label: 'Kick-off' }, { clip: { name: 'Opener' }, label: 'Opener' }, { graphic: 'Later', label: 'Later' }, { graphic: 'Strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] }));
   const beside = fs.mkdtempSync(path.join(root, 'beside-'));
   const ordered = studioActions({ ...parts('noacg save'), studio: { onCopy: async (project, graphics, work) => work(graphics, beside) } }).actions;
-  for (const [press, kind] of [[ordered.pack, []], [ordered.spx, ['--for', 'spx']]]) {
+  const cues = [{ graphic: 'Clock', label: 'Kick-off' }, { graphic: 'Strap', label: 'Anna' }];
+  for (const [press, kind, goes] of [[() => ordered.pack(both), [], { cues, pins: [{ cue: 'Anna' }] }], [() => ordered.spx(false, both), ['--for', 'spx'], cues]]) {
     await press();
     assert.deepEqual(run.at(-1).slice(3, -2), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...kind]);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [{ graphic: 'Clock', label: 'Kick-off' }, { graphic: 'Strap', label: 'Anna' }]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), goes);
   }
   fs.rmSync(path.join(root, 'rundown.json'));
   // The picture has what is shown now, not what the files hold.
@@ -217,7 +218,7 @@ test('the button is there only when the command can plan, and the exports go whe
   // Also a cue of the show, while one is on it.
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino', f1: '3' }, cue: { f0: 'Lina' } }) }).actions.still('strap');
   assert.deepEqual(run.at(-1).slice(6, -2), ['--data', 'f0=Lina', '--data', 'f1=3']);
-  assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
+  assert.equal(await studioActions(rest).actions.zip('ograf', ['strap']), false, 'nothing without a place');
 });
 
 test('a row that is still typed goes along to Studio, but is not in the picture that is saved', async () => {
@@ -442,6 +443,7 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   const beside = path.join(folder, 'beside');
   fs.mkdirSync(beside);
   const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }, { name: 'theirs', title: 'Clock', elsewhere: { format: 'spx' } }];
+  const all = graphics.map(({ name }) => name);
   const run = [];
   let copies = 'copy';
   let typed = null;
@@ -454,31 +456,31 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.equal(also().spx, true);
   const out = ['--for', 'spx', '--out', path.join(root, 'Evening for SPX.zip')];
-  assert.equal(await actions.spx(false), 'Evening for SPX.zip');
+  assert.equal(await actions.spx(false, all), 'Evening for SPX.zip');
   assert.deepEqual(run.at(-1), ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', ...out], 'nobody arranged them');
   const cues = [{ graphic: 'Clock', label: 'Now' }, { label: 'Camera 2', osc: { device: 'Camera', address: '/2' } }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
   fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, pins: [{ cue: 'Host' }] }));
-  await actions.spx(false);
+  await actions.spx(false, all);
   assert.deepEqual(run.at(-1).slice(3), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...out]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[0], cues[3]]);
   // A word that was typed below the picture goes along, as to Studio.
   typed = { data: { f0: 'Bo' }, was: { f0: 'Aino' }, files: { f0: 'Aino' } };
-  await actions.spx(false);
+  await actions.spx(false, all);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[0], { ...cues[3], values: { f0: 'Bo' } }]);
-  await actions.spx(true);
+  await actions.spx(true, all);
   assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);
   // Its pin is of the other shape.
-  assert.deepEqual([await actions.behind(false), await actions.behind(true), await actions.behind(null)], [['pins', 'device cues'], ['device cues'], ['pins', 'device cues']]);
+  assert.deepEqual([await actions.behind(false, all), await actions.behind(true, all), await actions.behind(null, all), await actions.behind(null, ['clock'])], [['pins', 'device cues'], ['device cues'], ['device cues'], []]);
   // The layers of a template set go into both files.
   const { marked } = await import('../src/layers.mjs');
   for (const name of ['strap', 'clock']) { fs.mkdirSync(path.join(root, 'copies', name), { recursive: true }); fs.writeFileSync(path.join(root, 'copies', name, 'index.html'), marked('<head></head>', { set: 'basics', layer: 20, shared: true }, name)); }
   copies = path.join(root, 'copies');
-  await actions.spx(false);
+  await actions.spx(false, all);
   assert.deepEqual(run.at(-1).slice(3, 7), ['--name', 'Evening', '--layer', '20,20']);
   // And so does what the running order says of them, in the order that they go in.
   fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, stays: { Strap: true } }));
-  await actions.spx(false);
+  await actions.spx(false, all);
   assert.deepEqual(run.at(-1).slice(1, 7).map((one) => path.basename(one)), ['strap', 'clock', '--name', 'Evening', '--layer', '21,20']);
   assert.equal('stays' in JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), false);
 });

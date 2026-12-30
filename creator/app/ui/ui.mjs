@@ -1,9 +1,10 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
 import { creator } from './bridge.mjs';
+import * as picks from './chosen.mjs';
 import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.mjs';
 import { boxesAgain, drawCues } from './cues.mjs';
-import { above, by, draft, fresh, icon, make } from './dom.mjs';
+import { above, by, draft, fresh, icon, make, parts as flat } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { cutShort, lastOn, wasUndone } from './ends.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
@@ -26,7 +27,7 @@ let shown = null; // the graphic on the picture, or the one whose fields are sho
 let seen = null; // the graphics that were there last time
 let stays = null; // true while the picture stays what the person chose during work, then the last message until there is another one
 let brought; // the last message whose changed graphic came to the front
-let together = false; // all graphics are on the picture
+let together = false; // the chosen graphics are on the picture at once
 let blank = null; // an empty canvas beside graphics: 'new' until its message is sent, then 'sent'
 let place = null; // { key, text }: the place on the picture of a graphic that is still being made, by one of `placesNow`
 const unseen = new Set(); // graphics that were done while another one was on the picture
@@ -548,11 +549,12 @@ function drawTalk() {
 const frames = new Map(); // by graphic: { element, src, origin, ready }
 const panels = new Map();
 const current = () => view?.graphics.find((one) => one.name === shown) ?? null;
-/** The graphics that can be on air at the same time: of one shape, and one of the versions of each design. */
-const layers = () => {
-  const { width, height } = current() ?? {};
-  const used = view.graphics.filter((one) => one.width === width && one.height === height);
-  return used.filter(({ name, version }) => !version || name === (version.all.includes(shown) ? shown : used.find((one) => version.all.includes(one.name)).name));
+/** The chosen graphics, which "Show together" puts on the picture at once. */
+const layers = () => view.graphics.filter(({ name }) => picks.isChosen(name));
+/** Why they cannot be there at once, or null. */
+const apart = (those) => {
+  if (those.some(({ width, height }) => width !== those[0].width || height !== those[0].height)) return 'These have different shapes';
+  return those.some(({ name, version }) => version && those.some((one) => one.name !== name && version.all.includes(one.name))) ? 'These are versions of one graphic' : null;
 };
 
 /** Keeps one frame for each wanted page. A page whose address changed loads again in its frame. */
@@ -630,6 +632,12 @@ function lookAt(name) {
   select(null);
   draw();
 }
+/** The one whose fields stand below the picture while several are on it. */
+function lookAtFirst(name) {
+  place = blank = null;
+  shown = name;
+  stay();
+}
 function lookAtPlace({ key, text }) {
   together = false;
   shown = blank = null;
@@ -640,8 +648,29 @@ function lookAtPlace({ key, text }) {
   draw();
 }
 
+/** Above the row: what is chosen there, and what a person can do with it. */
+function drawPicked(chosen, several) {
+  const { graphics } = view;
+  const place = by('picked');
+  place.hidden = graphics.length < 2;
+  const no = several && apart(chosen);
+  if (!fresh('picked', graphics.length, chosen.length, no, together) || place.hidden) return;
+  const { activeElement } = document;
+  const held = place.contains(activeElement) ? activeElement.id : null;
+  const press = (id, text, onclick, more = {}) => make('button', { type: 'button', id, class: 'quiet', onclick, ...more }, text);
+  const how = `${picks.HOLD}-click pictures to choose several`;
+  place.replaceChildren(...flat([
+    chosen.length ? make('b', {}, `${chosen.length} chosen`) : make('span', {}, how),
+    several && press('together', 'Show together', () => { together = !together; select(null); draw(); }, { class: '', ariaPressed: String(together), disabled: Boolean(no), title: no || '' }),
+    chosen.length < graphics.length && press('pickall', 'Select all', () => picks.choose(graphics.map(({ name }) => name))),
+    chosen.length > 0 && press('picknone', 'Clear', () => picks.choose(null)),
+  ]));
+  if (held) (by(held) ?? place.querySelector('button'))?.focus();
+}
+
 function drawPicture() {
   const { graphics, opening } = view;
+  if (!opening) picks.follow(view);
   followPlace();
   // One that was not there before comes to the front, but not while the project is still being opened.
   const names = graphics.map((one) => one.name);
@@ -668,9 +697,11 @@ function drawPicture() {
     if (!shown && making.length) place = { key: making[0].key, text: making[0].text };
     select(null);
   }
+  const layered = layers();
+  const several = layered.length > 1;
+  if (!several || apart(layered)) together = false;
+  if (together && !picks.isChosen(shown)) lookAtFirst(layered[0].name);
   const graphic = current();
-  const layered = graphic ? layers() : [];
-  if (layered.length < 2 && !opening) together = false;
   by('empty').hidden = Boolean(graphic);
   by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : here()?.waits ? 'This one starts when the one before it is done.' : view.state === 'idle' ? 'Your graphics appear here.' : 'Your graphic shows here when it is done. That often takes 5 to 10 minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
@@ -682,17 +713,20 @@ function drawPicture() {
   const last = view.state === 'idle' ? view.entries.findLast(({ type }) => type === 'done' || type === 'person') : null;
   unseen.delete(shown);
   const ended = [...last?.type === 'done' && last.end === 'end_turn' && !undone(last) ? last.changed ?? [] : [], ...unseen];
-  if (fresh('strip', !together && shown, together, blank, place?.key, making, ended, view.checks, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
+  drawPicked(layered, several);
+  if (fresh('strip', shown, together, picks.choice(), blank, place?.key, making, ended, view.checks, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
-      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => lookAt(one.name));
+      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, together ? picks.isChosen(one.name) : one.name === shown, (event) => { if (picks.holds(event) && graphics.length > 1) picks.also(one.name, shown); else lookAt(one.name); });
       if (ended.includes(one.name)) button.firstChild.append(view.checks[one.name] === 'fault' ? make('b', { class: 'bad', title: 'Needs attention' }, icon(WARN)) : make('b', { title: 'Done' }, icon(CHECK)));
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
       if (mark) button.append(make('small', {}, mark));
       const maker = one.version && madeBy(one.name);
       if (maker) button.append(make('small', { class: 'by' }, maker));
-      return button;
+      const tick = graphics.length > 1 && make('input', { type: 'checkbox', class: 'tick', id: `pick-${one.name}`, checked: picks.isChosen(one.name), title: 'Choose', ariaLabel: `Choose ${button.title}`, onchange: () => picks.toggle(one.name) });
+      return make('div', { class: 't' }, button, tick);
     };
-    const held = by('strip').contains(document.activeElement) && document.activeElement.id === 'another';
+    const held = by('strip').contains(document.activeElement) ? document.activeElement.id : null;
+    by('strip').classList.toggle('choosing', picks.howMany() > 0);
     const inWork = (one) => {
       const button = make('button', { class: one.waits ? 'waits' : 'making', title: one.text ?? '', onclick: () => lookAtPlace(one) }, make('i'), make('span', {}, one.title), make('small', {}, one.waits ? 'Next' : 'Being made'));
       button.setAttribute('aria-pressed', String(one.key === place?.key));
@@ -712,11 +746,8 @@ function drawPicture() {
         // Not before all of them are there.
         chosen && !together && view.state === 'idle' && make('button', { class: 'first choose', title: 'Keeps this one and removes the others. Undo brings them back', onclick: () => choose(chosen.name) }, 'Use this one'))];
     }), ...making.filter(({ key }) => !places.some(({ name }) => name === key)).map(inWork), ...cannot.map(broken), ...(!graphic && !here() ? [openPlace()] : []),
-    make('button', { type: 'button', id: 'another', ariaLabel: 'New graphic', title: 'New graphic', onclick: clear }, make('i', {}, icon('M8 3v10M3 8h10'))), ...(layered.length < 2 ? [] : [
-      // Without a picture, so that it does not look like one more graphic.
-      make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, layered.length === 2 ? 'Both together' : `All ${layered.length} together`),
-    ]));
-    if (held) by('another').focus();
+    make('button', { type: 'button', id: 'another', ariaLabel: 'New graphic', title: 'New graphic', onclick: clear }, make('i', {}, icon('M8 3v10M3 8h10'))));
+    if (held) by(held)?.focus();
   }
   // A long show does not fit, and the one on the picture is seen in it too.
   if (fresh('front', shown, blank, place?.key)) by('strip').querySelector('[aria-pressed=true], [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1206,6 +1237,7 @@ function draw() {
   by('getnewer').textContent = newer ? { offered: 'Update', ready: 'Restart now' }[step] ?? 'Get it' : 'Read more';
   drawSpeaking(view);
   if (!project) {
+    picks.follow(view);
     drawProjects();
     drawMaterial(view, null);
     drawStudio(view, null);
@@ -1278,7 +1310,7 @@ const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolea
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
 const goBack = () => { if (backTo()) void act('open', left.id); };
 const take = (next) => {
-  if (view?.project && !next.project) left = { id: view.project.id, shown, together };
+  if (view?.project && !next.project) left = { id: view.project.id, shown };
   view = next;
   // Another project: nothing of the last one stays.
   const other = project !== view.project?.id;
@@ -1290,7 +1322,8 @@ const take = (next) => {
     if (project && !drafts.has(project)) drafts.set(project, view.draft);
     by('message').value = drafts.get(project) ?? '';
     emptied = null;
-    ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
+    ({ shown } = project && project === left?.id ? left : { shown: null });
+    together = false;
     selected = null;
     points = [];
     blank = place = came = null;
@@ -1419,12 +1452,11 @@ by('helps').addEventListener('toggle', ({ newState }) => {
   const { right, bottom } = by('help').getBoundingClientRect();
   Object.assign(by('helps').style, { right: `${innerWidth - right}px`, top: `${bottom + 6}px` });
 });
-const mac = /Mac/.test(navigator.userAgent);
-const HOLD = mac ? '⌘' : 'Ctrl';
+const mac = picks.HOLD === '⌘';
 by('keys').querySelector('dl').append(...[
   ['Space', 'Play, or Stop when it is on air'], ['R', 'Play'], ['U', 'Update'], ['N', 'Next'], ['0', 'Stop'],
   ['Enter', 'Send the message'], ['Shift Enter', 'New line in the message'],
-  [`${HOLD} Z`, 'Undo'], [mac ? '⇧ ⌘ Z' : 'Ctrl Y', 'Redo'], [`${HOLD} + and −`, 'Everything larger or smaller'], [`${HOLD} 0`, 'The usual size'], ['Esc', 'Back'],
+  [`${picks.HOLD} and click`, 'Choose several graphics'], [`${picks.HOLD} Z`, 'Undo'], [mac ? '⇧ ⌘ Z' : 'Ctrl Y', 'Redo'], [`${picks.HOLD} + and −`, 'Everything larger or smaller'], [`${picks.HOLD} 0`, 'The usual size'], ['Esc', 'Back'],
 ].flatMap(([keys, does]) => [make('dt', {}, keys), make('dd', {}, does)]));
 for (const button of document.querySelectorAll('.details')) button.addEventListener('click', async () => { if (await act('details')) { button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy details'; }, 2000); } });
 for (const button of by('licences').querySelectorAll('[value]')) button.addEventListener('click', () => act('licence', button.value));
@@ -1474,6 +1506,7 @@ startHouse(act);
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);
+picks.onChoice(() => draw());
 startElsewhere(act);
 startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);
 // A project is open already when the page was loaded again, and what is not sent yet comes with it.
