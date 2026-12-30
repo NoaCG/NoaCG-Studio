@@ -78,20 +78,18 @@ test('clicks', async ({ page }) => {
   };
   // Publish changes needs something to publish, and waits for the last one to finish.
   const typed = async (i: number) => {
-    const button = page.getByTestId('production-publish-changes');
-    await expect(button).toHaveCount(0, { timeout: 60_000 });
     const box = page.locator('.pd-editor input[type=text]').first();
     await box.fill(`Name ${i}`);
     await box.blur();
-    await expect(button).toBeEnabled({ timeout: 30_000 });
-    await page.waitForTimeout(2_000);
+    await expect(page.getByTestId('panel-publish-changes')).toBeEnabled({ timeout: 60_000 });
+    await page.waitForTimeout(3_000);
   };
   const moves: Record<string, { before?: () => Promise<void>; each?: (i: number) => Promise<void>; at: (i: number) => Locator }> = {
     'pick a cue': { at: (i) => cue(`LP2 G0${3 + (i % 4)}`) },
     'Take and Take off': { before: async () => { await cue('LP2 Score').click(); }, at: () => page.getByTestId('verb-take') },
     'open and close the status panel': { at: () => page.getByTestId('production-status') },
     'a switch in the panel': { before: () => openPanel(true), at: () => page.getByTestId('obs-scenes-switch') },
-    'Publish changes': { before: async () => { await openPanel(false); await cue('LP2 G03').click(); }, each: typed, at: () => page.getByTestId('production-publish-changes') },
+    'Publish changes': { before: async () => { await openPanel(false); await cue('LP2 G03').click(); await openPanel(true); }, each: typed, at: () => page.getByTestId('panel-publish-changes') },
   };
   const rows = [];
   for (const [name, { before, each, at }] of Object.entries(moves)) {

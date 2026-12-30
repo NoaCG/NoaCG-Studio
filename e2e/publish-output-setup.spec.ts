@@ -7,7 +7,7 @@
 // covers: e2e/_publish.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/{CueActions,ProductionShell}.tsx, src/components/home/useAudienceInbox.ts
-// covers: src/components/home/useProductionPublish.ts
+// covers: src/components/home/useProductionPublish.ts, src/app/afterPaint.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
@@ -884,12 +884,15 @@ test('Publish changes says Publishing before anything is sent, sends what is tru
   await page.getByTestId('verb-out-all').click();
   await expect.poll(commands).toBe(2);
   expect(calls.filter(c=>c.what==='publish'),'nothing is published before the answer is drawn').toEqual([]);
+  // Text typed in the wait, released before its own save is due (300 ms).
+  await page.getByLabel('F0 · Name').fill('Grace Berg');
   await release(page);
   await expect(press).toHaveCount(0,{timeout:30_000});
   await expect(status).not.toContainText('Publishing…');
   const writes=calls.filter(c=>c.what==='publish');
   expect(writes).toHaveLength(1);
   expect(writes[0].body).toContain('in the wait');
+  expect(writes[0].body).toContain('Grace Berg');
 });
 
 test('Publish starts on a page that draws no frames, and a failure gives the button back',async({page})=>{
@@ -913,11 +916,15 @@ test('Publish starts on a page that draws no frames, and a failure gives the but
   await editDesign(page,id,'refused');
   b.failPublish=true;await press.click();
   await expect(note).toContainText('Publish failed: Publish refused for test');
+  await page.getByTestId('production-status').click();
+  await expect(page.getByTestId('production-status-panel')).toContainText('The production did not publish');
+  await page.keyboard.press('Escape');
   await expect(press).toBeEnabled();
   b.failPublish=false;const before=calls.length;
-  await page.evaluate(()=>{const timer=window.setTimeout;window.setTimeout=((run:TimerHandler,ms?:number,...rest:unknown[])=>{if(ms!==100)return timer(run,ms,...rest);window.setTimeout=timer;throw new Error('Broken before sending');}) as typeof window.setTimeout;});
+  await page.evaluate(()=>{const timer=window.setTimeout;Object.assign(window,{__mend:()=>{window.setTimeout=timer;}});window.setTimeout=((run:TimerHandler,ms?:number,...rest:unknown[])=>{if(ms!==100)return timer(run,ms,...rest);throw new Error('Broken before sending');}) as typeof window.setTimeout;});
   await press.click();
   await expect(note).toContainText('Publish failed: Broken before sending');
+  await page.evaluate(()=>(window as unknown as {__mend:()=>void}).__mend());
   await expect(page.getByTestId('production-status')).not.toContainText('Publishing…');
   await expect(press).toBeEnabled();
   expect(calls).toHaveLength(before);
