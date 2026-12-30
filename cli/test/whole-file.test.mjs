@@ -58,6 +58,8 @@ test('a link stays a link, and its file is the one that changes', { skip: proces
   fs.symlinkSync(at('real/show.zip'), at('link.zip'));
   fs.symlinkSync(at('real/later.zip'), at('nowhere.zip'));
   await writeWholeFile(at('link.zip'), 'new');
+  await assert.rejects(replaceWhole(at('nowhere.zip'), async (name) => { fs.writeFileSync(name, 'half'); throw new Error('ENOSPC'); }), /ENOSPC/);
+  assert.deepEqual(fs.readdirSync(at('real')), ['show.zip']);
   await writeWholeFile(at('nowhere.zip'), 'made');
   assert.ok(fs.lstatSync(at('link.zip')).isSymbolicLink() && fs.lstatSync(at('nowhere.zip')).isSymbolicLink());
   assert.deepEqual([read('real/show.zip'), read('real/later.zip')], ['new', 'made']);

@@ -7,11 +7,21 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? '';
-/** Some network disks have no flush. */
-const NO_FLUSH = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
+/** Some network disks have no flush. EISDIR is how Windows says so, about a file that is open already. */
+const NO_FLUSH = ['EINVAL', 'ENOTSUP', 'ENOSYS', 'EISDIR'];
 /** A virus scanner opens a new file for a moment, and Windows then refuses to rename it. */
 const BUSY = ['EBUSY', 'EPERM', 'EACCES'];
 const TRIES = 10;
+
+/** Where a link to nowhere leads: its file is made there. */
+async function endOf(file: string): Promise<string> {
+  for (let links = 0; links < 40; links++) {
+    const next = await fs.readlink(file).catch(() => null);
+    if (next === null) return file;
+    file = path.resolve(await fs.realpath(path.dirname(file)), next);
+  }
+  return file;
+}
 
 /** Puts what `write` makes in the place of `file`, or leaves everything as it was.
  *  @param write makes the whole file under the name it is given, where nothing is yet */
@@ -20,10 +30,10 @@ export async function replaceWhole(file: string, write: (name: string) => Promis
     if (codeOf(e) !== 'ENOENT') throw e;
     return null;
   });
-  // A terminal or a pipe has nothing to lose. A link to nowhere makes its file, as before. A folder says so.
-  if (known ? !known.isFile() : await fs.lstat(file).then(() => true, () => false)) return write(file);
+  // A terminal or a pipe has nothing to lose. A folder says so.
+  if (known && !known.isFile()) return write(file);
   // Through a link, to the file that is read by its name.
-  const to = known ? await fs.realpath(file) : file;
+  const to = known ? await fs.realpath(file) : await endOf(file);
   if (known) await fs.access(to, constants.W_OK);
   // Short: the longest name that a file can have leaves no room for an ending.
   const next = path.join(path.dirname(to), `.noacg-${randomBytes(6).toString('hex')}.tmp`);

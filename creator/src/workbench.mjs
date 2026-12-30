@@ -673,7 +673,8 @@ export class Workbench {
     this.#stopCheck(open);
     await open.line;
     await open.talk.close();
-    // A message that was on its way is kept instead of sent, and that is written before the end.
+    // A message that was on its way is kept instead of sent, and that is written before the end. One can follow another.
+    for (let last; last !== open.arriving;) { last = open.arriving; await last; }
     await open.delivery;
     await open.stage.close();
     this.#alive.delete(open.project.id);
@@ -769,11 +770,14 @@ export class Workbench {
   remember(change) { return this.rememberFor(this.#need().project.id, change); }
   async rememberFor(id, change) {
     const project = this.#alive.get(id)?.project ?? {};
+    // Its list waits for the disk. Until this is written, the next write could take the changed list along.
+    const owed = this.#owing.get(id);
     const was = Object.fromEntries(Object.keys(change).map((key) => [key, project[key]]));
     Object.assign(project, change);
     try { return await this.projects.update(id, change); } catch (error) {
       // Not kept, as on a full disk. A message that waits must not be lost by that.
       for (const key of Object.keys(change)) if (project[key] === change[key]) project[key] = was[key];
+      if (owed && change.later) this.#owing.set(id, owed);
       throw error;
     }
   }
@@ -805,15 +809,26 @@ export class Workbench {
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
+    // Until it is with the agent, or kept, the project does not end.
+    const { promise, resolve: arrived } = Promise.withResolvers();
+    open.arriving = Promise.all([open.arriving, promise]);
+    try { return await this.#bring(open, { text, points, versions, fresh, on, stops }, arrived); } finally { arrived(); }
+  }
+
+  async #bring(open, { text, points, versions, fresh, on, stops }, arrived) {
     // The list of a whole show waits for an answer, and this is it.
     const { listed } = open.talk;
     if (listed && !versions) {
       const material = await this.own.take(open.project);
-      if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
+      if (open.talk.listed === listed && !open.leaving) {
+        const answered = open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
+        arrived();
+        return answered;
+      }
       this.own.giveBack(material, open.project.id);
     }
     // It would go out without the file that it speaks of. The answer above does go: the file waits for the agent, and the agent for the answer.
-    if (this.#reads(open)) { this.#say(READING); return false; }
+    if (!open.leaving && this.#reads(open)) { this.#say(READING); return false; }
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -829,7 +844,9 @@ export class Workbench {
         await this.rememberFor(open.project.id, { later: [...open.project.later ?? [], message] }).catch((error) => { open.goes.delete(message.id); throw error; });
         return this.onChange();
       }
-      await this.#deliver(open, message);
+      const delivery = this.#deliver(open, message);
+      arrived();
+      await delivery;
       await this.#sendLater(open);
     });
   }

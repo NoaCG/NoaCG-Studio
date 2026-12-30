@@ -477,9 +477,10 @@ export async function start(options = {}) {
   // Somebody works here again, so the computer did not shut down after all.
   window.on('focus', () => { if (!closing) ending = false; });
   window.on('close', (event) => {
-    if (closing) return;
+    // While it saves or asks, a second try to close does not go past that. A computer that shuts down does.
+    if (closing && ending) return;
     event.preventDefault();
-    void leave();
+    if (!closing) void leave();
   });
   const leave = async () => {
     if (asking) return;

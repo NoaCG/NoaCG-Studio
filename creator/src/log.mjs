@@ -28,7 +28,7 @@ const KNOWN = {
   fault: one('limit', 'sign-in', 'long', 'busy', 'offline', 'slow', 'gone', 'disk', 'pays'),
   step: one('none', 'link', 'offered', 'fetching', 'ready'),
   kind: one('Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'TimeoutError', 'DOMException', 'DataCloneError', 'InvalidStateError', 'NetworkError', 'NotAllowedError', 'NotFoundError', 'NotReadableError', 'NotSupportedError', 'QuotaExceededError', 'SecurityError', 'RequestError'),
-  code: (value) => CODES.has(value) || form(/^ERR_[A-Z_]{1,60}$/)(value),
+  code: (value) => CODES.has(value) || value === 'CHANGING' || form(/^ERR_[A-Z][A-Z0-9_]{1,60}$/)(value),
   at: form(/^[\w-]+\.[cm]?js:\d+(\+[\w-]+\.[cm]?js:\d+){0,2}$/),
   // What Electron calls its parts, and how one ended.
   type: one('Utility', 'Zygote', 'Sandbox-helper', 'GPU', 'Pepper-Plugin', 'Pepper-Plugin-Broker', 'Unknown'),

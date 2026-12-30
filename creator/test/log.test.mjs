@@ -14,6 +14,7 @@ test('only what Creator expects at a place is written there', () => {
   const log = made(() => 0);
   const written = (facts) => { fs.rmSync(log.file, { force: true }); log.write('tried', facts); return read(log).trimEnd().split('  ').slice(2).join(' '); };
   assert.equal(written({ agent: 'codex', codex: '1.2.3-problem', claude: 'none', version: '0.1.0-alpha.1', step: 'ready', code: 'ENOSPC', kind: 'TypeError', count: 3, withdrawn: false, none: null }), 'agent=codex codex=1.2.3-problem claude=none version=0.1.0-alpha.1 step=ready code=ENOSPC kind=TypeError count=3 withdrawn=false');
+  assert.equal(written({ code: 'ERR_HTTP2_STREAM_ERROR' }) + written({ code: 'CHANGING' }) + written({ code: 'CUP' }), 'code=ERR_HTTP2_STREAM_ERRORcode=CHANGINGcode=?');
   // One short word can be a name, a key, a password or a place too.
   const fields = ['agent', 'codex', 'claude', 'antigravity', 'version', 'newer', 'release', 'build', 'system', 'processor', 'before', 'more', 'how', 'came', 'fault', 'step', 'kind', 'code', 'at', 'type', 'reason', 'other', 'constructor'];
   for (const word of ['Anna', 'anna.virtanen', 'sk-ant-api03-AbCd', 'ghp_0123456789abcdef', 'hunter2', 'wedding', 'ANNA', 'EANNA', 'Anna.js', 'Anna Virtanen', 'C:\\Users\\anna', 'a\nb', '1.2.3-anna', 'AnnaError', '', {}, [], ['codex']]) {

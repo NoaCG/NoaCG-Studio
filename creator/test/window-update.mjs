@@ -156,13 +156,18 @@ try {
     globalThis.open ??= files.open;
     files.open = on ? async (file, flags, ...more) => { if (flags === 'wx') throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); return globalThis.open(file, flags, ...more); } : globalThis.open;
   }, yes);
-  const asks = (answers) => app.evaluate(({ dialog, BrowserWindow }, all) => {
+  const asks = (answers) => app.evaluate(({ app: electronApp, dialog, BrowserWindow }, all) => {
     globalThis.asked = [];
     dialog.showMessageBox = async (_window, { message, buttons, cancelId }) => {
       const own = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:'));
       const [press, room] = all.shift();
       const files = process.getBuiltinModule('node:fs');
       files.appendFileSync(`${process.env.CREATOR_TEST}/asked.txt`, `${message} ${buttons[cancelId]} ${own.isVisible()}\n`);
+      // Neither a close from outside nor Cmd+Q goes past the question.
+      own.close();
+      if (press === 'Try again') electronApp.quit();
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      if (own.isDestroyed()) files.appendFileSync(`${process.env.CREATOR_TEST}/asked.txt`, 'closed past the question\n');
       if (room) process.getBuiltinModule('node:fs/promises').open = globalThis.open;
       return { response: buttons.indexOf(press) };
     };

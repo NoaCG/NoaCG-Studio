@@ -1023,6 +1023,56 @@ test('a message that waited for the disk does not return when it was taken back 
   assert.deepEqual((await projects.list())[0].later, []);
 });
 
+test('a message that was sent just before the end is kept, also while what is beside it is read', async () => {
+  await open();
+  const { take } = bench.own;
+  let read;
+  bench.own.take = async (...of) => { await new Promise((resolve) => { read = resolve; }); return take.apply(bench.own, of); };
+  const { projects } = bench;
+  const sent = bench.send('Hello');
+  await until(() => read);
+  let ended = false;
+  const end = bench.end().then((kept) => { ended = true; return kept; });
+  await wait(100);
+  assert.equal(ended, false);
+  read();
+  assert.equal(await end, true);
+  await sent;
+  assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello']);
+});
+
+test('a message that could not be taken back stays, also when its list waited for the disk', async () => {
+  const id = await open();
+  const { projects } = bench;
+  await bench.stop();
+  const { take } = bench.own;
+  let read;
+  bench.own.take = async (...of) => { await new Promise((resolve) => { read = resolve; }); return take.apply(bench.own, of); };
+  const update = projects.update.bind(projects);
+  const sent = bench.send('Hello');
+  await until(() => read);
+  projects.update = async (of, change) => { if (change.later) throw new Error('ENOSPC'); return update(of, change); };
+  const end = bench.end();
+  await wait(20);
+  read();
+  assert.equal(await end, false);
+  await sent;
+  bench.own.take = take;
+  await bench.open(id);
+  const [{ id: message }] = (await bench.view()).later;
+  // Its write fails late, and another one goes well meanwhile.
+  let refuse;
+  projects.update = (of, change) => { if (!change.later || refuse) return update(of, change); return new Promise((resolve, reject) => { refuse = () => reject(new Error('EBUSY')); }); };
+  const back = bench.takeBack(message);
+  await until(() => refuse);
+  bench.keepDraft(id, { text: 'More' });
+  await until(async () => (await projects.list())[0].draft?.text === 'More');
+  refuse();
+  await assert.rejects(back, /EBUSY/);
+  assert.equal(await bench.end(), true);
+  assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello']);
+});
+
 test('words whose write failed late never come over the newer ones', async () => {
   const id = await open();
   const said = (value) => ({ f0: { value, was: 'Anna' } });

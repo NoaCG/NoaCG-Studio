@@ -72,6 +72,16 @@ export async function writeWhole(file, text) {
   }
 }
 
+/** Where a link to nowhere leads: its file is made there. */
+async function endOf(file) {
+  for (let links = 0; links < 40; links++) {
+    const next = await fs.readlink(file).catch(() => null);
+    if (next === null) return file;
+    file = path.resolve(await fs.realpath(path.dirname(file)), next);
+  }
+  return file;
+}
+
 /** Puts what `write` makes in the place of a file that a person keeps, or leaves everything as it was. The same rules
  *  as the command's own exports (cli/src/wholeFile.ts): through a link to its file, with the permissions of the earlier
  *  one, and not over one that may not be changed.
@@ -79,9 +89,9 @@ export async function writeWhole(file, text) {
  *  @param {(name: string) => Promise<unknown>} write makes the whole file under the name it is given */
 export async function replaceWhole(file, write) {
   const known = await fs.stat(file).catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
-  // Nothing to lose: a pipe, or a link to nowhere, which makes its file.
-  if (known ? !known.isFile() : await fs.lstat(file).then(() => true, () => false)) return void await write(file);
-  const to = known ? await fs.realpath(file) : file;
+  // A pipe has nothing to lose.
+  if (known && !known.isFile()) return void await write(file);
+  const to = known ? await fs.realpath(file) : await endOf(file);
   if (known) await fs.access(to, fs.constants.W_OK);
   // Short: the longest name that a file can have leaves no room for an ending.
   const next = path.join(path.dirname(to), `.noacg-${randomBytes(6).toString('hex')}.tmp`);
@@ -90,7 +100,7 @@ export async function replaceWhole(file, write) {
     const handle = await fs.open(next, 'r+');
     try {
       if (known) await handle.chmod(known.mode).catch(() => { /* a disk without permissions of its own */ });
-      await handle.sync().catch((error) => { if (!['EINVAL', 'ENOTSUP', 'ENOSYS'].includes(error.code)) throw error; });
+      await handle.sync().catch((error) => { if (!['EINVAL', 'ENOTSUP', 'ENOSYS', 'EISDIR'].includes(error.code)) throw error; });
     } finally { await handle.close(); }
     await patiently(() => fs.rename(next, to));
   } catch (error) {
