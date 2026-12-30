@@ -2,11 +2,13 @@
 // (src/packs/graphicsPack.ts of NoaCG Studio), and it can come from anybody: only what is known here is read, and
 // what stays behind has a name.
 import { deliveredDuration, readHandover } from './shared/studio.mjs';
-import { FIRST, isMarked } from './layers.mjs';
+import { FIRST, isMarked, layersFrom, staying, stayingNow } from './layers.mjs';
 import { fault, labelsOf, RUNDOWN } from './show.mjs';
 
 /** More rows than this are no show. */
 const MOST = 2000;
+/** What is lost where the layers of a file cannot be kept. */
+export const OVER = 'which graphic lies over which';
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === 'string';
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -57,7 +59,7 @@ const partIn = (raw, key) => {
  * @param {string[]} [others] the names of the other ones
  * @returns {{ show: { cues: object[], folders?: object[], pins?: object[] } | null, left: string[], stays: Record<string, boolean | 'behind'> | null }}
  *   `left`: what does not come along, in words. `stays`: which graphics stay up, as `rundown.json` says it, null
- *   where each of them does, or 'other' where Creator cannot say it
+ *   where each of them does, or 'other' where Creator cannot say it. `layers`: those of the file, by the names
  */
 export function showIn(raw, others = []) {
   const all = Array.isArray(raw.graphics) ? raw.graphics.filter(isRecord) : [];
@@ -70,9 +72,9 @@ export function showIn(raw, others = []) {
   const { show, left } = usable({ cues: cues.filter(Boolean), folders: folders ?? [], pins: pins ?? [] }, titles);
   const { stays, over } = staysBy(all, show?.cues ?? []);
   return {
-    show, stays,
+    show, stays, layers: new Map(all.filter(({ layer }) => Number.isFinite(layer)).map(({ name, layer }) => [String(name).trim(), layer])),
     left: [
-      !over && 'which graphic lies over which',
+      !over && OVER,
       ...others.map((name) => `“${name}”, which opens only in NoaCG Playout`),
       ...left, folders === null && 'folders', pins === null && 'pins', lost > 0 && show && (lost > 1 ? `${lost} cues` : 'one cue'),
       (raw.data !== undefined || raw.bindings !== undefined || raw.collections !== undefined) && 'shared data',
@@ -88,7 +90,7 @@ export function showIn(raw, others = []) {
  *  @param {object[]} all the graphics of the file @param {object[]} cues
  *  @returns {{ stays: object | 'other' | null, over: boolean }} `over`: whether they lie over each other here as in the file */
 function staysBy(all, cues) {
-  const on = all.filter(({ layer }) => Number.isFinite(layer)).map(({ name, layer, html, type }) => ({ name: String(name).trim(), layer, free: type !== 'transition' && !isMarked(html) }));
+  const on = all.filter(({ layer }) => Number.isFinite(layer)).map(({ name, layer, html, type }) => ({ name: String(name).trim(), layer, set: isMarked(html), free: type !== 'transition' && !isMarked(html) }));
   const shared = [...Map.groupBy(on, ({ layer }) => layer)].filter(([, those]) => those.length > 1).map(([layer]) => layer);
   // Creator knows one layer whose graphics replace each other. With two of them nobody can say it here.
   if (shared.length > 1) return { stays: 'other', over: true };
@@ -102,11 +104,45 @@ function staysBy(all, cues) {
     return { stays, over: [true, 'behind'].every((how) => rises(free.filter(({ name }) => stays[name] === how))) };
   };
   if (shared.length) return by((layer) => layer === middle);
-  const free = on.filter((one) => one.free);
-  if (!free.some(({ layer }) => layer < FIRST) && rises(free)) return { stays: null, over: true };
+  // A transition lies on all once anything is said, and without a word where its folder has it.
+  const plain = on.filter((one) => !one.set);
+  if (!plain.some(({ layer }) => layer < FIRST) && rises(plain)) return { stays: null, over: true };
   // The only one that gives way lies below those that stay, whenever it is used.
   const [every, but] = [by(() => false), by((layer) => layer === middle)];
   return every.over || !but.over ? every : but;
+}
+
+/**
+ * The running order after graphics of a backup came to it, with a word for those that stay up where one is needed.
+ * @param {object | null} rundown with their cues
+ * @param {object[]} about of `aboutLayers`, all of the project now, in the order of their folders
+ * @param {{ stays: object | null, layers: Map<string, number> }} said of `showIn`
+ * @param {Map<string, string>} names of those that came: in the file, and in the project now
+ * @returns {{ rundown: object | null, over: boolean }} `over`: whether they lie over each other as in the file
+ */
+export function stayingAs(rundown, about, { stays, layers }, names) {
+  const write = (all) => {
+    let next = rundown;
+    for (const [was, title] of names) if (Object.hasOwn(all, was)) {
+      next = stayingNow(next, about, title, all[was] !== false);
+      if (all[was] === 'behind') next = { ...next, stays: { ...next.stays, [title]: 'behind' } };
+    }
+    return next;
+  };
+  const isOver = (next) => {
+    const now = layersFrom(about, next) ?? about.map((_, i) => i);
+    // A transition lies on all, whatever the file had.
+    const came = [...names].filter(([was]) => layers.has(was)).map(([was, title]) => { const at = about.findIndex((one) => one.title === title); return { was: layers.get(was), now: now[at], passes: about[at]?.transition }; });
+    return came.every((low) => low.passes || came.every((high) => high.was <= low.was || high.now > low.now));
+  };
+  // A set says it by itself, as long as its graphics have their folders.
+  const now = new Map(staying(about, rundown).map((one) => [one.title, one]));
+  const differs = [...names].some(([was, title]) => { const one = now.get(title); return one && stays && Object.hasOwn(stays, was) && ((stays[was] !== false) !== one.on || (stays[was] === 'behind') !== Boolean(one.behind)); });
+  const next = differs ? write(stays) : rundown;
+  if (isOver(next)) return { rundown: next, over: true };
+  // Beside others a word about these would move those too.
+  const said = about.length === names.size && write(stays ?? Object.fromEntries([...names].map(([was]) => [was, true])));
+  return said && isOver(said) ? { rundown: said, over: true } : { rundown: next, over: false };
 }
 
 const numbered = (name, taken) => {

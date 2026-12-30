@@ -1,7 +1,8 @@
 // The running order in a backup file, as it comes back into a project.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { joined, leftBehind, namesFor, showIn } from '../src/backup.mjs';
+import { layersFrom } from '../src/layers.mjs';
+import { joined, leftBehind, namesFor, showIn, stayingAs } from '../src/backup.mjs';
 import { fault } from '../src/show.mjs';
 
 const pack = (more, ...names) => ({ format: 'noacg-pack', version: 1, graphics: names.map((name) => ({ name })), ...more });
@@ -10,7 +11,7 @@ const cue = (graphic, label = graphic, more = {}) => ({ graphic, label, ...more 
 test('cues, folders and pins come back as they were', () => {
   const show = { cues: [cue('Strap', 'Anna', { values: { f0: 'Anna' }, note: 'After the jingle', duration: 5 }), cue('Clock')], folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }, { folder: 'Guests' }] };
   const read = showIn(pack(show, 'Strap', 'Clock'));
-  assert.deepEqual(read, { show, left: [], stays: null });
+  assert.deepEqual(read, { show, left: [], stays: null, layers: new Map() });
   assert.equal(leftBehind(read.left), undefined);
 });
 
@@ -43,6 +44,35 @@ test('which graphics stay up is read from the layers, where Creator can say it',
   assert.deepEqual(by('B', 'A'), [{ A: true, B: true }, []]);
   assert.deepEqual(by('A', 'B'), [{ A: true, B: false }, []], 'the lowest one gives way, to nobody');
   assert.deepEqual(showIn({ format: 'noacg-pack', graphics: [22, 21, 20].map((layer) => ({ name: `G${layer}`, layer })) }).left, ['which graphic lies over which']);
+});
+
+test('a backup lies in an empty project as it lay', () => {
+  const orders = [[], ['A'], ['B', 'A'], ['C', 'B', 'A'], ['B', 'C', 'A'], ['A', 'B', 'C']];
+  const ways = [undefined, true, false, 'behind'];
+  const many = ways.flatMap((a) => ways.flatMap((b) => ways.map((c) => ({ A: a, B: b, C: c }))));
+  for (const used of orders) for (const all of [null, ...many]) for (const over of [null, 'A', 'B']) {
+    const stays = all && Object.fromEntries(Object.entries(all).filter(([name, how]) => how !== undefined && name !== over));
+    const cues = used.map((name) => cue(name, name));
+    const about = ['A', 'B', 'C'].map((title) => ({ title, mark: null, transition: title === over }));
+    const was = layersFrom(about, { cues, ...(stays && { stays }) }) ?? [20, 21, 22];
+    const said = showIn({ format: 'noacg-pack', cues, graphics: about.map(({ title, transition }, i) => ({ name: title, layer: was[i], ...(transition && { type: 'transition' }) })) });
+    const names = new Map(about.map(({ title }) => [title, title]));
+    const came = stayingAs(joined(null, said.show ?? { cues: [] }, names, []).rundown, about, said, names);
+    const now = layersFrom(about, came.rundown) ?? [20, 21, 22];
+    const same = was.every((low, i) => about[i].transition || was.every((high, j) => high <= low || now[j] > now[i]));
+    assert.deepEqual([same, came.over, said.left], [true, true, []], JSON.stringify({ used, stays, over, was, now }));
+    // Which ones replace each other comes back too.
+    if (said.stays !== 'other') for (const [i, one] of was.entries()) for (const [j, other] of was.entries()) if (i < j && one === other) assert.equal(now[i], now[j], JSON.stringify({ used, stays, was, now }));
+  }
+});
+
+test('beside others nothing moves, and what lies otherwise is said', () => {
+  const about = ['A', 'B', 'Z'].map((title) => ({ title, mark: null, transition: false }));
+  const said = showIn({ format: 'noacg-pack', graphics: [{ name: 'A', layer: 21 }, { name: 'B', layer: 20 }], cues: [cue('B'), cue('A')] });
+  const names = new Map([['A', 'A'], ['B', 'B']]);
+  const rundown = { cues: [cue('Z'), cue('B'), cue('A')] };
+  assert.deepEqual(stayingAs(rundown, about, said, names), { rundown, over: false });
+  assert.deepEqual(stayingAs({ cues: rundown.cues.slice(1) }, about.slice(0, 2), said, names), { rundown: { cues: rundown.cues.slice(1), stays: { A: true, B: true } }, over: true });
 });
 
 test('a name that is taken gets a number, also one that is only planned', () => {

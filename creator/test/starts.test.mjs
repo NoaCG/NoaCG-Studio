@@ -113,7 +113,7 @@ test('a pack goes through NoaCG\'s own maker', async (t) => {
   const at = await folder(t);
   await fs.writeFile(path.join(at, 'show.noacgpack.json'), JSON.stringify({ format: 'noacg-pack', version: 3, name: 'Night', cues: [{}], graphics: [{ name: 'Äänestys', type: 'blank', html: PAGE, css: 'a{}', js: '', resolution: { width: 1920, height: 1080 }, fps: 50, assets: [{ path: 'images/a.png', data: 'data:image/png;base64,AAAA' }] }] }));
   const read = await readPackage(path.join(at, 'show.noacgpack.json'));
-  assert.deepEqual(read.backup, { show: null, left: [], stays: null }, 'a cue without a graphic is none');
+  assert.deepEqual(read.backup, { show: null, left: [], stays: null, layers: new Map() }, 'a cue without a graphic is none');
   const { template } = read.graphics[0];
   assert.deepEqual(template.settings, { description: 'Strap', playlayer: '7' });
   assert.equal(template.fields[0].title, 'Name');

@@ -13,7 +13,8 @@ import { BridgeClient } from '@noacg/cli/dist/bridgeClient.js';
 import { closeBrowser, launchBrowser } from '@noacg/cli/dist/browser.js';
 import { readPackageInput, unzipTo } from '@noacg/cli/dist/workspace.js';
 import { studioActions } from '../app/studio.mjs';
-import { joined } from '../src/backup.mjs';
+import { joined, stayingAs } from '../src/backup.mjs';
+import { aboutLayers } from '../src/layers.mjs';
 import { noacg } from '../src/check.mjs';
 import { getPage } from '../src/page.mjs';
 import { KEYS, rowsInStudio } from '../src/show.mjs';
@@ -345,10 +346,14 @@ try {
       assert.deepEqual([Object.keys(come).toSorted(), lost({ templates: wanted }, { templates: come })], [Object.keys(wanted).toSorted(), []], `${name}: ${path.basename(file)} in another project`);
       if (file !== pack) continue;
       // The backup brings its running order too, and what it does not bring was named before it was written.
-      const { show, stays, left } = found.backup;
+      const { show, left } = found.backup;
       const order = joined(null, show, new Map(folders.map((_, i) => [found.graphics[i].name, found.graphics[i].name])), []);
       assert.deepEqual([left, order.left], [[], []], name);
-      fs.writeFileSync(path.join(into, 'rundown.json'), JSON.stringify({ ...order.rundown, stays: stays ?? Object.fromEntries(graphics.map((one) => [one.name, true])) }));
+      const all = folders.map((one, i) => [one, found.graphics[i].name]).sort(([a], [b]) => (a < b ? -1 : 1));
+      const about = await aboutLayers(all.map(([one]) => path.join(into, one)), all.map(([one]) => one), all.map(([, title]) => title));
+      const laid = stayingAs(order.rundown, about, found.backup, new Map(all.map(([, title]) => [title, title])));
+      assert.equal(laid.over, true, `${name}: the layers of the backup`);
+      fs.writeFileSync(path.join(into, 'rundown.json'), JSON.stringify(laid.rundown));
       const again = await held(into, graphics.map((one) => ({ ...one, folder: folders[found.graphics.findIndex((it) => it.name === one.name)] })));
       assert.deepEqual(lost(before, again).toSorted(), (await actions.behind(null, titles)).toSorted(), `${name}: the running order of the backup`);
     }

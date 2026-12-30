@@ -2173,6 +2173,21 @@ test('what came in a backup without a word about air stays up also where the pro
   assert.deepEqual((await readRundown(project)).stays, { strap: false, logo: true, clock: true });
 });
 
+test('which graphic of a backup lies over which comes back, and beside others it is said', async () => {
+  const night = (...names) => ({ cues: names.toReversed().map((graphic) => ({ graphic, label: graphic })), graphics: names.map((name, i) => ({ name, html: TITLED, css: 'a{}', js: '1', layer: 21 - i })) });
+  await bench.own.add([backup('one.json', night('Bug', 'Strap'))]);
+  await bench.settled();
+  assert.deepEqual((await readRundown(project)).stays, { Bug: true, Strap: true });
+  assert.equal((await bench.view()).notice ?? null, null);
+  const at = path.join(project, 'rundown.json');
+  const { stays: _, ...plain } = JSON.parse(fs.readFileSync(at, 'utf8'));
+  fs.writeFileSync(at, JSON.stringify(plain));
+  await bench.own.add([backup('two.json', night('Clock', 'Logo'))]);
+  await bench.settled();
+  assert.equal((await readRundown(project)).stays, undefined);
+  assert.match((await bench.view()).notice, /Not taken from the file: which graphic lies over which\./);
+});
+
 test('a backup in a ZIP brings its cues, and of several files it says that the cues stay', async () => {
   const of = (name) => JSON.stringify({ format: 'noacg-pack', name, graphics: [{ name, html: TITLED, css: 'a{}', js: '1' }], cues: [{ graphic: name, label: 'Anna' }] });
   for (const [i, names] of [['one'], ['two', 'three']].entries()) {

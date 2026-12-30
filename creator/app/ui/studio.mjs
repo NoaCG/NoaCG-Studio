@@ -803,9 +803,12 @@ export function startStudio(ask) {
   });
   for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.addEventListener('click', () => {
     // The rundowns that stand here are the ones of the other shape.
-    if (turned) void opened();
-    else if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
+    if (turned) void opened().then(() => { if (!by('studiowhere').hidden && where?.kind !== input.value && (input.value !== 'last' || last)) press(input.value); });
+    else press(input.value);
   });
+  const press = (kind) => {
+    if (kind === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== kind) choose(kind);
+  };
   by('otheraccount').addEventListener('click', () => signIn(true));
   by('signout').addEventListener('click', signOut);
   by('production').addEventListener('input', ({ target }) => {

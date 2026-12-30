@@ -5,11 +5,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { joined, leftBehind, namesFor } from './backup.mjs';
+import { joined, leftBehind, namesFor, OVER, stayingAs } from './backup.mjs';
 import { setValues, valuesOf, withName } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
-import { aboutLayers, staying, stayingNow } from './layers.mjs';
+import { aboutLayers } from './layers.mjs';
 import { BASICS } from './basics.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf, usesOfLayers } from './material.mjs';
 import { isPhotoshop, keepLayers, Photoshop, until } from './photoshop.mjs';
@@ -1420,7 +1420,7 @@ export class Own {
 
   /** The running order of a backup file comes to the project's. Called inside a step, with the graphics there already.
    *  @returns {Promise<string | undefined>} what the person has to know of it */
-  async #showCame(folder, { show, left, stays: said }, { graphics, rundown, broken }, were, names, made) {
+  async #showCame(folder, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
     const lost = [...left];
     // Without a word in the file each of them stays up. Where the project names those that stay, they have to be named too.
     const stays = said ?? (rundown?.stays ? Object.fromEntries(were.map((name) => [name, true])) : null);
@@ -1432,19 +1432,14 @@ export class Own {
       next = came.rundown ?? rundown;
     }
     // One with a fault is for the person or the agent to repair, and stays as it is.
-    if (stays && (stays === 'other' || broken || fault(rundown, graphics.map(({ title }) => title)))) lost.push('which graphics replace each other on air');
-    else if (stays) {
-      const folders = [...graphics.map(({ name }) => name), ...made];
-      const about = await aboutLayers(folders.map((name) => path.join(folder, name)), folders, [...graphics.map(({ title }) => title), ...names]);
-      const wanted = new Map(were.flatMap((name, i) => (Object.hasOwn(stays, name) ? [[names[i], stays[name]]] : [])));
-      // A set says it by itself, as long as its graphics have their folders.
-      const now = staying(about, next);
-      if (now.some(({ title, on, behind }) => wanted.has(title) && ((wanted.get(title) !== false) !== on || (wanted.get(title) === 'behind') !== Boolean(behind)))) {
-        for (const [title, how] of wanted) {
-          next = stayingNow(next, about, title, how !== false);
-          if (how === 'behind') next = { ...next, stays: { ...next.stays, [title]: how } };
-        }
-      }
+    if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push('which graphics replace each other on air');
+    else if (!broken) {
+      // Studio counts by the folders where nothing is said.
+      const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
+      const about = await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
+      const came = stayingAs(next, about, { stays, layers }, new Map(were.map((name, i) => [name, names[i]])));
+      next = came.rundown;
+      if (!came.over && !lost.includes(OVER)) lost.unshift(OVER);
     }
     if (next !== rundown) await writeRundown(folder, next);
     const other = names.filter((name, i) => name !== were[i]).map((name) => `“${name}”`);
