@@ -609,6 +609,12 @@ test('the same words give the same panel whenever they arrive', async ({ page })
     const off: string[] = [], heights: Record<string, Record<string, number>> = {};
     const one = async (id: string) => {
       const template = variantById(id).create({});
+      // qz01's own question takes two rows here and one where the face is hinted narrower; this one always takes two.
+      if (id === 'qz01') {
+        const asked = template.fields[0].value;
+        template.fields[0].value = asked + ' Look at the night sky';
+        template.html = template.html.split(asked).join(template.fields[0].value);
+      }
       const wordy = template.fields.filter((f: any) => /^text/.test(f.ftype) && /[a-z]{2}/i.test(f.value));
       const values = (kind: string) => JSON.stringify(Object.fromEntries([
         ...wordy.map((f: any, i: number) => [f.field, kind === 'long' ? f.value.replace(/^[^|·,\n]+/, (m: string) => m + LONG)
@@ -634,7 +640,7 @@ test('the same words give the same panel whenever they arrive', async ({ page })
       heights[id] = {};
       for (const kind of kinds) {
         const frame = await open(template.js), win = frame.contentWindow as any;
-        want.drawn = read(win);
+        want.drawn = read(win); heights[id].drawn = win.stageFitBoxes()[0].offsetHeight;
         win.update(values(kind)); await settled(win);
         want[kind] = read(win); heights[id][kind] = win.stageFitBoxes()[0].offsetHeight;
         frame.remove();
@@ -662,14 +668,18 @@ test('the same words give the same panel whenever they arrive', async ({ page })
     return { off, heights };
   }, { ids: Object.keys(ARRIVALS), openings });
   expect(off, 'A panel depends on when its words came, or on the words before them (STAGE_DRAWN_JS in stageFit.ts).').toEqual([]);
-  // Not qz01: its example question takes two rows here and one where the face is hinted narrower.
+  expect(heights.qz01.short, 'qz01: a short question makes a lower panel').toBeLessThan(heights.qz01.own - 20);
   for (const id of ['card35', 'card80', 'card23']) {
+    expect(Math.abs(heights[id].own - heights[id].drawn), `${id}: the design's own words sent later leave it as drawn`).toBeLessThanOrEqual(1);
     expect(heights[id].short, `${id}: a short text makes a lower panel`).toBeLessThan(heights[id].own - 20);
     expect(heights[id].gaps, `${id}: a line left empty closes up`).toBeLessThan(heights[id].own - 20);
     // The small lines of these cards are at the smallest legible size already, so there a long text grows.
     expect(heights[id].long, `${id}: a long text never makes a lower panel`).toBeGreaterThanOrEqual(heights[id].own);
   }
-  for (const id of ['sb05', 'st02', 'tt02']) for (const kind of ['short', 'gaps']) expect(Math.abs(heights[id][kind] - heights[id].own), `${id}: a strip on air all match and a table with a Final press keep their height, less than a row apart`).toBeLessThan(20);
+  // A strip on air all match keeps its height exactly. A table's rows are built again, a few pixels off, but never a row.
+  for (const [id, off] of Object.entries({ sb05: 1, st02: 19, tt02: 19 })) for (const kind of ['short', 'gaps']) {
+    expect(Math.abs(heights[id][kind] - heights[id].own), `${id}: keeps its height with ${kind} words`).toBeLessThanOrEqual(off);
+  }
 });
 
 // THE SCRIPTS OF AN SPX PACKAGE ARE FILES OF THEIR OWN, and there the fonts are "ready" before the body is

@@ -169,7 +169,8 @@ function stageKeepDrawn() {
 // same words in the same parts is the drawn one, so its new rows stand where the drawn ones did.
 function stageSameParts(drawn, now) {
   return now.length === drawn.els.length && drawn.box.textContent === drawn.copy.textContent && now.every(function (el, i) {
-    return el.tagName === drawn.els[i].tagName && el.getAttribute('class') === drawn.els[i].getAttribute('class');
+    return el.tagName === drawn.els[i].tagName && el.getAttribute('class') === drawn.els[i].getAttribute('class')
+      && (el.children.length > 0 || el.textContent === drawn.twins[i].textContent);
   });
 }
 
