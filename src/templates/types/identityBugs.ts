@@ -200,9 +200,8 @@ export const liveBugType: GraphicType = {
   },
   fields: [
     { key: 'status', label: 'Status', kind: 'text', value: 'LIVE', role: 'line' },
-    // The three words the machine switches between. Data, not states: the wording is the
+    // The words the machine switches between, Status while live. Data, not states: the wording is the
     // operator's (DIREKTE, REPRISE, RECORDING), the state machine only decides which is shown.
-    { key: 'liveWord', label: 'Live word', kind: 'text', value: 'LIVE', role: 'data' },
     { key: 'replayWord', label: 'Replay word', kind: 'text', value: 'REPLAY', role: 'data' },
     { key: 'standbyWord', label: 'Standby word', kind: 'text', value: 'STANDBY', role: 'data' },
   ],

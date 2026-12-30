@@ -62,6 +62,7 @@ import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
 import { unshippedFontNotes, unshippedFontWarnings } from '../validation/shippedFonts';
 import type { ValidationIssue, ValidationResult } from '../validation/validateTemplate';
+import { twoControlFindings } from './twoControls';
 import { hostTagFor, ografHostDocument, type OgrafHostOptions } from '../control/ografHost';
 import { checkPack, checkPackRequests, type PackCandidate, type PackFinding } from '../community/packChecks';
 
@@ -552,6 +553,11 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
   const benched = bench ? mergeResults(gate, bench) : gate;
   // Only a template that got through its lifecycle can be asked how long its text may be.
   const textRoom = bench && !bench.errors.some((e) => e.rule === 'bench-timeout') ? await measureTextRoom(template, typeFloorFor(categoryFor(template))).catch(() => []) : [];
+  // Only one that plays: a graphic that never settles would be reported for that instead. A check that
+  // fails is said to be one that did not run, never a finding of the graphic's.
+  const controls = bench && !bench.errors.some((e) => e.rule === 'bench-timeout')
+    ? await twoControlFindings(template).catch(() => ({ warnings: [], notChecked: 'the check itself failed' }))
+    : { warnings: [], notChecked: null };
   // Not in validateTemplate: the editor would warn on every imported SVG, which paints none of
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
@@ -559,7 +565,7 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
   const lists = new Map(linkedFields(withListShapes(fieldDescriptors(template.fields), template), (key) => template.fields.find((f) => f.field === key)?.value).filter((f) => f.kind === 'lines').map((f) => [f.key, listColumns(f)]));
   const orders = orderRuleProblems(template.html, lists).map((message) => ({ rule: 'list-order', message }));
   // Nor this: in the editor the import's own font step says it, and offers the file.
-  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...orders, ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom)] };
+  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...orders, ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom), ...controls.warnings] };
   // The package regeneration writes, not the source it read (#3199).
   const support = scanPackagedEngineSupport(template);
   const lines = [
@@ -567,6 +573,7 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
     ...merged.warnings.map((w) => `- WARN ${w.rule}: ${w.message}`),
   ];
   if (benchSkipped) lines.push(`- NOTE bench-skipped: ${benchSkipped}`);
+  if (controls.notChecked) lines.push(`- NOTE controls-disagree: not checked whole, ${controls.notChecked}. Press each button beside its box yourself (\`noacg preview\`).`);
   return {
     ok: merged.ok,
     gate,

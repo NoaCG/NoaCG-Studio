@@ -1,0 +1,320 @@
+// TWO CONTROLS FOR ONE THING. A button and a box can both change the same words on the graphic: "+1 min"
+// and the box with the minutes, Goal and the score. Where the graphic keeps its own count of what the
+// button did, the box goes on saying the old value, and the next Take puts that on air. Nothing in the
+// code gives it away, so the graphic is run: every button that changes the same text as a box is pressed,
+// before and after typing in that box, and each time the picture is compared with a fresh copy that was
+// given the values the boxes then show. They must read the same.
+//
+// It knows no kind of graphic. What a press carries is the control model's answer (`pressSend`), and what
+// a clock's box says is the production page's own (`programAndRemember`), so the values compared are the
+// ones an operator sees.
+//
+// TWO THINGS THAT LOOK LIKE THE FAULT AND ARE NOT. A box can belong to one state of the graphic (the word
+// before a match): once a button has left that state, typing in it changes nothing. Then only one thing is
+// asked of it: when a press brings its text back, it must be the text that was typed. And a clock runs
+// while it is read, so two times a few seconds apart are the same.
+//
+// WHAT IT CANNOT SEE: a control that changes a colour, a place or a picture and no text; two buttons for
+// one thing with no box; what only shows with two operators or after an output reloads; and whether the
+// order that agrees is the one the operator wanted. A graphic whose first Take shows no text, and one
+// whose check ran out of time, is said to be not checked.
+
+import type { SpxField, SpxTemplate } from '../model/types';
+import { composeDocument } from '../preview/composeDocument';
+import { DRIVEN_CLOCK, withFirst } from '../preview/drivenClock';
+import { clockSpecsFrom, heldClockData, programAndRemember, type ClockSpecs } from '../control/airState';
+import { eventButtons, pressSend, type ControlButton } from '../control/controlModel';
+import { clockFieldsOf, clockValueAt, plainClockValue, speakingClockAt } from '../control/matchClockWire';
+import { NO_AIR, type AirPart } from '../control/playoutSession';
+import type { ControlSendItem } from '../control/hostedControl';
+import { collectLeaves } from '../validation/runtimeBench';
+import type { ValidationIssue } from '../validation/validateTemplate';
+
+export const TWO_CONTROLS = 'controls-disagree';
+
+export interface TwoControls {
+  warnings: ValidationIssue[];
+  /** Why the graphic, or a part of it, was not checked. Null: all of it was. */
+  notChecked: string | null;
+}
+
+type Values = Record<string, string>;
+/** One thing an operator does. `type`: a new value in a box, and Update. */
+type Act = { type: Values } | { press: ControlButton } | 'outAndTake';
+/** What is on screen after some acts, and what the boxes then say. */
+interface Look {
+  texts: Record<string, string>;
+  state: string;
+  /** Whether the first Take brought it on air. */
+  onAir: boolean;
+  boxes: Values;
+}
+
+/** How long the whole check may take. */
+const BUDGET_MS = 15_000;
+/** How long the graphic is left to settle after an Update, a press, and a Take or an Out. */
+const SETTLE = { update: 700, event: 1200, play: 3500, stop: 3500 } as const;
+/** Two readings of one clock may be this far apart: the time the acts themselves took. */
+const CLOCK_SLACK_S = 12;
+/** How many other buttons are tried to make a press possible, or to bring a box's text back. */
+const MAX_OTHERS = 8;
+/** The graphic's name on this check's own wire. */
+const G = 'graphic';
+
+interface GraphicWindow extends Window {
+  __advance(ms: number): void;
+  Date: DateConstructor;
+  update?(data: string): void;
+  play?(): void;
+  noacgDispatch?(event: string, payload?: Values): void;
+  noacgEventAt?: number;
+  noacgMachineState?(): { groups: Record<string, string> };
+}
+
+const seconds = (text: string): number | null => {
+  const m = /^(?:(\d+):)?(\d{1,3}):(\d\d)(?:\.\d+)?$/.exec(text);
+  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+};
+
+const reads = (a: string, b: string): boolean => {
+  if (a === b) return true;
+  const [x, y] = [seconds(a), seconds(b)];
+  return x !== null && y !== null && Math.abs(x - y) <= CLOCK_SLACK_S;
+};
+
+/** The texts that stand in both looks and read differently. */
+const changed = (a: Look, b: Look): string[] => Object.keys(a.texts).filter((key) => key in b.texts && !reads(a.texts[key], b.texts[key]));
+
+/** Another value for the box, as an operator could type it, or null for a box that is not typed in. */
+function another(f: SpxField, was: string): string | null {
+  if (f.ftype === 'dropdown') return f.items?.find((item) => String(item.value) !== was)?.value ?? null;
+  if (f.ftype !== 'number' && f.ftype !== 'textfield') return null;
+  if (/^-?\d+$/.test(was.trim()) || f.ftype === 'number') return String((parseFloat(was) || 0) + 2);
+  const time = seconds(was.trim());
+  if (time === null) return `${was}Q`;
+  return `${Math.floor((time + 120) / 60)}:${String(time % 60).padStart(2, '0')}`;
+}
+
+/** What a viewer reads, by element. A line drawn one character at a time (rolling digits) is one text. */
+function textsOf(win: Window): Record<string, string> {
+  const texts: Record<string, string> = {};
+  const all = [...win.document.body.querySelectorAll('*')];
+  for (const leaf of collectLeaves(win)) {
+    let el = leaf;
+    let text = [...leaf.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
+    const line = leaf.parentElement;
+    if (text.length === 1 && line && line.children.length > 1 && [...line.children].every((c) => (c.textContent ?? '').trim().length <= 1)) {
+      el = line;
+      text = (line.textContent ?? '').replace(/\s+/g, '');
+    }
+    if (text) texts[`${all.indexOf(el)} ${el.id || el.getAttribute('class') || el.tagName}`] = text;
+  }
+  return texts;
+}
+
+/** One copy of the graphic, off screen, on a clock that is moved by hand. */
+async function mount(template: SpxTemplate, html: string): Promise<HTMLIFrameElement> {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  const { width, height } = template.resolution;
+  frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;border:0;opacity:0;pointer-events:none;z-index:-1;`;
+  await new Promise<void>((resolve) => {
+    frame.onload = () => resolve();
+    frame.srcdoc = html;
+    document.body.appendChild(frame);
+  });
+  return frame;
+}
+
+/** What each clock's box says now, as the production page writes it. */
+function clocksRead(air: AirPart, specs: ClockSpecs, now: number): Values {
+  const held = heldClockData({}, G, air, specs) ?? {};
+  const pair = specs.pairs.get(G);
+  const out: Values = {};
+  for (const [field, value] of Object.entries(held)) {
+    const clock = [specs.clocks.get(G), ...(specs.declared?.get(G) ?? [])].find((c) => c?.field === field);
+    out[field] = clock ? clockValueAt(value, clock.countsDown, now, clock.stopsAt)
+      : pair && (field === pair.fieldA || field === pair.fieldB) ? speakingClockAt(value, now)
+        : plainClockValue(value);
+  }
+  return out;
+}
+
+/**
+ * Every button and box that change the same text and do not agree, one finding a box.
+ *
+ * `budgetMs`: what the check may take. A graphic with many buttons that needs more is reported as not
+ * checked whole, with what was found until then.
+ */
+export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUDGET_MS }: { budgetMs?: number } = {}): Promise<TwoControls> {
+  const buttons = eventButtons(template.js).filter((b) => b.event && !b.typed);
+  const boxes = template.fields.filter((f) => f.field && another(f, String(f.value ?? '')) !== null);
+  if (buttons.length === 0 || boxes.length === 0) return { warnings: [], notChecked: null };
+
+  const ends = performance.now() + budgetMs;
+  const specs = clockSpecsFrom([{ key: G, html: template.html, js: template.js }]);
+  const clocks = clockFieldsOf(specs.clocks.get(G), specs.pairs.get(G), specs.declared?.get(G));
+  const html = withFirst(composeDocument(template), DRIVEN_CLOCK);
+  const looks = new Map<string, Promise<Look>>();
+
+  /** A fresh copy, taken with `start`, and then the acts. */
+  const run = async (start: Values, acts: Act[]): Promise<Look> => {
+    if (performance.now() > ends) throw new OutOfTime();
+    const frame = await mount(template, html);
+    try {
+      const win = frame.contentWindow as GraphicWindow;
+      let air = NO_AIR;
+      let values = { ...start };
+      const send = (msg: ControlSendItem['msg']) => {
+        const ran = programAndRemember(air, [{ graphic: G, msg }], specs, win.Date.now());
+        air = msg.t === 'play' ? { ...ran.air, liveCue: { [G]: 'cue' } } : msg.t === 'stop' ? { ...ran.air, liveCue: {} } : ran.air;
+        for (const { msg: own } of ran.out) {
+          try {
+            if (own.t === 'update') win.update?.(JSON.stringify(own.data));
+            else if (own.t === 'play') win.play?.();
+            else if (own.t === 'stop') win.stop();
+            else if (own.t === 'event') {
+              win.noacgEventAt = own.at;
+              win.noacgDispatch?.(own.event, own.payload);
+            }
+          } catch {
+            /* a graphic that throws moves nothing here; the bench names the error */
+          }
+        }
+        win.__advance(SETTLE[msg.t as keyof typeof SETTLE]);
+      };
+      const take = () => {
+        send({ t: 'update', data: values });
+        send({ t: 'play' });
+      };
+      const main = () => Object.values(win.noacgMachineState?.().groups ?? {})[0];
+      const off = main();
+      take();
+      const onAir = off === undefined || main() !== off;
+      for (const act of acts) {
+        if (act === 'outAndTake') {
+          send({ t: 'stop' });
+          take();
+        } else if ('press' in act) {
+          const { payload, fields } = pressSend(act.press, {}, (key) => values[key]);
+          values = { ...values, ...fields };
+          send({ t: 'event', event: act.press.event, ...(payload ? { payload } : {}) });
+        } else {
+          values = { ...values, ...act.type };
+          send({ t: 'update', data: values });
+        }
+      }
+      return {
+        texts: textsOf(win),
+        onAir,
+        state: JSON.stringify(win.noacgMachineState?.().groups ?? {}),
+        boxes: { ...values, ...clocksRead(air, specs, win.Date.now()) },
+      };
+    } finally {
+      frame.remove();
+    }
+  };
+  const look = (start: Values, acts: Act[] = []): Promise<Look> => {
+    const key = JSON.stringify([start, acts.map((act) => (act === 'outAndTake' ? act : 'press' in act ? act.press.event : act.type))]);
+    let had = looks.get(key);
+    if (!had) looks.set(key, (had = run(start, acts)));
+    return had;
+  };
+
+  /** Per box: the buttons that disagree with it, and the first case found. */
+  const found = new Map<string, { box: SpxField; buttons: Set<string>; how: string }>();
+
+  const checkFrom = async (base: Values): Promise<void> => {
+    const rest = await look(base);
+    if (!rest.onAir || Object.keys(rest.texts).length === 0) throw new NotShown();
+    const resent = await look(base, [{ type: {} }]);
+    const shows: { box: SpxField; typed: Values; texts: string[] }[] = [];
+    for (const box of boxes) {
+      const value = another(box, base[box.field]);
+      if (value === null) continue;
+      const typed = { [box.field]: value };
+      const texts = changed(resent, await look(base, [{ type: typed }]));
+      if (texts.length > 0) shows.push({ box, typed, texts });
+    }
+    if (shows.length === 0) return;
+
+    for (const press of buttons) {
+      const others = buttons.filter((b) => b !== press).slice(0, MAX_OTHERS);
+      // A press the graphic refuses at first is tried after another one ("Resume" after "Pause").
+      let acts: Act[] = [{ press }];
+      let after = await look(base, acts);
+      let moved = changed(rest, after);
+      if (moved.length === 0 && after.state === rest.state) {
+        for (const first of others) {
+          const one = await look(base, [{ press: first }]);
+          const both = await look(base, [{ press: first }, { press }]);
+          if (one.state === both.state && changed(one, both).length === 0) continue;
+          acts = [{ press: first }, { press }];
+          after = both;
+          moved = changed(one, both);
+          break;
+        }
+      }
+      for (const { box, typed, texts } of shows) {
+        const shared = texts.filter((key) => moved.includes(key));
+        if (shared.length === 0) continue;
+        const live = changed(after, await look(base, [...acts, { type: typed }])).filter((key) => shared.includes(key));
+        const cases: { acts: Act[]; keys: string[] }[] = [];
+        if (live.length > 0) {
+          for (const order of [acts, [...acts, { type: typed }], [{ type: typed }, ...acts], [...acts, 'outAndTake']] as Act[][]) cases.push({ acts: order, keys: live });
+        } else {
+          for (const back of others) {
+            const again = await look(base, [...acts, { press: back }]);
+            const keys = shared.filter((key) => again.texts[key] === rest.texts[key]);
+            if (keys.length > 0) cases.push({ acts: [{ type: typed }, ...acts, { press: back }], keys });
+          }
+        }
+        for (const one of cases) {
+          const shown = await look(base, one.acts);
+          const said = await look(shown.boxes);
+          const off = one.keys.find((key) => key in shown.texts && key in said.texts && !reads(shown.texts[key], said.texts[key]));
+          if (off === undefined) continue;
+          // Picked at random, or fetched: no two runs agree, so this one says nothing.
+          if (changed(shown, await run(base, one.acts)).includes(off)) continue;
+          const at = found.get(box.field) ?? { box, buttons: new Set<string>(), how: told(one.acts, box, shown, said, off) };
+          at.buttons.add(press.label);
+          found.set(box.field, at);
+          break;
+        }
+      }
+    }
+  };
+
+  const base = Object.fromEntries(template.fields.filter((f) => f.field).map((f) => [f.field, String(f.value ?? '')]));
+  // A start time that is filled in can stand before the length beside it, so look once more without it.
+  const times = boxes.filter((f) => f.ftype === 'textfield' && !clocks.includes(f.field) && /^\d{1,2}[:.]\d\d$/.test(base[f.field]));
+  let notChecked: string | null = null;
+  try {
+    await checkFrom(base);
+    if (times.length > 0) await checkFrom({ ...base, ...Object.fromEntries(times.map((f) => [f.field, ''])) });
+  } catch (error) {
+    if (error instanceof NotShown) notChecked = 'its first Take showed no text';
+    else if (error instanceof OutOfTime) notChecked = `it has too many buttons and boxes to try them all in ${Math.round(budgetMs / 1000)} seconds`;
+    else throw error;
+  }
+  return { warnings: [...found.values()].map(finding), notChecked };
+}
+
+class OutOfTime extends Error {}
+class NotShown extends Error {}
+
+const quoted = (names: Iterable<string>) => [...names].map((name) => `"${name}"`).join(', ');
+
+/** What was done, what the picture then shows and what the box says. */
+function told(acts: Act[], box: SpxField, shown: Look, said: Look, key: string): string {
+  const title = box.title || box.field;
+  const steps = acts.map((act) => (act === 'outAndTake' ? 'Out and Take' : 'press' in act ? `"${act.press.label}"` : `${act.type[box.field]} typed in "${title}"`));
+  return `After ${steps.join(', then ')} the graphic shows "${shown.texts[key]}", but the box says "${shown.boxes[box.field]}", which shows "${said.texts[key]}".`;
+}
+
+const finding = ({ box, buttons, how }: { box: SpxField; buttons: Set<string>; how: string }): ValidationIssue => ({
+  rule: TWO_CONTROLS,
+  message:
+    `${quoted(buttons)} and the box "${box.title || box.field}" change the same text, but they do not agree. ${how} ` +
+    `Let the button change the box's own value ("adjust" or "set" on "${box.field}" in machine.controls) and show that, or keep only one of the two.`,
+});
