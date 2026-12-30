@@ -22,6 +22,7 @@ import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFla
 import { describeShotFailure, describeUnpressed, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
 import { markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo } from '../workspace.js';
 import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
+import { writeWholeFile } from '../wholeFile.js';
 
 const STATE_WORD: Record<string, string> = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', untested: 'UNTESTED' };
 /** How far the long-text check goes. Said beside its verdict: sessions read the bare PASS as "a long
@@ -270,7 +271,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       : { changes: [], zip: zipFile ? await bridge.exportPackage(template, thumbnail ? { thumbnail } : {}) : undefined };
     // The package as one file to hand over: the same bytes the folder now holds, and only when it passed.
     if (zipFile && zip && validation.ok && !rundownFailed) {
-      await fs.writeFile(path.resolve(zipFile), zip);
+      await writeWholeFile(path.resolve(zipFile), zip);
       report.zip = path.resolve(zipFile);
     }
     if (kept) report.regenerated = false;

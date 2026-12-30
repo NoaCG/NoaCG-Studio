@@ -284,17 +284,20 @@ jobs:
           node-version: 24
       - name: Refuse packages with a known serious fault, or that are not signed as npm got them
         run: |
-          for part in creator cli; do
-            (cd "$part" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund && npm audit --omit=dev --audit-level=high && npm audit signatures)
-          done
-      # An installed Creator installs only what this proves, and compares the name of this very file and branch with
-      # what it knows (creator/src/ours.mjs). The proof leaves a line in Sigstore's public log.
-      - name: Have GitHub's word that this workflow made the installer signed
+          check() { npm ci "$@" --ignore-scripts --no-audit --no-fund && npm audit --omit=dev --audit-level=high && npm audit signatures; }
+          (cd cli && check --omit=optional)
+          # As on Windows, because the installer carries a part that npm installs only there.
+          cd creator && check --os=win32 --cpu=x64
+          test -f node_modules/@koromix/koffi-win32-x64/package.json || { echo "::error::The part for Windows was not checked."; exit 1; }
+      # An installed Creator for Windows installs only what this proves, and compares the name of this very file and
+      # branch with what it knows (creator/src/ours.mjs). The Mac file has the same proof, for whoever wants to look.
+      # Each proof leaves a line in Sigstore's public log. Without both nothing is published.
+      - name: Have GitHub's word that this workflow made both files signed
         working-directory: creator
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          node scripts/prove.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-Setup.exe"
+          node scripts/prove.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-Setup.exe" "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-mac-arm64.zip"
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}

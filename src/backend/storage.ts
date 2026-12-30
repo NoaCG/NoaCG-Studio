@@ -101,6 +101,9 @@ export interface StoredRecord<T = unknown> {
   summary?: true;
 }
 
+/** A record with every file it needs, or the error that says why it has not. */
+export type FilledRecord = { record: StoredRecord } | { error: unknown };
+
 /**
  * The backend-agnostic storage contract. LocalStorageProvider implements it over localStorage;
  * Era 5.2 adds SupabaseProvider (Postgres + Storage). All methods are async so a network backend
@@ -116,6 +119,11 @@ export interface StorageProvider {
    *  assets still referenced, not restored). An id the backend no longer holds is simply absent.
    *  Required of a provider whose list() returns summaries. */
   getMany?(kind: SyncKind, ids: string[]): Promise<StoredRecord[]>;
+  /** The files of records already fetched (`getMany`), filled in from the backend's file store:
+   *  what `get` adds to a record, without reading the record again. One answer per record, in the
+   *  order asked: the whole record, or why it could not be completed. A pass reads its records
+   *  through `get` where a provider has none. */
+  withFiles?(records: readonly StoredRecord[]): Promise<FilledRecord[]>;
   /** `over`, when given, is the version (`updatedAt`) of the record the caller read on this side:
    *  the write lands only while this side still holds that version or this record's own, and is
    *  otherwise refused with a stale mark (`markPutStale`), writing nothing. */

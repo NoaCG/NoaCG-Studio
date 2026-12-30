@@ -1,8 +1,7 @@
 // covers: src/components/home/{PictureEditor,PictureSlot,CueEditor,ViewSettingsDialog}.tsx, src/components/fields/{useListRows.ts,typingFocus.ts,ListTable.tsx}
-// covers: src/preview/valuePlaces.ts, src/model/pictureTrial.ts, src/control/{listTable,listOrder}.ts
+// covers: src/preview/valuePlaces.ts, src/model/pictureChoice.ts, src/control/{listTable,listOrder}.ts
 //
-// TYPING ON THE PICTURE of the graphic in the cue editor, on trial in a tab opened with `?picture`:
-// the failure cases of docs/work-specs/type-on-graphic/spec.md. What must hold on air: a letter typed
+// TYPING ON THE PICTURE of the graphic in the cue editor: the failure cases of docs/work-specs/type-on-graphic/spec.md. What must hold on air: a letter typed
 // there is a draft like one typed in the boxes below, and it is never a key of the operator's.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -20,11 +19,7 @@ interface Change {
 }
 
 /** A graphic on air in a production, with its cue open and typed on its picture. */
-async function onAir(page: Page, name: string, change: Change = {}, trial = true, open = true) {
-  if (trial) {
-    await page.goto('/app?picture#/home');
-    await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 }); // the tab has noted the address
-  }
+async function onAir(page: Page, name: string, change: Change = {}, open = true) {
   await bootstrapGraphic(page, { name });
   await page.evaluate(async ({ fields = {}, html, js = '' }) => {
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
@@ -36,7 +31,7 @@ async function onAir(page: Page, name: string, change: Change = {}, trial = true
   await openProductionWithCurrent(page, 'Picture Night');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
-  if (trial && open && (await toggle(page).getAttribute('aria-pressed')) === 'false') await toggle(page).click();
+  if (open && (await toggle(page).getAttribute('aria-pressed')) === 'false') await toggle(page).click();
   const picture = page.getByTestId('picture-editor');
   return {
     air: page.frameLocator(`[data-testid="program-stage"] iframe[title="${name}"]`).locator('body'),
@@ -129,11 +124,17 @@ test('on a large screen the picture is no wider than the monitors, and one press
   await expect(on('Title')).toHaveValue('GROUP B');
 });
 
-test('without the trial address the cue editor has its boxes alone', async ({ page }) => {
+test('until it is asked for, the cue editor has its boxes alone and loads nothing of the picture', async ({ page }) => {
+  const loaded: string[] = [];
+  page.on('request', (request) => void (request.url().includes('PictureEditor') && loaded.push(request.url())));
   const { below, picture } = await onAir(page, 'House Standings', STANDINGS, false);
   await expect(below('Team, row 1')).toBeVisible();
+  await page.waitForTimeout(900);
   await expect(picture).toHaveCount(0);
-  await expect(page.getByTestId('picture-toggle')).toHaveCount(0);
+  expect(loaded).toEqual([]);
+  await toggle(page).click();
+  await expect(picture).toBeVisible();
+  expect(loaded).not.toEqual([]);
 });
 
 test('a box keeps the focus while its value is emptied and typed anew, so no letter is a verb', async ({ page }) => {
@@ -445,7 +446,7 @@ const place = (page: Page) => page.locator('.pic-editor');
 const toggle = (page: Page) => page.getByTestId('picture-toggle');
 
 test('a graphic opens on its picture by a press alone, is remembered, and View settings takes the button away', async ({ page, context }) => {
-  const { picture, air, below } = await onAir(page, 'House Standings', STANDINGS, true, false);
+  const { picture, air, below } = await onAir(page, 'House Standings', STANDINGS, false);
   await expect(toggle(page)).toHaveText('Edit on the graphic');
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
   await page.waitForTimeout(900); // a table opens nothing by itself
@@ -473,7 +474,7 @@ test('a graphic opens on its picture by a press alone, is remembered, and View s
   await page.reload();
   await opened(page);
   const other = await context.newPage();
-  await other.goto(page.url().replace('/app', '/app?picture'));
+  await other.goto(page.url());
   await opened(other);
   await other.close();
 
@@ -507,7 +508,7 @@ const followed = (page: Page, all: boolean) => page.evaluate(async (all) => {
 }, all);
 
 test('a field that gets a source leaves the picture, and the last one leaves its place as it is', async ({ page }) => {
-  const { on, below } = await onAir(page, 'Hairline', {}, true, false);
+  const { on, below } = await onAir(page, 'Hairline', {}, false);
   // A box below has the focus, so the place stands at the size of the whole canvas.
   await toggle(page).click();
   await below('F0 · Name').focus();
@@ -660,6 +661,23 @@ test('folding the fields starts no picture that has stopped', async ({ page }) =
   await expect(place(page).locator('iframe')).toHaveCount(0);
   await toggle(page).click(); // the button does
   await expect(place(page).locator('iframe')).toHaveCount(1);
+});
+
+test('the button moves no box when a value is typed on air, and a wide graphic stays on a phone’s page', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const { below } = await onAir(page, 'House Scorebug', {}, false);
+  const top = async () => (await page.locator('.pd-fields').boundingBox())!.y;
+  const before = await top();
+  await below('F0 · Team A').fill('ZZ');
+  await expect(page.getByTestId('cue-unsent')).toContainText('1 change');
+  expect(await top()).toBe(before);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await toggle(page).click();
+  await expect(page.getByTestId('picture-editor').locator('input').first()).toBeVisible();
+  const fields = (await page.locator('.pd-fields').boundingBox())!;
+  const shown = (await place(page).boundingBox())!;
+  expect(shown.x + shown.width).toBeLessThanOrEqual(fields.x + fields.width);
 });
 
 test('a picture whose first answer comes late is shown', async ({ page }) => {

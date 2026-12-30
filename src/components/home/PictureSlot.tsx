@@ -5,7 +5,6 @@
 // picture is loaded once its cue has been open for a moment: rows chosen quickly load nothing.
 
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { pictureTrial } from '../../model/pictureTrial';
 import { NOTHING, placeStyle, SILENT_WORDS, type PictureView } from './picturePlace';
 
 const PictureEditor = lazy(() => import('./PictureEditor'));
@@ -88,7 +87,6 @@ export class PictureSlot extends Component<Props, { failed: boolean }> {
   }
 
   render() {
-    if (!pictureTrial) return null;
     const { fields, template, onSilent } = this.props;
     // Every value got a source while the cue was open: its place stays, so nothing moves under a press.
     const words = this.state.failed ? 'The picture could not be shown. Change the values below.'

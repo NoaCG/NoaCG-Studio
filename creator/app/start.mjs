@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
+import { saveAll } from '../src/closing.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
@@ -160,7 +161,7 @@ export async function start(options = {}) {
   const reveal = options.reveal ?? ((file) => shell.showItemInFolder(file));
   const log = options.trial ? null : new Log({ folder: data, own: [`${ORIGIN}/`, pathToFileURL(path.join(HERE, '..')).href] });
   if (log) {
-    log.start({ version, build: build?.commit.slice(0, 7), system, release: process.getSystemVersion(), processor: process.arch });
+    log.start({ version, build: build?.commit.slice(0, 7), system, release: /^[\d.]*\d/.exec(process.getSystemVersion())?.[0], processor: process.arch });
     process.on('uncaughtExceptionMonitor', (error) => log.fault('program fault', error));
     process.on('unhandledRejection', (error) => { log.fault('program fault', Object(error)); console.warn(error); });
     app.on('child-process-gone', (_event, { type, reason }) => log.write('part died', { type: type.replaceAll(' ', '-'), reason }));
@@ -380,7 +381,12 @@ export async function start(options = {}) {
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
     auto: (on) => bench.setAuto(on === true),
-    news: async (what, on) => { await bench.setNews(String(what), on === true); if (what === 'updates') void updates.setAuto(on === true); return true; },
+    news: async (what, on) => {
+      // First, so that "off" counts at once, also when the disk does not take the choice.
+      if (what === 'updates') void updates.setAuto(on === true);
+      await bench.setNews(String(what), on === true);
+      return true;
+    },
     place: async (name) => { await bench.setPlace(String(name)); return true; },
     key: (id, on) => bench.setKey(String(id), on === true),
     /** The answers to a question of the agent's own, or null for none. */
@@ -461,13 +467,20 @@ export async function start(options = {}) {
   let closing = false;
   // The computer shuts down, or the person signs out: no time to install anything.
   let ending = false;
-  for (const what of ['query-session-end', 'session-end']) window.on(what, () => { ending = true; asking?.abort(); });
+  const shutdown = new AbortController();
+  /** The question about what could not be saved stands. */
+  let unsaved = false;
+  const shutsDown = () => { ending = true; asking?.abort(); if (closing) shutdown.abort(); };
+  for (const what of ['query-session-end', 'session-end']) window.on(what, shutsDown);
+  // Only Windows tells it to a window.
+  powerMonitor.on('shutdown', shutsDown);
   // Somebody works here again, so the computer did not shut down after all.
   window.on('focus', () => { if (!closing) ending = false; });
   window.on('close', (event) => {
-    if (closing) return;
+    // While it saves or asks, a second try to close does not go past that. A computer that shuts down does.
+    if (closing && ending) return;
     event.preventDefault();
-    void leave();
+    if (!closing) void leave();
   });
   const leave = async () => {
     if (asking) return;
@@ -478,6 +491,7 @@ export async function start(options = {}) {
     closing = true;
     // The question goes, and the window under it gets the focus: that is no person who works here again.
     if (yes === null) ending = true;
+    if (ending) shutdown.abort();
     place?.keep();
     dictation.close();
     window.hide();
@@ -485,10 +499,17 @@ export async function start(options = {}) {
     thumbnails.close();
     watch.close();
     studio.end();
-    // What an agent changed is still kept, but it cannot hold this up for ever.
-    const patience = new Promise((resolve) => setTimeout(resolve, 30_000, false));
+    // The window comes back for the question alone: everything in it has ended.
+    const askOn = async (question, signal) => {
+      unsaved = true;
+      window.show();
+      const on = await ask({ ...question, cancelId: 0, defaultId: 0, signal }).catch(() => false);
+      unsaved = false;
+      if (!window.isDestroyed()) window.hide();
+      return on;
+    };
     void (async () => {
-      const kept = await Promise.race([bench.end().catch(() => false), patience]);
+      const kept = await saveAll({ save: () => bench.end(), ask: askOn, shutdown: shutdown.signal });
       const restart = again;
       // Only when everything is on the disk. Opened again meanwhile, it opens at once instead.
       const runs = kept && !ending && await updates.install({ again: restart, wanted: () => !ending && again === restart }).catch(() => false);
@@ -497,7 +518,7 @@ export async function start(options = {}) {
       window.destroy();
     })();
   };
-  app.on('second-instance', () => { if (closing) { again = true; return; } if (window.isMinimized()) window.restore(); window.focus(); });
+  app.on('second-instance', () => { if (closing && !unsaved) { again = true; return; } if (window.isMinimized()) window.restore(); window.focus(); });
   app.on('window-all-closed', () => app.quit());
 
   if (!options.trial) {

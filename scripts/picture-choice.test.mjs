@@ -1,4 +1,4 @@
-// guards: src/model/pictureTrial.ts
+// guards: src/model/pictureChoice.ts
 //
 // WHICH GRAPHICS OPEN WITH THEIR PICTURE (docs/work-specs/type-on-graphic/spec.md, "When the picture
 // shows", rules 1 and 6): this browser's record, and what a press may change in it.
@@ -11,13 +11,12 @@ const store = () => {
   return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) };
 };
 const OPEN = 'noacg-picture-open';
-globalThis.location = { search: '' };
 let tabs = 0;
 /** A tab of the browser, loaded now; `session` is its own memory, kept over a reload. */
 const tab = async (browser, session = store()) => {
   globalThis.localStorage = browser;
   globalThis.sessionStorage = session;
-  return import(`../src/model/pictureTrial.ts?tab=${++tabs}`);
+  return import(`../src/model/pictureChoice.ts?tab=${++tabs}`);
 };
 
 test('a graphic is closed until it is opened, and is then remembered until it is closed', async () => {

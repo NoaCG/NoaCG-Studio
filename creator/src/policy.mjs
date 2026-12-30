@@ -27,15 +27,18 @@ export function realPlace(file) {
   }
 }
 
-/** Inside the project, links included. A dot folder or file (.git, .claude, .mcp.json) does not
- *  count: those can change what an agent is allowed to do. */
+/** A dot folder or file (.git, .claude, .mcp.json), and the folders that Antigravity takes like its dot folders
+ *  (src/brought.mjs): those can change what an agent is allowed to do. Windows leaves out dots and spaces at the end. */
+const SETTINGS = /^(\.|_agents?[. ]*$)/iu;
+
+/** Inside the project, links included. A place for an agent's settings does not count. */
 export function insideProject(project, file) {
   if (typeof file !== 'string' || !file || file.includes('\0')) return false;
   const root = fs.realpathSync.native(project);
   const relative = path.relative(root, realPlace(path.resolve(root, file)));
   if (path.isAbsolute(relative)) return false;
   const parts = relative.split(path.sep);
-  return !parts.some((part) => part.startsWith('.') || part.includes(':'));
+  return !parts.some((part) => SETTINGS.test(part) || part.includes(':'));
 }
 
 const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };

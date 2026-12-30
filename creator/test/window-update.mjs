@@ -32,7 +32,9 @@ const says = (text, button) => window.waitForFunction(([wanted, press]) => {
 const closing = () => new Promise((resolve) => { app.once('close', resolve); });
 const turn = async (on) => {
   await window.click('#settings');
-  await window.setChecked('#updates', on);
+  assert.equal(await window.isChecked('#updates'), !on);
+  // Not setChecked: a choice that the disk refuses goes back at once.
+  await window.click('#updates');
   await see(`settings ${on ? 'on' : 'off'}`);
   await window.click('#options button:has-text("Close")');
 };
@@ -150,6 +152,73 @@ try {
   await gone;
   assert.equal(installed().length, 2);
 
+  // As on a full disk, for the files of Creator and not for those of this test.
+  const full = (yes) => app.evaluate((_electron, on) => {
+    const files = process.getBuiltinModule('node:fs/promises');
+    globalThis.open ??= files.open;
+    files.open = on ? async (file, flags, ...more) => { if (flags === 'wx') throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); return globalThis.open(file, flags, ...more); } : globalThis.open;
+  }, yes);
+  const asks = (answers) => app.evaluate(({ app: electronApp, dialog, BrowserWindow }, all) => {
+    globalThis.asked = [];
+    dialog.showMessageBox = async (_window, { message, buttons, cancelId }) => {
+      const own = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:'));
+      const [press, room] = all.shift();
+      const files = process.getBuiltinModule('node:fs');
+      files.appendFileSync(`${process.env.CREATOR_TEST}/asked.txt`, `${message} ${buttons[cancelId]} ${own.isVisible()}\n`);
+      // Neither a close from outside nor Cmd+Q goes past the question.
+      own.close();
+      if (press === 'Try again') electronApp.quit();
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      if (own.isDestroyed()) files.appendFileSync(`${process.env.CREATOR_TEST}/asked.txt`, 'closed past the question\n');
+      if (room) process.getBuiltinModule('node:fs/promises').open = globalThis.open;
+      return { response: buttons.indexOf(press) };
+    };
+  }, answers);
+  const asked = () => { const said = fs.readFileSync(path.join(root, 'asked.txt'), 'utf8').trim().split('\n'); fs.rmSync(path.join(root, 'asked.txt')); return said; };
+  const NOT_SAVED = 'Not everything could be saved. Try again true';
+  const draft = async (text) => {
+    await open();
+    await says(READY, 'Restart now');
+    await window.click('#list li button >> nth=0');
+    await window.waitForSelector('#message:visible');
+    const was = await window.inputValue('#message');
+    if (text) { await full(true); await window.fill('#message', text); await window.waitForSelector('#notice:has-text("What you typed in the chat could not be saved")'); }
+    return was;
+  };
+
+  step('What cannot be saved brings the window back with a question. Closing anyway installs nothing');
+  await draft('This is lost');
+  await asks([['Try again'], ['Close anyway']]);
+  await app.close();
+  assert.deepEqual(asked(), [NOT_SAVED, NOT_SAVED]);
+  assert.equal(installed().length, 2);
+
+  step('With room again at "Try again" it is saved');
+  assert.notEqual(await draft('This stays'), 'This is lost');
+  online(false);
+  await asks([['Try again', true]]);
+  await app.close();
+  assert.deepEqual(asked(), [NOT_SAVED]);
+  online();
+  assert.equal(await draft(), 'This stays');
+
+  step('Turned off, automatic updates are off at once, also when the disk does not take the choice');
+  // The press on an update of before is forgotten, so that only the switch counts.
+  await full(false);
+  online(false);
+  await app.close();
+  fs.rmSync(path.join(root, 'data', 'update', 'known.json'), { force: true });
+  online();
+  await open();
+  await says(READY, 'Restart now');
+  await full(true);
+  await turn(false);
+  await says('Version 0.2.0 is out.', 'Update');
+  await asks([['Close anyway']]);
+  await app.close();
+  assert.deepEqual(asked(), [NOT_SAVED]);
+  assert.equal(installed().length, 2);
+
   step('Withdrawn since: the button installs nothing, and the line goes');
   await open();
   await says(READY, 'Restart now');
@@ -169,6 +238,8 @@ try {
   step('All of it went through.');
 } catch (error) {
   await see('fault').catch(() => {});
+  // A question can be open that nobody answers.
+  try { app.process().kill('SIGKILL'); } catch { /* it has ended */ }
   throw error;
 } finally {
   await app.close().catch(() => {});

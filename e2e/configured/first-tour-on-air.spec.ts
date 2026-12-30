@@ -30,6 +30,9 @@ test('publishing keeps the tour, and something on air ends it and keeps it away'
   test.setTimeout(240_000);
   await signIn(page);
   await page.keyboard.press('Escape');
+  // The tour opens by itself only for the account's one production, and another spec's may still be arriving:
+  // cleared before they are here, they would stay (#5207).
+  await page.evaluate(async () => { await (await __noacgImport('/src/backend/syncController.ts')).syncNow(); });
   await clearPublishedShows(page);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   // A test run notes nobody as new (FirstTour.tsx).

@@ -4,20 +4,8 @@
 
 import { loadPrefs, savePrefs } from './prefs.ts';
 
-const TRIAL = 'noacg-picture-trial';
 const OPEN = 'noacg-picture-open';
 const STOPPED = 'noacg-picture-stopped';
-
-/** On trial: shown only in a tab that was opened with `?picture` in the app's address. The tab remembers
- *  it, so a practice run started there, whose address carries nothing else, shows it too. */
-export const pictureTrial: boolean = (() => {
-  try {
-    if (new URLSearchParams(location.search).has('picture')) sessionStorage.setItem(TRIAL, '1');
-    return sessionStorage.getItem(TRIAL) !== null;
-  } catch {
-    return false;
-  }
-})();
 
 /** Read once: a change in another tab does not move this page under its operator. */
 let offered = loadPrefs().picture !== 'off';

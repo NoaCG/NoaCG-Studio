@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
+import { replaceWhole } from '../src/history.mjs';
 import { folderName } from '../src/projects.mjs';
 import { behind, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
@@ -682,7 +683,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const { file: name, bytes } = await bench.goesOut(String(graphic));
         const file = await where(name);
         if (!file) return false;
-        await fs.writeFile(file, bytes);
+        await replaceWhole(file, (name) => fs.writeFile(name, bytes));
         return path.basename(file);
       },
     },

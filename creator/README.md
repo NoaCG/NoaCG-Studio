@@ -119,12 +119,22 @@ agent made.
 ## The log
 
 `log.txt` in Creator's own folder, and `log-before.txt` when it was full, for a person who reports a fault. Nothing
-sends it. The privacy text promises that it holds no messages, names or files, so `src/log.mjs` takes only single
-words and numbers. Give it what Creator itself named, such as the kind of an agent or of a fault: a project
-called "Cup" is one word too. Of an error it keeps the kind and the places in Creator's own code, not the words.
+sends it. The privacy text promises that it holds no messages, names or files, so `src/log.mjs` writes a value only
+when it is in its list for that place, `KNOWN`. Everything else becomes `?`, also one short word: a project can be
+called "Cup". A new value has to be added there. Of an error it keeps the kind and the places in Creator's own code,
+not the words.
 
 When the page of the window dies, it loads again. The trial start of an update never does that, and it reads and
 writes neither the log nor the place of the window: a version that fails has to fail there.
+
+## Closing, and files that a person keeps
+
+What the disk refuses waits in `src/workbench.mjs` and goes along with the next write. `end()` tries it once more, can
+be asked again, and says whether everything is saved. Until then `src/closing.mjs` asks "Try again" or "Close anyway".
+A computer that shuts down is never held up.
+
+An export goes through `replaceWhole` in `src/history.mjs`, or through `cli/src/wholeFile.ts` when the command writes it:
+whole beside the earlier file, then in its place. Never write straight to a path that a person chose.
 
 ## Updates
 

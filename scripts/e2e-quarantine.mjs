@@ -485,13 +485,35 @@ export function slugOf(specs) {
 }
 
 /**
+ * The branch a store change goes on, and what origin holds for it. A request that was closed without
+ * merging is a no to what was known when it was closed. With `since`, the time the run behind this
+ * change began, a run that began after every such no is new evidence and gets a branch of its own
+ * (`<branch>-2` and on); without a readable time the no stands for the day the branch names.
+ */
+export function branchFor({ branch, since = '', git, gh }) {
+  for (let n = 1; ; n += 1) {
+    const name = n === 1 ? branch : `${branch}-${n}`;
+    const state = alreadyQueued(name, git, gh);
+    if (state.state !== 'closed' || !(Date.parse(since) > Date.parse(state.pr.closedAt))) return { branch: name, state };
+  }
+}
+
+/** When a workflow run was created, '' when it cannot be read. A re-run keeps its first time. */
+export function runCreatedAt(runUrl, gh) {
+  const [, repo, id] = /github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)/.exec(runUrl) ?? [];
+  if (!id) return '';
+  const res = gh(['api', `repos/${repo}/actions/runs/${id}`, '--jq', '.created_at'], { allowFailure: true });
+  return res.status === 0 ? res.out.trim() : '';
+}
+
+/**
  * Commit a store change on a fresh branch off origin/main and queue it. `mutate` returns the next
  * store; a store that comes back unchanged is a landing that already happened (the same spec was
  * entered or released by an earlier run), reported and not committed. Returns the pull request,
  * or `{ skipped: reason }`.
  */
-export function queueStoreChange({ branch, title, body, mechanism, runUrl, mutate, git = spawnRunner('git'), gh = spawnRunner('gh'), file = STORE_PATH }) {
-  const state = alreadyQueued(branch, git, gh);
+export function queueStoreChange({ branch: wanted, title, body, mechanism, runUrl, since, mutate, git = spawnRunner('git'), gh = spawnRunner('gh'), file = STORE_PATH }) {
+  const { branch, state } = branchFor({ branch: wanted, since, git, gh });
   if (state.state === 'open') return { skipped: `already queued as ${state.pr.url}` };
   if (state.state === 'closed') return { skipped: `${state.pr.url} was closed without merging - a person said no` };
   git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
@@ -756,7 +778,7 @@ export function parseArgs(argv) {
  * to the store at this commit (so a no-op is reported rather than committed), and the branch,
  * title and body are the landing's. Returns the exit code.
  */
-function applyStoreChange({ queue, branch, title, body, mechanism, runUrl, mutate, describe }) {
+function applyStoreChange({ queue, branch, title, body, mechanism, runUrl, since, mutate, describe }) {
   if (!queue) {
     const before = readStore();
     const after = mutate(before);
@@ -771,7 +793,7 @@ function applyStoreChange({ queue, branch, title, body, mechanism, runUrl, mutat
   // The landing queues with the bot's App token when the workflow passes one (NOACG_BOT_GH_TOKEN),
   // so the step's own GH_TOKEN can stay the workflow token, which may write issues.
   const gh = spawnRunner('gh', { token: process.env.NOACG_BOT_GH_TOKEN ?? '' });
-  const result = queueStoreChange({ branch, title, body, mechanism, runUrl, mutate, gh });
+  const result = queueStoreChange({ branch, title, body, mechanism, runUrl, since, mutate, gh });
   console.log(result.skipped ? `quarantine: ${result.skipped}` : `quarantine: queued ${result.url}`);
   return 0;
 }
@@ -908,6 +930,7 @@ function main(argv) {
       ].join('\n'),
       mechanism: `quarantine entry for ${targets.join(', ')}`,
       runUrl,
+      since: queue ? runCreatedAt(runUrl, spawnRunner('gh')) : '',
       mutate: (store) => enter(store, targets, { date, run: runUrl }).store,
       describe: `entered ${targets.join(', ')}`,
     });

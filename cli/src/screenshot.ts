@@ -29,6 +29,7 @@ import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
 import { readTexts, settledTexts, type TextRead } from './pictureText.js';
 import { readStandings, standingsProblem } from './standings.js';
+import { writeWholeFile } from './wholeFile.js';
 
 export interface ShotOptions {
   width?: number;
@@ -75,7 +76,7 @@ async function keep(bench: BenchContext, image: Uint8Array, outPath: string | un
   bench.unbroken();
   if (!outPath) return;
   await fs.mkdir(path.dirname(outPath), { recursive: true });
-  await fs.writeFile(outPath, image);
+  await writeWholeFile(outPath, image);
 }
 
 /** The image type of frame bytes, read off the bytes themselves. */

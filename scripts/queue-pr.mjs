@@ -92,7 +92,7 @@ export function branchExistsOnOrigin(branch, git) {
 
 /** The pull request for a branch in one state (`open` or `closed`), or null. */
 export function pullRequestFor(branch, gh, state = 'open') {
-  const res = gh(['pr', 'list', '--head', branch, '--base', 'main', '--state', state, '--json', 'number,url,mergedAt', '--limit', '1'], { allowFailure: true });
+  const res = gh(['pr', 'list', '--head', branch, '--base', 'main', '--state', state, '--json', 'number,url,mergedAt,closedAt', '--limit', '1'], { allowFailure: true });
   if (res.status !== 0) return null;
   try {
     return JSON.parse(res.out)[0] ?? null;
