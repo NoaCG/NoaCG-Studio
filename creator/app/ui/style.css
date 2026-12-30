@@ -29,6 +29,7 @@ header { flex: none; height: 48px; display: flex; align-items: center; gap: 8px;
 header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #home { padding: 4px 8px 4px 4px; }
 #notice { flex: none; padding: 8px 16px; background: var(--amber-ground); border-bottom: 1px solid var(--amber-edge); }
+#notice button { margin-left: 12px; padding: 3px 10px; }
 #release { flex: none; display: flex; align-items: center; gap: 12px; padding: 5px 16px; border-bottom: 1px solid var(--line); color: var(--mid); font-size: 13px; }
 #release button { padding: 3px 10px; }
 #release.bad { background: var(--amber-ground); border-bottom-color: var(--amber-edge); color: var(--text); }

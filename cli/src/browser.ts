@@ -41,24 +41,31 @@ const LIMITS = [
 /** Launch (once) the Chromium the CLI drives: NOACG_BROWSER, else the system Chrome/Edge, else
  *  a Playwright-installed Chromium. Calls that come while it starts wait for the same one: a second
  *  would be out of reach of `closeBrowser`. */
-export async function launchBrowser(): Promise<Browser> {
-  return browser ?? (launching ??= launch().finally(() => { launching = null; }));
+export async function launchBrowser(limits = START_MS): Promise<Browser> {
+  return browser ?? (launching ??= launch(limits).finally(() => { launching = null; }));
 }
+
+/** So long a browser may take until it answers, and so long when it is started once more. The slowest very first
+ *  start on ten fresh Windows computers took at most 16 s. */
+const START_MS = { first: 30_000, again: 60_000 };
 
 /** A browser that is on this computer and did not start: installing one would not help. */
 export class BrowserDidNotStart extends Error {
   readonly said: string;
-  constructor(label: string, details: string) {
-    const said = `${label} is installed but could not start here. A sandbox around the agent usually does this.`;
-    super(`${said} Run the command outside it, with the user's permission.\n${details}`);
+  /** What helps, when `what` is to be done again. */
+  readonly way: (what: string) => string;
+  constructor(label: string, details: string, silent = false) {
+    const said = `${label} is installed but could not start here. ${silent ? 'It started and did not answer.' : 'A sandbox around the agent usually does this.'}`;
+    super(`${said} ${silent ? 'Close other programs or restart the computer, then try again.' : "Run the command outside it, with the user's permission."}\n${details}`);
     this.said = said;
+    this.way = (what) => (silent ? `Close other programs or restart the computer, then run ${what} again.` : `Ask the user to let \`noacg ${what}\` run outside it, then run ${what} again.`);
   }
 }
 
 /** Playwright's ways to say that a browser is not on this computer. */
 const NOT_FOUND = /is not found at|Executable doesn't exist|is not supported on/;
 
-async function launch(): Promise<Browser> {
+async function launch(limits: typeof START_MS): Promise<Browser> {
   // The one place Playwright is genuinely needed, so the one place it is loaded.
   const { chromium } = await import('playwright-core');
   const exe = browserExecutable();
@@ -69,25 +76,38 @@ async function launch(): Promise<Browser> {
         { label: 'Microsoft Edge', opts: { channel: 'msedge' } },
         { label: 'Chromium (Playwright)', opts: {} },
       ];
-  const errors: Array<{ label: string; said: string }> = [];
+  const errors: Array<{ label: string; said: string; silent: boolean }> = [];
+  // Playwright ends a browser that is over its time, and none but the one it started itself. It first asks
+  // for up to half a minute, and a process that ends before that kills it (`browserLeft`).
+  const start = (opts: LaunchOptions, timeout: number) => chromium.launch({ headless: true, args: LIMITS, ...opts, timeout });
+  const silent = (e: unknown) => {
+    const was = e instanceof Error && e.name === 'TimeoutError';
+    left ||= was;
+    return was;
+  };
   for (const attempt of attempts) {
     try {
-      browser = await chromium.launch({ headless: true, args: LIMITS, ...attempt.opts });
+      browser = await start(attempt.opts, limits.first).catch((e) => {
+        // Once in all: who waits for this must not wait twice for every browser on the computer.
+        if (!silent(e) || errors.some((one) => one.silent)) throw e;
+        process.stderr.write(`Browser: ${attempt.label} did not answer within ${limits.first / 1000} s, so it is started once more\n`);
+        return start(attempt.opts, limits.again);
+      });
       launchedWith = attempt.label;
       return browser;
     } catch (e) {
-      errors.push({ label: attempt.label, said: e instanceof Error ? e.message.split('\n')[0] : String(e) });
+      errors.push({ label: attempt.label, said: e instanceof Error ? e.message.split('\n')[0] : String(e), silent: silent(e) });
     }
   }
   throw noBrowser(errors, !!exe);
 }
 
 /** Why no browser started. `named`: NOACG_BROWSER, which may name a file that is no browser, so only
- *  the known ones count as installed. Pure. */
-export function noBrowser(errors: ReadonlyArray<{ label: string; said: string }>, named: boolean): Error {
+ *  the known ones and one that ran without a word count as installed. Pure. */
+export function noBrowser(errors: ReadonlyArray<{ label: string; said: string; silent?: boolean }>, named: boolean): Error {
   const details = errors.map((e) => `  - ${e.label}: ${e.said}`).join('\n');
-  const installed = named ? undefined : errors.find((e) => !NOT_FOUND.test(e.said));
-  if (installed) return new BrowserDidNotStart(installed.label, details);
+  const installed = errors.find((e) => e.silent || (!named && !NOT_FOUND.test(e.said)));
+  if (installed) return new BrowserDidNotStart(installed.label, details, installed.silent);
   return new Error(
     'No Chromium found to run the bench in. Install Google Chrome or Microsoft Edge, run ' +
       `\`npx playwright install chromium\`, or point NOACG_BROWSER at a Chromium executable.\n${details}`,

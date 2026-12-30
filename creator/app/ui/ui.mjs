@@ -39,7 +39,7 @@ const act = (name, ...args) => told(() => creator.do(name, ...(name === 'send' ?
 /** Does something, and shows what went wrong. */
 async function told(work) {
   try {
-    own = null;
+    own = unmade = null;
     return await work();
   } catch (error) {
     own = error.message;
@@ -950,6 +950,11 @@ let first = null;
 let late = false; // the agents' programs took too long to say anything
 let began = false; // the first show was asked for
 let making = false; // and is not there yet
+let unmade = null; // why it did not come
+function makeFirst() {
+  began = making = true;
+  void act('begin').finally(() => { making = false; unmade = own; draw(); if (unmade) by('notice').querySelector('button')?.focus(); });
+}
 function goTo(where) {
   first = where;
   draw();
@@ -1018,7 +1023,7 @@ function draw() {
   first = chooseFirst(view, first, late);
   const needed = first === 'agents';
   // The very first start: a finished show opens by itself.
-  if (first === 'projects' && view.begins && !began) { began = true; making = true; void act('begin').finally(() => { making = false; draw(); }); }
+  if (first === 'projects' && view.begins && !began) makeFirst();
   by('wait').hidden = Boolean(project) || (Boolean(first) && !making);
   by('needed').hidden = !needed;
   by('projects').hidden = Boolean(project) || first !== 'projects' || making;
@@ -1045,7 +1050,8 @@ function draw() {
   }
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
-  by('notice').textContent = notice ?? '';
+  const failed = Boolean(own) && own === unmade;
+  if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
   by('version').textContent = `Version ${view.version}`;
   const { newer, withdrawn } = view.release;
   by('release').hidden = !newer && !withdrawn;

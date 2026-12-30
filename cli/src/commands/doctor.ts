@@ -91,14 +91,14 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   report.mcpPlugins = plugins.filter((p) => p.kind === 'mcp');
   const copies = folderSkills();
   report.skillFolders = copies;
-  let didNotStart: string | undefined;
+  let didNotStart: BrowserDidNotStart | undefined;
   try {
     await launchBrowser();
     report.browser = browserLabel();
   } catch (e) {
     report.browser = null;
     report.browserError = e instanceof Error ? e.message : String(e);
-    if (e instanceof BrowserDidNotStart) didNotStart = e.said;
+    if (e instanceof BrowserDidNotStart) didNotStart = e;
   }
   if (report.browser) {
     try {
@@ -163,7 +163,7 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
       : named
         ? `NOT READY: NOACG_BROWSER (${named}) does not start a browser. Point it at a Chromium executable, or unset it to use Google Chrome or Microsoft Edge, then run doctor again.`
         : didNotStart
-          ? `NOT READY: ${didNotStart} Ask the user to let \`noacg doctor\` run outside it, then run doctor again.`
+          ? `NOT READY: ${didNotStart.said} ${didNotStart.way('doctor')}`
           : 'NOT READY: no browser to drive. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER to a Chromium executable, then run doctor again.',
   );
   return EXIT_USAGE;

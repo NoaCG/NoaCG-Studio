@@ -12,6 +12,8 @@ internal names.
 
 ## Unreleased
 
+- **A browser that hangs while it starts no longer holds a command for three minutes.** It is closed after 30 seconds and
+  started once more, with a line that says so. If it stays silent for another minute, the command ends and says what to do.
 - **The next competitor also starts at their own time when the last clock ran out by itself.** On a clock with
   `data-new-run`, the next cue showed the last one's 0:00 until Reset was pressed. NoaCG now starts it over, as it did
   for a clock somebody stopped. The guide no longer asks for Reset there. A graphic you already have needs no change;
