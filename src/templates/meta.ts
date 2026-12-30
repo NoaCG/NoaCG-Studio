@@ -70,10 +70,10 @@ export const TYPE_META: Record<string, DeclaredTemplateMeta> = {
   },
   'live-bug': {
     category: 'bug', subtype: 'live', structures: ['corner-chip', 'single-line'],
-    // The three mode words are operator copy, not three separate meanings: each is the
+    // The mode words are operator copy, not separate meanings: each is the
     // headline this bug shows while it is in that state.
     semantics: {
-      status: 'headline', liveWord: 'headline', replayWord: 'headline', standbyWord: 'headline',
+      status: 'headline', replayWord: 'headline', standbyWord: 'headline',
     },
     // The machine's three modes are the graphic's point — see identityBugs.ts.
     extraCapabilities: ['operator-states'],
