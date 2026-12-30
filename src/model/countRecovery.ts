@@ -21,15 +21,18 @@ export interface CountState {
   h: boolean;
   /** The field text it was derived from, so the data written after it moves it only if it differs. */
   f: string | null;
+  /** The minute presses whose length has not come yet, in seconds; left out when there are none. */
+  o?: number[];
 }
 
 /** A count as a graphic answered it or a report banked it, or null for anything else. */
 export function countState(value: unknown): CountState | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { s, d, l, a, h, f } = value as Record<string, unknown>;
+  const { s, d, l, a, h, f, o } = value as Record<string, unknown>;
   if (s !== 'run' && s !== 'held' && s !== 'out') return null;
   if (!Number.isFinite(d) || !Number.isFinite(l)) return null;
-  return { s, d: d as number, l: l as number, a: Number.isFinite(a) ? (a as number) : 0, h: h === true, f: typeof f === 'string' ? f : null };
+  const owed = Array.isArray(o) ? o.filter((seconds): seconds is number => Number.isFinite(seconds)) : [];
+  return { s, d: d as number, l: l as number, a: Number.isFinite(a) ? (a as number) : 0, h: h === true, f: typeof f === 'string' ? f : null, ...(owed.length > 0 ? { o: owed } : {}) };
 }
 
 /** The same two halves inside a graphic's document (ES5, the engine CasparCG 2.3 embeds): what the
@@ -41,12 +44,14 @@ export const COUNT_RECOVERY_JS = `function noacgCountNow() {
       : typeof clockPaused !== 'undefined' && clockPaused ? 'held'
       : typeof clockFinished !== 'undefined' && clockFinished ? 'out' : null;
     if (!s) return null;
-    return {
+    var count = {
       s: s, d: s === 'run' ? clockDeadline : 0, l: s === 'held' ? clockSecondsLeft : 0,
       a: typeof clockAdded === 'number' ? clockAdded : 0,
       h: typeof clockHeldOut !== 'undefined' && clockHeldOut === true,
       f: typeof clockArmedFrom === 'string' ? clockArmedFrom : null
     };
+    if (typeof clockOwed !== 'undefined' && clockOwed.length) count.o = clockOwed.slice();
+    return count;
   }
   function noacgCountBack(c) {
     if (!c || typeof c.d !== 'number' || typeof c.l !== 'number' || !noacgHasCount()) return;
@@ -77,6 +82,7 @@ export const COUNT_RECOVERY_JS = `function noacgCountNow() {
     } else return;
     if (typeof clockAdded !== 'undefined' && c.s !== 'out') clockAdded = typeof c.a === 'number' ? c.a : 0;
     if (typeof clockArmedFrom !== 'undefined' && typeof c.f === 'string') clockArmedFrom = c.f;
+    if (typeof clockOwed !== 'undefined') clockOwed = c.o ? c.o.slice() : [];
     // The time it ran on while nothing painted it is counted here, a count that has ended included.
     if (c.s !== 'run') renderClock();
     else if (c.d <= Date.now()) noacgCountEnded();

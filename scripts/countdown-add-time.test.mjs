@@ -379,6 +379,28 @@ test('a carried length through a rebuild: before the report and after it', () =>
   assert.equal(q.shows, '3:05');
 });
 
+test('a shared length through a rebuild between the presses and their rows: the rows still move nothing', () => {
+  const p = page();
+  at210(p);
+  p.run('addClockMinute()');
+  p.run('addClockMinute()');
+  const q = rebuilt(p, 5000);
+  assert.equal(q.shows, '4:05');
+  for (const length of ['5', '6']) q.update('f1', length);
+  assert.equal(q.shows, '4:05');
+  q.update('f1', '7');
+  assert.equal(q.shows, '5:05');
+  // Run out by the presses: the rows bring no time back.
+  const out = page({ minutes: '3' });
+  out.run('startClock()');
+  out.advance(110_000);
+  out.run('removeClockMinute()');
+  out.run('removeClockMinute()');
+  const back = rebuilt(out, 5000, { minutes: '3' });
+  for (const length of ['2', '1']) back.update('f1', length);
+  assert.equal(back.shows, '0:00');
+});
+
 test('+1 min while held moves the held time; on a count that ran out it counts the minute', () => {
   const p = page();
   at210(p);

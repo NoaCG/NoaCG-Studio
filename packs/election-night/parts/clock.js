@@ -366,7 +366,7 @@ function resumeClock() {
 
 // The machine runs a press's call a frame after the press lands. What comes in the same frame, as
 // everything does when an output starts again, cut the minute off or gave it another press's length.
-// So each press, and a Take or Out just before it, runs its first calls before whatever comes next.
+// So each press, and a Take just before it, runs its first calls before whatever comes next.
 if (typeof noacgDispatch === 'function') {
   var clockDispatch = noacgDispatch;
   var clockCallsNow = function () {
