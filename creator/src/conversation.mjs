@@ -217,6 +217,8 @@ export class Conversation {
   /** The graphics that an agent had changed when Creator was closed in the middle of it. */
   interrupted = [];
   #saving = Promise.resolve();
+  /** The disk did not take the last of what was said. */
+  #unsaved = false;
   #soon = null;
   #running = Promise.resolve();
   /** Ends the wait for an agent that is still starting. */
@@ -245,14 +247,16 @@ export class Conversation {
    * @param {() => { names: string[], elsewhere: Record<string, object> }} [options.known] the graphics by their folders, and those that were made elsewhere
    * @param {(name: string) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now, for the agent
    * @param {() => Promise<{ rules: string[], agreed: boolean }|null>} [options.house] the project's house rules as they are now
+   * @param {object[]} [options.unkept] what was said, when the disk did not take it as the project was closed
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, onChange = () => {} }) {
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
     Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
     this.#bare = new Set(bare);
     this.#byHand = byHand;
     this.#looks = new Looks(project);
-    try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
+    this.#unsaved = Boolean(unkept);
+    try { this.entries = unkept ?? JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
   }
 
@@ -1077,9 +1081,21 @@ export class Conversation {
   #save() {
     clearTimeout(this.#soon);
     this.#soon = null;
-    const saved = this.#saving.then(() => writeWhole(this.file, JSON.stringify(this.entries)));
+    const saved = this.#saving.then(async () => {
+      this.#unsaved = true;
+      await writeWhole(this.file, JSON.stringify(this.entries));
+      this.#unsaved = false;
+    });
     this.#saving = saved.catch(() => {});
     return saved;
+  }
+
+  /** Tries once more what the disk did not take.
+   *  @returns {Promise<boolean>} whether everything that was said is on it */
+  async keep() {
+    await this.#saving;
+    if (this.#soon || this.#unsaved) await this.#save().catch(() => {});
+    return !this.#unsaved;
   }
 
   #graphics() { return this.known().names; }

@@ -679,7 +679,11 @@ test('the end tells when a message on its way could not be kept', async () => {
   go.resolve();
   assert.equal(await ended, false);
   await sent;
+  // Asked again, it is not saved only because its project was let go.
+  assert.equal(await bench.end(), false);
+  bench.projects.update = update;
   assert.equal(await bench.end(), true);
+  assert.deepEqual((await bench.projects.list())[0].later.map(({ text }) => text), ['Hello']);
 });
 
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
@@ -930,6 +934,93 @@ test('what was typed below a picture is kept with its project, also right before
   bench = make();
   await bench.open(id);
   assert.deepEqual(['strap', 'clock', 'bug', 'other'].map((name) => bench.typedIn(name).fields), [said('Dan'), { f0: { value: '9:00', was: '10:00' } }, {}, {}]);
+});
+
+test('an unsent message whose write failed is not lost, in the project or after closing', async () => {
+  const id = await open();
+  const back = fullDisk();
+  try {
+    bench.keepDraft(id, 'Make a lower');
+    await until(async () => (await bench.view()).notice === 'What you typed in the chat could not be saved. Is the disk full?');
+    assert.equal(await bench.end(), false);
+    assert.equal(await bench.end(), false);
+  } finally { back(); }
+  assert.equal(await bench.end(), true);
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, 'Make a lower');
+  // Left and opened again before anything could be written.
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  projects.update = async (of, change) => { if ('draft' in change) throw new Error('EBUSY'); return update(of, change); };
+  bench.keepDraft(id, 'Make a lower third');
+  await bench.close();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, 'Make a lower third');
+  bench.keepDraft(id, '');
+  projects.update = update;
+  assert.equal(await bench.end(), true);
+  assert.equal((await projects.list())[0].draft, '');
+});
+
+test('what was said is not lost when its file could not be written at the end', async () => {
+  const id = await open();
+  await bench.send('Hello');
+  const count = (await bench.view()).entries.length;
+  const { open: real } = files;
+  const file = path.join(root, 'data', 'projects', id, 'conversation.json');
+  files.open = async (at, ...more) => { if (String(at).startsWith(file)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(at, ...more); };
+  try {
+    await bench.send('And now this');
+    await bench.close();
+    // It is still there when the project is opened again, and still not saved.
+    await bench.open(id);
+    assert.ok((await bench.view()).entries.length > count);
+    assert.equal(await bench.end(), false);
+    assert.equal(await bench.end(), false);
+  } finally { files.open = real; }
+  assert.equal(await bench.end(), true);
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).some(({ text }) => text === 'And now this'));
+});
+
+test('a choice that could not be saved is tried again at the end', async () => {
+  await open();
+  const back = fullDisk();
+  try {
+    await assert.rejects(bench.setNews('sounds', false));
+    assert.equal(await bench.end(), false);
+  } finally { back(); }
+  assert.equal(await bench.end(), true);
+  bench = make();
+  assert.equal((await bench.choicesRead()).sounds, false);
+});
+
+test('a message that waited for the disk does not return when it was taken back since', async () => {
+  const id = await open();
+  const reached = Promise.withResolvers();
+  const go = Promise.withResolvers();
+  const { brand, take } = bench.own;
+  let taken = false;
+  bench.own.take = async (project) => { const material = await take.call(bench.own, project); taken = true; return material; };
+  bench.own.brand = async (project) => { if (taken) { reached.resolve(); await go.promise; } return brand.call(bench.own, project); };
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  const sent = bench.send('Hello');
+  await reached.promise;
+  const ended = bench.end();
+  await wait(20);
+  projects.update = async (of, change) => { if (change.later) throw new Error('ENOSPC'); return update(of, change); };
+  go.resolve();
+  await sent;
+  assert.equal(await ended, false);
+  Object.assign(bench.own, { brand, take });
+  await bench.open(id);
+  const [{ id: message, text }] = (await bench.view()).later;
+  assert.equal(text, 'Hello');
+  projects.update = update;
+  assert.equal(await bench.takeBack(message), 'Hello');
+  assert.equal(await bench.end(), true);
+  assert.deepEqual((await projects.list())[0].later, []);
 });
 
 test('words whose write failed late never come over the newer ones', async () => {

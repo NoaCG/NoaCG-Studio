@@ -88,8 +88,11 @@ export class Workbench {
    *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
   #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, updates: false, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
-  /** Whether a message could not be kept while everything ended. */
-  #lost = false;
+  /** What the disk did not take yet, beside `#drafts`: whether it is the choices, the projects with a message that waits,
+   *  and the conversations of projects that were closed. */
+  #unchosen = false;
+  #owing = new Map();
+  #unkept = new Map();
 
   /**
    * @param {object} options
@@ -351,9 +354,15 @@ export class Workbench {
     this.#choices = { ...this.#choices, ...change };
     this.onChange();
     // One after the other: of two choices in the same instant the older one could be the last on the disk.
-    const kept = this.#keeping.then(() => writeWhole(this.#choicesFile, JSON.stringify(this.#choices)));
+    const kept = this.#keeping.then(() => this.#writeChoices());
     this.#keeping = kept.catch(() => { /* told to the one who chose */ });
     await kept;
+  }
+
+  async #writeChoices() {
+    this.#unchosen = true;
+    await writeWhole(this.#choicesFile, JSON.stringify(this.#choices));
+    this.#unchosen = false;
   }
 
   /** Whether agents review their own steps in this project: its own choice, or the one for all. Not beside a
@@ -549,18 +558,21 @@ export class Workbench {
   open(id) { return this.#through(() => (this.#open?.project.id === id ? null : this.#enter(id))); }
   /** Back to the list. An agent that works goes on. */
   close() { return this.#through(() => this.#leave()); }
-  /** Ends everything, before the window closes. What agents changed is kept.
+  /** Ends everything, before the window closes. What agents changed is kept. It can be asked again: what the disk did
+   *  not take is tried once more then.
    *  @returns {Promise<boolean>} whether everything is on the disk */
   async end() {
-    this.#lost = false;
-    const before = await this.#writeDrafts();
+    await this.#writeDrafts();
     await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
       await this.own.photoshop.settled();
     });
+    for (const [id, talk] of this.#unkept) if (await talk.keep()) this.#unkept.delete(id);
+    await this.#keeping;
+    if (this.#unchosen) await this.#writeChoices().catch(() => { /* it stays unchosen */ });
     // The page can have said something meanwhile.
-    return await this.#writeDrafts() && before && !this.#lost;
+    return await this.#writeDrafts() && !this.#unkept.size && !this.#unchosen;
   }
 
   async #enter(id) {
@@ -576,6 +588,14 @@ export class Workbench {
     const { project, history } = await this.projects.open(id);
     // What is known here is newer than the disk, where the last write may have failed.
     if (!this.#typed.has(id)) this.#typed.set(id, typedOf(project[REMEMBERED.typed]));
+    const { draft } = this.#drafts.get(id) ?? {};
+    if (draft !== undefined) project.draft = draft;
+    if (this.#owing.has(id)) {
+      project.later = this.#owing.get(id).later;
+      this.#owing.set(id, project);
+    }
+    const unkept = this.#unkept.get(id);
+    this.#unkept.delete(id);
     const open = { project, opened: randomUUID(), words: new Map(), goes: new Set(), stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
@@ -589,6 +609,7 @@ export class Workbench {
       project: project.folder,
       history,
       file: path.join(this.projects.data, id, 'conversation.json'),
+      unkept: unkept?.entries,
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
       brought: (agent) => this.#brought(project, agent),
       undecided: ({ id }) => {
@@ -656,6 +677,7 @@ export class Workbench {
     await open.delivery;
     await open.stage.close();
     this.#alive.delete(open.project.id);
+    if (!await open.talk.keep()) this.#unkept.set(open.project.id, open.talk);
   }
 
   /** Work with the agent. A project that nobody looks at is let go when the last of it is done. */
@@ -815,7 +837,10 @@ export class Workbench {
   /** A message that did not go out waits in its project. */
   async #keep({ project }, message) {
     project.later = [message, ...project.later ?? []];
-    await this.projects.update(project.id, { later: project.later }).catch((error) => { this.#lost = true; throw error; });
+    await this.projects.update(project.id, { later: project.later }).catch(() => {
+      this.#owing.set(project.id, project);
+      this.#say(this.#unsaved(this.#open?.project.id));
+    });
     this.onChange();
   }
 
@@ -864,9 +889,10 @@ export class Workbench {
 
   /** What to say where typed words wait for a disk that took no write. `id` is the project on the screen, if any. */
   #unsaved(id) {
-    const waiting = [...this.#drafts].filter(([, change]) => change[REMEMBERED.typed]).map(([of]) => of);
+    const waiting = [...new Set([...this.#drafts.keys(), ...this.#owing.keys()])];
     if (!waiting.length) return null;
-    return `What you typed ${id && !waiting.includes(id) ? 'in another project' : 'below the picture'} could not be saved. Is the disk full?`;
+    const where = id && !waiting.includes(id) ? 'in another project' : waiting.some((of) => this.#drafts.get(of)?.[REMEMBERED.typed]) ? 'below the picture' : 'in the chat';
+    return `What you typed ${where} could not be saved. Is the disk full?`;
   }
 
   #later(id, change) {
@@ -884,13 +910,13 @@ export class Workbench {
       const all = [...this.#drafts];
       this.#drafts.clear();
       let kept = true;
-      await Promise.allSettled(all.map(([id, change]) => this.projects.update(id, change).catch(() => {
-        kept = false;
-        if (!change[REMEMBERED.typed]) return;
-        // As on a full disk. The next write takes them along, and the last one is when Creator closes.
-        this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
-        this.#say(this.#unsaved(this.#open?.project.id));
-      })));
+      // As on a full disk. The next write takes them along, and the last one is when Creator closes.
+      const waits = () => { kept = false; this.#say(this.#unsaved(this.#open?.project.id)); };
+      await Promise.allSettled([
+        ...all.map(([id, change]) => this.projects.update(id, change).catch(() => { this.#drafts.set(id, { ...change, ...this.#drafts.get(id) }); waits(); })),
+        // The list as it is now: a message that was sent or taken back since does not return.
+        ...[...this.#owing].map(([id, project]) => this.projects.update(id, { later: project.later }).then(() => { if (this.#owing.get(id) === project) this.#owing.delete(id); }, waits)),
+      ]);
       return kept;
     });
     return this.#drafted;
