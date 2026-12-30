@@ -11,7 +11,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
 import type { OgrafUsageLabel } from './_ografBuild';
-import { bootstrapGraphic, openExportWindow } from './_create';
+import { bootstrapGraphic, openExportWindow, zipExportButton } from './_create';
 import JSZip from 'jszip';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import nodePath from 'node:path';
@@ -39,7 +39,7 @@ async function downloadTarget(page: Page, label: string, ografUsage?: 'Live' | '
   }
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: /Validate & download/ }).click(),
+    (await zipExportButton(page)).click(),
   ]);
   return JSZip.loadAsync(readFileSync(await download.path()));
 }
@@ -235,6 +235,87 @@ test('html overlay: self-contained, autoplays with the Data panel values, contro
     .poll(async () => view.locator('.lower-third').evaluate((el) => getComputedStyle(el).opacity))
     .toBe('1'); // play() ran on load
   await view.close();
+});
+
+test('html overlay: one page to drag into OBS, alone on disk, whole on a canvas of any size (#5072)', async ({ page }, testInfo) => {
+  // A dropped file gets a page the size of OBS's canvas, not the size the graphic is drawn for.
+  // Editorial Desk measures in viewport units, the quiz board fits its text as it loads.
+  // The credits board shrinks a long list to the page's height, which has to be the design's.
+  for (const name of ['Editorial Desk', 'Arena Quiz', 'Thank You Wall']) {
+    await bootstrapGraphic(page, { name });
+    if (name === 'Thank You Wall') {
+      await page.evaluate(async () => {
+        const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+        const store = useTemplateStore.getState();
+        const list = store.template.fields.find((f) => f.ftype === 'textarea')!.field;
+        store.setSampleValue(list, Array.from({ length: 90 }, (_, i) => `Supporter ${i + 1}`).join('\n'));
+        // A design's own code may read the page's size as it loads.
+        store.applyTemplate({ ...store.template, js: `${store.template.js}\nwindow.sizeAtLoad = innerWidth + ' x ' + innerHeight;\n` });
+      });
+    }
+    await openExportWindow(page, 'HTML overlay (OBS / vMix)');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Validate & download/ }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`${name.toLowerCase().replaceAll(' ', '_')}.html`);
+    await expect(page.getByTestId('export-window').locator('p.status-ok').first()).toContainText('Drag the file into OBS');
+    await page.keyboard.press('Escape');
+    const file = testInfo.outputPath(name, download.suggestedFilename());
+    await download.saveAs(file);
+
+    const boxes = async (width: number, height: number) => {
+      const view = await page.context().newPage();
+      await view.setViewportSize({ width, height });
+      const beside: string[] = [];
+      view.on('request', (r) => { if (!r.url().startsWith('data:') && r.url() !== pathToFileURL(file).href) beside.push(r.url()); });
+      await view.goto(pathToFileURL(file).href, { waitUntil: 'load' });
+      // At rest: every finite entrance at its end, and what never ends at its first frame.
+      await view.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((r) => setTimeout(r, 300));
+        const { gsap } = window as unknown as { gsap: { globalTimeline: { getChildren(a: boolean, b: boolean, c: boolean): { totalDuration(): number; progress(n: number): { pause(): void } }[] } } };
+        for (const t of gsap.globalTimeline.getChildren(false, true, true)) t.progress(t.totalDuration() > 1e6 ? 0 : 1).pause();
+      });
+      if (name === 'Thank You Wall') expect(await view.evaluate(() => (window as unknown as { sizeAtLoad: string }).sizeAtLoad)).toBe('1920 x 1080');
+      const seen = await view.evaluate(() => {
+        // The drawn boxes, off the picture itself: a rect read answers in the design's own pixels.
+        const on = new DOMMatrix(getComputedStyle(document.documentElement).transform);
+        return [...document.body.querySelectorAll<HTMLElement>('*')]
+          .filter((el) => el.getClientRects().length)
+          .map((el) => { const r = el.getBoundingClientRect(); return [r.x * on.a + on.e, r.y * on.d + on.f, r.width * on.a, r.height * on.d]; });
+      });
+      await view.close();
+      expect(beside, `${name} asked for something beside it`).toEqual([]);
+      return seen;
+    };
+    const own = await boxes(1920, 1080);
+    expect(own.some(([, , w]) => w > 400)).toBe(true);
+    // A smaller canvas, a larger one, and one of another shape, where the picture sits centred.
+    for (const [width, height, s, dy] of [[1280, 720, 2 / 3, 0], [2560, 1440, 4 / 3, 0], [1080, 1920, 0.5625, 656.25]]) {
+      const got = await boxes(width, height);
+      const off = got.flatMap((b, i) => b.map((v, k) => Math.abs(v - (own[i][k] * s + (k === 1 ? dy : 0)))));
+      expect(got.length).toBe(own.length);
+      expect(Math.max(...off), `${name} at ${width} x ${height}`).toBeLessThan(1.5);
+    }
+  }
+});
+
+test('html overlay: a graphic that reads a file beside it says so and comes as the zip', async ({ page }) => {
+  await createHairline(page);
+  await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const store = useTemplateStore.getState();
+    store.applyTemplate({ ...store.template, html: store.template.html.replace('</head>', '<meta name="noacg-data-file" content="results.csv" data-rows="f1"></head>') });
+  });
+  await openExportWindow(page, 'HTML overlay (OBS / vMix)');
+  await expect(page.getByTestId('one-file-refusal')).toHaveText('This graphic reads results.csv beside it, so it comes as a zip.');
+  await expect(page.getByTestId('export-with-panel')).toHaveCount(0);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Validate & download/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('hairline_html-overlay.zip');
 });
 
 test('html overlay: a timed graphic whose entrance loops forever still holds for its out time (#1347)', async ({ page }) => {
@@ -847,9 +928,10 @@ test('liveos: the OGraf package with LiveOS instructions — same graphic, LiveO
   expect(await liveosZip.file('hairline/graphic.mjs')!.async('string')).toBe(
     await ografZip.file('hairline/graphic.mjs')!.async('string'),
   );
-  expect(await liveosZip.file('hairline/hairline.ograf.json')!.async('string')).toBe(
-    await ografZip.file('hairline/hairline.ograf.json')!.async('string'),
-  );
+  // The OGraf export also says where its editable sources are (`v_noacg`); the rest is one manifest.
+  const { v_noacg: sources, ...ografManifest } = JSON.parse(await ografZip.file('hairline/hairline.ograf.json')!.async('string'));
+  expect(sources.source).toEqual({ html: 'hairline.html', css: 'css/template.css', js: 'js/template.js' });
+  expect(manifest).toEqual(ografManifest);
 });
 
 test('ograf: a valid v1 Graphic whose Web Component passes the action contract', async ({ page }) => {
@@ -930,13 +1012,13 @@ test('ograf: non-real-time schedule seeks are deterministic in shuffled order', 
     const template = useTemplateStore.getState().template;
     return (['live', 'post-production', 'both'] as const).map((usage) => {
       const manifest = buildOgrafManifest(template, usage);
-      return [manifest.supportsRealTime, manifest.supportsNonRealTime];
+      return [manifest.supportsRealTime, manifest.supportsNonRealTime, manifest.v_bmd];
     });
   });
   expect(capabilities).toEqual([
-    [true, false],
-    [false, true],
-    [true, true],
+    [true, false, undefined],
+    [false, true, { duration: 6 }],
+    [true, true, { duration: 6 }],
   ]);
 
   const zip = await downloadOgraf(page, 'Both');

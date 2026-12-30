@@ -175,6 +175,101 @@ test(`a lower third keeps its text on the frame when the operator types a long n
     + `area with a ${LONG_NAME.length}-character name`).toBe('');
 });
 
+// A LINE THE OPERATOR EMPTIES LEAVES NOTHING BEHIND (#5056): no block, chip or outline of its own.
+// Twenty-one designs left one, because the padding of a line that paints its own surface stays when the
+// text goes, and three more kept the divider beside a second person who was not there. Each line of each
+// lower third is emptied in turn and put back, then all but the first together, which is how a card or a
+// rail that two lines share comes to be empty. What is measured is the line, every wrapper around it left
+// without content, and the divider between two people. The repair is `emptiedLinesCss`
+// (lowerThirds/shared.ts) and the divider rule of `duoGridCss`.
+//
+// MUTATION-TESTED: with those rules taken out, all twenty-four designs are named here.
+
+/** Surfaces that stay on purpose, by design and line. */
+const KEPT_EMPTY: Record<string, string> = {
+  'lt67 Name': 'the window is cut for the name, the one line that design cannot do without',
+  'lt72 Event': 'the coloured strip under the clip is what a blank badge looks like',
+  'lt73 Name': 'the ticket itself, with its stub still attached',
+  'lt73 Role': 'a ticket keeps a thin blank stub',
+  'ls08 Number': 'the colour block is the club, with or without a number',
+  'ls20 Party (short)': 'a bare colour block is how an independent is shown',
+  'ls28 Flag': 'the pulsing dot still says live without the word',
+};
+
+test(`a lower third shows nothing for a line the operator empties${SCOPE_NOTE}`, async ({ page }) => {
+  test.skip(categoryOutOfScope('lower-third'), 'no lower third is in scope');
+  test.setTimeout(300_000);
+  await toApp(page);
+
+  const { lines, left } = await page.evaluate(async ({ only }: { only: string[] | null }) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;inset:0;width:1920px;height:1080px;border:0;z-index:99999';
+    document.body.appendChild(frame);
+
+    const out = new Set<string>();
+    let count = 0;
+    for (const variant of CATALOG['lower-third'] ?? []) {
+      if (only && !only.includes(variant.id)) continue;
+      // One line only: with it empty there is no graphic to look at.
+      if ((variant.suggestedLines ?? []).length < 2) continue;
+      const html = composeDocument(variant.create({ lines: variant.suggestedLines }));
+      await new Promise((resolve) => {
+        frame.onload = resolve;
+        frame.srcdoc = html;
+      });
+      const doc = frame.contentDocument!;
+      const win = frame.contentWindow!;
+      const clear = (colour: string) => /^(transparent|rgba\(.*,\s*0\))$/.test(colour);
+      const paints = (el: Element, pseudo?: string) => {
+        const s = win.getComputedStyle(el, pseudo);
+        if (pseudo && s.content === 'none') return false;
+        const sides = ['top', 'right', 'bottom', 'left'].filter((side) => (
+          parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0 && !clear(s.getPropertyValue(`border-${side}-color`))
+        ));
+        return !clear(s.backgroundColor) || s.backgroundImage !== 'none' || s.boxShadow !== 'none' || sides.length > 1;
+      };
+      const fields = (variant.suggestedLines ?? []).flatMap((line, i) => {
+        const el = doc.getElementById(`f${i}`);
+        return el?.closest('.lower-third-mask') ? [{ el, title: line.title, text: el.textContent }] : [];
+      });
+      count += fields.length;
+      for (const emptied of [...fields.map((field) => [field]), fields.slice(1)]) {
+        for (const { el } of emptied) el.textContent = '';
+        for (const { el: field, title } of emptied) {
+          for (
+            let el: Element | null = field;
+            el && !el.matches('.lower-third') && !el.textContent!.trim() && !el.querySelector('img, svg');
+            el = el.parentElement
+          ) {
+            const { width, height } = el.getBoundingClientRect();
+            if (width > 1 && height > 1 && (paints(el) || paints(el, '::before') || paints(el, '::after'))) {
+              out.add(`${variant.id} ${title}: .${el.className} ${Math.round(width)} x ${Math.round(height)}`);
+              break;
+            }
+          }
+        }
+        // `emptied` is every line but the first here: the second person is gone, and so is the divider.
+        if (emptied.length > 1 && (doc.querySelector('.lower-third-divider')?.getClientRects().length ?? 0) > 0) {
+          out.add(`${variant.id} divider: beside nobody`);
+        }
+        for (const { el, text } of emptied) el.textContent = text;
+      }
+    }
+    frame.remove();
+    return { lines: count, left: [...out] };
+  }, { only: ONLY_DESIGNS });
+
+  if (!ONLY_DESIGNS) expect(lines, 'lines emptied').toBeGreaterThan(250);
+  const wrong = left.filter((row) => !KEPT_EMPTY[row.split(':')[0]]);
+  const stale = Object.keys(KEPT_EMPTY).filter((kept) => (
+    (!ONLY_DESIGNS || ONLY_DESIGNS.includes(kept.split(' ')[0])) && !left.some((row) => row.startsWith(`${kept}:`))
+  ));
+  expect(stale, 'kept on purpose, but nothing is left there now').toEqual([]);
+  expect(wrong.join('\n'), `${wrong.length} emptied line(s) still paint a surface`).toBe('');
+});
+
 // A NAME BREAKS AT ITS HYPHEN, NEVER INSIDE A WORD (#3099).
 //
 // lt59 "Byline Serif" put the stress frame's long name on air as "Konstantopoulo / s- /

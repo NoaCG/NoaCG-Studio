@@ -303,11 +303,17 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   nothing.
 - **The exported controller recovers from the same log** (`productionControllerHtml.ts` `readBoot`,
   #4153). It reads the whole log once when it opens, so a reload or a second window stands where a
-  window open all along would: the cue on each layer, and for a cue on air the values air was last
-  sent, which its next Take sends again. It says nothing about air until that read is whole, and a
-  failed or silent read goes on from where it stopped. A cue off air starts from its prepared
-  values, because the log also holds earlier shows; one left on air keeps what aired, even when a
-  corrected package was unpacked over the old one. After that a cue on air keeps following air
+  window open all along would: the cue on each layer, and for every cue, on air or off, the values
+  last sent for it, which its next Take sends again. It says nothing about air until that read is
+  whole, and a failed or silent read goes on from where it stopped. A cue off air is given its values
+  back (`giveBack`, #5015) except a field typed here and not sent, and one the package prepares
+  differently now: a corrected package unpacked over the old one keeps the log, so each row with
+  figures says what the cue was prepared with for the fields it moves (`msg.prepared`), and a log with
+  no such word gives nothing back. Rows of the per-graphic panel, once it has played or stopped the
+  graphic itself, are no cue's. A cue left on air keeps what aired, whatever the package says. The
+  log is one show: the relay starts another after two hours without running. Two limits: a launcher
+  left running overnight keeps its show, and a press held at boot goes after 5 s even when the log has
+  still not answered, with the values the page has then. After that a cue on air keeps following air
   (`followAir`, #4169): what another window sends is in it by the next poll, except a field typed
   here and not sent yet, so its next Take or ✎ Update sends the newer figure. A Take, an
   Update, a ±, a ⚡ and » Next name their cue on every program row with figures (`msg.cue`), so a Take

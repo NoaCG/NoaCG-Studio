@@ -12,6 +12,7 @@
 // somebody judges a template by, and both specs that measure it live here rather than under the
 // `timeline` covers line.
 // covers: src/blocks/animData.ts
+// covers: src/components/{motionDemo.ts,motionTrial.ts,MotionTrialFrame.tsx}
 
 import { test, expect, type CDPSession, type ConsoleMessage, type Page, type FrameLocator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';

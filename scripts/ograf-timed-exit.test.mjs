@@ -6,7 +6,7 @@
 // same timed exit, so its manifest declares the standard's `stepCount: 0` (playAction animates in
 // and out by itself), its playAction lasts the entrance, the hold and the exit, and the `v_spx`
 // block hands SPX the real out mode instead of `manual`. A graphic that waits or stays keeps its
-// steps. What the Graphic does on a renderer is e2e/ograf-lifecycle.spec.ts.
+// steps. A post-production export also carries the clip length DaVinci Resolve starts with. What the Graphic does on a renderer is e2e/ograf-lifecycle.spec.ts.
 //
 // Run: node --test scripts/ograf-timed-exit.test.mjs
 
@@ -34,6 +34,7 @@ async function load(input, name) {
 
 const { buildOgrafManifest, validateOgrafManifest } = await load('src/export/targets/ograf.ts', 'ograf');
 const { emitAnimRegion } = await load('src/templates/shared/animRuntime.ts', 'animRuntime');
+const { parseAnimData } = await load('src/blocks/animData.ts', 'animData');
 const { deriveMachine } = await load('src/blocks/animMachine.ts', 'animMachine');
 
 /** A one-box graphic: a 1 s entrance, then a 0.5 s exit, at `speed` 2, so 500 ms and 250 ms. */
@@ -79,6 +80,64 @@ test('a graphic that waits for Stop or stays keeps its steps and its out mode', 
     assert.equal(manifest.v_spx.out, out, `${out}/${steps}`);
   }
   assert.equal(playDuration(buildOgrafManifest(template({ out: 'manual' }))), 500, 'playAction is the entrance alone');
+});
+
+test('a post-production export says how long a clip DaVinci Resolve should start with (#5122)', () => {
+  const clip = (settings, js = ANIM, usage = 'post-production') => {
+    const manifest = buildOgrafManifest({ ...template(settings), js }, usage);
+    assert.deepEqual(validateOgrafManifest(manifest), []);
+    return manifest.v_bmd?.duration;
+  };
+  const slow = emitAnimRegion({
+    version: 2, root: '#box', speed: 1,
+    steps: [
+      { name: 'In', duration: 4.2, ease: 'none', layers: {} },
+      { name: 'Out', duration: 1, ease: 'none', layers: {} },
+    ],
+  });
+  assert.equal(clip({}), 6);
+  assert.equal(clip({}, ANIM, 'both'), 6);
+  assert.equal(clip({}, slow), 9, '4.2 s in, 3 s to read, 1 s out');
+  assert.equal(clip({ out: '1500' }), 3, 'one that leaves by itself: 0.5 s in, 1.5 s, 0.25 s out');
+  assert.equal(clip({ out: '20000' }), 21);
+  assert.equal(clip({}, ANIM, 'live'), undefined, 'the live manifest is as it was');
+
+  // Its own timer takes it off: 0.5 s in, 14 s at speed 2, 0.25 s out. One that leads elsewhere does not.
+  const timed = (to, change = () => {}) => {
+    const data = structuredClone(parseAnimData(ANIM));
+    data.machine = structuredClone(deriveMachine(data));
+    const main = data.machine.groups[0];
+    main.transitions.push({ from: main.defaultPath[0], to: to ?? main.defaultPath[1], trigger: 'timer', after: 14 });
+    change(data, main);
+    return emitAnimRegion(data);
+  };
+  assert.equal(clip({}, timed()), 8);
+  assert.equal(clip({}, timed(parseAnimData(timed()).machine.groups[0].defaultPath[0])), 6, 'a card that replays waits for Stop');
+  assert.equal(clip({}, timed(undefined, (data, main) => Object.assign(main.transitions.at(-1), { style: 'fade', duration: 8 }))), 12, 'a slow styled exit');
+  const repeats = { layers: { '#part': { x: [{ time: 0.1, value: 0 }, { time: 0.9, value: 20 }] } }, loops: { '#part': { x: { repeat: 9, range: [0.1, 0.9] } } } };
+  assert.equal(clip({}, timed(undefined, (data) => Object.assign(data.steps[0], repeats))), 12, 'an entrance that repeats for 8.1 s');
+
+  // A slow style replaces the stored entrance and exit of one that waits for Stop too.
+  const styled = structuredClone(parseAnimData(ANIM));
+  styled.machine = structuredClone(deriveMachine(styled));
+  const [first, last] = styled.machine.groups[0].defaultPath;
+  const lifecycle = (event) => styled.machine.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === event);
+  for (const [event, from, to] of [['play', styled.machine.groups[0].initial, first], ['stop', first, last]]) {
+    if (!lifecycle(event)) styled.machine.groups[0].transitions.push({ from, to, trigger: 'lifecycle', event });
+  }
+  Object.assign(lifecycle('play'), { style: 'fade', duration: 20 });
+  assert.equal(clip({}, emitAnimRegion(styled)), 14, '10 s in, 3 s to read, 0.25 s out');
+  Object.assign(lifecycle('stop'), { style: 'fade', duration: 8 });
+  assert.equal(clip({}, emitAnimRegion(styled)), 17, 'and 4 s out');
+
+  // A roll takes as long as its text, which no manifest can know.
+  const roll = structuredClone(parseAnimData(ANIM));
+  roll.steps[0].dynamics = [{ target: '#box', build: 'buildRoll', time: 0 }];
+  const credits = (type) => buildOgrafManifest({ ...template({}), type, js: emitAnimRegion(roll) }, 'post-production').v_bmd.duration;
+  assert.equal(credits('end-credits'), 60);
+  const timedRoll = parseAnimData(timed(undefined, (data) => { data.steps[0].dynamics = roll.steps[0].dynamics; }));
+  assert.equal(buildOgrafManifest({ ...template({}), type: 'end-credits', js: emitAnimRegion(timedRoll) }, 'post-production').v_bmd.duration, 60, 'a timer does not shorten a roll');
+  assert.equal(credits('poll'), 6, 'measured motion elsewhere is short');
 });
 
 test('an out SPX does not know is sent as manual, never as written', () => {

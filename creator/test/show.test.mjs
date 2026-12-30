@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, changes, changeWords, count, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,6 +48,23 @@ test('the strip follows the running order, with a place for what is not made', (
   assert.deepEqual(strip(null, there, ['name']).map(({ name, state }) => [name, state]), [['extra', 'made'], ['name', 'bare'], ['title', 'made']]);
   // The order stays when the last one is made.
   assert.deepEqual(strip(rundown, [...there, ...graphics('Table')]).map(({ title }) => title), ['Title', 'Name', 'Table', 'Extra']);
+});
+
+test('the cues of a graphic for the screen, and what each puts on the picture', () => {
+  const rundown = {
+    cues: [row('Name', 'Host', { values: { f0: 'Anna\nVirtanen', f1: '', f2: '#ff0000', f3: 'images/anna.png', f4: 7, f5: ['no'] } }), light('Light'), row('Title'), row(' Name ', '', { values: { f0: 'Lina\u202E', gone: 'x' } }), row('Name', 'Bare')],
+    devices, data: { home: { name: 'Kettula' }, list: {} }, bindings: { ' Name ': { f1: 'home.name', f6: 'list', f7: 'no.where' } },
+  };
+  assert.deepEqual(cuesOf(rundown, 'Name'), [{ label: 'Host', says: 'Anna Virtanen · 7' }, { label: 'Name', says: 'Lina⟨U+202E⟩ · x' }, { label: 'Bare', says: '' }]);
+  // The words of an only cue stand below the picture.
+  assert.deepEqual([cuesOf(rundown, 'Title'), cuesOf(rundown, 'Other'), cuesOf(null, 'Name')], [[], [], []]);
+  const own = { f0: 'Name', f1: 'Team', f4: '1', f6: 'a', f7: 'b' };
+  assert.deepEqual(valuesOfCue(rundown, 'Name', 0, own), { f0: 'Anna\nVirtanen', f1: 'Kettula', f4: '7', f6: 'a', f7: 'b' });
+  assert.deepEqual(valuesOfCue(rundown, 'Name', 2, own), { ...own, f1: 'Kettula' });
+  assert.deepEqual(valuesOfCue({ cues: rundown.cues }, 'Name', 1, own), { ...own, f0: 'Lina\u202E' });
+  // A list of plain values has a line for each, as in Studio.
+  assert.equal(valuesOfCue({ ...rundown, data: { news: ['First', 2] }, bindings: { Name: { f0: ' news ' } } }, 'Name', 0, own).f0, 'First\n2');
+  assert.deepEqual([valuesOfCue(rundown, 'Name', 3, own), valuesOfCue(null, 'Name', 0, own)], [null, null]);
 });
 
 test('one title for two graphics is told, and versions of one graphic are not two', () => {
@@ -367,4 +384,37 @@ test('the rows are the ones that the server stores and the command plans', async
       }
     }
   } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
+test('what a package leaves behind is named, and only what the show really has', () => {
+  const all = ['Strap', 'Clock'];
+  const says = (rundown, titles = all) => behind({ cues: [{ graphic: 'Strap', label: 'Anna' }], ...rundown }, { titles, all });
+  assert.deepEqual(says({}), []);
+  assert.deepEqual(says({ folders: [], pins: [], bindings: {}, data: {} }), []);
+  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }), ['folders', 'pins', 'shared values']);
+  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }, ['Clock']), [], 'of graphics that do not go');
+  assert.deepEqual(says({ cues: [{ label: 'Camera', osc: { device: 'Lights', address: '/a' } }] }), ['device cues']);
+  assert.deepEqual(says({ cues: [{ label: 'Film', clip: { name: 'Film' } }] }), ['clips']);
+  const timed = { cues: [{ graphic: 'Strap', label: 'Anna', note: 'After the jingle', duration: 5 }] };
+  assert.deepEqual([says(timed), behind(timed, { titles: all, all, spx: true })], [[], ['notes', 'how long cues stay']]);
+});
+
+test('which graphics stay up goes with their names, and never to the command', () => {
+  const titles = ['Goal', 'Title'];
+  const rundown = { cues: [row('Goal'), row('Title')], stays: { Goal: true, Title: 'behind' } };
+  assert.equal(fault(rundown, titles), null);
+  assert.equal(fault({ ...rundown, stays: {} }, titles), null);
+  for (const stays of [['Goal'], 'Goal', null, { Goal: 'yes' }, { Goal: 1 }]) assert.match(fault({ ...rundown, stays }, titles).text, /`stays` is \{/);
+  assert.match(fault({ ...rundown, stays: { Gaol: true } }, titles).text, /`stays` names “Gaol”/);
+  assert.equal(fault({ cues: [row('Later')], stays: { Later: true } }, titles), null, 'one that is still to be made');
+  assert.deepEqual(nameless({ ...rundown, stays: { Other: true } }, titles), ['Other']);
+  assert.deepEqual(renamed(rundown, 'Goal', 'Score').stays, { Score: true, Title: 'behind' });
+  assert.deepEqual(besides(rundown, ['Title']).stays, { Goal: true });
+  assert.deepEqual(replaced({ cues: [row('Goal'), row('Goal 2')], stays: { Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.deepEqual(replaced({ cues: [], stays: { Goal: true, 'Goal 2': false } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  // Whichever of the two keeps its cues.
+  assert.deepEqual(replaced({ cues: [row('Goal'), row('Goal 2', 'Now', { duration: 5 })], stays: { Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.deepEqual(replaced({ cues: [row('Goal', 'One'), row('Goal 2', 'Two')], stays: { 'Goal 2': false, Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.equal('stays' in partFor(rundown, { titles, all: titles }).rundown, false);
+  assert.deepEqual(changeWords(changes(rundown, { ...rundown, stays: { Goal: true } })), ['Changed in the running order: which graphics stay up.']);
 });

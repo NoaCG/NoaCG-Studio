@@ -9,10 +9,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { writeWhole } from './history.mjs';
-import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
+import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveBindings, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
 
 /** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
- *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
+ *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. Creator's
+ *  own is `stays`, by the title of a graphic: see `STAYS`. It decides the layers, and the command never gets it. */
 export const RUNDOWN = 'rundown.json';
 
 /** What Creator remembers with a project, outside undo, by the names in the workbench's `rememberFor`. */
@@ -31,6 +32,8 @@ export const REMEMBERED = {
   ended: 'ended',
   /** Texts that were replaced in a graphic while one of its several cues kept them: see `stillOld`. */
   still: 'still',
+  /** What a person typed below the pictures, by the folder of the graphic. */
+  typed: 'typed',
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -75,20 +78,57 @@ export function renamed(rundown, from, to) {
     ...(rundown.folders && { folders: rundown.folders.map((one) => ({ ...one, ...(one.cues && { cues: one.cues.map(said) }) })) }),
     ...(rundown.pins && { pins: rundown.pins.map((pin) => ({ ...pin, ...(pin.cue && { cue: said(pin.cue) }) })) }),
     ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).map(([title, one]) => [title === from ? to : title, one])) }),
+    ...(isRecord(rundown.stays) && { stays: Object.fromEntries(Object.entries(rundown.stays).map(([title, one]) => [title === from ? to : title, one])) }),
   };
 }
 
 /** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
  *  Cues that say nothing but the name are there for each version, and one of them is enough. */
 export function replaced(rundown, original, kept) {
+  if (original === kept) return rundown;
+  const next = cuesReplaced(rundown, original, kept);
+  if (!isRecord(rundown.stays)) return next;
+  // Whether it stays up belongs to the place, so what is said of the original counts.
+  const said = [original, kept].find((title) => Object.hasOwn(rundown.stays, title));
+  return { ...next, stays: { ...without(rundown.stays, [original, kept]), ...(said !== undefined && { [kept]: rundown.stays[said] }) } };
+}
+function cuesReplaced(rundown, original, kept) {
   const of = (title) => rundown.cues.filter((cue) => cue.graphic === title);
   const plain = (title) => of(title).every((cue) => cue.label === title && Object.keys(cue).length === 2);
-  if (original === kept || !of(original).length) return rundown;
+  if (!of(original).length) return rundown;
   if (plain(kept)) return renamed(besides(rundown, [kept]), original, kept);
   return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
 }
 
+const without = (map, titles) => Object.fromEntries(Object.entries(map).filter(([title]) => !titles.includes(title)));
+
 const cuesFor = (rundown, title) => (rundown?.cues ?? []).filter((row) => titleOf(row) === text(title));
+/** A value of a cue that is no text for a reader: a color, a file or an address. */
+const isPlainText = (value) => !/^(#[\da-f]{3,8}|data:\S*|https?:\S*|\S+\.(png|jpe?g|svg|gif|webp|avif|mp4|webm|woff2?))$/i.test(value);
+/** The cues of a graphic for the screen, when it has several. The words of an only one stand below the picture.
+ *  @returns {{ label: string, says: string }[]} */
+export function cuesOf(rundown, title) {
+  const own = cuesFor(rundown, title);
+  return own.length < 2 ? [] : own.map((row) => ({
+    label: seen(labelOf(row)),
+    says: seen(Object.values(isRecord(row.values) ? row.values : {}).filter((value) => ['string', 'number'].includes(typeof value)).map((value) => String(value).replace(/\s+/g, ' ').trim()).filter((value) => value && isPlainText(value)).join(' · ').slice(0, 300)),
+  }));
+}
+
+/** What the picture gets for one cue: the values in the graphic's files with those of the cue over them, and over both
+ *  the shared ones, as in a new production.
+ *  @param {number} at its place among the cues of this graphic
+ *  @param {Record<string, unknown>} own the values in the files of the graphic
+ *  @returns {Record<string, unknown> | null} null when there is no such cue */
+export function valuesOfCue(rundown, title, at, own) {
+  const row = cuesFor(rundown, title)[at];
+  if (!row) return null;
+  const paths = Object.entries(isRecord(rundown.bindings) ? rundown.bindings : {}).find(([one]) => one.trim() === text(title))?.[1];
+  const { shared = {} } = resolveBindings(rundown.data, { shared: isRecord(paths) ? paths : {} });
+  const said = [...Object.entries(isRecord(row.values) ? row.values : {}), ...Object.entries(shared)].filter(([field, value]) => Object.hasOwn(own, field) && ['string', 'number', 'boolean'].includes(typeof value));
+  return { ...own, ...Object.fromEntries(said.map(([field, value]) => [field, String(value)])) };
+}
+
 /** Whether a graphic has no more than one cue, so that it is known which one is meant. */
 export const isOnly = (rundown, title) => cuesFor(rundown, title).length < 2;
 
@@ -154,7 +194,8 @@ export function besides(rundown, apart = []) {
     ...(rundown.sheets && { sheets: rundown.sheets.filter(({ name }) => follows(rest, name) || !follows(away, name)) }),
     ...(rundown.folders && { folders: rundown.folders.filter(({ name }) => !empty.has(name)).map((one) => ({ ...one, ...(one.cues && { cues: one.cues.filter((label) => !gone.has(label)) }) })) }),
     ...(rundown.pins && { pins: rundown.pins.filter(({ cue, folder }) => !gone.has(cue) && !empty.has(folder)) }),
-    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).filter(([title]) => !apart.includes(title))) }),
+    ...(rundown.bindings && { bindings: without(rundown.bindings, apart) }),
+    ...(isRecord(rundown.stays) && { stays: without(rundown.stays, apart) }),
   };
 }
 
@@ -202,7 +243,9 @@ export function doubles(graphics) {
 // ── Whether it can be used ─────────────────────────────────────────────────────────────────────
 
 /** What the file may hold. Another key would be lost without a word. */
-const KEYS = ['cues', 'folders', 'pins', 'data', 'bindings', 'devices', 'sheets'];
+export const KEYS = ['cues', 'folders', 'pins', 'data', 'bindings', 'devices', 'sheets', 'stays'];
+/** What `stays` says of a graphic: it stays up over the others, stays up behind them, or gives way to the next one. */
+export const STAYS = [true, 'behind', false];
 /** Studio's own limits for a cue. */
 const LONGEST = { label: 120, note: 500 };
 const spaced = (name) => name !== name.trim();
@@ -251,15 +294,29 @@ export function fault(rundown, titles) {
   const said = [resolved, sheets, data].find((one) => typeof one === 'string');
   if (said) return { text: `rundown.json: ${said}` };
   const known = [...titles, ...rundown.cues.map(titleOf)].map(text);
-  const lost = Object.keys(rundown.bindings ?? {}).find((name) => spaced(name) || !known.includes(name));
-  return lost === undefined ? null : { text: `rundown.json: \`bindings\` names “${lost}”, and no graphic has exactly that name.` };
+  const { stays = {} } = rundown;
+  if (!isRecord(stays) || Object.values(stays).some((value) => !STAYS.includes(value))) return { text: 'rundown.json: `stays` is { "title of a graphic": true, false or "behind" }.' };
+  for (const [key, names] of Object.entries({ bindings: rundown.bindings ?? {}, stays })) {
+    const lost = Object.keys(names).find((name) => spaced(name) || !known.includes(name));
+    if (lost !== undefined) return { text: `rundown.json: \`${key}\` names “${lost}”, and no graphic has exactly that name.` };
+  }
+  return null;
+}
+
+/** What the file says of which graphics stay up, by title, or null where it says nothing or something that has a fault. */
+export const staysIn = (rundown) => (isRecord(rundown?.stays) && Object.values(rundown.stays).every((value) => STAYS.includes(value)) ? rundown.stays : null);
+
+/** The graphics that one Take puts up at once, by the folders of the file. @returns {string[][]} their titles */
+export function togetherWith(rundown) {
+  const { folders = [] } = readHandover(rundown);
+  return folders.filter(({ mode }) => mode === 'together').map(({ cues }) => unique(rundown.cues.filter((row) => titleOf(row) && cues.includes(labelOf(row))).map(titleOf)));
 }
 
 /** The names in the file that neither a row nor a graphic has. When the project has a graphic whose title cannot
  *  be read, one of them may be its: they then count as titles that do not go, and hold up nothing else. */
 export function nameless(rundown, titles) {
   const { folders = [], pins = [] } = readHandover(rundown);
-  const named = [...folders.flatMap(({ cues }) => cues), ...pins.flatMap(({ cue, graphic }) => [cue ?? graphic]), ...Object.keys(rundown.bindings ?? {}).map(text)].filter(Boolean);
+  const named = [...folders.flatMap(({ cues }) => cues), ...pins.flatMap(({ cue, graphic }) => [cue ?? graphic]), ...Object.keys({ ...rundown.bindings, ...rundown.stays }).map(text)].filter(Boolean);
   const known = rowsOf(rundown, titles).flatMap(({ label, graphic }) => [label, graphic]);
   return unique(named).filter((name) => !known.includes(name));
 }
@@ -323,6 +380,15 @@ export function partFor(rundown, { titles, all, equipment = false, existing = fa
     }) },
     rows, torn, idle,
   };
+}
+
+/** What a package of these graphics leaves behind of the running order, in the person's words: it takes only their cues.
+ *  @param {{ titles: string[], all: string[], spx?: boolean }} which as for `partFor`. The file for SPX is written
+ *    without the notes, and every cue in it stays until it is taken out */
+export function behind(rundown, { spx, ...which }) {
+  const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: true }).rundown;
+  const [clips, devices] = [cues.some((one) => kindOf(one) === 'clip'), cues.some((one) => kindOf(one) && kindOf(one) !== 'clip')];
+  return [folders && 'folders', pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values', spx && cues.some(({ note }) => note) && 'notes', spx && cues.some(({ duration }) => duration) && 'how long cues stay'].filter(Boolean);
 }
 
 /** The graphics that come into a production as new ones, by the command's plan. */
@@ -530,6 +596,7 @@ export function changes(before, now) {
     'the folders': other('folders'),
     'the pinned cues': other('pins'),
     'the shared values': other('data', 'bindings', 'sheets'),
+    'which graphics stay up': other('stays'),
     'the devices': !isDeepStrictEqual(spare(is) ?? [], spare(was) ?? []),
   }).filter(([, differs]) => differs).map(([words]) => words);
   return told.added.length || told.removed.length || told.order || told.messages.length || also.length ? { ...told, also } : null;

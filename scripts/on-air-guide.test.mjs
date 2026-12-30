@@ -66,6 +66,27 @@ test('a production guide lists each graphic at the address that waits for the co
   assert.ok(settled.indexOf('anchor_strap.html?stream=program') < settled.indexOf('OBS scene fallback files'));
 });
 
+// macOS refuses the downloaded launcher at the first double-click, with "Move to Trash" as the blue button (#5024).
+test('the guide says how to start the launcher on a Mac before anything needs it', () => {
+  const sources = [{ name: 'Clock', file: 'clock/clock.html', layer: 21, source: 'clock/clock.html?stream=program' }];
+  for (const [guide, name] of [
+    [onAirGuideMd({ localController: true, controlPanel: 'controlpanel.html' }), 'start-controller.command'],
+    [onAirGuideMd({ localController: true, controlPanel: 'show_controlpanel.html', sources }), 'start-controller.command'],
+    [onAirGuideMd({ localController: true, controlPanel: 'controlpanel.html', inProduction: true }), 'start-only-this-graphic.command'],
+  ]) {
+    const first = guide.indexOf('1. Start the launcher');
+    const section = guide.slice(guide.indexOf('**The first start on a Mac.**'), guide.indexOf('**Starting it again.**'));
+    assert.ok(first > 0 && guide.slice(first, first + 200).includes('"The first start on a Mac" below'));
+    assert.ok(section.includes(`"${name}"`), name);
+    assert.match(section, /Press \*\*Done\*\*\. Do not press \*\*Move to Trash\*\*/);
+    assert.match(section, /System Settings → Privacy & Security[\s\S]*\*\*Open\s+Anyway\*\*/);
+    assert.match(section, /about an hour after a\s+double-click[\s\S]*A second window asks once more[\s\S]*password you log in/);
+    assert.ok(!guide.includes('macOS note'));
+    assert.ok(!/—/.test(section), 'no em dashes in the section');
+  }
+  assert.ok(!onAirGuideMd({ controlPanel: 'controlpanel.html' }).includes('Move to Trash'), 'no launcher, no steps for one');
+});
+
 test('a single graphic keeps its plain address in the guide', () => {
   const guide = onAirGuideMd({ localController: true, controlPanel: 'controlpanel.html' });
   assert.ok(guide.includes('`http://localhost:<port>/<graphic>.html`'));

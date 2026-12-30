@@ -748,7 +748,7 @@ test('at boot a layer is rebuilt from its report and the rows after it, the cloc
   const air = {
     ...NO_AIR,
     liveCue: { score: 'c2', gone: '' },
-    reports: { score: { data: { f5: `10:00@${T}`, f1: '0' }, state: { groups: { main: 'on' } } } },
+    reports: { score: { data: { f5: `10:00@${T}`, f1: '0' }, state: { groups: { main: 'on' }, lit: { text: '1' } } } },
     bootReplay: [{ graphic: 'score', msg: { t: 'update', data: { f1: '1' } }, created_at: at(3) }, { graphic: 'other', msg: { t: 'play' } }],
     clocks: { score: 'stale' },
     aired: { score: { f1: 'aired, not used at boot' } },
@@ -760,7 +760,7 @@ test('at boot a layer is rebuilt from its report and the rows after it, the cloc
     'data, snap to the reported state, data again, then the rows: never a bare play',
   );
   assert.deepEqual(items[0].msg.data, { f5: `10:00@${T}`, f1: '0' });
-  assert.deepEqual(items[1].msg.snap, { main: 'on' });
+  assert.deepEqual(items[1].msg, { t: 'snap', snap: { main: 'on' }, lit: { text: '1' } });
   assert.equal(items[3].created_at, at(3), 'the rows keep their server time');
   assert.equal('score' in next.clocks, false, 'the clock moves on from the report, not from memory');
 });
@@ -783,6 +783,9 @@ test('after this page applied a command, a stage is rebuilt from what was aired 
   const count = { s: 'run', d: 5, l: 0, a: 0, h: false, f: '4' };
   const counting = restoreItems(air, { lt: { groups: { main: 'in' }, count } }, CLOCKS).items.find((i) => i.msg.t === 'snap');
   assert.deepEqual(counting.msg, { t: 'snap', snap: { main: 'in' }, count }, 'its countdown goes on (#4174)');
+  const beside = { lit: { text: '1', name: 'anna', same: 0, place: '2', named: false }, awards: { a: 'f1' } };
+  const lit = restoreItems(air, { lt: { groups: { main: 'in' }, ...beside } }, CLOCKS).items.find((i) => i.msg.t === 'snap');
+  assert.deepEqual(lit.msg, { t: 'snap', snap: { main: 'in' }, ...beside }, 'whom its number lit, and the team that scored (#4760, #1908)');
 });
 
 test('at boot, a graphic no output has reported plays in, never snapping to the idle monitor (#4124)', () => {
@@ -821,6 +824,20 @@ test('a rebuild takes the steps no stage took after the pose, once, and never be
   assert.deepEqual(kinds({ ...air, liveCue: {} }, {}), [], 'off air: nothing');
   const booting = { ...air, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt'), next] };
   assert.deepEqual(kinds(booting, {}), ['update', 'update', 'play', 'next'], 'the rows carry their own');
+});
+
+test('a rebuild draws an entrance and the steps after it settled, and nothing else of it (#5019)', () => {
+  const settled = (air, states, steps) => restoreItems(air, states, NO_CLOCKS, undefined, steps).items.map(({ msg }) => msg.t + (msg.settled ? ' settled' : ''));
+  const next = { graphic: 'lt', msg: { t: 'next' } };
+  const steps = new Map([['lt', [next]]]);
+  const air = { ...NO_AIR, liveCue: { lt: 'c1' }, aired: { lt: { f0: 'A' } } };
+  assert.deepEqual(settled(air, {}, steps), ['update', 'play settled', 'update', 'next settled']);
+  // From a pose, a step settled would set the graphic to its state again: a countdown put back would start over.
+  assert.deepEqual(settled(air, { lt: { groups: { main: 'on' } } }, steps), ['update', 'snap', 'update', 'next']);
+  const goal = { graphic: 'lt', msg: { t: 'event', event: 'goal' } };
+  const booting = { ...air, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt'), next, goal] };
+  assert.deepEqual(settled(booting, {}), ['update', 'update', 'play settled', 'next', 'event']);
+  assert.equal('settled' in booting.bootReplay[0].msg, false, 'the record is as it was');
 });
 
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {

@@ -4,10 +4,10 @@
   "assemble": "../duel-cup/parts/assemble.mjs",
   "graphics": [
     { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
-    { "slug": "match", "name": "Match", "type": "matchup", "layer": 6 },
-    { "slug": "bracket", "name": "Bracket", "type": "infographic", "layer": 7 },
-    { "slug": "groups", "name": "Groups", "type": "infographic", "layer": 8 },
-    { "slug": "champion", "name": "Champion", "type": "infographic", "layer": 9 },
+    { "slug": "match", "name": "Match", "type": "matchup", "layer": 5 },
+    { "slug": "bracket", "name": "Bracket", "type": "infographic", "layer": 5 },
+    { "slug": "groups", "name": "Groups", "type": "infographic", "layer": 5 },
+    { "slug": "champion", "name": "Champion", "type": "infographic", "layer": 5 },
     { "slug": "casters", "name": "Casters", "type": "lower-third", "layer": 15 }
   ],
   "cues": [

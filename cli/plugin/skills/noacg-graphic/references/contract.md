@@ -567,12 +567,13 @@ added time in soccer, or on into the next period or overtime.
 **A clock for one competitor after another**, each with a cue of their own, carries `data-new-run` on
 its element. A cue that holds the time the clock was last sent moves nothing, so a match keeps its time through a Take;
 a run clock would then show the next competitor with the last one's time. With the attribute, a Take of
-another cue puts a stopped clock at that cue's time. Taking the same cue again keeps its result, until another
+another cue puts a stopped clock, or one that ended by itself, at that cue's time. Taking the same cue again keeps its result, until another
 cue is taken: a result to show later is typed into the cue or a results graphic. Never on a match clock.
 
 The operator takes the competitor's cue first, then starts the clock. Still give it a Reset button: the
-same time typed again moves nothing here either, so a second run on the same cue starts by Reset. A clock that ended
-by itself, one cue reused for everybody, and another playout server need it too. The third part of the
+same time typed again moves nothing here either, so a second run on the same cue starts by Reset. One cue
+reused for everybody, the control page of a single graphic and another playout server need it too, and so does a clock that
+counts up and stops by itself without `data-stop-at`. The third part of the
 stamped value then names the cue too, `0:00~<cue>`: your code only keeps it.
 
 **More clocks in one graphic** (a shot clock, two penalties) each get a field, variables, functions

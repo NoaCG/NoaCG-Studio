@@ -37,7 +37,7 @@ export function moveOutBoundary(source: AnimData, boundary: number, contains?: (
   const before = data.steps[at], end = before.duration;
   for (const [selector, tracks] of Object.entries(before.layers)) for (const [prop, keys] of Object.entries(tracks)) {
     // The runtime plays keys past a cue's end beyond it, so no boundary splits or ends that cue exactly.
-    if (keys.some(key => key.time > end + EPS)) throw new Error(`${selector} ${prop} has keys after the end of its cue, so Out cannot cross them exactly. Its source is preserved.`);
+    if (keys.some(key => key.time > end + EPS)) throw new Error(`${selector} ${prop} has keys after the end of its cue, so Out cannot cross them exactly. The graphic stays as it is.`);
   }
   // A bar reaching the cue's end goes on into the exit, unless it ended within rejoined carried
   // motion, where the flag never was: there its end stays where the ruler showed it.
@@ -58,7 +58,7 @@ export function moveOutBoundary(source: AnimData, boundary: number, contains?: (
   // How long the rest of the cue's unfinished motion lasts: nothing, into still air.
   const carry = round(Math.max(0, motionEnd(before) - b));
   const hidden = carry > 0 && (before.hides ?? []).find(selector => before.spans?.[selector] === undefined);
-  if (hidden) throw new Error(`${hidden} leaves at the end of this cue (a legacy hide). Moving Out earlier would move that exit. Its source is preserved.`);
+  if (hidden) throw new Error(`${hidden} leaves at the end of this cue (a legacy hide). Moving Out earlier would move that exit. The graphic stays as it is.`);
   const barsBefore = structuredClone(before.spans ?? {});
   const { data: cut, crossed } = holdAt(data, at, b, 'Set Out', { owned: true, flat: false });
   data = cut;
@@ -76,7 +76,7 @@ export function moveOutBoundary(source: AnimData, boundary: number, contains?: (
     const layer = exit.layers[selector] ??= {}, later = layer[prop] ?? [], first = later[0], last = moved[moved.length - 1];
     if (first) {
       // Out starts its own track with a set: a different value there is a jump the move cannot keep.
-      if (first.value !== last.value) throw new Error(`${selector} ${prop} jumps where Out starts. Moving Out across the entrance would turn that jump into motion. Its source is preserved.`);
+      if (first.value !== last.value) throw new Error(`${selector} ${prop} jumps where Out starts. Moving Out across the entrance would turn that jump into motion. The graphic stays as it is.`);
       if (first.time < last.time + EPS) later.shift();
     }
     layer[prop] = [...moved, ...later];
@@ -87,7 +87,7 @@ export function moveOutBoundary(source: AnimData, boundary: number, contains?: (
   for (const [selector, spans] of Object.entries(barsBefore)) {
     const tail = tailBars[selector] ?? [];
     if (!spans.some(span => span.start < b && span.end >= b)) {
-      if (tail.length) throw new Error(`${selector} is hidden at this Out and visible after it, and Out never reveals a hidden layer. Its source is preserved.`);
+      if (tail.length) throw new Error(`${selector} is hidden at this Out and visible after it, and Out never reveals a hidden layer. The graphic stays as it is.`);
       continue;
     }
     const carried = joinBars(tail.filter(span => span.start < carry - EPS).map(span => ({ start: span.start, end: round(Math.min(span.end, carry)) })));
@@ -113,9 +113,9 @@ export function moveOutBoundary(source: AnimData, boundary: number, contains?: (
   const selectors = [...new Set(data.steps.flatMap(step => [...Object.keys(step.layers), ...Object.keys(step.spans ?? {})]))];
   for (const selector of leaving) {
     if (!held(data, selector)) continue; // Hidden by its own bars: its motion was never seen.
-    if (shut(selector)) throw new Error(`${selector} is hidden by autoAlpha at this Out, and Out skips hidden layers, so the rest of its motion would not play. Its source is preserved.`);
+    if (shut(selector)) throw new Error(`${selector} is hidden by autoAlpha at this Out, and Out skips hidden layers, so the rest of its motion would not play. The graphic stays as it is.`);
     const parent = contains && selectors.find(other => other !== selector && (shut(other) || !held(data, other)) && contains(other, selector));
-    if (parent) throw new Error(`${selector} sits inside ${parent}, which is hidden at this Out, and Out skips layers inside a hidden one, so the rest of its motion would not play. Its source is preserved.`);
+    if (parent) throw new Error(`${selector} sits inside ${parent}, which is hidden at this Out, and Out skips layers inside a hidden one, so the rest of its motion would not play. The graphic stays as it is.`);
   }
   return settle();
 }
@@ -152,7 +152,7 @@ function rejoinCarried(data: AnimData, contains?: (ancestor: string, selector: s
     const below = keys.filter(key => key.time < carried - EPS), above = keys.filter(key => key.time > carried + EPS);
     const at = keys.filter(key => Math.abs(key.time - carried) < EPS), on = at[0], last = below[below.length - 1];
     if (at.length > 1 || crossesCarried(keys, carried)) {
-      throw new Error(`${selector} ${prop} moves across the end of the motion Out carries, so Set Out cannot tell that motion from the exit. Its source is preserved.`);
+      throw new Error(`${selector} ${prop} moves across the end of the motion Out carries, so Set Out cannot tell that motion from the exit. The graphic stays as it is.`);
     }
     // A key on the carried time's end ends the carried motion when it changes a value there. The exit
     // starts from it too when it moves on from there at once; when the exit holds that value first,
@@ -202,7 +202,7 @@ export function applyOut(template: SpxTemplate, operation: OutOperation): SpxTem
     // Out stays at least a frame after the last Step's flag, stored at 3 decimals: flags never stack.
     const step = data.steps.length > 2 ? data.steps[data.steps.length - 2].name : null;
     if (boundary < 0 || boundary < data.speed / template.fps - 2 * EPS && (step || getTemplateParts(template.html, template.fields).some(part => part.kind !== 'root'))) {
-      throw new Error(step ? `Keep Out at least one frame after ${step}. Its source is preserved.` : 'Keep at least one frame in a nonempty cue.');
+      throw new Error(step ? `Keep Out at least one frame after ${step}. The graphic stays as it is.` : 'Keep at least one frame in a nonempty cue.');
     }
     data = moveOutBoundary(data, boundary, documentContains(template.html));
   } else {
@@ -222,7 +222,7 @@ export function applyOut(template: SpxTemplate, operation: OutOperation): SpxTem
       const tracks: Record<string, AnimKeyframe[]> = {};
       for (const [property, keys] of Object.entries(entry.layers[selector])) {
         if (!keys.length) continue;
-        if (!['x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'].includes(property) || keys.some(key => typeof key.value !== 'number')) throw new Error('This entrance has unsupported property motion. Use manual Out; source is preserved.');
+        if (!['x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'].includes(property) || keys.some(key => typeof key.value !== 'number')) throw new Error('This entrance has unsupported property motion. Use manual Out. The graphic stays as it is.');
         const latest = entrances.flatMap(step => step.layers[selector]?.[property] ?? []).slice(-1)[0];
         if (latest?.value !== keys.slice(-1)[0]!.value) throw new Error('A later cue changed this entrance pose. Its reverse path needs explicit rebasing. Use manual Out.');
         tracks[property] = [...keys].reverse().map((key, i) => ({ time: end - key.time, value: key.value,
@@ -235,6 +235,6 @@ export function applyOut(template: SpxTemplate, operation: OutOperation): SpxTem
     delete exit.spans;
   }
   const js = writeOutData(template.js, data);
-  if (js === null) throw new Error('This interpreter has custom source. Out cannot upgrade it safely; source is preserved.');
+  if (js === null) throw new Error('This graphic’s player code was changed by hand, so Out cannot be edited here. The graphic stays as it is.');
   return { ...template, js };
 }

@@ -9,7 +9,7 @@ export type Point = { x: number; y: number };
 export type Linear = [number, number, number, number];
 
 export const apply = ([a, b, c, d]: Linear, p: Point): Point => ({ x: a * p.x + c * p.y, y: b * p.x + d * p.y });
-export function invert([a, b, c, d]: Linear, singular = 'This layer or its parent has a zero scale, so a pointer cannot be mapped into it. Restore a nonzero scale first.'): Linear {
+export function invert([a, b, c, d]: Linear, singular = 'This layer or its group has a zero scale, so it cannot be moved with the pointer. Give it another scale first.'): Linear {
   const det = a * d - b * c;
   if (!Number.isFinite(det) || Math.abs(det) < 1e-8) throw new Error(singular);
   return [d / det, -b / det, -c / det, a / det];

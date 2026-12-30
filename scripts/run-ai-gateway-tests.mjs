@@ -31,6 +31,7 @@ const sources = [
   'api/_lib/statusProbe.test.ts',
   'api/_lib/outputAudio.test.ts',
   'api/_lib/unusedFiles.test.ts',
+  'api/_lib/releaseDownloads.test.ts',
   'api/_lib/outputOgraf.test.ts',
   'api/_lib/feedbackStore.test.ts',
   'api/_lib/entitlements.test.ts',
@@ -52,6 +53,7 @@ const sources = [
   'api/_lib/me/connectorSend.test.ts',
   'api/_lib/harness/client.test.ts',
   'api/_lib/executorSandbox.test.ts',
+  'api/_lib/renderReport.test.ts',
 ];
 
 // The suite this runner is. `node --test` with an empty file list runs nothing and exits 0, so a

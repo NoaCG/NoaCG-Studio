@@ -259,8 +259,7 @@ async function ready(state) {
   }
   for (const port of published) if (port < p.first || port > p.last) problems.push(`a container of ${projectId} publishes ${port}, outside its block ${p.first}-${p.last}`);
   for (const port of [p.api, p.db]) if (!published.has(port)) problems.push(`nothing publishes ${port}`);
-  const pinned = realtimeImageProblem(rows);
-  if (pinned) problems.push(pinned);
+  problems.push(...imageProblems(rows));
   const status = stackStatus(state.workdir);
   if (!String(status.API_URL ?? '').endsWith(`:${p.api}`)) problems.push(`supabase status reports API_URL ${status.API_URL}, not port ${p.api}`);
   try {
@@ -288,19 +287,33 @@ async function ready(state) {
  */
 export const REALTIME_VERSION = 'v2.147.1';
 
-/** Why the stack's Realtime container is not the pinned image, or null when it is. `rows` are
- *  `docker ps` lines, `name|state|ports|image`. */
-export function realtimeImageProblem(rows) {
-  const realtime = rows.map((r) => r.split('|')).filter(([name]) => /realtime/.test(name));
-  if (realtime.length === 0) return 'no Realtime container is running';
-  const wrong = realtime.find(([, , , image]) => !String(image ?? '').endsWith(`:${REALTIME_VERSION}`));
-  return wrong ? `${wrong[0]} runs ${wrong[3]}, not Realtime ${REALTIME_VERSION}` : null;
+/**
+ * THE POSTGREST IMAGE, pinned the same way (issue #5087). The pinned CLI starts PostgREST v14.15,
+ * whose first request after a quiet spell can be checked against an old clock, so a token issued a
+ * moment ago is refused with `PGRST303 JWT issued at future`. PostgREST v14.18 repaired it
+ * (PostgREST/postgrest#5159, #5196). Remove this when the CLI pin starts v14.18, v16.3 or later.
+ */
+export const REST_VERSION = 'v14.18';
+
+/** The images pinned on their own: the service in the container's name and in the CLI's file. */
+const PINNED_IMAGES = [['realtime', 'Realtime', REALTIME_VERSION], ['rest', 'PostgREST', REST_VERSION]];
+
+/** What is wrong with the pinned images in this stack, one line each. `rows` are `docker ps` lines,
+ *  `name|state|ports|image`. */
+export function imageProblems(rows) {
+  const containers = rows.map((r) => r.split('|'));
+  return PINNED_IMAGES.flatMap(([service, label, version]) => {
+    const found = containers.filter(([name]) => name.startsWith(`supabase_${service}_`));
+    if (found.length === 0) return [`no ${label} container is running`];
+    return found.filter(([, , , image]) => !String(image ?? '').endsWith(`:${version}`))
+      .map(([name, , , image]) => `${name} runs ${image}, not ${label} ${version}`);
+  });
 }
 
 /** Write the image overrides the CLI reads from `<supabase dir>/.temp`. */
 export function pinImages(supabaseDir) {
   mkdirSync(join(supabaseDir, '.temp'), { recursive: true });
-  writeFileSync(join(supabaseDir, '.temp', 'realtime-version'), REALTIME_VERSION);
+  for (const [service, , version] of PINNED_IMAGES) writeFileSync(join(supabaseDir, '.temp', `${service}-version`), version);
 }
 
 async function up(args) {

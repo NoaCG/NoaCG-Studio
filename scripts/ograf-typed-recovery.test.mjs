@@ -135,7 +135,7 @@ test('#1769: PROGRAM reads below the reports as the output does: a typed first T
   // Now PROGRAM airs the envelope the output airs, with its entrance.
   assert.deepEqual(rebuild(replay), [
     { graphic: 'Strap', msg: { t: 'update', data: {}, typed: env } },
-    { graphic: 'Strap', msg: { t: 'play' } },
+    { graphic: 'Strap', msg: { t: 'play', settled: true } },
   ]);
   // Typed, Out, then a native Take below the reports: the native data airs, on the output and here.
   const retaken = [...below.slice(0, 2), row(3, 'Strap', { t: 'stop' }), row(4, 'Strap', { t: 'update', data: { f0: 'N' } }), row(5, 'Strap', { t: 'play' })];
@@ -220,11 +220,14 @@ test('PROGRAM is rebuilt from a typed report: its envelope and look, its pose or
   assert.deepEqual(seeded.typedSteps, { Board: [{ t: 'next' }, { t: 'next' }, { t: 'next' }] });
   assert.deepEqual(restoreItems(seeded, {}, specs).items, [
     { graphic: 'Board', msg: { t: 'update', data: {}, typed: env, appearance: look } },
-    { graphic: 'Board', msg: { t: 'play' } },
-    { graphic: 'Board', msg: { t: 'next' } },
-    { graphic: 'Board', msg: { t: 'next' } },
+    { graphic: 'Board', msg: { t: 'play', settled: true } },
+    { graphic: 'Board', msg: { t: 'next', settled: true } },
+    { graphic: 'Board', msg: { t: 'next', settled: true } },
     { graphic: 'Board', msg: { t: 'next' } },
   ]);
+  // A chosen step this page aired is put back without its animation too (#5019).
+  const jumped = { ...NO_AIR, liveCue: { Board: 'c1' }, typedAired: { Board: env }, typedSteps: { Board: [{ t: 'play' }, { t: 'step', step: { goto: 2 } }] } };
+  assert.deepEqual(restoreItems(jumped, {}, specs).items.slice(1).map((item) => item.msg), [{ t: 'play', settled: true }, { t: 'step', step: { goto: 2, skipAnimation: true } }]);
   // With a pose, the pose is the step.
   const posed = { Board: { data: {}, state: { typed: env, steps: 0, groups: { main: 'in' } }, event: 10 } };
   const withPose = seedFromResolve({ ...NO_AIR, reports: posed }, { liveCue: { Board: 'c1' }, live: posed }, after, airAtRequest(NO_AIR), [], specs);
@@ -238,13 +241,15 @@ test('PROGRAM is rebuilt from a typed report: its envelope and look, its pose or
   // Take there airs it again, as on the output.
   const unreadable = { Board: { data: {}, state: { typed: envelope({}, 9), steps: 1 }, event: 10 } };
   const nativeTake = [{ graphic: 'Board', msg: { t: 'update', data: { f0: 'NEW' } } }, { graphic: 'Board', msg: { t: 'play' } }];
+  // Its Take is drawn settled: a rebuild is no press (#5019).
+  const atRest = (rows) => rows.map((item) => (item.msg.t === 'play' ? { ...item, msg: { ...item.msg, settled: true } } : item));
   // Rows before such an update stay held, as on the output: a stop goes, a play or a step does not.
   const heldFirst = [{ graphic: 'Board', msg: { t: 'play' } }, { graphic: 'Board', msg: { t: 'next' } }, { graphic: 'Board', msg: { t: 'stop' } }, ...nativeTake];
   // A typed update this build reads releases it with no entrance, as on the output and the hosted page.
   const typedAfterHeld = [{ graphic: 'Board', msg: { t: 'play' } }, { graphic: 'Board', msg: { t: 'update', data: {}, typed: env } }];
   for (const [rows, expected] of [[[], []], [nativeTake, nativeTake], [heldFirst, [heldFirst[2], ...nativeTake]], [typedAfterHeld, [typedAfterHeld[1]]]]) {
     const held = seedFromResolve({ ...NO_AIR, reports: unreadable }, { liveCue: { Board: 'c1' }, live: unreadable }, rows, airAtRequest(NO_AIR), [{ id: 'c1', values: { f0: 'x' } }], specs);
-    assert.deepEqual(restoreItems(held, {}, specs).items, expected);
+    assert.deepEqual(restoreItems(held, {}, specs).items, atRest(expected));
   }
   // A native Take of it while the read was out (#2162) releases it: a fresh stage later rebuilds what
   // the Take aired, not the hold.
@@ -255,7 +260,7 @@ test('PROGRAM is rebuilt from a typed report: its envelope and look, its pose or
   // Its place and size still go back first (rule 4), as the output puts them back on the graphic it holds.
   const heldLook = { Board: { data: {}, state: { typed: envelope({}, 9), appearance: look }, event: 10 } };
   const withLook = seedFromResolve({ ...NO_AIR, reports: heldLook }, { liveCue: { Board: 'c1' }, live: heldLook }, nativeTake, airAtRequest(NO_AIR), [], specs);
-  assert.deepEqual(restoreItems(withLook, {}, specs).items, [{ graphic: 'Board', msg: { t: 'update', data: {}, appearance: look } }, ...nativeTake]);
+  assert.deepEqual(restoreItems(withLook, {}, specs).items, [{ graphic: 'Board', msg: { t: 'update', data: {}, appearance: look } }, ...atRest(nativeTake)]);
   // A command the output ignores while it holds, applied here while the read was out, keeps the
   // hold: the seed keeps the report, and the boot recovery rebuilds its look and nothing else.
   const atHeld = { ...NO_AIR, reports: heldLook };

@@ -19,7 +19,7 @@
 // to change the claim without retyping the story.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls37: TemplateVariant = defineVariant(
@@ -142,7 +142,9 @@ ${slot(o, 1, 'lower-third-name', '        ')}
   font-weight: 600;                 /* semibold: present without shouting */
   line-height: 1.16;                /* wrapped headlines stay compact */
   color: var(--text-color);         /* primary text color */
-}`,
+}
+
+${emptiedLinesCss([])}`,
     hasAccent: true,
   }),
 );

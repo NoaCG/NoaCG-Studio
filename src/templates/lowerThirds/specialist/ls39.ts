@@ -19,7 +19,7 @@
 // would make it a slogan.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls39: TemplateVariant = defineVariant(
@@ -157,6 +157,11 @@ ${slot(o, 2, 'lower-third-extra', '        ')}
   text-transform: uppercase;        /* SAID AT THE LEADERS' DEBATE, whatever is typed */
   color: var(--text-dim);           /* dimmed — the accent belongs to the plate alone */
   margin-top: calc(11px * var(--scale));  /* its own beat below the claim */
+}
+
+${emptiedLinesCss(['.lower-third-verdict', '.lower-third-claim'])}
+.lower-third-claim:not(:has(.lower-third-mask > :not(:empty))) + .lower-third-tail {
+  display: none;                    /* no slab, nothing to close */
 }`,
     hasAccent: true,
   }),

@@ -661,7 +661,7 @@ export default function GraphicsSection({
         </div>
       )}
 
-      {note && <p className={note.startsWith('✓') ? 'status-ok' : 'status-bad'} data-testid="bulk-note">{note}</p>}
+      {note && <p className={note.startsWith('✓') ? 'status-ok' : note.endsWith('…') ? 'muted' : 'status-bad'} data-testid="bulk-note">{note}</p>}
 
       {/* Clicking the empty space around the items clears the selection — the third gesture
           of the selection model, and the one that makes the other two safe to try. */}
@@ -702,6 +702,7 @@ export default function GraphicsSection({
             }}
             onOpen={onOpen}
             onChanged={onChanged}
+            onNote={setNote}
             selected={selected.has(g.id)}
             onToggleSelect={(shiftKey) => toggle(i, shiftKey)}
           />

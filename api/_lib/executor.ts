@@ -31,12 +31,19 @@ export interface ExecutorStartResult {
   immediateOutput?: { url: string; bytes: number; contentType: string };
 }
 
+/** What the worker needs to report its own end (api/render/complete). */
+export interface WorkerCallback {
+  workerSecret: string;
+  /** Absolute URL of POST /api/render/complete on the deployment that started the job. */
+  completeUrl: string;
+}
+
 export interface RenderExecutor {
   id: 'local' | 'sandbox';
   /** Launch the render detached; returns the executor handle stored on the job.
    *  Sandbox launches take minutes (VM provisioning) — api/render/start runs them under
    *  waitUntil AFTER answering 202, never on the request path. */
-  start(job: JobRecord, manifest: RenderManifest, secrets: { workerSecret: string }): Promise<ExecutorStartResult>;
+  start(job: JobRecord, manifest: RenderManifest, callback: WorkerCallback): Promise<ExecutorStartResult>;
   /** The worker's latest progress snapshot; null when unreadable (booting or gone). */
   readProgress(job: JobRecord): Promise<ExecutorProgress | null>;
   /** Resolve the finished file's download info (called once when progress says complete). */

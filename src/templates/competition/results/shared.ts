@@ -261,7 +261,8 @@ ${READY_GUARD_JS}`;
  *
  * The light belongs to a competitor, never to a place in the list (#4753). A NAME in the field is
  * read from the values alone, so every output shows the same. A NUMBER is a place at the moment it
- * is asked, and the runtime then keeps who stood there: an output loaded later asks it again.
+ * is asked, and the runtime then keeps who stood there. The machine state says who (`lit`), so an
+ * output loaded later is handed it with the pose and lights the same one (#4760).
  */
 function litRowJs(source: string, event: string): string {
   return `// ---- Whose row is lit ----
@@ -314,7 +315,7 @@ function litRow() {
     if (!litPick.named && now < before.filter(is).length && at !== -1 && before.indexOf(names[at]) === -1) return take(at);
     if (now === 0) return null;    // it left: never light another one
     // Of two rows with one name, the same one as before.
-    for (var i = 0, left = Math.min(litPick.same, now - 1); ; i++) if (is(names[i]) && left-- === 0) return take(i);
+    for (var i = 0, left = Math.min(litPick.same, now - 1); i < names.length; i++) if (is(names[i]) && left-- === 0) return take(i);
   }
   // Held to both ends of the list. A place without a name in it lights nobody, and a number past
   // an end is nobody's place, so it is asked again at every change.
@@ -372,6 +373,31 @@ if (typeof noacgDispatch === 'function') {
     }
     litPressed = false;
     return taken;
+  };
+}
+
+// Who a number found is part of the board's state, so an output rebuilt from its report lights the
+// same competitor (#4760): the machine-state answer carries it as \`lit\`, beside \`groups\` and never
+// inside it. A snap handed it back (\`opts.lit\`) takes it before the state's own call lights the row.
+// Without it, or with anything that is not one, the number is asked as always.
+if (typeof noacgMachineState === 'function') {
+  var litState = noacgMachineState;
+  noacgMachineState = function () {
+    var out = litState.apply(this, arguments);
+    if (out && litPick) out.lit = litPick;
+    return out;
+  };
+}
+if (typeof noacgSnap === 'function') {
+  var litSnap = noacgSnap;
+  noacgSnap = function (assignments, opts) {
+    var lit = opts && opts.lit;
+    if (lit && typeof lit.text === 'string' && typeof lit.name === 'string' && typeof lit.place === 'string'
+        && typeof lit.named === 'boolean' && typeof lit.same === 'number' && lit.same >= 0 && lit.same % 1 === 0) {
+      litPick = { text: lit.text, name: lit.name, same: lit.same, place: lit.place, named: lit.named };
+      litPressed = false;
+    }
+    return litSnap.apply(this, arguments);
   };
 }`;
 }

@@ -14,6 +14,7 @@
   },
   "crons": [
     { "path": "/api/render/cleanup", "schedule": "30 3 * * *" },
+    { "path": "/api/render/downloads", "schedule": "52 * * * *" },
     { "path": "/api/data/tick", "schedule": "* * * * *" },
     { "path": "/api/data/update-window", "schedule": "45 1,2 * * *" }
   ],

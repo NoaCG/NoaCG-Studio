@@ -18,11 +18,11 @@ import type { GenerationSpec } from './generationSpec';
 import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
-import { durable } from './durableStore';
-import { findHeld, heldRecordsOf, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
+import { canAuthorAccount, durable } from './durableStore';
+import { findHeld, heldRecordsOf, readHeld, readRecords, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
-import { designLocked, newGraphicDoc, type GraphicDocBase, type PackStamp } from './graphicDoc';
+import { designLocked, newGraphicDoc, type GraphicDocBase, type GraphicOrigin, type PackStamp, type PreviousVersion } from './graphicDoc';
 
 // The record SHAPE and its pure builder live in model/graphicDoc.ts (DOM-free, storage-free,
 // so the /bridge page and the save API mint the identical record); this module binds the AI
@@ -266,34 +266,41 @@ export function upsertGraphics(docs: GraphicDoc[]): string | null {
   return saveAll(all);
 }
 
+/** What a new library record holds beside its template. */
+interface NewGraphic {
+  name: string;
+  packageId?: string | null;
+  baseline?: SpxTemplate;
+  entries?: ControlEntry[];
+  activeEntryId?: string | null;
+  aiSpec?: GenerationSpec | null;
+  aiThread?: AiThread | null;
+  legibility?: ProjectLegibility | null;
+  fromPack?: GraphicDoc['fromPack'];
+  /** Provenance: an agent package's graphic keeps its tool and delivered item identity. */
+  origin?: GraphicDoc['origin'];
+  /** An id the caller reserved before minting (store/saveActions.ts `saveGraphicAs`). */
+  id?: string;
+}
+
 /** Create a new library record from the working template. Returns the doc (or an error). */
-export function createGraphic(
-  template: SpxTemplate,
-  opts: {
-    name: string;
-    packageId?: string | null;
-    baseline?: SpxTemplate;
-    entries?: ControlEntry[];
-    activeEntryId?: string | null;
-    aiSpec?: GenerationSpec | null;
-    aiThread?: AiThread | null;
-    legibility?: ProjectLegibility | null;
-    fromPack?: GraphicDoc['fromPack'];
-    /** Provenance: an agent package's graphic keeps its tool and delivered item identity. */
-    origin?: GraphicDoc['origin'];
-    /** An id the caller reserved before minting (store/saveActions.ts `saveGraphicAs`). */
-    id?: string;
-  },
-): { doc: GraphicDoc; error: string | null } {
+export function createGraphic(template: SpxTemplate, opts: NewGraphic): { doc: GraphicDoc; error: string | null } {
+  const { docs, error } = createGraphics([{ template, ...opts }]);
+  return { doc: docs[0], error };
+}
+
+/** The same for a set (a kit, a pack), in ONE write: the library is read and written once however
+ *  many graphics it is, as `upsertGraphics` does it. */
+export function createGraphics(set: ReadonlyArray<{ template: SpxTemplate } & NewGraphic>): { docs: GraphicDoc[]; error: string | null } {
   // ONE shape, minted by the pure builder every other writer uses (the bridge, the save API).
-  const doc: GraphicDoc = newGraphicDoc<GenerationSpec, AiThread, ProjectLegibility>(template, {
+  const docs = set.map(({ template, ...opts }): GraphicDoc => newGraphicDoc<GenerationSpec, AiThread, ProjectLegibility>(template, {
     ...opts,
     id: opts.id ?? uuid(),
     now: nowIso(),
-  });
+  }));
   const all = rawGraphics();
-  all.push(doc);
-  return { doc, error: saveAll(all) };
+  all.push(...docs);
+  return { docs, error: saveAll(all) };
 }
 
 /** Update fields of an existing graphic (the Save path, rename, move, entries…). */
@@ -309,6 +316,41 @@ export function updateGraphic(
   if (patch.name) doc.template = { ...doc.template, name: patch.name };
   doc.type = doc.template.type;
   doc.updatedAt = nowIso();
+  return { doc, error: save(() => replaceHeld(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', own, doc)!) };
+}
+
+/**
+ * RESTORE: the version kept in `previous` becomes the graphic's design, and the design it replaces
+ * takes its place there, so a Restore is undone by another. Name, folder and entries stay. The
+ * library record only: a production keeps its copy and offers its own Update.
+ *
+ * `version` is the kept version with its files fetched; it is written only while the record still
+ * holds that one (`replacedAt`). Stamped after the record's own time even on a slow clock, or the
+ * sync would lose it and a production would not see a newer design. The design stamp of the agent's
+ * delivery stays off it: the person chose this design, so an agent's `--update` meets it as edited, and
+ * the next agent save keeps it (without the stamp, migration 0206 does not count it as an agent's).
+ */
+export function restoreGraphicVersion(id: string, version: PreviousVersion): { doc: GraphicDoc | null; error: string | null } {
+  const own = (g: GraphicDoc) => g.id === id && !g.deleted;
+  const doc = storedGraphic(own);
+  if (!canAuthorAccount()) return { doc: null, error: 'Account editing is paused. Sign in again.' };
+  if (!doc) return { doc: null, error: 'That graphic no longer exists.' };
+  if (doc.previous?.replacedAt !== version.replacedAt || designLocked(doc)) return { doc: null, error: 'The graphic changed meanwhile. Look again before you restore.' };
+  const at = new Date(Math.max(Date.now(), (Date.parse(doc.updatedAt) || 0) + 1)).toISOString();
+  doc.previous = {
+    template: doc.template,
+    ...(doc.baseline ? { baseline: doc.baseline } : {}),
+    ...(doc.origin ? { origin: doc.origin } : {}),
+    replacedAt: at,
+  };
+  doc.template = { ...version.template, name: doc.name };
+  doc.type = doc.template.type;
+  if (version.baseline) doc.baseline = version.baseline;
+  else delete doc.baseline;
+  const { design: _stamp, ...origin } = version.origin ?? {};
+  if (version.origin) doc.origin = origin as GraphicOrigin;
+  else delete doc.origin;
+  doc.updatedAt = at;
   return { doc, error: save(() => replaceHeld(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', own, doc)!) };
 }
 
@@ -347,6 +389,7 @@ export function buryGraphic(doc: GraphicDoc): void {
   doc.deleted = true;
   doc.template = { ...doc.template, html: '', css: '', js: '', assets: [], fields: [], layers: [] };
   doc.baseline = undefined;
+  delete doc.previous;
   doc.entries = [];
   doc.updatedAt = nowIso();
 }
@@ -375,18 +418,14 @@ export function graphicFolders(): string[] {
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). */
 export function purgeOldGraphicTombstones(beforeIso: string): void {
   const all = rawGraphics();
-  const kept = all.filter((g) => !g.deleted || g.updatedAt >= beforeIso);
+  const kept = all.filter((g) => !g.deleted || (g.updatedAt ?? '') >= beforeIso);
   if (kept.length !== all.length) saveAll(kept);
 }
 
-/** The raw stored list without triggering the migration (internal, and for the migration itself). */
+/** The stored list to edit and store again, without the migration and as it is stored: a save counts a
+ *  record that differs as edited, and would put this tab's copy of it over another tab's edit (#5012). */
 function rawGraphics(): GraphicDoc[] {
-  try {
-    const list = readHeld<GraphicDoc[]>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
-    return list.map(normalize);
-  } catch {
-    return [];
-  }
+  return readRecords<GraphicDoc>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
 }
 
 // ── The packet migration (v1 embedded graphics → library records) ────────────────────────────
@@ -417,7 +456,7 @@ export function migrateEmbeddedGraphics(): void {
       const existing = all.find((doc) => doc.id === g.id);
       if (existing) {
         // Already migrated on another device — keep whichever copy is newer (LWW).
-        if (!existing.deleted && g.savedAt > existing.updatedAt) {
+        if (!existing.deleted && g.savedAt > (existing.updatedAt ?? '')) {
           existing.template = g.template;
           existing.name = g.name;
           existing.type = g.type;

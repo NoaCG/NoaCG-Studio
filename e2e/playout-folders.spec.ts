@@ -1,4 +1,4 @@
-// covers: src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
+// covers: src/control/heldRow.ts, src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/{OscCueEditor,LockedCuesDialog}.tsx, src/control/oscSend.ts, src/model/controlCue.ts
@@ -12,6 +12,7 @@
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/components/home/ProductionShell.tsx, src/components/home/useFolderCollapse.ts
 // covers: src/model/{folderCollapse,rundownFind}.ts
+// covers: src/control/cueWords.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
@@ -1420,6 +1421,91 @@ test('Ctrl-click adds and drops a row, Shift+Down extends from the cursor, Escap
   await expect(page.getByTestId('range-count')).toHaveText('3 selected');
 });
 
+test('a click on a row beside its buttons selects it, so SPACE acts on the row that was clicked (#5009)', async ({ page }) => {
+  await production(page, [], { graphics: [{ name: 'Bug', layer: 5 }], folders: [{ labels: ['Bug'], name: 'Corner', mode: 'manual' }] });
+  const cue = (name: string) => page.locator('.pd-cue').filter({ hasText: name });
+  const held = (name: string) => cue(name).getByTestId('select-cue');
+  await held('Bug').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(cue('Bug').getByTestId('cue-up-here')).toBeVisible();
+  await held('Hairline').click();
+  await expect(held('Hairline')).toHaveAttribute('aria-current', 'true');
+
+  // Its menu keeps its own job, and moves no cursor.
+  await cue('Bug').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-actions-menu').press('Escape');
+  await expect(held('Hairline')).toHaveAttribute('aria-current', 'true');
+
+  await cue('Bug').getByTestId('cue-up-here').click();
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+
+  // With Shift it extends, as on the name; and a folder's header is held by its mark too.
+  await cue('Hairline').locator('.pd-cue-no').click({ modifiers: ['Shift'] });
+  await expect(cue('Hairline')).toHaveClass(/in-range/);
+  await expect(cue('Bug')).toHaveClass(/in-range/);
+  await page.getByTestId('folder-kind').click();
+  await expect(page.getByTestId('select-folder')).toHaveAttribute('aria-current', 'true');
+
+  // In a find's results, where leaving the box would draw the whole list under the pointer.
+  await held('Hairline').click();
+  await page.getByTestId('rundown-find').fill('Bug');
+  await page.getByTestId('rundown-find-match').locator('.pd-cue-no').click();
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
+});
+
+test('the held row removed elsewhere while its graphic is up: another cue of it is held, and Out works (#5014)', async ({ page }) => {
+  const id = await production(page, [], { graphics: [{ name: 'Bug', layer: 5 }] });
+  const cue = (name: string) => page.locator('.pd-cue').filter({ hasText: name });
+  await cue('Bug').getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(cue('Bug')).toHaveCount(2);
+  const elsewhere = (n: number) => evaluateInPage(page, async ({ id, n }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![n].id]);
+  }, { id, n });
+  await cue('Bug').first().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toBeVisible();
+
+  await elsewhere(1);
+  await expect(cue('Bug')).toHaveCount(1);
+  await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('up, not live');
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+
+  // With nothing of it up the first cue is held, as before. SPACE meant for the row that is gone does not
+  // take that one, nor the removed one: pressed in the page as soon as it is drawn, and again after the hold.
+  await parkFocusOffControls(page);
+  await evaluateInPage(page, async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const drawn = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        if (document.querySelectorAll('.pd-cue').length !== 1) return;
+        seen.disconnect();
+        done();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+    m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![1].id]);
+    await drawn;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+  }, id);
+  await expect(page.getByTestId('production-page')).toContainText('The selection had just moved to Hairline by itself, so that press did nothing.');
+  await expect(cue('Hairline').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await page.waitForTimeout(800);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toBeVisible();
+});
+
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {
   // docs/CLIP_PLAYBACK_PLAN.md §20.3.
   await seedSettings(page);
@@ -1624,6 +1710,69 @@ test('One by one steps: each SPACE on its header takes the next cue and the grap
   await page.keyboard.press('0');
   await expect(cue(page, 'Strap B').getByTestId('cue-up-here')).toHaveCount(0);
   await expect(page.getByTestId('preview-what')).toHaveText('Strap A · next in Straps');
+});
+
+test("One by one: SPACE right after the operator's own move or Undo takes the next cue as it is now (#4876)", async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap A' }, { name: 'Strap B' }, { name: 'Strap C' }],
+    folders: [{ labels: ['Strap A', 'Strap B', 'Strap C'], name: 'Straps' }],
+  });
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Bumper' });
+  });
+  await holdFolder(page, 'Straps');
+  const take = page.getByTestId('verb-take');
+  /** SPACE as soon as the button names `next`, faster than any hand. */
+  const spaceOnceNext = (next: string) => page.evaluate((next) => new Promise<void>((done) => {
+    const button = document.querySelector('[data-testid="verb-take"]')!;
+    const look = () => {
+      if (!button.getAttribute('title')?.startsWith(next)) return;
+      watch.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+      done();
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(button, { attributes: true });
+  }), next);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+  await expect(take).toHaveAttribute('title', /^Take Strap B/);
+  await page.waitForTimeout(1200); // its own Take no longer explains a change
+
+  let pressed = spaceOnceNext('Take Strap C');
+  await drag(page, cue(page, 'Strap C'), cue(page, 'Strap B'), 'top');
+  await pressed;
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await expect(take).toHaveAttribute('title', /^Take Strap B/);
+  await page.waitForTimeout(1200);
+
+  // An Undo waits for the folder to be off air: C is moved first, and the Undo makes A first again.
+  await page.keyboard.press('0');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(take).toHaveAttribute('title', /^Take Strap A/);
+  await drag(page, cue(page, 'Strap C'), cue(page, 'Strap A'), 'top');
+  await expect(take).toHaveAttribute('title', /^Take Strap C/);
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Strap A');
+  await page.keyboard.press('ControlOrMeta+z');
+  await pressed;
+  await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+
+  // Something added to the held folder is the operator's own edit too.
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap B').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Bumper');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
+  await page.getByTestId('add-graphic').click();
+  await pressed;
+  await expect(cue(page, 'Bumper').getByTestId('cue-up-here')).toBeVisible();
 });
 
 test('One by one never stops a clip: a step past it leaves it playing, a cue taken by hand moves the step, and 0 stops the folder', async ({ page }) => {
@@ -2292,6 +2441,47 @@ test('the find: `/` and a few words find a cue, Down and Enter select it without
   await expect.poll(() => sent(fake)).toEqual(['take 2-10 FILLER_20']);
 });
 
+test('cues of one graphic with the same first texts read the choice they differ in, and the find still knows both (#4953)', async ({ page }) => {
+  await production(page);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template } = useTemplateStore.getState();
+    const show = m.loadShows().at(-1)!;
+    // A graphic that holds a whole tournament: its first texts are the same in every cue, a choice picks the player.
+    const items = ['Opening match, left', 'Final, upper player', 'Final, lower player'].map((text, i) => ({ text, value: String(i) }));
+    const { error } = m.addGraphicToShow(show.id, { ...template, name: 'Cup players', fields: [...template.fields, { field: 'f90', ftype: 'dropdown', title: 'Player on air', value: '0', items }] });
+    if (error) throw new Error(error);
+    const pooled = m.loadShows().find((s) => s.id === show.id)!.graphics.find((g) => g.name === 'Cup players')!;
+    const first = m.loadShows().find((s) => s.id === show.id)!.cues!.find((c) => c.sourceId === pooled.id)!;
+    const all = { f0: 'Vantar', f1: 'Mirelle' };
+    m.updateShowCue(show.id, first.id, { label: 'Player one', values: { ...all, f90: '0' } });
+    m.addShowCue(show.id, pooled.id, { label: 'Player two', values: { ...all, f90: '1' } });
+    m.addShowCue(show.id, pooled.id, { label: 'Player three', values: { ...all, f90: '2' } });
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+  });
+  await page.reload();
+  const words = (label: string) => cue(page, label).locator('.pd-cue-sum');
+  await expect(words('Player one')).toHaveText('Opening match, left');
+  await expect(words('Player two')).toHaveText('Final, upper player');
+  await expect(words('Player three')).toHaveText('Final, lower player');
+
+  // A name typed into one cue tells that cue apart by itself; the others keep their choice.
+  await selectCue(page, 'Player three');
+  await page.getByTestId('cue-field-f0').fill('Tessera');
+  await expect(words('Player three')).toHaveText('Tessera · Mirelle');
+  await expect(words('Player two')).toHaveText('Final, upper player');
+
+  const find = page.getByTestId('rundown-find');
+  const matches = list(page).getByTestId('rundown-find-match').locator('.pd-cue-label strong');
+  await find.fill('final upper');
+  await expect(matches).toHaveText(['Player two']);
+  await find.fill('vantar');
+  await expect(matches).toHaveText(['Player one', 'Player two']);
+});
+
 test('the find reaches into a collapsed folder by the folder\'s name, and Escape puts the selection, the scroll and the folder back', async ({ page }) => {
   const many = Array.from({ length: 24 }, (_, i) => ({ name: `FILLER_${String(i + 1).padStart(2, '0')}`, mediaKind: 'movie', frames: 250, fps: 25 }));
   await production(page, [...many, ...CLIPS], { folders: [{ labels: ['ALPHA', 'BRAVO', 'CHARLIE'], name: 'Opening titles', collapsed: true }] });
@@ -2731,6 +2921,34 @@ test('Out while an All-together Take is still sending stops the rest: what lands
   await page.waitForTimeout(500);
   await expect(cue(page, 'Strap').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
   await expect(cue(page, 'BED')).not.toContainText('ON AIR');
+});
+
+test('the line of a folder\'s Take goes once All out took it all off, and stays while part of it is up (#5010)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Bug', layer: 6 }],
+    folders: [{ labels: ['Strap', 'Bug'], name: 'Opening', mode: 'together' }],
+  });
+  const note = page.getByTestId('production-note');
+  await holdFolder(page, 'Opening');
+  await page.keyboard.press(' ');
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(2);
+  await cue(page, 'Bug').getByTestId('select-cue').click();
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(1);
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await page.getByTestId('verb-out-all').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByText('2 of 2 on air')).toHaveCount(0);
+
+  // The same line said a second time ends the same way.
+  await holdFolder(page, 'Opening');
+  await page.waitForTimeout(800);
+  await page.keyboard.press(' ');
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await page.getByTestId('verb-out-all').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByText('2 of 2 on air')).toHaveCount(0);
 });
 
 test('All out while an All-together Take is still sending cuts what lands after it', async ({ page }) => {

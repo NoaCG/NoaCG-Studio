@@ -13,6 +13,7 @@ const {
   createGraphicFifo,
   createPressBook,
   createSeqSession,
+  hearRows,
   isStale,
   learnHead,
   readSendAnswer,
@@ -399,4 +400,16 @@ test('R6: Stop sending ends a press waiting in its lane, and the lane moves on',
   await assert.rejects(update, /sending stopped/);
   take.resolve();
   assert.equal(await fifo.run(['p:S'], () => Promise.resolve('next')), 'next');
+});
+
+test('a page keeps the last row it heard and the smallest delay of a live one; a new log starts over (#5092)', () => {
+  const s = createSeqSession('E1', {});
+  assert.deepEqual([s.heard, s.offset], [null, null]);
+  const at = (ms) => new Date(ms).toISOString();
+  hearRows(s, [{ seq: 4, created_at: at(1_000) }], false, 9_000);
+  assert.deepEqual([s.heard, s.offset], [4, null], 'a row read back says nothing of the clocks');
+  hearRows(s, [{ seq: 5, created_at: at(9_000) }, { seq: 6, created_at: at(9_900) }], true, 10_000);
+  assert.deepEqual([s.heard, s.offset], [6, 100]);
+  learnHead(s, 'E2', {});
+  assert.deepEqual([s.heard, s.offset], [null, 100]);
 });

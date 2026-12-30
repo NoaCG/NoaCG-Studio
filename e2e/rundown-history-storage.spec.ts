@@ -184,9 +184,10 @@ test('newer pending write cancels an inverse during its database read', async ({
     const get = IDBObjectStore.prototype.get;
     IDBObjectStore.prototype.get = function(key) {
       const request = get.call(this, key);
-      if (key === 'spx-gfx-shows') request.addEventListener('success', () => {
+      // The inverse's own read only: the edit made in it reads the key too.
+      if (key === 'spx-gfx-shows') { IDBObjectStore.prototype.get = get; request.addEventListener('success', () => {
         d.durable.setItem('spx-gfx-shows', d.durable.getItem('spx-gfx-shows')!.replace('Original', 'New pending edit'));
-      }, { once: true });
+      }, { once: true }); }
       return request;
     };
     try {

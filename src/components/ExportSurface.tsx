@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { saveAs } from 'file-saver';
 import { packageBlob } from '../export/localControl';
-import { EXPORT_TARGETS, exportTargetsFor, type GraphicUsage } from '../export/registry';
+import { EXPORT_TARGETS, exportTargetsFor, type ExportContext, type GraphicUsage } from '../export/registry';
 import { isForeignGraphic } from '../model/foreignPackage';
 import { validateOgrafOfflineCompatibility } from '../export/targets/ograf';
 import { slug } from '../model/slug';
@@ -126,16 +126,22 @@ export default function ExportSurface({
     onValidation?.(validation);
   }, [validation, onValidation]);
 
-  const exportZip = async () => {
+  // The HTML overlay leaves as one page to drag into OBS; its zip, with the control panel, is the
+  // second button. A graphic that reads a file beside it has only the zip.
+  const oneFileRefusal = target.oneFile?.refusal(template) ?? null;
+  const oneFile = oneFileRefusal ? undefined : target.oneFile;
+
+  const download = async (asZip: boolean) => {
     setMessage(null);
     if (!validation.ok) return;
     setBusy(true);
     try {
       const entries = graphicId ? graphicById(graphicId)?.entries : undefined;
       const notices = new Set<string>();
-      const zip = await target.build(template, { sampleData, entries, graphicUsage, onNotice: (line) => notices.add(line) });
-      const blob = await packageBlob(zip);
-      saveAs(blob, `${slug(template.name)}_${target.id}.zip`);
+      const ctx: ExportContext = { sampleData, entries, graphicUsage, onNotice: (line) => notices.add(line) };
+      const single = asZip ? undefined : oneFile;
+      if (single) saveAs(new Blob([await single.build(template, ctx)], { type: 'text/html;charset=utf-8' }), `${slug(template.name)}.html`);
+      else saveAs(await packageBlob(await target.build(template, ctx)), `${slug(template.name)}_${target.id}.zip`);
       // The target exported to is remembered even when it was already picked, so a later change of
       // the first target never moves it. Not the one a stranger's package was limited to.
       if (target.id === targetId) savePrefs({ defaultExportTarget: targetId });
@@ -143,7 +149,7 @@ export default function ExportSurface({
       // failed build below is not an export. The target id is the whole payload.
       trackEvent('export', target.id);
       // Each target carries its own success line, so its deploy workflow reads correctly.
-      setMessage([target.successMessage, ...notices].join(' '));
+      setMessage([(single ?? target).successMessage, ...notices].join(' '));
     } catch (err) {
       setMessage('Export failed: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
@@ -228,11 +234,13 @@ export default function ExportSurface({
           verdict under the button is a verdict read after the file is already downloading. */}
       <PlayoutCompatibility template={template} />
 
+      {oneFileRefusal && <p className="hint" data-testid="one-file-refusal" style={{ marginTop: 12 }}>{oneFileRefusal}</p>}
+
       <button
         className="primary"
         style={{ marginTop: 12, width: '100%' }}
         disabled={busy || !validation.ok || !targetCompatible}
-        onClick={exportZip}
+        onClick={() => void download(false)}
         title={
           !validation.ok
             ? 'Fix the validation errors below first'
@@ -243,6 +251,17 @@ export default function ExportSurface({
       >
         {busy ? 'Building…' : `Validate & download (${target.label})`}
       </button>
+
+      {oneFile && (
+        <button
+          style={{ marginTop: 8, width: '100%' }}
+          disabled={busy || !validation.ok}
+          onClick={() => void download(true)}
+          data-testid="export-with-panel"
+        >
+          Zip with a control panel, to change it live
+        </button>
+      )}
 
       {message && (
         <p className={message.startsWith('✓') ? 'status-ok' : 'status-bad'} style={{ marginTop: 10 }}>

@@ -286,3 +286,25 @@ test("the verdict of Creator's own test must agree with the plan and an E2E retr
   assert.ok(gateNeeds?.includes('creator'), "CI gate needs Creator's job");
   assert.match(workflow, /\n {2}creator:\n {4}needs: plan\n {4}if: \$\{\{ needs\.plan\.outputs\.creator == 'true' \}\}\n {4}uses: \.\/\.github\/workflows\/creator\.yml\n/);
 });
+
+// The recorder's own expression, read off each step: off in the second run, a recorder fault passed
+// there and quarantined a good test (#4965).
+test('the recorder runs on main, on a pull request that could break it, and in main\'s second run', () => {
+  const recorder = (name) => {
+    const own = workflow.split(`- name: ${name}\n`)[1]?.split(/\n {6}- name: /)[0].match(/^ {10}NOACG_E2E_TRACE: \$\{\{ (.*) \}\}$/m)?.[1];
+    assert.ok(own, name);
+    return (event, records = 'false', ref = 'refs/heads/main') => runInNewContext(own, {
+      github: { event_name: event, ref }, needs: { plan: { outputs: { records } } }, runner: { temp: '/tmp' }, format: (text, value) => text.replace('{0}', value),
+    }, { timeout: 100 }) !== '';
+  };
+  const shard = recorder('E2E shard');
+  assert.equal(shard('push'), true);
+  assert.equal(shard('pull_request', 'true', 'refs/pull/1/merge'), true);
+  assert.equal(shard('pull_request', 'false', 'refs/pull/1/merge'), false);
+  for (const name of ['E2E shard', 'Run them once more', 'Run the files of a shard that died']) {
+    assert.equal(recorder(name)('push'), true, name);
+    assert.equal(recorder(name)('merge_group', 'true', 'refs/heads/gh-readonly-queue/main/a'), false, `${name}: the queue's shards do not record`);
+  }
+  assert.match(workflow, /`records=\$\{plan\.records\}`/);
+  assert.match(workflow, /^ {6}records: \$\{\{ steps\.plan\.outputs\.records \}\}$/m);
+});

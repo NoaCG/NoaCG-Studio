@@ -10,6 +10,7 @@
 import type { PinnedItem } from '../model/profile.ts';
 import type { ShowCue, ShowFolder } from '../model/shows';
 import { folderMode } from '../model/showFolders.ts';
+import { PLAY_UP, TAKE_STILL_OUT } from './cardWords.ts';
 import type { TakeOut } from './takesOut.ts';
 
 export interface PinChip {
@@ -38,6 +39,8 @@ export interface PinChipInput {
   /** A graphic cue (not a server, OSC or HTTP cue): it has an Out of its own graphic. */
   isGraphic: (cue: ShowCue) => boolean;
   cueOnAir: (cue: ShowCue) => boolean;
+  /** A Take of one of these cues may be on air with no mark (./folderPlayout.ts `takesInDoubt`). */
+  mayBeUp: (cues: readonly ShowCue[]) => boolean;
   folderOnAir: (folder: ShowFolder) => boolean;
   /** The folder owes On Out messages for OSC cues its Take sent: its Out is what sends them. */
   folderOwesOut: (folder: ShowFolder) => boolean;
@@ -89,8 +92,8 @@ export function pinState(chip: Pick<PinChip, 'gone' | 'live'>, members: readonly
   return { kind: 'off', short: 'Off air', words: 'Off air' };
 }
 
+export { PLAY_UP, TAKE_STILL_OUT };
 export const CUE_GONE = 'This cue was deleted';
-export const TAKE_STILL_OUT = 'Its Take is still being sent.';
 export const FOLDER_UP = 'On air. Out takes it off.';
 export const FOLDER_GONE = 'This folder was removed';
 
@@ -100,14 +103,14 @@ export function pinChips(pins: readonly PinnedItem[], input: PinChipInput): PinC
       const cue = input.cues.find((c) => c.id === pin.id);
       if (!cue) return { ...pin, name: CUE_GONE, live: false, play: false, out: false, outReady: false, gone: CUE_GONE, refused: null };
       const live = input.cueOnAir(cue);
-      return { ...pin, name: cue.label, live, play: true, out: input.isGraphic(cue), outReady: live, gone: null, refused: input.playRefusal(cue) };
+      return { ...pin, name: cue.label, live, play: true, out: input.isGraphic(cue), outReady: live || input.mayBeUp([cue]), gone: null, refused: input.playRefusal(cue) };
     }
     const folder = input.folders.find((f) => f.id === pin.id);
     if (!folder) return { ...pin, name: FOLDER_GONE, live: false, play: false, out: false, outReady: false, gone: FOLDER_GONE, refused: null };
     // A One-by-one folder takes nothing by itself (its press steps), so its chip is Out only.
     const play = folderMode(folder) !== 'manual';
     const live = input.folderOnAir(folder);
-    return { ...pin, name: folder.name, live, play, out: true, outReady: live || input.folderOwesOut(folder), gone: null, refused: play ? input.folderRefusal(folder) : null };
+    return { ...pin, name: folder.name, live, play, out: true, outReady: live || input.folderOwesOut(folder) || input.mayBeUp(input.cues.filter((c) => c.folderId === folder.id)), gone: null, refused: play ? input.folderRefusal(folder) : null };
   });
 }
 
@@ -123,7 +126,6 @@ export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked
 
 // ── The live card's Play and the one Pin (#4685) ────────────────────────────────────────────────
 
-export const PLAY_UP = 'On air. Out takes it off.';
 export const TAKE_NOT_ANSWERED = 'Its Take was not answered yet. Check the output.';
 
 /** One cue's Play on its graphic's card. */

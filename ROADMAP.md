@@ -43,10 +43,6 @@ Where NoaCG Studio is going next, in three stages. There are no dates. The same 
 - Ask your agent to change a show you already have.
 - It finds your clips and scenes, and prepares the Companion buttons for your mixer.
 
-### NoaCG as an OGraf server
-
-- Let other systems control NoaCG's output through the OGraf Server API.
-
 ### The editor
 
 - Restyle and animate the parts of an imported design without rebuilding it.

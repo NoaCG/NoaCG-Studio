@@ -576,6 +576,8 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       if (t?.ok) fp.noteStep(c);
     },
     isUp: (graphic) => !!liveCue[graphic],
+    onLayer: (graphic) => liveCue[graphic] ?? null,
+    owedTakes: () => ({}),
     judgeOut: async (graphic, cueId) => (liveCue[graphic] && liveCue[graphic] !== cueId ? { goes: false, up: liveCue[graphic] } : { goes: true }),
     stepOuts: () => (batches, label) => call('step', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     send: (batches, label) =>
@@ -641,6 +643,27 @@ test('All together (W1): the run registered at the press with no save wait, each
   assert.equal(r.fp.running('A'), false);
   assert.equal(r.folders().sending.size, 0);
   assert.deepEqual(r.saves, [r.log.length], 'one save, once every send of the run was made');
+});
+
+test('a Take where every cue went names what it put up, so its line can end (#5010); one with a failure is a plain note', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  const ups = [];
+  r.page.noteUp = (text, cues) => ups.push([text, cues.map((c) => c.id)]);
+  r.hold();
+  const take = async (bug) => {
+    const done = r.fp.take(TOGETHER);
+    for (const id of ['take vt', 'take bed', 'strap', 'bug']) {
+      await settle();
+      r.answer(id, id === 'bug' ? bug : { ok: true, note: '✓', accepted: [] });
+    }
+    await done;
+  };
+  await take({ ok: true, note: '✓' });
+  assert.deepEqual(ups, [['✓ Take: Opening, 4 of 4 on air', ['vt', 'bed', 'strap', 'bug']]]);
+  assert.deepEqual(r.notes, []);
+  await take({ ok: false, note: 'BUG was refused' });
+  assert.equal(ups.length, 1);
+  assert.deepEqual(r.notes, ['Take: Opening, 3 of 4 on air. BUG was refused.']);
 });
 
 test('a second Take of a folder still being sent sends nothing; a refused plan sends nothing and says why', async () => {
@@ -2121,4 +2144,172 @@ test('#4878: an All-together folder gives its members the number of its press, a
   await r.fp.take(TOGETHER);
   assert.deepEqual(given, [5, 5]);
   assert.deepEqual([r.folders().takeMisses, r.notes.at(-1)], [{}, '✓ Take: Opening, 1 of 1 on air']);
+});
+
+// ── A folder's Take that may be on air with no mark (#5078) ───────────────────────────────────────
+
+const maybe = (cue) => ({ cue, refused: false });
+const inDoubtRig = (owed, { folder = TOGETHER, cues = [graphic('strap', 'A'), graphic('bug', 'A')], ...rest } = {}) => {
+  const r = folderRig({ folders: [folder], cues, ...rest });
+  r.page.owedTakes = () => owed;
+  return r;
+};
+const sends = (r) => r.log.filter((l) => l.startsWith('send '));
+
+test('#5078: a folder\'s Out also takes off the graphics whose Take may be on air, each in a send of its own', async () => {
+  const r = inDoubtRig({ Bug: maybe('bug') });
+  r.live({ Hairline: 'strap' });
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  assert.deepEqual(sends(r), ['send Out Bug', 'send Out Hairline'], 'both leave at the press');
+  // The one known to be up is said at once, while the other's Out still waits for the connection.
+  r.answer('send Out Hairline');
+  await quiet();
+  assert.deepEqual(r.notes, ['Out: Opening. Waiting for the answer about BUG.']);
+  r.answer('send Out Bug');
+  await done;
+  assert.equal(r.notes.at(-1), '✓ Out: Opening');
+  // Refused, because another screen took it again: said, and the other went off all the same.
+  const refused = inDoubtRig({ Bug: maybe('bug') });
+  refused.live({ Hairline: 'strap' });
+  refused.hold();
+  const out = refused.fp.out(TOGETHER);
+  refused.answer('send Out Bug', { ok: false, stale: true, note: 'Another screen changed Bug.' });
+  refused.answer('send Out Hairline');
+  await out;
+  assert.deepEqual(refused.liveCue(), {});
+  assert.equal(refused.notes.at(-1), 'Out: Opening did not take all of it off. Another screen changed Bug.');
+});
+
+test('#5078: the Out of a graphic in doubt leaves at the press, before any clip of the folder answers', async () => {
+  const r = inDoubtRig({ Bug: maybe('bug') }, { cues: togetherCues });
+  r.up('vt', 'vt');
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  assert.deepEqual(r.log, ['send Out Bug', 'server out vt "Out of VT"']);
+  r.answer('out vt');
+  r.answer('send Out Bug');
+  await done;
+});
+
+test('#5078: a folder leaves a graphic whose newest Take in doubt, or whose mark, is a cue outside it', async () => {
+  const outside = inDoubtRig({ Bug: maybe('someone-else') });
+  outside.live({ Hairline: 'strap' });
+  await outside.fp.out(TOGETHER);
+  assert.deepEqual(sends(outside), ['send Out Hairline']);
+  assert.deepEqual(outside.notes, ['✓ Out: Opening']);
+  // Marked with another cue: its own Take may still be up, so there is no tick over it.
+  const marked = inDoubtRig({ Bug: maybe('bug') });
+  marked.live({ Hairline: 'strap', Bug: 'foreign' });
+  await marked.fp.out(TOGETHER);
+  assert.deepEqual(sends(marked), ['send Out Hairline']);
+  assert.match(marked.notes.at(-1), /^Out: Opening did not take all of it off\. BUG may be on air\. .*another cue is on Bug now\.$/);
+  // Marked with another cue of the same folder: its mark takes the graphic off, once.
+  const two = [graphic('strap', 'A'), { ...graphic('strap', 'A'), id: 'strap2', label: 'STRAP 2' }];
+  const same = inDoubtRig({ Hairline: maybe('strap2') }, { cues: two });
+  same.live({ Hairline: 'strap' });
+  await same.fp.out(TOGETHER);
+  assert.deepEqual(sends(same), ['send Out Hairline']);
+  assert.deepEqual(same.notes, ['✓ Out: Opening']);
+});
+
+test('#5078: a One-by-one folder\'s Out takes the graphic in doubt off too, and starts again from the top', async () => {
+  const steps = { id: 'A', name: 'Steps', mode: 'manual' };
+  const r = inDoubtRig({ Bug: maybe('bug') }, { folder: steps });
+  r.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { A: 'strap' } } }));
+  await r.fp.out(steps);
+  assert.deepEqual(sends(r), ['send Out Bug']);
+  assert.deepEqual(r.folders().folderSteps, { A: null });
+});
+
+test('#5078: a folder that can have members waiting sends one Out per graphic, and leaves a newer Take of another page on air', async () => {
+  const airs = (id) => takeCueItems({ id, graphic: 'Bug', values: {} });
+  for (const again of [null, 'bug', 'someone-else']) {
+    const w = twoPages();
+    // A's Take of BUG landed, its answer was lost and A hears nothing.
+    w.a.hears = false;
+    w.server.commit(w.a, airs('bug'));
+    w.a.r.live({ Bug: undefined });
+    w.a.r.page.owedTakes = () => ({ Bug: maybe('bug') });
+    if (again) w.server.commit(w.b, airs(again));
+    await w.a.r.fp.out(TOGETHER);
+    await quiet();
+    assert.equal(w.server.on.Bug, again, again ? 'the newer Take stays' : 'it goes off');
+    assert.equal(w.a.r.log.filter((l) => l.startsWith('rows Bug:')).length, 1, 'never sent twice, nor tried again');
+    assert.ok(w.server.rows.some((row) => row.msg.ends?.of === 'A'), 'the other pages still hear that the folder is over');
+    assert.match(w.a.r.notes.at(-1), again ? /did not take all of it off\. Another screen changed it\./ : /^✓ Out: Opening$/);
+  }
+});
+
+test('#5078: the folder is over on the other pages too when the graphic in doubt is the only one there is', async () => {
+  const w = twoPages({ cues: [{ ...graphic('bug', 'A'), delayMs: 60_000 }] });
+  for (const page of [w.a, w.b]) page.r.page.others.graphics = ['Bug'];
+  const waits = w.b.r.fp.take(TOGETHER);
+  await quiet();
+  // A's own Take of BUG landed without an answer, and A has not heard it.
+  w.a.hears = false;
+  w.server.commit(w.a, takeCueItems({ id: 'bug', graphic: 'Bug', values: {} }));
+  w.a.r.live({ Bug: undefined });
+  w.a.r.page.owedTakes = () => ({ Bug: maybe('bug') });
+  await w.a.r.fp.out(TOGETHER);
+  await quiet();
+  await w.due();
+  await waits;
+  assert.equal(w.server.on.Bug, null, 'the Take that waited on the other page is not sent after the Out');
+});
+
+test('#5078: a graphic whose Out was refused is not sent a second one when its newer Take is marked behind a slow clip', async () => {
+  const r = inDoubtRig({ Bug: maybe('bug') }, { cues: togetherCues });
+  r.up('vt', 'vt');
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  r.answer('send Out Bug', { ok: false, stale: true, note: 'Another screen changed Bug.' });
+  await quiet();
+  r.live({ Bug: 'bug' });
+  r.answer('out vt');
+  await quiet();
+  assert.deepEqual(sends(r), ['send Out Bug']);
+  await done;
+  assert.deepEqual(r.liveCue(), { Bug: 'bug' });
+});
+
+test('#5078: a Take the server refused is not said to be maybe on air', async () => {
+  const r = inDoubtRig({ Bug: { cue: 'bug', refused: true } });
+  r.live({ Hairline: 'strap', Bug: 'foreign' });
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(r.notes, ['✓ Out: Opening']);
+});
+
+test('#5078: All out that ended a waiting Out without clearing its graphic leaves it said', async () => {
+  const r = inDoubtRig({ Bug: maybe('bug') });
+  r.live({ Hairline: 'strap' });
+  r.hold();
+  const out = r.fp.out(TOGETHER);
+  r.answer('send Out Hairline');
+  await quiet();
+  void r.fp.stopAll('all-out');
+  r.answer('send Out Bug', { ok: false, note: 'Out may not have reached the screens. Send it again.' });
+  await out;
+  assert.equal(r.notes.at(-1), 'Out: Opening did not take all of it off. Out may not have reached the screens. Send it again.');
+});
+
+test('#5078: an Out replaced by a second one, or whose graphic All out cleared, while it waits says nothing', async () => {
+  for (const next of ['out', 'all out']) {
+    const r = inDoubtRig({ Bug: maybe('bug') });
+    r.hold();
+    const first = r.fp.out(TOGETHER);
+    await quiet();
+    const second = next === 'out' ? r.fp.out(TOGETHER) : r.fp.stopAll('all-out');
+    await quiet();
+    const before = [...r.notes];
+    if (next === 'all out') r.page.owedTakes = () => ({});
+    r.answer('send Out Bug', { ok: false, note: 'Out may not have reached the screens. Send it again.' });
+    await first;
+    assert.deepEqual(r.notes, before, next);
+    if (next === 'out') {
+      r.answer('send Out Bug');
+      await second;
+      assert.equal(r.notes.at(-1), '✓ Out: Opening');
+    }
+  }
 });

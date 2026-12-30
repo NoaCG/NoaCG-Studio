@@ -44,7 +44,7 @@ export function imagePlacement(template: SpxTemplate, natural: { width: number; 
   if (space.length !== 6 || ![...space, point.x, point.y].every(Number.isFinite)) throw new Error('The drawing surface is not ready.');
   const [a, b, c, d, tx, ty] = space, determinant = a * d - b * c;
   const unit = Math.hypot(a, b);
-  if (Math.abs(determinant) < 1e-8 || !unit || Math.abs(unit - Math.hypot(c, d)) > 1e-5 || Math.abs(a * c + b * d) > 1e-5) throw new Error('This drawing surface is singular or distorts images. Restore uniform parent scale.');
+  if (Math.abs(determinant) < 1e-8 || !unit || Math.abs(unit - Math.hypot(c, d)) > 1e-5 || Math.abs(a * c + b * d) > 1e-5) throw new Error('A group around this place is stretched, slanted or scaled to nothing, so an image would not keep its shape there. Give the group the same width and height scale first.');
   const ratio = Math.min(1, template.resolution.width / 4 / natural.width, template.resolution.height / 4 / natural.height);
   const width = natural.width * ratio / unit, height = natural.height * ratio / unit;
   return { x: (d * (point.x - tx) - c * (point.y - ty)) / determinant - width / 2,
@@ -137,8 +137,8 @@ export function placeGraphicImage(template: SpxTemplate, path: string, geometry:
   next = { ...next, css: setCssDeclaration(next.css, '#' + wrapper, 'transform-origin', '50% 50%') };
   next = replaceGraphicImage(next, selector, path);
   const data = losslessAnimData(next.js);
-  if (!data) throw new Error('This source has no supported layer timeline that the writer can preserve exactly. Its code is preserved.');
+  if (!data) throw new Error('New artwork cannot be added here, because the editor does not know all of this graphic’s animation. The graphic stays as it is.');
   const js = spliceAnimData(next.js, withPlacedLayer(data, selector, time, hasLoopRuntime(next.js)));
-  if (js === null) throw new Error('The layer timeline cannot be preserved.');
+  if (js === null) throw new Error('This graphic’s animation holds something the editor cannot write, so nothing was added.');
   return { template: { ...next, js }, selector };
 }

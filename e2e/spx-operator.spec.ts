@@ -315,6 +315,13 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
   expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
+  // A \\n typed in the client arrives as a real line break, in either form, and stays one (#4936).
+  await update(air, '<templateData>\n<componentData id="f1"><data\n id="text" value="It\'s one\ntwo &quot;three&quot;"/></componentData>\r\n</templateData>\n');
+  expect(await air.locator('#f1').textContent()).toBe('It\'s one\ntwo "three"');
+  await update(air, '{"f1":"three\nfour"}');
+  expect(await air.locator('#f1').textContent()).toBe('three\nfour');
+  await update(air, '{\n  "f1": "five \\"5\\"\nsix"\n}\n');
+  expect(await air.locator('#f1').textContent()).toBe('five "5"\nsix');
 
   // A field that follows a CSV file beside the graphic takes its rows as they are written, and SPX's
   // values are still decoded around it (#4324).
@@ -646,4 +653,64 @@ test('SPX gets a folder with every picture field, on an imported page and in a C
   expect(result.importedValue).toBe('./images/a.png');
   expect(result.imported).toEqual({ value: './images/a.png', assetfolder: './images/', extension: '' });
   expect(result.single).toEqual({ value: '', assetfolder: './images/', extension: '' });
+});
+
+test('a number is a text field in SPX, reads a typed comma on air, and is a number again on import', async ({ page, context }) => {
+  // Issue #4945: 52,3 typed in SPX's number box was saved as 523 in an English browser.
+  const result = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { replaceDefinitionInHtml } = await __noacgImport('/src/model/spxDefinition.ts');
+    const { importZipTemplate } = await __noacgImport('/src/model/importTemplate.ts');
+    const { spxTarget } = await __noacgImport('/src/export/targets/spxStarter.ts');
+    const { casparTarget } = await __noacgImport('/src/export/targets/casparcg.ts');
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const board = variantById('sb05')!.create({});
+    const fields = board.fields.map((f) => (f.field === 'f1' ? { ...f, value: '48,1' } : f));
+    const template = { ...board, fields, html: replaceDefinitionInHtml(board.html, board.settings, fields) };
+    /** The page's own definition as SPX reads it, by running it. */
+    const inSpx = (html: string) => {
+      const run: { SPXGCTemplateDefinition?: { DataFields: { field: string; ftype: string; value: string }[] } } = {};
+      const script = new DOMParser().parseFromString(html, 'text/html').querySelector('#spx-template-definition')!;
+      new Function('window', script.textContent!)(run);
+      const { ftype, value } = run.SPXGCTemplateDefinition!.DataFields.find((f) => f.field === 'f1')!;
+      return { ftype, value };
+    };
+    const open = async (zip: Awaited<ReturnType<typeof spxTarget.build>>) => {
+      const name = Object.keys(zip.files).find((n) => n.endsWith('.html') && !/control/.test(n))!;
+      const html = await zip.file(name)!.async('string');
+      const { template: back } = await importZipTemplate('a.zip', await zip.generateAsync({ type: 'arraybuffer' }));
+      return { html, inSpx: inSpx(html), back };
+    };
+    const spx = await open(await spxTarget.build(template));
+    const again = await open(await spxTarget.build(spx.back));
+    const caspar = await open(await casparTarget.build(template));
+    const dual = await open(await buildGraphicPackage(template));
+    const types = (t: typeof template) => t.fields.map((f) => `${f.field} ${f.ftype} ${f.value}`);
+    return {
+      inSpx: [spx, again, caspar, dual].map((one) => one.inSpx),
+      types: types(template),
+      back: [spx, again, caspar, dual].map((one) => types(one.back)),
+      backInHtml: [spx, again, caspar].map((one) => ({ ...inSpx(one.back.html), marked: one.back.html.includes('numeric') })),
+      caspar: caspar.html,
+    };
+  });
+  const asText = { ftype: 'textfield', value: '48,1' };
+  // The package with both formats keeps its number fields: its page is the source an agent edits.
+  expect(result.inSpx).toEqual([asText, asText, asText, { ftype: 'number', value: '48,1' }]);
+  for (const back of result.back) expect(back).toEqual(result.types);
+  for (const html of result.backInHtml) expect(html).toEqual({ ftype: 'number', value: '48,1', marked: false });
+
+  const air = await context.newPage();
+  await air.route('http://spx-number.local/**', (route) => route.fulfill({ contentType: 'text/html', body: result.caspar }));
+  await air.goto('http://spx-number.local/graphic.html');
+  const score = (data: Record<string, string>) =>
+    air.evaluate((d) => {
+      const w = window as unknown as { update(data: string): void; play(): void };
+      w.update(JSON.stringify(d));
+      return document.getElementById('f1')!.textContent;
+    }, data);
+  expect(await score({ f1: '48,1', epochID: '1' })).toBe('48,1');
+  expect(await score({ f1: '52,3', epochID: '1' })).toBe('52.3');
+  expect(await score({ f1: '1,234', epochID: '1' })).toBe('1,234');
+  await air.close();
 });

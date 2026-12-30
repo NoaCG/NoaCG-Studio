@@ -47,14 +47,78 @@ async function drop(name, files) {
   }, [name, bytes.toString('base64')]);
   return bytes;
 }
+/** The first look at the models starts the agent. Nobody asked it for anything, so the picture stands as it did. */
+async function quietly() {
+  await until(() => window.innerText('#state'), 'Checked, no problem found', 60);
+  await window.evaluate(() => {
+    const works = () => [document.querySelector('#state').className === 'now' && document.querySelector('#state').innerText, ...['now', 'stop'].map((id) => !document.getElementById(id).hidden && id), document.querySelector('#canvas.making') && 'making'].filter(Boolean);
+    globalThis.worked = new Set(works());
+    new MutationObserver(() => { for (const one of works()) globalThis.worked.add(one); }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  assert.equal((await view()).models, null);
+  // A real one takes a second or more to start.
+  fs.writeFileSync(path.join(root, 'starts.txt'), '');
+  await window.click('#agent');
+  await window.waitForSelector('#who:popover-open');
+  await window.waitForTimeout(1500);
+  await see('1 agent starts');
+  fs.rmSync(path.join(root, 'starts.txt'));
+  await window.waitForSelector('#model');
+  assert.deepEqual(await window.evaluate(() => [...globalThis.worked]), []);
+  assert.equal(await window.innerText('#state'), 'Checked, no problem found');
+  await see('1 models');
+  await window.keyboard.press('Escape');
+}
+
+/** The keys bring back what they took away, the last one first: a change to the project, and then the message. */
+async function backAndForth() {
+  const message = () => window.inputValue('#message');
+  const keys = async (press, wanted) => { for (let i = 0; i < 20 && await message() !== wanted; i += 1) await window.keyboard.press(press); assert.equal(await message(), wanted); };
+  const count = async () => (await view()).graphics.length;
+  await window.click('#message');
+  await window.keyboard.type('Make it blue');
+  await keys('ControlOrMeta+z', '');
+  await keys('ControlOrMeta+Shift+z', 'Make it blue');
+  await keys('ControlOrMeta+z', '');
+  assert.equal(await count(), 1);
+  await window.keyboard.press('ControlOrMeta+z');
+  // At once, before the window heard that something was undone.
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(async () => { const { graphics, undo, redo } = await view(); return [graphics.length, Boolean(undo), redo].join(); }, '1,true,');
+  assert.equal(await message(), '');
+  // With the button it is the same.
+  await window.click('#undo');
+  await until(count, 0);
+  await window.click('#message');
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(count, 1);
+  assert.equal(await message(), '');
+  // More presses than there was to undo cost none of the text.
+  for (let i = 0; i < 3; i += 1) await window.keyboard.press('ControlOrMeta+z');
+  await until(count, 0);
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(count, 1);
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(async () => (await message()).length > 0, true);
+  await until(async () => { if (await message() !== 'Make it blue') await window.keyboard.press('ControlOrMeta+Shift+z'); return message(); }, 'Make it blue');
+  // An empty message that nobody typed in gives the keys to the graphics.
+  await window.fill('#message', '');
+  await window.keyboard.press('ControlOrMeta+z');
+  await until(count, 0);
+  await until(() => window.isEnabled('#redo'), true);
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(count, 1);
+  await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
+}
+
 /** Exports the one on the picture. @returns {Promise<Buffer>} what was written */
 async function goesOut(button, how, name = 'out.zip') {
   const file = path.join(root, name);
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, file);
   await window.click('#tostudio');
-  if (!await window.isVisible('#asitcame')) await window.click('#studio summary:has-text("Other ways")');
-  await until(() => window.innerText('#asitcame'), `${button}\n${how}`);
-  assert.deepEqual(await Promise.all(['#still', '#ograf', '#spx'].map((one) => window.isVisible(one))), [false, false, false]);
+  await window.click('#to-asitcame');
+  await until(async () => [await window.innerText('[data-place=asitcame] h3'), await window.innerText('#asitwas')].join('\n'), `${button}\n${how}`);
+  assert.deepEqual(await Promise.all(['#to-still', '#to-ograf', '#to-casparcg', '#to-spx'].map((one) => window.isVisible(one))), [false, false, false, false]);
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
   await window.waitForSelector(`#saved:has-text("Saved as ${name}")`);
@@ -124,6 +188,9 @@ async function straps() {
   await see('1 SPX');
   assert.deepEqual(await Promise.all(['#rows', '#side', '#data', '#panels', '#versions'].map((one) => window.isVisible(one))), [false, false, false, false, false], 'nothing of NoaCG’s own');
 
+  await quietly();
+  await backAndForth();
+
   // Only the buttons that it has.
   assert.deepEqual(await window.locator('#outsidebuttons button').allInnerTexts(), ['▶ Play', '■ Stop', '✎ Update', '» Continue', 'Flash']);
   await window.fill('#outsidefields label:has-text("Name") input', 'Eero <Salo>');
@@ -147,7 +214,7 @@ async function straps() {
   await window.evaluate(() => document.activeElement.blur());
   await window.keyboard.press('Space');
   await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
-  assert.deepEqual(await goesOut('Export this SPX template', 'As it came'), bytes, 'byte for byte');
+  assert.deepEqual(await goesOut('SPX template', 'As it came'), bytes, 'byte for byte');
 
   // An agent's change loads it again, with what was typed.
   const [name] = fs.readdirSync(project).filter((one) => one.startsWith('harbour'));
@@ -157,7 +224,7 @@ async function straps() {
   await until(() => onPicture('#strap').evaluate((one) => [...one.classList].sort().join(' ')), 'on right');
   await see('3 SPX changed');
   assert.equal(await window.isDisabled('#auto'), true);
-  const { files } = await JSZip.loadAsync(await goesOut('Export this SPX template', 'Changed: harbour/css/strap.css'));
+  const { files } = await JSZip.loadAsync(await goesOut('SPX template', 'Changed: harbour/css/strap.css'));
   assert.deepEqual(Object.keys(files).sort(), Object.keys(STRAP).sort());
 }
 
@@ -179,7 +246,7 @@ async function tides() {
   // An action can be called like a button of Creator's.
   await press('Alarm');
   await until(() => onPicture('b').innerText(), 'Action Play');
-  await goesOut('Export this OGraf graphic', 'As it came');
+  await goesOut('OGraf graphic', 'As it came');
   // What was typed for the other one still stands in its field.
   await window.click('#strip button:has-text("Harbour")');
   await until(() => window.inputValue('#outsidefields label:has-text("Name") input'), 'Eero <Salo>');
@@ -229,13 +296,13 @@ async function pages() {
   await on(true);
   assert.equal(await onPicture('#f0').innerText(), 'Eero & "Aino"');
   await see('5 page');
-  assert.deepEqual(await goesOut('Export this HTML template', 'As it came', 'out.html'), bytes, 'byte for byte');
+  assert.deepEqual(await goesOut('HTML template', 'As it came', 'out.html'), bytes, 'byte for byte');
   const [name] = fs.readdirSync(project).filter((one) => one.startsWith('bug'));
   await say(`Write ${name}/bug.html: ${page.replace('#036', '#630').replaceAll(/\n\s*/g, ' ')}`);
   await idle();
   await until(() => onPicture('#box').evaluate((one) => getComputedStyle(one).backgroundColor), 'rgb(102, 51, 0)');
   await until(() => onPicture('#f0').innerText(), 'Eero & "Aino"');
-  assert.match(String(await goesOut('Export this HTML template', 'Changed: bug.html', 'out.html')), /^<!doctype html>[^]*#630[^]*<\/html>\s*$/);
+  assert.match(String(await goesOut('HTML template', 'Changed: bug.html', 'out.html')), /^<!doctype html>[^]*#630[^]*<\/html>\s*$/);
   await window.click('#undo');
   await goes();
 
@@ -416,6 +483,44 @@ async function hostile() {
   other.close();
 }
 
+/** A Photoshop file: of its two artboards one is chosen, and its layers wait beside the message. */
+async function photoshop() {
+  const before = (await view()).graphics.length;
+  const chips = async () => (await window.locator('#given .given').allInnerTexts()).map((text) => text.split('\n')[0]).join();
+  await window.evaluate(([name, all]) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], name));
+    document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, ['Autumn.psd', fs.readFileSync(new URL('two-boards.psd', import.meta.url)).toString('base64')]);
+  await window.waitForSelector('#given .given:has-text("Reading…")');
+  await see('8 Photoshop reading');
+  // The message waits with its words.
+  await window.fill('#message', 'Make this');
+  await window.press('#message', 'Enter');
+  await until(() => window.innerText('#notice'), 'Wait until the Photoshop file is read, or take it out of the message.');
+  assert.equal(await window.inputValue('#message'), 'Make this');
+  await window.waitForSelector('#several[open]', { timeout: 60_000 });
+  assert.equal(await window.locator('#several li').allInnerTexts().then((all) => all.join()), 'Strap,Bug');
+  await see('8 Photoshop artboards');
+  await window.click('#several button:has-text("Strap")');
+  await until(() => window.locator('#given .given select').count(), 1, 90);
+  await until(chips, 'Autumn.psd, Strap');
+  await until(() => window.innerText('#notice'), 'Autumn.psd, Strap is here. It does not look quite as in Photoshop: Plate.');
+  assert.deepEqual((await window.locator('#given .given option').allInnerTexts()), ['Turn into a graphic', 'Logo', 'Use this picture', 'Only an example']);
+  await see('8 Photoshop here');
+  assert.deepEqual(fs.readdirSync(path.join(project, 'material', 'Autumn layers')).sort(), ['artwork.svg', 'picture.png', 'report.json']);
+  await window.press('#message', 'Enter');
+  await idle();
+  await until(chips, '');
+  assert.match(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n'), /Import "material\/Autumn layers\/artwork\.svg"/);
+  // What the agent is told to do makes a graphic with its text as a field.
+  const out = path.join(root, 'from Photoshop');
+  const made = await noacg(['scaffold', '--svg', path.join(project, 'material', 'Autumn layers', 'artwork.svg'), '--out', out]);
+  assert.ok(made.ok, made.output);
+  assert.match(fs.readFileSync(path.join(out, fs.readdirSync(out).find((name) => name.endsWith('.html') && name !== 'controlpanel.html')), 'utf8'), /Anna Virtanen/);
+  assert.equal((await view()).graphics.length, before);
+}
+
 /** One of NoaCG's own beside them: that one goes to Studio, and the others are named. */
 async function mixed() {
   await say('Make a lower third');
@@ -425,6 +530,7 @@ async function mixed() {
   await until(() => window.isVisible('#side'), true);
   assert.equal(await window.isVisible('#outside'), false);
   await window.click('#tostudio');
+  await window.click('#to-studio');
   await window.click('#studioplan button:has-text("Sign in")');
   await window.waitForSelector('#studioplan:has-text("Not added, because they were made elsewhere: “Harbour strap” and “Tide board”")');
   await see('8 Add to Studio');
@@ -471,7 +577,7 @@ try {
   await window.fill('#name', 'Evening news');
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
-  for (const journey of [straps, tides, pages, written, several, hostile, mixed, endless]) await journey();
+  for (const journey of [straps, tides, pages, written, several, hostile, photoshop, mixed, endless]) await journey();
   console.log('Templates from elsewhere went through the window.');
 } catch (error) {
   console.error(`After "${step}":`, error);

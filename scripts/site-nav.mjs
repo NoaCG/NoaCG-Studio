@@ -66,6 +66,7 @@ export const SITE_PAGES = {
   '/ograf': { file: 'ograf.html', name: 'OGraf' },
   '/obs-scoreboard': { file: 'obs-scoreboard.html', name: 'OBS scoreboard' },
   '/casparcg': { file: 'casparcg.html', name: 'CasparCG' },
+  '/sofie': { file: 'sofie.html', name: 'Sofie' },
   '/compare': { file: 'compare.html', name: 'Compare' },
   '/compare/spx-graphics': { file: 'compare/spx-graphics.html', name: 'SPX Graphics and NoaCG' },
   '/compare/ograf-studio': { file: 'compare/ograf-studio.html', name: 'OGraf Studio and NoaCG' },

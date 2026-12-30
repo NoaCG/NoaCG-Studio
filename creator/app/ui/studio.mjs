@@ -1,7 +1,8 @@
-// "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
-// NoaCG Studio hears of the graphics only after the press.
-import { by, draft, make } from './dom.mjs';
-import { drawWayOut } from './elsewhere.mjs';
+// "Export": a panel below its button, with a place for everything that a graphic or the show can go to. For NoaCG Studio
+// it says what will be added and where, and then does it. Studio hears of the graphics only after the press.
+import { by, draft, make, parts } from './dom.mjs';
+import { drawWayOut, kindOf } from './elsewhere.mjs';
+import { drawPlaces, openPlace, opens, startPlaces } from './places.mjs';
 
 const UP = 'Move up';
 const DOWN = 'Move down';
@@ -18,6 +19,8 @@ let upright = false; // the shape of the graphic on the picture: each shape has 
 let where = null;
 let last = null; // where the graphics of this shape went last
 let listing = 0; // only the last list of rundowns is shown
+let asking = false; // whether Studio was asked since the panel opened
+let rolled = 0; // how far the list of cues was moved. It is drawn again after each press in it
 
 const shaped = (one) => one.height > one.width;
 /** Those that Studio can take. One that was made elsewhere stays here. */
@@ -27,7 +30,10 @@ const say = (...lines) => {
   const place = by('studioplan');
   // What stands below it does not jump away under the mouse while the answer is on its way.
   place.style.minHeight = lines[0]?.className === 'now' ? `${place.offsetHeight}px` : '';
-  place.replaceChildren(...lines.flat().filter(Boolean));
+  rolled = place.querySelector('ol')?.scrollTop ?? rolled;
+  place.replaceChildren(...parts(lines).filter(Boolean));
+  const cues = place.querySelector('ol');
+  if (cues) cues.scrollTop = rolled;
 };
 const line = (text, props = {}) => make('p', props, text);
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -77,11 +83,12 @@ function drawHeld({ list: those, key, goes, repair, make: rest, torn = [], later
 
 /** The answer to an adding was lost. Until it is known, this project adds nothing else. */
 function drawUnconfirmed({ production, library, asks, error }) {
-  by('studiowhere').hidden = true;
+  by('account').hidden = by('studiowhere').hidden = true;
   const settled = async (...what) => {
     const mine = asked += 1;
     say(line('One moment…', { class: 'now' }));
     const result = await act(...what);
+    if (result?.ok) used('studio');
     if (mine !== asked) return;
     if (!result) return say();
     if (result.none) return opened();
@@ -92,10 +99,13 @@ function drawUnconfirmed({ production, library, asks, error }) {
     line(`Studio has not confirmed the last adding, to ${library ? 'your graphics' : `“${production}”`}.`, { class: 'bad' }),
     error && line(error, { class: 'dim' }),
     asks && line('Creator cannot find out. Look in Studio whether the graphics are there.'),
-    asks ? row(action('Open Studio', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false))
+    asks ? row(action('Open Studio', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false), error && action('Check again', () => settled('settle'), false), error && action('Sign in again', signIn, false))
       : row(action('Check again', () => settled('settle')), error && action('Sign in again', signIn, false)),
   );
 }
+
+/** What an agent left in the middle can be added, but nobody may take it for finished. */
+const drawShort = (short = []) => short.map(({ title, why }) => line(`“${title}” is not finished. ${why}`, { class: 'bad' }));
 
 const PART = { pins: 'the pinned cues', data: 'the shared values', order: 'the order' };
 /** What a production that is there has of the running order, and what it does not get from here. */
@@ -145,6 +155,13 @@ function drawShow({ rows, torn = [], idle = [], waits = [], equipment: gear }, m
   ];
 }
 
+/** Which graphics stay on air when the next one is taken. Pressed ones do. */
+const drawStays = (stays, again) => (stays.length > 0 ? [
+  make('div', { class: 'stays', role: 'group', ariaLabel: STAYS_UP }, line(STAYS_UP), stays.map(({ title, says, on, behind }) => make('button', { type: 'button', ariaPressed: String(on), ...(behind && { disabled: true, title: 'It stays behind the others. To change that, ask in the chat' }), onclick: async () => { await act('stays', title, !on); await again(); } }, says))),
+  stays.filter((one) => one.with).map((one) => line(`“${one.says}” stays up until you take it off, because it goes up together with ${named(one.with)}`, { class: 'dim' })),
+] : []);
+const STAYS_UP = 'Stays up until you take it off';
+
 /** What this computer knows by itself, before anything goes to NoaCG Studio. */
 async function drawBefore() {
   const mine = asked += 1;
@@ -157,24 +174,30 @@ async function drawBefore() {
   if (!told) return say();
   if (!told.show) return drawPlan(told);
   const known = asks.where.kind !== 'new';
-  const { show, key, without: gone = [] } = told;
+  const { show, key, short, stays = [], without: gone = [] } = told;
+  // The name can be typed on while the list stands: the key is of what is read here, and the name goes as it is at the press.
+  const add = action('Add to Studio', () => look(undefined, undefined, known ? undefined : key));
+  add.classList.toggle('named', !known);
   say(
+    drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
     madeElsewhere(),
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
+    drawStays(stays, drawBefore),
     line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
-    row(action('Add to Studio', () => look(undefined, undefined, known ? undefined : key))),
+    row(add),
   );
 }
 
 const day = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 /** What goes to the person's own graphics. Nobody has to be asked before the press: this is all of it. */
-function drawLibrary({ id, library, typed = [], without: gone = [] }, changed) {
+function drawLibrary({ id, library, typed = [], short, without: gone = [] }, changed) {
   const more = library.filter(({ goes }) => goes).length > 1;
   say(
     changed && line(changed, { class: 'bad' }),
+    drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     madeElsewhere(),
     make('ul', {}, library.map(({ name, title, state, at, goes }) => make('li', { class: goes ? '' : 'dim' }, make('span', { title }, title), state === 'there' && make('small', {}, `Added on ${day(at)}`),
@@ -208,9 +231,11 @@ function drawSeveral({ name, rundowns }) {
 const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [], still = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
   && ![leftOut, lost, typed, follow, renamed, still].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
+const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
 /** What Studio says to it, before anything there changes. */
 function drawPlan(told, changed = told.changed) {
-  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], still = [] } = told;
+  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], still = [], short, meant = [] } = told;
   if (unconfirmed) return drawUnconfirmed(unconfirmed);
   if (taken) return drawThere(taken);
   if (several) return drawSeveral(several);
@@ -232,6 +257,7 @@ function drawPlan(told, changed = told.changed) {
   const again = action('Add again', () => look('add'), false);
   say(
     changed && line(changed, { class: 'bad' }),
+    drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
     madeElsewhere(),
@@ -239,9 +265,11 @@ function drawPlan(told, changed = told.changed) {
     renamed.map(({ title, before }) => line(`“${title}” was added before as “${before}”. It would come as a new one`)),
     drawShow(show ?? { rows: plan.cues }, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
+    told.again && graphics.length > 0 && line(`This adds ${counted(graphics.length, 'graphic')}${plan.cues?.length ? ` and ${counted(plan.cues.length, 'cue')}` : ''} as new. What is in the rundown already stays there as it is`),
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
     lost.map((one) => line(`“${one.graphic}” loses ${list(one.fields)}, and what the cues say in ${one.fields.length > 1 ? 'them' : 'it'} no longer shows`, { class: 'bad' })),
+    meant.map(({ text }) => line(text, { class: 'bad' })),
     plan.cuesLeftOut > 0 && !known && line(`${plan.cuesLeftOut === 1 ? 'One cue is' : `${plan.cuesLeftOut} cues are`} not added, because ${plan.cuesLeftOut === 1 ? 'its graphic is' : 'their graphics are'} there already`),
     graphics.filter((one) => one.askedLayer !== undefined).map((one) => line(`“${one.poolName}” stays on layer ${one.layer}`, { class: 'dim' })),
     left.length > 0 && line(`Not added, since the rundown is there already: ${left.join(', ').toLowerCase()}`),
@@ -283,16 +311,18 @@ async function look(repeat, changed, seen, only) {
   if (mine !== asked) return;
   if (!plan) return drawBefore();
   if (isPlain(plan)) return add(plan.id, true);
-  drawPlan(plan, changed ?? (plan.asSeen === false ? 'Something changed since you looked. Look again:' : undefined));
+  drawPlan({ ...plan, again: repeat === 'add' }, changed ?? (plan.asSeen === false ? 'Something changed since you looked. Look again:' : undefined));
 }
 
 /** @param {string} id of the plan that is shown */
 async function add(id, isNew) {
   const mine = asked += 1;
-  by('studiowhere').disabled = true;
+  const other = [by('studiowhere'), ...by('account').querySelectorAll('button')];
+  for (const one of other) one.disabled = true;
   say(line('Adding…', { class: 'now' }));
   const result = await act('addtostudio', id);
-  by('studiowhere').disabled = false;
+  for (const one of other) one.disabled = false;
+  if (result?.ok) used('studio');
   if (mine !== asked) return;
   if (result?.again) return look(undefined, result.error);
   drawResult(result, isNew);
@@ -300,12 +330,12 @@ async function add(id, isNew) {
 
 function drawResult(result, isNew) {
   if (typeof result?.unconfirmed === 'object') return drawUnconfirmed(result.unconfirmed);
-  if (result?.done) return say(line(`Updated: ${list(result.done)}`), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
+  if (result?.done) return say(line(`Updated: ${list(result.done)}`), (result.notes ?? []).map((note) => line(note)), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => (where ? look() : opened()), false));
   say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
     result.leftToDo?.length > 0 && line('Left to do in Studio:'),
     result.leftToDo?.length > 0 && make('ul', { class: 'todo' }, result.leftToDo.map((one) => make('li', {}, one))),
-    isNew && line('For OBS: open it in Studio, press “Publish”, then click the playout status and copy its “Browser source” link.', { class: 'dim' }));
+    isNew && line('For OBS: open it in Studio and press “Publish”. The link for OBS and the steps stand there.', { class: 'dim' }));
 }
 
 /** Does the rest of an update that stopped half way. The person saw its plan already, so another look is
@@ -317,17 +347,29 @@ async function finish(left) {
   const plan = await act('plan', question('update'));
   if (mine !== asked) return;
   if (!plan) return say();
-  if (plan.id && !plan.error && !plan.lost?.length && !plan.renamed && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
+  if (plan.id && !plan.error && !plan.lost?.length && !plan.meant && !plan.renamed && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
   drawPlan(plan);
 }
 
-async function signIn() {
+/** @param {boolean} [change] to another account, while one is signed in */
+async function signIn(change = false) {
   const mine = asked += 1;
   by('signed').textContent = '';
-  say(line('Go on in your browser…', { class: 'now' }), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
-  const result = await act('signinstudio');
+  forget();
+  say(line('Go on in your browser…', { class: 'now' }), change === true && line('To use another account, sign out of NoaCG Studio in your browser first.'), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
+  const result = await act('signinstudio', change === true);
   if (mine !== asked) return;
-  by('signed').textContent = result?.signedIn ? 'Signed in' : 'The sign-in was not finished.';
+  by('signed').textContent = result?.signedIn ? '' : 'The sign-in was not finished.';
+  await opened();
+}
+
+async function signOut() {
+  const mine = asked += 1;
+  forget();
+  say(line('One moment…', { class: 'now' }));
+  const result = await act('signoutstudio');
+  if (mine !== asked) return;
+  by('signed').textContent = !result ? '' : !result.ok ? 'You could not be signed out.' : result.confirmed ? 'Signed out' : 'Signed out here. NoaCG Studio did not confirm it, so look there in Settings, Account, Agent access.';
   await opened();
 }
 
@@ -341,14 +383,17 @@ async function opened() {
   if (mine !== asked) return;
   // What waits is known on this computer, and it comes before everything else.
   if (went?.unconfirmed) return drawUnconfirmed(went.unconfirmed);
-  await drawWhere(await account, went?.last ?? null, mine);
+  const who = await account;
+  if (mine !== asked) return;
+  // Where they went last is said only for the account that they went to.
+  await drawWhere(who, (await act('wentlast', upright))?.last ?? null, mine);
 }
 
 /** What a person chose, the list and the plan do not outlive the project, the shape or the account. */
 function forget() {
   [where, last, without, here] = [null, null, null, false];
   listing += 1;
-  by('studiowhere').hidden = by('studioname').hidden = by('rundowns').hidden = true;
+  by('account').hidden = by('studiowhere').hidden = by('studioname').hidden = by('rundowns').hidden = true;
   by('rundowns').replaceChildren();
 }
 
@@ -356,6 +401,12 @@ async function drawWhere(account, went, mine) {
   if (mine !== asked) return;
   if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
   if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  const whose = by('account');
+  whose.hidden = false;
+  whose.querySelector('span').textContent = account.address ? `Signed in as ${account.address}` : 'Signed in';
+  whose.querySelector('span').title = account.address ?? '';
+  for (const button of whose.querySelectorAll('button')) button.disabled = Boolean(account.waits);
+  whose.querySelector('small').textContent = account.waits ? `Studio has not confirmed an adding from “${account.waits}” yet` : '';
   last = went;
   by('studiowhere').hidden = false;
   by('wentlast').hidden = !last;
@@ -377,6 +428,7 @@ function choose(kind, one, draws = true) {
   by('rundowns').hidden = true;
   asked += 1;
   say();
+  rolled = 0;
   if (kind === 'new' && by('studiowhere').contains(document.activeElement)) by('production').select();
   if (draws) void drawBefore();
 }
@@ -400,14 +452,27 @@ function drawRundowns({ rundowns, more, problem }) {
   );
 }
 
+/** The next time the panel opens where something went last. */
+const used = (place) => { if (view.place !== place) void act('place', place); };
+
 /** A file is written where the person says. */
-const exported = async (button, ...what) => {
-  button.disabled = true;
+const exported = async (place, ...what) => {
+  by(place).disabled = true;
   by('saved').textContent = '';
   const file = await act(...what);
-  button.disabled = false;
-  if (file) by('saved').textContent = `Saved as ${file}`;
+  by(place).disabled = false;
+  if (!file) return;
+  if (opens() === place) by('saved').textContent = `Saved as ${file}`;
+  if (place !== 'asitcame') used(place);
 };
+
+/** What of the running order the file does not hold. Nothing is said where nothing is missing. */
+async function drawBehind(place) {
+  const says = by(`${place}behind`);
+  says.textContent = '';
+  const names = await act('behind', place === 'spx' ? upright : null);
+  if (names?.length && opens() === place) says.textContent = `Not in this file: ${list(names)}.${place === 'pack' ? ' “Add to Studio” takes them along to a new rundown.' : ''}`;
+}
 
 // ── A stinger ──
 
@@ -416,24 +481,20 @@ let told = null; // what came of the last one, and of which graphic
 let drew = null; // what was being drawn when the page was drawn last
 const chosen = () => graphic ?? ours()[0];
 const which = () => `${view.project?.id} ${chosen()?.name}`;
-const isDrawn = () => view.drawing?.graphic === chosen()?.name;
+const isDrawn = () => Boolean(view.drawing) && `${view.drawing.project} ${view.drawing.graphic}` === which();
 
 /** Draws one part of the form again, with the keyboard where it was: on the button with this id. */
 function redraw(place, children) {
   const { activeElement } = document;
   const held = place.contains(activeElement) ? activeElement.id : null;
-  place.replaceChildren(...children.flat().filter(Boolean));
+  place.replaceChildren(...parts(children).filter(Boolean));
   if (held !== null) (by(held) ?? by('sting').querySelector('button'))?.focus();
 }
 const button = (id, ...rest) => Object.assign(action(...rest), { id });
 
 function drawSting() {
-  const form = by('sting');
-  const mine = sting?.of === which();
-  by('stinger').hidden = !mine;
-  if (!mine) form.hidden = true;
-  by('stinger').ariaExpanded = String(!form.hidden);
-  if (form.hidden) return;
+  drawSide();
+  if (!can('stinger')) return;
   const pick = (id, label, options, value, onchange) => make('label', {}, label, make('select', { id, ariaLabel: label, disabled: Boolean(view.drawing), onchange: ({ target }) => { onchange(target.value); told = null; drawSting(); } }, options.map(([one, name]) => make('option', { value: one, selected: one === value }, name))));
   const { rates } = sting.programs.find(({ id }) => id === sting.program);
   redraw(by('stingset'), [
@@ -461,13 +522,55 @@ function drawSting() {
 
 const drawingNow = () => `Drawing${isDrawn() ? '' : ` “${view.drawing.title}”`}…${view.drawing.frames ? ` ${view.drawing.frames} frames` : ''}`;
 
+/** What there is to export now, by the name of its place. */
+const can = (place) => {
+  const own = ours().length > 0;
+  if (place === 'studio') return own || view.graphics.length > 0;
+  if (place === 'asitcame') return Boolean(graphic?.elsewhere);
+  if (place === 'spx') return own && view.spx;
+  if (place === 'pack') return own;
+  if (place === 'stinger') return sting?.of === which();
+  return ['casparcg', 'ograf', 'still'].includes(place) && own && !graphic?.elsewhere;
+};
+
+/** Where the panel opens: at what waits for the person, else where something went last, else at Studio. */
+function first() {
+  if (view.unsettled) return 'studio';
+  if (can('stinger') && hasNews()) return 'stinger';
+  const place = can(view.place) ? view.place : 'studio';
+  if (place !== 'studio' || ours().length) return place;
+  return graphic?.elsewhere ? 'asitcame' : 'studio';
+}
+
+/** Whether the stinger of this graphic is being drawn, or something came of it that was not read yet. */
+const hasNews = () => isDrawn() || Boolean(told?.of === which() && told.short);
+
+async function openFirst() {
+  // Whether this graphic can be a stinger is asked anew, and only one that wants its place waits for the answer.
+  const about = stings();
+  if (view.place === 'stinger' || hasNews()) await about;
+  // The person can have chosen one in the meantime, or closed the panel.
+  if (!by('studio').matches(':popover-open') || opens()) return;
+  openPlace(first());
+  // What went well needs no reading. What did not waits until its place was open.
+  if (told?.saved) delete told.short;
+  drawProgress();
+}
+
+function drawSide() {
+  drawPlaces(can, graphic?.elsewhere && kindOf(graphic));
+  // The open one can go away, with its graphic.
+  if (by('studio').matches(':popover-open') && opens() && !can(opens())) openPlace(first());
+}
+
 /** Beside the button of the list, so that it can be seen and stopped wherever the person is. */
 function drawProgress() {
   const place = by('drawing');
   const [text, stop] = place.children;
   const open = by('studio').matches(':popover-open');
-  // What came of it belongs to its project, and waits there.
-  const said = told?.project === view.project?.id ? told?.short : null;
+  if (open && opens() === 'stinger' && told?.of === which()) delete told.short;
+  // What came of it belongs to its project, and waits there as long as its graphic is there.
+  const said = told?.project === view.project?.id && view.graphics.some(({ name }) => told.of === `${told.project} ${name}`) ? told.short : null;
   place.hidden = !view.drawing && (open || !said);
   stop.hidden = !view.drawing;
   const words = view.drawing ? drawingNow() : said ?? '';
@@ -495,6 +598,7 @@ async function saveSting() {
   const result = await act('stinger', name, sting.program, sting.rate);
   // It waits here for its graphic, also when the list was closed or another graphic was chosen since.
   told = result && { ...result, of, project, changes, short: result.saved ? `${result.saved} is saved` : `No stinger of “${title}” yet` };
+  if (result?.saved) used('stinger');
   drawSting();
   drawProgress();
 }
@@ -502,47 +606,61 @@ async function saveSting() {
 /** Asked again each time the list opens: the agent can have made it a transition since. */
 async function stings() {
   const of = which();
-  if (told) delete told.short;
   drawProgress();
   drawSting();
-  const can = chosen() ? await act('stings', chosen().name) : null;
+  const got = chosen() ? await act('stings', chosen().name) : null;
   if (of !== which()) return;
-  sting = can && { ...can, of };
-  // What was wrong is said only until the graphic is another one.
-  if (told?.of === of && told.errors && told.changes !== chosen().changes) told = null;
+  sting = got && { ...got, of };
+  // What was wrong is said only until the graphic is another one, or no transition any more.
+  if (told?.of === of && (!got || (told.errors && told.changes !== chosen().changes))) told = null;
   drawSting();
+  drawProgress();
 }
 
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
 export function startStudio(ask) {
   act = ask;
   const list = by('studio');
+  startPlaces((place) => {
+    by('saved').textContent = '';
+    drawProgress();
+    if (['spx', 'pack'].includes(place)) void drawBehind(place);
+    // Nobody who only wants a file is told to sign in, and Studio is not asked for them either.
+    if (place !== 'studio' || asking) return;
+    asking = true;
+    void opened();
+  });
   // The choice is not there from the first moment, only once it is known who is signed in.
-  list.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') forget(); });
+  list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); asking = false; openPlace(null); });
   list.addEventListener('toggle', ({ newState }) => {
-    by('saved').textContent = by('signed').textContent = '';
-    if (newState !== 'open') { asked += 1; return; }
+    by('signed').textContent = '';
+    if (newState !== 'open') { asked += 1; drawProgress(); return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
-    void opened();
     void drawWayOut(graphic);
-    void stings();
+    void openFirst();
   });
   for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.addEventListener('click', () => {
     if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
   });
-  by('production').addEventListener('input', () => { asked += 1; say(); });
+  by('otheraccount').addEventListener('click', () => signIn(true));
+  by('signout').addEventListener('click', signOut);
+  by('production').addEventListener('input', ({ target }) => {
+    asked += 1;
+    const add = by('studioplan').querySelector('.named');
+    // What Studio said was about another name.
+    if (add) add.disabled = !target.value.trim(); else say();
+  });
   const typed = () => { if (!by('studioplan').childElementCount) void drawBefore(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
-  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? ours()[0]).name));
-  by('asitcame').addEventListener('click', () => exported(by('asitcame'), 'asitcame', graphic.name));
-  by('spx').addEventListener('click', () => exported(by('spx'), 'spx', upright));
-  by('stinger').addEventListener('click', () => { by('sting').hidden = !by('sting').hidden; drawSting(); });
+  for (const [place, what] of [['still', 'still'], ['ograf', 'ograf'], ['casparcg', 'ograf']]) by(place).addEventListener('click', () => exported(place, what, chosen().name));
+  by('asitcame').addEventListener('click', () => exported('asitcame', 'asitcame', graphic.name));
+  by('spx').addEventListener('click', () => exported('spx', 'spx', upright));
   by('sting').addEventListener('submit', (event) => { event.preventDefault(); void saveSting(); });
   by('drawing').querySelector('button').addEventListener('click', () => act('stopstinger'));
-  by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
+  by('pack').addEventListener('click', () => exported('pack', 'pack'));
 }
 
 /** @param {object} next what the program shows
@@ -554,12 +672,11 @@ export function drawStudio(next, current) {
   const has = (tall) => ours().some((one) => shaped(one) === tall);
   const shape = graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false);
   if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; forget(); }
-  for (const what of ['still', 'ograf']) by(what).hidden = Boolean(graphic?.elsewhere) || !ours().length;
-  by('pack').hidden = !ours().length;
+  for (const name of by('place').querySelectorAll('.which')) name.textContent = chosen() ? `“${chosen().title}”` : '';
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
-  by('spx').hidden = !view.spx || !ours().length;
+  drawSide();
   const draws = JSON.stringify([view.drawing, which()]);
   if (draws !== drew) { drawSting(); drawProgress(); }
   drew = draws;

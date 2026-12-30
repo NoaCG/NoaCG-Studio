@@ -12,7 +12,7 @@
 // fields — an operator retitles them for a co-host, a stand-in, or a second guest.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { keepWordsWholeCss } from '../../shared/standard';
 import { keepWordsFitJs } from '../../shared/keepWords';
 import { duoSplitLed, personColumn } from './shared';
@@ -133,7 +133,9 @@ ${personColumn(o, right, { column: 'lower-third-person lower-third-support', nam
 }
 
 /* A long name comes down in size before a word of it breaks; the columns keep their measure. */
-${keepWordsWholeCss('lower-third', ['lower-third-name', 'lower-third-extra'], 'fit')}`,
+${keepWordsWholeCss('lower-third', ['lower-third-name', 'lower-third-extra'], 'fit')}
+
+${emptiedLinesCss(['.lower-third-person'])}`,
       // The accent lives in the guest's chip, not in a bar: this design's accent moment is a
       // filled surface behind text, which is not a node a timeline could usefully move.
       hasAccent: false,

@@ -5,6 +5,7 @@ import { folderAirWords } from '../../control/folderAir';
 import { folderMode } from '../../model/showFolders';
 import { folderName, rowTestId, type DropMark, type FolderRow as FolderRowModel } from '../../model/rundownRows';
 import LibMenu from './LibMenu';
+import { besideButtons } from './rowClick';
 
 const MODE_WORDS = { manual: 'one by one', through: 'plays through', together: 'all together' } as const;
 const MODE_KIND = { manual: 'One by one', through: 'Play through', together: 'All together' } as const;
@@ -100,6 +101,8 @@ export default function FolderRow({
       data-testid={rowTestId(row)}
       data-row={row.id}
       title={holdsCursor ? `The selected cue, ${holdsCursor}, is in this folder` : undefined}
+      onMouseDown={(e) => e.shiftKey && besideButtons(e) && e.preventDefault()}
+      onClick={(e) => { if (besideButtons(e)) onSelect(e.shiftKey, e.ctrlKey || e.metaKey); }}
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}

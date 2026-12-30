@@ -3,10 +3,11 @@
 // host document it loads, the ControlMessage -> OGraf call mapping, and the benign and hostile
 // fixtures. The one spec that proves the boundary, and output-first-paint because the stage
 // module is what the published graphics load through as well.
-// covers: {src/preview/composeDocument.ts,src/assets/hiddenTime.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
+// covers: {src/preview/composeDocument.ts,src/assets/{hiddenTime,settleMotion}.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
 import { test, expect, type Frame, type Page } from '@playwright/test';
+import { installDoor } from './_door';
 import { HIDEABLE } from './_hidden';
 
 /**
@@ -32,7 +33,7 @@ import { HIDEABLE } from './_hidden';
 const HARNESS = `
 import { createOutputStage } from '/src/output/stage.ts';
 import { airWhenSettled } from '/src/output/catchUp.ts';
-import { stepsBack } from '/src/control/outputRecovery.ts';
+import { reportedSnap, stepsBack } from '/src/control/outputRecovery.ts';
 import { lt01 } from '/src/templates/lowerThirds/lt01.ts';
 import { st01 } from '/src/templates/competition/results/st01.ts';
 import { rs01 } from '/src/templates/competition/results/rs01.ts';
@@ -109,16 +110,32 @@ const chain = {
 // The same with nothing endless in it: GSAP puts its clock to sleep when it has stood still for a while.
 const idle = { create: () => { const t = chain.create(); return { ...t, js: t.js.replace(/gsap\\.to\\('#spin'[^;]*;/, '') }; } };
 
+// Cards that leave by themselves after four seconds, each its own way, and two that wait to be sent off.
+const card = (play) => ({ create: () => ({ ...lt01.create(), html: '<div id="s0">On</div>', css: '#s0 { opacity: 0; } @keyframes in { from { opacity: 0; } to { opacity: 1; } } @keyframes out { to { opacity: 0; } }', js: 'window.update = function () {}; window.play = function () { ' + play + ' };' }) });
+const enter = "gsap.to('#s0', { opacity: 1, duration: 1 });";
+const leaving = {
+  timer: card(enter + "gsap.delayedCall(4, function () { gsap.to('#s0', { opacity: 0, duration: 0.3 }); });"),
+  delay: card(enter + "gsap.to('#s0', { opacity: 0, duration: 0.3, delay: 4 });"),
+  hold: card("gsap.timeline().to('#s0', { opacity: 1, duration: 0.8 }).to('#s0', { opacity: 0, duration: 0.3 }, 4.2);"),
+  css: card("document.getElementById('s0').style.animation = 'in 1s both, out 0.3s 4.2s forwards';"),
+  spacer: card("gsap.timeline().to('#s0', { opacity: 1, duration: 0.8 }).to({}, { duration: 3.4 }).to('#s0', { opacity: 0, duration: 0.3 });"),
+  nested: card("gsap.timeline().add(gsap.timeline().to('#s0', { opacity: 1, duration: 0.2 }).to('#s0', { opacity: 0, duration: 0.3 }, 4.2)).add(gsap.to('#s0', { x: 9, duration: 0.2 }).timeScale(0.2), 0);"),
+  paused: card("gsap.timeline().to('#s0', { opacity: 1, duration: 0.8 }).addPause().to('#s0', { opacity: 0, duration: 0.3 });"),
+  parked: card("gsap.timeline({ paused: true }).to('#s0', { opacity: 0, duration: 0.3 });" + enter),
+};
+
 // As main.ts does: the page's code runs, so output.html need not open the page again.
 window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, sb05, dc01, drift, steps, chain, idle };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, sb05, dc01, drift, steps, chain, idle, ...leaving };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
+// The tower as the wizard makes it, with its machine. Loaded only for the test that presses it.
+if (keys.includes('tower')) variants.tower = (await __noacgImport('/src/templates/catalog.ts')).variantById('tt01');
 const graphics = [];
 let design;
 keys.forEach((id, i) => {
-  design = variants[id].create();
+  design = variants[id].create({});
   graphics.push({
     key: q.get('designs') ? id : 'lt' + i,
     html: design.html,
@@ -137,6 +154,9 @@ const stage = createOutputStage(document.body, { v: 1, resolution: design.resolu
 window.__stage = stage;
 window.__airWhenSettled = airWhenSettled;
 window.__stepsBack = stepsBack;
+window.__reportedSnap = reportedSnap;
+window.__states = {};
+stage.onState((graphic, state) => { window.__states[graphic] = JSON.stringify(state); });
 // ?hide=lt0: hidden by its own flag before its document loads, and taken (live-publishing G2 R9).
 window.__outcomes = [];
 stage.onOutcome((at, graphic, outcome) => window.__outcomes.push({ at, graphic, outcome }));
@@ -154,6 +174,7 @@ window.__stageReady = true;
  *  asserts on `swapped` AFTER navigating: an assertion thrown inside a route handler leaves the
  *  navigation unanswered, so the run reports a timeout instead of what actually went wrong. */
 async function mountHarness(page: Page): Promise<{ swapped: boolean }> {
+  await installDoor(page.context());
   const result = { swapped: false };
   await page.route('**/first-paint/boot.js*', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: HARNESS }),
@@ -454,6 +475,32 @@ test.describe('the /output shell on load', () => {
       .poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('iframe')!).visibility))
       .toBe('visible');
   });
+
+  test('an output started after an overtake lights the row of the outputs that stayed up (#4760)', async ({ page }) => {
+    type Stage = { apply(g: string, m: unknown): void };
+    const list = (...names: string[]) => names.map((name) => `${name} | +1.0`).join('\n');
+    const order = list('BEN', 'ANNA', 'CARA');
+    const opened = async () => {
+      await page.goto('/first-paint/output?designs=tower');
+      await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    };
+    const apply = (...msgs: unknown[]) =>
+      page.evaluate((all) => { for (const m of all) (window as unknown as { __stage: Stage }).__stage.apply('tower', m); }, msgs);
+    const lit = () => page.frames().find((f) => f !== page.mainFrame())!.evaluate(() => Array.from(document.querySelectorAll('.results-board-row-on .results-board-row-name'), (el) => el.textContent));
+    await opened();
+    await apply({ t: 'update', data: { f2: list('ANNA', 'BEN', 'CARA') } }, { t: 'play' });
+    await page.evaluate(() => { const w = window as unknown as { __stage: unknown; __airWhenSettled(s: unknown): Promise<string> }; return w.__airWhenSettled(w.__stage); });
+    await apply({ t: 'event', event: 'focus', payload: { f3: '1' } }, { t: 'update', data: { f2: order } });
+    await expect.poll(lit).toEqual(['ANNA']);
+    // The report as it travels: JSON, read by the boot's own rule.
+    await motionOf(page, 'tower');
+    const report = await page.evaluate(() => (window as unknown as { __states: Record<string, string> }).__states.tower);
+    await opened();
+    const pose = await page.evaluate((state) => (window as unknown as { __reportedSnap(r: unknown): unknown }).__reportedSnap({ state: JSON.parse(state) }), report);
+    const data = { f2: order, f3: '1' };
+    await apply({ t: 'update', data }, pose, { t: 'update', data });
+    await expect.poll(lit).toEqual(['ANNA']);
+  });
 });
 
 /**
@@ -698,6 +745,35 @@ test.describe('the /output shell, a scene link\'s settled Take', () => {
     const ordinary = await firstAfterTake(false);
     expect(ordinary.prints.length, 'the ordinary Take drew frames of its entrance').toBeGreaterThan(2);
     expect(ordinary.prints[1]).not.toBe(ordinary.now);
+  });
+
+  /** The opacities each frame since recording began drew, for the elements of a hand-written graphic. */
+  const opacities = async (frame: Frame) => (await drawn(frame)).prints.map((print) => print.split(';').slice(0, 4).map((el) => Number(el.split('|')[0])));
+
+  test('a graphic a rebuilt PROGRAM plays in comes back on its step, and the next live Take plays (#5019)', async ({ page }) => {
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    const frame = await recordFrames(page);
+    await take(page, 'steps', { t: 'play', settled: true });
+    for (let i = 0; i < 2; i += 1) await take(page, 'steps', { t: 'next', after: 3000, settled: true });
+    await expect.poll(async () => (await opacities(frame)).at(-1)).toEqual([0, 0, 1, 0]);
+    await page.waitForTimeout(500);
+    expect((await opacities(frame)).flat().filter((o) => o !== 0 && o !== 1), 'nothing was seen on its way').toEqual([]);
+    await take(page, 'steps', { t: 'play' });
+    await expect.poll(async () => (await opacities(frame)).some(([first]) => first > 0 && first < 1), { message: 'a press plays its entrance' }).toBe(true);
+  });
+
+  test('a card that leaves by itself stays for its time after a settled Take, and a parked exit stays parked (#5019)', async ({ page }) => {
+    const ways = ['timer', 'delay', 'hold', 'css', 'spacer', 'nested', 'paused', 'parked'];
+    await page.goto(`/first-paint/output?designs=${ways.join(',')}&settled=1`);
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    await page.evaluate(() => (window as unknown as { __stage: { whenLoaded(): Promise<void> } }).__stage.whenLoaded());
+    for (const way of ways) await take(page, way, { t: 'play' });
+    const frames = page.frames().filter((f) => f !== page.mainFrame());
+    const shown = async () => Object.fromEntries(await Promise.all(frames.map(async (f, i) => [ways[i], await f.evaluate(() => Number(getComputedStyle(document.getElementById('s0')!).opacity))])));
+    await page.waitForTimeout(800);
+    expect(await shown(), 'up at once, and still up').toEqual({ timer: 1, delay: 1, hold: 1, css: 1, spacer: 1, nested: 1, paused: 1, parked: 1 });
+    await expect.poll(shown, { timeout: 8_000 }).toEqual({ timer: 0, delay: 0, hold: 0, css: 0, spacer: 0, nested: 0, paused: 1, parked: 1 });
   });
 
   test('lt01: a re-Take after Out is drawn settled too', async ({ page }) => {

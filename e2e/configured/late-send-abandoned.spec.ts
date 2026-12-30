@@ -144,9 +144,11 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(notice).toHaveCount(1, { timeout: 10_000 });
   await expect(notice).toContainText('(sending stopped)');
   // The live marker the fast road moved at the press goes back with the failure (#1713): a second
-  // operator reads it to know what is on air, and nothing is. So there is nothing to play out.
+  // operator reads it to know what is on air, and nothing is known to be.
   await expect(chip).toContainText('nothing on air');
-  await expect(op.getByTestId('verb-out')).toBeDisabled();
+  // This page cannot know that no copy of the stopped Take arrived, and its PROGRAM still shows the
+  // graphic, so Out can be pressed (#5062).
+  await expect(op.getByTestId('verb-out')).toBeEnabled();
   await Promise.all(held);
   await op.waitForTimeout(3000);
   expect(await airPlays(), 'an abandoned Take must never reach air').toBe('0');
@@ -276,6 +278,325 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(chip).toContainText('on air:');
 
   await op.unrouteAll({ behavior: 'ignoreErrors' });
+  await op.close();
+  await air.close();
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
+// What a dropped press moved on this page's own PROGRAM goes back (#5062, src/control/ownPicture.ts):
+// an operator who reads PROGRAM must not believe that a graphic is on air when nothing was sent.
+// Mutation-tested: with `takeBack` answering false, the first drop leaves the graphic on PROGRAM.
+// covers: src/control/ownPicture.ts, src/control/graphicVerbs.ts
+test('a Take dropped without a connection leaves PROGRAM as it was before it; one that is on air with its answer lost does not', async ({ page, context }) => {
+  test.setTimeout(300_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'Hairline' });
+  const showName = `Dropped Take ${Date.now()}`;
+  const showId = await openProductionWithCurrent(page, showName);
+  // Two cues of one graphic, told apart by its first line.
+  await page.evaluate(async (id) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const first = S.loadShows().find((s) => s.id === id)!.cues![0];
+    const { cueId } = S.addShowCue(id, first.sourceId, { label: 'Second name' });
+    S.updateShowCue(id, first.id, { values: { ...first.values, f0: 'First Guest' } });
+    S.updateShowCue(id, cueId!, { values: { ...first.values, f0: 'Second Guest' } });
+    // Marked as an OBS scene, with OBS scenes off: switched on, the multiview takes PROGRAM's place.
+    S.setFolderObsScene(id, S.addFolderFromSelection(id, [first.id], 'Desk').folderId!, true);
+    S.setShowObsScenes(id, false);
+    await commitDurableWrites();
+  }, showId);
+  await publishProduction(page);
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  const output = await page.evaluate(async (name) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+    return loadShows().find((x) => x.name === name)?.outputSlug ?? '';
+  }, showName);
+  const air = await context.newPage();
+  await air.goto(`/output?production=${encodeURIComponent(output)}&debug=1`);
+  await expect(air.locator('pre')).toContainText('realtime:', { timeout: 60_000 });
+  const airPlays = () => air.evaluate(() => Number(document.body.getAttribute('data-plays')));
+
+  let cut = false;
+  const sockets: { close: () => Promise<void> }[] = [];
+  let followerLevel: () => Promise<void> = async () => {};
+  const op = await openSecondProductionPage(page, showId, {
+    prepare: async (tab) => {
+      followerLevel = await watchLogReads(tab);
+      await tab.routeWebSocket(/\/realtime\//, (socket) => {
+        if (cut) return void socket.close();
+        socket.connectToServer();
+        sockets.push(socket);
+      });
+    },
+  });
+  const net = await context.newCDPSession(op);
+  const connected = (on: boolean) => net.send('Network.emulateNetworkConditions', { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const chip = op.getByTestId('live-cue-chip');
+  const program = op.frameLocator('[data-testid="program-stage"] iframe').first();
+  const picture = () => program.locator('body').evaluate((body) => {
+    const main = (window as unknown as { noacgMachineState?: () => { groups: Record<string, string> } }).noacgMachineState?.().groups.main;
+    return main === 'off' ? 'off' : `${main}: ${body.querySelector('#f0')?.textContent}`;
+  }, undefined, { timeout: 2_000 }).catch(() => 'none');
+  const note = op.getByTestId('production-note');
+  const select = (n: number) => op.getByTestId('cue-list').locator('.pd-cue').nth(n).getByTestId('select-cue').click();
+  const dropped = async () => {
+    await expect(note.filter({ hasText: 'Take was not sent: the connection was down. Take it again if you still want it.' })).toHaveCount(1, { timeout: 10_000 });
+  };
+
+  // Nothing on air: PROGRAM moves at the press, as ever, and lets go when the press is dropped.
+  await select(0);
+  await followerLevel();
+  await expect.poll(picture).toBe('off');
+  await connected(false);
+  await op.getByTestId('verb-take').click();
+  await expect.poll(picture).toBe('enter: First Guest');
+  await dropped();
+  await expect.poll(picture).toBe('off');
+  await expect(chip).toContainText('nothing on air');
+  await connected(true);
+  await op.waitForTimeout(6000);
+  expect(await airPlays()).toBe(0);
+  expect(await picture(), 'and it stays so when the connection is back').toBe('off');
+  await expect(op.getByTestId('program-air').filter({ hasText: /not confirmed|last logged/ })).toHaveCount(0);
+
+  // Taken again it airs once, and the message goes.
+  await op.getByTestId('verb-take').click();
+  await expect.poll(airPlays, { timeout: 30_000 }).toBe(1);
+  await expect(note.filter({ hasText: 'was not sent' })).toHaveCount(0);
+  await expect.poll(picture).toBe('enter: First Guest');
+
+  // Another cue of the same graphic, dropped: the one on air is back, and its entrance does not run again.
+  await select(1);
+  await followerLevel();
+  await connected(false);
+  await op.getByTestId('verb-take').click();
+  await expect.poll(picture).toBe('enter: Second Guest');
+  const played = await op.getByTestId('program-stage').getAttribute('data-plays');
+  await dropped();
+  await expect.poll(picture).toBe('enter: First Guest');
+  await expect(chip).toContainText('on air:');
+  expect(await op.getByTestId('program-stage').getAttribute('data-plays')).toBe(played);
+
+  // The same while the multiview is in PROGRAM's place, so no PROGRAM hears of it: the next one is right.
+  await connected(true);
+  await op.waitForTimeout(6000); // reads its log again, and is level
+  await followerLevel();
+  expect(await airPlays()).toBe(1);
+  await connected(false);
+  await op.getByTestId('verb-take').click();
+  await expect.poll(picture).toBe('enter: Second Guest');
+  const multiview = async (on: boolean) => {
+    await op.getByTestId('production-status').click();
+    await op.getByTestId('obs-scenes-switch').click();
+    await expect(op.getByTestId('program-stage')).toHaveCount(on ? 0 : 1);
+    await op.keyboard.press('Escape');
+  };
+  await multiview(true);
+  await dropped();
+  await multiview(false);
+  await expect.poll(picture, { timeout: 30_000 }).toBe('enter: First Guest');
+  await expect(chip).toContainText('on air:');
+
+  // Meanwhile another screen takes the graphic off: read on return, onto the right picture.
+  await page.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('select-cue').click();
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  expect(await picture()).toBe('enter: First Guest');
+  await connected(true);
+  await expect.poll(picture, { timeout: 60_000 }).toBe('off');
+  await expect(chip).toContainText('nothing on air');
+  expect(await airPlays()).toBe(1);
+
+  // The Take REACHED the server and is on air, and only its answer was lost with the connection. PROGRAM
+  // must not say that it is off: it goes on showing it, says that it cannot know, and Out can be pressed.
+  const onOutput = () => air.locator('iframe').first().contentFrame().locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main, undefined, { timeout: 2_000 }).catch(() => 'none');
+  await select(0);
+  for (const out of ['pressed when the connection is back', 'pressed without a connection', 'pressed without a connection, and another screen takes the graphic again']) {
+    const plays = await airPlays();
+    await op.waitForTimeout(6000);
+    await followerLevel();
+    await op.route(/\/rpc\/control_send_seq/, async (route) => {
+      if (cut) return route.abort('internetdisconnected');
+      cut = true;
+      for (const socket of sockets) await socket.close();
+      await route.fetch();
+      await connected(false);
+      await route.abort('internetdisconnected');
+    });
+    await op.getByTestId('verb-take').click();
+    await expect.poll(airPlays, { timeout: 20_000 }).toBe(plays + 1);
+    await expect(note.filter({ hasText: 'may have reached air; not confirmed' })).toHaveCount(1, { timeout: 30_000 });
+    await op.waitForTimeout(3000);
+    expect(await picture(), 'never off while it may be on air').toBe('enter: First Guest');
+    await expect(op.getByTestId('program-air')).toHaveAttribute('data-state', 'stale'); // it cannot reach the server
+    await expect(op.getByTestId('verb-out')).toBeEnabled();
+    const back = async () => {
+      await op.unroute(/\/rpc\/control_send_seq/);
+      cut = false;
+      await connected(true);
+    };
+    if (out === 'pressed when the connection is back') {
+      await back();
+      await expect(note.filter({ hasText: 'not confirmed' })).toHaveCount(0, { timeout: 60_000 });
+      await expect(chip).toContainText('on air:');
+      expect(await picture()).toBe('enter: First Guest');
+      await op.getByTestId('verb-out').click();
+    } else {
+      await op.getByTestId('verb-out').click();
+      await op.waitForTimeout(6000);
+      expect(await onOutput(), 'the Out has not left yet').toBe('enter');
+      if (out.endsWith('again')) {
+        await page.getByTestId('cue-list').locator('.pd-cue').nth(1).getByTestId('select-cue').click();
+        await page.getByTestId('verb-take').click();
+        await expect.poll(airPlays, { timeout: 20_000 }).toBe(plays + 2);
+      }
+      await back();
+      if (out.endsWith('again')) {
+        // The waiting Out names the revision it was pressed on, so the server refuses it (fix-2655.md R4).
+        await expect.poll(picture, { timeout: 60_000 }).toBe('enter: Second Guest');
+        await expect(chip).toContainText('on air:');
+        await op.waitForTimeout(8000); // longer than a held press waits between two copies
+        expect(await onOutput(), 'the newer Take stays on air').toBe('enter');
+        expect(await picture()).toBe('enter: Second Guest');
+        expect(await airPlays()).toBe(plays + 2);
+        break;
+      }
+    }
+    await expect.poll(onOutput, { timeout: 60_000 }).toBe('off');
+    await expect.poll(picture, { timeout: 20_000 }).toBe('off');
+    await expect(chip).toContainText('nothing on air');
+    await expect(op.getByTestId('verb-out')).toBeDisabled();
+    expect(await airPlays()).toBe(plays + 1);
+  }
+
+  await op.close();
+  await air.close();
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
+// #5078: a FOLDER's Take that reached the server and lost its answer. Its Out must be offered, take the
+// graphic off once the connection is back, and leave a newer Take of another screen on air.
+// Mutation-tested: with `takesInDoubt` answering nothing, Out stays grey while the graphic is on air.
+// covers: src/control/folderPlayout.ts, src/control/verbView.ts, src/control/pinChips.ts
+test('the Out of a held folder whose Take may be on air can be pressed, and leaves a newer Take on air', async ({ page, context }) => {
+  test.setTimeout(300_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'Hairline' });
+  const showName = `Folder Take ${Date.now()}`;
+  const showId = await openProductionWithCurrent(page, showName);
+  // A folder taken all together and one taken one by one, each with a cue of the graphic.
+  await page.evaluate(async (id) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const first = S.loadShows().find((s) => s.id === id)!.cues![0];
+    const { cueId } = S.addShowCue(id, first.sourceId, { label: 'Second name' });
+    S.updateShowCue(id, first.id, { values: { ...first.values, f0: 'First Guest' } });
+    S.updateShowCue(id, cueId!, { values: { ...first.values, f0: 'Second Guest' } });
+    S.setFolderMode(id, S.addFolderFromSelection(id, [first.id], 'Together').folderId!, 'together');
+    S.addFolderFromSelection(id, [cueId!], 'Steps');
+    await commitDurableWrites();
+  }, showId);
+  await publishProduction(page);
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  const output = await page.evaluate(async (name) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+    return loadShows().find((x) => x.name === name)?.outputSlug ?? '';
+  }, showName);
+  const air = await context.newPage();
+  await air.goto(`/output?production=${encodeURIComponent(output)}&debug=1`);
+  await expect(air.locator('pre')).toContainText('realtime:', { timeout: 60_000 });
+  const airPlays = () => air.evaluate(() => Number(document.body.getAttribute('data-plays')));
+  const onOutput = () => air.locator('iframe').first().contentFrame().locator('body').evaluate((body) => {
+    const main = (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main;
+    return main === 'off' ? 'off' : `${main}: ${body.querySelector('#f0')?.textContent}`;
+  }, undefined, { timeout: 2_000 }).catch(() => 'none');
+
+  let cut = false;
+  const sockets: { close: () => Promise<void> }[] = [];
+  let followerLevel: () => Promise<void> = async () => {};
+  const op = await openSecondProductionPage(page, showId, {
+    prepare: async (tab) => {
+      followerLevel = await watchLogReads(tab);
+      await tab.routeWebSocket(/\/realtime\//, (socket) => {
+        if (cut) return void socket.close();
+        socket.connectToServer();
+        sockets.push(socket);
+      });
+    },
+  });
+  const net = await context.newCDPSession(op);
+  const connected = (on: boolean) => net.send('Network.emulateNetworkConditions', { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const chip = op.getByTestId('live-cue-chip');
+  const out = op.getByTestId('verb-out');
+  const note = op.getByTestId('production-note');
+
+  for (const { folder, guest, again } of [
+    { folder: 0, guest: 'First Guest', again: false },
+    { folder: 1, guest: 'Second Guest', again: false },
+    { folder: 0, guest: 'First Guest', again: true },
+  ]) {
+    await op.getByTestId('select-folder').nth(folder).click();
+    await followerLevel();
+    await expect(out).toBeDisabled();
+    const plays = await airPlays();
+    await op.route(/\/rpc\/control_send_seq/, async (route) => {
+      if (cut) return route.abort('internetdisconnected');
+      cut = true;
+      for (const socket of sockets) await socket.close();
+      await route.fetch();
+      await connected(false);
+      await route.abort('internetdisconnected');
+    });
+    await op.getByTestId('verb-take').click();
+    await expect.poll(airPlays, { timeout: 20_000 }).toBe(plays + 1);
+    await expect(note.filter({ hasText: 'may have reached air; not confirmed' })).toHaveCount(1, { timeout: 30_000 });
+    await expect(chip).toContainText('nothing on air');
+    await expect(out, 'it may be on air, so it can be taken off').toBeEnabled();
+    await out.click();
+    await expect(note.filter({ hasText: 'Waiting for the answer about' })).toHaveCount(1);
+    await op.waitForTimeout(5000);
+    expect(await onOutput(), 'the Out has not left yet').toBe(`enter: ${guest}`);
+    if (again) {
+      // The same folder, taken again on the other screen.
+      await page.getByTestId('select-folder').nth(folder).click();
+      await expect(page.getByTestId('live-cue-chip')).toContainText('on air:');
+      await page.getByTestId('verb-out').click();
+      await expect.poll(onOutput, { timeout: 20_000 }).toBe('off');
+      await page.getByTestId('verb-take').click();
+      await expect.poll(airPlays, { timeout: 20_000 }).toBe(plays + 2);
+    }
+    await op.unroute(/\/rpc\/control_send_seq/);
+    cut = false;
+    await connected(true);
+    if (again) {
+      await expect(note.filter({ hasText: 'did not take all of it off' })).toHaveCount(1, { timeout: 60_000 });
+      await expect(chip).toContainText('on air:', { timeout: 30_000 });
+      await op.waitForTimeout(8000); // longer than a held press waits between two copies
+      expect(await onOutput(), 'the newer Take stays on air').toBe(`enter: ${guest}`);
+      expect(await airPlays()).toBe(plays + 2);
+      await expect(out).toBeEnabled();
+      break;
+    }
+    await expect.poll(onOutput, { timeout: 60_000 }).toBe('off');
+    await expect(note.filter({ hasText: '✓ Out:' })).toHaveCount(1, { timeout: 20_000 });
+    await expect(chip).toContainText('nothing on air');
+    await expect(out).toBeDisabled();
+    expect(await airPlays()).toBe(plays + 1);
+  }
+
   await op.close();
   await air.close();
   await clearPublishedShows(page);

@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { assertConfiguredTarget } from '../../scripts/configured-target.mjs';
-import { finishIntoNewEditor, startNewProject } from '../_create';
+import { finishIntoNewEditor, startNewProject, typeNames } from '../_create';
 import { chooseType, pickDesign } from '../_browse';
 
 // Shared setup for the configured-mode (authenticated) community specs. Credentials come from env so
@@ -21,6 +21,7 @@ export const haveTeammateCreds = Boolean(E2E_TEAMMATE_EMAIL && E2E_TEAMMATE_PASS
 export type ReadyWindow = {
   __noacgLive?: {
     presence: () => string;
+    entry: () => { log: boolean | null };
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; is: { k: string; g?: string; d?: string }[] };
     summary: () => { rx: Record<string, number> };
   };
@@ -151,6 +152,7 @@ export async function signIn(page: Page): Promise<void> {
 export async function signInAs(page: Page, account: string, password: string): Promise<void> {
   refuseForeignBackend();
   await page.goto('/app');
+  typeNames(page);
   // The startup wizard covers the topbar — close it to reach the Sign in button.
   await dismissWizard(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();

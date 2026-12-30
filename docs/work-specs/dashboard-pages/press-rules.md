@@ -51,6 +51,8 @@ The first line that fits:
   `pointerId` each time, so for a finger only an up or a cancel ends the press held.
 - **Up on the same button** runs only if all of it is still true, read from the newest state and not from the last drawing. Otherwise nothing is sent and
   the button and the status line say: "<name> changed while you pressed, so nothing was sent."
+- **Our sample name** (#5073). A Take that would go and would show one asks first, in the status line, as a pin's does, and marks nothing on the button. The same button
+  pressed 0.7 s or more after the question was drawn is the yes, and so is "Take anyway". An Out, and a Take that is refused, are never asked.
 - Up elsewhere, a cancelled pointer, a page turn, Arrange opening, or the window losing focus: nothing, without a word.
 - A down on a button that offers nothing says the reason when it comes up. One that a sentence of R3 answered does nothing more.
 - A click with no down before it (a screen reader) is a down and an up at once.

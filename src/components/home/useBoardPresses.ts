@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { createButtonPresses, type ButtonFacts, type ButtonOffer, type ButtonState } from '../../control/buttonPress';
-import { createDockPresses, type DockMark, type DockOutcome } from '../../control/dockPress';
+import { createButtonPresses, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
+import { createDockPresses, type DockMark } from '../../control/dockPress';
 
 /** A click this soon after a finger, the mouse or a key is that one's own, and has been judged. */
 const OWN_CLICK_MS = 500;
@@ -31,25 +31,27 @@ export interface BoardPresses {
  * The end of a press is heard on the window, not on the button: a button that is taken away under a
  * finger would never hear it, and every later press on the board would do nothing.
  */
-export function useBoardPresses({ drawn, facts, send, note, cueOf }: {
+export function useBoardPresses({ drawn, facts, ask, send, note, cueOf }: {
   /** The state of every cue that has a button on any page, as this render draws it. */
   drawn: ReadonlyMap<string, ButtonState>;
   /** The newest facts, not those of the drawing. */
   facts: (cueId: string) => ButtonFacts;
-  send: (cueId: string, action: ButtonOffer) => Promise<DockOutcome>;
+  ask: ButtonPressIo['ask'];
+  send: ButtonPressIo['send'];
   note: (text: string) => void;
   /** The cue a button points at. */
   cueOf: (button: string) => string | null;
 }): BoardPresses {
-  const page = useRef({ facts, send, note, cueOf });
-  page.current = { facts, send, note, cueOf };
+  const page = useRef({ facts, ask, send, note, cueOf });
+  page.current = { facts, ask, send, note, cueOf };
   const [{ dock, presses }] = useState(() => {
     const dock = createDockPresses(TIMERS);
     const presses = createButtonPresses({
       now: () => performance.now(),
       dock,
       facts: (cueId) => page.current.facts(cueId),
-      send: (cueId, action) => page.current.send(cueId, action),
+      ask: (cueId, at) => page.current.ask(cueId, at),
+      send: (cueId, action, answered) => page.current.send(cueId, action, answered),
       note: (text) => page.current.note(text),
     });
     return { dock, presses };

@@ -16,7 +16,7 @@ import { programItems } from '../src/control/airState.ts';
 import { NO_AIR } from '../src/control/playoutSession.ts';
 import { takeCueItems, clearCueItems } from '../src/control/cueItems.ts';
 import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
-import { clockValueAfterUpdate, clockValueAt, plainClockValue, runOf } from '../src/control/matchClockWire.ts';
+import { clockValueAfterUpdate, clockValueAt, needsServerInstant, needsServerInstantAtZero, plainClockValue, runOf } from '../src/control/matchClockWire.ts';
 
 const T = 1_800_000_000_000;
 const G = 'run';
@@ -30,17 +30,18 @@ function board({ match = RUN, declared, from } = {}) {
   let air = from ?? NO_AIR;
   const marks = !!match?.newRun || !!declared?.some((c) => c.newRun);
   const b = {
-    send(msgs, s) {
-      const items = [msgs].flat().map((msg) => ({ graphic: G, msg, created_at: new Date(T + s * 1000).toISOString() }));
+    /** `stamp` false: no server time, as on the fast road and on the operator's own monitor. */
+    send(msgs, s, stamp = true) {
+      const items = [msgs].flat().map((msg) => ({ graphic: G, msg, ...(stamp ? { created_at: new Date(T + s * 1000).toISOString() } : {}) }));
       const done = programItems(air, items, specs, T + s * 1000);
       air = done.air;
       return done.out.map((i) => i.msg);
     },
-    take: (id, s, values = { f0: id, f1: '0:00' }) => b.send(takeCueItems({ id, graphic: G, values, newRun: marks }).slice(0, 2).map((i) => i.msg), s),
+    take: (id, s, values = { f0: id, f1: '0:00' }, stamp = true) => b.send(takeCueItems({ id, graphic: G, values, newRun: marks }).slice(0, 2).map((i) => i.msg), s, stamp),
     out: (s) => b.send(clearCueItems(G)[0].msg, s),
     air: () => air,
     held: (field = 'f1') => (match && field === match.field ? air.clocks[G] : air.speaking[G]?.[field]),
-    reads: (s, field) => clockValueAt(b.held(field), false, T + s * 1000, match?.stopsAt),
+    reads: (s, field) => clockValueAt(b.held(field), !!match?.countsDown, T + s * 1000, match?.stopsAt),
   };
   return b;
 }
@@ -142,12 +143,136 @@ test('without the attribute nothing moves and nothing is added', () => {
   assert.equal(b.held(), '0:11@p990/0:00/0:00');
 });
 
-test('a clock that ended by itself does as before, its cue noted', () => {
-  const b = board({ match: { ...RUN, stopsAt: 10 } });
-  b.take('nalle', -2);
-  b.send(event('clockStart'), 0);
-  b.take('bella', 60);
-  assert.equal(b.reads(60), '0:10');
+// ── A clock that ended by itself (#4872): no row says so, and its value still holds a start time. ──
+
+const UP = { ...RUN, stopsAt: 10 };
+const DOWN = { ...RUN, countsDown: true, seed: '0:10', resetTo: '0:10' };
+/** Nalle's run, started at 0 and ended by itself at 10 s. */
+function ranOut(match, over = {}) {
+  const b = board({ match, ...over });
+  const cue = { f1: match.seed, ...over.cue };
+  const start = match.on ? match.on.start[0] : 'clockStart';
+  b.next = (id, s, more, stamp) => b.take(id, s, { f0: id, ...cue, ...more }, stamp);
+  b.next('nalle', -2);
+  b.send(event(start), 0);
+  return b;
+}
+
+test('a clock that ended by itself starts over with another cue, stamped by the server or not', () => {
+  for (const match of [UP, DOWN]) {
+    for (const off of [true, false]) {
+      for (const stamp of [true, false]) {
+        const b = ranOut(match);
+        if (off) b.out(20);
+        b.next('nalle', 25, {}, stamp);
+        assert.equal(b.reads(25), match.countsDown ? '0:00' : '0:10', 'the same cue keeps the end');
+        const sent = b.next('bella', 30, {}, stamp);
+        const held = `${match.seed}@/${match.resetTo}/${match.seed}~bella`;
+        assert.equal(b.held(), held);
+        assert.deepEqual(sent.map((m) => m.event ?? m.data?.f1 ?? m.t), [`${match.seed}@0z${T + 10_000}/${match.resetTo}/${match.seed}~bella`, 'clockStop', held, 'play'],
+          'the graphic gets its Stop, as with a time typed after the end');
+        assert.deepEqual(b.next('bella', 30.2, {}, stamp).map((m) => m.t), ['update', 'play'], 'a double press moves nothing');
+        assert.equal(b.held(), held);
+        b.send(event('clockStart'), 40);
+        assert.equal(b.reads(43), match.countsDown ? '0:07' : '0:03');
+      }
+    }
+  }
+});
+
+test('the instant of the Take decides: before the end it runs on, at the end it has ended', () => {
+  for (const match of [UP, DOWN]) {
+    const before = ranOut(match);
+    before.next('bella', 9.9);
+    assert.equal(before.reads(9.9), match.countsDown ? '0:01' : '0:09');
+    assert.equal(before.reads(60), match.countsDown ? '0:00' : '0:10');
+    before.next('bella', 61);
+    assert.equal(before.reads(61), match.countsDown ? '0:00' : '0:10', 'it ran out under this cue');
+    const at = ranOut(match);
+    at.next('bella', 10);
+    assert.equal(at.reads(60), match.seed);
+  }
+});
+
+test('another time than the last: after the end it waits, in a running clock it corrects', () => {
+  const ended = ranOut(DOWN);
+  ended.next('bella', 30, { f1: '0:45' });
+  assert.equal(ended.held(), '0:45@/0:10/0:45~bella');
+  const running = ranOut(DOWN);
+  running.next('bella', 4, { f1: '0:45' });
+  assert.equal(running.reads(9), '0:40');
+});
+
+test('Start pressed again at the end starts nothing, and the next cue starts over', () => {
+  for (const match of [UP, DOWN]) {
+    const b = ranOut(match);
+    b.send(event('clockStart'), 20);
+    b.next('bella', 30);
+    assert.equal(b.held(), `${match.seed}@/${match.resetTo}/${match.seed}~bella`);
+  }
+});
+
+test('the end and the next cue survive a report, and an Update alone moves nothing', () => {
+  const b = ranOut(DOWN);
+  b.send({ t: 'update', data: { f0: 'Nalle K', f1: '0:10' } }, 15);
+  assert.equal(b.reads(15), '0:00');
+  const later = board({ match: DOWN, from: { ...NO_AIR, clocks: { [G]: b.held() } } });
+  later.take('bella', 30, { f1: '0:10' });
+  assert.equal(later.held(), '0:10@/0:10/0:10~bella');
+});
+
+test('a clock with no end, or without the attribute, is as it was', () => {
+  const on = ranOut(RUN);
+  on.next('bella', 60);
+  assert.equal(on.reads(60), '1:00');
+  for (const match of [{ ...UP, newRun: undefined }, { ...DOWN, newRun: undefined }]) {
+    const b = ranOut(match);
+    const was = b.held();
+    b.next('bella', 60);
+    assert.equal(b.held(), was);
+  }
+});
+
+const STOPS_WITH = { start: ['clockStart'], stop: ['clockStop'], reset: [] };
+
+test('a declared clock that ended starts over, and gets no press that is another clock\'s', () => {
+  const on = { start: ['go'], stop: ['halt'], reset: [] };
+  const b = ranOut({ ...DOWN, on }, { match: null, declared: [{ ...DOWN, on }] });
+  const sent = b.next('bella', 30);
+  assert.equal(b.held(), '0:10@/0:10/0:10~bella');
+  assert.ok(!sent.some((m) => m.t === 'event'));
+});
+
+test('a clock the match clock\'s end stopped is held there first, then follows its own rule', () => {
+  const pen = { ...DOWN, field: 'f6', seed: '2:00', resetTo: '2:00', on: STOPS_WITH };
+  for (const stamp of [true, false]) {
+    for (const s of [10, 11, 60]) {
+      // The penalty starts over, the match clock does not.
+      const one = ranOut({ ...DOWN, newRun: undefined }, { declared: [pen], cue: { f6: '2:00' } });
+      one.next('bella', s, {}, stamp);
+      assert.equal(one.held('f6'), '2:00@/2:00/2:00~bella', `${s} ${stamp}`);
+      // The match clock starts over, which takes its end away; the penalty stands where it stood then.
+      const two = ranOut(DOWN, { declared: [{ ...pen, newRun: undefined }], cue: { f6: '2:00' } });
+      two.next('bella', s, {}, stamp);
+      assert.equal(two.held('f1'), '0:10@/0:10/0:10~bella');
+      assert.equal(two.held('f6'), '1:50@/2:00/2:00', `${s} ${stamp}`);
+    }
+  }
+});
+
+test('near an end a Take of another cue waits for the server\'s instant, and no other Take does', () => {
+  const b = ranOut(DOWN);
+  const take = (run) => ({ t: 'update', data: { f1: '0:10' }, ...(run ? { run } : {}) });
+  const slow = (msg, s, clock = DOWN, held = b.held()) => needsServerInstant(clock, msg, held, T + s * 1000);
+  for (const [s, is] of [[-1, false], [1, true], [10, true], [19, true], [21, false]]) assert.equal(slow(take('bella'), s), is, String(s));
+  assert.equal(slow(take('nalle'), 10), false);
+  assert.equal(slow(take(), 10), false);
+  assert.equal(slow(take('bella'), 10, { ...DOWN, newRun: undefined }), false);
+  assert.equal(slow(take('bella'), 10, DOWN, '0:10@/0:10/0:10~nalle'), false, 'held');
+  assert.equal(slow(take('bella'), 10, RUN, `0:00@${T}/0:00/0:00~nalle`), false, 'no end');
+  const pen = { ...DOWN, field: 'f6', seed: '2:00', on: STOPS_WITH };
+  const linked = (run, s) => needsServerInstantAtZero(DOWN, pen, { t: 'update', data: { f6: '2:00' }, run }, b.held(), `2:00@${T}/2:00/2:00~nalle`, T + s * 1000);
+  assert.deepEqual([linked('bella', 10), linked('nalle', 10), linked('bella', 30)], [true, false, false]);
 });
 
 test('only the declared clock that carries it starts over', () => {
@@ -191,7 +316,7 @@ const READ = () => {
     native(''), native('data-new-run data-count="down"', 'imported-design-clock')];
 };
 /** Runs in the browser: two competitors on one graphic; the picture after each step. */
-const TWO_RUNS = async ({ graphic, script }) => {
+const TWO_RUNS = async ({ graphic, script, states }) => {
   const { NOACG_AIR: A, NOACG_SESSION: S } = window;
   const template = { fields: [], ...graphic, html: `<head></head>${graphic.html}` };
   const specs = A.clockSpecsFrom([{ key: 'g', html: template.html, js: template.js }]);
@@ -201,10 +326,11 @@ const TWO_RUNS = async ({ graphic, script }) => {
   for (const step of script) {
     if (typeof step === 'number') w.__advance(step);
     else {
-      const run = A.programItems(air, step.map((msg) => ({ graphic: 'g', msg })), specs, w.Date.now());
+      // `ago`: how long before now a row was written, for an output that hears them all at once.
+      const run = A.programItems(air, step.map(({ ago, ...msg }) => ({ graphic: 'g', msg, ...(ago === undefined ? {} : { created_at: new Date(w.Date.now() - ago).toISOString() }) })), specs, w.Date.now());
       air = run.air;
       for (const { msg } of run.out) {
-        if (msg.t === 'update') w.update(JSON.stringify(msg.data));
+        if (msg.t === 'update') w.update(JSON.stringify(msg.data).replace('@now', `@${w.Date.now()}`));
         else if (msg.t === 'event') w.noacgDispatch(msg.event, msg.payload);
         else w[msg.t]();
       }
@@ -212,18 +338,35 @@ const TWO_RUNS = async ({ graphic, script }) => {
     }
     seen.push(w.document.getElementById(specs.clocks.get('g').field).textContent);
   }
+  if (states) seen.push(w.noacgMachineState().groups.clock);
   if (A.startsOver(specs, 'g') !== graphic.html.includes('data-new-run') || A.startsOver(specs, 'other')) seen.push('startsOver is wrong');
   return seen;
 };
 const taken = (run) => takeCueItems({ id: run, graphic: 'g', values: { f5: '0:00' }, newRun: true }).slice(0, 2).map((i) => i.msg);
-const { read, pictures } = await withBundledPage(SPECS, async (browser) => {
+const { read, pictures, atOnce } = await withBundledPage(SPECS, async (browser) => {
   await installDrivenPage(browser);
   const marked = { ...BOARD, html: BOARD.html.replace('data-count="up"', 'data-count="up" data-new-run') };
   assert.notEqual(marked.html, BOARD.html);
   const runs = (off) => [taken('nalle'), [event('clockStart')], 5000, [event('clockStop')], ...(off ? [[{ t: 'stop' }]] : []), taken('nalle'), taken('bella'), 3000, [event('clockStart')], 5000, [event('clockStop')], taken('nalle')];
   const pictures = [];
   for (const [graphic, off] of [[marked, false], [marked, true], [BOARD, false]]) pictures.push(await browser.evaluate(TWO_RUNS, { graphic, script: runs(off) }));
-  return { read: await browser.evaluate(READ), pictures };
+  // Everything in one frame, the clock's end behind it: a reload, or a page that was hidden.
+  const ends = { ...marked, html: marked.html.replace('data-new-run', 'data-new-run data-stop-at="0:10"') };
+  const match = { ...ends, html: ends.html.replace(' data-new-run', '') };
+  const ago = (ms, msgs) => msgs.map((msg) => ({ ...msg, ago: ms }));
+  const ran = [...ago(60_000, taken('nalle')), ...ago(50_000, [event('clockStart')])];
+  const typed = { t: 'update', data: { f5: '0:05' } };
+  const wait = [3000, [event('clockStart')], 2000];
+  const atOnce = [];
+  for (const [graphic, script] of [
+    [ends, [[...ran, ...ago(1000, taken('bella'))], ...wait]],
+    [ends, [[...ran, ...ago(2000, [{ t: 'stop' }]), ...ago(1000, taken('bella'))], ...wait]],
+    [match, [[...ran, ...ago(1000, [typed])], ...wait]],
+    [match, [[...ran, ...ago(1000, [event('clockReset')])], 3000]],
+    // A time that runs, right behind one that waits: the end's own Stop must not hold it a frame later.
+    [match, [[...ran, ...ago(1000, ['0:05@/0:00/0:05', '0:05@now/0:00/0:05'].map((f5) => ({ t: 'update', data: { f5 } })))], 2000]],
+  ]) atOnce.push(await browser.evaluate(TWO_RUNS, { graphic, script, states: true }));
+  return { read: await browser.evaluate(READ), pictures, atOnce };
 });
 
 test('the attribute counts on a native and a declared clock, never on an imported one', () => {
@@ -237,4 +380,14 @@ test('the picture of the next competitor stands at their own time, and only with
   assert.deepEqual([off[5], off[6], off[7], off[9]], ['0:06', '0:00', '0:00', '0:06'], JSON.stringify(off));
   assert.equal(straight[10], '0:00', 'going back to the first competitor starts over too');
   assert.deepEqual([plain[4], plain[5], plain[6]], ['0:06', '0:06', '0:06'], JSON.stringify(plain));
+});
+
+test('a run, its end and what follows, heard in one frame: the picture waits and Start is offered (#4872)', () => {
+  assert.deepEqual(atOnce, [
+    ['0:00', '0:00', '0:01', '0:03', 'running'],
+    ['0:00', '0:00', '0:01', '0:03', 'running'],
+    ['0:05', '0:05', '0:06', '0:08', 'running'],
+    ['0:00', '0:00', 'armed'],
+    ['0:06', '0:08', 'stopped'],
+  ]);
 });

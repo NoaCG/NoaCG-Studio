@@ -4,8 +4,7 @@ import { uuid } from '../../model/id';
 import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
 import { addButton, addGroup, addPage, fillFromRundown, hasButtons, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { isGraphicCue } from '../../model/controlCue';
-import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonOffer, type ButtonState } from '../../control/buttonPress';
-import type { DockOutcome } from '../../control/dockPress';
+import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
 import { pressIdentities } from '../../model/cueShortcuts';
 import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
@@ -31,12 +30,13 @@ export interface BoardHandle {
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, send, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a cue's button now. `judged`: with why its Take would not go. */
   facts: (cueId: string, judged: boolean) => ButtonFacts;
-  send: (cueId: string, action: ButtonOffer) => Promise<DockOutcome>;
+  ask: ButtonPressIo['ask'];
+  send: ButtonPressIo['send'];
   note: (text: string) => void;
   /** Run one edit on the newest saved pages. `error`: why nothing was changed. */
   edit: (change: PagesEdit) => { step: PagesStep | null; error: string | null };
@@ -87,7 +87,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
   for (const cueId of targets.values()) if (!drawn.has(cueId)) drawn.set(cueId, buttonState(facts(cueId, openCues.has(cueId))));
-  const presses = useBoardPresses({ drawn, facts: (cueId) => facts(cueId, true), send, note, cueOf: (button) => targets.get(button) ?? null });
+  const presses = useBoardPresses({ drawn, facts: (cueId) => facts(cueId, true), ask, send, note, cueOf: (button) => targets.get(button) ?? null });
   useImperativeHandle(handle, () => ({ over: presses.over }), [presses.over]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;

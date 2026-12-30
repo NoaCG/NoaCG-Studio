@@ -301,8 +301,39 @@ test("an operator's own press is noted only where the Take button answers to it 
   assert.equal(leadsButton({ folderId: 'F', cueId: 'c1' }, 'take', { cueId: 'c1', folderId: null }), null);
 });
 
+test('a press meant for a row that was just removed does not take the one held after it (#5014)', async () => {
+  const { takeTurned, TURN_HOLD_MS } = await import('../src/control/takeTurned.ts');
+  // Told before the button is drawn for the new row, and after.
+  for (const first of [true, false]) {
+    let now = 10_000;
+    const t = takeTurned(() => now);
+    t.drew('c1', 'on');
+    if (first) t.moved('c2');
+    t.drew('c2', 'off');
+    if (!first) t.moved('c2');
+    now += 60;
+    assert.equal(t.held('c2', now), 'moved');
+    t.drew('c2', 'off');
+    assert.equal(t.held('c2', now), 'moved', 'drawn again the same');
+    t.picked();
+    assert.equal(t.held('c2', now), null, 'a click on the row it went to: the press after it is meant for it');
+    t.moved('c2');
+    assert.equal(t.held('c2', now), 'moved');
+    now += TURN_HOLD_MS;
+    assert.equal(t.held('c2', now), null);
+    // The operator's own choice of a row is no surprise.
+    t.drew('c1', 'off');
+    assert.equal(t.held('c1', now), null);
+    t.drew('c2', 'off');
+    assert.equal(t.held('c2', now), null);    // A pick ends that hold alone: a button another computer just turned still holds the press.
+    t.drew('c2', 'on');
+    t.picked();
+    assert.equal(t.held('c2', now), 'on');
+  }
+});
+
 test('a press on a Take button that something else turned does nothing and says why (#4835)', async () => {
-  const { takeTurned, takeMeaning, TURN_HOLD_MS, OWN_TURN_MS, OWN_END_MS } = await import('../src/control/takeTurned.ts');
+  const { takeTurned, takeMeaning, folderListOf, TURN_HOLD_MS, OWN_TURN_MS, OWN_END_MS } = await import('../src/control/takeTurned.ts');
   const setup = (first = 'off', target = 'c1') => {
     let now = 10_000;
     const t = takeTurned(() => now);
@@ -418,23 +449,52 @@ test('a press on a Take button that something else turned does nothing and says 
   s.t.drew('c1', 'off');
   assert.equal(decide({}, s.t, s.pass(50)).do, 'note');
 
-  // This page's own change of the folder's mode is no surprise; another page's Take right after it is,
-  // also where the change left the button as it was.
-  s = setup(takeMeaning(true, step('c1')), 'F');
-  s.t.edited();
-  s.t.drew('F', 'off');
+  // An own edit of the folder (#4876) is known by the list it leaves, however late it is drawn and
+  // whatever is drawn before it. Another page's edit, or its Take, is still a surprise.
+  const list = (...ids) => folderListOf({ folders: [{ id: 'F', mode: 'manual' }], cues: ids.map((id) => ({ id, sourceId: `g-${id}`, folderId: 'F' })) }, 'F');
+  const edits = () => {
+    const made = setup(takeMeaning(true, step('c1')), 'F');
+    made.t.drew('F', takeMeaning(true, step('c1')), list('c1', 'c2'));
+    return made;
+  };
+  s = edits();
+  s.t.edited(list('c2', 'c1'));
+  s.pass(3000);
+  s.t.drew('F', takeMeaning(true, step('c1')), list('c1', 'c2'));
+  s.t.drew('F', takeMeaning(true, step('c2')), list('c2', 'c1'));
+  assert.equal(held({ up: true, step: step('c2') }, s.pass(10)).do, 'folder-step');
+  s.t.drew('F', takeMeaning(true, step('v1')), list('c2', 'c1'));
+  assert.equal(held({ up: true, step: step('v1') }, s.pass(10)).do, 'note', 'the edit explains one change');
+  s = edits();
+  s.t.edited(list('c2', 'c1'));
+  s.t.drew('F', takeMeaning(true, step('v1')), list('v1', 'c1', 'c2'));
+  assert.equal(held({ up: true, step: step('v1') }, s.pass(10)).do, 'note', "a teammate's edit instead of it");
+  s.t.drew('F', takeMeaning(true, step('c2')), list('c2', 'c1'));
+  assert.equal(held({ up: true, step: step('c2') }, s.pass(10)).do, 'note', 'and it stands for nothing after that');
+  // Given up, or no change of this folder: nothing is explained.
+  for (const none of [null, list('c1', 'c2')]) {
+    s = edits();
+    s.t.edited(list('c2', 'c1'));
+    s.t.edited(none);
+    s.t.drew('F', takeMeaning(true, step('c2')), list('c2', 'c1'));
+    assert.equal(held({ up: true, step: step('c2') }, s.pass(10)).do, 'note');
+  }
+  // The mode is part of the list.
+  s = edits();
+  s.t.edited('through');
+  s.t.drew('F', 'off', 'through');
   assert.deepEqual(held({}, s.pass(10)), { do: 'folder-take', folderId: 'F' });
-  s.t.drew('F', 'on');
-  assert.match(held({ up: true }, s.pass(10)).text, /gone on air/);
-  s = setup('off', 'F');
-  s.t.edited();
-  s.t.drew('F', 'off');
-  s.t.drew('F', 'on');
-  assert.match(held({ up: true }, s.pass(10)).text, /gone on air/);
-  // Another page's change of it is one.
-  s = setup(takeMeaning(true, step('c1')), 'F');
-  s.t.drew('F', 'off');
-  assert.equal(held({}, s.pass(10)).do, 'note');
+
+  // A graphic that goes off, by anyone, leaves the same next cue: SPACE does what it did.
+  s = setup(takeMeaning(true, { kind: 'take', cueId: 'c2', off: ['c1', 'v1'] }), 'F');
+  s.t.drew('F', takeMeaning(true, { kind: 'take', cueId: 'c2', off: ['v1'] }));
+  assert.equal(held({ up: true, step: step('c2') }, s.pass(10)).do, 'folder-step');
+  // One that came on would go off with it, and another next cue is another press.
+  s.t.drew('F', takeMeaning(true, { kind: 'take', cueId: 'c2', off: ['v1', 'c1'] }));
+  assert.equal(held({ up: true, step: step('c2') }, s.pass(10)).do, 'note');
+  s = setup(takeMeaning(true, { kind: 'take', cueId: 'c2', off: ['c1'] }), 'F');
+  s.t.drew('F', takeMeaning(false, step('c1')));
+  assert.equal(held({ step: step('c1') }, s.pass(10)).do, 'note');
 });
 
 test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {

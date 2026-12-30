@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { rules } from './agents.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
@@ -16,10 +17,11 @@ import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
+import { besides, count as made, cuesOf, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, sharing, tune, tuned } from './tune.mjs';
+import { handedOn } from './layers.mjs';
 import { versionsOf } from './versions.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
@@ -30,6 +32,7 @@ const AGAIN_AFTER = 60_000;
 const AWAY = {
   studio: 'noacg.studio cannot be reached, so this graphic is not checked yet. Creator tries again every minute.',
   browser: 'The check needs Google Chrome or Microsoft Edge, and neither was found, so this graphic is not checked yet. Install one of them, and Creator checks it then.',
+  blocked: 'Google Chrome or Microsoft Edge could not start, so this graphic is not checked yet. Restart the computer, and Creator checks it then.',
   old: 'noacg.studio needs a newer version of Creator, so this graphic is not checked yet. Get that one, and Creator checks it then.',
   slow: 'The check took too long and was stopped, so this graphic is not checked yet. It runs again after the next change.',
 };
@@ -38,11 +41,15 @@ const CHECKS = 200;
 
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
+const READING = 'Wait until the Photoshop file is read, or take it out of the message.';
 
 /** What can stand on the canvas while an agent works. They take turns, and a new person sees the first one first. */
 const LOOKS = ['dots', 'blocks', 'draft'];
 
 const STARTING = 'Starting. The first time can take a minute';
+
+/** What was typed below the pictures, as a project's record holds it, without what no panel could read. */
+const typedOf = (kept) => Object.fromEntries(Object.entries(Object(kept)).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(Object(fields)).filter(([, one]) => typeof one === 'object' && one && 'value' in one && 'was' in one))]));
 
 export class Workbench {
   /** The project on the screen. */
@@ -69,15 +76,17 @@ export class Workbench {
   startsWithin = 4000;
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
-  /** Messages that are being written, by their project, until they are on the disk. */
+  /** Messages that are being written, and what was typed below the pictures, by their project until they are on the disk. */
   #drafts = new Map();
+  /** What was typed below the pictures, by the id of the project. The last words can come when it was closed just now. */
+  #typed = new Map();
   #drafting = null;
   #drafted = Promise.resolve();
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
-   *  that turned out to have no auto mode on this computer. */
-  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, noAuto: {} };
+   *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
 
   /**
@@ -107,24 +116,29 @@ export class Workbench {
 
   get project() { return this.#open?.project ?? null; }
   get graphics() { return this.#open?.stage.graphics ?? []; }
+  /** Whether an agent works, so that nothing else can change the project. */
+  get working() { const open = this.#open; return Boolean(open && this.#busy(open)); }
+  /** An agent that only starts, to tell its models, keeps nothing from anybody, unless a message waits for it. */
+  #busy({ talk, sending, goes }) { return sending || (talk.state !== 'idle' && !(talk.preparing && !goes.size)); }
 
   async view() {
     const open = this.#open;
     const { history, talk, stage, project } = open ?? {};
     const steps = history?.steps ?? [];
     const now = steps.findIndex((step) => step.now);
-    const idle = talk?.state === 'idle' && !open.sending;
+    const idle = Boolean(open) && !this.#busy(open);
     // Read with it: a message can begin while the running order is read. A moment before and after the agent's
     // own work, nothing else can begin yet.
-    const state = open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null;
+    const state = idle ? 'idle' : open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null;
     const runs = this.#runs();
     const models = this.#models[this.#agent];
     // Another project can still work as it was begun.
-    const auto = open && talk.state !== 'idle' ? talk.auto : this.#autoOf(open);
+    const works = Boolean(talk) && talk.state !== 'idle' && !talk.preparing;
+    const auto = works ? talk.auto : this.#autoOf(open);
     const begun = open?.begun;
     const show = open && await this.#showOf(open, idle);
     return {
-      notice: open ? open.notice : this.#notice,
+      notice: open ? open.notice === READING && !this.#reads(open) ? null : open.notice : this.#notice,
       auto,
       // Why agents ask in this project whatever the person chose.
       asks: Boolean(open && this.#strange(open)),
@@ -132,6 +146,7 @@ export class Workbench {
       sounds: this.#choices.sounds,
       // Which drawing stands on the canvas while an agent works, or none.
       building: this.#choices.building && (open?.look ?? this.#choices.look ?? LOOKS[0]),
+      place: this.#choices.place,
       agents: this.#agents.map((one) => {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
@@ -141,14 +156,15 @@ export class Workbench {
       }),
       agent: this.#agent,
       // Several agents can make the versions of one message.
-      by: talk && talk.state !== 'idle' ? talk.by : null,
+      by: works ? talk.by : null,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
       // An agent that recommends none: the one it takes by itself.
       models: models?.choices.map((one) => (one.value === models.own && one.value === firstModel(models) && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
-      later: project?.later ?? [],
+      // `held`: it goes only when the person sends it.
+      later: (project?.later ?? []).map((one) => ({ ...one, held: !open.goes.has(one.id) })),
       draft: project?.draft ?? '',
       style: open && styleFrom(project.style),
       state,
@@ -156,6 +172,8 @@ export class Workbench {
       asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
       quiet: talk?.quiet ?? null,
+      since: talk?.since ?? null,
+      latest: talk?.latest ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       // The graphics of a project that is being opened come one after the other, and one that is being left has none.
@@ -183,10 +201,12 @@ export class Workbench {
     const graphics = this.#withVersions(stage.graphics).filter(({ name }) => !hidden.includes(name));
     const tiles = strip(rundown, graphics, talk.bare);
     const left = missing(tiles);
+    const cues = graphics.filter(({ elsewhere }) => !elsewhere).map(({ name, title }) => [name, cuesOf(rundown, title)]).filter(([, all]) => all.length);
     return {
       graphics: tiles.filter(({ name }) => name).map(({ name }) => graphics.find((one) => one.name === name)),
       about: {
         tiles,
+        ...(cues.length && { cues: Object.fromEntries(cues) }),
         // While the project is being opened nobody knows yet what is missing.
         ...(rundown && begun && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
         ...(idle && begun && left.length && { rest: makeTheRest(left) }),
@@ -214,9 +234,10 @@ export class Workbench {
    *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */
   #runs() {
     const alive = [...this.#alive.values()].map((open) => {
-      const { project: { id, name, later = [] }, talk } = open;
+      const { project: { id, name }, talk, goes } = open;
       const last = talk.entries.at(-1);
-      return { id, name, state: talk.state, last, later: later.length, here: open === this.#open, work: talk.state === 'waiting' ? 'waiting' : open.jobs ? 'working' : null };
+      const busy = this.#busy(open);
+      return { id, name, state: busy ? talk.state : 'idle', last, later: goes.size, here: open === this.#open, work: talk.state === 'waiting' ? 'waiting' : open.jobs && (busy || !talk.preparing) ? 'working' : null };
     });
     return [...alive, ...[...this.#ended].filter(([id]) => !this.#alive.has(id)).map(([id, one]) => ({ id, ...one, state: 'idle', here: false }))];
   }
@@ -237,13 +258,13 @@ export class Workbench {
     let late = false;
     const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
     await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, get = '', version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting } });
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, part, missing, starting } });
       if (late) { show(); this.#takeFound(); }
     })).finally(() => clearTimeout(soon));
     show();
@@ -343,6 +364,8 @@ export class Workbench {
 
   /** Whether small messages come, or sounds, when an agent is done or waits, and whether the canvas moves while it works. */
   async setNews(what, on) { if (['messages', 'sounds', 'building'].includes(what)) await this.#choose({ [what]: on }); }
+
+  async setPlace(place) { await this.#choose({ place }); }
 
   /** A new graphic gets another drawing than the one before it, in whatever project that was. */
   #nextLook(open) {
@@ -520,6 +543,7 @@ export class Workbench {
     await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
+      await this.own.photoshop.settled();
     });
     // The page can have said something meanwhile.
     await this.#writeDrafts();
@@ -533,8 +557,12 @@ export class Workbench {
       await this.projects.update(id, { opened: new Date().toISOString() });
       return;
     }
+    // What was typed right before it was closed is on the disk first.
+    await this.#writeDrafts();
     const { project, history } = await this.projects.open(id);
-    const open = { project, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    // What is known here is newer than the disk, where the last write may have failed.
+    if (!this.#typed.has(id)) this.#typed.set(id, typedOf(project[REMEMBERED.typed]));
+    const open = { project, opened: randomUUID(), words: new Map(), goes: new Set(), stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -601,6 +629,7 @@ export class Workbench {
     this.#stopCheck(open);
     if (!open.jobs) await this.#finish(open);
     this.#leaveOwn();
+    await this.#writeDrafts();
   }
 
   async #finish(open) {
@@ -625,7 +654,7 @@ export class Workbench {
         if (this.#open === open || open.jobs || open.leaving) return;
         const { project: { id, name }, talk } = open;
         const last = talk.entries.at(-1);
-        this.#ended.set(id, { name, last, later: open.project.later?.length ?? 0, work: waitsIn(last) ? 'waiting' : ({ stopped: null, end_turn: cameOf(last ?? {}), refused: 'done' })[last?.end] ?? (last?.type === 'done' || last?.type === 'trouble' ? 'failed' : null) });
+        this.#ended.set(id, { name, last, later: open.goes.size, work: waitsIn(last) ? 'waiting' : ({ stopped: null, end_turn: cameOf(last ?? {}), refused: 'done' })[last?.end] ?? (last?.type === 'done' || last?.type === 'trouble' ? 'failed' : null) });
         await this.#finish(open);
         this.onChange();
       }).catch(() => {});
@@ -650,10 +679,14 @@ export class Workbench {
     const open = this.#need();
     const agent = this.#about();
     if (!agent || !this.#usable(agent.id) || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
+    let waited = false;
     await this.#job(open, async () => {
       await open.talk.prepare(agent, this.#autoOf(open));
+      waited = open.goes.size > 0;
       await this.#sendLater(open);
     });
+    // Another one was chosen while this one started. A message that waited has started it already.
+    if (this.#open === open && !open.leaving && !open.talk.stopped && !waited && this.#agent !== agent.id) await this.askModels();
   }
 
   async newConversation() {
@@ -725,12 +758,14 @@ export class Workbench {
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
    *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture
-   *  @param {string} [project] the one it was written in */
+   *  @param {string} [project] the one it was written in
+   *  @returns {Promise<false | void>} false when it did not go */
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}, project = this.project?.id) {
     const open = this.#need();
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open);
     if (!text.trim()) return;
+    const { stops } = open;
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
@@ -741,6 +776,8 @@ export class Workbench {
       if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
       this.own.giveBack(material, open.project.id);
     }
+    // It would go out without the file that it speaks of. The answer above does go: the file waits for the agent, and the agent for the answer.
+    if (this.#reads(open)) { this.#say(READING); return false; }
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -749,9 +786,11 @@ export class Workbench {
       await open.taken;
       const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), material: await material };
       if (open.leaving) return this.#keep(open, message);
-      if (open.talk.state !== 'idle' || open.sending) {
-        // Written after a stop, it is what the person wants instead, so it goes first.
-        await this.rememberFor(open.project.id, { later: [...open.project.later ?? [], { ...message, ...(open.talk.stopped && { instead: true }) }] });
+      // Stop was pressed after it was sent, while what is beside it was read.
+      const halted = open.stops !== stops;
+      if (halted || open.talk.state !== 'idle' || open.sending) {
+        if (!halted) open.goes.add(message.id);
+        await this.rememberFor(open.project.id, { later: [...open.project.later ?? [], message] }).catch((error) => { open.goes.delete(message.id); throw error; });
         return this.onChange();
       }
       await this.#deliver(open, message);
@@ -766,12 +805,13 @@ export class Workbench {
     this.onChange();
   }
 
-  /** Sends a waiting message now, as after a stop. */
+  /** Sends a waiting message that a stop or a fault has held: now, or when its turn comes. */
   async sendWaiting(id) {
     const open = this.#need();
     this.#mustWork(open);
     const message = open.project.later?.find((one) => one.id === id);
-    if (!message || open.sending || open.talk.state !== 'idle') return;
+    if (!message) return;
+    if (open.sending || open.talk.state !== 'idle') { open.goes.add(id); return this.onChange(); }
     await this.#job(open, async () => {
       await this.#deliver(open, message);
       await this.#sendLater(open);
@@ -782,7 +822,41 @@ export class Workbench {
   keepDraft(id, draft) {
     const project = this.#alive.get(id)?.project;
     if (project) project.draft = draft;
-    this.#drafts.set(id, draft);
+    this.#later(id, { draft });
+  }
+
+  /** Keeps what a person typed below the picture of a graphic, with what its files said. It is not in the files: it comes
+   *  back in the same boxes when the project is opened again.
+   *  @param {Record<string, { value: unknown, was: unknown }>} fields all that were typed there, by their field */
+  keepTyped(id, graphic, fields) {
+    const { [graphic]: known, ...others } = this.#typed.get(id) ?? {};
+    if (isDeepStrictEqual(known ?? {}, fields)) return;
+    const typed = { ...others, ...(Object.keys(fields).length && { [graphic]: fields }) };
+    this.#typed.set(id, typed);
+    this.#later(id, { [REMEMBERED.typed]: typed });
+  }
+  /** The words of versions go with the choice between them, and back with its undo. `at` is that step. */
+  #swapWords({ project, words }, at) {
+    const then = words.get(at);
+    if (!then) return;
+    const now = this.#typed.get(project.id) ?? {};
+    words.set(at, Object.fromEntries(Object.keys(then).map((name) => [name, now[name]])));
+    const typed = Object.fromEntries(Object.entries({ ...now, ...then }).filter(([, fields]) => fields));
+    this.#typed.set(project.id, typed);
+    this.#later(project.id, { [REMEMBERED.typed]: typed });
+  }
+  /** The same for the panel of a graphic. `opened` is another one each time the project is opened. */
+  typedIn(graphic) { const { opened, project } = this.#need(); return { opened, fields: this.#typed.get(project.id)?.[graphic] ?? {} }; }
+
+  /** What to say where typed words wait for a disk that took no write. `id` is the project on the screen, if any. */
+  #unsaved(id) {
+    const waiting = [...this.#drafts].filter(([, change]) => change[REMEMBERED.typed]).map(([of]) => of);
+    if (!waiting.length) return null;
+    return `What you typed ${id && !waiting.includes(id) ? 'in another project' : 'below the picture'} could not be saved. Is the disk full?`;
+  }
+
+  #later(id, change) {
+    this.#drafts.set(id, { ...this.#drafts.get(id), ...change });
     this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
   }
 
@@ -790,30 +864,38 @@ export class Workbench {
   #writeDrafts() {
     clearTimeout(this.#drafting);
     this.#drafting = null;
-    const all = [...this.#drafts];
-    this.#drafts.clear();
-    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, draft]) => this.projects.update(id, { draft }))]).then(() => {});
+    // One after another: a write that fails late may not put its words over newer ones.
+    this.#drafted = this.#drafted.then(async () => {
+      const all = [...this.#drafts];
+      this.#drafts.clear();
+      await Promise.allSettled(all.map(([id, change]) => this.projects.update(id, change).catch(() => {
+        if (!change[REMEMBERED.typed]) return;
+        // As on a full disk. The next write takes them along, and the last one is when Creator closes.
+        this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
+        this.#say(this.#unsaved(this.#open?.project.id));
+      })));
+    });
     return this.#drafted;
   }
 
   /** Takes a waiting message back.
    *  @returns {Promise<string>} its text */
   async takeBack(id) {
-    const { project } = this.#need();
+    const { project, goes } = this.#need();
     const message = project.later?.find((one) => one.id === id);
     await this.remember({ later: (project.later ?? []).filter((one) => one.id !== id) });
+    goes.delete(id);
     if (message?.material) this.own.giveBack(message.material, project.id);
     this.onChange();
     return message?.text ?? '';
   }
 
-  /** Sends what waits, one after another. After a stop or a fault the person decides, so it stays. */
+  /** Sends what goes by itself (`open.goes`), one after another: what was written while an agent worked. What waited
+   *  before a stop, a fault or a new start stays until the person sends it, also when a later message went well. */
   async #sendLater(open) {
     const next = () => {
-      if (open.leaving || open.talk.state !== 'idle' || open.sending || !open.project.later?.length) return null;
-      const last = open.talk.entries.at(-1);
-      if (open.talk.stopped) return last?.type === 'trouble' ? null : open.project.later.find((one) => one.instead) ?? null;
-      return (last?.end ?? 'end_turn') === 'end_turn' && last?.type !== 'trouble' ? open.project.later[0] : null;
+      if (open.leaving || open.talk.state !== 'idle' || open.sending) return null;
+      return open.project.later?.find(({ id }) => open.goes.has(id)) ?? null;
     };
     for (let message; (message = next());) {
       // It is not the message that was sent just now that failed. This one waits on.
@@ -822,7 +904,11 @@ export class Workbench {
   }
 
   #deliver(open, message) {
-    const done = this.#hand(open, message);
+    const done = this.#hand(open, message).then(() => {
+      // An answer that did not come to its end. After a stop there is only what was written since, and that goes.
+      const last = open.talk.entries.at(-1);
+      if (last?.type === 'trouble' || (!open.talk.stopped && (last?.end ?? 'end_turn') !== 'end_turn')) open.goes.clear();
+    }, (error) => { open.goes.clear(); throw error; });
     open.delivery = done.catch(() => {});
     return done;
   }
@@ -856,16 +942,18 @@ export class Workbench {
     try {
       this.#stopCheck(open);
       await open.line;
-      const waited = project.later?.includes(message);
+      const waited = project.later?.some(({ id }) => id === message.id);
       if (open.leaving) return void (waited || await this.#keep(open, message));
-      if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
+      if (waited) await this.rememberFor(project.id, { later: project.later.filter(({ id }) => id !== message.id) });
+      open.goes.delete(message.id);
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
       await this.#stayWith(open, agent);
       const brand = await this.own.brand(project);
       const house = await this.house.of(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
+      const went = await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
+      if (went === false) return void await this.#keep(open, message);
       // The first time the agent only now said which models it has.
       await this.#stayWith(open, agent);
       const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));
@@ -898,11 +986,12 @@ export class Workbench {
   answer(id, answer) { this.#need().talk.answer(id, answer); }
   async stop() {
     const open = this.#need();
-    const { talk, project } = open;
+    const { talk } = open;
+    // What is written from here on is what the person wants instead.
+    open.goes.clear();
+    open.stops += 1;
     // The message is on its way to the agent, which does not work yet.
     if (open.sending && talk.state === 'idle') open.halted = true;
-    // Pressed again: what was written after the first stop waits too.
-    if (project.later?.some((one) => one.instead)) await this.remember({ later: project.later.map(({ instead: _, ...one }) => one) });
     await talk.stop();
   }
 
@@ -916,6 +1005,11 @@ export class Workbench {
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
       const before = this.graphics.map(({ name }) => name);
+      if (moved && open.words.has(step.at)) {
+        // Their panels remember what stood in them, so each starts anew with the words that belong to it now.
+        await this.#letGo(open, Object.keys(open.words.get(step.at)));
+        this.#swapWords(open, step.at);
+      }
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
       const label = moved && open.project.labels?.[step.at];
@@ -1110,6 +1204,7 @@ export class Workbench {
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
       try {
         const was = this.project.sheets;
+        const keepLayer = await handedOn(path.join(project.folder, base), base);
         const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
           for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
           await follow(project.folder, (rundown) => {
@@ -1119,16 +1214,21 @@ export class Workbench {
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
+          await keepLayer(page);
           await this.own.moved(project.folder, graphic, base, was?.[base], page);
           await remove(graphic);
           kept = base;
         });
         chosen = step;
+        // Before its panel loads again: the words below it are those of the version that was chosen.
+        open.words.set(step?.at, { ...Object.fromEntries(all.map((name) => [name])), [kept]: this.#typed.get(project.id)?.[graphic] });
+        this.#swapWords(open, step?.at);
         await this.own.recorded(step, was, history.steps, graphic === base ? undefined : base);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
       await open.talk.touched(all, chosen);
+      await open.talk.chose(graphic, kept, chosen);
       open.owed.add(kept);
       await this.#keepOwed(open);
       this.#planCheck(open);
@@ -1150,6 +1250,16 @@ export class Workbench {
   /** The values that the fields of a graphic start with in its files. */
   valuesOf(graphic) { return valuesOf(this.#ownFolder(graphic), this.#entry(graphic)); }
 
+  /** What a cue of a graphic puts on its picture, or null when the person saw another one there.
+   *  @param {number} at its place among the cues of the graphic @param {{ label: string, says: string }} saw */
+  async valuesOfCue(graphic, at, saw) {
+    const { project } = this.#need();
+    const title = this.graphics.find((one) => one.name === graphic && !one.elsewhere)?.title;
+    const rundown = title && await readRundown(project.folder).catch(() => null);
+    if (!rundown || !isDeepStrictEqual(cuesOf(rundown, title)[at], saw)) return null;
+    return valuesOfCue(rundown, title, at, await this.valuesOf(graphic));
+  }
+
   #shape(graphic) { const { width, height } = this.graphics.find((one) => one.name === graphic); return { width, height }; }
 
   #entry(graphic) { return this.graphics.find((one) => one.name === graphic).entry; }
@@ -1166,10 +1276,13 @@ export class Workbench {
 
   /** One change by the person as one step of undo.
    *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
-   *  @param {{ even?: boolean }} [options] `even` when no file changes there is a step */
-  step(label, work, { even = false } = {}) {
+   *  @param {{ even?: boolean, quiet?: boolean }} [options] `even` when no file changes there is a step.
+   *    `quiet` for one that comes by itself: it leaves what stands there, and what goes wrong is only returned
+   *  @returns {Promise<{ busy?: boolean, error?: string, kept: boolean }>} `kept` when there is a step to undo */
+  async step(label, work, { even = false, quiet = false } = {}) {
     this.#stopCheck();
-    return this.#next(async (open) => {
+    let kept = false;
+    const how = await this.#next(async (open) => {
       const { sheets } = this.project;
       const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
         const made = await work(open);
@@ -1177,6 +1290,7 @@ export class Workbench {
         await this.#follow(open);
         return made;
       });
+      kept = Boolean(step);
       if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
@@ -1185,7 +1299,8 @@ export class Workbench {
         await this.#keepOwed(open);
       }
       if (open.owed.size) this.#planCheck(open);
-    });
+    }, { keepNotice: quiet, quiet });
+    return { ...how, kept };
   }
 
   /** The folder and the page of a graphic that is really there. The name comes from the window. */
@@ -1252,14 +1367,22 @@ export class Workbench {
 
   /** One thing after another, and nothing while an agent works. What goes wrong is told, not thrown.
    *  The check comes by itself, so it does not take away what the person is still reading. */
-  #next(work, { keepNotice = false } = {}) {
+  #next(work, { keepNotice = false, quiet = false } = {}) {
     const open = this.#need();
     const run = async () => {
-      if (this.#open !== open) return;
-      if (open.talk.state !== 'idle' || open.sending) return this.#say('Wait until the agent is done.');
+      const how = {};
+      if (this.#open !== open) return how;
+      if (this.#busy(open)) {
+        if (!quiet) this.#say('Wait until the agent is done.');
+        return { busy: true };
+      }
       if (!keepNotice) open.notice = null;
-      try { await work(open); } catch (error) { this.#say(inWords(error)); }
+      try { await work(open); } catch (error) {
+        how.error = inWords(error);
+        if (!quiet) this.#say(how.error);
+      }
       this.onChange();
+      return how;
     };
     open.line = open.line.then(run);
     return open.line;
@@ -1271,6 +1394,12 @@ export class Workbench {
   }
 
   say(text) { this.#say(text); }
+  #reads({ project }) { return this.own.photoshop.of(project).length > 0; }
+  /** Beside what stands there. */
+  sayToo(text) {
+    const there = this.#open && this.#open.notice !== READING ? this.#open.notice : null;
+    this.#say(there?.includes(text) ? there : [there, text].filter(Boolean).join(' '));
+  }
   #say(text) {
     if (this.#open) this.#open.notice = text;
     else this.#notice = text;

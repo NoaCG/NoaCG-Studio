@@ -25,7 +25,9 @@
 //
 // Because provisioning takes minutes, api/render/start launches this executor UNDER
 // waitUntil after answering 202 — no request ever waits on a sandbox boot. Progress and
-// the finished Blob URL flow back through a progress.json the worker writes in the sandbox.
+// the finished Blob URL flow back through a progress.json the worker writes in the sandbox,
+// which only a status poll reads. So the worker also reports its end to api/render/complete,
+// and a job whose page was closed is still recorded and its sandbox stopped.
 
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -34,7 +36,7 @@ import { RENDER_FORMATS, type RenderManifest } from '../../src/render/manifest.j
 import { slug } from '../../src/model/slug.js';
 import type { JobOutput } from '../../src/render/types.js';
 import type { JobRecord } from './jobStore.js';
-import type { ExecutorProgress, ExecutorStartResult, RenderExecutor } from './executor.js';
+import type { ExecutorProgress, ExecutorStartResult, RenderExecutor, WorkerCallback } from './executor.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BUNDLE_DIR = path.join(REPO_ROOT, 'render-worker', 'bundle');
@@ -127,7 +129,7 @@ export class SandboxExecutor implements RenderExecutor {
 
   constructor(private readonly deps: SandboxDeps = sdkDeps) {}
 
-  async start(job: JobRecord, manifest: RenderManifest): Promise<ExecutorStartResult> {
+  async start(job: JobRecord, manifest: RenderManifest, callback: WorkerCallback): Promise<ExecutorStartResult> {
     const timeoutMs = Math.max(60_000, job.deadlineAt - Date.now());
     const { sandbox, addBundle } = await this.deps.provision(timeoutMs);
     try {
@@ -145,7 +147,12 @@ export class SandboxExecutor implements RenderExecutor {
       await sandbox.runCommand({
         cmd: 'node',
         args: [`${SANDBOX_DIR}/sandbox-job.mjs`, `${SANDBOX_DIR}/manifest.json`, PROGRESS_PATH, blobPathFor(job)],
-        env: { BLOB_READ_WRITE_TOKEN: blobToken() },
+        env: {
+          BLOB_READ_WRITE_TOKEN: blobToken(),
+          NOACG_JOB_ID: job.id,
+          NOACG_WORKER_SECRET: callback.workerSecret,
+          NOACG_COMPLETE_URL: callback.completeUrl,
+        },
         detached: true,
       });
     } catch (err) {

@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { app } from 'electron';
 import { start } from '../app/start.mjs';
 import { AS_NODE, ownSignIn } from '../src/agents.mjs';
-import { noacg } from '../src/check.mjs';
+import { noacg, SAID } from '../src/check.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { maker } from '../src/starts.mjs';
 import { StandInEar } from './stand-in-ear.mjs';
 import { studioAnswers } from './studio-answers.mjs';
 
@@ -15,6 +16,21 @@ const root = process.env.CREATOR_TEST;
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 // Or one that plays a recording.
 if (process.env.SPEECH_VOICE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.SPEECH_VOICE);
+// What is no text must not be written as one: “[object HTMLParagraphElement]” stood in place of a warning once. Such a line is a fault of
+// the page in every journey, wherever it stands.
+const onlyWords = () => {
+  const NOT = /\[object [A-Z]/;
+  const look = (node) => {
+    const all = node.nodeType === Node.ELEMENT_NODE ? [node, ...node.querySelectorAll('*')] : [];
+    const said = [node.textContent, ...all.flatMap((one) => [...one.attributes].map(({ value }) => value))].find((text) => NOT.test(text ?? ''));
+    if (said) reportError(new Error(`The window shows ${said.slice(Math.max(0, said.search(NOT) - 80)).slice(0, 200)}`));
+  };
+  new MutationObserver((all) => { for (const { type, target, addedNodes } of all) { if (type === 'childList') addedNodes.forEach(look); else look(target); } })
+    .observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
+};
+app.on('web-contents-created', (_event, contents) => contents.on('dom-ready', () => {
+  if (contents.getURL().startsWith('noacg-creator:')) contents.executeJavaScript(`(${onlyWords})()`).catch(() => { /* it closed */ });
+}));
 void start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
@@ -32,22 +48,27 @@ void start({
       return how ? { ok: how === 'passed', output: 'The text is too small', ...(!['passed', 'fault'].includes(how) && { away: how }), ...(kept && { kept }) } : noacg(['validate', folder], { signal });
     },
     againAfter: 1000,
-    own: { old: path.join(root, 'old'), first: process.env.CREATOR_FIRST === 'show' },
+    own: { old: path.join(root, 'old'), first: process.env.CREATOR_FIRST === 'show',
+      // A computer on which the browser that makes the graphics does not start.
+      make: async () => { if (fs.existsSync(path.join(root, 'no-browser.txt'))) throw new Error(SAID.blocked); return maker(); } },
     documents: path.join(root, 'documents'),
     home: root,
     agents: [{ id: 'stand-in', name: 'Stand-in', needs: 'Needs a test', ways: [{ name: 'Sign in', is: true }], mode: 'default', auto: 'review', adapter: 'stand-in', asks: 'makes graphics without asking. It asks before every command.', unprotected: 'Nothing holds back a command that you allow.' }],
     // On a slow computer the first answer takes a while.
     look: async () => {
       while (fs.existsSync(path.join(root, 'slow.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); });
-      return fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' };
+      return fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio', get: 'echo "stand-in" | sh' } : { version: '1.2.3', problem: null, help: '' };
     },
     // What the agent's own sign-in would do and say.
     signedIn: async () => ({ yes: true, no: false }[fs.readFileSync(path.join(root, 'signed.txt'), { encoding: 'utf8', flag: 'a+' })] ?? null),
     signIn: async () => { fs.writeFileSync(path.join(root, 'signing.txt'), ''); while (fs.existsSync(path.join(root, 'signing.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); }); },
-    connect: (options) => AgentSession.start({
-      ...options, mcpServers: [],
-      start: { file: process.execPath, args: [fileURLToPath(new URL(process.env.STAND_IN_SHOW ? 'stand-in-show.mjs' : 'stand-in.mjs', import.meta.url))], options: {} },
-      env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
-    }),
+    connect: async (options) => {
+      while (fs.existsSync(path.join(root, 'starts.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); });
+      return AgentSession.start({
+        ...options, mcpServers: [],
+        start: { file: process.execPath, args: [fileURLToPath(new URL(process.env.STAND_IN_SHOW ? 'stand-in-show.mjs' : 'stand-in.mjs', import.meta.url))], options: {} },
+        env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+      });
+    },
   },
 }).then(() => fs.writeFileSync(path.join(root, 'sign-in.txt'), ownSignIn().NOACG_CREDENTIALS_DIR));

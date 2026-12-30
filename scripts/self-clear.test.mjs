@@ -11,7 +11,7 @@ import { claimAndApply, moveLiveCue, seedFromResolve } from '../src/control/airS
 import { withLiveCue } from '../src/control/liveCue.ts';
 import { createAppliedOnce } from '../src/control/commandRoads.ts';
 import { NO_AIR } from '../src/control/playoutSession.ts';
-import { markerKnown, markersFailed, monitorFresh, monitorSaid, outputsPresent, rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped } from '../src/control/selfClear.ts';
+import { leavesCleared, markerKnown, markersFailed, monitorFresh, monitorSaid, outputsPresent, rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped } from '../src/control/selfClear.ts';
 
 const { airMark } = await import('../src/control/sceneJoin.ts');
 
@@ -239,4 +239,58 @@ test('clearing is not a press: the resolve\'s seed still lands', () => {
   const { moves } = p.air;
   p.says('off', 11);
   assert.equal(p.air.moves, moves);
+});
+
+// ── A hand-written graphic that says so itself, and timed ends (#4860) ──
+
+/** A report of `goal`, a graphic no spec names. */
+const says = (p, state, at, o = 'A') => p.row({ graphic: 'goal', seq: at + 1, msg: { t: 'live', state: { ...state, run: { o, p: at, h: {}, e: EPOCH } } } });
+const takeGoal = (p, seq) => p.row({ graphic: 'goal', seq, msg: { t: 'play', oid: `p${seq}` } }).row({ graphic: 'goal', seq: seq + 1, msg: { t: 'cue', cue: 'c1', oid: `t${seq}` } });
+
+test('a graphic with no state machine that says it has left clears its marker; one that says nothing keeps it', () => {
+  const p = takeGoal(page(), 10);
+  says(p, { shown: false, steps: 0 }, 9);
+  assert.equal(p.air.liveCue.goal, 'c1', 'the output had not run the Take');
+  says(p, { shown: true, steps: 0 }, 11);
+  assert.equal(p.air.liveCue.goal, 'c1');
+  says(p, { shown: false, steps: 0 }, 13);
+  assert.equal(p.air.liveCue.goal, undefined);
+  says(p, { shown: true, steps: 0 }, 14);
+  assert.equal(p.air.liveCue.goal, 'c1', 'shown again');
+  const plain = takeGoal(page(), 10);
+  for (const state of [{ steps: 0 }, {}, { shown: 'no' }, { stepsPlayed: 1 }, { groups: { main: 'off' }, shown: false }]) {
+    says(plain, state, 20);
+    assert.equal(plain.air.liveCue.goal, 'c1', JSON.stringify(state));
+  }
+});
+
+test('two outputs: the marker stands while one says shown', () => {
+  const p = takeGoal(page().do((air) => outputsPresent(air, ['A', 'B'])), 10);
+  says(p, { shown: true }, 11, 'A');
+  says(p, { shown: false }, 12, 'B');
+  assert.equal(p.air.liveCue.goal, 'c1');
+  says(p, { shown: false }, 13, 'A');
+  assert.equal(p.air.liveCue.goal, undefined);
+});
+
+test('a page that opens after the card left: not on air, and the late row of its timed end does not put it back', () => {
+  for (const [graphic, state] of [['goal', { shown: false, steps: 0 }], ['card', { groups: { main: 'off' } }]]) {
+    const live = { [graphic]: { data: {}, state: { ...state, run: { o: 'A', p: 12, h: {}, e: EPOCH } } } };
+    const air = seedSelfClear({ ...NO_AIR, liveCue: { [graphic]: 'c1' } }, { liveCue: { [graphic]: 'c1' }, live, seq: { epoch: EPOCH, from: 13 } }, [], SPECS);
+    assert.equal(air.liveCue[graphic], undefined);
+    const late = { graphic, seq: 14, msg: { t: 'cue', cue: 'c1', arm: 'late', then: 'out' } };
+    assert.ok(leavesCleared(air, late), 'the page does not hear it as a Take');
+    assert.equal(rowSeen(air, late, SPECS).liveCue[graphic], undefined);
+    // A real Take of the same cue is heard.
+    assert.equal(leavesCleared(air, { graphic, msg: { t: 'cue', cue: 'c1' } }), false);
+  }
+  const up = { ...NO_AIR, liveCue: { card: 'c1' } };
+  assert.equal(leavesCleared(up, { graphic: 'card', msg: { t: 'cue', cue: 'c1', arm: 'hold' } }), false, 'a card still up hears its timed end as before');
+});
+
+test('a timed end that moves makes no report too old: the card that left before it is still off', () => {
+  const p = page().take(10, 'goal');
+  p.row({ graphic: 'card', seq: 14, msg: { t: 'cue', cue: 'goal', arm: 'aired', then: 'out' } });
+  p.says('off', 13);
+  assert.equal(p.on(), null);
 });

@@ -12,6 +12,7 @@ import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { agentEnv, AS_NODE, noacgEntry, ownSignIn, packageVersion } from './agents.mjs';
 import { inWords, SAID } from './check.mjs';
 import { fieldsIn } from './handedit.mjs';
+import { layersFor } from './layers.mjs';
 import { freshPage } from './page.mjs';
 import { isSource } from './conversation.mjs';
 import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting, withTyped } from './show.mjs';
@@ -85,6 +86,27 @@ const MOST_RUNDOWNS = 50;
 /** Everything that a plan promises. How full the storage is can change without changing the promise. */
 const promise = ({ plan, ...told }) => ({ ...told, plan: plan && { ...plan, storage: null } });
 
+/** The fields that hold a value in a cue, as Studio has them, and what each is called. The two of text are one. */
+const KINDS = { textfield: 'a text', textarea: 'a text', number: 'a number', dropdown: 'a list', filelist: 'a file', checkbox: 'a switch', color: 'a color' };
+const kindIn = ({ ftype = 'textfield', numeric }) => (numeric === true && ftype === 'textfield' ? KINDS.number : KINDS[ftype]);
+const MOST_FIELDS = 3;
+
+/** What fields mean now that meant something else, or null. A cue keeps its values by the id of the field alone, so a
+ *  “Home” that became “Away” would show the wrong team on air.
+ *  @param {{ id: string, title?: string, type?: string }[]} there as Studio has them @param {object[]} now of the files */
+function meaningOf(there, now) {
+  const changed = there.flatMap(({ id, title = '', type }) => {
+    const one = now.find(({ field }) => field === id);
+    const [was, is] = [KINDS[type], one && kindIn(one)];
+    const renamed = one && title.trim() && String(one.title ?? '').trim() && !sameName(title, one.title);
+    const other = was && is && was !== is;
+    if (!renamed && !other) return [];
+    return [`“${title.trim() || id}” is now ${[renamed && `“${one.title.trim()}”`, other && `${is} instead of ${was}`].filter(Boolean).join(', ')}`];
+  });
+  const more = changed.length - MOST_FIELDS;
+  return changed.length ? list([...changed.slice(0, MOST_FIELDS), ...(more > 0 ? [`${more} more ${more > 1 ? 'fields' : 'field'} changed`] : [])]) : null;
+}
+
 /** What the command leaves for a person, said to that person. */
 const toYou = (line) => line.replace(/\b(t)he user (\w+?)s\b/gi, (_, t, does) => `${t === 'T' ? 'You' : 'you'} ${does}`).replace(/\bor allows\b/g, 'or allow').replaceAll('the user', 'you');
 
@@ -118,6 +140,9 @@ function versionOf(files, graphic) {
   return createHash('sha256').update(JSON.stringify(own)).digest('hex').slice(0, 24);
 }
 
+/** Tells one sign-in or account from another without saying which it is. */
+const markOf = (...of) => createHash('sha256').update(JSON.stringify(of)).digest('hex').slice(0, 24);
+
 /** Whether noacg.studio answers, whatever it says. */
 const reached = () => fetch(`${noacgUrl()}/version.json`, { method: 'HEAD', signal: AbortSignal.timeout(10_000) }).then(() => true, () => false);
 
@@ -136,11 +161,13 @@ export class Studio {
    */
   constructor({ scratch, answer = answerOf, reach = reached }) { Object.assign(this, { scratch, answer, reach }); }
 
-  /** Whether the person is signed in, or why nobody can tell. Whose account it is stays with the command.
-   *  @returns {Promise<{ signedIn: boolean, problem?: string }>} */
+  /** Whether the person is signed in and to which account, or why nobody can tell. The address is for that person's
+   *  screen alone: it goes into no file, no log and no conversation. Of the key nothing is said.
+   *  @returns {Promise<{ signedIn: boolean, address?: string | null, mark?: string | null, problem?: string }>} `mark`: the account, as
+   *   a mark that does not say it. Null, as the address, where Studio did not name it */
   async account() {
-    const { ok, loggedIn, error } = await this.answer(['whoami']);
-    if (ok === true && loggedIn === true) return { signedIn: true };
+    const { ok, loggedIn, url, account, error } = await this.answer(['whoami']);
+    if (ok === true && loggedIn === true) return { signedIn: true, address: typeof account?.email === 'string' ? account.email : null, mark: account?.id ? markOf(url, account.id) : null };
     // Without a sign-in the command asks nobody, and the sign-in would open a page that never comes.
     const problem = error ?? (await this.reach() ? null : SAID.studio);
     return { signedIn: false, ...(problem && { problem }) };
@@ -160,10 +187,19 @@ export class Studio {
   /** Opens the person's browser, where they allow it. Creator never sees a password. What the command says
    *  names the account and a part of the key, so nothing of it goes on but the page that it opens.
    *  @param {(page: string) => void} [onPage]
+   *  @param {AbortSignal} [signal] gives it up. The sign-in of now stays
    *  @returns {Promise<{ signedIn: boolean }>} */
-  async signIn(onPage) {
-    const { ok } = await this.answer(['login', '--name', 'NoaCG Creator'], { onLine: (line) => { if (/^https?:\/\/\S+$/.test(line)) onPage?.(line); } });
+  async signIn(onPage, signal) {
+    const { ok } = await this.answer(['login', '--name', 'NoaCG Creator'], { signal, onLine: (line) => { if (/^https?:\/\/\S+$/.test(line)) onPage?.(line); } });
     return { signedIn: ok === true };
+  }
+
+  /** Ends Creator's own sign-in, there and on this computer. Other programs keep theirs.
+   *  @returns {Promise<{ ok: boolean, confirmed: boolean }>} `confirmed`: Studio ended it too */
+  async signOut() {
+    const { ok, revoked, source } = await this.answer(['logout']);
+    // Without a sign-in there was nothing to end.
+    return { ok: ok === true, confirmed: ok === true && (revoked === true || !source) };
   }
 
   /** Runs something on a copy of graphics, for example an export: `noacg` renews files of a package, and
@@ -194,12 +230,14 @@ export class Studio {
    *  that would do, so the answer has `library`: whose graphics they are, and the version of each
    * @param {Record<string, Record<string, string>>} [what.typed] what the person typed below the pictures, by title and
    *  field. It goes into the cues and not into what `sent` remembers, which is compared with the file
+   * @param {boolean} [what.there] whether it is known that the production is there already
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
-   * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string, repair?: string, refused?: string[], show?: object }>}
+   * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], meant?: { graphic: string, text: string }[], error?: string, reason?: string, repair?: string, refused?: string[], show?: object }>}
    *   `id`: names this plan to `add`; null when another one was asked for since, or when it cannot be done.
    *   `leftOut`: what stays behind because the production is there already: folders, pins, data.
    *   `ask`: some graphics are there already, so the person chooses to update them or to add them again.
    *   `lost`: the fields that an update takes away from graphics that are there.
+   *   `meant`: what fields of theirs mean now, where cues in Studio keep the values that they got before.
    *   `repair`: what is wrong with the running order, in words for an agent.
    *   `refused`: the graphics that the check of the command found a fault in.
    *   `show`: with a running order, what it means for this production: see `#meaning`.
@@ -211,7 +249,8 @@ export class Studio {
     if (before && !this.#inUse.has(before.copy)) await gone(before.copy);
     const copy = await this.#copy(what.project, what.graphics);
     try {
-      return await this.#show({ what, copy, had: await contents(copy) }, turn);
+      const layers = what.there || what.library ? null : await layersFor(what.graphics.map((name) => path.join(copy, name)), what.graphics, what.titles, await readRundown(copy).catch(() => null));
+      return await this.#show({ what: { ...what, ...(layers && { layers }) }, copy, had: await contents(copy) }, turn);
     } catch (error) {
       await gone(copy);
       throw error;
@@ -241,17 +280,23 @@ export class Studio {
     const wrong = fault(file, what.all);
     if (wrong) return { leftOut: [], ask: false, lost: [], error: wrong.text, reason: 'rundown', repair: wrong.text };
     let part = partOf(file, what);
-    const ask = () => this.#save(what, copy, part?.rundown, ['--plan', '--no-bench']);
-    let result = await ask();
-    // What a production that is there takes of a running order is less.
+    const ask = (layers) => this.#save({ ...what, layers }, copy, part?.rundown, ['--plan', '--no-bench']);
+    let result = await ask(what.layers);
+    // What a production that is there takes of a running order is less, and it gives the layers by itself.
     const leftOut = result.plan?.onlyForNew ?? [];
-    if (leftOut.length) { part = partOf(file, what, true); result = await ask(); }
+    const isThere = result.plan?.production?.isNew === false;
+    if (leftOut.length) part = partOf(file, what, true);
+    if (leftOut.length || (isThere && what.layers)) {
+      result = await ask();
+      if (what.layers && result.plan?.production?.isNew) return { leftOut: [], ask: false, lost: [], error: CHANGED, reason: 'changed' };
+    }
+    const layers = result.plan?.production?.isNew ? what.layers : undefined;
     const { reason } = result;
     const plan = result.plan && { ...result.plan, ...(result.plan.cuesLeftOut && { cuesLeftOut: result.plan.cuesLeftOut - madeFor(result.plan, part, what) }) };
     const refused = refusedBy(result, copy, what.graphics);
     const error = result.error && (part ? inTheFile(result.error, file, part.rows).replace(/--rundown (?:"[^"]*"|\S+)/g, RUNDOWN) : result.error);
     const about = {
-      ...(plan && { plan }), leftOut, ask: reason === 'already-there', lost: [],
+      ...(plan && { plan }), ...(layers && { layers }), leftOut, ask: reason === 'already-there', lost: [],
       ...(part && plan && { show: meaning(file, part, plan, what) }),
       ...(result.leftToDo && { leftToDo: result.leftToDo.map(toYou) }),
     };
@@ -276,15 +321,29 @@ export class Studio {
     const live = also.filter((_, i) => others[i].some((one) => one.published));
     if (live.length) return { error: `This would change ${list(live.map((name) => `“${name}”`))} too, which is published. Add the graphics again instead.`, reason: 'published' };
     const lost = [];
+    const meant = [];
     for (const [i, one] of plan.graphics.entries()) {
       if (one.action !== 'update') continue;
       const now = await fieldsIn(path.join(copy, graphics[i]));
       const there = production.graphics.filter(({ name }) => name === one.poolName);
       if (!now || !there.length) return { error: UNKNOWN, reason: 'unknown' };
-      const fields = there.flatMap((each) => each.fields ?? []).filter(({ id }) => !now.some(({ field }) => field === id));
+      // One that takes no value any more, such as a button, is as good as gone.
+      const fields = there.flatMap((each) => each.fields ?? []).filter(({ id }) => !now.some((each) => each.field === id && kindIn(each)));
       if (fields.length) lost.push({ graphic: one.poolName, fields: [...new Set(fields.map(({ id, title }) => title || id))] });
+      const text = meaningOf(this.#filled(production, there, one), now);
+      const elsewhere = [...new Set(one.alsoIn ?? [])].map((name) => `“${name}”`);
+      if (text) meant.push({ graphic: one.poolName, text: `In “${one.poolName}”, ${text}. Cues in Studio keep the values they have${elsewhere.length ? `, also in ${list(elsewhere)}` : ''}. Check them before they go on air.` });
     }
-    return { lost };
+    return { lost, ...(meant.length && { meant }) };
+  }
+
+  /** The fields for which something in Studio holds a value. What cannot be known counts as one that does. */
+  #filled({ rundown }, there, { poolName, alsoIn = [] }) {
+    const cues = Array.isArray(rundown) ? rundown.filter(({ graphic }) => graphic === poolName) : null;
+    const holds = (id, { fromData = [] }) => !cues || alsoIn.length > 0 || fromData.includes(id)
+      || cues.some(({ values = {}, longValues = [], files = [], typedData, followsData }) => typedData || followsData || Object.hasOwn(values, id) || longValues.includes(id) || files.includes(id));
+    const all = there.flatMap((each) => (each.fields ?? []).filter(({ id }) => holds(id, each)));
+    return [...new Map(all.map((field) => [JSON.stringify([field.id, field.title, field.type]), field])).values()];
   }
 
   /** Does what the plan with this id said. When the project or the production changed since, nothing is
@@ -321,7 +380,8 @@ export class Studio {
     const over = () => { if (this.#shown === shown) this.#shown = null; return { ok: false, error: CHANGED, changed: true }; };
     if (!same) return over();
     // From here on by its own id: another one can get the same name.
-    const target = what.library ? what : { ...what, production: told.plan.production.id ?? what.production };
+    const { layers: _, ...rest } = what;
+    const target = what.library ? what : { ...rest, production: told.plan.production.id ?? what.production, ...(told.layers && { layers: told.layers }) };
     const asks = this.#account();
     const [again, { who, account }] = await Promise.all([this.#lookAt({ what: target, copy, had }, asks), asks]);
     if (!account && shown.account) return { ok: false, error: NOT_NOW, reason: 'not-logged-in' };
@@ -348,14 +408,14 @@ export class Studio {
     const comes = addedBy(told.plan);
     const file = await readRundown(copy);
     const part = partOf(file, target, !production.isNew);
-    const { sent: _, ...wants } = target;
+    const { sent: __, ...wants } = target;
     return send({
       ...about(wants, graphics), called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
       hasRundown: Boolean(part), planned: graphics.map(({ action, poolName }) => ({ action, poolName })),
       // What a graphic that is there already keeps is not a part of it.
       ...(part && { sent: { rundown: production.isNew ? part.rundown : partFor(file, { titles: comes, all: what.all, existing: true }).rundown, titles: comes } }),
       ...(told.show?.equipment?.goes && { equipment: true }),
-      ...(told.leftToDo && { leftToDo: told.leftToDo }), lost: told.lost,
+      ...(told.leftToDo && { leftToDo: told.leftToDo }), lost: told.lost, ...(told.meant && { meant: told.meant }),
     }, part?.rundown);
   }
 
@@ -379,6 +439,8 @@ export class Studio {
       await keep(next);
       return this.#send(next, copy, rundown, keep, ended.filter((one) => one !== operation));
     }
+    // One of this name was made since the last look. Studio adds nothing where a layer is taken.
+    if (!result.ok && what.layers && result.reason === 'refused' && /\blayer \d+ is already taken\b/i.test(result.error)) return { ok: false, error: CHANGED, changed: true };
     // The command names the operation before it sends anything, so without one nothing was sent.
     const unconfirmed = !result.ok && (result.reason === 'unverified' || Boolean(result.lost) || (!result.reason && operation !== null));
     return { ...this.#outcome(sending, copy, result), ...(unconfirmed && { unconfirmed: true }) };
@@ -395,18 +457,20 @@ export class Studio {
       const done = [...added, ...updated].map(({ name }) => name);
       const left = sending.planned.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
       const refused = refusedBy(result, copy, sending.what.graphics);
+      const said = meantIn(sending, done);
       if (refused.length) return { ok: false, error: FAULTS, reason, refused };
       // The very same was added before, and something of it is not there any more. The command forgets it now, so a
       // new look can add it. A production that is still there keeps what it got.
       if (reason === 'deleted') return deleted(sending, result.receipt, production);
       // What the command says after this is for a terminal.
-      return { ok: false, error: plainly(String(error || 'NoaCG Studio did not answer.'), sending).replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
+      return { ok: false, error: plainly(String(error || 'NoaCG Studio did not answer.'), sending).replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...(said.length && { notes: said }), ...about }) };
     }
     if (sending.what.library) return { ok: true, message: IN_LIBRARY, notes: [], ...about };
     const titles = new Map(sending.lost.map((one) => [one.graphic, one.fields]));
     const notes = [
       ...(sending.isNew && production.added ? [`“${production.name}” was made in the meantime, and they went into it.`] : []),
       ...updated.filter((one) => one.dropped?.length).map((one) => `${one.name} no longer has ${list(titles.get(one.name) ?? one.dropped)}.`),
+      ...meantIn(sending, updated.map(({ name }) => name)),
       ...[...new Set(updated.flatMap((one) => one.alsoIn ?? []))].map((name) => `“${name}” has the new version too.`),
       ...leftOut,
     ];
@@ -420,8 +484,7 @@ export class Studio {
   async #account() {
     const { ok, loggedIn, url, account, key } = await this.answer(['whoami']);
     const signedIn = Boolean(ok && loggedIn);
-    const mark = (...of) => createHash('sha256').update(JSON.stringify(of)).digest('hex').slice(0, 24);
-    return { signedIn, who: signedIn ? mark(url, account, key?.prefix) : null, account: signedIn && account?.id ? mark(url, account.id) : null };
+    return { signedIn, who: signedIn ? markOf(url, account, key?.prefix) : null, account: signedIn && account?.id ? markOf(url, account.id) : null };
   }
 
   /** What became of an adding whose answer was lost. It is sent again only where the command does it once.
@@ -453,7 +516,7 @@ export class Studio {
       if (sent) sent.rundown = { cues: sent.rundown.cues.filter(({ graphic }) => sent.titles.includes(graphic)) };
       const about = aboutOf({ ...sending, sent }, plan.production, Object.fromEntries(names.map((name) => [name, sending.graphics[name]])));
       const all = there.size === plan.graphics.length;
-      return { ok: all, ...(all ? { message: ADDED, production: plan.production.name, url: plan.production.url, notes: [] } : { none: true }), ...(there.size && { about }) };
+      return { ok: all, ...(all ? { message: ADDED, production: plan.production.name, url: plan.production.url, notes: meantIn(sending, plan.graphics.map(({ poolName }) => poolName)) } : { none: true }), ...(there.size && { about }) };
     }
     if (operation) {
       const { ok, receipt, reason, error } = await this.answer(['status', operation]);
@@ -468,7 +531,7 @@ export class Studio {
       if (production) return { ...this.#outcome(sending, copy, { ok: true, production }), about: aboutOf(sending, production, sending.graphics) };
       if (!ok && reason !== 'not-found') return { ok: false, unconfirmed: true, error };
     }
-    if (!whole || what.repeat === 'add' || Date.now() - Date.parse(at) > KNOWN_FOR || version !== packageVersion('@noacg/cli') || who !== is) return { ok: false, asks: true };
+    if (!whole || what.repeat === 'add' || Date.now() - Date.parse(at) > KNOWN_FOR || version !== packageVersion('@noacg/cli') || who !== is) return { ok: false, asks: true, ...(sending.account && account !== sending.account && { error: 'This was sent with another account. Sign in to that one and check again, or look there yourself.' }) };
     if (sending.isNew) {
       // The person, or another project, can have made one of this name since. Then it is not a new one any more.
       const { plan, reason, error } = await this.#planOf({ what, copy });
@@ -495,7 +558,7 @@ export class Studio {
       one = same.length === 1 ? same[0] : { name: sending.called };
     }
     await this.forget(sending);
-    return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) };
+    return { ok: true, message: ADDED, notes: meantIn(sending, (sending.planned ?? []).map(({ poolName }) => poolName)), ...(sending.leftToDo && { leftToDo: sending.leftToDo }), production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) };
   }
 
   /** The copy of an adding that is settled. */
@@ -527,9 +590,9 @@ export class Studio {
     }
   }
 
-  async #save({ graphics, titles, production, repeat, typed }, copy, arranged, more, onLine) {
+  async #save({ graphics, titles, production, repeat, typed, layers }, copy, arranged, more, onLine) {
     const rundown = withTyped(arranged, titles, typed);
-    const args = ['save', ...graphics.map((name) => path.join(copy, name)), ...(production === undefined ? [] : ['--production', production]), ...more];
+    const args = ['save', ...graphics.map((name) => path.join(copy, name)), ...(production === undefined ? [] : ['--production', production]), ...(layers ? ['--layer', layers.join(',')] : []), ...more];
     if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
     if (!rundown) return this.answer(args, { onLine });
     // Beside the copy, not in it: this one can be without what the production does not take.
@@ -574,6 +637,9 @@ function refusedBy({ ok, failures = [], validation }, copy, graphics) {
   if (failures.length) return failures.map(({ input }) => path.relative(copy, input).split(path.sep).join('/') || '.');
   return validation?.ok === false ? graphics.slice(0, 1) : [];
 }
+
+/** What the person read about the meaning of fields, once more for those that Studio has now. */
+const meantIn = ({ meant = [] }, names) => meant.filter(({ graphic }) => names.includes(graphic)).map(({ text }) => text);
 
 /** What to keep of it. Without a production it is about the person's own graphics. */
 const aboutOf = ({ sent, equipment, account = null, updates = [] }, production, graphics) => ({ ...(production && { production: { id: production.id, name: production.name, url: production.url } }), account, graphics, updates, ...(sent?.titles.length && { sent }), ...(equipment && { equipment: true }) });

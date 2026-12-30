@@ -1,4 +1,4 @@
-// guards: src/model/durableStore.ts, src/model/recordStore.ts
+// guards: src/model/durableStore.ts, src/model/recordStore.ts, src/model/templateSet.ts
 //
 // Orders of events between tabs that a browser test cannot hold still: a write refused while the next
 // one reads, a tab that writes before it has read another tab's edit, a page that closes. Several
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
 
 const SHOWS = 'spx-gfx-shows';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -19,8 +20,10 @@ const page = async () => { for (let i = 0; i < 30; i++) await null; };
 
 // ── One database, shared by every tab ─────────────────────────────────────────
 const data = new Map();
-/** `refuse`: every put throws. `aborts(request)`: abort the transaction this request belongs to. */
-const faults = { refuse: false, aborts: null };
+/** `refuse`: every put throws. `refusePut(key, value)`: this one does. `aborts(request)`: abort the transaction this request belongs to. */
+const faults = { refuse: false, refusePut: null, aborts: null };
+/** A stored value whose file is gone: asking for it fails, and with it the transaction. */
+const LOST = Symbol('lost');
 
 class Range {
   constructor(from, to) { this.from = from; this.to = to; }
@@ -47,13 +50,16 @@ function transaction() {
   };
   const named = (key) => [...values.keys()].sort().filter((name) => (key instanceof Range ? key.has(name) : name === key));
   const store = {
-    get: (key) => ask(() => values.get(key)),
+    get: (key) => ask(() => {
+      if (values.get(key) === LOST) throw Object.assign(new Error('Data lost due to missing file.'), { name: 'NotReadableError' });
+      return values.get(key);
+    }),
     getKey: (key) => ask(() => named(key)[0]),
     getAll: (key) => ask(() => named(key).map((name) => values.get(name))),
     getAllKeys: (key) => ask(() => named(key)),
     put(value, key) {
       usable();
-      if (faults.refuse) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
+      if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
       return ask(() => { values.set(key, value); });
     },
     delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
@@ -80,8 +86,16 @@ function transaction() {
       await tick();
       if (state !== 'active') break;
       const [request, run] = requests.shift();
-      request.result = run();
       request.readyState = 'done';
+      try { request.result = run(); }
+      catch (error) {
+        request.error = error;
+        request.onerror?.();
+        await page();
+        tx.error = Object.assign(new Error('Internal error.'), { name: 'UnknownError' });
+        state = 'aborted';
+        break;
+      }
       if (faults.aborts?.(request)) { faults.aborts = null; state = 'aborted'; break; }
       request.onsuccess?.();
       await page();
@@ -131,16 +145,23 @@ Object.defineProperty(globalThis, 'navigator', {
 const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
-writeFileSync(join(folder, 'entry.ts'), `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n`);
-const bundle = await rolldown({ input: join(folder, 'entry.ts'), platform: 'node', logLevel: 'silent' });
-const code = (await bundle.generate({ format: 'esm', codeSplitting: false })).output[0].code;
-await bundle.close();
+async function bundled(name, more = '') {
+  const input = join(folder, name);
+  writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n${more}`);
+  const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  return output[0].code;
+}
+const code = await bundled('entry.ts');
+/** The same with the functions that save a set of graphics as a production. */
+const setCode = await bundled('set-entry.ts', ['shows', 'library', 'templateSet', 'packets', 'videoProject', 'teamShows'].map((name) => `export * as ${name} from ${JSON.stringify(join(model, `${name}.ts`))};\n`).join(''));
 
 let opened = 0;
 /** A tab: its own copy of the store, which has read the library. */
-async function tab() {
+async function tab(source = code) {
   const file = join(folder, `tab-${opened++}.mjs`);
-  writeFileSync(file, code);
+  writeFileSync(file, source);
   const own = globalThis.window = new EventTarget();
   const store = await import(pathToFileURL(file).href);
   await store.hydrateDurableStore();
@@ -188,7 +209,7 @@ beforeEach(() => {
   data.clear();
   settings.clear();
   channels.length = 0;
-  Object.assign(faults, { refuse: false, aborts: null });
+  Object.assign(faults, { refuse: false, refusePut: null, aborts: null });
   data.set('__migrated-from-localstorage', 'done');
   data.set(SHOWS, JSON.stringify([{ id: 'x', name: 'X', graphics: [] }, { id: 'y', name: 'Y', graphics: [] }]));
 });
@@ -421,4 +442,571 @@ test('a conversion stops between two lists once something may be on air', async 
   assert.equal(data.has(`${SHOWS}//index`), false);
   assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
   assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
+});
+
+// ── A set of graphics saved as one production (#5006) ─────────────────────────
+const template = (name) => ({ name, type: 'lower-third', html: '', css: '', js: '', assets: [], fields: [], resolution: { width: 1920, height: 1080 }, fps: 50 });
+const kit = (tab, name, opts) => tab.store.templateSet.saveTemplateSetToProduction(['One', 'Two', 'Three'].map(template), 'Set', { kind: 'new', name }, undefined, opts);
+const names = (tab) => tab.store.shows.loadShows().map((show) => [show.name, show.graphics.length]);
+const graphics = (tab) => tab.store.library.loadGraphics().length;
+
+for (const form of ['text', 'records']) {
+  const start = async () => {
+    data.set('spx-gfx-graphics', '[]');
+    const a = await tab(setCode);
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    return a;
+  };
+
+  test(`a kit is stored whole beside what another tab saved unheard, stored as ${form}`, async () => {
+    const a = await start(), b = await tab(setCode);
+    a.deafen();
+    b.edit('x', to('From B'));
+    await settled(b);
+    const [first, second] = await Promise.all([kit(a, 'Evening'), kit(b, 'Morning')]);
+    await settled(a, b);
+    const next = await tab(setCode);
+    assert.deepEqual(names(next).sort(), [['Evening', 3], ['From B', 0], ['Morning', 3], ['Y', 0]]);
+    for (const show of [first, second]) assert.deepEqual(next.store.shows.loadShows().find((s) => s.id === show.id), JSON.parse(JSON.stringify(show)));
+  });
+
+  test(`a refused kit leaves the page and the storage as they were, stored as ${form}`, async () => {
+    const a = await start();
+    const going = kit(a, 'Evening', { finish: () => { faults.refuse = true; } });
+    // The production's own write is the only one refused: the graphics can be taken back.
+    const seen = assert.rejects(going, /storage is full[^.]*\.$/);
+    while (!faults.refuse) await tick();
+    for (let i = 0; i < 6; i++) await tick();
+    faults.refuse = false;
+    await seen;
+    await settled(a);
+    const next = await tab(setCode);
+    for (const each of [a, next]) assert.deepEqual([names(each), graphics(each)], [[['X', 0], ['Y', 0]], 0]);
+  });
+
+  test(`a production edited in the same page while a kit lands keeps the edit, stored as ${form}`, async () => {
+    const a = await start(), going = kit(a, 'Evening');
+    while (!a.store.hasPendingShowsRebase()) await tick();
+    a.edit('x', to('Mine'));
+    await going;
+    await settled(a);
+    const next = await tab(setCode);
+    for (const each of [a, next]) assert.deepEqual(names(each), [['Mine', 0], ['Y', 0], ['Evening', 3]]);
+  });
+
+  for (const how of ['edit', 'guarded']) {
+    test(`a kit refused while the page edits another production (${how}) leaves no graphics, stored as ${form}`, async () => {
+      const a = await start(), going = kit(a, 'Evening');
+      const seen = assert.rejects(going, /storage is full[^.]*\.$/);
+      while (!a.store.hasPendingShowsRebase()) await tick();
+      // Refused where the database puts it; what is made behind it finds room.
+      faults.refusePut = (key, value) => key.startsWith(SHOWS) && String(value).includes('Evening');
+      a[how]('x', to('Mine'));
+      await seen;
+      await settled(a);
+      const next = await tab(setCode);
+      for (const each of [a, next]) assert.deepEqual([names(each).filter(([name]) => name === 'Evening'), graphics(each)], [[], 0]);
+      assert.deepEqual(names(next), names(a));
+    });
+  }
+}
+
+test('editing paused between the two writes of a kit stores no production, and says what is left', async () => {
+  settings.set('spx-gfx-account', 'u1');
+  const a = await tab(setCode);
+  const going = kit(a, 'Evening');
+  a.store.setAccountAuthoringEnabled(false);
+  await assert.rejects(going, /^Error: Account editing is paused.* New graphics still in the library: 3\.$/);
+  await settled(a);
+  const next = await tab(setCode);
+  assert.deepEqual([names(next), graphics(next)], [[], 3]);
+});
+
+for (const form of ['text', 'records']) {
+  for (const labels of [['What about schools?'], ['One', 'Two']]) test(`edits (${labels.length}) another tab stored from this page's closing note are not made again, stored as ${form} (#5032)`, async () => {
+    const a = await tab(setCode), other = globalThis.window;
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    const mine = a.store.shows.createShowNamed('Mine');
+    a.store.shows.addGraphicToShow(mine.id, template('Card'));
+    await settled(a);
+    const b = await tab(setCode);
+    b.deafen();
+    b.close();
+    // The other tab takes the note in before this page's own save has its turn.
+    const { setItem } = localStorage;
+    let taken = 0;
+    localStorage.setItem = (key, newValue) => {
+      setItem(key, newValue);
+      if (key !== 'spx-gfx-closing-saves') return;
+      taken++;
+      other.dispatchEvent(Object.assign(new Event('storage'), { key, newValue }));
+    };
+    const made = [];
+    try {
+      const [card] = b.store.shows.loadShows().find((show) => show.id === mine.id).graphics;
+      for (const label of labels) {
+        made.push(b.store.shows.addShowCue(mine.id, card.id, { label, stagedFrom: { candidateId: label, fields: [], at: '2026-12-29T00:00:00.000Z' } }).cueId);
+      }
+      await settled(b, a);
+    } finally { localStorage.setItem = setItem; }
+    assert.ok(taken, 'the page noted its edit');
+    const next = await tab(setCode);
+    for (const each of [a, b, next]) {
+      const cues = each.store.shows.loadShows().find((show) => show.id === mine.id).cues;
+      assert.deepEqual(cues.map((cue) => cue.label), ['Card', ...labels]);
+      assert.deepEqual(cues.slice(1).map((cue) => cue.id), made);
+    }
+  });
+}
+
+// ── Two tabs that save the same list at once (#5012) ──────────────────────────
+const VIDEOS = 'spx-gfx-video-saved';
+const put = (key, records) => data.set(key, JSON.stringify(records));
+/** What a tab reads of a list, in its order. */
+const namesIn = (each, key = SHOWS) => each.store.readHeld(key, each.store.durable.getItem(key) ?? '[]').map((record) => record.name);
+/** A plain save of this tab's copy of the list, after `change`. */
+const save = (each, key, change) => {
+  const { store } = each, records = store.readHeld(key, store.durable.getItem(key) ?? '[]');
+  store.durable.setItem(key, store.writeHeld(key, change(records) ?? records));
+};
+/** Two tabs, of which the second does not hear the first. */
+async function twoTabs(form, source) {
+  const a = await tab(source);
+  if (form === 'records') await a.store.storeLibraryByRecord();
+  const b = await tab(source);
+  b.deafen();
+  return [a, b];
+}
+
+for (const form of ['text', 'records']) {
+  test(`two tabs that save at the same moment keep what both changed, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('x', to('From A'));
+    b.edit('new', to('From B'));
+    await settled(a, b);
+    const all = { x: 'From A', y: 'Y', new: 'From B' };
+    for (const shows of [a.shows(), b.shows(), await stored()]) assert.deepEqual(shows, all);
+  });
+
+  test(`three quick edits of a tab go onto what another tab stored, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('a', to('From A'));
+    b.edit('b', to('One'));
+    b.edit('b', add(', two'));
+    b.edit('y', to('Three'));
+    await settled(a, b);
+    assert.deepEqual(b.shows(), { x: 'X', y: 'Three', a: 'From A', b: 'One, two' });
+    assert.deepEqual(await stored(), b.shows());
+  });
+
+  test(`a delete and an edit in two tabs both stand, and of one record the later save wins, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('y', to('From A'));
+    a.edit('x', to('From A'));
+    await settled(a);
+    save(b, SHOWS, (records) => { records.find((r) => r.id === 'x').name = 'Later'; });
+    await settled(b);
+    assert.deepEqual(await stored(), { x: 'Later', y: 'From A' });
+    save(a, SHOWS, (records) => records.filter((r) => r.id !== 'x'));
+    await settled(a);
+    b.edit('y', to('B again'));
+    await settled(b);
+    assert.deepEqual(await stored(), { y: 'B again' });
+    // An edit of the very record another tab removed brings it back.
+    save(a, SHOWS, () => []);
+    await settled(a);
+    b.edit('y', to('Kept'));
+    await settled(b);
+    assert.deepEqual(await stored(), { y: 'Kept' });
+  });
+
+  test(`a delete goes onto what another tab stored, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('y', to('From A'));
+    a.edit('new', to('New'));
+    await settled(a);
+    save(b, SHOWS, (records) => records.filter((r) => r.id !== 'x'));
+    await settled(b);
+    for (const shows of [b.shows(), await stored()]) assert.deepEqual(shows, { y: 'From A', new: 'New' });
+  });
+
+  test(`a set saved in each of two tabs at once is there twice over, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form, setCode);
+    const [first, second] = [a, b].map((each, i) => each.store.library.createGraphics([1, 2, 3].map((n) => ({ template: template(`${i}-${n}`), name: `${i}-${n}` }))));
+    a.store.shows.createShowNamed('Show A');
+    b.store.shows.createShowNamed('Show B');
+    await settled(a, b);
+    const ids = [...first.docs, ...second.docs].map((doc) => doc.id).sort();
+    for (const each of [b, await tab(setCode)]) {
+      assert.deepEqual(each.store.library.loadGraphics().map((doc) => doc.id).sort(), ids);
+      assert.deepEqual(namesIn(each), ['X', 'Y', 'Show A', 'Show B']);
+    }
+  });
+
+  test(`a new record leaves an old one, stored without today's stamps, to the tab that edits it, stored as ${form}`, async () => {
+    put('spx-gfx-graphics', [{ id: 'old', name: 'Old', type: 'custom', template: template('Old') }]);
+    const [a, b] = await twoTabs(form, setCode);
+    a.edit('x', to('From A'));
+    a.store.library.updateGraphic('old', { name: 'From A' });
+    await settled(a);
+    b.store.shows.createShowNamed('From B');
+    b.store.library.createGraphics([{ template: template('New'), name: 'From B' }]);
+    await settled(b);
+    const next = await tab(setCode);
+    assert.deepEqual(namesIn(next), ['From A', 'Y', 'From B']);
+    assert.deepEqual(next.store.library.loadGraphics().map((doc) => doc.name), ['From A', 'From B']);
+  });
+
+  test(`new records stay where each tab put them, first or last, stored as ${form}`, async () => {
+    put(VIDEOS, [{ id: 'v', name: 'V' }]);
+    const [a, b] = await twoTabs(form);
+    save(a, VIDEOS, (records) => [{ id: 'a', name: 'A' }, ...records]);
+    save(b, VIDEOS, (records) => [{ id: 'b', name: 'B' }, ...records]);
+    a.edit('a', to('A'));
+    b.edit('b', to('B'));
+    await settled(a, b);
+    const next = await tab();
+    assert.deepEqual(namesIn(next, VIDEOS), ['B', 'A', 'V']);
+    assert.deepEqual(namesIn(next), ['X', 'Y', 'A', 'B']);
+  });
+
+  test(`a refused new record is not carried along by the next save, stored as ${form}`, async () => {
+    const [a, b] = await twoTabs(form);
+    a.edit('a', to('From A'));
+    await settled(a);
+    faults.refuse = true;
+    b.edit('refused', to('Refused'));
+    faults.refuse = false;
+    b.edit('y', to('Saved'));
+    await settled(b);
+    assert.deepEqual(b.shows(), { x: 'X', y: 'Saved', a: 'From A' });
+    assert.deepEqual(await stored(), b.shows());
+  });
+}
+
+test('a tab tells the page of what it found, as another tab\'s save', async () => {
+  const [a, b] = await twoTabs('text');
+  a.deafen(); // Every tab here speaks to the newest one's window.
+  const told = [], win = globalThis.window;
+  win.addEventListener('spx-data-changed', (event) => told.push([event.detail?.syncedElsewhere, b.shows().x]));
+  a.edit('x', to('From A'));
+  await settled(a);
+  b.edit('y', to('From B'));
+  await settled(b);
+  assert.deepEqual(told, [[true, 'From A']]);
+});
+
+test('an edit made while a joined save lands never leaves the screen', async () => {
+  const [a, b] = await twoTabs('text');
+  a.deafen();
+  const seen = [];
+  globalThis.window.addEventListener('spx-data-changed', () => seen.push(b.shows()));
+  a.edit('x', to('From A'));
+  await settled(a);
+  b.edit('y', to('One'));
+  b.edit('y', to('Two'));
+  await settled(b);
+  assert.deepEqual(seen, [{ x: 'From A', y: 'Two' }]);
+  assert.deepEqual(await stored(), seen[0]);
+});
+
+test('a library that moves to an account while a joined save lands is on screen as the account has it', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('x', to('From A'));
+  await settled(a);
+  b.edit('y', to('From B'));
+  assert.ok(await b.store.adoptSignedOutLibrary('u1'));
+  await settled(b);
+  settings.set('spx-gfx-account', 'u1');
+  const moved = await stored();
+  assert.equal(moved.y, 'From B');
+  assert.deepEqual(b.shows(), moved);
+});
+
+test('a stored list the browser cannot read back any more is replaced by the next save', async () => {
+  const a = await tab(), errors = [];
+  globalThis.window.addEventListener('spx-storage-error', (event) => errors.push(event.detail.message));
+  data.set(SHOWS, LOST);
+  a.edit('x', to('Saved'));
+  await settled(a);
+  assert.deepEqual([a.shows(), await stored(), errors], [{ x: 'Saved', y: 'Y' }, { x: 'Saved', y: 'Y' }, []]);
+  // Two at once: the newest holds both.
+  data.set(SHOWS, LOST);
+  a.edit('x', to('First'));
+  a.edit('y', to('Second'));
+  await settled(a);
+  for (const shows of [a.shows(), await stored()]) assert.deepEqual(shows, { x: 'First', y: 'Second' });
+  // No room either: refused, as ever.
+  data.set(SHOWS, LOST);
+  faults.refuse = true;
+  a.edit('y', to('Refused'));
+  await settled(a);
+  faults.refuse = false;
+  assert.deepEqual(a.shows(), { x: 'First', y: 'Second' });
+});
+
+test('a new graphic or production is saved where the stored value is no list of records', async () => {
+  for (const [bad, others] of [['{}', []], ['null', []], ['7', []], ['{', []], ['[null,{"id":"x","name":"X","graphics":[]}]', ['X']]]) {
+    data.set(SHOWS, bad);
+    data.set('spx-gfx-graphics', bad.replace('"graphics":[]', '"type":"custom","template":{"fields":[]}'));
+    const a = await tab(setCode);
+    assert.equal(a.store.shows.createShowNamedChecked('New').error, null, bad);
+    a.store.library.createGraphics([{ template: template('New'), name: 'New' }]);
+    a.store.library.purgeOldGraphicTombstones('2020-01-01T00:00:00.000Z');
+    await settled(a);
+    for (const key of [SHOWS, 'spx-gfx-graphics']) assert.deepEqual(namesIn(await tab(), key), [...others, 'New'], `${key} ${bad}`);
+  }
+});
+
+test('a joined save the browser has no room for leaves the other tab\'s, and only that', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('x', to('From A'));
+  await settled(a);
+  // The edit's own text fits; the one with both does not.
+  faults.refusePut = (key, value) => key === SHOWS && value.includes('From A') && value.includes('From B');
+  b.edit('y', to('From B'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'From A', y: 'Y' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+for (const [what, raw] of [['text that does not read', '{"id'], ['a value that is no list', '{"a":1}']]) {
+  test(`a production is saved over ${what}`, async () => {
+    data.set(SHOWS, raw);
+    const a = await tab(setCode);
+    assert.equal(a.store.shows.upsertShows([oldShow('new')]), null);
+    await settled(a);
+    assert.deepEqual(JSON.parse(data.get(SHOWS)).map((show) => show.id), ['new']);
+    assert.equal(a.store.shows.renameShowChecked('new', 'Named').error, null);
+    await settled(a);
+    assert.equal(JSON.parse(data.get(SHOWS)).find((show) => show.id === 'new').name, 'Named');
+  });
+}
+
+test('a list whose records have no ids of their own, or that is gone or unreadable, is stored as the tab has it', async () => {
+  const odd = [{ id: 'd', name: '1' }, { id: 'd', name: '2' }, { name: '3' }, { name: '4' }, { id: 'x', name: 'X' }];
+  put(SHOWS, odd);
+  const [a, b] = await twoTabs('text');
+  save(a, SHOWS, (records) => { records[4].name = 'From A'; });
+  await settled(a);
+  save(b, SHOWS, (records) => { records.push({ id: 'n', name: 'New' }); });
+  await settled(b);
+  assert.deepEqual(namesIn(await tab()), ['1', '2', '3', '4', 'X', 'New']);
+  for (const lost of [undefined, '{', '{}', 7]) {
+    if (lost === undefined) data.delete(SHOWS);
+    else data.set(SHOWS, lost);
+    save(b, SHOWS, (records) => { records[5].name = `After ${lost}`; });
+    await settled(b);
+    assert.deepEqual(namesIn(await tab()), ['1', '2', '3', '4', 'X', `After ${lost}`]);
+  }
+});
+
+test('a plain save made on top of a guarded one still under way is refused on screen, and nothing of the other tab is lost', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('a', to('From A'));
+  await settled(a);
+  b.edit('x', to('Plain'));
+  b.guarded('y', to('Guarded'));
+  b.edit('x', add(', again'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'Plain', y: 'Guarded', a: 'From A' });
+  assert.deepEqual(await stored(), b.shows());
+});
+
+test('a tab still on the text after a conversion keeps to the text it stored, so no build takes it for an older one\'s', async () => {
+  const [a, b] = await twoTabs('text');
+  a.edit('x', to('From A'));
+  await settled(a);
+  await a.store.storeLibraryByRecord();
+  b.edit('y', to('From B'));
+  await settled(b);
+  assert.deepEqual(b.shows(), { x: 'From A', y: 'From B' });
+  const next = await tab();
+  await next.store.settleLibraryFormat(() => true, copyOf);
+  await settled(next);
+  assert.deepEqual(next.shows(), b.shows());
+});
+
+// ── A record an old build stored, beside the one that is saved (#5080) ────────
+const LOOKS = 'spx-gfx-looks', PACKETS = 'spx-gfx-packets';
+const oldShow = (id) => ({ id, name: id.toUpperCase(), graphics: ['1', '2'].map((n) => ({ id: `${id}${n}`, name: n, template: template(n) })) });
+const ask = (list) => [...list, { id: 'q1', type: 'choice', text: 'Who?', options: ['A', 'B'] }];
+const oldVideo = (id) => ({ id, name: id.toUpperCase(), updatedAt: '2026-01-01T00:00:00.000Z', project: { kind: 'video', id, name: id, tsx: '' } });
+/** The stored text of each record of a list, by id, as a tab opened now holds it. */
+const rawIn = async (key) => {
+  const { store } = await tab();
+  return Object.fromEntries(store.readHeld(key, store.durable.getItem(key) ?? '[]').map((record) => [record.id, record]));
+};
+const doors = {
+  'a delete': ({ shows }) => shows.deleteShow('y'),
+  'a duplicate': ({ shows }) => shows.duplicateShowChecked('y'),
+  'a replace': ({ shows }) => shows.upsertShow({ ...oldShow('y'), name: 'Pulled', version: 2, updatedAt: '2026-12-01T00:00:00.000Z' }),
+  'a move': ({ shows }) => shows.moveShowGraphic('y', 'y1', 1),
+  'a layer': ({ shows }) => shows.setShowGraphicLayer('y', 'y1', 5),
+  'a link': ({ shows }) => shows.setShowHostedSlug('y', 'slug'),
+  'a copy from another library': ({ shows }) => shows.adoptShowChecked(oldShow('other'), new Map()),
+  'a guarded save': ({ shows }) => shows.setShowQuestions('y', ask),
+};
+
+for (const form of ['text', 'records']) {
+  for (const [name, change] of Object.entries(doors)) test(`${name} leaves another tab's change of an old production, stored as ${form}`, async () => {
+    put(SHOWS, [oldShow('x'), oldShow('y')]);
+    const [a, b] = await twoTabs(form, setCode);
+    a.edit('x', to('From A'));
+    // A guarded save makes its edit again where the production it edits has moved.
+    if (name === 'a guarded save') a.edit('y', to('Y too'));
+    await settled(a);
+    const before = (await rawIn(SHOWS)).y;
+    change(b.store);
+    await settled(b);
+    const after = await rawIn(SHOWS);
+    assert.deepEqual(after.x, { ...oldShow('x'), name: 'From A' });
+    if (name === 'a duplicate' || name.startsWith('a copy')) assert.equal(Object.keys(after).length, 3);
+    else {
+      assert.notDeepEqual(after.y, before, 'the save itself is stored');
+      assert.equal(after.y.version, 2, 'in the shape of today');
+      assert.ok(after.y.updatedAt);
+    }
+  });
+
+  test(`a save of a look, a packet or a video leaves another tab's change of an old one, stored as ${form}`, async () => {
+    for (const key of [LOOKS, PACKETS]) put(key, ['x', 'y', 'z'].map((id) => ({ id, name: id, graphics: [], brand: {} })));
+    put(VIDEOS, ['x', 'y', 'z'].map(oldVideo));
+    const [a, b] = await twoTabs(form, setCode);
+    for (const key of [LOOKS, PACKETS, VIDEOS]) save(a, key, (records) => { records[0].name = 'From A'; });
+    await settled(a);
+    const { packets, videoProject } = b.store;
+    packets.deleteLook('y');
+    packets.createLook('New', {});
+    packets.upsertPacket({ id: 'y', name: 'Changed', graphics: [], version: 2, updatedAt: '2026-12-01T00:00:00.000Z' });
+    videoProject.deleteSavedVideoProject('y');
+    videoProject.upsertSavedVideoProject({ kind: 'video', id: 'new', name: 'New', tsx: '' });
+    await settled(b);
+    for (const key of [LOOKS, PACKETS, VIDEOS]) {
+      const { x, y, z } = await rawIn(key);
+      assert.equal(x.name, 'From A', key);
+      assert.ok(y.deleted || y.name === 'Changed', key);
+      assert.equal('engine' in (z.project ?? {}) || (key !== VIDEOS && 'updatedAt' in z), false, `${key}: one nobody changed stays as it was`);
+    }
+  });
+
+  test(`a save leaves another tab's change of a production whose cue still shows an answer, stored as ${form}`, async () => {
+    const quiz = { ...oldShow('x'), version: 2, updatedAt: '2026-01-01T00:00:00.000Z', questions: [{ id: 'q1', type: 'quiz', text: 'Q', options: ['A', 'B'], correct: 0 }], resultCues: { q1: 'c' }, cues: [{ id: 'c', sourceId: 'x1', label: 'C', values: { f0: 'A' } }] };
+    quiz.graphics[0].template = { ...template('1'), fields: [{ field: 'f0', title: 'Correct answer' }] };
+    put(SHOWS, [quiz, oldShow('y')]);
+    const [a, b] = await twoTabs(form, setCode);
+    a.edit('x', to('From A'));
+    await settled(a);
+    b.store.shows.deleteShow('y');
+    await settled(b);
+    assert.deepEqual((await rawIn(SHOWS)).x, { ...quiz, name: 'From A' });
+    // Its own next edit takes the answer off.
+    b.store.shows.renameShowChecked('x', 'Mine');
+    await settled(b);
+    assert.equal((await rawIn(SHOWS)).x.cues[0].values.f0, '');
+    // So do a copy of such a production and one that a sync brings, new here or not.
+    put(SHOWS, [quiz]);
+    const c = await tab(setCode);
+    const { show } = c.store.shows.duplicateShowChecked('x');
+    c.store.shows.upsertShows([{ ...quiz, name: 'Pulled' }, { ...quiz, id: 'z' }]);
+    await settled(c);
+    const after = await rawIn(SHOWS);
+    assert.deepEqual(['x', 'z', show.id].map((id) => after[id].cues[0].values.f0), ['', '', '']);
+  });
+
+  test(`a save of productions that changes nothing writes nothing, stored as ${form}`, async () => {
+    put(SHOWS, [oldShow('x'), oldShow('y')]);
+    const [a] = await twoTabs(form, setCode);
+    let puts = 0;
+    faults.refusePut = (key) => { if (key.startsWith(SHOWS)) puts++; return false; };
+    a.store.shows.deleteShow('none');
+    a.store.shows.upsertShow(a.store.shows.loadAllShows()[0]);
+    await settled(a);
+    assert.equal(puts, 0);
+  });
+
+  test(`several cues of one graphic are one write, and all of them land or none, stored as ${form} (#5011)`, async () => {
+    put(SHOWS, [oldShow('x'), oldShow('y')]);
+    const [a] = await twoTabs(form, setCode);
+    let puts = 0;
+    faults.refusePut = (key) => { if (key.startsWith(SHOWS)) puts++; return false; };
+    const seeds = ['One', 'Two', 'Three'].map((label) => ({ label, values: { f0: label } }));
+    a.store.shows.addShowCues('x', 'x1', seeds);
+    await settled(a);
+    // By record: the production and the list of records.
+    assert.equal(puts, form === 'text' ? 1 : 2);
+    const cues = async () => ((await rawIn(SHOWS)).x.cues ?? []).map((cue) => [cue.sourceId, cue.label, cue.values.f0]);
+    const landed = ['One', 'Two', 'Three'].map((label) => ['x1', label, label]);
+    assert.deepEqual(await cues(), landed);
+    faults.refusePut = null;
+    assert.match(a.store.shows.addShowCues('x', 'x1', seeds, 'no such folder').error, /folder/i);
+    faults.refuse = true;
+    a.store.shows.addShowCues('x', 'x1', seeds);
+    await settled(a);
+    assert.deepEqual(await cues(), landed);
+    assert.equal(a.store.shows.loadShows().find((show) => show.id === 'x').cues.length, 3);
+  });
+
+  test(`a closed page's note for an old production is taken in after another one was saved, stored as ${form}`, async () => {
+    put(SHOWS, [oldShow('x'), oldShow('y')]);
+    const [a, c] = await twoTabs(form, setCode), d = await tab(setCode);
+    const before = new Map(data);
+    c.edit('x', to('Noted'));
+    c.close();
+    await settled(c);
+    data.clear();
+    for (const [key, value] of before) data.set(key, value);
+    // The page still open has not taken the note in when it saves, on top of a change it has not heard of.
+    a.deafen();
+    d.edit('y', to('From D'));
+    await settled(d);
+    a.store.shows.setShowQuestions('y', ask);
+    await settled(a);
+    const next = await tab(setCode);
+    await settled(next);
+    assert.equal((await rawIn(SHOWS)).x.name, 'Noted');
+  });
+
+  test(`a purge drops a deleted production without a date, and answers the date it reads as, stored as ${form}`, async () => {
+    put(SHOWS, [oldShow('x'), { ...oldShow('y'), deleted: true }]);
+    const [a] = await twoTabs(form, setCode);
+    assert.deepEqual(a.store.shows.purgeOldShowTombstones('2020-01-01T00:00:00.000Z'), [{ id: 'y', updatedAt: '1970-01-01T00:00:00.000Z' }]);
+    await settled(a);
+    assert.deepEqual(await rawIn(SHOWS), { x: oldShow('x') });
+  });
+
+  test(`an old production behind a team's is carried as it is stored, stored as ${form}`, async () => {
+    put(SHOWS, [oldShow('x'), oldShow('y')]);
+    const [a] = await twoTabs(form, setCode);
+    a.store.teamShows.applyServerTeamShow({ ...oldShow('x'), version: 2, updatedAt: '2026-01-01T00:00:00.000Z', teamId: 't' });
+    a.store.shows.moveShowGraphic('y', 'y1', 1);
+    await settled(a);
+    assert.deepEqual((await rawIn(SHOWS)).x, oldShow('x'));
+  });
+}
+
+test('a cue edit recovered from an earlier page leaves the other old productions as they are stored', async () => {
+  const y = { ...oldShow('y'), cues: [{ id: 'c', sourceId: 'y1', label: 'C', values: {} }] };
+  put(SHOWS, [oldShow('x'), y]);
+  const a = await tab(setCode), before = { label: 'C', note: null, values: {} };
+  const { settled: done } = await a.store.shows.recoverPersonalCueDraft('y', { cueId: 'c', bases: [before], fields: { ...before, label: 'Typed' }, commit: { stream: '00000000-0000-4000-8000-000000000004', revision: 1 } }, () => true);
+  await settled(a);
+  const after = await rawIn(SHOWS);
+  assert.deepEqual([done, after.y.cues[0].label, after.y.version, after.x], [true, 'Typed', 2, oldShow('x')]);
+});
+
+test('an older build that deletes an old production is believed after another one was saved', async () => {
+  put(SHOWS, [oldShow('x'), oldShow('y')]);
+  const [b, a] = await twoTabs('records', setCode);
+  b.edit('y', to('From B'));
+  await settled(b);
+  const text = JSON.parse(data.get(SHOWS));
+  a.store.shows.setShowQuestions('y', ask);
+  await settled(a);
+  put(SHOWS, text.map((show) => (show.id === 'x' ? { ...show, deleted: true, graphics: [], updatedAt: '2026-12-29T00:00:00.000Z' } : show)));
+  const next = await tab(setCode);
+  await next.store.settleLibraryFormat(() => true, copyOf);
+  await settled(next);
+  const [x] = next.store.shows.loadAllShows();
+  assert.equal(x.deleted, true);
 });

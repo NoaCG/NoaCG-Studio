@@ -341,7 +341,7 @@ test('PROGRAM is rebuilt with the typed envelope this page aired, by the output\
   air = rememberAired(air, [{ graphic: 'Board', msg: { t: 'update', data: { round: '3' }, src: 'api' } }]);
   assert.deepEqual(air.typedAired, { Board: envelope() });
   const { items } = restoreItems(air, {}, { clocks: new Map(), pairs: new Map() });
-  assert.deepEqual(items, [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play' } }]);
+  assert.deepEqual(items, [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play', settled: true } }]);
   // An operator's native update replaces it, and an Out ends it.
   assert.deepEqual(typedAfter({ Board: envelope() }, 'Board', { t: 'update', data: { f0: 'x' } }), {});
   assert.deepEqual(typedAfter({ Board: envelope() }, 'Board', { t: 'stop' }), {});
@@ -358,20 +358,20 @@ test('PROGRAM is rebuilt with the typed envelope this page aired, by the output\
   const rows = [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play' } }, { graphic: 'Gone', msg: typedUpdate }];
   const seeded = seedFromResolve(boot, { liveCue: { Board: 'c1' }, live: {} }, rows, airAtRequest(boot), [{ id: 'c1', values: { round: '2' } }], specs);
   assert.deepEqual(seeded.typedAired, { Board: envelope() }, 'only a live layer keeps an envelope');
-  assert.deepEqual(restoreItems(seeded, {}, specs).items, [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play' } }]);
+  assert.deepEqual(restoreItems(seeded, {}, specs).items, [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play', settled: true } }]);
   // A typed graphic that stepped on since its Take is rebuilt at that step: no report gives it a
   // pose, so the rows after its envelope replay (an older native row before it does not).
   const stepped = [{ graphic: 'Board', msg: { t: 'update', data: { round: '1' } } }, { graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play' } }, { graphic: 'Board', msg: { t: 'next' } }];
   const onStep = seedFromResolve(boot, { liveCue: { Board: 'c1' }, live: {} }, stepped, airAtRequest(boot), [{ id: 'c1', values: { round: '2' } }], specs);
-  assert.deepEqual(restoreItems(onStep, {}, specs).items, [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play' } }, { graphic: 'Board', msg: { t: 'next' } }]);
+  assert.deepEqual(restoreItems(onStep, {}, specs).items, [{ graphic: 'Board', msg: typedUpdate }, { graphic: 'Board', msg: { t: 'play', settled: true } }, { graphic: 'Board', msg: { t: 'next', settled: true } }]);
   // Warm: after a later command the boot's rows are gone, and a step followed since still counts;
   // a data road's text moves no step, and the envelope's end drops them.
   const warm = rememberAired({ ...onStep, bootReplay: null }, [{ graphic: 'Strap', msg: { t: 'play' } }, { graphic: 'Board', msg: { t: 'update', data: { round: '4' }, src: 'api' } }, { graphic: 'Board', msg: { t: 'next' } }]);
   assert.deepEqual(restoreItems(warm, {}, specs).items.filter((item) => item.graphic === 'Board'), [
     { graphic: 'Board', msg: typedUpdate },
-    { graphic: 'Board', msg: { t: 'play' } },
-    { graphic: 'Board', msg: { t: 'next' } },
-    { graphic: 'Board', msg: { t: 'next' } },
+    { graphic: 'Board', msg: { t: 'play', settled: true } },
+    { graphic: 'Board', msg: { t: 'next', settled: true } },
+    { graphic: 'Board', msg: { t: 'next', settled: true } },
   ]);
   assert.deepEqual(rememberAired(warm, [{ graphic: 'Board', msg: { t: 'stop' } }]).typedSteps, {});
   // A typed Update changes the values, never the step; a Take's play starts the steps again.

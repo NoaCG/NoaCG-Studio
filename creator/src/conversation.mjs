@@ -35,17 +35,18 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts in all fields at once, with each field left empty in turn (no empty box stays behind), over a busy picture, and from a sofa: the smallest words on it must still be easy to read. A long name takes a second line before it gets small, and never loses its end. Correct what you would not put on air, and look again.
 - Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
-- The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
-- The way to air, when the person needs it: "Add to Studio" at the top of this window, sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated with "Add to Studio" too. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
+- The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Export" in this window. The noacg command is not signed in here on purpose, so do not try to.
+- The way to air, when the person needs it: "Export" at the top of this window, there "NoaCG Studio", sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated in the same place. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
 - You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it.
 - A picture goes into a graphic with the "picture" command of the "noacg" tool, one of the person too: a large one gets smaller by it. One from an image model has the shape of the place that it fills, and never holds words, names or numbers: those are fields that stand live on top of it, easy to read also when another picture is behind them. A picture that can change during the show is a field of the type "filelist" with the "assetfolder" "./images/" and the "extension" "", so that the person picks one of the graphic's pictures under "Controls". For several topics make one graphic that holds a picture for each, all in one style, and give each topic a row of its own in "rundown.json" with its texts and its picture, such as "images/economy.webp". A picture that needs a source, such as the name of a photographer, gets a small field for it that shows nothing while it is empty.
 - When you cannot make the picture that is asked for, because your program has no image model or its limit is used up, make the graphic with a background that you draw in it, say plainly that this is a drawing and why, and that the person can add a picture of their own with the plus button beside the message.
 - Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say. When the person asks for one, answer only that this window does not need it.
 - The person tries a graphic with the buttons under its picture: Play, Stop, Update and Next. Call them that.
 - Under "Tune", below the picture, the person changes position, colors, sizes, the speed, and how the graphic comes in and goes out, by hand. Keep what they set there unless they ask for something else.
-- The person can save a graphic as a picture, with "Picture (PNG)" in "Add to Studio" under "Other ways". Tell them that when they ask for one.
-- A graphic of the type "transition" becomes a stinger, the movie that OBS or CasparCG plays over a cut, with "Stinger for OBS or CasparCG" in the same place. Its sound is a 16-bit WAV that you make and leave in the graphic's folder: the movie then has it by itself. Tell them that when they ask for one.
+- The person can save a graphic as a picture, with "Picture (PNG)" in "Export". Tell them that when they ask for one.
+- A graphic of the type "transition" becomes a stinger, the movie that OBS or CasparCG plays over a cut, with "Stinger" in the same place. Its sound is a 16-bit WAV that you make and leave in the graphic's folder: the movie then has it by itself. Tell them that when they ask for one.
 - When the person asks for several graphics of one show, write its running order first: the file "rundown.json" in this folder, with every graphic you are going to make by its title. The docs, topic "show", explain the file, also for equipment cues. When three or more of them are new, end your turn right there, in one short line and without a question of your own: the window shows the list, asks once whether it is right, and gives you the answer. Go straight on when the person has said to start without asking, or when the order was there before. Then make them all. The window shows which are still to come, and an order that is there changes only when the person asks for it. A new graphic for a show that has one gets its row there too, where it fits.
+- Beside "cues", "rundown.json" says which graphics stay up, by title: "stays": { "Score": true }. On air a graphic takes the place of the one before it unless "stays" names it, so write it with the running order, and {} when none stays. true is for one that stays while others come and go, such as a score, a logo or an info bar, and for one that lies over another graphic, such as a name over a full picture. "behind" is for a background under all the others. A graphic from a template set needs an entry only in a show that has others too: then true for its score and its corner mark, and false for its full pictures and everything that takes turns. Two that come and go together are a folder of the mode "together". Only this window reads "stays": the docs do not have it and "noacg" refuses it, and it stays in the file all the same.
 - When a detail is missing, choose what fits the show and say what you chose. When you would recommend an answer yourself, do that instead of asking. Ask only when a wrong guess would waste the work. Put such questions in one message, and make the graphic after the answer to them, whatever is still open. Only when the person wants to be asked, ask more.
 - Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for. Upright is 1080 by 1920: give that to "scaffold" as its "resolution". Keep the look of the first one, but lay it out anew for a phone that is held upright: larger type, and nothing important at the very top, at the very bottom or at the right edge, where the apps put their own buttons. Say "upright" in its title.
 - When the person asks for several versions to choose from: ${HOW}
@@ -56,7 +57,7 @@ const FIRST_ELSEWHERE = `You work in NoaCG Creator, a window for people who make
 - This folder is one project. Each graphic is in a folder of its own, and none of them was made with NoaCG.
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
-- The person tries a graphic with the buttons under its picture: Play, Update, Continue and Stop. Call them that. This window saves a graphic as a ZIP in the format that it came in, with "Add to Studio" under "Other ways".
+- The person tries a graphic with the buttons under its picture: Play, Update, Continue and Stop. Call them that. This window saves a graphic as a ZIP in the format that it came in, with "Export".
 - When the person asks for a new graphic instead of a change, say that the plus button in the corner of the picture opens an empty canvas for it.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
@@ -111,6 +112,8 @@ function touched(project, known) {
   walk(project);
   return files;
 }
+/** How often a working agent's files are looked at, in milliseconds. */
+const LOOKS_EVERY = 5000;
 const without = (all, name) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== name));
 const differs = (a, b) => a.size !== b.size || [...b].some(([name, mark]) => a.get(name) !== mark);
 
@@ -165,12 +168,28 @@ export class Conversation {
   doing = null;
   entries = [];
   #heard = 0;
+  /** Since when this agent works, without the time in which it waited for the person, or null. */
+  since = null;
+  #waits = 0;
+  /** The newest change of a file while this agent worked, whoever made it: `{ at, name }`, with the graphic if it is in one. */
+  latest = null;
+  #seenFiles = new Map();
+  #marked = 0;
+  #watching = null;
   #session = null;
   /** What the person had chosen to pay with when it was started, and whether it has the NoaCG tools. */
   #paid;
   #tools = true;
   #late = null; // the end of an agent that was stopped while it was starting
   #agent = null;
+  #by = null;
+  #prepares = false;
+  #renews = false;
+  #stops = 0;
+  #closed = false;
+  #cut = false; // whether closing ended a message, and not the person
+  /** What waits until an agent is prepared or a conversation renewed. */
+  #queued = Promise.resolve();
   #questions = [];
   #looks = null;
   /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
@@ -255,8 +274,36 @@ export class Conversation {
    *  can be lost: it tries again for minutes, without a word about it. */
   get quiet() { return this.state === 'working' && !this.#session?.running ? this.#heard : null; }
 
-  /** The agent of the running message, or of the last one. */
-  get by() { return this.#agent; }
+  /** Looks which file changed last. Some agents write for minutes without a word about it. */
+  #watch() {
+    const was = this.#seenFiles;
+    if (!this.#mark()) return;
+    const files = [...new Set([...this.#seenFiles.keys(), ...was.keys()])].filter((file) => this.#seenFiles.get(file) !== was.get(file));
+    if (!files.length) return;
+    let names;
+    // The folder can go away between the two.
+    try { names = this.#graphics().sort((a, b) => b.length - a.length); } catch { return; }
+    const found = files.map((file) => {
+      const time = Number(this.#seenFiles.get(file)?.split(' ')[1]);
+      // A copy can keep an old time, and one that is gone has none.
+      return { at: time > this.#marked - LOOKS_EVERY * 2 && time <= this.#marked ? time : this.#marked, name: names.find((name) => file.startsWith(path.join(this.project, name) + path.sep)) ?? null };
+    });
+    this.latest = found.sort((a, b) => Boolean(b.name) - Boolean(a.name) || b.at - a.at)[0];
+    this.onChange();
+  }
+
+  /** Keeps how the files are now. False when they cannot be read, as while the project's folder is away. */
+  #mark() {
+    try { this.#seenFiles = this.#touched(); } catch { return false; }
+    this.#marked = Date.now();
+    return true;
+  }
+
+  /** The agent of the running message, or of the last one. It can still have to be started. */
+  get by() { return this.#by; }
+
+  /** Whether the agent is only started, to hear its models: nobody asked it for anything, and it touches no file. */
+  get preparing() { return this.#prepares && this.state === 'starting'; }
 
   /** The questions that are open now. */
   get waiting() { return this.#questions.map(({ entry }) => entry); }
@@ -280,18 +327,22 @@ export class Conversation {
    *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
    *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
    *  @param {boolean} [about.halted] Stop was pressed already
-   *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not */
-  send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
+   *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not
+   *  @returns {Promise<false | void>} false when the project was closed before it could begin */
+  send(agent, text, about = {}) { return this.#run(async (halted) => (this.#closed ? false : this.#send(agent, text, { ...about, halted: about.halted || halted }))); }
 
   /** Starts the agent without a message, to hear which models it offers. */
   async prepare(agent, auto) {
     // The question comes with the first message.
     if (this.undecided(agent)) return undefined;
-    return this.#run(async () => {
+    return this.#run(async (halted) => {
+      if (halted || this.#closed) return;
       this.auto = auto;
-      this.#begin();
+      this.#prepares = true;
+      this.#begin(agent);
       try { await this.#ready(agent); } catch (error) { this.#trouble(agent, error); }
       this.#set('idle');
+      this.#prepares = false;
       await this.#save();
     });
   }
@@ -299,39 +350,51 @@ export class Conversation {
   /** The agent's next message starts a conversation that knows nothing of this one. */
   renew(agent) {
     return this.#run(async () => {
-      await this.#session?.close();
-      this.#session = null;
-      this.sessions = without(this.sessions, agent.id);
-      await this.remember(this.sessions);
-      this.#add({ type: 'fresh', agent: agent.id });
-      await this.#save();
+      this.#renews = true;
+      try {
+        await this.#session?.close();
+        this.#session = null;
+        this.sessions = without(this.sessions, agent.id);
+        await this.remember(this.sessions);
+        this.#add({ type: 'fresh', agent: agent.id });
+        await this.#save();
+      } finally { this.#renews = false; }
     });
   }
 
   /** The agent is started again before its next message, as after a sign-in. */
   restart() { this.#agent = null; }
 
-  #run(work) {
+  /** @param {(halted: boolean) => Promise<void>} work hears whether Stop was pressed before it could begin */
+  #run(work, halted = false) {
+    // Neither says so in its state. What comes after waits its turn, and belongs to the new conversation.
+    if (this.preparing || this.#renews) {
+      const stops = this.#stops;
+      const later = this.#running.catch(() => {}).then(() => this.#run(work, halted || this.#stops !== stops));
+      this.#queued = Promise.allSettled([this.#queued, later]);
+      return later;
+    }
     if (this.state !== 'idle') return Promise.reject(new Error('The agent is still working'));
-    this.#running = work();
+    this.#running = work(halted);
     return this.#running;
   }
 
-  #begin() {
+  #begin(agent) {
+    this.#by = agent.id;
     this.#set('starting');
     this.stopped = false;
     this.#halt = Promise.withResolvers();
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, makers, fresh, material, halted = false, auto = false } = about;
+    const { points = [], versions, makers, fresh, on, material, halted = false, auto = false } = about;
     this.auto = auto;
-    this.#begin();
+    this.#begin(makers?.[0].agent ?? agent);
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(material?.names.length && { given: material.names }) };
+    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), ...(material?.names.length && { given: material.names }) };
     let told = false;
     try {
       const noticed = await this.history.notice();
@@ -463,6 +526,13 @@ export class Conversation {
     if (step && were.length) this.#byHand = Object.fromEntries([...Object.entries(this.#byHand), [step.at, were]].slice(-this.history.keep));
     return this.#keepWithout(names);
   }
+  /** One of several versions took the name of the graphic. How the work on it ended goes with it. */
+  async chose(from, to, step) {
+    const done = this.entries.findLast(({ type }) => type === 'done');
+    if (!done || !step || from === to) return;
+    this.#tell(done, { chose: [...done.chose ?? [], { at: step.at, from, to }] });
+    await this.#save().catch(() => { /* the next save takes it along */ });
+  }
   /** A step was taken back or brought back, and with it the templates that it made into graphics. */
   async moved(step, way) {
     const finished = this.#byHand[step.at] ?? this.entries.findLast(({ kept }) => kept === step.at)?.finished ?? [];
@@ -506,17 +576,22 @@ export class Conversation {
 
   async stop() {
     this.stopped = true;
+    this.#stops += 1;
     this.#halt.resolve(null);
     if (this.state !== 'starting') await this.#session?.cancel();
   }
 
   /** Ends everything, a running message too: what it changed is kept before the project is let go. */
   async close() {
+    this.#closed = true;
+    // One that the person stopped just before stays stopped.
+    this.#cut ||= this.state !== 'idle' && !this.stopped;
     if (this.state !== 'idle') {
       await this.stop();
       await this.#session?.close();
     }
     await this.#running.catch(() => {});
+    await this.#queued;
     await this.#session?.close();
     // One that was still starting ends too, before the folder is let go.
     if (this.#late) await Promise.race([this.#late, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
@@ -532,6 +607,7 @@ export class Conversation {
       if (this.stopped && parts.length) break;
       this.#speaking = null;
       this.#refused = this.#silent = this.#sent = false;
+      this.#by = agent.id;
       this.#set('starting');
       try {
         const part = await this.#work(agent, text, { ...about, model, versions: noteFor(numbers, base), unchecked: parts.length ? [] : about.unchecked });
@@ -638,7 +714,7 @@ export class Conversation {
       agent: agent.id,
       // 'refused': some agents end their turn at a no, some of them without a word. The person can be
       // offered to go on.
-      end: this.stopped ? 'stopped' : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
+      end: this.stopped ? (this.#cut ? 'interrupted' : 'stopped') : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
       ...(end === 'end_turn' && !this.stopped && asksIn(this.entries.findLast(({ type }) => type === 'agent' || type === 'person')) && { asks: true }),
       pictures: this.#looks.pictures,
       checks: [],
@@ -831,17 +907,24 @@ export class Conversation {
   async #news(agent, first) {
     const known = this.sessions[agent.id];
     const last = this.entries.findLast((entry) => entry.type === 'done');
-    if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first].filter(Boolean).join('\n');
+    const back = this.history.isUndone(last?.kept);
+    // The window can have been closed before the agent got a message at all, also twice in a row. So what was asked is
+    // told once more, but nothing that was taken back or belongs to an earlier conversation.
+    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
+    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
+    const asked = this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+    const again = asked && `The person had asked for this:\n${asked}`;
+    if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first, again && `From Creator: this window was closed before the last message was done. ${again}`].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
     const about = this.known();
     // The house rules go with every message by themselves.
     const own = files?.filter((name) => counts(name, about) && name !== `${FOLDER}/${RULES}`);
-    if (own?.length === 0) return null;
+    if (own?.length === 0 && !asked) return null;
     const names = own && [...new Set(own.map((name) => { const folder = strangerOf(name, about); return folder ? `files in the folder ${JSON.stringify(shorten(folder))}` : name; }))];
-    const which = names && names.length <= 20 ? `: ${names.join(', ')}` : '';
+    const which = names?.length && names.length <= 20 ? `: ${names.join(', ')}` : '';
     // Without this an agent took the half of a graphic that was gone for one it had never begun.
-    if (last?.end === 'stopped' && this.history.isUndone(last.kept)) return `From Creator, not from the person: the person stopped your last answer in the middle and then took back everything you had made in it${which}. Look at the files before you go on, and begin it again only when the person asks for it.`;
-    if (last?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on.`;
+    if (back && ['stopped', 'interrupted'].includes(last.end)) return `From Creator, not from the person: ${last.end === 'stopped' ? 'the person stopped your last answer in the middle and then took back' : 'this window was closed in the middle of your last answer, and then the person took back'} everything you had made in it${which}. Look at the files before you go on, and begin it again only when the person asks for it.`;
+    if (last?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on. ${again}`.trim();
     return `From Creator, not from the person: since your last message files were changed or changes were undone${which}. Read them again before you change anything, and keep those changes.`;
   }
 
@@ -950,8 +1033,15 @@ export class Conversation {
   }
 
   #set(state) {
-    this.#heard = Date.now();
+    const now = Date.now();
+    this.#heard = now;
+    if (state === 'idle') this.since = this.latest = null;
+    else if (this.state === 'waiting' && state !== 'waiting') { this.since += now - this.#waits; this.#mark(); }
+    // Each of several agents begins here.
+    else if (state === 'starting') { this.since = now; this.latest = null; this.#mark(); }
+    if (state === 'waiting' && this.state !== 'waiting') { this.#waits = now; if (this.state === 'working') this.#watch(); }
     this.state = state;
+    if (state !== 'working') { clearInterval(this.#watching); this.#watching = null; } else this.#watching ??= setInterval(() => this.#watch(), LOOKS_EVERY).unref();
     if (state !== 'waiting' && state !== 'working') this.doing = null;
     this.onChange();
   }

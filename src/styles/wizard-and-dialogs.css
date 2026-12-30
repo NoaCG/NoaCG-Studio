@@ -725,6 +725,11 @@
   box-shadow: 0 10px 50px rgba(0,0,0,0.55);
   transition: transform 0.25s ease;  /* the zoom toggle glides instead of jumping */
 }
+/* A motion shown before it is chosen (components/MotionTrialFrame.tsx): over the preview, on the
+   stage's own ground. Clear until its first frame, so the stage never blinks. */
+.motion-trial { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: var(--bg-deepest); }
+.control-page-stage .motion-trial { background: #05070b; }
+.motion-trial[data-shown] { opacity: 1; }
 /* The hover highlight layer (WizardPreview's `highlightSelector`): the frame's twin, wearing
    the same size and transform, so a rect measured inside the document lands over the layer the
    reader is looking at. Never interactive — it sits above the frame and must not eat a click. */
@@ -2117,6 +2122,8 @@ details:not([open]) > *:not(summary) { display: none; }
 
 .wz-anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .wz-anim { text-align: left; padding: 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+/* A card can be held to watch its motion (components/motionTrial.ts): the hold must not select text. */
+.wz-anim, .wz-anim-dirs button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .wz-anim.selected { border-color: var(--accent); }
 /* The Slide family's cell: the preset card plus its direction-of-travel picker. */
 /* TRAVEL sits in the preset grid's own empty cell (re-design/handoff.md §2e). Five presets in

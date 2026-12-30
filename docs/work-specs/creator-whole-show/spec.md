@@ -62,6 +62,13 @@ Everything below is a derived choice.
   "Add to Studio" stops with "Two graphics are called ...". Names of cues and folders are checked on the whole file, before anything
   is left out, so that a name can never come to mean another row. Versions that wait for the person's choice share a title on purpose and
   are one graphic here. Without a file the summary says about equal names what it says today.
+- **S7.** One key of the file is Creator's own and never goes to the command: `"stays": { "Score": true, "Backdrop": "behind" }`, by the title
+  of a graphic. `true` stays up until it is taken off, `"behind"` stays up under all the others, `false` gives way to the next one. A graphic
+  that it does not name gives way. Of a template set the mark in its page says it: graphics with one number take turns, so they give way, and
+  one that is alone on its number stays, over them or behind them. That cannot tell every role, such as two scores of which one
+  is used, so in a show that has other graphics too the agent names those of the set as well. The first message tells an agent to write it with
+  the running order, `{}` when nothing stays. It goes with the title when a graphic gets another name, and Undo, and what the next message
+  says of the changes, cover it. A file without it means what it meant before: each graphic has a layer of its own, or that of its set.
 
 ### While it grows
 
@@ -138,6 +145,12 @@ Everything below is a derived choice.
   adding adds to that record and never replaces it, so lights that went with the first one stay in it. The summary so tells four things apart: "Added before" (Creator
   cannot see whether somebody deleted it in Studio), "Changed since, change it in Studio", "Added before, but not in the running order any more", and "New, not added". Only the last offers "Choose a new name to add the whole
   show", says that the earlier cues come along again, and counts as "Add them here too" of E7. When nothing is there to add, the summary says that and has no button.
+- **E10.** `stays` decides the layers of a new production, of a package and of an SPX rundown. From the lowest: the ones behind, from 10; the ones
+  that give way, all on 20, so that a Take replaces the one before; the ones that stay, each on its own; and transitions, over everything. Two
+  graphics that give way and stand in one folder that is taken all together get layers that differ, because Studio takes no two on one layer.
+  A set keeps all its own layers while no other graphic gives way with it. Within a group the running order decides, not the order in which the
+  graphics are handed over. Above 100 Studio counts by itself. For a new production the summary shows "Stays up until you take it off" with a button for each graphic. A
+  press writes `stays`, as one step of undo. What is said to be behind cannot be pressed. A production that is there keeps the layers it has.
 
 ### A second request
 

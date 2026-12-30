@@ -50,6 +50,8 @@ export interface SvgTextCandidate {
    *  the node becomes the clock display and the operator field its length in minutes
    *  (templates/shared/clock.ts). Offered, never assumed — "22:40" may be the time of day. */
   clock: boolean;
+  /** The file says this text stands where it was drawn (`SVG_PLACE_ATTR`). `align` is a list's. */
+  place?: { align?: { h: 'start' | 'middle' | 'end'; v: 'top' } };
 }
 
 /** One bindable picture layer: an SVG `<image>` element the operator could swap by field
@@ -1332,7 +1334,7 @@ function textFields(text: Element, fontSize: (el: Element) => number): TextField
   // line as `x` back at the margin and a `dy` step down, with no `y`, and grouping on `y` alone
   // read three such lines as one line of three runs: the block was never stamped, and the runtime
   // measured it as one line wider than its plate. Only a step DOWN of at least 0.8 em with `x`
-  // reset counts (the runtime's own leading floor, `svgLineHeight`), so a baseline nudge inside a
+  // reset counts, so a baseline nudge inside a
   // line - a superscript, a kerning shift - still continues it.
   const lines = groupLines(
     tspans.map((el) => {
@@ -1355,6 +1357,17 @@ function textFields(text: Element, fontSize: (el: Element) => number): TextField
  *  with its spaces intact (`svgFitValue` in templates/importedDesign/svg.ts). The designer's own
  *  stacked lines are stamped with it at import for exactly the same reason. */
 export const SVG_WRAPPED_LINE_ATTR = 'data-noacg-line';
+
+/** What the Photoshop reader (assets/psd/toSvg.ts) writes on a `<text>`: its place is the designer's,
+ *  so it is not moved onto the middle of its plate. `top` is a list, which also keeps its first line
+ *  where it is when names come and go. No design program writes it. */
+export const SVG_PLACE_ATTR = 'data-noacg-place';
+
+/** A file that KNOWS its lines says so: `data-noacg-line="break"` on a line that begins where the
+ *  designer pressed Return, as the Photoshop reader writes (assets/psd/toSvg.ts). Such a break is
+ *  part of the value, as an operator's own is (`svgLineBreaks` in the runtime): a list of names keeps
+ *  one name a line. A design program's SVG never says it, and its lines join with a space. */
+const breaksBefore = (line: TextRun[]): boolean => line[0].el.getAttribute(SVG_WRAPPED_LINE_ATTR) === 'break';
 
 /** Does this `<text>` become ONE field made of several drawn LINES - the case
  *  `markWrappedBlock` exists for? */
@@ -1407,7 +1420,7 @@ function markWrappedBlock(el: Element, lines: TextRun[][], value: string): void 
     el.textContent = value;
     return;
   }
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
     const first = line[0].el;
     if (line.length > 1) {
       // The first run stands for the line: its x, its baseline and its look stay, the text of
@@ -1415,8 +1428,18 @@ function markWrappedBlock(el: Element, lines: TextRun[][], value: string): void 
       first.textContent = line.map((run) => run.text).join('');
       for (const run of line.slice(1)) run.el.remove();
     }
-    first.setAttribute(SVG_WRAPPED_LINE_ATTR, '');
+    first.setAttribute(SVG_WRAPPED_LINE_ATTR, i && breaksBefore(line) ? 'break' : '');
   }
+}
+
+/** Where the file says the text stands, read off it and taken away: the graphic's own table carries
+ *  the answer from here (`DesignSvgField.nudge` and `align`). */
+function placeOf(el: Element): Pick<SvgTextCandidate, 'place'> {
+  const said = el.getAttribute(SVG_PLACE_ATTR);
+  el.removeAttribute(SVG_PLACE_ATTR);
+  const anchor = el.getAttribute('text-anchor');
+  const h = anchor === 'middle' || anchor === 'end' ? anchor : 'start';
+  return said === 'top' ? { place: { align: { h, v: 'top' } } } : said === 'drawn' ? { place: {} } : {};
 }
 
 /**
@@ -1440,11 +1463,14 @@ function candidateSample(el: Element, fontSize: (element: Element) => number): s
   if (el.tagName.toLowerCase() !== 'text' || leafTspans(el).length < 2) {
     return collapse(el.textContent ?? '');
   }
-  return collapse(
-    textFields(el, fontSize)
-      .map((field) => field.map((line) => line.map((run) => run.text).join('')).join(' '))
-      .join(' '),
-  );
+  const fields = textFields(el, fontSize);
+  // One wrapping block: collapsed between the breaks it states, never across them.
+  const parts: string[] = [''];
+  for (const [i, line] of fields.flat().entries()) {
+    if (i && fields.length === 1 && breaksBefore(line)) parts.push('');
+    parts[parts.length - 1] += `${parts[parts.length - 1] ? ' ' : ''}${line.map((run) => run.text).join('')}`;
+  }
+  return parts.map(collapse).filter(Boolean).join('\n');
 }
 
 /**
@@ -1961,8 +1987,12 @@ export function importSvgMarkup(source: string): SvgImportResult {
       namedByGroup: fromGroup,
       numeric: looksNumeric(sample),
       clock: looksClock(sample),
+      ...placeOf(el),
     };
   });
+
+  // A hidden text or a choice's words are no candidate, and need no mark.
+  svg.querySelectorAll(`[${SVG_PLACE_ATTR}]`).forEach((el) => el.removeAttribute(SVG_PLACE_ATTR));
 
   // Picture layers, in document order: every surviving <image> that is drawn where it stands
   // (the sanitizer already dropped external ones), plus every shape PAINTED with one through a

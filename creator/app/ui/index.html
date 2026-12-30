@@ -15,7 +15,7 @@
   <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
   <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
   <div id="drawing" hidden><span role="status"></span><button type="button">Stop</button></div>
-  <button id="tostudio" popovertarget="studio" hidden>Add to Studio</button>
+  <button id="tostudio" popovertarget="studio" hidden>Export</button>
   <button id="settings" class="quiet" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
 </header>
 <div id="notice" role="status" hidden></div>
@@ -24,6 +24,7 @@
 <main id="needed" hidden>
   <h2>Sign in to begin</h2>
   <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
+  <div id="browser" hidden><p>Creator checks each graphic in Google Chrome or Microsoft Edge. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
   <p id="tip" role="status" hidden></p>
   <button id="without" class="quiet"></button>
 </main>
@@ -37,7 +38,9 @@
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
     <div id="talk"></div>
+    <div id="noagent" hidden><p>With an agent, you say here what to make or change.</p><button type="button" id="nobody" class="first">Set up an agent</button></div>
     <div id="now" role="status" hidden></div>
+    <small id="far" hidden></small>
     <form id="write">
       <div id="given" hidden></div>
       <div id="points" hidden></div>
@@ -46,7 +49,6 @@
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
         <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
-        <button type="button" id="nobody" class="chip">Set up an agent</button>
         <button type="button" id="style" class="chip" popovertarget="styles" title="Look, motion and house rules"></button>
         <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
         <span class="space"></span>
@@ -73,7 +75,7 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
     <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
@@ -82,29 +84,33 @@
   <button type="button" id="upright">Make one for upright video</button>
   <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
 </form>
-<div id="studio" popover aria-label="Add to Studio">
-  <p id="signed" role="status"></p>
-  <button type="button" id="openstudio" hidden></button>
-  <fieldset id="studiowhere" hidden>
-    <legend>Where</legend>
-    <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
-    <label><input type="radio" name="where" value="new"><span>New rundown</span></label>
-    <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
-    <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
-    <div id="rundowns" aria-live="polite" hidden></div>
-    <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
-  </fieldset>
-  <div id="studioplan" aria-live="polite"></div>
-  <details class="files"><summary>Other ways</summary>
-    <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>
-    <button type="button" id="still"><span>Picture (PNG)<small>The graphic as it stands now, with a transparent background. To show it to somebody, or as a still in OBS</small></span></button>
-    <button type="button" id="spx" hidden><span>Export for SPX<small>All graphics with their rundown, as a ready SPX project. The README in it says where it goes</small></span></button>
-    <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
-    <form id="sting" hidden><div id="stingset"></div><div id="stingtold" role="status"></div></form>
-    <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
-    <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
-  </details>
-  <div id="saved" role="status"></div>
+<div id="studio" popover aria-label="Export">
+  <div id="places" role="tablist" aria-orientation="vertical" aria-label="Where to"></div>
+  <div id="place" role="tabpanel">
+    <section data-place="studio">
+      <p id="signed" role="status"></p>
+      <div id="account" hidden><span></span><button type="button" id="otheraccount">Change account</button><button type="button" id="signout">Sign out</button><small></small></div>
+      <fieldset id="studiowhere" hidden>
+        <legend>Where</legend>
+        <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
+        <label><input type="radio" name="where" value="new"><span>New rundown</span></label>
+        <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
+        <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
+        <div id="rundowns" aria-live="polite" hidden></div>
+        <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
+      </fieldset>
+      <div id="studioplan" aria-live="polite"></div>
+      <button type="button" id="openstudio" hidden></button>
+    </section>
+    <section data-place="asitcame" hidden><h3></h3><p id="asitwas"></p><button type="button" class="first" id="asitcame">Save the file</button></section>
+    <section data-place="spx" hidden><h3>SPX</h3><p>All graphics with their rundown, as a ready SPX project. The README in it says where it goes.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
+    <section data-place="casparcg" hidden><h3>CasparCG</h3><p><b class="which"></b> as a template for a CasparCG server. GETTING-ON-AIR.md in it says how to play it.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
+    <section data-place="ograf" hidden><h3>OGraf</h3><p><b class="which"></b> for other playout programs that play OGraf.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>
+    <section data-place="still" hidden><h3>Picture (PNG)</h3><p><b class="which"></b> as it stands now, with a transparent background. To show it to somebody, or as a still in OBS.</p><button type="button" class="first" id="still">Save the picture</button></section>
+    <section data-place="stinger" hidden><h3>Stinger</h3><p><b class="which"></b> as a transparent movie for OBS or CasparCG. It hides the cut from one picture to the next.</p><form id="sting"><div id="stingset"></div><div id="stingtold" role="status"></div></form></section>
+    <section data-place="pack" hidden><h3>NoaCG package</h3><p>All graphics and their cues in one file, as a backup or for somebody else to open in NoaCG Studio.</p><p id="packbehind" class="dim" role="status"></p><button type="button" class="first" id="pack">Save the package</button></section>
+    <div id="saved" role="status"></div>
+  </div>
 </div>
 <dialog id="kits" aria-label="Templates"></dialog>
 <dialog id="several" aria-label="Choose a graphic"></dialog>

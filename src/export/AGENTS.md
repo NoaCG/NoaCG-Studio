@@ -47,8 +47,10 @@ export-time reflow, stretching, or cropping.
   noacgPackage.ts keeps `controlpanel.html`, which its CLI documents); and a stepped graphic
   carries `spxStepGuardScript`, which turns the Continue after the last step into stop(), because
   SPX 1.2.1 sends one more `next` there and shows the item as stopped. The guard is stripped on
-  import by its id. The panel name is the only difference `forSpx` makes: the dual package is
-  the same SPX layout, so it carries the guard and the text script too (#900).
+  import by its id. `forSpx` decides two things: the panel's name, and that a number field goes to
+  SPX as a text field (spxFiles.ts `spxField`, #4945), because SPX's number box loses a typed comma.
+  The dual package keeps `number`: its page is the source agents and Creator read. It is the same
+  SPX layout otherwise, so it carries the guard and the text script too (#900).
 - **outputEmbed.ts** - the OUTPUT EMBED: one standalone .html that frames a published production's
   `/output?production=<slug>` URL, downloaded from the production page's Links block beside the URL
   itself (never from the export dialog - it packages no graphics, it IS that link in another
@@ -149,6 +151,9 @@ export-time reflow, stretching, or cropping.
   preview is visible, and the entrance would run off air again. Once anything else calls play()
   or stop() (the panel, the relay), the block stops following program, so a cut never undoes the
   operator's Take or Stop. Pinned by the OBS case in e2e/exports.spec.ts.
+  **One file** (`oneFile` on the target, #5072): a single graphic leaves the export window as that
+  html alone, plus canvasFit.ts ahead of the template's script, because OBS gives a dropped file the size of its own canvas. The
+  zip is the second button and keeps its bytes; a graphic that follows a data file has only the zip.
   **NoaCG Bridge in OBS** (docs/work-specs/bridge-obs-adapter/spec.md, AC-4): the file also carries
   the OBS EVENT block (control/obsEventReceiver.ts, script id `noacg-obs-event`, after the
   autoplay) and, right after `<head>`, the `noacg-graphic` meta (common.ts `injectGraphicMeta`)
@@ -330,12 +335,20 @@ export-time reflow, stretching, or cropping.
   SPX starter layout (`<slug>.html`, `css/template.css`, `js/template.js`, `js/gsap.min.js`,
   images/, fonts/ - the editable SOURCES) and a valid OGraf v1 package (`<slug>.ograf.json` +
   `graphic.mjs` - GENERATED, never edited). `addGraphicPackage(root, template, {thumbnail?})`
-  builds the SPX half with `buildStarterInto` on the SPX export's layer (`spxLayerFor`, #1048;
+  calls **targets/ograf.ts `addOgrafWithSources`**, which builds the SPX half with `buildStarterInto` on the SPX export's layer (`spxLayerFor`, #1048;
   the template's own goes into `v_noacg.playout`, which the importer restores while the html
   still declares the written layer), reads the three source files back, and hands the
   OGraf exporter `lib` paths pointing at the shared `js/` copies (so the package carries ONE
   gsap) plus the `v_noacg` vendor block; `buildGraphicPackage` zips it under `<slug>/`. The
   agent workspace, the bridge's `exportPackage`, and the Import door's round trip all use it.
+  The LIVE `ograf` target (and so the /ograf starters) calls `addOgrafWithSources` too, so its
+  package opens in Studio and Creator as an editable graphic, but keeps `lib/` and `graphic.mjs`
+  exactly as LiveOS gets them and ships no operator page. Post-production and "both" carry no
+  sources: regenerating from them writes a live manifest. Nor does a graphic that a production
+  placed or restyled, which the importer would drop. `v_noacg.componentHash` is `graphic.mjs` as
+  written: Studio, the bridge and Creator read a package where it differs as a finished graphic
+  (`componentEdited`), so a change made by hand is never rebuilt away. Pinned by
+  e2e/ograf-starters.spec.ts and creator/test/import.test.mjs.
 - **targets/ograf.ts `v_noacg`** - the manifest's only NoaCG-specific content, all under the
   spec's `v_` vendor prefix and ignored by every renderer: per-property `v_noacg.kind` (the
   control kind the JSON-schema type collapsed, written only where no standard `gddType` holds the
@@ -345,7 +358,8 @@ export-time reflow, stretching, or cropping.
   {html,css,js}, sourceHash, generator, playout?}` when the package ships sources. `thumbnails` is written
   only when the caller supplies a raster (the CLI's settled on-air shot; the in-app export
   ships none). Beside it sits `v_spx`, SPX's own vendor keys (root layer and out mode, each
-  property's SPX field type), and the `ograf` target adds `spx-custom-actions.js` to a graphic
+  property's SPX field type), in a post-production export `v_bmd`, DaVinci Resolve's clip length
+  (`clipSeconds`), and the `ograf` target adds `spx-custom-actions.js` to a graphic
   with custom actions, the controller function SPX 1.4.1 lacks. The Graphic also hands its
   template a `gsap` that resolves selector strings inside itself, in array targets and in the
   timelines it makes too (`scopedGsap`), a `window` whose `document` is the scoped one

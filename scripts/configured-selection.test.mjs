@@ -118,6 +118,7 @@ test('ci06: helpers, live config, setup, workflows and the toolchain select the 
     '.github/actions/configured-stack/action.yml',
     '.github/actions/configured-shard/action.yml',
     '.github/actions/configured-merge/action.yml',
+    '.github/actions/download-reports/action.yml',
     'package.json',
     'package-lock.json',
     'vite.config.ts',
@@ -422,6 +423,15 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.deepEqual([...CI_YML.matchAll(/^ {10}artifact: (.+)$/gm)].map((m) => m[1]), ['configured-selected', 'configured-selected']);
   assert.deepEqual([...suite.matchAll(/^ {10}artifact: (.+)$/gm)].map((m) => m[1]), ['configured', 'configured']);
   assert.match(suite, /steps\.merge\.outputs\.missing != ''/);
+  // The attempt is in the name, and only the newest one of each shard is judged.
+  assert.match(shardAction, /name: \$\{\{ inputs\.artifact \}\}-blob-\$\{\{ inputs\.shard-index \}\}-\$\{\{ github\.run_attempt \}\}/);
+  // Fetched with gh: actions/download-artifact stops at some whole zip files, on every try (#5106).
+  assert.match(action('configured-merge'), /uses: \.\/\.github\/actions\/download-reports\n {6}with:\n {8}path: all-attempts\n {8}pattern: \$\{\{ inputs\.artifact \}\}-blob-\*\n\n/);
+  for (const reader of [verdictJob, suite.slice(suite.indexOf('name: Configured E2E (authenticated, local Supabase)'))]) assert.match(reader.slice(0, reader.indexOf('steps:')), /actions: read/);
+  // The alarm says so when it was the reports that did not come, not the stack.
+  assert.match(suite, /MERGE: \$\{\{ steps\.merge\.outcome \}\}/);
+  assert.match(suite, /if \[ -z "\$SUMMARY" \] && \[ "\$MERGE" = "failure" \]; then/);
+  assert.match(action('configured-merge'), /newestAttempts\(existsSync\("all-attempts"\)/);
   // The shared stack still asserts migrations, grants and the realtime publication, and the accounts sign in.
   const stack = readFileSync(new URL('../.github/actions/configured-stack/action.yml', import.meta.url), 'utf8');
   for (const must of [/schema_migrations/, /has_table_privilege/, /supabase_realtime/, /pg_default_acl/, /grant_type=password/, /version: 2\.111\.0/]) assert.match(stack, must);
@@ -438,6 +448,13 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(readFileSync(new URL('../.github/workflows/endurance.yml', import.meta.url), 'utf8'), teardown);
   // ...after the shard action, whose tree-clean guard a cleanup failure must not skip.
   assert.ok(shards.indexOf('name: Take the local stack down') > shards.indexOf('actions/configured-shard'));
+  // A shard whose test failed or needed its second try ends red, last of all, so "Re-run failed jobs"
+  // runs that test again and not only the verdict on the old report (#4979). The verdict is as strict as before.
+  assert.match(shardAction, /configured-lanes\.mjs run [^\n]*--fail-on-flaky-tests/);
+  assert.match(shardAction, /exit:\n[^\n]*\n {4}value: \$\{\{ steps\.suite\.outputs\.exit \}\}/);
+  assert.match(shards, /uses: \.\/\.github\/actions\/configured-shard\n {8}id: shard\n/);
+  assert.match(shards, /- name: Fail when a test failed or needed a second try\n {8}if: \$\{\{ steps\.shard\.outputs\.exit != '0' \}\}\n {8}run: \|\n[^\n]*\n {10}exit 1(?:\n *(?:#[^\n]*)?)*$/);
+  assert.match(verdictJob, /if: \$\{\{ !cancelled\(\) && needs\.plan\.outputs\.configured == 'true' \}\}/, 'the verdict still names the test after a red shard');
 });
 
 // A wide change (#3655, 181 files) made reasons.files 157 KB, past the 128 KiB a single argv or env

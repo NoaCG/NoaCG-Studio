@@ -49,7 +49,13 @@ try {
   if (await window.isVisible('#without')) await window.click('#without');
   // On a new computer a finished show opens first.
   const { begins, project: there } = await window.evaluate(() => window.creator.do('view'));
-  if (begins || there) { await window.waitForSelector('#strip button:has-text("Thank you")'); await window.click('#home'); }
+  if (begins || there) {
+    await window.waitForSelector('#strip button:has-text("Thank you")').catch(async (error) => {
+      if (pictures) await window.screenshot({ path: path.join(pictures, 'no first show.png') });
+      throw new Error(`The first show did not come. The window says "${await window.textContent('#notice')}"`, { cause: error });
+    });
+    await window.click('#home');
+  }
   await window.click('#newproject');
   await window.fill('#name', `Trial ${Date.now()}`);
   await window.click('#new button');

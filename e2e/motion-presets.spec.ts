@@ -11,6 +11,7 @@
 // The motion picker (src/components/MotionPresetPicker.tsx) matches no directory rule, so the
 // specs that name it are its ENTIRE coverage - this one and the surfaces that MOUNT it.
 // covers: src/components/MotionPresetPicker.tsx
+// covers: src/components/{motionTrial.ts,motionDemo.ts,MotionTrialFrame.tsx}
 //
 // THE PRACTICE LIBRARY (docs/svg-samples/) is documentation by location and a FIXTURE SET by use:
 // `e2e/_svg-import.ts` loads scorebug.svg and quiz-board.svg out of it, and import-svg.spec.ts
@@ -27,7 +28,7 @@
 // The "More control" setup's exit preset goes through the same preset swap, asked of the design.
 // covers: src/ai/spec/specDesign.ts, src/templates/importedDesign/designPresets.ts
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { chooseType, pickDesign } from './_browse';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
@@ -48,6 +49,8 @@ import { addToProductionFromFinish } from './_create';
 //   - the easing dropdown offers what the picked motion can actually RENDER, and drops an
 //     impossible choice to Auto rather than keeping a setting that does nothing - on the wizard's
 //     Animation step AND on the control page, where the curve used to be frozen at creation;
+//   - a motion can be seen before it is chosen (components/motionTrial.ts): by pointing, by
+//     keyboard focus and by holding a finger on it, and seeing it changes and saves nothing;
 //   - a catalog design keeps its own choreographies and meets the universal six under them.
 
 /** Save one catalog design to the library and open its control page. */
@@ -589,4 +592,146 @@ test('the setup\'s exit preset is applied only when this design can perform it',
   });
   expect(r.stagger, 'a stagger the artwork has no layers for must not be swapped in').toBe(true);
   expect(r.slide, 'a slide the design can perform must still land').toBe(false);
+});
+
+// SEE A MOTION BEFORE CHOOSING IT (#5115). A trial is a second document over the preview, so these
+// read the motion IT carries, and hold the graphic (the library record, the wizard's preview) to
+// being exactly what it was.
+
+/** What moves in the entrance a document would play, off its own emitted data block. */
+const entranceOf = (frame: Locator, layer: string) =>
+  frame
+    .contentFrame()
+    .locator('body')
+    .evaluate((_, sel) => {
+      const anim = (window as unknown as Record<string, { steps: { layers: Record<string, object> }[] }>).NOACG_ANIM;
+      return Object.keys(anim.steps[0].layers[sel] ?? {}).sort();
+    }, layer);
+
+const trialEntrance = (page: Page, layer: string) =>
+  entranceOf(page.getByTestId('motion-trial').locator('iframe'), layer);
+
+/** Everything the library holds about one graphic, for "nothing was saved". */
+const record = (page: Page, id: string) =>
+  page.evaluate(async (gid) => {
+    const { graphicById } = await __noacgImport('/src/model/library.ts');
+    return JSON.stringify(graphicById(gid));
+  }, id);
+
+test('control page: pointing at a motion, or tabbing to it, plays it over the preview and changes nothing', async ({ page }) => {
+  const id = await openControlPage(page, 'lower-third', 'Tried strap');
+  await page.getByTestId('control-motion-summary').click();
+  const trial = page.getByTestId('motion-trial');
+  const summary = page.getByTestId('control-motion-summary');
+  const before = await record(page, id);
+
+  await page.getByTestId('motion-zoom').hover();
+  await expect(trial).toHaveAttribute('data-shown', 'true');
+  expect(await trialEntrance(page, '.lower-third-box')).toContain('scale');
+  // A direction arrow is its own motion.
+  await page.getByTestId('motion-slide-left').hover();
+  await expect.poll(() => trialEntrance(page, '.lower-third-box').catch(() => null)).toContain('x');
+  await page.mouse.move(5, 5);
+  await expect(trial).toHaveCount(0);
+
+  // The keyboard: Shift+Tab from the speed buttons lands on the last motion there is.
+  await page.getByTestId('control-speed-0.6').focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(trial).toHaveAttribute('data-shown', 'true');
+  await page.getByTestId('control-speed-0.6').focus();
+  await expect(trial).toHaveCount(0);
+
+  await settleDurableWrites(page);
+  await expect(summary).toContainText('In: its own · Out: its own');
+  expect(await record(page, id)).toBe(before);
+
+  // Choosing is still the click, and it ends the trial: the preview itself plays the choice.
+  await page.getByTestId('motion-zoom').hover();
+  await expect(trial).toHaveCount(1);
+  await page.getByTestId('motion-zoom').click();
+  await expect(trial).toHaveCount(0);
+  await expect(summary).toContainText('In: Zoom · Out: Zoom');
+});
+
+test('wizard: pointing at a design\'s own card or a simple motion plays it, and the preview keeps the chosen one', async ({ page }) => {
+  await page.goto('/app');
+  await dropSvg(page, SCOREBUG_SVG);
+  await page.locator('.wz-modal').getByRole('button', { name: 'Next' }).click(); // Animation
+  const trial = page.getByTestId('motion-trial');
+
+  await page.getByTestId('motion-zoom').hover();
+  await expect(trial).toHaveAttribute('data-shown', 'true');
+  expect(await trialEntrance(page, '.imported-design-box')).toContain('scale');
+  await page.getByTestId('wz-anim-design-stagger').hover();
+  await expect.poll(() => trialEntrance(page, '.imported-design-box').catch(() => null)).not.toContain('scale');
+  await page.mouse.move(5, 5);
+  await expect(trial).toHaveCount(0);
+
+  await expect(page.locator('.motion-card[data-selected]')).toHaveText(/Fade/);
+  // The preview itself still carries the chosen Fade and nothing of what was pointed at.
+  await expect(page.locator('.wz-stage')).not.toHaveAttribute('data-doc-pending', '1');
+  expect(await entranceOf(page.locator('.wz-stage-live iframe'), '.imported-design-box')).toEqual(['opacity']);
+});
+
+test('wizard: a click that shifts the cards shows no motion the mouse never went to', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app#/new');
+  await page.locator('[data-entry="template"]').click();
+  await chooseType(page, 'Lower thirds');
+  await pickDesign(page, 'House Strap');
+  for (let i = 0; i < 3; i++) await page.locator('.wz-modal').getByRole('button', { name: 'Next' }).click();
+  await page.getByTestId('wz-anim-universal').locator('summary').click();
+  // A split pair adds a line above the cards; choosing one motion for both takes it away again.
+  await page.locator('.wz-modal').getByRole('button', { name: 'In only' }).click();
+  await page.getByTestId('motion-fade').click();
+  await page.locator('.wz-modal').getByRole('button', { name: 'In and out' }).click();
+  const arrow = page.getByTestId('motion-slide-left');
+  await arrow.scrollIntoViewIfNeeded();
+  const before = (await arrow.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height - 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(arrow).toHaveClass(/active/);
+  expect((await arrow.boundingBox())!.y, 'the cards must have moved for this to prove anything').toBeLessThan(before.y - 10);
+  await page.waitForTimeout(900); // proving an absence: well past the rest a trial waits for
+  await expect(page.getByTestId('motion-trial')).toHaveCount(0);
+});
+
+test('reduced motion: nothing plays because it was pointed at or focused', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openControlPage(page, 'lower-third', 'Still strap');
+  await page.getByTestId('control-motion-summary').click();
+  await page.getByTestId('motion-zoom').hover();
+  await page.waitForTimeout(600); // well past the rest a trial waits for: proving an absence
+  await expect(page.getByTestId('motion-trial')).toHaveCount(0);
+  await page.getByTestId('control-speed-0.6').focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId('motion-trial')).toHaveCount(0);
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 820, height: 1180 } });
+
+  test('holding a motion plays it and choosing stays a tap', async ({ page }) => {
+    await openControlPage(page, 'lower-third', 'Held strap');
+    await page.getByTestId('control-motion-summary').tap();
+    const trial = page.getByTestId('motion-trial');
+    const summary = page.getByTestId('control-motion-summary');
+    const card = page.getByTestId('motion-zoom');
+    await card.scrollIntoViewIfNeeded();
+    const box = (await card.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await expect(trial).toHaveAttribute('data-shown', 'true');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(trial).toHaveCount(0);
+    await expect(summary).toContainText('In: its own');
+
+    await card.tap();
+    await expect(summary).toContainText('In: Zoom · Out: Zoom');
+    await expect(trial).toHaveCount(0);
+  });
 });

@@ -60,3 +60,16 @@ test('an unreadable record reads as none', () => {
   store.set(OWED_CUE_EDITS_KEY, '{not json');
   assert.equal(readOwedCueEdit('show-a'), null);
 });
+
+test('the text a recovery was writing reads back exactly as written, and an unreadable one is left out alone (#2933)', () => {
+  store.clear();
+  setLibraryAccount(null);
+  const commit = { stream: '123e4567-e89b-42d3-a456-426614174000', revision: 1 };
+  const written = { ...edit('c1', 'A'), commit, recovering: text('recovered') };
+  keepOwedCueEdit('show-a', written);
+  assert.equal(JSON.stringify(readOwedCueEdit('show-a')), JSON.stringify(written), 'the page knows its own record by these bytes');
+  for (const recovering of [null, 'x', { label: 'Opener' }, { label: 'Opener', note: null, values: { f0: 1 } }]) {
+    keepOwedCueEdit('show-a', { ...written, recovering });
+    assert.deepEqual(readOwedCueEdit('show-a'), { ...edit('c1', 'A'), commit });
+  }
+});
