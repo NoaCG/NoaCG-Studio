@@ -120,6 +120,9 @@ export function pingStep(run: {
   sent: PingSent | null;
   /** What the outputs said at the last send, and whether that was the second one. */
   pinged: { before: AnswersAtSend; again: boolean } | null;
+  /** When the outputs had first settled, or the wait for that was over; null while one is not
+   *  settled NOW. An output that loads again late in a run must hold the version before it is asked
+   *  again, or the ping lands in the history its boot reads; and a run that has ended asks nothing. */
   settledAt: number | null;
   now: number;
 }): {

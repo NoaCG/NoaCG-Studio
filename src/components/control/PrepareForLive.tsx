@@ -158,7 +158,7 @@ export function usePrepareForLive({
   // after "ready" waited out the 10 s between two (#5183). Every output present answers, or its
   // PING_WAIT_MS runs out; an answer an output lost, by loading again or to another page's ping, is
   // asked for once more.
-  const pingAt = pingStep({ outputs, sent: pingSent, pinged: pinged.current, settledAt: outputsSettled ? settledAt ?? now : settledAt, now });
+  const pingAt = pingStep({ outputs, sent: pingSent, pinged: pinged.current, settledAt: outputsSettled ? settledAt ?? now : null, now });
 
   // THE END OF A RUN, once. What it stamps is read as it stands at that render.
   const finished = outputsDone && pingAt.done;

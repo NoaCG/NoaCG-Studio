@@ -1939,7 +1939,8 @@ async function boot(): Promise<void> {
       // production page asks an output that has loaded again once more.
       if (!followsLog) return;
       // Read by the catch-up, and older than one refill takes: a Take would come as late, though
-      // the live channel may still say it is joined.
+      // the live channel may still say it is joined. With no live row seen yet the two clocks are
+      // compared as they are (./lateness.ts), so one far wrong can still tip this either way.
       const sent = road === 'tail' ? lateness.sent(row.created_at, false) : null;
       ack = { id: row.msg.id, ...(sent !== null && Date.now() - sent > PING_LATE_MS ? { late: true as const } : {}) };
       dbg('ping', ack.id);

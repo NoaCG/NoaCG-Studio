@@ -160,7 +160,7 @@ function outputsKey(outputs: LiveEntry[]): string {
     .map((o) => {
       // A scene link's own word (where OBS has it, the OBS scenes it was seen in) is what its row
       // shows (obs-scenes OS3 M3 to M5), so a change in it alone is a change worth rendering.
-      return `${o.id}|${o.engine}|${o.build}|${o.name ?? ''}|${o.log}|${o.cmd}|${JSON.stringify(o.ready ?? null)}|${o.ack ? o.ack.id : '-'}|${JSON.stringify(o.scene ?? null)}`;
+      return `${o.id}|${o.engine}|${o.build}|${o.name ?? ''}|${o.log}|${o.cmd}|${JSON.stringify(o.ready ?? null)}|${o.ack ? `${o.ack.id}${o.ack.late ? ' late' : ''}` : '-'}|${JSON.stringify(o.scene ?? null)}`;
     })
     .sort()
     .join(',');

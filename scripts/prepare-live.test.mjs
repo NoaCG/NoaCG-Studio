@@ -229,20 +229,21 @@ test('an answer the 30 s read brought is late too, though the channel says it is
 
 /** A run as the page makes it: its outputs change, time passes, and it sends when it is told to. */
 function pingRun(...outputs) {
-  const run = { now: 1_000, settledAt: null, sends: 0, outputs: new Map(outputs.map((o) => [o.id, o])), sent: null, pinged: null };
+  const run = { now: 1_000, settled: false, settledAt: null, sends: 0, outputs: new Map(outputs.map((o) => [o.id, o])), sent: null, pinged: null };
   const send = () => {
     run.pinged = { before: answersAtSend([...run.outputs.values()]), again: run.pinged !== null };
     run.sent = { id: 'p1', sentAt: run.now, state: 'sent' };
     run.sends += 1;
   };
-  const step = () => pingStep(run);
+  const step = () => pingStep({ ...run, settledAt: run.settled ? run.settledAt : null });
   send();
   return {
     run, step,
     at(ms, change = {}) {
       run.now = 1_000 + ms;
       for (const [id, over] of Object.entries(change.outputs ?? {})) run.outputs.set(id, { ...run.outputs.get(id), ...over });
-      if (change.settled) run.settledAt ??= run.now;
+      if (change.settled !== undefined) run.settled = change.settled;
+      if (run.settled) run.settledAt ??= run.now;
       if (step().resend) send();
       return step();
     },
@@ -263,6 +264,24 @@ test('one output loads again while another prepares for 40 s: nothing reads late
   assert.equal(r.run.sends, 2);
   assert.equal(r.at(41_000, { outputs: { a: { ack: { id: 'p1' } } } }).done, true);
   assert.deepEqual(r.words(), ['Commands reach it', 'Commands reach it']);
+});
+
+test('an output that loads again after the outputs had settled is asked again only once it has settled again', () => {
+  const r = pingRun(loaded('a1', { id: 'a', ack: { id: '' } }), loaded('b1', { id: 'b', ack: { id: '' } }));
+  r.at(2_000, { settled: true, outputs: { a: { ack: { id: 'p1' } } } });
+  r.at(3_000, { settled: false, outputs: { a: loaded('a2', { id: 'a', ack: { id: '' } }), b: { ack: { id: 'p1' } } } });
+  assert.equal(r.run.sends, 1, 'its boot would read the ping as history');
+  assert.equal(r.at(25_000).done, false);
+  assert.deepEqual(r.words(), ['Checking…', 'Commands reach it']);
+  r.at(26_000, { settled: true });
+  assert.equal(r.run.sends, 2);
+  assert.deepEqual(r.words(), ['Checking…', 'Commands reach it'], 'the wait starts again');
+  assert.equal(r.at(27_000, { outputs: { a: { ack: { id: 'p1' } } } }).done, true);
+  // The run is over: another page's ping later asks nothing.
+  const over = pingRun(loaded('a1', { id: 'a', ack: { id: '' } }));
+  over.at(1_000, { settled: true, outputs: { a: { ack: { id: 'p1' } } } });
+  over.at(9_000, { settled: false, outputs: { a: { ack: { id: 'other' } } } });
+  assert.equal(over.run.sends, 1);
 });
 
 test("a ping is sent twice at most, and an answer that never comes ends the run 15 s after the last send", () => {
