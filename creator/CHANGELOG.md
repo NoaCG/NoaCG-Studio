@@ -28,6 +28,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan (Codex not on the Free plan), and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
+- When a new version is out, Creator says so and shows what is new in it. On Windows you press Update, and it installs when you close Creator. Settings has a switch that does this by itself. On a Mac the button opens the download page.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
 - Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.

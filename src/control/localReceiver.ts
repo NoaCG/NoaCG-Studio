@@ -59,7 +59,7 @@ export function applyMessageJs(looks: boolean): string {
       if (typeHere() !== typeBefore) refit();
     }` : 'update(JSON.stringify(m.data || {}));'}
     else if (m.t === 'event' && typeof noacgDispatch === 'function') ${looks ? '{ keepPayloads(); noacgDispatch(m.event, m.payload); }' : 'noacgDispatch(m.event, m.payload);'}
-    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null, { awards: m.awards, lit: m.lit });
   }`;
 }
 

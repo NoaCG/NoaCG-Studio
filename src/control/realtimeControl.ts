@@ -128,7 +128,7 @@ export function realtimeControlBlock(cfg: RemoteControlConfig): string {
     else if (m.t === 'next' && typeof next === 'function') next();
     else if (m.t === 'update' && typeof update === 'function') update(JSON.stringify(m.data || {}));
     else if (m.t === 'event' && typeof noacgDispatch === 'function') noacgDispatch(m.event, m.payload);
-    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null, { awards: m.awards, lit: m.lit });
   }
 
   function connect() {
