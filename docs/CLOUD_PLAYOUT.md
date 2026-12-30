@@ -747,6 +747,19 @@ monitor.
   job is to show what it is about to publish. Checking a change before publishing it is therefore
   the ordinary case rather than a mode.
 
+### PROGRAM drawn again shows the graphics at rest
+
+The page builds PROGRAM anew when it loads and when a graphic joins or leaves the production, from the
+reports and what it aired (`control/airState.ts` `restoreItems`). A graphic with a state machine is set to
+its position. One without is played in, and that Take and the steps after it are drawn settled, as a scene
+link's Take is: no press was made, and a second "GOAL!" reads as a new goal (#5019). An imported OGraf
+package is asked to skip its animation. A press plays as always.
+
+- An event or a step newer than the report runs in sight. Settling it would set the graphic to its state
+  again, and a countdown would start from its full length.
+- A card whose whole life is one move, such as a celebration of two seconds or a fade that waits and
+  runs back by itself, is gone after a rebuild.
+
 ### A dropped press leaves PROGRAM
 
 A published press moves this page's PROGRAM at once, before the server answers. When a late press is

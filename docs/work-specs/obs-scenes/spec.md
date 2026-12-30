@@ -501,7 +501,8 @@ Filled in by each phase's pull request.
     graphic with a state machine plays and is snapped to the pose that Take reached in the same
     task, with its timers armed, so a clock, a loop or a rotation keeps running. A graphic without
     one plays and has its finite running animations jumped to their end in the same task; endless
-    ones keep running. An imported OGraf package's Take asks it to skip its animation. A re-Take,
+    ones keep running, and a wait stays one (`assets/settleMotion.ts` names which), so
+    a card that takes itself off stays up for its time (#5019). An imported OGraf package's Take asks it to skip its animation. A re-Take,
     on air or after Out, is drawn the same way. Out, Next, events and updates are as today. On the
     ordinary link a Take is as today.
   - R11. A graphic that joins the scope on a publish joins off air with its first cue's values, as a

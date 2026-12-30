@@ -299,7 +299,7 @@ export function ografCallFor(msg: ControlMessage): OgrafLifecycleCall | null {
       // A scene link's settled Take (obs-scenes OS1a R9) asks the package to skip its animation.
       return { call: 'play', args: [msg.settled ? { goto: 0, skipAnimation: true } : { goto: 0 }] };
     case 'next':
-      return { call: 'play', args: [{ delta: 1 }] };
+      return { call: 'play', args: [msg.settled ? { delta: 1, skipAnimation: true } : { delta: 1 }] };
     case 'step': {
       // As asked: the output judges it against the Graphic's last answer first (output/foreignOgraf.ts).
       const op = readOgrafStep(msg.step);

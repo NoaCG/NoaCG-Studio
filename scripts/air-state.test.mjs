@@ -826,6 +826,20 @@ test('a rebuild takes the steps no stage took after the pose, once, and never be
   assert.deepEqual(kinds(booting, {}), ['update', 'update', 'play', 'next'], 'the rows carry their own');
 });
 
+test('a rebuild draws an entrance and the steps after it settled, and nothing else of it (#5019)', () => {
+  const settled = (air, states, steps) => restoreItems(air, states, NO_CLOCKS, undefined, steps).items.map(({ msg }) => msg.t + (msg.settled ? ' settled' : ''));
+  const next = { graphic: 'lt', msg: { t: 'next' } };
+  const steps = new Map([['lt', [next]]]);
+  const air = { ...NO_AIR, liveCue: { lt: 'c1' }, aired: { lt: { f0: 'A' } } };
+  assert.deepEqual(settled(air, {}, steps), ['update', 'play settled', 'update', 'next settled']);
+  // From a pose, a step settled would set the graphic to its state again: a countdown put back would start over.
+  assert.deepEqual(settled(air, { lt: { groups: { main: 'on' } } }, steps), ['update', 'snap', 'update', 'next']);
+  const goal = { graphic: 'lt', msg: { t: 'event', event: 'goal' } };
+  const booting = { ...air, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt'), next, goal] };
+  assert.deepEqual(settled(booting, {}), ['update', 'update', 'play settled', 'next', 'event']);
+  assert.equal('settled' in booting.bootReplay[0].msg, false, 'the record is as it was');
+});
+
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {
   const air = { ...NO_AIR, liveCue: { lt: 'c1' }, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt')] };
   assert.deepEqual(restoreItems(air, {}, NO_CLOCKS).items.map((i) => i.msg.t), ['update', 'update', 'play']);

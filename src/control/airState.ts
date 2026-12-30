@@ -735,6 +735,16 @@ export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<N
   return poses;
 }
 
+/** A REBUILD IS NO PRESS, so what it plays in is drawn settled (#5019): the entrance of a graphic with no
+ *  pose, and the steps it took since. Played in sight, "GOAL!" read as a new goal. Of the rows after a
+ *  report only a Take is: settling an event or a step sets the graphic to its state again, and a
+ *  countdown would start from its full length. */
+const atRest = <M extends ControlSendItem['msg']>(msg: M): M =>
+  msg.t === 'play' || msg.t === 'next' ? { ...msg, settled: true }
+    : msg.t === 'step' ? { ...msg, step: { ...msg.step, skipAnimation: true } }
+      : msg;
+const takenAtRest = (item: ReplayItem): ReplayItem => (item.msg.t === 'play' ? { ...item, msg: atRest(item.msg) } : item);
+
 /**
  * WHAT REBUILDS A FRESH PROGRAM STAGE: each live layer replayed with the full recipe - data, snap
  * to the state, data again - never a bare play(), which left the monitor at the entrance while air
@@ -787,7 +797,7 @@ export function restoreItems(
     if (air.bootReplay !== null && reportedTypedAir(report)?.envelope === null) {
       const held = reportedLook(report);
       if (held) all.push({ graphic, msg: { t: 'update', data: {}, appearance: held } });
-      all.push(...rowsPastHold(rows));
+      all.push(...rowsPastHold(rows).map(takenAtRest));
       continue;
     }
     const reported = replaying ? reportedTypedAir(report) : null;
@@ -803,11 +813,11 @@ export function restoreItems(
         // A replayed entrance starts it again, so nothing before it is needed.
         const taken: readonly ControlSendItem['msg'][] = reported ? reported.steps : (air.typedSteps?.[graphic] ?? []);
         if (!rows.some((item) => item.msg.t === 'play')) {
-          if (!taken.some((msg) => msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
-          items.push(...taken.map((msg) => ({ graphic, msg })));
+          if (!taken.some((msg) => msg.t === 'play')) items.push({ graphic, msg: atRest({ t: 'play' }) });
+          items.push(...taken.map((msg) => ({ graphic, msg: atRest(msg) })));
         }
       }
-      all.push(...items, ...(replaying ? rows : []));
+      all.push(...items, ...(replaying ? rows.map(takenAtRest) : []));
       continue;
     }
     // A credits list held on air goes in first, so the take replayed below takes it and the newest
@@ -818,13 +828,13 @@ export function restoreItems(
     if (data || look) items.push({ graphic, msg: { t: 'update', data: first ?? {}, ...(look ? { appearance: look } : {}) } });
     if (pose) items.push({ graphic, msg: pose });
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
-    else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
+    else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: atRest({ t: 'play' }) });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
     // Played in, it steps to where air stands: a graphic with no state machine reports its steps and
     // no pose. The rows after a report carry their own; otherwise this page counted every step,
     // those no stage took among them.
     const taken = rows.some((item) => item.msg.t === 'play') ? 0 : ((replaying ? reportedSteps(report) : Math.max(air.steps?.[graphic] ?? 0, missed.length)) ?? 0);
-    all.push(...items, ...(pose ? missed : stepsBack(taken).map((msg): ReplayItem => ({ graphic, msg }))), ...rows);
+    all.push(...items, ...(pose ? missed : stepsBack(taken).map((msg): ReplayItem => ({ graphic, msg: atRest(msg) }))), ...rows.map(takenAtRest));
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, items: all };
 }

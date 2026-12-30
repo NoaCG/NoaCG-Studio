@@ -39,6 +39,7 @@ import {
 } from './canvasControlProtocol';
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
+import { SETTLE_MOTION_JS } from '../assets/settleMotion';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -320,6 +321,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(reportGraphicBox, 'report')}
   ${serializeHelper(measureGraphic, 'measureBox')}
   ${COUNT_RECOVERY_JS}
+  ${SETTLE_MOTION_JS}
   ${HIDDEN_TIME_JS}${options.redrawn ? REDRAWN_JS : ''}
   ${WALK_TO_REST_JS}
   /* The wait the queue stands on now, or null: is it over, and what ends it. A hidden page's timers run
@@ -584,11 +586,6 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     return end;
   }
-  /* A machine's timer (gsap.delayedCall): a wait for the next cue, not motion. */
-  function isTimer(kid) {
-    var v = kid.vars || {};
-    return kid.duration() === 0 && !!v.onComplete && v.onComplete === v.onReverseComplete;
-  }
   /* How far everything with an end has run, in milliseconds. Endless motion is left out: a drift or a
      pulse is what the graphic looks like at rest, so counting it would make a graphic that has arrived
      read as one still arriving. A timeline that also holds an endless child counts up to its last part
@@ -675,7 +672,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   /* A SETTLED TAKE (obs-scenes OS1a R9), run in the same task as play(), so no frame of the entrance
      is ever drawn. A machine is snapped to the pose the Take reached, timers armed, which is how a
      restart puts a graphic back: its loops, clocks and rotations keep running. Without a machine,
-     every running animation that has an end is jumped to it; an endless one keeps running. */
+     what has an end is jumped to where it first stands (assets/settleMotion.ts). */
   function settleOnAir() {
     try {
       var state = typeof window.noacgSnap === 'function' && typeof window.noacgMachineState === 'function' ? window.noacgMachineState() : null;
@@ -686,34 +683,7 @@ window.addEventListener('unhandledrejection', function (ev) {
         if (lastData != null && window.update) window.update(replayed());
         return;
       }
-      /* GSAP reports anything holding an endless child at its 1e10 s sentinel (settleGraphic.ts):
-         such a timeline goes to the end of its finite motion and keeps playing its loops there;
-         everything else, repeats included, goes to its very end. */
-      var gsap = window.gsap;
-      if (gsap && gsap.globalTimeline && gsap.globalTimeline.getChildren) {
-        var kids = gsap.globalTimeline.getChildren(false, true, true);
-        for (var i = 0; i < kids.length; i++) {
-          var kid = kids[i];
-          var total = kid.totalDuration();
-          if (isFinite(total) && total < 1e9) {
-            kid.totalProgress(1);
-          } else if (kid.getChildren) {
-            var end = 0;
-            var parts = kid.getChildren(false, true, true);
-            for (var j = 0; j < parts.length; j++) {
-              var part = parts[j].totalDuration();
-              if (isFinite(part) && part < 1e9) end = Math.max(end, parts[j].startTime() + part);
-            }
-            if (kid.time() < end) kid.time(end);
-          }
-        }
-      }
-      if (document.getAnimations) {
-        document.getAnimations().forEach(function (a) {
-          var end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
-          if (isFinite(end) && a.playState === 'running') a.finish();
-        });
-      }
+      settleMotion();
     } catch (e) {}
   }
   function afterFonts(cb) {
@@ -1061,7 +1031,8 @@ window.addEventListener('unhandledrejection', function (ev) {
       if (msg.still) watchEnd(msg.still);
     } else if (msg.cmd === 'next') {
       /* A step put back after a restart waits for what runs, as the operator did (previewProtocol.ts). */
-      if (msg.after) afterMotion(msg.after, stepOn);
+      if (msg.settled) { stepOn(); settleOnAir(); }
+      else if (msg.after) afterMotion(msg.after, stepOn);
       else stepOn();
     } else if (msg.cmd === 'dispatch') {
       /* Set and LEFT, never cleared after the call: noacgDispatch queues the event and the

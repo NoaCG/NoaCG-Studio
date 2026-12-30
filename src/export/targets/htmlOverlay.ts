@@ -12,6 +12,7 @@ import { composeSelfContainedHtml } from '../selfContained';
 import { canvasFitTag } from '../canvasFit';
 import { addControlPanel, appendToBody, injectGraphicMeta, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
+import { SETTLE_MOTION_JS } from '../../assets/settleMotion';
 import { slug } from '../../model/slug';
 import { timedOutMs } from '../../model/spxDefinition';
 import { hasRealtimeControl } from '../../control/realtimeControl';
@@ -189,7 +190,7 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
  *  scene kept as an offline fallback: drawn at rest from load, never with an entrance, no automatic
  *  Out, and deaf to OBS showing or hiding it. The settle is the output's own (src/preview/
  *  composeDocument.ts `settleOnAir`, which a scene link runs on every Take), restated here because
- *  this file has no output stage around it. */
+ *  this file has no output stage around it; the motion's half is one source (`SETTLE_MOTION_JS`). */
 function settledAutoplayScript(baked: Record<string, string>, startOff = false): string {
   return `// ── Settled autoplay for an OBS scene fallback ──────────────────────────────
 // This file is drawn AT REST from the moment it loads: its fields are filled with
@@ -219,8 +220,7 @@ function settledAutoplayScript(baked: Record<string, string>, startOff = false):
     return data;
   }
   // The pose the play reached: a state machine is snapped to it with its timers armed, so a clock or
-  // a loop keeps running; otherwise every animation with an end is jumped to it.
-  function settle() {
+  // a loop keeps running; otherwise every animation with an end is jumped to where it first stands.${SETTLE_MOTION_JS}  function settle() {
     try {
       var state = typeof window.noacgSnap === 'function' && typeof window.noacgMachineState === 'function' ? window.noacgMachineState() : null;
       if (state && state.groups) {
@@ -229,31 +229,7 @@ function settledAutoplayScript(baked: Record<string, string>, startOff = false):
         if (lastData != null && update0) update0(lastData);
         return;
       }
-      var gsap = window.gsap;
-      if (gsap && gsap.globalTimeline && gsap.globalTimeline.getChildren) {
-        var kids = gsap.globalTimeline.getChildren(false, true, true);
-        for (var i = 0; i < kids.length; i++) {
-          var kid = kids[i];
-          var total = kid.totalDuration();
-          if (isFinite(total) && total < 1e9) {
-            kid.totalProgress(1);
-          } else if (kid.getChildren) {
-            var end = 0;
-            var parts = kid.getChildren(false, true, true);
-            for (var j = 0; j < parts.length; j++) {
-              var part = parts[j].totalDuration();
-              if (isFinite(part) && part < 1e9) end = Math.max(end, parts[j].startTime() + part);
-            }
-            if (kid.time() < end) kid.time(end);
-          }
-        }
-      }
-      if (document.getAnimations) {
-        document.getAnimations().forEach(function (a) {
-          var end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
-          if (isFinite(end) && a.playState === 'running') a.finish();
-        });
-      }
+      settleMotion();
     } catch (e) {}
   }
   window.addEventListener('load', function () {
