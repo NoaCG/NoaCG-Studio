@@ -261,12 +261,14 @@ function clockDataUpdated() {
   // not measure, so a length typed into it starts the count afresh as it always did.
   var was = previous === null ? 0 : clockTypedSeconds(String(previous).split('|')[0]);
   if (changed && was > 0 && clockCountsLength(previous) && clockCountsLength(signature)) {
-    moved = clockTypedSeconds(signature.split('|')[0]) - was;
-    // The oldest press this can be the length of: the same way, and at most its minute (-1 stops at 1).
-    var press = 0;
-    while (press < clockOwed.length && !(moved * clockOwed[press] > 0 && Math.abs(moved) <= Math.abs(clockOwed[press]))) press++;
-    if (press < clockOwed.length) {
-      clockOwed = clockOwed.slice(press + 1);
+    var length = clockTypedSeconds(signature.split('|')[0]);
+    moved = length - was;
+    // Follow the presses that brought no length from the old one (-1 stops at 1 minute): where they
+    // come to the new one, this is their length, one press's or several in one row.
+    var reached = was, presses = 0;
+    while (reached !== length && presses < clockOwed.length) reached = Math.max(Math.min(reached, 60), reached + clockOwed[presses++]);
+    if (presses && reached === length) {
+      clockOwed = clockOwed.slice(presses);
       clockAdded -= moved;
       moved = 0;
     } else {

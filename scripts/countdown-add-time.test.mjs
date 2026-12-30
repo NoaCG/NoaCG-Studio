@@ -214,6 +214,12 @@ test('a shared length: every press is its minute at once, and the rows that foll
     const trail = [start];
     const shown = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
     const check = (what) => { trail.push(what); assert.equal(p.shows, shown(left), `round ${round}: ${trail.join(' ')}`); };
+    // One press's length, or several presses' that went to the server together.
+    const row = () => {
+      const together = rows.splice(0, round % 2 ? 1 + pick(3) : 1);
+      p.update('f1', String(together.at(-1)));
+      check(`row of ${together.length}`);
+    };
     for (let i = 0; i < 14; i++) {
       const what = pick(5);
       if (what < 2) {
@@ -228,9 +234,9 @@ test('a shared length: every press is its minute at once, and the rows that foll
         p.advance(10_000);
         left -= run; counted += run;
         check('wait');
-      } else if (rows.length) { p.update('f1', String(rows.shift())); check(`row`); }
+      } else if (rows.length) row();
     }
-    while (rows.length) { p.update('f1', String(rows.shift())); check('late row'); }
+    while (rows.length) row();
     if (!left) continue;                          // at 0:00 a length is shown, not counted
     p.update('f1', String(tree + 7));
     left = (tree + 7) * 60 - counted;
@@ -266,8 +272,8 @@ test('three bare presses, then a length typed later: the count is what the box s
   const p = page();
   at210(p);
   p.run('addClockMinute(); addClockMinute(); addClockMinute()');
-  p.update('f1', '6');
-  assert.equal(p.shows, '4:10');
+  p.update('f1', '9');
+  assert.equal(p.shows, '7:10');
 });
 
 test('a press from a page that is behind never moves the count against the button', () => {
