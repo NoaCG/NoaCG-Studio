@@ -39,7 +39,7 @@ const act = (name, ...args) => told(() => creator.do(name, ...(name === 'send' ?
 /** Does something, and shows what went wrong. */
 async function told(work) {
   try {
-    own = unmade = null;
+    own = null;
     return await work();
   } catch (error) {
     own = error.message;
@@ -953,6 +953,7 @@ let making = false; // and is not there yet
 let unmade = null; // why it did not come
 function makeFirst() {
   began = making = true;
+  unmade = null;
   void act('begin').finally(() => { making = false; unmade = own; draw(); if (unmade) by('notice').querySelector('button')?.focus(); });
 }
 function goTo(where) {
@@ -1048,9 +1049,11 @@ function draw() {
     if (pressed[what]?.taken && pressed[what].on === Boolean(view[what])) pressed[what] = null;
     if (!pressed[what]) by(what).checked = Boolean(view[what]);
   }
-  const notice = own ?? view.busy ?? view.notice;
+  // It stays until it is tried again or there is a project, also while the agents are looked for once more.
+  const missed = view.begins && !making ? unmade : null;
+  const notice = own ?? view.busy ?? view.notice ?? missed;
   by('notice').hidden = !notice;
-  const failed = Boolean(own) && own === unmade;
+  const failed = Boolean(missed) && notice === missed;
   if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
   by('version').textContent = `Version ${view.version}`;
   const { newer, withdrawn } = view.release;

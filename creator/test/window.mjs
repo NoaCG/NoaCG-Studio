@@ -1037,13 +1037,17 @@ async function firstShow(kept, site) {
   fs.cpSync(kept, path.join(fresh, 'data', 'page'), { recursive: true });
   fs.writeFileSync(path.join(fresh, 'no-agent'), '');
   // The browser that makes the graphics does not start at first. Then the window says so, and one press tries again.
-  const browser = path.join(fresh, 'browser');
-  await open({ CREATOR_TEST: fresh, CREATOR_FIRST: 'show', NOACG_URL: site, NOACG_BROWSER: browser });
+  fs.writeFileSync(path.join(fresh, 'no-browser.txt'), '');
+  await open({ CREATOR_TEST: fresh, CREATOR_FIRST: 'show', NOACG_URL: site });
   await window.click('#without');
-  await window.waitForSelector('#notice:has-text("was not found on this computer") button:text-is("Try again")');
+  await window.waitForSelector('#notice:has-text("did not start") button:text-is("Try again")');
+  // Who comes back from closing other programs still finds it.
+  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await window.waitForTimeout(500);
+  assert.equal(await window.isVisible('#notice button:text-is("Try again")'), true);
   assert.equal(await window.isVisible('#newproject'), true);
   await see('9a the first show did not come');
-  fs.symlinkSync(process.env.NOACG_BROWSER ?? '/opt/google/chrome/chrome', browser);
+  fs.rmSync(path.join(fresh, 'no-browser.txt'));
   await window.click('#notice button');
   await window.waitForSelector('#strip button:has-text("Thank you")', { timeout: 60_000 });
   // Nobody can make anything there without an agent, and one button says so. The others have their whole name.
