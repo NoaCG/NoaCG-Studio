@@ -193,23 +193,6 @@ test('a carried length: held, run out, on its last minute, before the count star
   assert.equal(empty.shows, '5:00');
 });
 
-test('a length typed but not sent comes with the press: the count moves by the whole change', () => {
-  const p = page();
-  at210(p);
-  press(p, 'addClockMinute()', '11');            // 10 typed over the 4, then +1 min
-  assert.equal(p.shows, '9:10', 'eleven minutes less the 1:50 already counted');
-  p.run('clockDataUpdated()');
-  assert.equal(p.shows, '9:10');
-  press(p, 'removeClockMinute()', '2');          // 3 typed, then -1 min
-  assert.equal(p.shows, '0:10');
-
-  const out = page({ minutes: '1' });
-  out.run('startClock()');
-  out.advance(70_000);
-  press(out, 'addClockMinute()', '4');           // 3 typed after it ran out, then +1 min
-  assert.equal(out.shows, '3:00', 'the three minutes beyond the one that ran out');
-});
-
 test('a length held in production data still rides the press, and its own row counts nothing more', () => {
   const button = { event: 'addMinute', label: '+1 min', payload: [], adjust: { f1: 1 } };
   const bound = { f1: 'show.break' };
@@ -247,13 +230,22 @@ test('N presses move the count by N minutes, whatever length each of them was ma
     [[['add', '5'], ['add', '5'], ['add', '5'], '5', '6', '7'], ['3:10', '4:10', '5:10', '5:10', '5:10', '5:10']],
     [[['add', '5'], ['add', '5'], '5', ['add', '6'], '6', '7'], ['3:10', '4:10', '4:10', '5:10', '5:10', '5:10']],
     [[['add', '5'], ['remove', '3'], '5', '4'], ['3:10', '2:10', '2:10', '2:10']],
-    [[['add', '5'], ['add', '5'], ['remove', '3'], '5', '6', '5'], ['3:10', '4:10', '3:10', '3:10', '4:10', '3:10']],
+    [[['add', '5'], ['add', '5'], ['remove', '3'], '5', '6', '5'], ['3:10', '4:10', '3:10', '3:10', '3:10', '3:10']],
   ]) {
     const p = page();
     at210(p);
     const seen = steps.map((step) => { if (typeof step === 'string') p.update('f1', step); else press(p, `${step[0]}ClockMinute()`, step[1]); return p.shows; });
     assert.deepEqual(seen, shows, JSON.stringify(steps));
   }
+  // -1, -1, +1 on the last stretch: a row on its way must not run the count out.
+  const last = page({ minutes: '5' });
+  last.run('startClock()');
+  last.advance(210_000);
+  press(last, 'removeClockMinute()', '4');
+  press(last, 'removeClockMinute()', '4');
+  assert.equal(last.shows, '0:00');
+  press(last, 'addClockMinute()', '6');
+  for (const length of ['4', '3', '4']) { last.update('f1', length); assert.equal(last.shows, '1:00', length); }
   // The same on a count they run out: the late rows must not stand a length up over 0:00.
   for (const carried of [['3', '3'], ['3', '3', '3']]) {
     const out = page();
@@ -261,6 +253,7 @@ test('N presses move the count by N minutes, whatever length each of them was ma
     out.advance(150_000);
     for (const length of carried) press(out, 'removeClockMinute()', length);
     for (const length of ['3', '2', '1'].slice(0, carried.length)) {
+      out.advance(8000);                         // however long the row takes
       out.update('f1', length);
       assert.equal(out.shows, '0:00');
       assert.ok(out.done);
@@ -286,9 +279,8 @@ test('three bare presses, then a length typed later: the count is what the box s
   const p = page();
   at210(p);
   p.run('addClockMinute(); addClockMinute(); addClockMinute()');
-  p.advance(10_000);
-  p.update('f1', '5');
-  assert.equal(p.shows, '3:00');
+  p.update('f1', '6');
+  assert.equal(p.shows, '4:10');
 });
 
 test('a press from a page that is behind never moves the count against the button', () => {
@@ -298,6 +290,8 @@ test('a press from a page that is behind never moves the count against the butto
   assert.equal(p.shows, '8:10');
   press(p, 'addClockMinute()', '5');
   assert.equal(p.shows, '9:10');
+  press(p, 'addClockMinute()', '20');
+  assert.equal(p.shows, '10:10', 'nor further than its own minute');
   const q = page();
   at210(q);
   press(q, 'removeClockMinute()', '9');
@@ -337,9 +331,7 @@ test('random presses, lengths, holds and rows: once the last length is in, the c
       else if (what === 3) { p.run(held ? 'resumeClock()' : 'pauseClock()'); held = !held; }
       else { p.advance(20_000); if (!held) counted += 20; }
     }
-    p.advance(6000);                             // past the moment in which quick presses' lengths arrive
-    if (!held) counted += 6;
-    p.update('f1', String(box + 1));
+    p.update('f1', String(box + 3));
     p.update('f1', String(box));
     const left = box * 60 - counted;
     assert.equal(p.shows, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, `round ${round}`);
@@ -364,8 +356,6 @@ test('random short counts that run out: a length typed after the presses gives t
       left = Math.max(0, left + by * 60);
       trail.push(by);
     }
-    p.advance(6000);
-    const run = Math.min(left, 6); left -= run; counted += run;
     const shown = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
     assert.equal(p.shows, shown(left), `round ${round}: ${trail}`);
     if (!left) continue;                          // at 0:00 a length is shown, not counted

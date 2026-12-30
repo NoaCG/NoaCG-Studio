@@ -244,13 +244,13 @@ test('the minute buttons and the minutes box are one value, whichever is used fi
   await press('control-event-addMinute');
   await press('control-update');
   await agree(8);
-  // Typed and not sent, then a press: both arrive with the press.
-  await box.fill('5');
+  // A length typed and not sent stays off air: the press counts from what the graphic has.
+  await box.fill('3');
   await press('control-event-removeMinute');
-  await agree(4);
+  await agree(7);
   await press('control-stop');
   await press('control-play');
-  await agree(4);
+  await agree(7);
 });
 
 test('presses made before the preview has loaded wait for it, in order (#4416)', async ({ page }) => {

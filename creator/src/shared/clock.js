@@ -9,8 +9,7 @@ var clockFinished = false;    // ran out, and holds 0:00 until it is taken out (
 var clockArmedFrom = null;    // the field text the count was last derived from (see below)
 var clockAdded = 0;           // seconds +1 min / -1 min moved this count past its length by
 var clockHeldOut = false;     // ran out while PAUSED, so +1 min puts it back held, not counting
-var clockPressedAt = 0;       // when +1 min / -1 min was last pressed, and by how many seconds:
-var clockPressedBy = 0;       // the lengths of quick presses may still be on their way
+var clockOwed = [];           // presses whose new length is still on its way, oldest first
 
 // The raw text of one of the clock's own fields. Reading the TEXT rather than the derived
 // seconds is what lets clockDataUpdated() tell "the operator changed the length" from "a
@@ -94,8 +93,10 @@ function tickClock() {
 // The count has run out: it stops, holds 0:00 until it is taken out, and wears the time-up class.
 function clockRunOut() {
   var added = clockAdded;         // a length still on its way brings these minutes too
+  var owed = clockOwed;
   stopClock();
   clockAdded = added;
+  clockOwed = owed;
   clockFinished = true;
   var root = document.querySelector('.starting-soon');
   if (root) root.classList.add('starting-soon-done');
@@ -121,6 +122,7 @@ function stopClock() {
   clockFinished = false;
   clockHeldOut = false;
   clockAdded = 0;
+  clockOwed = [];
 }
 
 // update() calls this after writing the fields (the design's own update() hook). THE LENGTH IS
@@ -138,7 +140,7 @@ function stopClock() {
 // is a different thing: it is an instant on the wall, so a new one counts to it from now.
 // Minutes that +1 / -1 added with no new length beside them are part of what that length says, so
 // they come off the difference: the count is then the length in the box, less the time counted.
-// Just after quick presses their lengths arrive one by one, and each takes off its own part.
+// A length that is the very step of a press still waiting for its own (clockOwed) moves nothing.
 function clockDataUpdated() {
   var signature = clockFieldSignature();
   var previous = clockArmedFrom;
@@ -152,12 +154,16 @@ function clockDataUpdated() {
   var was = previous === null ? 0 : clockTypedSeconds(String(previous).split('|')[0]);
   if (changed && was > 0 && clockCountsLength(previous) && clockCountsLength(signature)) {
     moved = clockTypedSeconds(signature.split('|')[0]) - was;
-    var late = clockJustPressed();
-    var taken = late && moved * clockAdded > 0 && Math.abs(moved) < Math.abs(clockAdded) ? moved : clockAdded;
-    moved -= taken;
-    clockAdded -= taken;
-    // Nothing to move: the count has it already, or the presses ran it out and it stays at 0:00.
-    if (moved === 0 || (late && clockFinished && moved < 0)) changed = false;
+    if (clockOwed.length && moved === clockOwed[0]) {
+      clockOwed.shift();
+      clockAdded -= moved;
+      moved = 0;
+    } else {
+      moved -= clockAdded;
+      clockAdded = 0;
+      clockOwed = [];
+    }
+    if (moved === 0) changed = false;          // the count has it already
   }
 
   if (!clockTimer) {
@@ -229,10 +235,7 @@ function addClockTime(seconds) {
     return;
   }
   if (clockTimer) clockSecondsLeft = Math.max(0, Math.ceil((clockDeadline - Date.now()) / 1000));
-  var typed = clockTypedSeconds(String(clockArmedFrom).split('|')[0]) > 0;   // else the five-minute fallback
   var carried = clockTakeLength(seconds);
-  // A length typed and not sent yet comes with the press: a bigger change the same way is whole.
-  if (typed && carried * seconds > 0 && Math.abs(carried) > Math.abs(seconds)) seconds = carried;
   seconds = Math.max(seconds, clockFinished ? 0 : -clockSecondsLeft);   // what is left to take off
   clockAdded += seconds - carried;
   if (clockFinished) {
@@ -253,31 +256,27 @@ function addClockTime(seconds) {
   tickClock();
 }
 
-// Whether +1 min / -1 min was pressed a moment ago. Quick presses are made from the same length
-// when that length is a shared value, and their new lengths follow the presses.
-function clockJustPressed() {
-  return Date.now() - clockPressedAt < 5000;
-}
-
 // The new length a press brought in its own payload, taken in so the next Update does not count
-// it again; returns the seconds the length changed by. Two lengths are not taken in, and the
-// field gets back the one the count has: one that would move the count AGAINST the button (a page
-// that is behind), and one made from the length before the previous press (quick +1 then -1). The
-// press is then a minute alone, and the next Update brings that page's length.
+// it again; returns the seconds the length changed by. A length that is not the press's own minute
+// was made from another length than the count has: by a page that is behind, or by a quick press on
+// a shared length, before the previous one came back. The field gets back the length the count
+// has, the press is a minute alone, and its own length is waited for (clockOwed).
 function clockTakeLength(seconds) {
   var before = String(clockArmedFrom);
   var now = clockFieldSignature();
-  var recent = clockJustPressed() ? clockPressedBy : 0;
-  clockPressedAt = Date.now();
-  clockPressedBy = seconds;
-  if (now === before || !clockCountsLength(before) || !clockCountsLength(now)) return 0;
-  var carried = clockLengthSeconds(now.split('|')[0]) - clockLengthSeconds(before.split('|')[0]);
-  if (clockTypedSeconds(before.split('|')[0]) > 0 && (carried * seconds < 0 || (recent * seconds < 0 && carried - seconds === -recent))) {
-    document.getElementById('f2').textContent = before.split('|')[0];
-    return 0;
+  if (!clockCountsLength(before) || !clockCountsLength(now)) return 0;
+  var length = before.split('|')[0];
+  var typed = clockTypedSeconds(length);
+  var carried = clockLengthSeconds(now.split('|')[0]) - clockLengthSeconds(length);
+  // A blank length counted the five-minute fallback, so the first figure in it is always taken.
+  if (now !== before && (!typed || (carried * seconds > 0 && Math.abs(carried) <= Math.abs(seconds)))) {
+    clockArmedFrom = now;
+    return carried;
   }
-  clockArmedFrom = now;
-  return carried;
+  if (now !== before) document.getElementById('f2').textContent = length;
+  // At one minute the box goes no lower, so no length follows a -1 there.
+  if (seconds > 0 || typed > 60) clockOwed.push(seconds);
+  return 0;
 }
 function addClockMinute() { addClockTime(60); }
 function removeClockMinute() { addClockTime(-60); }
@@ -307,6 +306,7 @@ function resumeClock() {
 // This file loads in <head>, before the clock elements exist — wait for the DOM.
 function paintIdleClock() {
   clockAdded = 0;
+  clockOwed = [];
   clockSecondsLeft = clockSeconds();
   clockArmedFrom = clockFieldSignature();
   renderClock();
