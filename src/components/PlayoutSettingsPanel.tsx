@@ -44,6 +44,7 @@ import { vmixConnectionLine, vmixOverlay } from '../control/vmixSetup';
 import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../downloads/links';
 import OgrafSettings from './OgrafSettings';
+import BridgeUpdate from './BridgeUpdate';
 import CopyPairingLink from './CopyPairingLink';
 import RecentServers from './RecentServers';
 
@@ -353,6 +354,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
               testId="playout-pair-another"
             />
           )}
+          {paired && <BridgeUpdate />}
         </div>
 
         <div className="dlg-row">

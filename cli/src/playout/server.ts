@@ -56,6 +56,7 @@ import { HttpCueSender } from './httpCue.js';
 import { Companion } from './companion.js';
 import { CompanionError, readCompanionLook, readCompanionPage, readCompanionPress } from './companionRequest.js';
 import { ObsSceneSending } from './obsScene.js';
+import type { Updates } from '../update/updates.js';
 import { MidiSender } from './midi.js';
 import { MidiError } from './midiMessage.js';
 import { midiDriverPresent } from './midiWorker.js';
@@ -143,6 +144,8 @@ export interface BridgeOptions {
   /** The MIDI sender, under the same flood limit. A test hands in its own; `null` is a Bridge
    *  without a MIDI driver. Absent: this Bridge's own driver, when it carries one. */
   midi?: MidiSender | null;
+  /** Newer versions, where this program can get them by itself. */
+  updates?: Updates;
   /** Bitfocus Companion's buttons, under the same destination rule and flood limit. */
   companion?: Companion;
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
@@ -307,7 +310,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : []), ...(obsScene ? ['obs-scenes' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(options.updates ? ['update' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : []), ...(obsScene ? ['obs-scenes' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -392,6 +395,16 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
         // log names the method, device and path only: a query string often carries a key.
         if (url === '/http') {
           send(200, await answerHttp(body, http, log, receivedAt), true);
+          return;
+        }
+
+        // A NEWER VERSION OF THIS PROGRAM. The page names no version, address or file: it can only take what the
+        // Bridge itself found, and nothing that runs changes.
+        if (options.updates && url === '/update') {
+          if (body.do === 'get') options.updates.get();
+          else if (body.do === 'auto' && typeof body.on === 'boolean') await options.updates.setAuto(body.on);
+          else if (body.do !== 'look') throw new UsageError('Say what to do: look, get or auto.');
+          send(200, { ok: true, v: PLAYOUT_V, update: await options.updates.view() }, true);
           return;
         }
 
@@ -742,6 +755,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   if (!options.runner) server.on('close', () => runner.stop());
   if (!options.links) server.on('close', () => links.stop());
   if (!options.midi) server.on('close', () => midi?.close());
+  server.on('close', () => options.updates?.close());
   if (!options.companion) server.on('close', () => companion.close());
   return server;
 }

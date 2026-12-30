@@ -98,6 +98,8 @@ import {
   type ObsSlotState,
   type ObsStateReply,
   type OgrafSlot,
+  type BridgeUpdateWire,
+  type BridgeUpdateRequest,
 } from './playoutProtocol';
 
 import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
@@ -560,6 +562,8 @@ interface BridgeReply {
   companionPage?: CompanionPageWire;
   /** `/obs/scenes`. */
   obsScenes?: ObsScenesWire;
+  /** `/update`. */
+  update?: BridgeUpdateWire;
   /** `/companion/press`: where the press went; `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
    *  device's status. `repeat`: this answer repeats an earlier send. */
   sent?: { to: string; bytes?: number; status?: number; already?: true };
@@ -596,7 +600,7 @@ const bridgePayloadFields = {
   copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
-  look: true, companionPage: true, obsScenes: true,
+  look: true, companionPage: true, obsScenes: true, update: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -2270,6 +2274,14 @@ export async function bridgeOffer(settings: PlayoutSettings): Promise<BridgeOffe
   const { agent, v, adapters, features } = call.body;
   if (agent !== 'noacg-bridge' || typeof v !== 'number' || v < MIN_PLAYOUT_V) return null;
   return { adapters: Array.isArray(adapters) ? adapters : [], features: Array.isArray(features) ? features : [] };
+}
+
+/** A newer version of the paired Bridge (issue #5168): what it knows, its Update button and its switch. Null when it
+ *  cannot get one by itself, or does not answer. */
+export async function bridgeUpdate(settings: PlayoutSettings, request: BridgeUpdateRequest = { do: 'look' }): Promise<BridgeUpdateWire | null> {
+  if (!(await bridgeOffer(settings))?.features.includes('update')) return null;
+  const call = await callBridge(settings.agentUrl, '/update', { ...request }, BRIDGE_TIMEOUT_MS, settings.agentToken);
+  return 'http' in call && call.bodyKind === 'object' && call.body.ok === true ? (call.body.update ?? null) : null;
 }
 
 /** Whether this paired Bridge has the OBS adapter (`/health` lists it). */

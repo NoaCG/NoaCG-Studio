@@ -45,18 +45,19 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-const outDir = path.join(root, 'dist-exe');
+const option = (name) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
+// ONLY FOR THE TEST OF UPDATES (test/updates-exe.mjs): another version, another folder, and a file with the
+// list of releases and the Sigstore of that test. A release job gives none of them.
+const outDir = path.resolve(option('--out') ?? path.join(root, 'dist-exe'));
+const testUpdates = option('--test-updates');
+const testCode = option('--test-code');
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-const version = pkg.bridgeVersion;
+const version = option('--version') ?? pkg.bridgeVersion;
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error(`cli/package.json has no bridgeVersion to build (got ${JSON.stringify(version)})`);
 const midiPackage = path.dirname(require.resolve('@julusian/midi/package.json'));
 const midiDriver = path.join(midiPackage, 'prebuilds', `midi-${process.platform}-${process.arch}`, 'node-napi-v7.node');
 const check = !process.argv.includes('--no-check');
-const flagValue = (name) => {
-  const i = process.argv.indexOf(name);
-  return i >= 0 ? process.argv[i + 1] : undefined;
-};
-const ffmpegDir = flagValue('--ffmpeg-dir') ?? process.env.NOACG_FFMPEG_DIR;
+const ffmpegDir = option('--ffmpeg-dir') ?? process.env.NOACG_FFMPEG_DIR;
 if (process.argv.includes('--require-ffmpeg') && !ffmpegDir) throw new Error('--require-ffmpeg: set NOACG_FFMPEG_DIR or --ffmpeg-dir to the output of cli/ffmpeg/build.sh');
 const programSuffix = process.platform === 'win32' ? '.exe' : '';
 // No version in the name on a Mac: Finder would read the end of "0.19.0" as a file extension and not
@@ -94,8 +95,9 @@ step('bundle src/playoutEntry.ts with esbuild', () => {
     target: 'node24',
     format: 'cjs',
     outfile: bundle,
-    define: { 'process.env.NOACG_BRIDGE_VERSION': JSON.stringify(version) },
-    banner: { js: `// NoaCG Bridge ${version} - built from the @noacg/cli package. Source: https://github.com/NoaCG/NoaCG-Studio/tree/main/cli` },
+    // Always set: an environment variable must not be able to give a released Bridge another list.
+    define: { 'process.env.NOACG_BRIDGE_VERSION': JSON.stringify(version), 'process.env.NOACG_BRIDGE_TEST_UPDATES': JSON.stringify(testUpdates ? readFileSync(testUpdates, 'utf8') : '') },
+    banner: { js: `// NoaCG Bridge ${version} - built from the @noacg/cli package. Source: https://github.com/NoaCG/NoaCG-Studio/tree/main/cli${testCode ? `\n${testCode}` : ''}` },
     logLevel: 'warning',
   });
 });

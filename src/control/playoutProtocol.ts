@@ -294,8 +294,9 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  production reads its data from, listed only where there is a window to choose it in.
  *  `obs-scenes` is `/obs/scenes` and `/obs/scene`: a scene change in OBS for a cue made for it
  *  (docs/work-specs/obs-scene-cues). `out-guard` is a CasparCG Out that names its playback
- *  (`expectedInstance`, `expectedCue`). */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file' | 'obs-scenes' | 'out-guard';
+ *  (`expectedInstance`, `expectedCue`). `update` is `/update`: a newer version that this Bridge gets by
+ *  itself and uses from its next start on (issue #5168), listed only by the program for Windows. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file' | 'obs-scenes' | 'out-guard' | 'update';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -915,6 +916,24 @@ interface MidiReply {
   repeat?: true;
 }
 
+/** What `POST /update` takes: only to look, to get the version that is offered, or to set the switch. */
+export type BridgeUpdateRequest = { do: 'look' } | { do: 'get' } | { do: 'auto'; on: boolean };
+/** What this Bridge knows about a newer version. */
+export interface BridgeUpdateWire {
+  /** The version of the file that the operator opened. Another one runs when it started an update. */
+  opened: string;
+  /** The one that runs. */
+  version: string;
+  newer: string | null;
+  /** The one that runs was withdrawn because of a fault. */
+  withdrawn: boolean;
+  /** `link`: it has to be downloaded by hand. `ready`: it is used from the next start on. */
+  step: 'link' | 'offered' | 'fetching' | 'ready';
+  percent?: number;
+  /** The switch "Update Bridge automatically". */
+  auto: boolean;
+}
+
 /** `POST /midi/ports`: the MIDI outputs of the Bridge's computer now, by name. */
 interface MidiPortsReply {
   ok: true;
@@ -1081,6 +1100,7 @@ interface BridgeRepliesByRoute {
   '/http': HttpReply;
   '/midi': MidiReply;
   '/midi/ports': MidiPortsReply;
+  '/update': { ok: true; update: BridgeUpdateWire };
   '/companion/press': CompanionPressReply;
   '/companion/look': CompanionLookReply;
   '/companion/page': CompanionPageReply;
