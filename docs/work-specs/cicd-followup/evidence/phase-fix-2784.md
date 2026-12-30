@@ -89,7 +89,9 @@ quarantined 2 < released 2 < ... (position 2n-1 and 2n). Absent and unreadable h
 - R13. **A bot close reads as "a person said no"** to `alreadyQueued` (/so-4): the same branch
   (same date and spec set) is not proposed again that day. Accepted, not changed (R10): a closed
   PR's change is already on `main` or carried by an open newer PR, and the next day's run uses a
-  new branch.
+  new branch. (Changed 2026-12-30: for an entry, the no covers only runs created before the close;
+  a spec that flakes in a later run the same day is entered on `<branch>-2`. `dock-cards` flaked
+  again on 2026-12-29 after its repair and nothing recorded it.)
 - R14. **Replay** (/so-3). Against `main`'s store as it was when each was closed by hand (read
   through the API), #2633, #2643, #2753, #2830 and #2797 are each obsolete. Fixed negative cases
   stay open: #2643 against `main` before its competing entry landed (released at 2), and a release
