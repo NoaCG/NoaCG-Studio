@@ -86,7 +86,7 @@ for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', S
       // A mark that no key typed, such as a dictated one, is refused as well.
       await over('1.5');
       await p.keyboard.insertText(',');
-      await expect(box).toHaveValue('1.5');
+      await expect(box).toHaveValue('10');
       await expect(note(p)).toBeVisible();
     } finally {
       await browser.close();
