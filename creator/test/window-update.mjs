@@ -32,7 +32,9 @@ const says = (text, button) => window.waitForFunction(([wanted, press]) => {
 const closing = () => new Promise((resolve) => { app.once('close', resolve); });
 const turn = async (on) => {
   await window.click('#settings');
-  await window.setChecked('#updates', on);
+  assert.equal(await window.isChecked('#updates'), !on);
+  // Not setChecked: a choice that the disk refuses goes back at once.
+  await window.click('#updates');
   await see(`settings ${on ? 'on' : 'off'}`);
   await window.click('#options button:has-text("Close")');
 };
@@ -238,6 +240,9 @@ try {
   await see('fault').catch(() => {});
   throw error;
 } finally {
-  await app.close().catch(() => {});
+  // After a fault a question can be open that nobody answers.
+  const { pid } = app.process();
+  await Promise.race([app.close().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 10_000).unref(); })]);
+  try { process.kill(pid); } catch { /* it has ended */ }
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
