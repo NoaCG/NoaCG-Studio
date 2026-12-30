@@ -2170,9 +2170,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean, reset: Reset | null, writes: (write: Promise<void>) => void): Promise<PressDone | Queued> => {
     const candidateKeys = () => [...(sel.airCue ? p.candidateFields(sel.airCue) : []), ...p.airedCandidateFields(graphic)];
     // A countdown's minute counts by itself, so it goes without its length where a live candidate
-    // gives the length, or where this page knows neither the cue on air nor the length.
+    // gives the length, or where this page knows neither the cue on air nor the length. A shared
+    // length that is still empty is not known either: one more than nothing would end the count.
     const length = button.countLength;
-    if (length && (candidateKeys().includes(length) || (!bound[length] && !sel.airCue && baseOf(graphic, length, undefined) === undefined))) {
+    const notKnown = (key: string) => (bound[key] ? p.boundReady() && !String(p.boundNow(graphic)[key] ?? '').trim() : !sel.airCue && baseOf(graphic, key, undefined) === undefined);
+    if (length && (candidateKeys().includes(length) || notKnown(length))) {
       const { [length]: _own, ...adjust } = button.adjust ?? {};
       button = { ...button, adjust };
       movedList = movedList.filter((key) => key !== length);
