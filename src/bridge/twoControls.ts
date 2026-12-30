@@ -20,8 +20,8 @@
 // a button that only adds words to a box's text; what only shows with
 // two operators or after an output reloads; and whether the order that agrees is the one the operator
 // wanted. A button that shows the box's value another way (20C as 68F) is reported, and may be meant so.
-// A graphic none of whose boxes changes a text on the first Take, one whose texts could not be paired, and
-// one whose check ran out of time, are said to be not checked whole.
+// A clock drawn in parts, a graphic none of whose boxes changes a text on the first Take, texts that could
+// not be paired, and a check that ran out of time, are said to be not checked whole.
 
 import type { SpxField, SpxTemplate } from '../model/types';
 import { composeDocument } from '../preview/composeDocument';
