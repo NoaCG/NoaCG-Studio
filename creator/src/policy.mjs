@@ -48,6 +48,8 @@ export function noacgCall(call) {
   const raw = call.rawInput ?? {};
   // Antigravity has one tool for every server's tools, reported as a command.
   if (call.name === 'call_mcp_tool') return raw.ServerName === 'noacg' && raw.ToolName === 'noacg' ? raw.Arguments ?? {} : null;
+  // Grok too. It fills in `variant` itself.
+  if (raw.variant === 'UseTool') return raw.tool_name === 'noacg__noacg' ? raw.tool_input ?? {} : null;
   // Claude Code names the tool in its own field, with the plugin before it when the person has NoaCG's
   // own plugin. Codex names the server and the tool.
   const claude = call._meta?.claudeCode?.toolName;
@@ -63,7 +65,7 @@ export const commandOf = ({ command, cmd } = {}) => [command, cmd].flat().filter
 
 /** An agent makes a new picture with its own image model, on the person's subscription. Codex reports
  *  this under a fixed title, Antigravity under its tool's name. */
-export const makesPicture = (call) => call.name === 'generate_image'
+export const makesPicture = (call) => call.name === 'generate_image' || /^Image(Gen|Edit)$/.test(call.rawInput?.variant ?? '')
   || (call.kind === 'other' && call.title === 'Image generation' && !call.name && !call._meta?.claudeCode && !call.rawInput?.server);
 
 /** What an agent does on the web with its own tools, never with those of another server.
@@ -131,7 +133,7 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
-    const from = list(call.rawInput?.ImagePaths);
+    const from = [...list(call.rawInput?.ImagePaths), ...[call.rawInput?.image].flat().filter(Boolean)];
     return from.every((file) => insideProject(project, file))
       ? { allow: true, what: 'picture', why: 'a new picture' }
       : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };

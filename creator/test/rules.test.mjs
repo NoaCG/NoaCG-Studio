@@ -149,6 +149,34 @@ test('paid keys and other servers reach an agent only when the person chose that
   assert.deepEqual([hasKey(AGENTS.antigravity, { GEMINI_API_KEY: 'd' }), hasKey(AGENTS.codex, both), hasKey(AGENTS.antigravity, both), hasKey(AGENTS.antigravity, { GOOGLE_GEMINI_BASE_URL: 'b' })], [true, false, false, false]);
 });
 
+test('Grok is told at the start and at each change that it may not approve everything, and its key stays out', () => {
+  const { ownModes, env: always } = AGENTS.grok;
+  for (const auto of [false, true]) {
+    const { yoloMode, autoMode } = ownModes.start(auto);
+    assert.deepEqual([yoloMode, autoMode], [false, auto]);
+    const [method, { yolo_mode: yolo, auto_mode: on }] = ownModes.change(auto);
+    assert.deepEqual([method, yolo, on], ['_x.ai/yolo_mode_changed', false, auto]);
+  }
+  assert.equal(always.GROK_FOLDER_TRUST, '1');
+  const set = { XAI_API_KEY: 'a', GROK_CODE_XAI_API_KEY: 'b', GROK_DEPLOYMENT_KEY: 'c', GROK_XAI_API_BASE_URL: 'd', GROK_CLI_CHAT_PROXY_BASE_URL: 'e', GROK_AUTH_PROVIDER_COMMAND: 'f' };
+  assert.deepEqual(agentEnv({ ...set, GROK_HOME: '/g' }).removed, Object.keys(set));
+  assert.equal(agentEnv({ ...set, GROK_HOME: '/g' }).env.GROK_HOME, '/g');
+  // Only the key, and never another address or a program that hands out sign-ins.
+  assert.deepEqual(agentEnv(set, AGENTS.grok).removed, Object.keys(set).slice(2));
+});
+
+test('the tools of Grok are known by what its program says, not by a name that a model wrote', () => {
+  const project = fs.mkdtempSync(path.join(root, 'grok-'));
+  const uses = (tool_name, tool_input) => ({ kind: 'other', title: tool_name, rawInput: { variant: 'UseTool', tool_name, tool_input } });
+  const may = (call) => { const { what, allow } = decide(call, project); return [what, allow]; };
+  assert.deepEqual(may(uses('noacg__noacg', { command: 'validate', path: path.join(project, 'a') })), ['noacg', true]);
+  assert.deepEqual(may(uses('noacg__noacg', { command: 'validate', path: path.join(project, '..', 'a') })), ['noacg', false]);
+  assert.deepEqual(may(uses('noacg__noacg', { command: 'save' })), ['noacg', false]);
+  assert.deepEqual(may(uses('other__noacg', { command: 'validate' })), ['other', false]);
+  assert.deepEqual(may({ kind: 'other', rawInput: { variant: 'ImageGen', prompt: 'a cat' } }), ['picture', true]);
+  assert.deepEqual(may({ kind: 'other', rawInput: { variant: 'ImageEdit', prompt: 'a cat', image: [path.join(root, 'x.png')] } }), ['picture', false]);
+});
+
 test('Codex gets protection on Windows only where the person chose none', () => {
   const at = (name, text) => {
     const dir = path.join(root, name);
@@ -321,6 +349,8 @@ test('a plan and a key are told apart, and nothing else of the answer goes on', 
   // Both at once: the key pays.
   assert.equal(await says('codex', 'Logged in using ChatGPT\nLogged in using an API key'), 'key');
   assert.deepEqual(await Promise.all([says('codex', 'Logged in using ChatGPT'), says('codex', 'Not logged in'), says('codex', 'Logged in using an API key'), says('codex', 'error: unknown')]), [true, false, 'key', null]);
+  // Grok's program ends the same way in each case.
+  assert.deepEqual(await Promise.all([says('grok', 'You are logged in with grok.com.'), says('grok', 'You are not authenticated.'), says('grok', 'You are using XAI_API_KEY.'), says('grok', "Model 'mine' is using its own API key.")]), [true, false, 'key', 'key']);
   // Antigravity's program says it with its exit code, and an older one cannot be asked.
   const ends = (code, since) => readSignedIn({ signedIn: { args: ['-e', `process.exit(${code})`], since } }, process.execPath);
   assert.deepEqual([await ends(0, '1.0.0'), await ends(1, '1.0.0'), await ends(2, '1.0.0'), await ends(0, '999.0.0')], [true, false, null, null]);

@@ -1,4 +1,4 @@
-// The two agent programs: where the person's own copy is, whether it is new enough, and how it
+// The agent programs: where the person's own copy is, whether it is new enough, and how it
 // is started. Nothing here reads, stores or passes on a sign-in; the agent program does that.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -88,6 +88,40 @@ export const AGENTS = {
     asks: 'makes graphics and searches the web without asking. It asks before every command.',
     unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell which kind of account it is signed in with.',
   },
+  grok: {
+    id: 'grok',
+    name: 'Grok',
+    program: 'Grok Build',
+    command: 'grok',
+    minVersion: '1.0.122',
+    mode: 'ask',
+    auto: 'auto',
+    // It names no modes over ACP, and takes them in a way of its own. `yoloMode` is the one that approves everything:
+    // it is ruled out by name each time, because a person's own settings can start every conversation in it.
+    ownModes: {
+      // With the last one it waits for NoaCG's tools before the first message, for up to two minutes and not for two seconds.
+      start: (auto) => ({ yoloMode: false, autoMode: auto, startupHints: { deliveryTools: ['noacg__noacg'] } }),
+      change: (auto) => ['_x.ai/yolo_mode_changed', { yolo_mode: false, auto_mode: auto, permission_mode: auto ? 'auto' : 'ask' }],
+    },
+    keys: /^(XAI_API_KEY|GROK_CODE_XAI_API_KEY)$/i,
+    usesGit: true,
+    // Not the program that a terminal of the person's may share, whose settings are not known here.
+    args: ['--no-auto-update', 'agent', '--no-leader', 'stdio'],
+    // Hooks and outside tools that a project's folder brings along stay off unless the person trusted that folder in Grok.
+    env: { GROK_FOLDER_TRUST: '1' },
+    needs: 'Needs a paid Grok plan',
+    company: 'xAI',
+    uses: 'https://x.ai/legal/privacy-policy',
+    install: 'https://docs.grok.com/build/overview',
+    get: { win32: 'irm https://x.ai/cli/install.ps1 | iex', other: 'curl -fsSL https://x.ai/cli/install.sh | bash' },
+    update: 'grok update',
+    signIn: 'Open a terminal and run "grok login".',
+    ways: [{ name: 'Sign in', args: ['login'], is: true }],
+    // It ends with 0 in both cases, so its words count.
+    signedIn: { args: ['models'], yes: /You are logged in with/i, no: /not authenticated/i, key: /XAI_API_KEY|its own API key|deployment key/i },
+    asks: 'makes graphics, searches the web and runs commands that only look without asking. It asks before other commands.',
+    unprotected: 'A command that you allow can do anything your account can.',
+  },
 };
 
 /** The names of agents that Creator worked with once. Their chats are still there. */
@@ -105,11 +139,11 @@ export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' }
 
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
  *  another server, without a word. They reach an agent only when the person chose that for it. */
-export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AGY_ADC_AUTH|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
+export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AGY_ADC_AUTH|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK|XAI_API_KEY|GROK_\w*(API_KEY|DEPLOYMENT_KEY|EXTRA_AUTH_KEY|BASE_URL|MODELS_LIST_URL|WS_URL|GATEWAY_URL|PROXY_URL)|GROK_AUTH_PROVIDER_\w+)$/i;
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
-const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG)$/i;
+const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG|GROK_(AGENT|SESSION_ID|SANDBOX|DEFAULT_PERMISSION_MODE|LEADER_SOCKET))$/i;
 
 /** Creator signs in to NoaCG Studio by itself, in a folder of its own. */
 let signIns = null;
@@ -191,7 +225,7 @@ export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 
 
 function folders(env, home, windows) {
   const list = (env.PATH ?? env.Path ?? '').split(path.delimiter);
-  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin']) list.push(path.join(home, dir));
+  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin', '.grok/bin']) list.push(path.join(home, dir));
   if (windows) {
     if (env.APPDATA) list.push(path.join(env.APPDATA, 'npm'));
     // The makers' own installers add their folders to the PATH, which a program that runs already does not hear of.
@@ -271,7 +305,7 @@ export const untrusted = (project) => ({ projects: Object.fromEntries([...new Se
  *  told to use the person's own copy.
  *  @param {string} project the folder it will work in */
 export function launch(agent, file, project, env = agentEnv().env) {
-  if (!agent.adapter) return { ...startable(file, agent.args), env: {}, notes: [] };
+  if (!agent.adapter) return { ...startable(file, agent.args), env: agent.env ?? {}, notes: [] };
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);

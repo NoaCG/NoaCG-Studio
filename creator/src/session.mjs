@@ -185,14 +185,16 @@ export class AgentSession {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, ...(this.ask && { elicitation: { form: {} } }) },
       clientInfo: { name: 'noacg-creator', version: VERSION },
     });
-    this.agentVersion = hello.agentInfo?.version ?? null;
+    this.agentVersion = hello.agentInfo?.version ?? hello._meta?.agentVersion ?? null;
     const can = hello.agentCapabilities ?? {};
     this.#sees = can.promptCapabilities?.image === true;
     const { load, resume: goOn } = acp.methods.agent.session;
     const back = can.sessionCapabilities?.resume && (this.agent.resumes || !can.loadSession) ? goOn : can.loadSession ? load : null;
     if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
     this.#replaying = Boolean(resume);
-    const where = { cwd: this.project, mcpServers, ...this.agent.session };
+    const own = this.agent.ownModes;
+    // An agent with modes of its own is told at the start, in every case: without it the person's own settings count.
+    const where = { cwd: this.project, mcpServers, ...this.agent.session, ...(own && { _meta: own.start(this.auto) }) };
     const opened = resume
       ? await this.#ask(back, { ...where, sessionId: resume })
       : await this.#ask(acp.methods.agent.session.new, where);
@@ -200,8 +202,8 @@ export class AgentSession {
     this.sessionId = resume ?? opened.sessionId;
     this.models = modelsIn(opened?.configOptions);
     this.levels = levelsIn(opened?.configOptions);
-    this.mode = opened?.modes?.currentModeId ?? null;
-    this.#modes = opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
+    this.mode = own ? this.agent[this.auto ? 'auto' : 'mode'] : opened?.modes?.currentModeId ?? null;
+    this.#modes = own ? [this.agent.mode, this.agent.auto] : opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
     // Only an agent that continues a conversation may leave its modes out.
     if (this.#modes ? !this.#modes.includes(this.agent.mode) : !resume) throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
     await this.#useMode();
@@ -234,7 +236,8 @@ export class AgentSession {
     // Set first, so that a different mode that the agent reports after this is not lost.
     this.mode = modeId;
     try {
-      await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
+      if (this.agent.ownModes) await this.#agent.notify(...this.agent.ownModes.change(modeId === this.agent.auto));
+      else await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
     } catch (error) {
       this.mode = null;
       throw error;
@@ -336,6 +339,8 @@ export class AgentSession {
       // What it says about its modes is told by `autoMissing`.
       if (update.severity !== 'info' && !/^auto mode unavailable/i.test(update.title ?? '')) this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
     } else if (update.sessionUpdate === 'current_mode_update') {
+      // Of an agent with modes of its own this tells of something else, such as making a plan first.
+      if (this.agent.ownModes) return;
       this.mode = update.currentModeId;
       void this.#modeBack();
     } else if (update.sessionUpdate === 'config_option_update') {

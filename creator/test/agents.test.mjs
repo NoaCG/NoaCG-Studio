@@ -11,9 +11,9 @@ import { AGENTS, FORMER } from '../src/agents.mjs';
 const root = path.join(import.meta.dirname, '..');
 const NOT_OURS = /@anthropic-ai\/|claude-agent-acp|claude-agent-sdk|claude-code/i;
 
-test('the agents are Codex and Antigravity, and an earlier one has only its name left', () => {
-  assert.deepEqual(Object.keys(AGENTS), ['codex', 'antigravity']);
-  assert.deepEqual(Object.values(AGENTS).map(({ command }) => command), ['codex', 'agy']);
+test('the agents are Codex, Antigravity and Grok, and an earlier one has only its name left', () => {
+  assert.deepEqual(Object.keys(AGENTS), ['codex', 'antigravity', 'grok']);
+  assert.deepEqual(Object.values(AGENTS).map(({ command }) => command), ['codex', 'agy', 'grok']);
   assert.deepEqual(FORMER, { claude: 'Claude' });
 });
 
