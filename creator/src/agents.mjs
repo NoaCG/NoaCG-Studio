@@ -29,7 +29,7 @@ export const AGENTS = {
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
     usesGit: true,
-    needs: 'Needs a ChatGPT account, free or paid',
+    needs: 'Needs ChatGPT Plus or a larger plan',
     company: 'OpenAI',
     uses: 'https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance',
     install: 'https://learn.chatgpt.com/docs/codex/cli',

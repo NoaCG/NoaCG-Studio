@@ -569,8 +569,10 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   first message on the project stays with it until the person chooses another.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
-- **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
-  work ends. Before that the window says that the first version is on its way.
+- **No bare templates.** A new graphic comes on the picture when it is done: when the agent's work ends, or, of several
+  in one message, when the agent has looked at it and goes on with another. Until then it has a place of its own in
+  the row, with the drawing, and so has every message for a new graphic that waits. The person can go from one to the
+  other, and what they chose stays on the picture until all of it is done.
 - **Less thinking at a time.** One or two whole sentences, each long enough to read. All of it still opens afterwards.
 - **A spreadsheet for many values.** The agent offers one, makes it with the values that are there, connects it, and
   says what goes where. "Open" beside the table makes an Excel file of the person's own from it, in "Spreadsheets"

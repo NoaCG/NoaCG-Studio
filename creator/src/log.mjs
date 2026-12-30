@@ -25,7 +25,7 @@ const KNOWN = {
   agent: one(...Object.values(AGENTS).map(({ id }) => id)),
   how: one('end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'stopped', 'interrupted', 'refused', 'failed', 'done', 'trouble', 'warned', 'noticed', 'person', 'agent', 'asked', 'question', 'ran', 'thought', 'made', 'fresh', 'forgot'),
   came: one('done', 'fault', 'unfinished', 'unchecked'),
-  fault: one('limit', 'sign-in', 'long', 'busy', 'offline', 'slow', 'gone', 'disk', 'pays'),
+  fault: one('plan', 'limit', 'sign-in', 'long', 'busy', 'offline', 'slow', 'gone', 'disk', 'pays'),
   step: one('none', 'link', 'offered', 'fetching', 'ready'),
   kind: one('Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'TimeoutError', 'DOMException', 'DataCloneError', 'InvalidStateError', 'NetworkError', 'NotAllowedError', 'NotFoundError', 'NotReadableError', 'NotSupportedError', 'QuotaExceededError', 'SecurityError', 'RequestError'),
   code: (value) => CODES.has(value) || value === 'CHANGING' || form(/^ERR_[A-Z][A-Z0-9_]{1,60}$/)(value),

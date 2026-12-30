@@ -1440,11 +1440,18 @@ try {
   await until(async () => { larger = await size(); return larger > before * 1.1; }, true);
   await window.evaluate(async () => { for (let n = 0; n < 3; n += 1) { document.getElementById('larger').click(); await new Promise((resolve) => { setTimeout(resolve, n * 60); }); } });
   await until(async () => await size() > larger * 1.15, true);
+  // The graphic takes another typeface where it stands, without coming in anew.
+  // What was changed just before is on it first.
+  await window.waitForTimeout(1500);
+  await graphicFrame().locator('#f0').evaluate(() => { window.sameStart = true; });
+  const chosenAt = Date.now();
   await window.selectOption('#typeface', 'JetBrains Mono');
   await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).fontFamily.includes('JetBrains Mono') && document.fonts.check('20px "JetBrains Mono"')), true);
+  console.log(`Another typeface was on the picture after ${Date.now() - chosenAt} ms`);
   // The check that follows an edit writes the graphic's own control panel anew.
   await until(async () => fs.readFileSync(path.join(strap, 'controlpanel.html'), 'utf8').includes('Anna Virtanen'), true);
   await window.waitForTimeout(500);
+  assert.equal(await graphicFrame().locator('#f0').evaluate(() => window.sameStart), true);
   await see('3 edited');
   await tune(strap);
   assert.equal(await window.isVisible('#notice'), false);

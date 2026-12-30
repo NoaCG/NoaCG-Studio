@@ -380,7 +380,7 @@ const begun = (graphic) => view.show?.tiles.some(({ name, state }) => name === g
 /** The graphics on the picture. */
 const pictured = () => (together ? layers().map((one) => one.name) : [shown]);
 
-/** How it stands with the last message, for the picture: a first version must not look like the result. */
+/** How it stands with the last message, for the picture: a change that is not finished must not look like the result. */
 function standing() {
   const { state, entries, graphics } = view;
   const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble' || type === 'person');

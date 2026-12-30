@@ -19,7 +19,7 @@ import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Updates } from '../src/update.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, wearing, within } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';

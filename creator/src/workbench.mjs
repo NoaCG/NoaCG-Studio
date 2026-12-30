@@ -1177,7 +1177,7 @@ export class Workbench {
   setTypeface({ graphic, selector, family, wear = async () => false }) {
     return this.#edit(graphic, `Typeface: ${family}`, (folder, { stage }) => stage.shownAlready(graphic, async () => {
       await setTypeface(folder, selector, family, this.addTypeface);
-      return Boolean(await Promise.resolve(wear()).catch(() => false));
+      return Boolean(await (async () => wear())().catch(() => false));
     }));
   }
 
@@ -1468,6 +1468,8 @@ export class Workbench {
     if (this.#open !== open || open.leaving) return;
     // What a check writes would take away the steps that were undone.
     if (!open.history.steps.at(-1).now) return;
+    // Changes that come close together have each planned one, and only one that is known can be stopped.
+    this.#stopCheck(open);
     const stop = new AbortController();
     const wait = new Promise((resolve) => {
       const timer = setTimeout(resolve, after);

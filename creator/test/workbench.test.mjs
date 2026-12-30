@@ -131,6 +131,22 @@ test('an edit that was undone before its check is checked when it comes back', a
   assert.deepEqual([undo, redo], ['Text: Anna', null]);
 });
 
+test('a change does not wait for the check of the changes before it, also when those came close together', async () => {
+  let running = 0;
+  await open({ checkAfter: 100, validate: (folder, signal) => new Promise((resolve) => {
+    checked.push(path.basename(folder));
+    running += 1;
+    const end = (ok) => { running -= 1; resolve({ ok, output: '' }); };
+    const long = setTimeout(end, 3000, true);
+    signal.addEventListener('abort', () => { clearTimeout(long); end(false); });
+  }) });
+  await Promise.all(['A', 'An', 'Ann'].map((text) => bench.setText({ graphic: 'strap', selector: '#f0', text })));
+  await until(async () => running === 1);
+  const from = Date.now();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  assert.ok(Date.now() - from < 1500, `it took ${Date.now() - from} ms`);
+});
+
 test('undo and redo keep what still waits for its check, also after a restart', async () => {
   await open({ validate: async () => ({ ok: false, away: 'studio', output: '' }), againAfter: 5000 });
   const { id } = bench.project;

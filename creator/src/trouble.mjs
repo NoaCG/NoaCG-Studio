@@ -10,6 +10,8 @@ const NAMED = {
 /** ACP's own numbers: sign in first, and the one that both adapters use for a used up plan. */
 const CODES = { [-32000]: 'sign-in', [-32003]: 'limit' };
 const LIMIT = /usage limit|out of credit|credit balance|quota|billing|hit your (session|weekly|\w+) limit/i;
+/** Codex's words when the plan of the account does not hold it. A plan that holds it and is used up says so, as a limit. */
+const PLAN = /use codex with your chatgpt plan|usage.not.included|not (included|available) (in|on|with|for) your[^.]{0,40}\bplan/i;
 const OFFLINE = /ECONN(RE|ABORTED)|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|fetch failed|network (error|is unreachable)|socket hang up|connection (error|dropped|refused|reset|closed)|unable to connect|stream disconnected|error sending request|no internet/i;
 const WORDS = [
   [/ENOSPC|EDQUOT|no space left on|not enough space on the disk|disk (is )?full/i, 'disk'],
@@ -25,6 +27,7 @@ const WORDS = [
 ];
 const FULL = 'The disk of this computer is full, so nothing can be saved. Make room on it, then try again.';
 const PLAIN = {
+  plan: (name) => `Your plan does not include ${name}.${name === 'Codex' ? ' It needs ChatGPT Plus or a larger plan.' : ''} The project is safe. Change the plan, or go on with another agent.`,
   limit: (name) => `Your plan or credit for ${name} is used up for now. The project is safe. Go on when there is more, or with another agent.`,
   'sign-in': (name) => `${name} is not signed in.`,
   long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
@@ -42,14 +45,14 @@ export function inWords(error) {
   return error.message;
 }
 
-/** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|'slow'|'gone'|'disk'|null, text: string, details: string }} */
+/** @returns {{ kind: 'plan'|'limit'|'sign-in'|'long'|'busy'|'offline'|'slow'|'gone'|'disk'|null, text: string, details: string }} */
 export function plainly(name, error) {
   if (error.plain) return error.plain;
   const data = error.data ?? {};
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
   // A used up plan and a lost connection also come under the name of a short rush. Then only their words tell.
-  const kind = CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  const kind = (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
   return { kind, text: kind ? PLAIN[kind](name) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 

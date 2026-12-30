@@ -694,8 +694,10 @@ test('what the program of an agent says about itself is not taken for the agent,
 
 test('what an agent starts from is not shown before the agent looks at its own version', async () => {
   const seen = [];
+  const forming = new Set();
   let conversation = null;
   conversation = await talk('', { onChange: () => {
+    if (conversation?.state === 'working' && fs.existsSync(path.join(project, 'bracket')) && !conversation.begun.length) forming.add(conversation.forming.join());
     const file = path.join(project, 'bracket', 'index.html');
     const now = !conversation || !fs.existsSync(file) ? null : `${fs.readFileSync(file, 'utf8')} ${conversation.begun.length ? 'hidden' : 'shown'}`;
     if (now && now !== seen.at(-1)) seen.push(now);
@@ -706,6 +708,8 @@ test('what an agent starts from is not shown before the agent looks at its own v
   assert.equal(seen.find((one) => one.startsWith('<')), '<b>BLAND</b> hidden');
   assert.deepEqual(seen.filter((one) => one.endsWith('shown')), ['<b>OWN</b> shown']);
   assert.equal(seen.at(-1), '<b>OWN</b> shown');
+  // The person sees it when it is done, not when the agent looked at it once.
+  assert.ok(forming.has('bracket'));
 });
 
 test('what an agent thinks is shown as it comes, and never as its answer', async () => {

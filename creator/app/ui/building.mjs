@@ -1,4 +1,4 @@
-// The canvas while an agent works. Until the first version is there a drawing stands in its place, and turns into
+// The canvas while an agent works. Until a new graphic is done a drawing stands in its place, and turns into
 // it. After that it goes on around the graphic, which stays in sight. sketch.mjs draws; this decides what and when.
 import { creator } from './bridge.mjs';
 import { by, make } from './dom.mjs';
@@ -106,7 +106,7 @@ async function partsOf(name) {
   return before;
 }
 
-/** The first version is there: the drawing goes to its place and turns into it. */
+/** The graphic is there: the drawing goes to its place and turns into it. */
 async function arrive({ name, stamp, width }) {
   const mine = now;
   const { canvas } = mine;
