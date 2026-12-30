@@ -107,7 +107,21 @@ test('pick groups appear exactly on the boards whose declaration names a few-opt
   // The scorebugs' Goal presses (#3196) move one figure the same way, with no undo.
   for (const id of ['sb05', 'sb06', 'sb07', 'sb08', 'sb23', 'sb24']) steps[id] = 'step:f1:1 step:f3:1';
   for (const id of ['sb26', 'sb27', 'sb28']) steps[id] = 'step:f1:1,-1 step:f3:1,-1';
+  // A countdown's -1 min and +1 min move its length with the count, so a panel offers no second pair for it.
+  for (const id of ['gt01', 'gt02', 'gt05', 'gt06', 'gt07', 'gt08', 'gt09']) steps[id] = 'step:f1:-1,1';
+  for (const id of ['ss01', 'ss02', 'ss03', 'ss04']) steps[id] = 'step:f2:-1,1';
   assert.deepEqual(covered, steps);
+});
+
+test("a countdown's OGraf package offers +1 min with no length to fill in, and NoaCG still reads what it moves", async () => {
+  const { action, button } = await inPage([...SHARED, `export { buildOgrafManifest } from '${src('export/targets/ograf.ts')}';`, `export { ografContract } from '${src('control/ografContract.ts')}';`], () => {
+    const { CATALOG, buildOgrafManifest, ografContract } = window.NOACG_LIVE;
+    const timer = Object.values(CATALOG).flat().find((v) => v.id === 'gt05').create({});
+    const manifest = JSON.parse(JSON.stringify(buildOgrafManifest(timer)));
+    return { action: manifest.customActions.find((a) => a.id === 'addMinute'), button: ografContract(manifest).buttons.find((b) => b.event === 'addMinute') };
+  });
+  assert.equal(action.schema, null, 'a host that fills a form in would send the sample length');
+  assert.deepEqual(button.adjust, { f1: 1 });
 });
 
 test('the live card holds every control and figure once, and a row per team only where the declaration names the teams', async () => {

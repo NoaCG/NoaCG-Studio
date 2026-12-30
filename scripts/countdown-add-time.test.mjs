@@ -346,6 +346,34 @@ test('random presses, lengths, holds and rows: once the last length is in, the c
   }
 });
 
+test('random short counts that run out: a length typed after the presses gives that length less the time counted', () => {
+  let seed = 11;
+  const pick = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % n; };
+  for (let round = 0; round < 2000; round++) {
+    let box = 1 + pick(3);
+    const p = page({ minutes: String(box) });
+    p.run('startClock()');
+    let left = box * 60, counted = 0;
+    const trail = [box];
+    for (let i = 0; i < 10; i++) {
+      const what = pick(4);
+      if (what === 0) { const run = Math.min(left, 20); p.advance(20_000); left -= run; counted += run; trail.push('wait'); continue; }
+      const by = what === 1 ? 1 : -1;
+      box = Math.max(1, box + by);
+      press(p, by > 0 ? 'addClockMinute()' : 'removeClockMinute()', String(box));
+      left = Math.max(0, left + by * 60);
+      trail.push(by);
+    }
+    p.advance(6000);
+    const run = Math.min(left, 6); left -= run; counted += run;
+    const shown = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+    assert.equal(p.shows, shown(left), `round ${round}: ${trail}`);
+    if (!left) continue;                          // at 0:00 a length is shown, not counted
+    p.update('f1', String(box + 5));
+    assert.equal(p.shows, shown((box + 5) * 60 - counted), `round ${round}: ${trail}, then ${box + 5}`);
+  }
+});
+
 test('a carried length on a count to an end time moves the end by the minute alone', () => {
   const p = page({ target: '12:04' });
   p.run('startClock()');
