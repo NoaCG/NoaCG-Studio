@@ -290,6 +290,8 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   row up to now, so its count, holds and added minutes land where they had got to.
 - **So is a row lit by number** (#5172): the number means the list that stood there at the press, so
   the replay starts from the values at the play and the light is on before the next list comes.
+- **And so is an imported score board with no button that adds to a figure** (#5175): it lights the
+  figure that rose last, so each has to rise again in its turn.
 - **A log has an identity, and a new show starts a new one** (#4157, #4158). `log` in every relay
   answer is the time of the log's first row. A baseline from another log is ignored, and an open
   page that sees it change recovers from the new log, keeping its picture until that log plays or
