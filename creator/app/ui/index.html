@@ -25,7 +25,7 @@
 <main id="needed" hidden>
   <h2>Sign in to begin</h2>
   <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
-  <div id="browser" hidden><p>Creator checks each graphic in Google Chrome or Microsoft Edge. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
+  <div id="browser" hidden><p>Creator needs Google Chrome or Microsoft Edge to make graphics. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
   <p id="tip" role="status" hidden></p>
   <button id="without" class="quiet"></button>
   <p id="reaches" hidden></p>
@@ -59,7 +59,7 @@
         <button id="send" class="first" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
       </div>
     </form>
-    <div id="how"><span id="steps" role="radiogroup" aria-label="Permission for the agent's steps"><button type="button" role="radio" id="ask" title="It asks for your permission before it runs a command">Ask permission</button><button type="button" role="radio" id="auto" title="It works by itself, and asks only when a step looks risky">Auto</button></span><details id="rules"><summary><span></span> <u>More</u></summary><p></p></details></div>
+    <div id="how"><span id="steps" role="radiogroup" aria-label="Permission for the agent's steps"><button type="button" role="radio" id="ask" title="It asks for your permission before some steps. The line beside this says which">Ask permission</button><button type="button" role="radio" id="auto" title="It works by itself, and asks only when a step looks risky">Auto</button></span><details id="rules"><summary><span></span> <u>More</u></summary><p></p></details></div>
   </section>
   <div id="styles" popover><fieldset id="house"></fieldset></div>
   <div id="who" popover></div>
@@ -105,7 +105,7 @@
       <div id="studioplan" aria-live="polite"></div>
       <button type="button" id="openstudio" hidden></button>
     </section>
-    <section data-place="asitcame" hidden><h3></h3><p id="asitwas"></p><button type="button" class="first" id="asitcame">Save the file</button></section>
+    <section data-place="asitcame" hidden><h3></h3><p id="asitwas"></p><p id="asittyped" hidden>What you typed below the picture is only for looking at it here. The file keeps its own words.</p><button type="button" class="first" id="asitcame">Save the file</button></section>
     <section data-place="spx" hidden><h3>SPX</h3><p>All graphics with their rundown, as a ready SPX project. The README in it says where it goes.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
     <section data-place="casparcg" hidden><h3>CasparCG</h3><p><b class="which"></b> as a template for a CasparCG server. GETTING-ON-AIR.md in it says how to play it.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
     <section data-place="ograf" hidden><h3>OGraf</h3><p><b class="which"></b> for other playout programs that play OGraf.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>

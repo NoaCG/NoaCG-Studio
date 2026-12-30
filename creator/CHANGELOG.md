@@ -14,7 +14,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
-- What you type below a picture stays with the project, also after you close it.
+- What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works, a line above the message says for how long, and which graphic it changed last.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
@@ -33,7 +33,8 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Right-click to cut, copy and paste. Press Ctrl and + or − (⌘ on a Mac) to make everything in the window larger or smaller.
 - The window opens where you left it, and as large as it was. If it ever fails, it opens again by itself.
 - “Show folder” beside a project shows where its files are.
-- Closing while an agent works asks first.
+- Closing while an agent works asks first. When something could not be saved, as on a full disk, Creator says so before it closes, and you can try again.
+- Saving over an earlier file leaves that one as it was until the new one is complete.
 - Where you choose an agent, Creator says which company gets your messages, with a link to how it uses them.
 - When a new version is out, Creator says so and shows what is new in it. On Windows you press Update, and it installs when you close Creator. Settings has a switch that does this by itself. On a Mac the button opens the download page.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
@@ -42,6 +43,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
   adding to NoaCG need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.
+- It needs Google Chrome or Microsoft Edge to make graphics. Windows has Edge already. On a Mac, install one of them first.
 - It is not signed yet. Windows warns that it does not know the publisher, and Apple has not checked the Mac version. The guide says what to press.
 
 The guide, the known limits and how to report a fault: https://noacg.studio/creator
