@@ -2807,7 +2807,7 @@ function tabNamesOf(names, taken) {
   return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
 }
 function pressedFields(js) {
-  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
+  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}).filter((key) => key !== b.countLength))));
 }
 
 // src/model/deliveredData.ts
