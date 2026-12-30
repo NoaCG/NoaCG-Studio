@@ -272,7 +272,7 @@ export async function start(options = {}) {
       window.close();
     },
     report: async () => shell.openExternal(await whereTo('report', fetch)),
-    changes: async () => shell.openExternal(await whereTo('changes', fetch)),
+    whatsnew: async () => shell.openExternal(await whereTo('changes', fetch)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),

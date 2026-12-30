@@ -1272,8 +1272,8 @@ for (const what of Object.keys(pressed)) by(what).addEventListener('change', asy
   draw();
 });
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
-for (const what of ['getnewer', 'report', 'changes']) by(what).addEventListener('click', () => act(what));
-by('newin').addEventListener('click', () => act('changes'));
+for (const what of ['getnewer', 'report', 'whatsnew']) by(what).addEventListener('click', () => act(what));
+by('newin').addEventListener('click', () => act('whatsnew'));
 by('privacy').addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('newproject').addEventListener('click', () => askName(true));
