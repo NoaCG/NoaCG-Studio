@@ -3,27 +3,19 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hasPart } from './part.mjs';
-import { agentEnv, AS_NODE, findAgent, fits, hasKey, launch, noacgEntry, noLibrary, packageVersion, PAID, readVersion } from './agents.mjs';
+import { agentEnv, AS_NODE, findAgent, fits, hasKey, launch, noacgEntry, noLibrary, PAID, readVersion } from './agents.mjs';
 import { AgentSession } from './session.mjs';
 
-/** What a person reads before they get it: where it comes from and whose terms it has. */
-const PART = "Creator talks to Claude Code through a small part by Anthropic. It comes from npm once, about 1 MB, under Anthropic's terms";
-
-/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, get: string, part: boolean }>} `get` is the line that installs it in a terminal. `note` is no reason not to use it */
+/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, get: string }>} `get` is the line that installs it in a terminal. `note` is no reason not to use it */
 export async function look(agent) {
-  // scripts/package-window.mjs can leave out the part that an agent is connected through.
-  if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', missing: true, note: null, hasKey: false, help: '' };
   const found = await findAgent(agent);
   const { program = agent.name } = agent;
-  const part = Boolean(agent.part && found?.file && found.fit !== 'older' && !hasPart());
   return {
     id: agent.id,
     name: agent.name,
     version: found?.version ?? null,
     file: found?.file ?? null,
-    problem: !found ? `${program} is not installed` : found.fit === 'older' ? `${program} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${program} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : found.fit === 'slow' ? `${program} is on this computer, but it did not start in time` : part ? PART : null,
-    part,
+    problem: !found ? `${program} is not installed` : found.fit === 'older' ? `${program} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${program} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : found.fit === 'slow' ? `${program} is on this computer, but it did not start in time` : null,
     starting: found?.fit === 'slow',
     note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,
     hasKey: hasKey(agent),

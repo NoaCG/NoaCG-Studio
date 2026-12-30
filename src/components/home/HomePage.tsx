@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { afterPaint } from '../../app/afterPaint';
 import { useRouter, type Route } from '../../app/router';
 import { loadGraphics, type GraphicDoc } from '../../model/library';
 import { loadLooks } from '../../model/packets';
@@ -61,7 +62,12 @@ const REFRESH_EVERY_MS = 250;
  * sync). Rendered for `#/home[/<section>]`; browser Back/Forward walk it like any pages.
  * Retired section routes (`recent`, `controls`, old `#/package/*` links) land on the dashboard.
  */
-export default function HomePage({ route }: { route: Route }) {
+export default function HomePage({ route, frameFirst = false }: {
+  route: Route;
+  /** Opened by a press in the app: the bar and the nav are drawn first and the lists right after.
+   *  Building the cards inside the press kept the page being left on screen for the whole of it. */
+  frameFirst?: boolean;
+}) {
   const navigate = useRouter((s) => s.navigate);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The profile button (AuthStatus) renders, and carries Settings, only with a backend AND a
@@ -123,6 +129,8 @@ export default function HomePage({ route }: { route: Route }) {
   const videos = useMemo(() => listSavedVideoProjects(), [rev]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const personalCount = productions.filter((p) => !p.teamId).length;
+  const [listsDue, setListsDue] = useState(!frameFirst);
+  useEffect(() => (listsDue ? undefined : afterPaint(() => setListsDue(true))), [listsDue]);
 
   // A BROWSER THAT HAS NONE OF THE ACCOUNT'S LIBRARY YET is not an empty account. The first pass
   // on a new browser can take a minute for a real library, and "Nothing saved yet" through all of
@@ -230,8 +238,9 @@ export default function HomePage({ route }: { route: Route }) {
   /** What the main column shows. The arrival stands in for every view that would otherwise list
    *  the empty library; teams are fetched on their own, and brands are not what anybody signs in
    *  to find. */
-  const view: Section | 'dashboard' | 'arrival' =
-    arriving && section !== 'teams' && section !== 'looks' ? 'arrival' : (section ?? 'dashboard');
+  const view: Section | 'dashboard' | 'arrival' | null = !listsDue
+    ? null
+    : arriving && section !== 'teams' && section !== 'looks' ? 'arrival' : (section ?? 'dashboard');
 
   /** "Open" puts a graphic on its CONTROL page (preview + data + operating), from where "Edit
    *  graphic" reaches the new editor (docs/GOALS_ARCHIVE.md "Student release" step 4). */

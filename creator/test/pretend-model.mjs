@@ -1,5 +1,5 @@
-// A pretend model for the real Claude Code and Codex programs: it speaks both providers' streaming
-// APIs on this computer and knows the test's own messages. No account, no cost, no network.
+// A pretend model for the real Codex program: it speaks its provider's streaming
+// API on this computer and knows the test's own messages. No account, no cost, no network.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -36,28 +36,6 @@ function next(message, n, project, all) {
 
 const event = (response) => (type, data) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 
-function answerClaude(send, step, { body, request, id }) {
-  let tool = null;
-  if (step.noacg) tool = ['mcp__noacg__noacg', step.noacg];
-  else if (step.read) tool = ['Read', { file_path: step.read }];
-  else if (step.run) tool = ['Bash', { command: step.run, description: 'Runs it' }];
-  else if (step.outside) tool = ['Write', { file_path: step.outside, content: 'hello' }];
-  else if (step.edit) {
-    const [from, to] = step.change()[0];
-    tool = ['Edit', from.includes('STUDIO NEWS') ? { file_path: step.edit, old_string: 'STUDIO NEWS', new_string: 'CAMPUS NEWS', replace_all: true } : { file_path: step.edit, old_string: from, new_string: to }];
-  }
-  // Claude Code offers the tools of a server only after a search for them.
-  if (step.noacg && !body.includes('"tool_name":"mcp__noacg__noacg"') && !request.tools.some((one) => one.name === tool[0] && !one.defer_loading)) tool = ['ToolSearch', { query: 'select:mcp__noacg__noacg', max_results: 3 }];
-  send('message_start', { message: { id: `msg_${id}`, type: 'message', role: 'assistant', model: request.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-  send('content_block_start', { index: 0, content_block: tool ? { type: 'tool_use', id: `toolu_${id}`, name: tool[0], input: {} } : { type: 'text', text: '' } });
-  send('content_block_delta', { index: 0, delta: tool ? { type: 'input_json_delta', partial_json: JSON.stringify(tool[1]) } : { type: 'text_delta', text: step.say } });
-  if (step.endless) return false;
-  send('content_block_stop', { index: 0 });
-  send('message_delta', { delta: { stop_reason: tool ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
-  send('message_stop', {});
-  return true;
-}
-
 /** What Codex says when a script takes longer than it waits by itself, on a busy computer. The model then asks again. */
 const RUNNING = /Script running with cell ID (\S+)/;
 
@@ -89,14 +67,8 @@ function answerCodex(send, step, { project, id }) {
   return true;
 }
 
-/** What the real programs need to use the pretend model, with a home of their own. */
-export const pretendEnv = (id, address, home, config = {}) => (id === 'claude' ? {
-  CLAUDE_CONFIG_DIR: home,
-  ANTHROPIC_BASE_URL: address,
-  ANTHROPIC_API_KEY: 'not-a-real-key',
-  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-  DISABLE_AUTOUPDATER: '1',
-} : {
+/** What the real program needs to use the pretend model, with a home of their own. */
+export const pretendEnv = (address, home, config = {}) => ({
   CODEX_HOME: home,
   MODEL_PROVIDER: 'pretend',
   PRETEND_KEY: 'not-a-real-key',
@@ -109,14 +81,11 @@ export async function pretendModel(project) {
   const server = http.createServer((incoming, response) => {
     let body = '';
     incoming.on('data', (part) => { body += part; }).on('end', () => {
-      const claude = incoming.url.includes('/v1/messages');
-      const counting = incoming.url.includes('count_tokens');
-      if (counting || (!claude && !incoming.url.includes('/responses'))) {
+      if (!incoming.url.includes('/responses')) {
         response.writeHead(200, { 'content-type': 'application/json' });
-        return void response.end(JSON.stringify(counting ? { input_tokens: 10 } : { object: 'list', data: [], models: [] }));
+        return void response.end(JSON.stringify({ object: 'list', data: [], models: [] }));
       }
-      const request = JSON.parse(body);
-      const items = claude ? request.messages : request.input;
+      const { input: items } = JSON.parse(body);
       const texts = (content) => (typeof content === 'string' ? [content] : (content ?? []).map((part) => part.text ?? ''));
       let message = null;
       let at = -1;
@@ -125,15 +94,13 @@ export async function pretendModel(project) {
         if (known) [message, at] = [known, i];
       }
       const since = items.slice(at + 1);
-      const done = claude
-        ? since.filter((item) => item.role === 'assistant' && !JSON.stringify(item.content).includes('"ToolSearch"')).length
-        : since.filter((item) => /call_output$/.test(item.type) && !RUNNING.test(JSON.stringify(item.output))).length;
-      const running = !claude && RUNNING.exec(JSON.stringify(since.findLast((item) => /call_output$/.test(item.type))?.output ?? ''))?.[1].replace(/[^\w-].*/, '');
-      // Both programs also ask for a title of the conversation, without tools or with a text of their own.
-      const step = running ? { wait: running } : message && (!claude || request.tools?.length) ? next(message, done, project, body) : { say: '{"title":"Trial"}' };
+      const done = since.filter((item) => /call_output$/.test(item.type) && !RUNNING.test(JSON.stringify(item.output))).length;
+      const running = RUNNING.exec(JSON.stringify(since.findLast((item) => /call_output$/.test(item.type))?.output ?? ''))?.[1].replace(/[^\w-].*/, '');
+      // The program also asks for a title of the conversation, with a text of its own.
+      const step = running ? { wait: running } : message ? next(message, done, project, body) : { say: '{"title":"Trial"}' };
       const send = event(response);
       response.writeHead(200, { 'content-type': 'text/event-stream' });
-      if ((claude ? answerClaude : answerCodex)(send, step, { body, request, project, id: `${process.pid}_${count++}` })) response.end();
+      if (answerCodex(send, step, { project, id: `${process.pid}_${count++}` })) response.end();
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

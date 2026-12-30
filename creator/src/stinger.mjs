@@ -5,6 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inWords } from './check.mjs';
+import { replaceWhole } from './history.mjs';
 import { answerOf } from './studio.mjs';
 
 export const PROGRAMS = { obs: 'OBS', casparcg: 'CasparCG' };
@@ -81,12 +82,9 @@ export async function makeStinger({ folder, beside, file, size, program, rate, s
   if (signal?.aborted) return { ok: false, stopped: true, errors: [] };
   if (!told.ok) return { ok: false, ...refusal(told, sound) };
   // Whole or not at all: an earlier stinger of this name can be in use.
-  const part = `${file}.part`;
   try {
-    await fs.copyFile(out, part);
-    await fs.rename(part, file);
+    await replaceWhole(file, (name) => fs.copyFile(out, name));
   } catch (error) {
-    await fs.rm(part, { force: true }).catch(() => {});
     if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
     return { ok: false, errors: [`“${path.basename(file)}” cannot be written there. If ${PROGRAMS[program]} has an earlier one open, choose another name.`] };
   }

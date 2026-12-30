@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEPLOY_AFFECTING_SCRIPTS,
   DEPLOYED_BRIDGE_FILES,
+  DEPLOYED_VERSIONS,
   VITE_SERVE_ONLY_SCRIPTS,
   NEVER_DEPLOYED_DIRS,
   affectsDeployment,
@@ -27,6 +28,7 @@ import {
   changedFiles,
 } from './deploy-affecting-paths.mjs';
 import { importClosure } from './e2e-affected.mjs';
+import { TOOLS } from './changelog.mjs';
 import { loadUpdates } from './whats-new.mjs';
 
 test('maturity ignores older side-branch merges while genuine stale production still fails', () => {
@@ -98,7 +100,6 @@ test('documentation, contracts, tooling and tests are not', () => {
     'supabase/migrations/0052_x.sql',
     'cli/scripts/build-skill.mjs',
     'creator/app/main.mjs',
-    'creator/package.json',
     'companion-module/src/main.ts',
     'LICENSE',
   ]) {
@@ -134,7 +135,15 @@ test('the Bridge files the bundle holds are named, and none of them needs Node',
   assert.equal(affectsDeployment('cli/src/playout/server.ts'), false);
 });
 
-test('nothing the site is built from reads NoaCG Creator or the Companion module', () => {
+test('a new version of a tool builds, for /changelog, and notes that wait for one do not', () => {
+  for (const { file } of TOOLS) {
+    assert.equal(affectsDeployment(file), false, file);
+    assert.equal(DEPLOYED_VERSIONS.has(`${file.split('/')[0]}/package.json`), true, file);
+  }
+  for (const file of DEPLOYED_VERSIONS) assert.equal(affectsDeployment(file), true, file);
+});
+
+test('nothing the site is built from reads NoaCG Creator or the Companion module, but for the change lists', () => {
   // Both folders are denied. The day the site imports or copies a file of theirs, a change to it would never go live.
   const root = fileURLToPath(new URL('..', import.meta.url));
   const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'src', 'api', 'player-host', 'render-worker', 'packs', '*.html', 'vite.config.ts', 'package.json', 'vercel.json', ...DEPLOY_AFFECTING_SCRIPTS],
@@ -144,7 +153,7 @@ test('nothing the site is built from reads NoaCG Creator or the Companion module
   const path = /(?:['"`(]|(?:\.{1,2}\/)+)(?:creator|companion-module)\/[\w.*-]/;
   const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/https?:\/\/\S+/g, '');
   const readers = files.filter((file) => file !== 'scripts/deploy-affecting-paths.mjs' && statSync(join(root, file), { throwIfNoEntry: false }) && path.test(code(readFileSync(join(root, file), 'utf8'))));
-  assert.deepEqual(readers, [], 'reads a folder whose changes build no site (NEVER_DEPLOYED_DIRS)');
+  assert.deepEqual(readers, ['scripts/changelog.mjs'], 'reads a folder whose changes build no site (NEVER_DEPLOYED_DIRS)');
   for (const line of ["import x from '../../creator/src/a.mjs'", "readFileSync('companion-module/src/a.ts')"]) assert.match(line, path);
 });
 

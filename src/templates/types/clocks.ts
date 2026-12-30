@@ -20,7 +20,7 @@ import { ss01 } from '../startingSoon/ss01';
 import { ss02 } from '../startingSoon/ss02';
 import { ss03 } from '../startingSoon/ss03';
 import { ss04 } from '../startingSoon/ss04';
-import type { GraphicType, TypeGroup } from './graphicType';
+import type { GraphicType, TypeControlEvent, TypeGroup } from './graphicType';
 
 /** The pause/resume group, shared by both clock types. The two states carry a short dim/undim
  *  so the operator can SEE that the clock is held, and a call that does the holding. */
@@ -57,8 +57,8 @@ function clockGroup(): TypeGroup {
   };
 }
 
-/** +1 min / -1 min (#786): the time left moves, the count never restarts and the length field is
- *  left alone (templates/shared/clock.ts `addClockTime`). One group per button, each a single
+/** +1 min / -1 min (#786): the time left moves and the count never restarts
+ *  (templates/shared/clock.ts `addClockTime`); the length box moves with it (`minuteMoves`). One group per button, each a single
  *  state its press re-enters, so the call runs on every press the way a score board's point does,
  *  and the button never greys. Their own groups, because re-entering a pause-group state would
  *  replay its dim; ONE state each, because a group resting anywhere but its initial state has
@@ -83,11 +83,19 @@ export const minuteGroups = (): TypeGroup[] => [
   minuteGroup('removeTime', '−1 min', 'removeMinute', 'removeClockMinute'),
 ];
 
-const CLOCK_CONTROLS = [
+/** What the two presses do to the length, by its field's logical key, so the box beside them always
+ *  says what the graphic counts. −1 min stops at one minute: a length of 0 reads as no length, which
+ *  the next Take would count as five minutes. The count itself still goes down to 0:00. */
+export const minuteMoves = (length: string): Record<'removeMinute' | 'addMinute', Pick<TypeControlEvent, 'adjust' | 'min'>> => ({
+  removeMinute: { adjust: { [length]: -1 }, min: { [length]: 1 } },
+  addMinute: { adjust: { [length]: 1 } },
+});
+
+const CLOCK_CONTROLS: TypeControlEvent[] = [
   { event: 'pause', label: 'Pause clock', section: 'Clock', order: 1 },
   { event: 'resume', label: 'Resume clock', section: 'Clock', order: 2 },
-  { event: 'removeMinute', label: '−1 min', section: 'Clock', order: 3 },
-  { event: 'addMinute', label: '+1 min', section: 'Clock', order: 4 },
+  { event: 'removeMinute', label: '−1 min', section: 'Clock', order: 3, ...minuteMoves('minutes').removeMinute },
+  { event: 'addMinute', label: '+1 min', section: 'Clock', order: 4, ...minuteMoves('minutes').addMinute },
 ];
 
 /** COUNTDOWN / TIMER — 30 of the 60 formats need one (countdown, interval timer, round timer,

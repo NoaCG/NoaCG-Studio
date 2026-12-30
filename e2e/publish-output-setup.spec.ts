@@ -7,7 +7,7 @@
 // covers: e2e/_publish.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/{CueActions,ProductionShell}.tsx, src/components/home/useAudienceInbox.ts
-// covers: src/components/home/useProductionPublish.ts
+// covers: src/components/home/useProductionPublish.ts, src/app/afterPaint.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
@@ -20,7 +20,7 @@
 // production's switch; the switch changes no playback; the browser source and its template file sit
 // in the panel; the people links are under Setup › Links…; nothing in the UI unpublishes.
 import { publishProduction, setCasparSwitch } from './_publish';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Request, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { awaitDurableReady } from './_durable';
 import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
@@ -32,11 +32,11 @@ const choice=(profile:string,caspar=false)=>({v:1,destinations:[{id:'browser',pr
 const token=(id:string)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:id,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url'),Buffer.from('fixture-signature').toString('base64url')].join('.');
 type Backend = { defaults: Record<string,unknown>; failPublish:boolean; failDefault:boolean; published: Record<string,{id:string;slug:string;outputSlug:string;joinSlug:null;presenterSlug:null;output?:{ver?:unknown}}>; writes: number; preferences: string[]; failList?: number };
 function backend():Backend { return {defaults:{},failPublish:false,failDefault:false,published:{},writes:0,preferences:[]}; }
-async function account(page:Page,state:Backend) {
+async function account(page:Page,state:Backend,signedIn=true) {
   // Network-owned fake Auth/PostgREST. Uses the real auth seam and real publish serializer;
   // no production backend, account or stored upcoming production is touched.
   await standInBackendConfig(page, 'https://noacg-test.supabase.co');
-  await page.addInitScript(({id,access})=>{ if(window.top!==window || localStorage.getItem('sb-noacg-test-auth-token'))return; localStorage.setItem('sb-noacg-test-auth-token',JSON.stringify({access_token:access,refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:{id,aud:'authenticated',role:'authenticated',email:'fixture@example.test',user_metadata:{}}})); },{id:A,access:token(A)});
+  if(signedIn)await page.addInitScript(({id,access})=>{ if(window.top!==window || localStorage.getItem('sb-noacg-test-auth-token'))return; localStorage.setItem('sb-noacg-test-auth-token',JSON.stringify({access_token:access,refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:{id,aud:'authenticated',role:'authenticated',email:'fixture@example.test',user_metadata:{}}})); },{id:A,access:token(A)});
   await page.route('https://noacg-test.supabase.co/**',async r=>{
     const req=r.request(),url=new URL(req.url()),method=req.method();
     const bearer=req.headers().authorization?.split(' ')[1];
@@ -828,4 +828,132 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect(page.getByTestId('live-dock')).toBeVisible();
   await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
   await expect(page.getByTestId('dock-switch')).toHaveCount(0);
+});
+
+/** Hold the page's frames, and with `limit` also the 100 ms after which `afterPaint` starts without one. */
+async function holdFrames(page:Page) {
+  await page.addInitScript(()=>{
+    if(window.top!==window)return;
+    const w=window as unknown as {__hold:(limit:boolean)=>void;__release:()=>void};
+    const frame=window.requestAnimationFrame.bind(window),timer=window.setTimeout.bind(window);
+    let frames=false,limits=false,kept:(()=>void)[]=[];
+    window.requestAnimationFrame=cb=>{if(!frames)return frame(cb);kept.push(()=>frame(cb));return 0;};
+    window.setTimeout=((run:TimerHandler,ms?:number,...rest:unknown[])=>{
+      if(!limits||ms!==100||typeof run!=='function')return timer(run,ms,...rest);
+      kept.push(()=>timer(run,0,...rest));return 0;
+    }) as typeof window.setTimeout;
+    w.__hold=limit=>{frames=true;limits=limit;};
+    w.__release=()=>{frames=limits=false;const now=kept;kept=[];now.forEach(go=>go());};
+  });
+}
+const hold=(page:Page,limit=true)=>page.evaluate(on=>(window as unknown as {__hold:(limit:boolean)=>void}).__hold(on),limit);
+const release=(page:Page)=>page.evaluate(()=>(window as unknown as {__release:()=>void}).__release());
+/** A design edit of a published graphic: what only Publish changes sends. */
+async function editDesign(page:Page,id:string,mark:string) {
+  await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');const g=S.loadShows().find(x=>x.id===key.id)!.graphics[0];S.addGraphicToShow(key.id,{...g.template,name:g.name,css:`${g.template.css}\n/* ${key.mark} */`},{graphicId:g.graphicId??null});await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},{id,mark});
+}
+/** Every write of a published production, and every command, in the order the page sent them. */
+function sent(page:Page) {
+  const all:{what:'publish'|'command';body:string;id:string}[]=[];
+  page.on('request',(r:Request)=>{
+    const url=new URL(r.url()),body=r.postData()??'';
+    if(url.pathname.endsWith('/control_shows')&&/^(POST|PATCH)$/.test(r.method()))all.push({what:'publish',body,id:(url.searchParams.get('id')??'').replace('eq.','')});
+    else if(/\/rpc\/.*(send|command)/.test(url.pathname))all.push({what:'command',body,id:url.pathname});
+  });
+  return all;
+}
+
+// A PRESS ON PUBLISH IS ANSWERED BEFORE ITS WORK (docs/PLAYOUT_DASHBOARD.md §1b).
+test('Publish changes says Publishing before anything is sent, sends what is true when it starts, and holds up no Take or Out',async({page})=>{
+  const b=backend();await account(page,b);await holdFrames(page);const id=await seed(page);
+  await publishProduction(page);
+  await page.keyboard.press('Escape');
+  await editDesign(page,id,'before the press');
+  const press=page.getByTestId('production-publish-changes'),status=page.getByTestId('production-status');
+  // A sample name would make Take ask first.
+  await page.locator('.pd-cue').first().click();
+  await page.getByLabel('F0 · Name').fill('Ada Berg');
+  await expect(press).toBeEnabled();
+  const calls=sent(page),commands=()=>calls.filter(c=>c.what==='command').length;
+  await hold(page);
+  await press.click();
+  await expect(status).toContainText('Publishing…');
+  await editDesign(page,id,'in the wait');
+  await page.getByTestId('verb-take').click();
+  await expect.poll(commands).toBe(1);
+  await page.getByTestId('verb-out-all').click();
+  await expect.poll(commands).toBe(2);
+  expect(calls.filter(c=>c.what==='publish'),'nothing is published before the answer is drawn').toEqual([]);
+  // Text typed in the wait, released before its own save is due (300 ms).
+  await page.getByLabel('F0 · Name').fill('Grace Berg');
+  await release(page);
+  await expect(press).toHaveCount(0,{timeout:30_000});
+  await expect(status).not.toContainText('Publishing…');
+  const writes=calls.filter(c=>c.what==='publish');
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toContain('in the wait');
+  expect(writes[0].body).toContain('Grace Berg');
+});
+
+test('Publish starts on a page that draws no frames, and a failure gives the button back',async({page})=>{
+  const b=backend();await account(page,b);await holdFrames(page);const id=await seed(page);
+  await publishProduction(page);
+  await page.keyboard.press('Escape');
+  const press=page.getByTestId('production-publish-changes'),note=page.getByTestId('production-note'),calls=sent(page);
+  // Frames that never come: the limit starts it. Then hidden, which waits for neither.
+  await editDesign(page,id,'no frames');
+  await hold(page,false);await press.click();
+  await expect.poll(()=>calls.length,{timeout:30_000}).toBe(1);
+  await release(page);await expect(press).toHaveCount(0,{timeout:30_000});
+  await editDesign(page,id,'hidden');
+  await expect(press).toBeEnabled();
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});});
+  await hold(page);await press.click();
+  await expect.poll(()=>calls.length,{timeout:30_000}).toBe(2);
+  await page.evaluate(()=>{delete (document as unknown as {hidden?:boolean}).hidden;});
+  await release(page);await expect(press).toHaveCount(0,{timeout:30_000});
+  // Refused by the server, then broken on the page before anything is sent.
+  await editDesign(page,id,'refused');
+  b.failPublish=true;await press.click();
+  await expect(note).toContainText('Publish failed: Publish refused for test');
+  await page.getByTestId('production-status').click();
+  await expect(page.getByTestId('production-status-panel')).toContainText('The production did not publish');
+  await page.keyboard.press('Escape');
+  await expect(press).toBeEnabled();
+  b.failPublish=false;const before=calls.length;
+  await page.evaluate(()=>{const timer=window.setTimeout;Object.assign(window,{__mend:()=>{window.setTimeout=timer;}});window.setTimeout=((run:TimerHandler,ms?:number,...rest:unknown[])=>{if(ms!==100)return timer(run,ms,...rest);throw new Error('Broken before sending');}) as typeof window.setTimeout;});
+  await press.click();
+  await expect(note).toContainText('Publish failed: Broken before sending');
+  await page.evaluate(()=>(window as unknown as {__mend:()=>void}).__mend());
+  await expect(page.getByTestId('production-status')).not.toContainText('Publishing…');
+  await expect(press).toBeEnabled();
+  expect(calls).toHaveLength(before);
+});
+
+test('a first Publish pressed twice on the Audience page and then left publishes that production once',async({page})=>{
+  const b=backend();await account(page,b);await seedSettings(page);const bridge=await fakeBridge(page);await holdFrames(page);
+  const other=await seed(page),id=await seed(page);
+  await setCasparSwitch(page,true);
+  await page.goto('/app#/production/'+id+'/audience');
+  const calls=sent(page),press=page.getByTestId('join-publish');
+  await hold(page);
+  await press.click();await press.click();
+  await page.evaluate(to=>{location.hash='#/production/'+to;},other);
+  await expect(press).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await release(page);
+  await expect.poll(async()=>(await record(page,id)).hostedSlug,{timeout:30_000}).toBe('control-'+id);
+  expect(calls.filter(c=>c.what==='publish').map(c=>JSON.parse(c.body).id)).toEqual([id]);
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started','false');
+  expect((await record(page,other)).hostedSlug).toBeUndefined();
+  expect(bridge.actions).toEqual([]);
+});
+
+test('signed out, Publish opens the sign-in dialog and says nothing of publishing',async({page})=>{
+  const b=backend();await account(page,b,false);await seed(page);
+  const calls=sent(page);
+  await page.getByTestId('production-publish').click();
+  await expect(page.getByRole('dialog',{name:'Sign in'})).toBeVisible();
+  await expect(page.getByTestId('production-status')).not.toContainText('Publishing…');
+  expect(calls).toEqual([]);
 });

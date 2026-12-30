@@ -106,15 +106,23 @@ export function bootRead(session: PlayoutSession): LiveCueMap | Promise<LiveCueM
   return read.heard === undefined ? read.answered : read.heard;
 }
 
+/** Whether `bootOnAir` has anything to say: from the wire's start until the seed is in and the follow has
+ *  caught up, or the boot ended without either. It reads nothing, so any row heard may ask (#5181). */
+export function bootCatchingUp(session: PlayoutSession): boolean {
+  const read = bootReads.get(session);
+  return !!read && read.heard !== null && (!read.seeded || !!read.catchUp);
+}
+
 /**
  * What a Take on a shared layer counts as on air besides the marker while this session's wire
  * boots: `bootRead`, and from the answer until the follow caught up, the wait for the seed and the
  * rows after the resolve (heard into the page by then; what it returns is the moves of the rows the
- * page could not take). Null when no wire is booting.
+ * page could not take). Null when no wire is booting. Each call reads the log and is released after the
+ * one before it: only a Take asks here, anything else asks `bootCatchingUp`.
  */
 export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCueMap | null> | null {
   const read = bootReads.get(session);
-  if (!read) return null;
+  if (!read || !bootCatchingUp(session)) return null;
   const rows = (): LiveCueMap | Promise<LiveCueMap> => {
     if (!read.catchUp) return read.heard ?? {};
     // Each Take reads for itself (a row can land between two presses), and is released in press
@@ -125,8 +133,7 @@ export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCue
     return released;
   };
   if (read.heard === undefined) return read.answered.then((live) => (live === null ? null : rows()));
-  if (read.heard === null) return null;
-  return read.catchUp ? rows() : read.seeded ? null : read.heard;
+  return read.catchUp ? rows() : read.heard;
 }
 
 /** A press the boot held off the fast road has landed (#3140): read the rows after the resolve into

@@ -22,6 +22,7 @@ import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/produ
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { adjustedValue } from './adjustedValue.ts';
+import { countdownField } from './countdownField.ts';
 import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
@@ -95,7 +96,9 @@ export type { ControlButton } from '../blocks/animMachine';
  *  A graphic saved on an older control declaration gets today's buttons (controlUpgrades.ts). */
 export function eventButtons(js: string): ControlButton[] {
   const machine = parseAnimData(js)?.machine;
-  return machine ? machineControls(upgradeControls(machine, js)) : [];
+  if (!machine) return [];
+  const length = countdownField(js);
+  return machineControls(upgradeControls(machine, js)).map((b) => (length && b.adjust && length in b.adjust ? { ...b, countLength: length } : b));
 }
 
 export { adjustedValue };
@@ -912,10 +915,11 @@ export type ControlMessage =
   // `typed` (docs/work-specs/playout-ograf-controls/spec.md, E2.1): a foreign OGraf custom action's
   // typed arguments in E1's action envelope, naming this event; sent only to outputs that read it.
   | { t: 'event'; event: string; payload?: Record<string, string>; at?: number; typed?: TypedActionCall }
-  // `awards`: a score board's latched scoring rows (figure group -> field), from the report a
-  // reboot recovers (#1908); only a boot sends it, and a graphic without a score board ignores it.
+  // `awards`: a score board's latched scoring rows (figure group -> field), from the state a
+  // rebuilt graphic is put back to (#1908): a report at a boot, or an exported control panel's log
+  // (#5161). A graphic without a score board ignores it.
   // `lit`: whom a lit row's number found, and `count`: a countdown's count, put back the same way
-  // (#4760, #4174).
+  // (#4760, #4174); no control panel sends `count`.
   | { t: 'snap'; snap: Record<string, string> | null; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }
   | { t: 'hello' };
 

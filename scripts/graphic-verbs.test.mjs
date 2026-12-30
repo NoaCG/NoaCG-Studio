@@ -15,7 +15,8 @@ const { createGraphicVerbs } = await import('../src/control/graphicVerbs.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { withLiveCue } = await import('../src/control/liveCue.ts');
 const { OGRAF_STANDARD } = await import('../src/model/ografTyped.ts');
-const { beginBootRead } = await import('../src/control/sessionWire.ts');
+const { beginBootRead, bootCatchingUp, bootOnAir, startSessionWire } = await import('../src/control/sessionWire.ts');
+const { heldPressLanded } = await import('../src/control/commandRoads.ts');
 const { MIN_ATTEMPT_MS, RESEND_WINDOW_MS } = await import('../src/control/failedSends.ts');
 /** A vote follow's mark: its round and vote total (#3467). */
 const VOTE = { round: 'r1', total: 3 };
@@ -2805,6 +2806,40 @@ test('an event cannot move the aired candidate\'s field even when its cue is gon
   await r.verbs.event(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue: null }), { event: 'bump', adjust: { f1: 1 } });
   assert.equal(r.sends.length, 0);
   assert.deepEqual(r.notes, ['F1 shows a live candidate, so it comes from its source.']);
+});
+
+test('a minute press goes without its length where a candidate gives it, the cue on air is unknown or the shared one is empty, and with it otherwise (#5185)', async () => {
+  const add = { event: 'addMinute', adjust: { f1: 1 }, countLength: 'f1' };
+  // As controlModel.ts `pressSend` says it: a moved figure rides in the payload, and nothing moved sends none.
+  const pressSend = (button, bound, valueOf) => {
+    const fields = Object.fromEntries(Object.entries(button.adjust ?? {}).filter(([key]) => !bound[key]).map(([key, delta]) => [key, String(Number(valueOf(key) ?? 0) + delta)]));
+    return { payload: Object.keys(fields).length > 0 ? fields : undefined, fields, tree: [] };
+  };
+  const cases = [
+    [{ liveCue: { Strap: 'gone' }, airedFields: { Strap: ['f1'] } }, null, undefined],
+    [{ liveCue: { Strap: 'gone' } }, null, undefined],
+    [{ liveCue: { Strap: 'a' }, bound: { Strap: { f1: 'len' } } }, graphicCue('a', 'Strap'), undefined, []],
+    [{ liveCue: { Strap: 'a' }, bound: { Strap: { f1: 'len' } }, tree: { Strap: { f1: '5' } } }, graphicCue('a', 'Strap'), undefined, ['len']],
+    [{ liveCue: { Strap: 'gone' }, aired: { Strap: { f1: '5' } } }, null, { f1: '6' }],
+    [{ liveCue: { Strap: 'a' }, aired: { Strap: { f1: '5' } } }, graphicCue('a', 'Strap'), { f1: '6' }],
+  ];
+  for (const [setup, airCue, payload, moved = []] of cases) {
+    const r = rig({ ...setup, ioWith: { pressSend } });
+    const shared = [];
+    r.page.pressBound = async (presses) => {
+      shared.push(...presses.map((p) => p.path));
+      return true;
+    };
+    const pressing = r.verbs.event(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue }), add);
+    await settle();
+    assert.equal(r.sends.length, 1, JSON.stringify(setup));
+    const { event, payload: sent } = r.sends[0].batches.flat().at(-1).msg;
+    assert.deepEqual([event, sent], ['addMinute', payload], JSON.stringify(setup));
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await pressing;
+    assert.deepEqual(shared, moved, JSON.stringify(setup));
+    assert.deepEqual(r.notes, []);
+  }
 });
 
 // ── The live marker after presses that overtake and fail (#1696) ───────────────────────────────
@@ -6976,4 +7011,211 @@ test('a dashboard button: an Out the server refused as out of date says why and 
   assert.equal(b.said.length, 1);
   await b.press('c1', 500);
   assert.equal(r.sends.length, 2);
+});
+
+// ── Whether the page still catches up is asked without reading (#5181, evidence/fix-5181.md) ─────
+
+/** A real wire (./sessionWire.ts) booting for this rig, whose page hears rows through the real `heard`
+ *  and then moves its marker, on a numbered log the test writes. `reads`: every read of the log. */
+function bootingWire(r) {
+  const rows = [];
+  const reads = [];
+  const answers = { resolve: held(), reports: held(), history: held() };
+  const follows = [];
+  let gates = null;
+  const wirePage = new Proxy(
+    {
+      cues: () => [],
+      clocks: () => ({ clocks: new Map(), pairs: new Map() }),
+      selfClearing: () => new Map(),
+      describe: () => null,
+      hear: (items) => {
+        r.verbs.heard(items);
+        for (const { graphic, msg } of items) if (msg.t === 'cue') r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: withLiveCue(parts.air.liveCue, graphic, msg.cue) } }));
+      },
+    },
+    { get: (own, key) => own[key] ?? (() => undefined) },
+  );
+  const io = {
+    controlShowBySlug: () => answers.resolve.promise,
+    untilAnswered: (attempt) => attempt(),
+    bootMonitorReplay: () => answers.reports.promise,
+    hostedControlHistory: () => answers.history.promise,
+    followControlLog: (opts) => {
+      follows.push(opts);
+      return Promise.resolve(() => {});
+    },
+    controlPingSeq: async () => ({ ok: true, at: 0 }),
+    controlOutputSeenAt: async () => null,
+    createCueArmWire: () => ({ start: () => {}, row: () => {}, reset: () => {}, stop: () => {} }),
+    serverClock: { heard: () => {} },
+    appendLog: (now) => now,
+    setInterval: () => 0,
+    clearInterval: () => {},
+    setTimeout: () => 0,
+  };
+  const tail = async (after, epoch) => {
+    reads.push(after);
+    if (gates) await gates[reads.length - 1].promise;
+    return { epoch, rows: rows.filter((row) => row.seq > after) };
+  };
+  const stop = startSessionWire(r.session, io, { slug: 'slug-1', showId: 'show-1', page: () => wirePage });
+  return {
+    reads,
+    stop,
+    hear: (items) => wirePage.hear(items),
+    /** The first `count` reads answer when the test says so. */
+    hold: (count) => (gates = Array.from({ length: count }, held)),
+    commit: (graphic, msg) => rows.push({ id: 100 + rows.length, seq: 1 + rows.length, graphic, msg: { oid: `row-${rows.length}`, ...msg } }),
+    resolved: async (liveCue = {}) => {
+      answers.resolve.resolve({ ok: true, value: { id: 'show-1', liveCue, live: {}, lastEventId: 0, output: null, outputSeenAt: null, seq: { epoch: 'e1', from: 0, tail } } });
+      await settle();
+    },
+    unanswered: async () => {
+      answers.resolve.resolve({ ok: true, value: null });
+      await settle();
+    },
+    seeded: async () => {
+      answers.reports.resolve([]);
+      await settle();
+    },
+    // The wire leaves this error to the browser's console; here it would fail the test.
+    failed: async () => {
+      const listeners = process.listeners('unhandledRejection');
+      process.removeAllListeners('unhandledRejection');
+      const said = new Promise((resolve) => process.once('unhandledRejection', resolve));
+      const error = new Error('the reports could not be read');
+      answers.reports.reject(error);
+      assert.equal(await said, error);
+      for (const listener of listeners) process.on('unhandledRejection', listener);
+    },
+    follows: async () => {
+      answers.history.resolve([]);
+      await settle();
+      follows[0].onStatus({ status: 'SUBSCRIBED', everJoined: true });
+      return follows[0];
+    },
+  };
+}
+const caughtUp = (follow) => {
+  follow.onBusy(true);
+  follow.onLevel();
+  follow.onBusy(false);
+};
+
+test('#5181: hearing rows while the page catches up reads nothing; each landed send and each Take on a shared layer still reads once', async () => {
+  // Half of the rows are this page's own.
+  const r = rig({ liveCue: {}, ioWith: { sentHere: (msg) => Number(msg.oid.slice(4)) % 2 === 0 } });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const w = bootingWire(r);
+  for (let n = 0; n < 12; n += 1) for (const msg of [{ t: 'update', data: {} }, { t: 'play' }, { t: 'cue', cue: `c${n}` }]) w.commit(`Strap ${n}`, msg);
+  await w.resolved();
+  await w.seeded();
+  assert.deepEqual(w.reads, [], 'nothing asked yet');
+  heldPressLanded('show-1');
+  await settle();
+  assert.equal(w.reads.length, 1, 'the 36 rows it brought start no other');
+  assert.equal(Object.keys(r.liveCue()).length, 12, 'and they were heard');
+  // Another screen's Take of Bug: the Take on its layer reads for itself and takes it off.
+  w.commit('Bug', { t: 'play' });
+  w.commit('Bug', { t: 'cue', cue: 'b1' });
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.equal(w.reads.length, 2, 'one read for the Take');
+  assert.equal(r.log.filter(([k]) => k === 'send').at(-1)[1], 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  w.stop();
+});
+
+test('#5181: two Takes on one layer while the page catches up read once each and leave in press order, rows heard between them or not', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const w = bootingWire(r);
+  await w.resolved();
+  await w.seeded();
+  const [first, second] = w.hold(2);
+  const takes = [r.verbs.take(graphicCue('k1', 'Board'))];
+  await settle();
+  w.hear([{ graphic: 'Strap', msg: { t: 'play', oid: 'between-1' } }]);
+  w.hear([{ graphic: 'Strap', msg: { t: 'cue', cue: 's1', oid: 'between-2' } }]);
+  takes.push(r.verbs.take(graphicCue('k2', 'Board')));
+  await settle();
+  assert.equal(w.reads.length, 2, 'one read for each Take, none for the rows');
+  second.resolve();
+  await settle();
+  assert.equal(r.sends.length, 0, 'the later Take has its rows and waits for the earlier one');
+  first.resolve();
+  await settle();
+  const cues = r.sends.map((send) => send.batches.flat().find(({ graphic, msg }) => graphic === 'Board' && msg.t === 'cue').msg.cue);
+  assert.deepEqual(cues, ['k1', 'k2']);
+  for (const send of r.sends) send.answer.resolve({ ...noneLeft });
+  await Promise.all(takes);
+  assert.equal(r.liveCue().Board, 'k2');
+  w.stop();
+});
+
+test('#5181: All out while the page catches up takes off what another screen took and a read brought in', async () => {
+  const r = rig({ liveCue: {} });
+  const w = bootingWire(r);
+  w.commit('Strap', { t: 'play' });
+  w.commit('Strap', { t: 'cue', cue: 's1' });
+  await w.resolved();
+  await w.seeded();
+  heldPressLanded('show-1');
+  await settle();
+  // As the page draws its live layers from the marker.
+  r.page.liveLayers = Object.keys(r.liveCue()).map((graphic) => ({ graphic }));
+  void r.verbs.allOut();
+  await settle();
+  assert.match(r.log.filter(([k]) => k === 'send').at(-1)[1], /Strap:stop/);
+  w.stop();
+});
+
+test('#5181: another screen\'s Out counts from the end of the catch-up and not before, at every moment of the boot', async () => {
+  const stop = () => [{ graphic: 'Strap', msg: { t: 'stop', oid: 'x' } }];
+  const steps = {
+    'the resolve is out': [async () => {}, true],
+    'the resolve answered': [(w) => w.resolved(), true],
+    'the seed is in': [async (w) => { await w.resolved(); await w.seeded(); }, true],
+    'the follow joined and reads': [async (w) => { await w.resolved(); await w.seeded(); (await w.follows()).onBusy(true); }, true],
+    'the follow\'s read failed': [async (w) => { await w.resolved(); await w.seeded(); const f = await w.follows(); f.onBusy(true); f.onBusy(false); }, true],
+    'the follow caught up': [async (w) => { await w.resolved(); await w.seeded(); caughtUp(await w.follows()); }, false],
+    'no such production': [(w) => w.unanswered(), false],
+    'the wire stopped midway': [async (w) => { await w.resolved(); w.stop(); }, false],
+    'the start failed after the answer': [async (w) => { await w.resolved(); await w.failed(); }, false],
+  };
+  for (const [when, [reach, behind]] of Object.entries(steps)) {
+    const r = slowRig();
+    const w = bootingWire(r);
+    await reach(w);
+    assert.equal(bootCatchingUp(r.session), behind, when);
+    const take = r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+    await settle();
+    const reads = w.reads.length;
+    r.verbs.heard(stop());
+    await settle();
+    assert.equal(w.reads.length, reads, `${when}: hearing it reads nothing`);
+    assert.equal(bootOnAir(r.session) !== null, behind, `${when}: as a Take is told`);
+    await release(r);
+    r.sends.at(-1)?.answer.resolve({ ...noneLeft });
+    const took = await take;
+    assert.deepEqual([took.ok, took.stale === true, plays(r).length], behind ? [true, false, 1] : [false, true, 0], when);
+    w.stop();
+  }
+});
+
+test('#5181: this page\'s later Out ends a waiting Take while the page catches up too', async () => {
+  const r = slowRig();
+  const w = bootingWire(r);
+  await w.resolved({ Strap: 'c0' });
+  await w.seeded();
+  void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+  await settle();
+  void r.verbs.outGraphic('Strap');
+  await release(r);
+  assert.deepEqual(plays(r), []);
+  w.stop();
 });

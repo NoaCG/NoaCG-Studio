@@ -21,6 +21,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { wizardBrowserScript } from './wizard-load.mjs';
+import { withBundledPage } from './catalog-emit.mjs';
+import { installDrivenPage } from './driven-clock.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = (relative) => path.join(projectRoot, 'src', relative).replaceAll('\\', '/');
@@ -107,7 +109,21 @@ test('pick groups appear exactly on the boards whose declaration names a few-opt
   // The scorebugs' Goal presses (#3196) move one figure the same way, with no undo.
   for (const id of ['sb05', 'sb06', 'sb07', 'sb08', 'sb23', 'sb24']) steps[id] = 'step:f1:1 step:f3:1';
   for (const id of ['sb26', 'sb27', 'sb28']) steps[id] = 'step:f1:1,-1 step:f3:1,-1';
+  // A countdown's -1 min and +1 min move its length with the count, so a panel offers no second pair for it.
+  for (const id of ['gt01', 'gt02', 'gt05', 'gt06', 'gt07', 'gt08', 'gt09']) steps[id] = 'step:f1:-1,1';
+  for (const id of ['ss01', 'ss02', 'ss03', 'ss04']) steps[id] = 'step:f2:-1,1';
   assert.deepEqual(covered, steps);
+});
+
+test("a countdown's OGraf package offers +1 min with no length to fill in, and NoaCG still reads what it moves", async () => {
+  const { action, button } = await inPage([...SHARED, `export { buildOgrafManifest } from '${src('export/targets/ograf.ts')}';`, `export { ografContract } from '${src('control/ografContract.ts')}';`], () => {
+    const { CATALOG, buildOgrafManifest, ografContract } = window.NOACG_LIVE;
+    const timer = Object.values(CATALOG).flat().find((v) => v.id === 'gt05').create({});
+    const manifest = JSON.parse(JSON.stringify(buildOgrafManifest(timer)));
+    return { action: manifest.customActions.find((a) => a.id === 'addMinute'), button: ografContract(manifest).buttons.find((b) => b.event === 'addMinute') };
+  });
+  assert.equal(action.schema, null, 'a host that fills a form in would send the sample length');
+  assert.deepEqual(button.adjust, { f1: 1 });
 });
 
 test('the live card holds every control and figure once, and a row per team only where the declaration names the teams', async () => {
@@ -162,4 +178,58 @@ test('the live card holds every control and figure once, and a row per team only
   each(['full-court/Score and clock'], 'f0: f1 f6 f8 one1 two1 three1 less1 foul1 time1 | f2: f3 f7 f9 one2 two2 three2 less2 foul2 time2');
   each(['baseline-basketball/Baseline Scorebug'], 'f0: f1 f11 f13 home1 home2 home3 homeUndo | f2: f3 f12 f14 away1 away2 away3 awayUndo');
   assert.deepEqual(teams, expected);
+});
+
+test('every minute press and a typed length count when an output that starts again gets them all in one frame (#5185)', async () => {
+  const pack = JSON.parse(readFileSync(path.join(projectRoot, 'public/packs/election-night.noacgpack.json'), 'utf8')).graphics.find((g) => g.js.includes('function addClockTime('));
+  const drawn = readFileSync(path.join(projectRoot, 'e2e/fixtures/svg-corpus/illustrator-question-timer-board.svg'), 'utf8');
+  const specs = [['templates/catalog.ts', 'NOACG_CATALOG'], ['preview/composeDocument.ts', 'NOACG_COMPOSE'], ['assets/svgImport.ts', 'NOACG_SVG'], ['components/wizard/import/draft.ts', 'NOACG_DRAFT'], ['templates/importedDesign/svg.ts', 'NOACG_IMPORTED']].map(([rel, globalName]) => ({ entry: src(rel), globalName }));
+  const seen = await withBundledPage(specs, async (page) => {
+    await installDrivenPage(page);
+    return page.evaluate(async ({ pack, drawn }) => {
+      const out = [];
+      const imported = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(window.__importDraft(window.NOACG_SVG.importSvgMarkup(drawn))) });
+      const all = Object.values(window.NOACG_CATALOG.CATALOG).flat();
+      const designs = [['ss01', 'f2'], ['gt05', 'f1']].map(([id, field]) => [all.find((v) => v.id === id).create({}), field]);
+      for (const [template, field] of [...designs, [{ fields: [], ...pack, html: `<head></head>${pack.html}` }, 'f3'], [imported, 'f1']]) {
+        const w = await window.__mountDesign(template);
+        const left = () => w.eval('clockSecondsLeft');
+        w.update(JSON.stringify({ [field]: '5', ...(field === 'f3' ? { f2: '' } : {}) }));
+        w.play();
+        w.__advance(3000);
+        const before = left();
+        for (const [event, length] of [['addMinute', '6'], ['addMinute', '7'], ['removeMinute', '6'], ['addMinute', '7'], ['addMinute', '8']]) w.noacgDispatch(event, { [field]: length });
+        w.update(JSON.stringify({ [field]: '9' })); // typed right behind them
+        w.__advance(1000);
+        out.push([Math.round((left() - before) / 60), w.document.getElementById(field).textContent]);
+        // Presses without a length, as an outside controller sends them, keep their order too.
+        const alone = [['removeMinute', 'addMinute', 'addMinute'], ['pause', 'addMinute', 'resume', 'addMinute'], ['pause', 'resume', 'addMinute', 'addMinute']].map((presses) => {
+          const at = left();
+          for (const event of presses) w.noacgDispatch(event);
+          w.__advance(100);
+          return Math.round((left() - at) / 60);
+        });
+        // Right behind the Take they count where the count starts with it (gt05), not before it starts.
+        w.stop();
+        w.__advance(3000);
+        w.update(JSON.stringify({ [field]: '1' }));
+        w.play();
+        for (const event of ['addMinute', 'addMinute']) w.noacgDispatch(event);
+        w.__advance(3000);
+        const started = Math.ceil(left() / 60);
+        // A shared length: the presses are bare, and the rows with the new lengths land behind them.
+        const at = left();
+        for (const event of ['addMinute', 'addMinute']) w.noacgDispatch(event);
+        for (const length of ['2', '3']) w.update(JSON.stringify({ [field]: length }));
+        w.__advance(100);
+        const shared = Math.round((left() - at) / 60);
+        // Only the imported countdown has a Reset: from 3 minutes, Start and one more.
+        for (const event of template === imported ? ['reset', 'start', 'addMinute'] : []) w.noacgDispatch(event);
+        w.__advance(100);
+        out.push([...alone, started, shared, ...(template === imported ? [Math.ceil(left() / 60)] : [])]);
+      }
+      return out;
+    }, { pack, drawn });
+  });
+  assert.deepEqual(seen, [[4, '9'], [1, 2, 2, 1, 2], [4, '9'], [1, 2, 2, 3, 2], [4, '9'], [1, 2, 2, 1, 2], [4, '9'], [1, 2, 2, 1, 2, 4]]);
 });

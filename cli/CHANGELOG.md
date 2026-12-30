@@ -12,6 +12,9 @@ internal names.
 
 ## Unreleased
 
+- **Writing over an earlier file no longer puts that file at risk.** `pack --out`, `validate --zip` and `screenshot --out`
+  write the new file whole beside the earlier one, which then gives way. When the disk is full or another program holds
+  the earlier file open, it stays as it was and the command says what went wrong.
 - **A browser that hangs while it starts no longer holds a command for three minutes.** It is closed after 30 seconds and
   started once more, with a line that says so. If it stays silent for another minute, the command ends and says what to do.
 - **The next competitor also starts at their own time when the last clock ran out by itself.** On a clock with

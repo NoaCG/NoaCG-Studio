@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { askForNewer, PAGE, whereTo, compare as compareFor } from '../src/newer.mjs';
+import { compare as compareFor, filesOf, releasesOf, whereTo } from '../src/newer.mjs';
 
 const compare = (version, list) => compareFor(version, list, { platform: 'win32' });
 
@@ -37,18 +37,30 @@ test('a version counts only where it has a file for this computer', () => {
   assert.equal(compareFor('0.1.0', [release('0.4.0', { assets: [{ name: 'NoaCG-Creator-0.4.0-mac-universal.dmg' }] })], { platform: 'darwin', arch: 'x64' }).newer, '0.4.0');
 });
 
-test('no internet and an answer of another kind are no news', async () => {
-  const nothing = { newer: null, withdrawn: false };
-  assert.deepEqual(await askForNewer('0.1.0', async () => { throw new Error('ENOTFOUND'); }), nothing);
-  assert.deepEqual(await askForNewer('0.1.0', async () => ({ ok: false })), nothing);
-  assert.deepEqual(await askForNewer('0.1.0', async () => ({ ok: true, json: async () => ({ message: 'rate limit' }) })), nothing);
+test('no internet and an answer of another kind are no list', async () => {
+  assert.equal(await releasesOf(async () => { throw new Error('ENOTFOUND'); }), null);
+  assert.equal(await releasesOf(async () => ({ ok: false })), null);
+  assert.equal(await releasesOf(async () => ({ ok: true, json: async () => ({ message: 'rate limit' }) })), null);
+  assert.deepEqual(await releasesOf(async () => ({ ok: true, json: async () => [other] })), [other]);
 });
 
-test('faults and newer versions lead to the page of Creator, or on GitHub while that page is not there', async () => {
-  assert.equal(await whereTo('report', async () => ({ ok: true })), `${PAGE}#report`);
-  assert.equal(await whereTo('get', async () => ({ ok: true })), PAGE);
+test('a version installs by itself only with its installer and its proof, and never when it was withdrawn', () => {
+  const setup = { name: 'NoaCG-Creator-0.2.0-Setup.exe', browser_download_url: 'https://x.test/setup', size: 5 };
+  const proof = { name: 'NoaCG-Creator-0.2.0-Setup.exe.sigstore.json', browser_download_url: 'https://x.test/proof', size: 1 };
+  const whole = release('0.2.0', { assets: [proof, setup] });
+  assert.deepEqual(filesOf('0.2.0', [other, whole]), { name: setup.name, from: setup.browser_download_url, size: 5, proof: proof.browser_download_url });
+  for (const one of [{ ...whole, assets: [setup] }, { ...whole, assets: [proof] }, { ...whole, assets: [proof, { ...setup, name: 'NoaCG-Creator-0.1.0-Setup.exe' }] }, { ...whole, draft: true }, { ...whole, name: '(withdrawn)' }]) assert.equal(filesOf('0.2.0', [one]), null);
+  assert.equal(filesOf('0.3.0', [whole]), null);
+});
+
+test('faults, newer versions and what changed lead to the site, or to GitHub while the page is not there', async () => {
+  assert.equal(await whereTo('report', async () => ({ ok: true })), 'https://noacg.studio/creator#report');
+  assert.equal(await whereTo('get', async () => ({ ok: true })), 'https://noacg.studio/creator');
+  assert.equal(await whereTo('guide', async () => ({ ok: true })), 'https://noacg.studio/creator');
+  assert.equal(await whereTo('changes', async () => ({ ok: true })), 'https://noacg.studio/changelog#creator');
   for (const answer of [async () => ({ ok: false }), async () => { throw new Error('ENOTFOUND'); }]) {
     assert.match(await whereTo('report', answer), /^https:\/\/github\.com\/NoaCG\/NoaCG-Studio\/issues\/new/);
     assert.match(await whereTo('get', answer), /\/releases$/);
+    assert.match(await whereTo('changes', answer), /\/creator\/CHANGELOG\.md$/);
   }
 });

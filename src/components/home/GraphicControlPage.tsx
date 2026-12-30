@@ -402,6 +402,8 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const [aired, setAired] = useState(false);
   /** The entry Play, Update or an event put there last. */
   const airedEntry = useRef<string | null>(null);
+  /** The values on air, as the last Play, Update and presses sent them. */
+  const airedValues = useRef<Record<string, string>>({});
   /** The figures an ⚡ `adjust` press put on air while NO entry was active (a goal's +1 on a
    *  graphic with no entries): the next press counts from here rather than from the default
    *  again. Cleared by anything that airs a whole value set (Play, ✎ Update). */
@@ -489,13 +491,15 @@ export default function GraphicControlPage({ id }: { id: string }) {
   };
 
   const sendUpdate = (values: Record<string, string>) => {
-    press({ cmd: 'update', data: JSON.stringify(mergedValues(values)) });
+    airedValues.current = mergedValues(values);
+    press({ cmd: 'update', data: JSON.stringify(airedValues.current) });
     setAdjusted({});
   };
 
   const playEntry = (entry: ControlEntry | null) => {
     airedEntry.current = entry?.id ?? null;
-    press({ cmd: 'play', data: JSON.stringify(mergedValues(entry?.values ?? {})) });
+    airedValues.current = mergedValues(entry?.values ?? {});
+    press({ cmd: 'play', data: JSON.stringify(airedValues.current) });
     setAdjusted({});
     setAired(true);
   };
@@ -519,12 +523,16 @@ export default function GraphicControlPage({ id }: { id: string }) {
     // so a goal counts from something and a Reveal letter has a box to read.
     const counted = new Set([...movedKeys(b), ...sourceKeys(b)]);
     const payload = eventPayload(b, (key) => {
+      // On air a countdown's length counts from what was sent: its press is one minute of that
+      // count, and a length typed and not sent is not part of it.
+      if (playing && b.countLength === key && airedValues.current[key] !== undefined) return airedValues.current[key];
       const entryValue = active?.values[key];
       if (entryValue !== undefined) return String(entryValue);
       if (counted.has(key)) return adjusted[key] ?? descriptorByKey.get(key)?.defaultValue;
       return undefined;
     });
     press({ cmd: 'dispatch', event: b.event, payload: payload ?? {} });
+    Object.assign(airedValues.current, payload);
     for (const key of movedKeys(b)) {
       const value = payload?.[key];
       if (value === undefined) continue;

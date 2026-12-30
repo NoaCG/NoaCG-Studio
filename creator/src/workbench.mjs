@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { rules } from './agents.mjs';
+import { FORMER, rules } from './agents.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
@@ -62,6 +62,11 @@ export class Workbench {
   #newest = new Map(); // what the newest look found for each agent
   #looks = 0;
   #agent = null;
+  /** Whether this person worked with an agent that Creator does not have any more. Then no other one takes its place
+   *  unasked, because each sends the messages to another company. */
+  #left = false;
+  /** By project: the agent that such a person chose for it since the start. */
+  #picked = new Map();
   /** Told when no project is open. */
   #notice = null;
   #door = Promise.resolve();
@@ -85,9 +90,15 @@ export class Workbench {
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
-   *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
-  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, place: null, noAuto: {} };
+   *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export".
+   *  `instead`: the agent for new projects, from a person who was asked for one. */
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, updates: false, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
+  /** What the disk did not take yet, beside `#drafts`: whether it is the choices, the projects with a message that waits,
+   *  and the conversations of projects that were closed. */
+  #unchosen = false;
+  #owing = new Map();
+  #unkept = new Map();
 
   /**
    * @param {object} options
@@ -146,15 +157,20 @@ export class Workbench {
       sounds: this.#choices.sounds,
       // Which drawing stands on the canvas while an agent works, or none.
       building: this.#choices.building && (open?.look ?? this.#choices.look ?? LOOKS[0]),
+      updates: this.#choices.updates,
       place: this.#choices.place,
       agents: this.#agents.map((one) => {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
-        const { needs, ways = [] } = this.#about(one.id);
-        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
+        const { needs, company, uses, ways = [] } = this.#about(one.id);
+        return { ...one, needs, company, uses, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
+      // The person has to choose who goes on, and `name` is the agent that this project worked with. With `cut` there are
+      // messages that it did not answer.
+      choose: open && !this.#agent && this.#left ? this.#formerOf(open) : null,
+      former: FORMER,
       // Several agents can make the versions of one message.
       by: works ? talk.by : null,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
@@ -196,16 +212,20 @@ export class Workbench {
   /** The graphics that are shown, in the order of the show, and how far the show is. */
   async #showOf({ project, talk, stage, begun }, idle) {
     const rundown = await readRundown(project.folder).catch(() => null);
-    // While an agent works, what it only began is an empty place. Without a running order an older one stays.
-    const hidden = idle ? [] : rundown ? [...talk.begun, ...talk.bare] : talk.begun;
-    const graphics = this.#withVersions(stage.graphics).filter(({ name }) => !hidden.includes(name));
-    const tiles = strip(rundown, graphics, talk.bare);
+    // While an agent works, what it still makes is a place where that is seen, and what an earlier message only began is an
+    // empty one. Without a running order an older one stays.
+    const making = idle ? [] : talk.forming;
+    const known = this.#withVersions(stage.graphics).filter(({ name }) => idle || !rundown || making.includes(name) || !talk.bare.includes(name));
+    const graphics = known.filter(({ name }) => !making.includes(name));
+    const tiles = strip(rundown, known, talk.bare, making);
     const left = missing(tiles);
     const cues = graphics.filter(({ elsewhere }) => !elsewhere).map(({ name, title }) => [name, cuesOf(rundown, title)]).filter(([, all]) => all.length);
     return {
-      graphics: tiles.filter(({ name }) => name).map(({ name }) => graphics.find((one) => one.name === name)),
+      graphics: tiles.filter(({ name, state }) => name && state !== 'making').map(({ name }) => graphics.find((one) => one.name === name)),
       about: {
         tiles,
+        // A new one was asked for, and there is no sign of it yet.
+        ...(!idle && talk.awaited && !tiles.some(({ state }) => state === 'planned') && { awaited: true }),
         ...(cues.length && { cues: Object.fromEntries(cues) }),
         // While the project is being opened nobody knows yet what is missing.
         ...(rundown && begun && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
@@ -230,6 +250,9 @@ export class Workbench {
   /** Whether the project has one of those now. */
   #strange(open) { if (!open.project.elsewhere) return false; try { return Object.keys(this.#knownOf(open).elsewhere).length > 0; } catch { return Boolean(open.project.elsewhere); } }
 
+  /** Whether the end of the program would cut an agent off. One that ended with a question waits too, but not here. */
+  get cutsOff() { return this.#runs().some(({ work, state }) => work === 'working' || state === 'waiting'); }
+
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
    *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */
   #runs() {
@@ -242,29 +265,42 @@ export class Workbench {
     return [...alive, ...[...this.#ended].filter(([id]) => !this.#alive.has(id)).map(([id, one]) => ({ id, ...one, state: 'idle', here: false }))];
   }
 
-  async findAgents() {
+  /** What the person chose at an earlier start. */
+  async choicesRead() {
     // `keys` is from an earlier build. A yes there holds while there is a key.
     // Once: later the newest ones are here, and a read could come back with older ones.
     this.#read ??= fs.readFile(this.#choicesFile, 'utf8').then((text) => {
       const { keys = {}, ...said } = JSON.parse(text);
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
-    }).catch(() => { /* nothing chosen yet */ });
+    }).catch(() => { /* nothing chosen yet */ }).then(async () => {
+      const all = await this.projects.list({ removed: true }).catch(() => null);
+      this.#left = !all || Object.keys(this.#choices.pays).some((id) => !this.#about(id)) || all.some((project) => this.#formerIn(project));
+      // A new conversation takes the number away, so in the end only the chat can tell it.
+      if (this.#left) return;
+      const chats = await Promise.all(all.map(({ id }) => fs.readFile(this.#chatOf(id), 'utf8').catch(() => '')));
+      this.#left = chats.some((chat) => [...chat.matchAll(/"agent":\s*"([^"\\]+)"/g)].some(([, agent]) => !this.#about(agent)));
+    });
     await this.#read;
+    return this.#choices;
+  }
+
+  async findAgents() {
+    await this.choicesRead();
     // Two looks can run at the same time, as after a return to the window. For each agent the newest look counts.
     const look = this.#looks += 1;
-    const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true }); };
+    const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', starting: true }); };
     // One program that is slow to start does not keep the person from the others: after a while each one shows as
     // soon as it is found.
     let late = false;
     const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
     await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, get = '', version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, get = '', version, file = null, note = null, hasKey = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, part, missing, starting } });
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, starting } });
       if (late) { show(); this.#takeFound(); }
     })).finally(() => clearTimeout(soon));
     show();
@@ -276,8 +312,36 @@ export class Workbench {
   /** The one that works in a project, also while it still starts: no other one takes its place unasked. */
   #agentOf(project) { return this.#agents.find(({ id, problem, starting }) => id === project?.agent && (!problem || starting))?.id ?? null; }
 
+  #chatOf(id) { return path.join(this.projects.data, id, 'conversation.json'); }
+
+  /** Whether what is kept with a project names an agent that Creator does not have. */
+  #formerIn({ agent, sessions, models, modelNames }) { return [agent, ...Object.keys({ ...sessions, ...models, ...modelNames })].some((id) => id && !this.#about(id)); }
+
+  /** The agent that a project worked with last. */
+  #workedWith({ project, talk }) {
+    const own = project.agent ?? talk.entries.findLast((entry) => entry.agent)?.agent;
+    if (own) return own;
+    const all = Object.keys(project.sessions ?? {});
+    return all.find((id) => !this.#about(id)) ?? all[0] ?? null;
+  }
+
+  #formerOf(open) {
+    const id = this.#workedWith(open);
+    return { name: id && !this.#about(id) ? FORMER[id] ?? 'another agent' : null, cut: Boolean(open.talk.unanswered) };
+  }
+
+  /** The agent for the next message in a project, or in a new one. Null when the person has to choose. */
+  #agentFor(open, otherwise) {
+    const own = open && (this.#picked.get(open.project.id) ?? this.#workedWith(open));
+    // Its chat alone can tell it.
+    if (own && !this.#about(own)) this.#left = true;
+    if (!this.#left) return this.#agentOf(open?.project) ?? otherwise();
+    const id = own ?? this.#choices.instead;
+    return id && this.#about(id) ? id : null;
+  }
+
   #takeFound() {
-    this.#take(this.#agentOf(this.#open?.project) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
+    this.#take(this.#agentFor(this.#open, () => this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null));
     this.#takeSignedIn();
     this.onChange();
   }
@@ -328,7 +392,7 @@ export class Workbench {
    *  @param {string} [just] the one whose sign-in was opened last, when its program does not say what came of it */
   #takeSignedIn(just) {
     const { project, talk, jobs, sending } = this.#open ?? {};
-    if (this.#signedIn[this.#agent] !== false || !['account', undefined].includes(this.#pays(this.#agent)) || project?.agent || talk?.entries.length || jobs || sending) return;
+    if (this.#left || this.#signedIn[this.#agent] !== false || !['account', undefined].includes(this.#pays(this.#agent)) || project?.agent || talk?.entries.length || jobs || sending) return;
     const other = just ?? this.#agents.find((one) => !one.problem && this.#signedIn[one.id])?.id;
     if (other) this.#take(other);
   }
@@ -339,9 +403,15 @@ export class Workbench {
     this.#choices = { ...this.#choices, ...change };
     this.onChange();
     // One after the other: of two choices in the same instant the older one could be the last on the disk.
-    const kept = this.#keeping.then(() => writeWhole(this.#choicesFile, JSON.stringify(this.#choices)));
+    const kept = this.#keeping.then(() => this.#writeChoices());
     this.#keeping = kept.catch(() => { /* told to the one who chose */ });
     await kept;
+  }
+
+  async #writeChoices() {
+    this.#unchosen = true;
+    await writeWhole(this.#choicesFile, JSON.stringify(this.#choices));
+    this.#unchosen = false;
   }
 
   /** Whether agents review their own steps in this project: its own choice, or the one for all. Not beside a
@@ -363,7 +433,7 @@ export class Workbench {
   }
 
   /** Whether small messages come, or sounds, when an agent is done or waits, and whether the canvas moves while it works. */
-  async setNews(what, on) { if (['messages', 'sounds', 'building'].includes(what)) await this.#choose({ [what]: on }); }
+  async setNews(what, on) { if (['messages', 'sounds', 'building', 'updates'].includes(what)) await this.#choose({ [what]: on }); }
 
   async setPlace(place) { await this.#choose({ place }); }
 
@@ -537,7 +607,9 @@ export class Workbench {
   open(id) { return this.#through(() => (this.#open?.project.id === id ? null : this.#enter(id))); }
   /** Back to the list. An agent that works goes on. */
   close() { return this.#through(() => this.#leave()); }
-  /** Ends everything, before the window closes. What agents changed is kept. */
+  /** Ends everything, before the window closes. What agents changed is kept. It can be asked again: what the disk did
+   *  not take is tried once more then.
+   *  @returns {Promise<boolean>} whether everything is on the disk */
   async end() {
     await this.#writeDrafts();
     await this.#through(async () => {
@@ -545,11 +617,15 @@ export class Workbench {
       this.#leaveOwn();
       await this.own.photoshop.settled();
     });
+    for (const [id, talk] of this.#unkept) if (await talk.keep()) this.#unkept.delete(id);
+    await this.#keeping;
+    if (this.#unchosen) await this.#writeChoices().catch(() => { /* it stays unchosen */ });
     // The page can have said something meanwhile.
-    await this.#writeDrafts();
+    return await this.#writeDrafts() && !this.#unkept.size && !this.#unchosen;
   }
 
   async #enter(id) {
+    await this.choicesRead();
     await this.#leave();
     this.#ended.delete(id);
     if (this.#alive.has(id)) {
@@ -562,6 +638,14 @@ export class Workbench {
     const { project, history } = await this.projects.open(id);
     // What is known here is newer than the disk, where the last write may have failed.
     if (!this.#typed.has(id)) this.#typed.set(id, typedOf(project[REMEMBERED.typed]));
+    const { draft } = this.#drafts.get(id) ?? {};
+    if (draft !== undefined) project.draft = draft;
+    if (this.#owing.has(id)) {
+      project.later = this.#owing.get(id).later;
+      this.#owing.set(id, project);
+    }
+    const unkept = this.#unkept.get(id);
+    this.#unkept.delete(id);
     const open = { project, opened: randomUUID(), words: new Map(), goes: new Set(), stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
@@ -574,7 +658,8 @@ export class Workbench {
     open.talk = new Conversation({
       project: project.folder,
       history,
-      file: path.join(this.projects.data, id, 'conversation.json'),
+      file: this.#chatOf(id),
+      unkept: unkept?.entries,
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
       brought: (agent) => this.#brought(project, agent),
       undecided: ({ id }) => {
@@ -612,7 +697,7 @@ export class Workbench {
   #show(open) {
     this.#open = open;
     this.own.enter(open.project.id);
-    this.#take(this.#agentOf(open.project) ?? this.#agent);
+    this.#take(this.#agentFor(open, () => this.#agent));
     this.onChange();
   }
 
@@ -638,10 +723,12 @@ export class Workbench {
     this.#stopCheck(open);
     await open.line;
     await open.talk.close();
-    // A message that was on its way is kept instead of sent, and that is written before the end.
+    // A message that was on its way is kept instead of sent, and that is written before the end. One can follow another.
+    for (let last; last !== open.arriving;) { last = open.arriving; await last; }
     await open.delivery;
     await open.stage.close();
     this.#alive.delete(open.project.id);
+    if (!await open.talk.keep()) this.#unkept.set(open.project.id, open.talk);
   }
 
   /** Work with the agent. A project that nobody looks at is let go when the last of it is done. */
@@ -663,9 +750,16 @@ export class Workbench {
 
   async pickAgent(id) {
     if (!this.#agents.some((agent) => agent.id === id && !agent.problem)) return;
+    const open = this.#open;
+    // Signed in to it meanwhile, or not: this is the person's word, and counts also when it cannot be written.
+    // In a project where nothing was asked yet it is the answer for new ones, and the last one counts.
+    const anew = this.#left && open && !open.talk.entries.some(({ type }) => type === 'person') && !Object.keys(open.project.sessions ?? {}).length && !this.#formerIn(open.project);
+    if (this.#left && open) this.#picked.set(open.project.id, id);
     this.#take(id);
-    if (this.#open) await this.remember({ agent: id });
+    const kept = await Promise.allSettled([open && this.remember({ agent: id }), anew && this.#choose({ instead: id })]);
     this.onChange();
+    const wrong = kept.find(({ reason }) => reason);
+    if (wrong) throw wrong.reason;
   }
 
   async pickModel(value) {
@@ -691,6 +785,7 @@ export class Workbench {
 
   async newConversation() {
     const open = this.#need();
+    this.#mustKnow(this.#agent);
     const agent = this.#about();
     if (agent) await this.#job(open, () => open.talk.renew(agent));
   }
@@ -733,11 +828,14 @@ export class Workbench {
   remember(change) { return this.rememberFor(this.#need().project.id, change); }
   async rememberFor(id, change) {
     const project = this.#alive.get(id)?.project ?? {};
+    // Its list waits for the disk. Until this is written, the next write could take the changed list along.
+    const owed = this.#owing.get(id);
     const was = Object.fromEntries(Object.keys(change).map((key) => [key, project[key]]));
     Object.assign(project, change);
     try { return await this.projects.update(id, change); } catch (error) {
       // Not kept, as on a full disk. A message that waits must not be lost by that.
       for (const key of Object.keys(change)) if (project[key] === change[key]) project[key] = was[key];
+      if (owed && change.later) this.#owing.set(id, owed);
       throw error;
     }
   }
@@ -748,10 +846,18 @@ export class Workbench {
     this.onChange();
   }
 
-  #mustWork({ agent }) {
+  /** Nothing goes to an agent that nobody chose, or that Creator does not have any more. */
+  #mustKnow(agent, versions) {
+    if (this.#left && !this.#about(agent)) throw new Error('Choose an agent first.');
+    const gone = Array.isArray(versions) && versions.find((one) => !this.#about(one.agent));
+    if (gone) throw new Error(FORMER[gone.agent] ? `One version was for ${FORMER[gone.agent]}, which Creator does not work with. Take the message back and choose again.` : 'One of the agents cannot be used yet.');
+  }
+
+  #mustWork({ agent }, versions) {
+    this.#mustKnow(agent, versions);
     if (this.#usable(agent)) return;
     const one = this.#agents.find(({ id }) => id === agent);
-    throw new Error(!one?.starting ? 'No agent can be used yet.' : one.problem === STARTING ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : `${one.name} did not start in time. Press “Look again” in the settings, or choose another agent.`);
+    throw new Error(!one?.starting ? this.#left && one ? `${one.name} cannot be used now. ${one.problem}.` : 'No agent can be used yet.' : one.problem === STARTING ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : `${one.name} did not start in time. Press “Look again” in the settings, or choose another agent.`);
   }
 
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
@@ -763,21 +869,32 @@ export class Workbench {
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}, project = this.project?.id) {
     const open = this.#need();
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
-    this.#mustWork(open);
+    this.#mustWork(open, versions);
     if (!text.trim()) return;
     const { stops } = open;
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
+    // Until it is with the agent, or kept, the project does not end.
+    const { promise, resolve: arrived } = Promise.withResolvers();
+    open.arriving = Promise.all([open.arriving, promise]);
+    try { return await this.#bring(open, { text, points, versions, fresh, on, stops }, arrived); } finally { arrived(); }
+  }
+
+  async #bring(open, { text, points, versions, fresh, on, stops }, arrived) {
     // The list of a whole show waits for an answer, and this is it.
     const { listed } = open.talk;
     if (listed && !versions) {
       const material = await this.own.take(open.project);
-      if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
+      if (open.talk.listed === listed && !open.leaving) {
+        const answered = open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
+        arrived();
+        return answered;
+      }
       this.own.giveBack(material, open.project.id);
     }
     // It would go out without the file that it speaks of. The answer above does go: the file waits for the agent, and the agent for the answer.
-    if (this.#reads(open)) { this.#say(READING); return false; }
+    if (!open.leaving && this.#reads(open)) { this.#say(READING); return false; }
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -785,7 +902,7 @@ export class Workbench {
       open.taken = Promise.allSettled([open.taken, material]);
       await open.taken;
       const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), material: await material };
-      if (open.leaving) return this.#keep(open, message);
+      if (open.leaving) return this.#keep(open, message, true);
       // Stop was pressed after it was sent, while what is beside it was read.
       const halted = open.stops !== stops;
       if (halted || open.talk.state !== 'idle' || open.sending) {
@@ -793,23 +910,29 @@ export class Workbench {
         await this.rememberFor(open.project.id, { later: [...open.project.later ?? [], message] }).catch((error) => { open.goes.delete(message.id); throw error; });
         return this.onChange();
       }
-      await this.#deliver(open, message);
+      const delivery = this.#deliver(open, message);
+      arrived();
+      await delivery;
       await this.#sendLater(open);
     });
   }
 
-  /** A message that did not go out waits in its project. */
-  async #keep({ project }, message) {
-    project.later = [message, ...project.later ?? []];
-    await this.projects.update(project.id, { later: project.later });
+  /** A message that did not go out waits in its project: before the others, which are newer, or as the `newest`. */
+  async #keep({ project }, message, newest = false) {
+    const others = project.later ?? [];
+    project.later = newest ? [...others, message] : [message, ...others];
+    await this.projects.update(project.id, { later: project.later }).catch(() => {
+      this.#owing.set(project.id, project);
+      this.#say(this.#unsaved(this.#open?.project.id));
+    });
     this.onChange();
   }
 
   /** Sends a waiting message that a stop or a fault has held: now, or when its turn comes. */
   async sendWaiting(id) {
     const open = this.#need();
-    this.#mustWork(open);
     const message = open.project.later?.find((one) => one.id === id);
+    this.#mustWork(open, message?.versions);
     if (!message) return;
     if (open.sending || open.talk.state !== 'idle') { open.goes.add(id); return this.onChange(); }
     await this.#job(open, async () => {
@@ -850,9 +973,10 @@ export class Workbench {
 
   /** What to say where typed words wait for a disk that took no write. `id` is the project on the screen, if any. */
   #unsaved(id) {
-    const waiting = [...this.#drafts].filter(([, change]) => change[REMEMBERED.typed]).map(([of]) => of);
+    const waiting = [...new Set([...this.#drafts.keys(), ...this.#owing.keys()])];
     if (!waiting.length) return null;
-    return `What you typed ${id && !waiting.includes(id) ? 'in another project' : 'below the picture'} could not be saved. Is the disk full?`;
+    const where = id && !waiting.includes(id) ? 'in another project' : waiting.some((of) => this.#drafts.get(of)?.[REMEMBERED.typed]) ? 'below the picture' : 'in the chat';
+    return `What you typed ${where} could not be saved. Is the disk full?`;
   }
 
   #later(id, change) {
@@ -860,7 +984,8 @@ export class Workbench {
     this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
   }
 
-  /** Ends when all of them are on the disk, also those that an earlier call began with. */
+  /** Ends when all of them are on the disk, also those that an earlier call began with.
+   *  @returns {Promise<boolean>} false when one of these could not be written */
   #writeDrafts() {
     clearTimeout(this.#drafting);
     this.#drafting = null;
@@ -868,12 +993,16 @@ export class Workbench {
     this.#drafted = this.#drafted.then(async () => {
       const all = [...this.#drafts];
       this.#drafts.clear();
-      await Promise.allSettled(all.map(([id, change]) => this.projects.update(id, change).catch(() => {
-        if (!change[REMEMBERED.typed]) return;
-        // As on a full disk. The next write takes them along, and the last one is when Creator closes.
-        this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
-        this.#say(this.#unsaved(this.#open?.project.id));
-      })));
+      let kept = true;
+      // As on a full disk. The next write takes them along, and the last one is when Creator closes.
+      const waits = () => { kept = false; this.#say(this.#unsaved(this.#open?.project.id)); };
+      await Promise.allSettled([
+        ...all.map(([id, change]) => this.projects.update(id, change).catch(() => { this.#drafts.set(id, { ...change, ...this.#drafts.get(id) }); waits(); })),
+        // The list as it is now: a message that was sent or taken back since does not return.
+        // One that changed while it was written, as when a failed take back returns it, is written once more.
+        ...[...this.#owing].map(([id, project]) => { const { later } = project; return this.projects.update(id, { later }).then(() => { if (this.#owing.get(id) === project && project.later === later) this.#owing.delete(id); }, waits); }),
+      ]);
+      return kept;
     });
     return this.#drafted;
   }
@@ -944,6 +1073,11 @@ export class Workbench {
       await open.line;
       const waited = project.later?.some(({ id }) => id === message.id);
       if (open.leaving) return void (waited || await this.#keep(open, message));
+      try { this.#mustKnow(agent?.id, versions); } catch (error) {
+        // It stays where it was, and so does what is beside it.
+        if (!waited && material) this.own.giveBack(material, project.id);
+        throw error;
+      }
       if (waited) await this.rememberFor(project.id, { later: project.later.filter(({ id }) => id !== message.id) });
       open.goes.delete(message.id);
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
@@ -1039,8 +1173,12 @@ export class Workbench {
     });
   }
 
-  setTypeface({ graphic, selector, family }) {
-    return this.#edit(graphic, `Typeface: ${family}`, (folder) => setTypeface(folder, selector, family, this.addTypeface));
+  /** @param {() => Promise<boolean>} [change.wear] shows it on the picture at once. Otherwise the picture loads again */
+  setTypeface({ graphic, selector, family, wear = async () => false }) {
+    return this.#edit(graphic, `Typeface: ${family}`, (folder, { stage }) => stage.shownAlready(graphic, async () => {
+      await setTypeface(folder, selector, family, this.addTypeface);
+      return Boolean(await (async () => wear())().catch(() => false));
+    }));
   }
 
   setSize({ graphic, selector, pixels }) {
@@ -1330,6 +1468,8 @@ export class Workbench {
     if (this.#open !== open || open.leaving) return;
     // What a check writes would take away the steps that were undone.
     if (!open.history.steps.at(-1).now) return;
+    // Changes that come close together have each planned one, and only one that is known can be stopped.
+    this.#stopCheck(open);
     const stop = new AbortController();
     const wait = new Promise((resolve) => {
       const timer = setTimeout(resolve, after);

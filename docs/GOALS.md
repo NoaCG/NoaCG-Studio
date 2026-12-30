@@ -149,8 +149,8 @@ control (4); 6 OGraf and EBU (6). List order is not rank.
 - **Why:** a graphic is worth something only on air, wherever the production runs, and a group must
   be able to prepare and run one production without one person being a single point of failure.
 - **Desired state:** one reliable production workflow (rundown, cues, control panel, basic media)
-  that plays out to every environment the production uses. No player is preferred forever. A
-  production and its rundown belong to the team, not to one account.
+  that plays out to every environment the production uses; no player is preferred forever. It belongs
+  to the team, not to one account. Every click on it answers in under 40 ms (`PLAYOUT_DASHBOARD.md` §1b).
 - **Current state:** CasparCG with NoaCG Bridge is production-proven and the main production path;
   Bridge cues the server's clips from the rundown, with the owner's real-production check open. OBS
   and browser sources are proven; in a real vMix 29 a NoaCG output ran a three-layer production

@@ -13,6 +13,7 @@ import { serveFiles } from './ografBench.js';
 import { UsageError } from './output.js';
 import { parseOps, type FrameOp } from './screenshot.js';
 import { packageEntries } from './workspace.js';
+import { writeWholeFile } from './wholeFile.js';
 
 const PANEL = 'controlpanel.html';
 /** The panel's card is 640 px wide at most. */
@@ -93,7 +94,7 @@ export async function shootPanel(
       // The shutter itself waits for fonts.
       own.unbroken();
       await fs.mkdir(path.dirname(outPath), { recursive: true });
-      await fs.writeFile(outPath, image);
+      await writeWholeFile(outPath, image);
       return { ran: ops.map(opName), greyed, numbers, notes };
     };
     return await withTimeout(run(), 60_000 + wait, 'the control panel', () => own.close());

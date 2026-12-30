@@ -32,8 +32,9 @@ test('an agent operates a published production on air, and nothing airs that nob
   const origin = baseURL!.replace(/\/+$/, '');
   const work = await mkdtemp(path.join(os.tmpdir(), 'noacg-on-air-e2e-'));
   // A build of its own, inside cli/ for its dependencies: other specs build theirs beside it.
+  // Its types are checked where the CLI's own packages are installed (ci.yml); the Bridge's need some that are not here.
   const cli = path.join(ROOT, 'cli', 'dist-e2e', 'on-air');
-  const built = spawnSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', path.join(ROOT, 'cli', 'tsconfig.json'), '--outDir', cli], { cwd: ROOT, encoding: 'utf8' });
+  const built = spawnSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', path.join(ROOT, 'cli', 'tsconfig.json'), '--noCheck', '--outDir', cli], { cwd: ROOT, encoding: 'utf8' });
   expect(built.status, built.stdout).toBe(0);
 
   const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });

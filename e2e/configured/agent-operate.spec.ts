@@ -24,14 +24,14 @@ test.skip(!haveCreds || !haveServiceKey, 'needs the test account and the service
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** A build of this spec's own: `agent-access.spec.ts` deletes and rebuilds `cli/dist`, and the two can
- *  run at once from one checkout (scripts/configured-lanes.mjs). */
+ *  run at once from one checkout (scripts/configured-lanes.mjs). Types are checked in ci.yml, not here. */
 const CLI_DIR = path.join(ROOT, 'cli', 'dist-e2e');
 const CLI = path.join(CLI_DIR, 'index.js');
 
 test('an agent is allowed on the page, plays a rehearsal, and is stopped', async ({ page, baseURL }) => {
   test.setTimeout(420_000);
   const origin = baseURL!.replace(/\/+$/, '');
-  const built = spawnSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', path.join(ROOT, 'cli', 'tsconfig.json'), '--outDir', CLI_DIR], { cwd: ROOT, encoding: 'utf8' });
+  const built = spawnSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', path.join(ROOT, 'cli', 'tsconfig.json'), '--noCheck', '--outDir', CLI_DIR], { cwd: ROOT, encoding: 'utf8' });
   expect(built.status, built.stdout).toBe(0);
 
   const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });

@@ -346,9 +346,27 @@ function look(selector) {
     // A size that the graphic sets itself, to make a text fit, cannot be set from outside.
     size: element.style.fontSize || !plain ? null : Math.round(Number.parseFloat(style.fontSize) / factor),
     typeface: style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''),
+    shows: element.hasAttribute('data-count') ? null : (element.textContent ?? '').replace(/\s+/g, ' ').trim(),
   };
 }
 export const measure = (selector) => `(${look})(${written(selector)})`;
+
+/** Takes the stylesheet of a graphic as its file is now, in place of the one it began with, so that it need not begin
+ *  again. False when the page has no such stylesheet, or the typeface did not come. */
+async function wear(family) {
+  const old = [...document.querySelectorAll('link[rel~=stylesheet]')].find(({ href }) => new URL(href).pathname.endsWith('/css/template.css'));
+  if (!old) return false;
+  const next = old.cloneNode();
+  const address = new URL(old.href);
+  address.searchParams.set('creator', Date.now());
+  next.href = address.href;
+  const late = new Promise((resolve) => { setTimeout(resolve, 3000, false); });
+  const there = await Promise.race([new Promise((resolve) => { next.onload = () => resolve(true); next.onerror = () => resolve(false); old.after(next); }), late]);
+  if (!there) { next.remove(); return false; }
+  old.remove();
+  return Promise.race([document.fonts.load(`40px "${family}"`).then((faces) => faces.length > 0, () => false), late]);
+}
+export const wearing = (family) => `(${wear})(${written(family)})`;
 
 /** Remembers whether the last click was one that adds to what is selected: the preview does not tell.
  *  And a drag over the graphic is a box, which the window draws. */

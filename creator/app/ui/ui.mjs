@@ -24,14 +24,18 @@ const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 let view = null;
 let shown = null; // the graphic on the picture, or the one whose fields are shown
 let seen = null; // the graphics that were there last time
-let stays = null; // the message during which the person chose what is on the picture, 'next' for one that is not there yet
+let stays = null; // true while the picture stays what the person chose during work, then the last message until there is another one
 let brought; // the last message whose changed graphic came to the front
 let together = false; // all graphics are on the picture
 let blank = null; // an empty canvas beside graphics: 'new' until its message is sent, then 'sent'
+let place = null; // { key, text }: the place on the picture of a graphic that is still being made, by one of `placesNow`
+const unseen = new Set(); // graphics that were done while another one was on the picture
+let came = null; // the graphic that took its place on the picture just now
+let finished = false; // an agent works, and what it made was not told of yet
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
-const pressed = { messages: null, sounds: null, building: null }; // the last press, until a view shows it
+const pressed = { messages: null, sounds: null, building: null, updates: null }; // the last press, until a view shows it
 
 /** Every message names the project that it is for, also one that a button writes. */
 const named = (text, points = [], versions = false, canvas = {}) => [text, points, versions, canvas, project];
@@ -100,7 +104,7 @@ const titleOf = (name, titles) => {
 const listOf = (names) => new Intl.ListFormat('en').format(names);
 /** The three versions of a message, and who makes them when that was chosen. */
 const threeOf = (versions) => (Array.isArray(versions) ? `3 versions: ${versions.map(({ agent, model }) => { const one = view.agents.find(({ id }) => id === agent); return one?.offers?.find(({ value }) => value === model)?.name ?? agentName(agent); }).join(', ')}` : '3 versions');
-const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? 'The agent';
+const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? view.former[id] ?? 'The agent';
 const did = (path, text, how = '') => make('div', { class: `did ${how === true ? 'bad' : how}` }, icon(path), make('span', {}, text));
 
 /** The little formatting that agents use in an answer. Nothing in it is ever run as HTML. */
@@ -314,7 +318,11 @@ function trouble(entry, _open, last) {
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
       // Of several agents the others may have made theirs.
-      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, again.versions, { fresh: again.fresh, on: again.on }) }, 'Try again')));
+      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => {
+        const gone = Array.isArray(again.versions) && again.versions.find((one) => view.former[one.agent]);
+        if (gone && view.agent) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: `${view.agents.find(({ id }) => id === view.agent).name} makes all of them` });
+        void act('send', again.text, again.points, gone ? true : again.versions, { fresh: again.fresh, on: again.on });
+      } }, 'Try again')));
 }
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
@@ -372,14 +380,18 @@ const begun = (graphic) => view.show?.tiles.some(({ name, state }) => name === g
 /** The graphics on the picture. */
 const pictured = () => (together ? layers().map((one) => one.name) : [shown]);
 
-/** How it stands with the last message, for the picture: a first version must not look like the result. */
+/** How it stands with the last message, for the picture: a change that is not finished must not look like the result. */
 function standing() {
   const { state, entries, graphics } = view;
   const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble' || type === 'person');
   const name = agentName((state === 'idle' ? last : null)?.agent ?? view.by ?? view.agent);
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
   const { made, all } = view.show?.count ?? {};
-  if (WORKING[state]) return ['now', made < all ? `${made} of ${all} graphics made. ${name} is still working` : graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here, often after a few minutes`];
+  if (WORKING[state]) {
+    if (made < all) return ['now', `${made} of ${all} graphics made. ${name} is still working`];
+    if (besides()) return ['now', `${name} is making “${placesNow()[0].title}”`];
+    return ['now', current() ? `Not finished yet. ${name} is still working` : `${name} is working. It shows here when it is done`];
+  }
   if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
   if (!graphics.length || blank) return [];
   if (!together && begun(shown)) return ['bad', 'Not finished'];
@@ -405,6 +417,8 @@ function standing() {
   if (about.end !== 'end_turn' && (!about.changed || about.changed.length)) return ['bad', `Not finished. ${cutShort(about, agentName(about.agent))}`];
   return checked ?? (!passed ? ['', 'Not checked'] : made < all ? ['ask', `${made} of ${all} graphics made`] : ['good', 'Done']);
 }
+/** An agent makes a new graphic, and another one is on the picture. */
+const besides = () => Boolean(current()) && placesNow().some(({ waits }) => !waits);
 const offline = () => view.state !== 'checking' && !navigator.onLine;
 const minutesSince = (time) => Math.floor((Date.now() - time) / 60_000);
 /** For how many minutes nothing came from the agent. A file that changed is a sign of it too. */
@@ -413,11 +427,12 @@ function doingNow() {
   const { state, doing } = view;
   if (offline()) return 'waits for the internet connection';
   const minutes = silent();
-  if (minutes >= 2) return `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`;
+  if (minutes >= 2) return `nothing heard for ${minutes} minutes`;
   return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
 }
 /** How long it works already, and what changed last. */
 function soFar() {
+  if (!offline() && silent() >= 2) return 'It can be thinking, or its connection is lost';
   const { since, latest, graphics, state } = view;
   const minutes = since ? minutesSince(since) : 0;
   if (!minutes) return '';
@@ -435,15 +450,48 @@ function drawState() {
   by('far').textContent = now.hidden ? '' : soFar();
   by('far').hidden = !by('far').textContent;
   by('state').hidden = !text;
-  by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
+  by('canvas').classList.toggle('making', (how === 'now' || how === 'ask') && !besides());
   by('starts').hidden = view.state !== 'idle';
   by('examples').hidden = view.state !== 'idle' || !view.agent;
-  drawBuilding(view, together || blank === 'new' ? undefined : current(), { holds: view.state === 'waiting' || offline() || silent() >= 2, good: how === 'good' });
+  const next = here()?.waits && view.later.find(({ id }) => id === place.key);
+  drawBuilding(view, together || blank === 'new' ? undefined : current(), { holds: Boolean(next) || view.state === 'waiting' || offline() || silent() >= 2, good: how === 'good' && (together || Boolean(view.entries.findLast(({ type }) => type === 'done')?.changed?.includes(shown))), next, comes: came !== null && came === shown, besides: besides() });
+  came = null;
+  drawReady(how);
   const copy = view.state === 'idle' && text ? withCopy(pictured().map((one) => view.kept[one])) : '';
   if (!fresh('state', how, text, copy)) return;
   by('state').className = how ?? '';
   by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '', ...(copy ? [make('small', {}, copy)] : []));
 }
+
+/** What the check of a graphic said, also while an agent works on another one: null when it did not run. */
+const checkOf = (name) => {
+  if (view.state === 'idle') return ['passed', 'fault'].find((how) => how === view.checks[name]) ?? null;
+  const about = view.entries.findLast(({ type, checks }) => type === 'done' && checks?.some(({ graphic }) => graphic === name))?.checks.find(({ graphic }) => graphic === name);
+  return !about || about.away ? null : about.ok ? 'passed' : 'fault';
+};
+/** Says over the picture that the work is done, and leads to it where another graphic is on the picture. */
+function drawReady(how) {
+  const { state, entries, graphics } = view;
+  const ready = by('ready');
+  if (state !== 'idle') { finished = true; ready.hidden = true; return; }
+  const [name] = ready.hidden ? [] : [ready.dataset.name];
+  // Seen, or gone.
+  if (name && (shown === name || !graphics.some((one) => one.name === name))) ready.hidden = true;
+  if (!finished) return;
+  finished = false;
+  const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble');
+  if (last?.type !== 'done' || last.end !== 'end_turn' || !last.changed?.length || last.asks) return;
+  const other = !last.changed.includes(shown) && !together && graphics.find((one) => last.changed.includes(one.name));
+  if (!other && how !== 'good') return;
+  const bad = other && checkOf(other.name) !== 'passed';
+  ready.replaceChildren(icon(bad ? WARN : CHECK), other ? `“${other.title}” ${!bad ? 'is done' : checkOf(other.name) ? 'needs attention' : 'is there, but not checked yet'}` : 'Done', ...(other ? [make('button', { type: 'button', class: 'first', onclick: () => { ready.hidden = true; lookAt(other.name); } }, 'Show it')] : []));
+  ready.dataset.name = other ? other.name : '';
+  ready.classList.toggle('passes', !other);
+  ready.classList.toggle('bad', Boolean(bad));
+  ready.hidden = false;
+}
+by('ready').addEventListener('animationend', ({ animationName }) => { if (animationName === 'passes') by('ready').hidden = true; });
+above(by('morerules'), by('rules'));
 
 // A lost connection tells nothing, so this looks by itself.
 setInterval(() => { if (view) drawState(); }, 10_000);
@@ -488,7 +536,11 @@ function drawTalk() {
       const was = await act('back', id);
       if (was && of !== project) { keepFor(of, was); return was; }
       if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
-      if (was && versions) wantVersions(true, versions);
+      if (was && versions) {
+        const gone = Array.isArray(versions) && versions.find((one) => view.former[one.agent]);
+        wantVersions(true, gone ? null : versions);
+        if (gone) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: 'Choose again who makes each one' });
+      }
       if (was && another) clear();
       return was;
     };
@@ -546,59 +598,118 @@ const broken = ({ name, why }) => make('button', { class: 'broken', title: why, 
 
 /** The empty canvas has a place beside the graphics, so that it is seen where they went. */
 const openPlace = () => {
-  const place = make('div', { class: 'planned' }, make('i', {}, blank === 'new' && icon('M8 3v10M3 8h10')), make('span', {}, 'New graphic'));
+  const place = make('div', { class: 'planned' }, make('i'), make('span', {}, 'New graphic'));
   place.setAttribute('aria-current', 'true');
   return place;
 };
 
 const lastMessage = () => view.entries.findLast(({ type }) => type === 'person')?.id ?? null;
-/** What the person chose stays on the picture for as long as the agent works on this message. */
-const stay = () => { if (view.state !== 'idle') stays = view.asked ?? 'next'; };
+/** What the person chose stays on the picture for as long as the agent works or has a message waiting. */
+const stay = () => { if (view.state !== 'idle') stays = true; };
+
+/** The places of the graphics that are still being made, and of those whose message waits for its turn. */
+function placesNow() {
+  if (!view?.project) return [];
+  const { show, later, asked, entries } = view;
+  const text = entries.find(({ id }) => id === asked)?.text ?? null;
+  return [
+    ...(show?.tiles ?? []).filter(({ state }) => state === 'making').map(({ name, title }) => ({ key: name, title: /-version-\d+$/.test(name) ? titleOf(name) : title, text })),
+    ...(show?.awaited ? [{ key: 'asked', title: 'New graphic', text }] : []),
+    ...later.filter(({ fresh: another, held }) => another && !held).map((one) => ({ key: one.id, title: 'New graphic', text: one.text, waits: true })),
+  ];
+}
+/** The one of them that is on the picture. */
+const here = () => (place ? placesNow().find(({ key }) => key === place.key) ?? null : null);
+/** Follows a place from the message to the graphic, which takes it when it is done. */
+function followPlace() {
+  if (!place || here()) return;
+  const { key, text } = place;
+  if (view.graphics.some(({ name }) => name === key)) { place = blank = null; shown = came = key; return; }
+  const all = placesNow();
+  const next = all.find((one) => one.text === text && !one.waits) ?? all.findLast((one) => one.text === text);
+  // The message that was just sent is not in the conversation yet.
+  if (next) { place = { key: next.key, text }; blank = null; } else if (view.state === 'idle' && !(view.entries.length <= place.after)) { place = null; blank = 'sent'; } else blank = 'sent';
+}
+function lookAt(name) {
+  together = false;
+  place = blank = null;
+  shown = name;
+  stay();
+  select(null);
+  draw();
+}
+function lookAtPlace({ key, text }) {
+  together = false;
+  shown = blank = null;
+  place = { key, text };
+  stay();
+  points = [];
+  select(null);
+  draw();
+}
 
 function drawPicture() {
   const { graphics, opening } = view;
+  followPlace();
   // One that was not there before comes to the front, but not while the project is still being opened.
   const names = graphics.map((one) => one.name);
   const added = !opening && seen?.length && names.find((name) => !seen.includes(name));
-  // Until the person chose one while the agent works. Then it stays until the next message.
-  if (stays === 'next') stays = view.state === 'idle' ? null : view.asked ?? 'next';
-  const held = stays !== null && (stays === 'next' || stays === lastMessage());
-  if (added && !together && !held) { shown = added; select(null); }
+  // Until the person chose one while the agent works. Then it stays until all is done and another message comes.
+  if (stays === true && view.state === 'idle' && !view.later.some((one) => !one.held)) stays = lastMessage();
+  const held = stays === true || (stays !== null && stays === lastMessage());
+  if (added && !together && (place || blank === 'sent' ? !here() : !held)) { if (place || blank) came = added; place = blank = null; shown = added; select(null); }
   // So does one that a message changed, once, when the message is through.
   const through = view.entries.findLast((one) => one.type === 'done');
   if (!opening && view.state === 'idle' && (through?.id ?? null) !== brought) {
     const changed = (through?.changed ?? []).filter((name) => names.includes(name));
-    if (brought !== undefined && !added && !together && !held && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
+    if (brought !== undefined && !added && !place && !together && !held && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
     brought = through?.id ?? null;
   }
+  // What came by a template, a file or an undo is not news.
+  if (!opening && seen) for (const name of names) if (!seen.includes(name) && (view.state !== 'idle' || through?.changed?.includes(name))) unseen.add(name);
   if (!opening) seen = names;
   // The one that was open here before is waited for.
-  if (shown || !graphics.length) blank = null;
-  if (!blank && !graphics.some((one) => one.name === shown) && !(opening && shown)) { shown = graphics[0]?.name ?? null; select(null); }
+  const making = placesNow();
+  if (shown || (!graphics.length && !making.length && !place)) blank = null;
+  if (!blank && !place && !graphics.some((one) => one.name === shown) && !(opening && shown)) {
+    shown = graphics[0]?.name ?? null;
+    if (!shown && making.length) place = { key: making[0].key, text: making[0].text };
+    select(null);
+  }
   const graphic = current();
   const layered = graphic ? layers() : [];
   if (layered.length < 2 && !opening) together = false;
   by('empty').hidden = Boolean(graphic);
-  by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That often takes 5 to 10 minutes.';
+  by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : here()?.waits ? 'This one starts when the one before it is done.' : view.state === 'idle' ? 'Your graphics appear here.' : 'Your graphic shows here when it is done. That often takes 5 to 10 minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
-  by('another').hidden = !graphics.length;
   by('versions').hidden = Boolean(graphic?.elsewhere);
   if (by('versions').hidden && versions) wantVersions(false);
-  by('another').ariaPressed = String(blank === 'new');
   by('message').placeholder = view.entries.some(({ id, list }) => list && view.waiting.includes(id)) ? 'What should change in the list?' : blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
   const { cannot, show } = view;
   const places = show?.tiles ?? [];
-  by('strip').hidden = !graphic && !cannot.length && !places.length;
-  if (fresh('strip', !together && shown, together, blank, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
+  const last = view.state === 'idle' ? view.entries.findLast(({ type }) => type === 'done' || type === 'person') : null;
+  unseen.delete(shown);
+  const ended = [...last?.type === 'done' && last.end === 'end_turn' && !undone(last) ? last.changed ?? [] : [], ...unseen];
+  if (fresh('strip', !together && shown, together, blank, place?.key, making, ended.map((name) => [name, checkOf(name)]), view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
-      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; stay(); select(null); draw(); });
+      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => lookAt(one.name));
+      const how = ended.includes(one.name) && checkOf(one.name);
+      if (how) button.firstChild.append(how === 'fault' ? make('b', { class: 'bad', title: 'Needs attention' }, icon(WARN)) : make('b', { title: 'Done' }, icon(CHECK)));
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
       if (mark) button.append(make('small', {}, mark));
       const maker = one.version && madeBy(one.name);
       if (maker) button.append(make('small', { class: 'by' }, maker));
       return button;
     };
-    by('strip').replaceChildren(...(places.length + cannot.length < 2 && !blank ? [] : places.flatMap((place) => {
+    const held = by('strip').contains(document.activeElement) && document.activeElement.id === 'another';
+    const inWork = (one) => {
+      const button = make('button', { class: one.waits ? 'waits' : 'making', title: one.text ?? '', onclick: () => lookAtPlace(one) }, make('i'), make('span', {}, one.title), make('small', {}, one.waits ? 'Next' : 'Being made'));
+      button.setAttribute('aria-pressed', String(one.key === place?.key));
+      return button;
+    };
+    by('strip').replaceChildren(...places.flatMap((place) => {
+      const [now] = making.filter(({ key }) => key === place.name);
+      if (now) return [inWork(now)];
       const one = graphics.find(({ name }) => name === place.name);
       if (!one) return [planned(place)];
       if (!one.version) return [pictured(one)];
@@ -609,13 +720,15 @@ function drawPicture() {
       return [make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, set.map(pictured),
         // Not before all of them are there.
         chosen && !together && view.state === 'idle' && make('button', { class: 'first choose', title: 'Keeps this one and removes the others. Undo brings them back', onclick: () => choose(chosen.name) }, 'Use this one'))];
-    })), ...cannot.map(broken), ...(blank ? [openPlace()] : []), ...(layered.length < 2 ? [] : [
+    }), ...making.filter(({ key }) => !places.some(({ name }) => name === key)).map(inWork), ...cannot.map(broken), ...(!graphic && !here() ? [openPlace()] : []),
+    make('button', { type: 'button', id: 'another', ariaLabel: 'New graphic', title: 'New graphic', onclick: clear }, make('i', {}, icon('M8 3v10M3 8h10'))), ...(layered.length < 2 ? [] : [
       // Without a picture, so that it does not look like one more graphic.
       make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, layered.length === 2 ? 'Both together' : `All ${layered.length} together`),
     ]));
+    if (held) by('another').focus();
   }
   // A long show does not fit, and the one on the picture is seen in it too.
-  if (fresh('front', shown)) by('strip').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (fresh('front', shown, blank, place?.key)) by('strip').querySelector('[aria-pressed=true], [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const drawn = together ? layered : graphics.filter((one) => one === graphic);
   // The part after the question mark only makes the frame load again when files changed.
   keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.address}?v=${one.stamp}` })));
@@ -632,7 +745,7 @@ function drawPicture() {
 /** An empty canvas for the next graphic. The others stay in the strip, and the chat goes on. */
 function clear() {
   blank = 'new';
-  shown = null;
+  shown = place = null;
   together = false;
   // What the agent still works on does not take its place.
   stay();
@@ -641,7 +754,6 @@ function clear() {
   draw();
   by('message').focus();
 }
-by('another').addEventListener('click', clear);
 
 async function choose(name) {
   const kept = await act('keepversion', name);
@@ -708,7 +820,10 @@ window.addEventListener('message', ({ source, origin, data }) => {
     if (now) void pick({ graphic: name, selector: String(now.selector), text: String(now.text), box: now.box });
     else void letGo(name);
   } else if (now && selected?.graphic === name && now.selector === selected.selector) {
+    // A text that changed by itself can be a clock, which nobody can type into.
+    const changed = selected.text !== String(now.text);
     Object.assign(selected, { box: now.box, text: String(now.text) });
+    if (changed && !by('text').hidden && document.activeElement !== by('text')) void readAbout();
     nameSelected();
     placeBar();
   }
@@ -848,7 +963,11 @@ const commitText = () => {
 };
 by('text').addEventListener('change', commitText);
 by('bar').addEventListener('submit', (event) => { event.preventDefault(); commitText(); });
-by('typeface').addEventListener('change', () => edit('typeface', by('typeface').value));
+by('typeface').addEventListener('change', async () => {
+  // The first time it comes from the internet.
+  by('bar').classList.add('getting');
+  try { await edit('typeface', by('typeface').value); } finally { by('bar').classList.remove('getting'); }
+});
 for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListener('click', () => {
   if (!about?.size) return;
   const pixels = about.size + step * Math.max(1, Math.round(about.size * 0.06));
@@ -878,6 +997,20 @@ above(by('style'), by('styles'));
 
 // ── Agent, model and conversation ──
 
+/** Who goes on, where the agent of before is not one of Creator's any more. */
+function drawChoose() {
+  const { choose, agents } = view;
+  by('choose').hidden = !choose;
+  if (!fresh('choose', choose, agents) || !choose) return;
+  const held = by('choose').contains(document.activeElement);
+  by('choose').replaceChildren(...[
+    make('p', {}, choose.name ? `This project was made with ${choose.name}, which Creator does not work with. Who goes on?` : 'Choose an agent for this project.'),
+    choose.name && make('small', {}, `It sees the graphics, but not the chat with ${choose.name}.${choose.cut ? ' What was not answered goes along with your next message.' : ''}`),
+    make('div', { class: 'ways' }, agents.map(({ id, name, company, problem, starting }) => make('button', { type: 'button', disabled: Boolean(problem), onclick: () => act('agent', id) }, make('span', {}, name), make('small', {}, starting ? 'Starting…' : problem ? 'Not ready' : isBilled(id) ? 'Billed by use' : `Messages go to ${company}`)))),
+    agents.some(({ problem, starting }) => problem && !starting) && make('button', { type: 'button', class: 'quiet', onclick: () => by('options').showModal() }, 'Set up an agent'),
+  ].filter(Boolean));
+  if (held) by('choose').querySelector('button:enabled')?.focus();
+}
 const isBilled = (id) => { const one = view.agents.find((agent) => agent.id === id); return Boolean(one) && (one.signedIn === 'key' || !['account', undefined].includes(one.pays)); };
 function drawAgent() {
   const { agent, agents, models, model, state } = view;
@@ -887,10 +1020,13 @@ function drawAgent() {
   const auto = view.auto && !one?.autoMissing;
   for (const [id, on] of [['ask', !auto], ['auto', auto]]) by(id).ariaChecked = String(on);
   by('auto').disabled = Boolean(one?.autoMissing || view.asks);
-  by('rules').querySelector('span').textContent = [isBilled(agent) && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
-  by('rules').querySelector('p').textContent = one?.more ?? '';
+  const billed = isBilled(agent);
+  // One line, whatever stands in it. The rest is behind "More".
+  by('rule').textContent = [billed && 'Billed by use.', view.asks ? 'Asks: made elsewhere.' : one?.autoMissing ? 'No Auto here, so it asks.' : one?.brief, !billed && 'Check its facts.'].filter(Boolean).join(' ');
+  if (fresh('rules', one?.name, billed, view.asks, one?.autoMissing, one?.rules, one?.more)) by('rules').replaceChildren(...[billed && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules, one?.more].filter(Boolean).map((text) => make('p', {}, text)));
   by('agent').hidden = !agent;
-  by('noagent').hidden = Boolean(agent) || !agents.length || agents.some(({ starting }) => starting);
+  drawChoose();
+  by('noagent').hidden = Boolean(agent || view.choose) || !agents.length || agents.some(({ starting }) => starting);
   by('agent').disabled = state !== 'idle';
   if (!fresh('agent', agents, agent, models, model, signing) || !one) return;
   const chosen = models?.find(({ value }) => value === model);
@@ -898,9 +1034,10 @@ function drawAgent() {
   by('agent').textContent = chosen?.name ?? one.name;
   by('agent').title = [one.name, chosen?.name].filter(Boolean).join(' · ');
   by('who').replaceChildren(
-    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note, part }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, part ? make('button', { type: 'button', class: 'quiet', onclick: () => { by('who').hidePopover(); by('settings').click(); } }, 'Get it ready') : (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
+    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
       // Away from "New conversation", and only for one that may need it.
-      one.pays !== 'key' && !one.asking && signInButtons(agent)),
+      one.pays !== 'key' && !one.asking && signInButtons(agent),
+      make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one]))),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My account', 'account'], ['My API key', 'key']].map(([name, pays]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.pays === pays, onchange: () => act('key', agent, pays === 'key') }), name)))] : []),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name, usual }) => make('option', { value, selected: value === chosen?.value }, usual ? `${name} (${usual})` : name))),
       make('small', {}, [chosen?.about && `${chosen.about.replace(/\.$/, '')}.`, chosen?.usual === 'recommended' && `${one.name} recommends it for your account.`, chosen?.usual === 'default' && `${one.name} takes it by itself.`].filter(Boolean).join(' ')))] : []),
@@ -913,10 +1050,11 @@ by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open'
 
 // ── Names, and taking away ──
 
-let naming = null; // { rename, remove, upright }
-function openAbout(button, name, remove, title, rename, take, upright = null) {
-  naming = { rename, take, upright };
+let naming = null; // { rename, take, upright, folder }
+function openAbout(button, name, remove, title, rename, take, { upright = null, folder = null } = {}) {
+  naming = { rename, take, upright, folder };
   by('upright').hidden = !upright;
+  by('showfolder').hidden = !folder;
   by('called').value = name;
   by('remove').textContent = remove;
   by('remove').title = title;
@@ -931,16 +1069,17 @@ by('which').addEventListener('click', () => {
   const { name, title, width, height, version, elsewhere } = current();
   openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name),
     // One of several versions is chosen first.
-    width > height && !version && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)));
+    { upright: width > height && !version && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)) });
 });
 by('upright').addEventListener('click', () => { by('about').hidePopover(); void naming.upright(); });
+by('showfolder').addEventListener('click', () => { by('about').hidePopover(); void naming.folder(); });
 
 // ── The rest ──
 
 function drawProjects() {
   if (fresh('list', view.projects)) by('list').replaceChildren(...view.projects.map((one) => make('li', {}, make('button', { onclick: () => act(one.missing ? 'find' : 'open', one.id) },
     make('span', {}, one.name), make('small', {}, one.work ? workOf(one.work) : one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())),
-    make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id)) }, '⋯'))));
+    make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id), { folder: !one.missing && (() => act('showfolder', one.id)) }) }, '⋯'))));
 }
 
 // ── The first screen ──
@@ -962,17 +1101,21 @@ function goTo(where) {
   begin();
 }
 
+/** Who gets the messages, and whether they learn from them. Who pays by use has no such setting, and can pay
+ *  another company than the agent's own. */
+const usesOf = (agents) => [agents.every(({ id }) => isBilled(id)) ? '' : 'Your plan and settings there decide if they may be used to improve its AI. ', agents.length > 1 ? 'Read more: ' : '',
+  ...agents.flatMap(({ company, uses }, index) => [index ? ', ' : '', make('a', { href: uses }, agents.length > 1 ? company : 'Read more')])];
+
 let installing = null; // the agent whose steps are open
 /** What to do in the terminal of this computer. Creator installs nothing itself: the line is the makers' own. */
 const stepsOf = (one) => make('div', { class: 'steps' }, make('ol', {},
   make('li', {}, /Win/.test(navigator.platform) ? 'Press the Windows key, type PowerShell and press Enter.' : /Mac/.test(navigator.platform) ? 'Press Command and the space bar, type Terminal and press Enter.' : 'Open a terminal.'),
   make('li', {}, 'Paste this line there and press Enter.', make('div', { class: 'line' }, make('code', {}, one.get), make('button', { type: 'button', class: 'copy', onclick: async ({ target }) => { await act('copy', one.get); if (!own) target.textContent = 'Copied'; } }, 'Copy'))),
-  make('li', {}, `When it is done, come back here to sign in.${one.id === 'claude' ? ' Creator then asks to get one more small part, about 1 MB.' : ''}`)),
+  make('li', {}, 'When it is done, come back here to sign in.')),
 make('button', { type: 'button', class: 'quiet', onclick: () => act('help', one.id) }, 'More about installing it'));
 const wayOf = (one) => {
   if (one.get) return make('button', { ariaExpanded: String(installing === one.id), onclick: () => { installing = installing === one.id ? null : one.id; draw(); by('agents').querySelector('.copy')?.focus(); } }, 'Install');
   if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
-  if (one.part) return make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; if (document.activeElement === document.body) target.focus(); target.closest('.row').querySelector('small').textContent = own; }); } }, 'Get it');
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
 };
 function stateOf(one, needed) {
@@ -992,13 +1135,14 @@ function drawAgents(needed) {
   const { activeElement } = document;
   const held = list.contains(activeElement);
   if (held && activeElement.closest('.row')) at = { id: activeElement.closest('.row').dataset.id, text: activeElement.textContent };
-  for (const about of document.querySelectorAll('.claude')) about.hidden = view.agents.some(({ id, missing }) => id === 'claude' && missing);
   if (needed !== by('needed').contains(list)) { if (needed) by('tip').before(list); else by('heard').before(list); }
   const tip = !needed ? '' : !view.agents.length ? 'Looking for them on this computer…' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help && !one.get) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
   if (fresh('tip', tip)) { by('tip').textContent = tip; by('tip').hidden = !tip; }
   // It may turn out that one is signed in after all.
   by('without').textContent = perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
   by('browser').hidden = view.browser !== false;
+  by('reaches').hidden = !view.agents.length;
+  if (fresh('reaches', view.agents.map(({ id, pays, signedIn }) => [id, pays, signedIn]))) by('reaches').replaceChildren('Your messages and pictures go to the company of the agent you use. ', ...usesOf(view.agents));
   if (!fresh('settings', view.agents, needed, signing, installing)) return;
   list.replaceChildren(
     ...view.agents.map((one) => {
@@ -1056,11 +1200,19 @@ function draw() {
   const failed = Boolean(missed) && notice === missed;
   if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
   by('version').textContent = `Version ${view.version}`;
-  const { newer, withdrawn } = view.release;
-  by('release').hidden = !newer && !withdrawn;
+  by('build').textContent = view.build ? `Build ${view.build.commit.slice(0, 7)}, ${new Date(`${view.build.date}T12:00`).toLocaleDateString()}` : 'A developer’s own copy';
+  by('newversions').hidden = view.updates === null;
+  const { newer, withdrawn, step } = view.release;
+  const quiet = step === 'fetching' && view.updates && !withdrawn;
+  by('release').hidden = quiet || (!newer && !withdrawn);
   by('release').classList.toggle('bad', withdrawn);
-  by('release').querySelector('span').textContent = withdrawn ? `This version, ${view.version}, was withdrawn because of a fault.` : `Version ${newer} is ready.`;
-  by('getnewer').textContent = newer ? 'Get it' : 'Read more';
+  by('release').querySelector('span').textContent = [
+    withdrawn && `This version, ${view.version}, was withdrawn because of a fault.`,
+    newer && ({ link: `Version ${newer} is out.`, offered: `Version ${newer} is out.`, fetching: `Getting version ${newer}…`, ready: `Version ${newer} is ready. It installs when you close Creator.` })[step],
+  ].filter(Boolean).join(' ');
+  by('getnewer').hidden = Boolean(newer) && step === 'fetching';
+  by('newin').hidden = !newer;
+  by('getnewer').textContent = newer ? { offered: 'Update', ready: 'Restart now' }[step] ?? 'Get it' : 'Read more';
   drawSpeaking(view);
   if (!project) {
     drawProjects();
@@ -1095,7 +1247,8 @@ function draw() {
   drawStudio(view, current());
   drawTune(view, tunable);
   drawElsewhere(view, current());
-  by('send').disabled = !view.agent;
+  // Where somebody has to be chosen first, a press says so.
+  by('send').disabled = !view.agent && !view.choose;
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
 
@@ -1133,7 +1286,7 @@ by('message').addEventListener('input', ({ inputType }) => {
 const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolean).join('\n'));
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
 const goBack = () => { if (backTo()) void act('open', left.id); };
-creator.onView((next) => {
+const take = (next) => {
   if (view?.project && !next.project) left = { id: view.project.id, shown, together };
   view = next;
   // Another project: nothing of the last one stays.
@@ -1149,7 +1302,10 @@ creator.onView((next) => {
     ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
     selected = null;
     points = [];
-    blank = null;
+    blank = place = came = null;
+    unseen.clear();
+    finished = false;
+    by('ready').hidden = true;
     wantVersions(false);
     about = null;
     seen = null;
@@ -1161,7 +1317,8 @@ creator.onView((next) => {
   // Sent, or put back without a key.
   if (project) keepDraft(project, by('message').value);
   if (other) begin();
-});
+};
+creator.onView(take);
 creator.onNews((news) => say(news, () => act('open', news.project)));
 creator.onSound(sound);
 new ResizeObserver(fit).observe(by('room'));
@@ -1221,7 +1378,7 @@ const send = async () => {
   // With only the button pressed it is about the graphic on the picture.
   const text = by('message').value.trim() ? by('message').value : versions && current() ? `Make versions of “${current().title}”.` : '';
   if (!text) return;
-  if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
+  if (!view.agent) return void told(async () => { throw new Error(view.choose ? 'Choose an agent first.' : 'No agent is ready yet.'); });
   by('message').value = '';
   emptied = null;
   // Before it goes, so that it is never both sent and still to be sent.
@@ -1233,7 +1390,7 @@ const send = async () => {
   wantVersions(false);
   // Without a part of it the agent does not know which one is meant.
   const about = { fresh: blank === 'new', ...(!together && view.graphics.length > 1 && { on: shown }) };
-  if (blank) { blank = 'sent'; draw(); }
+  if (blank) { blank = 'sent'; place = { key: null, text: text.trim(), after: view.entries.length }; draw(); }
   by('talk').scrollTop = by('talk').scrollHeight;
   const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })), three, about);
   if (sent === true) return;
@@ -1264,9 +1421,26 @@ for (const what of Object.keys(pressed)) by(what).addEventListener('change', asy
   pressed[what] = null;
   draw();
 });
-by('toprivacy').addEventListener('click', () => by('privacy').showModal());
-for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
-by('privacy').addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
+for (const [button, box] of Object.entries({ tokeys: 'keys', toreport: 'reporting', toprivacy: 'privacy', tolicences: 'licences', toabout: 'aboutcreator' })) by(button).addEventListener('click', () => by(box).showModal());
+by('helps').addEventListener('click', () => by('helps').hidePopover());
+by('helps').addEventListener('toggle', ({ newState }) => {
+  if (newState !== 'open') return;
+  const { right, bottom } = by('help').getBoundingClientRect();
+  Object.assign(by('helps').style, { right: `${innerWidth - right}px`, top: `${bottom + 6}px` });
+});
+const mac = /Mac/.test(navigator.userAgent);
+const HOLD = mac ? '⌘' : 'Ctrl';
+by('keys').querySelector('dl').append(...[
+  ['Space', 'Play, or Stop when it is on air'], ['R', 'Play'], ['U', 'Update'], ['N', 'Next'], ['0', 'Stop'],
+  ['Enter', 'Send the message'], ['Shift Enter', 'New line in the message'],
+  [`${HOLD} Z`, 'Undo'], [mac ? '⇧ ⌘ Z' : 'Ctrl Y', 'Redo'], [`${HOLD} + and −`, 'Everything larger or smaller'], [`${HOLD} 0`, 'The usual size'], ['Esc', 'Back'],
+].flatMap(([keys, does]) => [make('dt', {}, keys), make('dd', {}, does)]));
+for (const button of document.querySelectorAll('.details')) button.addEventListener('click', async () => { if (await act('details')) { button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy details'; }, 2000); } });
+for (const button of by('licences').querySelectorAll('[value]')) button.addEventListener('click', () => act('licence', button.value));
+for (const what of ['error', 'unhandledrejection']) window.addEventListener(what, (event) => { const { name, message, stack } = Object(event.error ?? event.reason); void creator.do('fault', { name, message, stack }).catch(() => {}); });
+for (const what of ['getnewer', 'report', 'whatsnew', 'guide', 'showlog']) by(what).addEventListener('click', () => act(what));
+by('newin').addEventListener('click', () => act('whatsnew'));
+for (const box of ['privacy', 'who', 'reaches']) by(box).addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('newproject').addEventListener('click', () => askName(true));
 by('notnew').addEventListener('click', () => { askName(false); by('newproject').focus(); });
@@ -1311,8 +1485,7 @@ startSpeaking(act, say);
 startStudio(act);
 startElsewhere(act);
 startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);
-view = await act('view');
-project = view?.project?.id;
+// A project is open already when the page was loaded again, and what is not sent yet comes with it.
+take(await act('view'));
 setTimeout(() => { late = true; draw(); }, 5000);
-draw();
 begin();

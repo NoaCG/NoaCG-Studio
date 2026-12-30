@@ -1,4 +1,4 @@
-// The window's side of "Add to Studio": what the page may ask, and that nothing is added unseen.
+// The window's side of "Add to Playout": what the page may ask, and that nothing is added unseen.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -998,4 +998,18 @@ test('what was typed before the project was closed goes along to Studio, and the
   tell('http://a', { f0: { value: 'Last', was: 'Anna' } });
   tell('http://unknown', { f0: { value: 'Last', was: 'Anna' } });
   assert.deepEqual(kept, [['three', 'strap', { f0: { value: '7:30', was: '10:00' } }], ['three', 'strap', { f0: { value: 'Last', was: 'Anna' } }]]);
+});
+
+test('a graphic from elsewhere goes over an earlier file whole, or not at all', async () => {
+  const file = path.join(root, 'Strap.zip');
+  const went = { file: 'Strap.zip', bytes: Buffer.from('newer') };
+  const { actions } = studioActions({ ...rest, studio: {}, where: async () => file, bench: { ...bench, goesOut: async () => went } });
+  fs.writeFileSync(file, 'the good one');
+  fs.linkSync(file, `${file}.kept`);
+  assert.equal(await actions.asitcame('strap'), 'Strap.zip');
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readFileSync(`${file}.kept`, 'utf8')], ['newer', 'the good one']);
+  went.bytes = {};
+  await assert.rejects(actions.asitcame('strap'));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'newer');
+  assert.deepEqual(fs.readdirSync(root).filter((name) => name.startsWith('.noacg')), []);
 });

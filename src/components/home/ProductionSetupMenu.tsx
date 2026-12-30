@@ -38,6 +38,7 @@ export function ProductionSetupMenu({
   onView,
   onNormalize,
   onExport,
+  tour,
 }: {
   showId: string;
   /** The team door for a personal production, signed in; absent offline and on a team's. */
@@ -55,12 +56,14 @@ export function ProductionSetupMenu({
   onAgents?: () => void;
   /** Absent while no playout system is on (#2302). */
   onPlayoutSettings?: () => void;
-  /** How this page looks here (home/ViewSettingsDialog.tsx). Absent until the picture to type on is for everyone. */
-  onView?: () => void;
+  /** How this page looks here (home/ViewSettingsDialog.tsx). */
+  onView: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
    *  (home/NormalizeAllDialog.tsx). Absent while CasparCG is off for the production. */
   onNormalize?: () => void;
   onExport: () => void;
+  /** The first-time tour again (home/FirstTour.tsx), and why not now. */
+  tour?: { blocked: string | null; start: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -149,11 +152,9 @@ export function ProductionSetupMenu({
             <IconSliders /> Playout settings…
           </button>
         )}
-        {onView && (
-          <button role="menuitem" onClick={pick(onView)} data-testid="setup-view">
-            <IconSliders /> View settings…
-          </button>
-        )}
+        <button role="menuitem" onClick={pick(onView)} data-testid="setup-view">
+          <IconSliders /> View settings…
+        </button>
         {onNormalize && (
           <button role="menuitem" onClick={pick(onNormalize)} data-testid="setup-normalize">
             <IconSliders /> Normalize audio…
@@ -171,6 +172,11 @@ export function ProductionSetupMenu({
         {view('data', 'Data…', 'setup-data', 'Tables and live values your graphics can read')}
         {view('audience', 'Interaction…', 'setup-audience', 'Questions, phones, chat and pasted messages')}
         {view('host', 'Host…', 'setup-host', 'What the presenter\'s tablet shows, and a note to the host')}
+        {tour && (
+          <button role="menuitem" onClick={pick(tour.start)} disabled={!!tour.blocked} data-testid="setup-tour">
+            <IconPlay /> Show me around{tour.blocked && <span className="pd-setup-note">{tour.blocked}</span>}
+          </button>
+        )}
       </LibMenu>
     </span>
   );

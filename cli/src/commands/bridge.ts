@@ -28,6 +28,8 @@ import { isLoopbackHost } from '../playout/loopback.js';
 import { PLAYOUT_V } from '../playout/protocol.js';
 import { STOP_GRACE_MS, stopper } from '../playout/stopServer.js';
 import { PairingCodes, resolveToken } from '../playout/token.js';
+import type { Handover } from '../update/launch.js';
+import type { Updates } from '../update/updates.js';
 
 /** The page that pairs a browser with this Bridge: a query route the studio renders instead of
  *  itself. The code is one-time and short-lived; the token never travels in a URL. */
@@ -45,7 +47,13 @@ export const CONNECT_STEP = [
 const portTaken = (port: number) =>
   `another program on this computer already uses port ${port}, most likely a NoaCG Bridge that is already running. Use that one, or close it and start this one again.`;
 
-export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
+/** What only the program for Windows has: newer versions, and the opened Bridge that started this one. */
+export interface OwnUpdates {
+  handover?: Handover;
+  updates(opened: { version: string; file: string }, log: (line: string) => void): Updates;
+}
+
+export async function runBridge(args: ParsedArgs, out: Out, own?: OwnUpdates): Promise<number> {
   refuseStray('bridge', args._.slice(1), 'no argument');
   const bind = flagString(args, 'host') ?? '127.0.0.1';
   if (!isLoopbackHost(bind)) {
@@ -80,20 +88,29 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const first = pairings.mint();
   // Data files are chosen in Windows' own file window, so only Windows offers them.
   const dataFiles = process.platform === 'win32' ? createDataFiles({ file: path.join(configDir(), 'data-files.json') }) : undefined;
+  const say = (line: string) => {
+    if (!quiet) out.log(`[bridge] ${line}`);
+  };
+  // The last moment at which the opened Bridge can still run itself instead.
+  const opened = (await own?.handover?.ready()) ?? { version: bridgeVersion(), file: process.execPath };
+  const updates = own?.updates(opened, say);
   const server = createBridgeServer(
-    { dataFiles, token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
-    (line) => {
-      if (!quiet) out.log(`[bridge] ${line}`);
-    },
+    { updates, dataFiles, token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
+    say,
   );
 
   const stopServer = stopper(server);
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', (e: NodeJS.ErrnoException) => reject(e.code === 'EADDRINUSE' ? new Error(portTaken(port)) : e));
+    server.once('error', (e: NodeJS.ErrnoException) => {
+      // Not a fault of this version.
+      own?.handover?.stopping();
+      reject(e.code === 'EADDRINUSE' ? new Error(portTaken(port)) : e);
+    });
     server.listen(port, '127.0.0.1', resolve);
   });
   await vmixStorage.claim?.();
+  updates?.start();
 
   const address = `http://127.0.0.1:${port}`;
   const pairUrl = pairingUrl(port, first.code);
@@ -102,6 +119,7 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   // line per step, and how to pair another browser, which is a link copied into it.
   out.say('');
   out.say(`  NoaCG Bridge ${bridgeVersion()} is running. Leave this window open.`);
+  if (opened.version !== bridgeVersion()) out.say(`  It is the update of version ${opened.version}, which you opened.`);
   out.say('');
   out.say('  1. Pair your browser with this link. It works once, within two minutes.');
   out.say(`       ${pairUrl}`);
@@ -143,6 +161,9 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
         return;
       }
       since = performance.now();
+      own?.handover?.stopping();
+      // A download would hold the stop.
+      updates?.close();
       if (keyboard) process.stdin.off('data', onLine).pause();
       // An open file window would hold its request, and so the stop.
       dataFiles?.close();

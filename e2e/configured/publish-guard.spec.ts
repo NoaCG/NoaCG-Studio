@@ -1123,7 +1123,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     const before = await server(showId);
     // Settled first: output readiness also reads "Updating outputs" while a change prepares, and
     // only the publisher's words may count below.
-    await expect(page.getByTestId('production-status')).not.toContainText('Updating outputs', { timeout: 30_000 });
+    await expect(page.getByTestId('production-status')).not.toContainText(/updating outputs/i, { timeout: 30_000 });
     // Every word the status line shows from here on, however briefly.
     await page.evaluate(() => {
       const w = window as unknown as { __statusSeen?: string[] };
@@ -1143,7 +1143,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     // failure or after RED_AFTER_MS. An observation window for an absence, not a wait for a state.
     await page.waitForTimeout(RED_AFTER_MS + 5_000);
     const words = await page.evaluate(() => (window as unknown as { __statusSeen?: string[] }).__statusSeen ?? []);
-    expect(words.filter((t) => /Updating outputs|Saved, not on the outputs/.test(t)), 'no automatic publish runs with parts off').toEqual([]);
+    expect(words.filter((t) => /updating outputs|Saved, not on the outputs/i.test(t)), 'no automatic publish runs with parts off').toEqual([]);
     expect(seen.parts(), 'no publish in parts').toBe(0);
     expect(seen.whole, 'no whole write').toEqual([]);
     const waiting = await server(showId);

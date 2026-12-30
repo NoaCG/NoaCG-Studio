@@ -153,41 +153,51 @@ missed. A value it does not find is changed in the boxes below the picture, whic
 value, a connected field and a design from elsewhere are not typed on the picture yet.
 
 The picture is no wider than a monitor above it and at most 720 px. Where the window leaves the monitors
-under 480 px it is 480 px wide, as smaller rows are hard to press.
+under 480 px it is 480 px wide, as smaller rows are hard to press, but never wider than the page's own column.
 
-While it is on trial it shows only in a tab opened at `/app?picture`. The tab remembers it, and
-**View settings…** in the production page's Setup menu is offered only there.
+It was on trial behind `/app?picture` until 2026-12-30, when the owner tried it and gave it to everybody. The
+address does nothing special any more.
 
 ## When the picture shows
 
-**View settings…** is a dialog with one choice, "Picture of the graphic". This browser keeps it with its
-other habits (`src/model/prefs.ts`), for every production, and never in the show. Another computer has its
-own, and people who share a browser share it.
+Decided by the owner on 2026-12-30: nobody gets the picture without asking for it, and NoaCG does not guess
+which graphic needs it. This replaces the setting Auto, On, Off of 27 December.
 
-- **Auto**, the start: it shows for a graphic with five fields or more that can be typed on it, or with a
-  table (a list with columns). In the catalogue and the kits that is 206 of 565 and 50 of 72.
-- **On**: it shows for every graphic with a field that can be typed on it.
-- **Off**: never, and no button offers it.
+Every graphic starts with its boxes. The button **Edit on the graphic** stands in the head above them, and is
+offered while the cue has a field that can be typed on the picture and its fields are not folded. One press
+opens the picture above the boxes, the next closes it.
 
-With Auto and On the cue editor's head has "Hide picture" or "Show picture". The press is for that graphic
-alone. This tab remembers it, also over a reload, for as long as the setting is the one it was made under.
+1. **The choice is the person's, for each graphic.** A graphic opened once opens so the next time, with
+   every cue of it, also after a reload or on another day, until it is closed. No draft, saved show, sent
+   value, output or export knows it.
+   - A graphic is the one in the library, in every production that has it, also when a newer version of it
+     replaces the old; one that is in no library is the production's own.
+   - This browser keeps it, in a record of its own with a version: the 500 graphics opened last by a press.
+     Another computer has its own, and people who share a browser share it. A practice run uses the same.
+   - A press reads the record again and changes its own graphic alone, so two tabs never undo each other's.
+     The page in the other tab does not move; it learns it when it is loaded again. A record of a newer
+     version is left as it is, one that cannot be read is empty, and where the browser stores nothing the
+     page keeps the choice until it is closed.
 
-1. **The setting changes the page alone**: no draft, saved show, sent value, output or export knows it.
-   The boxes below the picture are the same with every choice. A stored value this version does not know
-   reads as Auto, and where the browser stores nothing the page keeps the choice until it is closed. A
-   page reads the setting once: a change in another tab reaches it when it is loaded again.
-2. **Hidden costs nothing.** With Off, hidden, or a simple graphic in Auto, no copy of the graphic is
-   loaded or run, and the picture's code is not fetched.
-3. **Auto decides when a cue is opened**, and keeps to it until another is opened or the setting changes.
-   A field that gets or loses its source meanwhile does not take the picture away or bring it.
-4. **The copy is loaded half a second after the cue was opened.** Rows chosen quickly load nothing.
+   **View settings…** has the switch "Edit on the graphic", on from the start. Off, there is no button and no
+   picture, and the choices are kept meanwhile. Another tab learns it when it is loaded again. Any other
+   stored value, Auto of the trial included, reads as on.
+2. **Closed costs nothing.** Closed or switched off, no copy of the graphic is loaded or run, and the
+   picture's code is not fetched.
+3. **It is settled when a cue is opened, and then only a press opens or closes it.** A field that gets or
+   loses its source meanwhile neither takes the picture away nor brings it. When the last field gets one, the
+   place and the button stay, and the line of rule 5 stands there. A cue opened with no field to type on has
+   no picture until it is opened again or the button is pressed.
+4. **The copy is loaded half a second after the cue was opened or the button pressed.** Rows chosen quickly
+   load nothing. The press moves the focus to no text box, so letters are the operator's keys until a box is
+   pressed, as after every button of the page.
 5. **The picture's place keeps its height.** It is there from the start. The first time a graphic is
    opened in a page its height is not known, so it changes once, just before the picture appears, and not at
-   all if a box below has the focus then. After that a graphic opens at the height it had, also with a cue that then turns out to have
-   nothing to type on. A picture that
-   finds nothing to type on, or keeps a search word, is gone while its cue is open and when
-   that cue is opened again; one that stops or cannot be loaded leaves its place empty until another cue is
-   opened, so nothing moves under a press.
+   all if a box below has the focus then. After that a graphic opens at the height it had. Where a picture
+   finds nothing to type on, or keeps a search word, its place says "Nothing on the graphic to type on here.
+   Use the boxes below." and keeps its height; when that cue is opened again with the same values,
+   the place is one line high from the start and stays so until the next opening. One that stops or cannot
+   be loaded keeps its place and says so there, so nothing moves under a press.
    The place is as large as the graphic with a small margin: at most 0.6 of its size on a screen of 1080
    lines, no wider than a monitor and no higher than the whole canvas would be. When a text grows past it,
    the graphic is drawn smaller in the same place, once no box on the picture has the focus.
@@ -195,8 +205,12 @@ alone. This tab remembers it, also over a reload, for as long as the setting is 
    for 5 seconds, or for 15 before its document's first answer, loading included, it is taken out of the
    page and asked nothing more. Any answer of that document counts, also to an older question. Only seconds in which the page
    itself runs and is seen count, one by one, so a sleep or a hidden tab adds none and starts it anew.
-   In its place stands "The picture is not answering. Change the values below." The graphic opens
-   without a picture from then on, and "Show picture" tries again. After a failure to load the picture's
+   In its place stands "The picture is not answering. Change the values below." The button is
+   then no longer pressed in, and pressing it tries again; a changed design, or fields that go and come
+   back, do not. This tab opens the graphic without a picture until
+   then, also over a reload; switching it off and on in View settings does not count as trying. The
+   person's choice stays as it was: a fault never changes it. To close such a picture for good, press the
+   button twice. After a failure to load the picture's
    own code only a reload does.
    A box on the picture that has the focus at that moment stays until it is left, on a ground of its own;
    what is typed is in the draft as always.
@@ -210,16 +224,23 @@ alone. This tab remembers it, also over a reload, for as long as the setting is 
 
 Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless another proof is named:
 
-- Auto with four fields, five fields, and one table; On with one field; Off: no copy, no button.
-- Hide in Auto, reload: still hidden for that graphic, shown for another. Changing the setting forgets it.
+- A graphic with a table and one with a single field, opened for the first time: boxes and the button, no copy.
+- Opened, reload, a new tab, another cue of it: open. Another graphic: closed. Closed again: stays
+  closed. The same library graphic in another production (`scripts/picture-choice.test.mjs`).
+- Off: no copy, no button, also for a graphic that was open; on again: open as before. Stored "auto": on.
+- One tab closes a graphic, a tab loaded earlier opens another: the first stays closed. A record of a newer
+  version is not written over, a broken one is empty (`scripts/picture-choice.test.mjs`).
+- The button pressed, then Space with a cue on PREVIEW: Take, and the picture stays as it was.
 - Rows chosen quickly: no copy is made. No box is there before the place has its height.
 - A value that is itself a number looked for, as 11, has its box.
-- A field is connected while the picture of a graphic with five fields is open: it stays.
+- A field is connected while the picture is open: it stays. All its fields are: the place keeps its height, and
+  a press on a box below reaches it.
 - The copy stops answering while a box on it has the focus: the letters typed are in the draft, Space
-  types a space, and a press on a box below reaches it. The cue opened again has no picture, and "Show
-  picture" brings it back.
+  types a space, and a press on a box below reaches it. The cue opened again has no picture, the
+  button brings it back, and a new tab opens it as chosen.
 - Steady typing with answers slower than the letters: the picture stays.
 - Space on a choice in View settings while a cue is on air: it stays on air.
+- A graphic that draws none of its values: the line, and nothing below it moves. One line when opened again.
 - A graphic with a video: it stands still on the picture and runs on PROGRAM.
 - A tab hidden for minutes, and a slow processor with a long rundown: measured by hand.
 
@@ -256,14 +277,17 @@ High risk: what is typed is what the operator's Update puts on air.
 8. **Ctrl+Enter in a picture box is the Update press**, with the same refusals and corrections kept. It does
    nothing while the cue is not on air.
 
-**Unchanged without `?picture`** (with it, "When the picture shows" above applies): every pixel, key and sent value of the cue editor and its tables, except
+**Unchanged while no picture is open**: the button in the head and **View settings…** in the Setup menu are all
+that is new; beside the button the box with the cue's name narrows first on a crowded line, down to 200 px.
+Every other pixel, key and sent value of the cue editor and its tables is as it was, except
 that a table box whose row can no longer be told keeps the focus and takes no letters, where it was left
-before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with it too,
+before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with a picture open
+too (but for the choices this browser keeps),
 and so are the verbs and their keys, the quick buttons and the protection of another page's corrections.
 
 **A show on air when it deploys**: nothing on air changes. An open page keeps its version until it reloads;
-it may reload itself after a deploy once nothing is on air. Outputs do not load the picture code. The
-picture shows in a tab opened at the trial address, and in that tab until it is closed.
+it may reload itself after a deploy once nothing is on air. Outputs do not load the picture code. After
+the reload the button is there and every graphic is in its boxes, but for those opened during the trial.
 
 Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless another proof is named:
 

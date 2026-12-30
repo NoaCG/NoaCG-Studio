@@ -39,6 +39,7 @@ import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
 import { cuesFromSheet, readDeliveryRundown, refuseSaveOnly, type RundownCue, type RundownSheet } from '../rundown.js';
+import { writeWholeFile } from '../wholeFile.js';
 
 export interface PackOptions {
   name: string;
@@ -250,7 +251,7 @@ async function writeSpxZip(pack: PackFile, file: string, bridge: BridgeClient, i
     }
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, added.size ? await addToZip(zip, added) : zip);
+  await writeWholeFile(file, added.size ? await addToZip(zip, added) : zip);
   return { spx: file, ...(said.length ? { notices: said } : {}) };
 }
 
@@ -360,7 +361,7 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
     const file = path.resolve(opts.outFile);
     await mustBeInside(file);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, `${JSON.stringify(pack, null, 2)}\n`);
+    await writeWholeFile(file, `${JSON.stringify(pack, null, 2)}\n`);
     outcome.file = file;
   }
   // A share goes before the Home copy (#876). A refused share then sends nothing at all, so the
