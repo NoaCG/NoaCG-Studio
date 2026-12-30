@@ -16,7 +16,8 @@
 //
 // WHAT IT CANNOT SEE: a control that changes a colour, a place or a picture and no text (digits that roll
 // on a strip among them); two buttons for one thing with no box; a checkbox; a box whose text comes only
-// after a press or a step; a button that moves a running clock by 12 seconds or less; what only shows with
+// after a press or a step; a button that moves a running clock by 12 seconds or less;
+// a button that only adds words to a box's text; what only shows with
 // two operators or after an output reloads; and whether the order that agrees is the one the operator
 // wanted. A button that shows the box's value another way (20C as 68F) is reported, and may be meant so.
 // A graphic none of whose boxes changes a text on the first Take, one whose texts could not be paired, and
@@ -43,7 +44,7 @@ export interface TwoControls {
 
 type Values = Record<string, string>;
 /** One thing an operator does. `type`: a new value in a box, and Update. */
-type Act = { type: Values } | { press: ControlButton } | 'outAndTake';
+type Act = { type: Values } | { press: ControlButton } | { wait: number } | 'outAndTake';
 /** What is on screen after some acts, and what the boxes then say. */
 interface Look {
   texts: Record<string, string>;
@@ -84,14 +85,14 @@ const NUMBERS = /\d+(?:[:.]\d+)*/g;
 const numbers = (text: string) => (text.match(NUMBERS) ?? []).map((n) => seconds(n.replace(/^(\d{1,3})\.(\d\d)$/, '$1:$2')) ?? parseFloat(n));
 const words = (text: string) => text.replace(NUMBERS, '#');
 
-/** Whether `text` has `part` in it as words of its own: "2-1 FT" and "2-1", never "11" and "1". */
-const holds = (text: string, part: string) => part !== '' && ` ${text} `.includes(` ${part} `);
+/** Whether `text` is `part` with words added: "2-1 FT" and "2-1", never "1 500" and "500". */
+const holds = (text: string, part: string) => part !== '' && ` ${text} `.includes(` ${part} `) && !/\d/.test(` ${text} `.replace(` ${part} `, ''));
 
 /** Another value for the box, as an operator could type it, or null for a box that is not typed in. */
-function another(f: SpxField, was: string): string | null {
+function another(f: SpxField, was: string, step = 2): string | null {
   if (f.ftype === 'dropdown') return f.items?.find((item) => String(item.value) !== was)?.value ?? null;
   if (f.ftype !== 'number' && f.ftype !== 'textfield' && f.ftype !== 'textarea') return null;
-  if (/^-?\d+$/.test(was.trim()) || f.ftype === 'number') return String((parseFloat(was) || 0) + 2);
+  if (/^-?\d+$/.test(was.trim()) || f.ftype === 'number') return String((parseFloat(was) || 0) + step);
   if (f.ftype === 'textarea') return was.trim() ? was.replace(/(\S)(\s*(?:\n|$))/, '$1Q$2') : 'Q';
   const time = seconds(was.trim());
   if (time === null) return `${was}Q`;
@@ -99,18 +100,29 @@ function another(f: SpxField, was: string): string | null {
 }
 
 /**
- * What a viewer reads, by element. A line drawn one character at a time (rolling digits) is one text, also
- * while it has one digit. An element goes by its id, or by its place among those of its own class, so that
- * one put in elsewhere does not move the others.
+ * Gives each element the name it keeps in this copy: its id, or its first class (the later
+ * ones tell its state) and its place among those of that class. Named after the first Take, so that a class or an element a press adds renames nothing.
  */
-function textsOf(win: Window): Record<string, string> {
-  const names = new Map<Element, string>();
+function nameAll(win: Window, names: WeakMap<Element, string>): void {
+  const all = [...win.document.body.querySelectorAll('*')];
+  const taken = new Set(all.map((el) => names.get(el)));
   const seen = new Map<string, number>();
-  for (const el of win.document.body.querySelectorAll('*')) {
-    const name = el.id || el.getAttribute('class') || el.tagName;
-    seen.set(name, (seen.get(name) ?? 0) + 1);
-    names.set(el, `${name} ${seen.get(name)}`);
+  for (const el of all) {
+    const had = names.get(el);
+    const kind = had?.replace(/ \d+$/, '') ?? (el.id || el.classList[0] || el.tagName);
+    let nth = (seen.get(kind) ?? 0) + 1;
+    seen.set(kind, nth);
+    if (had) continue;
+    // One drawn anew in the place of another takes its name; one put in between gets a new one.
+    while (taken.has(`${kind} ${nth}`)) nth += 1;
+    taken.add(`${kind} ${nth}`);
+    names.set(el, `${kind} ${nth}`);
   }
+}
+
+/** What a viewer reads, by element. A line drawn one character at a time (rolling digits) is one text, also while it has one digit. */
+function textsOf(win: Window, names: WeakMap<Element, string>): Record<string, string> {
+  nameAll(win, names);
   const own = (el: Element) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
   const texts: Record<string, string> = {};
   for (const leaf of collectLeaves(win)) {
@@ -118,7 +130,7 @@ function textsOf(win: Window): Record<string, string> {
     let text = own(leaf);
     if (!text) continue;
     const line = leaf.parentElement;
-    if (text.length === 1 && line && line.children.length > 1 && [...line.children].every((c) => (c.textContent ?? '').trim().length <= 1)) {
+    if (text.length === 1 && line && line.children.length > 1 && [...line.children].every((c) => !c.id && (c.textContent ?? '').trim().length <= 1)) {
       el = line;
       text = (line.textContent ?? '').replace(/\s+/g, '');
     }
@@ -182,13 +194,14 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
   const html = withFirst(composeDocument(template).replace(/@font-face\s*\{[^}]*\}/g, ''), `<script>window.__creeps = true;</script>${DRIVEN_CLOCK}`);
   const looks = new Map<string, Promise<Look>>();
 
-  /** The texts seen running by themselves: only of these may two readings be a few seconds apart. */
-  const running = new Set<string>();
+  /** Which numbers of a text were seen running by themselves: only these may be some seconds apart. */
+  const running = new Map<string, Set<number>>();
   const reads = (key: string, a: string, b: string): boolean => {
     if (a === b) return true;
-    if (!running.has(key) || words(a) !== words(b)) return false;
+    const runs = running.get(key);
+    if (!runs || words(a) !== words(b)) return false;
     const other = numbers(b);
-    return numbers(a).every((n, i) => Math.abs(n - other[i]) <= CLOCK_SLACK_S);
+    return numbers(a).every((n, i) => n === other[i] || (runs.has(i) && Math.abs(n - other[i]) <= CLOCK_SLACK_S));
   };
   /** The texts that stand in both looks and read differently. */
   const changed = (a: Look, b: Look): string[] => Object.keys(a.texts).filter((key) => key in b.texts && !reads(key, a.texts[key], b.texts[key]));
@@ -233,6 +246,8 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
       const off = main();
       take();
       const onAir = off === undefined || main() !== off;
+      const names = new WeakMap<Element, string>();
+      nameAll(win, names);
       for (const act of acts) {
         if (act === 'outAndTake') {
           send({ t: 'stop' });
@@ -241,12 +256,13 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
           const { payload, fields } = pressSend(act.press, {}, (key) => values[key]);
           values = { ...values, ...fields };
           send({ t: 'event', event: act.press.event, ...(payload ? { payload } : {}) });
-        } else {
+        } else if ('wait' in act) wait(act.wait);
+        else {
           values = { ...values, ...act.type };
           send({ t: 'update', data: values });
         }
       }
-      const texts = textsOf(win);
+      const texts = textsOf(win, names);
       const seen: Look = {
         texts,
         onAir,
@@ -254,17 +270,23 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
         boxes: { ...values, ...clocksRead(air, specs, win.Date.now()) },
       };
       wait(2000);
-      const later = textsOf(win);
+      const later = textsOf(win, names);
       wait(2000);
-      const last = textsOf(win);
-      for (const key of Object.keys(texts)) if (key in later && key in last && texts[key] !== later[key] && later[key] !== last[key]) running.add(key);
+      const last = textsOf(win, names);
+      for (const [key, text] of Object.entries(texts)) {
+        if (!(key in later && key in last) || words(text) !== words(later[key]) || words(text) !== words(last[key])) continue;
+        const [one, two, three] = [text, later[key], last[key]].map(numbers);
+        one.forEach((n, i) => {
+          if (n !== two[i] && two[i] !== three[i]) running.set(key, (running.get(key) ?? new Set()).add(i));
+        });
+      }
       return seen;
     } finally {
       frame.remove();
     }
   };
   const look = (start: Values, acts: Act[] = []): Promise<Look> => {
-    const key = JSON.stringify([start, acts.map((act) => (act === 'outAndTake' ? act : 'press' in act ? act.press.event : act.type))]);
+    const key = JSON.stringify([start, acts.map((act) => (act === 'outAndTake' ? act : 'press' in act ? act.press.event : 'type' in act ? act.type : act.wait))]);
     let had = looks.get(key);
     if (!had) looks.set(key, (had = run(start, acts)));
     return had;
@@ -280,11 +302,15 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
     const resent = await look(base, [{ type: {} }]);
     const shows: { box: SpxField; typed: Values; texts: string[] }[] = [];
     for (const box of boxes) {
-      const value = another(box, base[box.field]);
-      if (value === null) continue;
-      const typed = { [box.field]: value };
-      const texts = changed(resent, await look(base, [{ type: typed }]));
-      if (texts.length > 0) shows.push({ box, typed, texts });
+      // The larger step is for a number that runs: a small one is lost in the time that passes.
+      for (const value of new Set([another(box, base[box.field]), another(box, base[box.field], 60)])) {
+        if (value === null) continue;
+        const typed = { [box.field]: value };
+        const texts = changed(resent, await look(base, [{ type: typed }]));
+        if (texts.length === 0) continue;
+        shows.push({ box, typed, texts });
+        break;
+      }
     }
     if (shows.length === 0) throw new NotShown();
 
@@ -325,9 +351,8 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
         cases.forEach((one, round) => tries.push({ press, box, ...one, round }));
       }
     }
-    // A running text with other words in it has gone on by itself, and a state that adds its own words to
-    // the box's ("2-1 FT") still shows what the box says.
-    const same = (key: string, a: string, b: string) => reads(key, a, b) || holds(a, b) || (running.has(key) && words(a) !== words(b));
+    // A state that adds its own words to the box's ("2-1 FT") still shows what the box says.
+    const same = (key: string, a: string, b: string) => reads(key, a, b) || holds(a, b);
     for (const { press, box, acts, keys } of tries.sort((a, b) => a.round - b.round)) {
       if (found.get(box.field)?.buttons.has(press.label)) continue;
       const shown = await look(base, acts);
@@ -335,6 +360,9 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
       const off = keys.find((key) => key in shown.texts && key in said.texts && !same(key, shown.texts[key], said.texts[key]));
       if (keys.some((key) => (key in shown.texts) !== (key in said.texts))) unlike ??= `the text of "${box.title || box.field}" was not on both pictures when "${press.label}" was tried`;
       if (off === undefined) continue;
+      // A text that changes with time by itself (lines shown in turn) is what a fresh copy shows as late.
+      const late = await look(shown.boxes, [{ wait: acts.reduce((ms, act) => ms + (act === 'outAndTake' ? SETTLE.stop + SETTLE.update + SETTLE.play : 'press' in act ? SETTLE.event : SETTLE.update), 0) }]);
+      if (off in late.texts && same(off, shown.texts[off], late.texts[off])) continue;
       // Picked at random, or fetched: no two runs agree, so this one says nothing.
       if (changed(shown, await run(base, acts)).includes(off)) continue;
       const at = found.get(box.field) ?? { box, buttons: new Set<string>(), how: told(acts, box, shown, said, off) };
@@ -371,7 +399,7 @@ const quoted = (names: Iterable<string>) => [...names].map((name) => `"${name}"`
 /** What was done, what the picture then shows and what the box says. */
 function told(acts: Act[], box: SpxField, shown: Look, said: Look, key: string): string {
   const title = box.title || box.field;
-  const steps = acts.map((act) => (act === 'outAndTake' ? 'Out and Take' : 'press' in act ? `"${act.press.label}"` : `${act.type[box.field]} typed in "${title}"`));
+  const steps = acts.map((act) => (act === 'outAndTake' ? 'Out and Take' : 'press' in act ? `"${act.press.label}"` : 'wait' in act ? 'a wait' : `${act.type[box.field]} typed in "${title}"`));
   return `After ${steps.join(', then ')} the graphic shows "${shown.texts[key]}", but the box says "${shown.boxes[box.field]}", which shows "${said.texts[key]}".`;
 }
 

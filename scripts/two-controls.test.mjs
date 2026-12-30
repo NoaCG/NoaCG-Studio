@@ -94,6 +94,11 @@ const COUNTS = "bugStatusReplay = function () { el().textContent = String(+el().
 const DRAWN = (start, digit) => `var v = ${start}; var p = function () { el().innerHTML = String(v).split('').map(function (c) { return ${digit}; }).join(''); };
   update = function (d) { plain(d); var o = JSON.parse(d); if (o.f0 !== undefined) v = +o.f0; p(); }; bugStatusReplay = function () { v++; p(); };`;
 
+/** The Status box's number in a second element, without an id, that the page draws as `text`. */
+const BESIDE = (tag, made, press, text = 'String(v)') => `var s, v = 5, t = 59; var p = function () { s.textContent = ${text}; };
+  update = function (d) { plain(d); if (!s) { s = document.createElement('${tag}'); el().parentElement.appendChild(s); ${made}; } var o = JSON.parse(d); if (o.f0 !== undefined) v = +o.f0; p(); };
+  bugStatusReplay = function () { ${press} };`;
+
 test('a button with a count of its own is found however the graphic draws it', async () => {
   const cases = {
     plain: own('5', COUNTS),
@@ -101,6 +106,12 @@ test('a button with a count of its own is found however the graphic draws it', a
     'from one digit to two': own('9', DRAWN(9, "'<span>' + c + '</span>'")),
     'a score written like a time': own('24:21', "bugStatusReplay = function () { var m = el().textContent.split(':'); el().textContent = m[0] + ':' + (+m[1] + 1); };", 'textfield'),
     'a box of several lines': own('5', COUNTS, 'textarea'),
+    'a class the press adds': own('5', BESIDE('p', "s.className = 'score'", "v++; p(); s.className = 'score pop';")),
+    'a tag of its kind put in before it': own('5', BESIDE('b', '', "v++; p(); s.parentElement.insertBefore(document.createElement('b'), s).textContent = 'GOAL';")),
+    'a score beside a running clock': own('5', BESIDE('p', "setInterval(function () { t--; p(); }, 1000)", 'v++; p();', "v + ' - 1  4:' + t")),
+    'a period beside a running clock': own('5', BESIDE('p', "setInterval(function () { t--; p(); }, 1000)", 'v++; p();', "'Q' + v + ' 4:' + t")),
+    'a box of seconds that run from the Take': own('90', "var t; var plainPlay = play; play = function () { plainPlay(); clearInterval(t); t = setInterval(function () { el().textContent = String(el().textContent - 1); }, 1000); }; bugStatusReplay = function () { el().textContent = String(+el().textContent + 30); };"),
+    'a figure with a space in it': own('500', "bugStatusReplay = function () { el().textContent = '1 500'; };"),
     'code that waits in a loop': own('5', COUNTS.replace('{ ', '{ var t = Date.now(); while (Date.now() - t < 5) {} ')),
   };
   for (const [name, checked] of Object.entries(cases)) assert.match((await checked).warnings[0]?.message ?? '', /"Replay".* and the box "Status" change the same text/, name);
