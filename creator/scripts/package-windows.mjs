@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { refuseNotOurs } from './not-ours.mjs';
 
 const NODE = 'v24.24.0';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');

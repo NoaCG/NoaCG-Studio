@@ -151,6 +151,20 @@ test('in a new project the last answer counts for the next one, and an old one g
   assert.deepEqual([(await now()).agent, [...new Set(started)]], ['antigravity', ['antigravity']]);
 });
 
+test('one that does not start is left for another, and that answer counts for the next new project', async () => {
+  await old();
+  await start();
+  const { connect } = bench;
+  bench.connect = async (request) => { if (request.agent.id === 'codex') throw new Error('It does not start'); return connect(request); };
+  await bench.create('New');
+  await bench.pickAgent('codex');
+  await bench.askModels();
+  assert.ok((await now()).entries > 0, 'the fault is in the chat');
+  await bench.pickAgent('antigravity');
+  await bench.create('Newer');
+  assert.equal((await now()).agent, 'antigravity');
+});
+
 test('who moved on from the earlier agent is asked in a new project, whatever is left that tells it', async () => {
   const ways = [
     [{ agent: 'codex', sessions: {}, models: { claude: 'opus' } }, []], [{ agent: 'codex', sessions: {}, modelNames: { claude: 'Opus' } }, []],

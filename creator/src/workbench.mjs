@@ -272,11 +272,9 @@ export class Workbench {
       const all = await this.projects.list({ removed: true }).catch(() => null);
       this.#left = !all || Object.keys(this.#choices.pays).some((id) => !this.#about(id)) || all.some((project) => this.#formerIn(project));
       // A new conversation takes the number away, so in the end only the chat can tell it.
-      for (const { id } of all ?? []) {
-        if (this.#left) break;
-        const chat = await fs.readFile(this.#chatOf(id), 'utf8').catch(() => '');
-        this.#left = [...chat.matchAll(/"agent":\s*"([^"\\]+)"/g)].some(([, agent]) => !this.#about(agent));
-      }
+      if (this.#left) return;
+      const chats = await Promise.all(all.map(({ id }) => fs.readFile(this.#chatOf(id), 'utf8').catch(() => '')));
+      this.#left = chats.some((chat) => [...chat.matchAll(/"agent":\s*"([^"\\]+)"/g)].some(([, agent]) => !this.#about(agent)));
     });
     await this.#read;
     return this.#choices;
@@ -750,8 +748,8 @@ export class Workbench {
     if (!this.#agents.some((agent) => agent.id === id && !agent.problem)) return;
     const open = this.#open;
     // Signed in to it meanwhile, or not: this is the person's word, and counts also when it cannot be written.
-    // In a project where nothing happened yet it is the answer for new ones, and the last one counts.
-    const anew = this.#left && open && !open.talk.entries.length && !Object.keys(open.project.sessions ?? {}).length && !this.#formerIn(open.project);
+    // In a project where nothing was asked yet it is the answer for new ones, and the last one counts.
+    const anew = this.#left && open && !open.talk.entries.some(({ type }) => type === 'person') && !Object.keys(open.project.sessions ?? {}).length && !this.#formerIn(open.project);
     if (this.#left && open) this.#picked.set(open.project.id, id);
     this.#take(id);
     const kept = await Promise.allSettled([open && this.remember({ agent: id }), anew && this.#choose({ instead: id })]);
