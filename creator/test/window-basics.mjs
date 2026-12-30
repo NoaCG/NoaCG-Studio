@@ -122,7 +122,8 @@ try {
   assert.ok((await window.evaluate(() => creator.do('view'))).runs.some((one) => one.work === 'working'), 'it still works');
 
   step('Yes closes it. The next start has the same place, size and size of the text, and what the agent was asked');
-  await inside((own) => { own.setBounds({ x: 30, y: 40, width: 1300, height: 800 }); });
+  // It has to fit on the small screens of GitHub's computers, as a window that does not is made smaller.
+  await inside((own) => { own.setBounds({ x: 2, y: 30, width: 1020, height: 660 }); });
   await inside((own) => { own.webContents.emit('before-input-event', { preventDefault() {} }, { type: 'keyDown', key: '+', control: process.platform !== 'darwin', meta: process.platform === 'darwin', alt: false }); });
   await until(() => inside((own) => Math.abs(own.webContents.getZoomFactor() - 1.1) < 0.001));
   const before = await inside((own) => own.getNormalBounds());
@@ -169,7 +170,7 @@ try {
   step('A file that nobody can read, and a screen that is gone, give the usual window');
   fs.writeFileSync(place, '{"x": 1');
   await open();
-  assert.deepEqual(await inside((own) => { const { width, height } = own.getNormalBounds(); return [width, height]; }), [1440, 900]);
+  assert.ok(await inside((own) => own.getNormalBounds().height) > before.height, 'as large as the screen lets it be');
   await close();
   fs.writeFileSync(place, JSON.stringify({ x: 90_000, y: 0, width: 1000, height: 700 }));
   await open();
@@ -183,5 +184,5 @@ try {
   process.exitCode = 1;
 } finally {
   if (program?.exitCode === null && program.signalCode === null) { const gone = new Promise((done) => { program.once('exit', done); }); program.kill('SIGKILL'); await gone; }
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20 });
 }
