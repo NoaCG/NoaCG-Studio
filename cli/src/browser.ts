@@ -85,11 +85,13 @@ async function launch(limits: typeof START_MS): Promise<Browser> {
     left ||= was;
     return was;
   };
+  let again = false;
   for (const attempt of attempts) {
     try {
       browser = await start(attempt.opts, limits.first).catch((e) => {
         // Once in all: who waits for this must not wait twice for every browser on the computer.
-        if (!silent(e) || errors.some((one) => one.silent)) throw e;
+        if (!silent(e) || again) throw e;
+        again = true;
         process.stderr.write(`Browser: ${attempt.label} did not answer within ${limits.first / 1000} s, so it is started once more\n`);
         return start(attempt.opts, limits.again);
       });
