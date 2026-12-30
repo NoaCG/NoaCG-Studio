@@ -170,6 +170,19 @@ test('stop ends an open question without a yes', async () => {
   assert.ok(!fs.existsSync(path.join(root, 'outside.txt')));
 });
 
+test('a step on a new graphic that ends after the stop is still heard', async () => {
+  const heard = [];
+  const real = await talk();
+  const { connect } = real;
+  const conversation = await talk('', { connect: (options) => connect({ ...options, auto: true, onEvent: (event) => { try { options.onEvent(event); } catch (error) { heard.push(error.message); } if (event.type === 'tool') heard.push(conversation.state); } }) });
+  const sent = conversation.send(agent, 'Go on after the stop', { auto: true });
+  await until(() => last(conversation, 'agent'));
+  await conversation.stop();
+  await sent;
+  assert.equal(fs.readFileSync(path.join(project, 'board', 'index.html'), 'utf8'), '<b>LATE</b>');
+  assert.deepEqual(heard, ['working', 'checking']);
+});
+
 test('stop while the agent is starting sends nothing', async () => {
   const conversation = await talk();
   const turn = conversation.send(agent, MAKE);
