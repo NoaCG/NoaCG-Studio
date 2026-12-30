@@ -133,6 +133,9 @@ export const AGENTS = {
   },
 };
 
+/** The names of agents that Creator worked with once. Their chats are still there. */
+export const FORMER = { claude: 'Claude' };
+
 /** What the window always says about an agent, and what it says when a person asks for more. */
 export const rules = (agent, auto = false) => ({
   rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,

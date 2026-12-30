@@ -100,7 +100,7 @@ const titleOf = (name, titles) => {
 const listOf = (names) => new Intl.ListFormat('en').format(names);
 /** The three versions of a message, and who makes them when that was chosen. */
 const threeOf = (versions) => (Array.isArray(versions) ? `3 versions: ${versions.map(({ agent, model }) => { const one = view.agents.find(({ id }) => id === agent); return one?.offers?.find(({ value }) => value === model)?.name ?? agentName(agent); }).join(', ')}` : '3 versions');
-const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? 'The agent';
+const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? view.former[id] ?? 'The agent';
 const did = (path, text, how = '') => make('div', { class: `did ${how === true ? 'bad' : how}` }, icon(path), make('span', {}, text));
 
 /** The little formatting that agents use in an answer. Nothing in it is ever run as HTML. */
@@ -314,7 +314,7 @@ function trouble(entry, _open, last) {
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
       // Of several agents the others may have made theirs.
-      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, again.versions, { fresh: again.fresh, on: again.on }) }, 'Try again')));
+      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, Array.isArray(again.versions) && again.versions.some((one) => view.former[one.agent]) ? true : again.versions, { fresh: again.fresh, on: again.on }) }, 'Try again')));
 }
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
@@ -488,7 +488,11 @@ function drawTalk() {
       const was = await act('back', id);
       if (was && of !== project) { keepFor(of, was); return was; }
       if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
-      if (was && versions) wantVersions(true, versions);
+      if (was && versions) {
+        const gone = Array.isArray(versions) && versions.find((one) => view.former[one.agent]);
+        wantVersions(true, gone ? null : versions);
+        if (gone) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: 'Choose again who makes each one' });
+      }
       if (was && another) clear();
       return was;
     };
@@ -878,6 +882,19 @@ above(by('style'), by('styles'));
 
 // ── Agent, model and conversation ──
 
+/** Who goes on, where the agent of before is not one of Creator's any more. */
+function drawChoose() {
+  const { choose, agents } = view;
+  by('choose').hidden = !choose;
+  if (!fresh('choose', choose, agents) || !choose) return;
+  const held = by('choose').contains(document.activeElement);
+  by('choose').replaceChildren(
+    make('p', {}, choose.name ? `This project was made with ${choose.name}, which Creator does not work with. Who goes on?` : 'Choose an agent for this project.'),
+    choose.name && make('small', {}, `It sees the graphics, but not the chat with ${choose.name}.${choose.cut ? ' What was not answered goes along with your next message.' : ''}`),
+    make('div', { class: 'ways' }, agents.map(({ id, name, company, problem, starting }) => make('button', { type: 'button', disabled: Boolean(problem), onclick: () => act('agent', id) }, make('span', {}, name), make('small', {}, starting ? 'Starting…' : problem ? 'Not ready' : isBilled(id) ? 'Billed by use' : `Messages go to ${company}`)))),
+    agents.some(({ problem, starting }) => problem && !starting) && make('button', { type: 'button', class: 'quiet', onclick: () => by('options').showModal() }, 'Set up an agent'));
+  if (held) by('choose').querySelector('button:enabled')?.focus();
+}
 const isBilled = (id) => { const one = view.agents.find((agent) => agent.id === id); return Boolean(one) && (one.signedIn === 'key' || !['account', undefined].includes(one.pays)); };
 function drawAgent() {
   const { agent, agents, models, model, state } = view;
@@ -890,7 +907,8 @@ function drawAgent() {
   by('rules').querySelector('span').textContent = [isBilled(agent) && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
   by('rules').querySelector('p').textContent = one?.more ?? '';
   by('agent').hidden = !agent;
-  by('noagent').hidden = Boolean(agent) || !agents.length || agents.some(({ starting }) => starting);
+  drawChoose();
+  by('noagent').hidden = Boolean(agent || view.choose) || !agents.length || agents.some(({ starting }) => starting);
   by('agent').disabled = state !== 'idle';
   if (!fresh('agent', agents, agent, models, model, signing) || !one) return;
   const chosen = models?.find(({ value }) => value === model);
@@ -1241,7 +1259,7 @@ const send = async () => {
   // With only the button pressed it is about the graphic on the picture.
   const text = by('message').value.trim() ? by('message').value : versions && current() ? `Make versions of “${current().title}”.` : '';
   if (!text) return;
-  if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
+  if (!view.agent) return void told(async () => { throw new Error(view.choose ? 'Choose an agent first.' : 'No agent is ready yet.'); });
   by('message').value = '';
   emptied = null;
   // Before it goes, so that it is never both sent and still to be sent.

@@ -119,7 +119,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   /** The ones whose agent did not come to its end. They can go all the same: the person reads it first. */
   const unfinished = (going, state) => going.flatMap(({ name, title }) => {
     const last = lastOn(state, name);
-    const why = last && cutShort(last, state.agents.find(({ id }) => id === last.agent)?.name ?? 'The agent');
+    const why = last && cutShort(last, state.agents.find(({ id }) => id === last.agent)?.name ?? state.former?.[last.agent] ?? 'The agent');
     return why ? [{ title: seen(title), why }] : [];
   });
   /** What the person reads about them, and the messages that ask for them. */

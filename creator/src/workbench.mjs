@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { rules } from './agents.mjs';
+import { FORMER, rules } from './agents.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
@@ -62,6 +62,11 @@ export class Workbench {
   #newest = new Map(); // what the newest look found for each agent
   #looks = 0;
   #agent = null;
+  /** Whether this person worked with an agent that Creator does not have any more. Then no other one takes its place
+   *  unasked, because each sends the messages to another company. */
+  #left = false;
+  /** By project: the agent that such a person chose for it since the start. */
+  #picked = new Map();
   /** Told when no project is open. */
   #notice = null;
   #door = Promise.resolve();
@@ -85,7 +90,8 @@ export class Workbench {
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
-   *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
+   *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export".
+   *  `instead`: the agent for new projects, from a person who was asked for one. */
   #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, updates: false, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
   /** What the disk did not take yet, beside `#drafts`: whether it is the choices, the projects with a message that waits,
@@ -161,6 +167,10 @@ export class Workbench {
         return { ...one, needs, company, uses, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
+      // The person has to choose who goes on, and `name` is the agent that this project worked with. With `cut` there are
+      // messages that it did not answer.
+      choose: open && !this.#agent && this.#left ? this.#formerOf(open) : null,
+      former: FORMER,
       // Several agents can make the versions of one message.
       by: works ? talk.by : null,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
@@ -258,7 +268,11 @@ export class Workbench {
     this.#read ??= fs.readFile(this.#choicesFile, 'utf8').then((text) => {
       const { keys = {}, ...said } = JSON.parse(text);
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
-    }).catch(() => { /* nothing chosen yet */ });
+    }).catch(() => { /* nothing chosen yet */ }).then(async () => {
+      const known = (id) => Boolean(this.#about(id));
+      const all = await this.projects.list({ removed: true }).catch(() => []);
+      this.#left = ![...Object.keys(this.#choices.pays), ...all.flatMap(({ agent, sessions }) => [agent, ...Object.keys(sessions ?? {})])].filter(Boolean).every(known);
+    });
     await this.#read;
     return this.#choices;
   }
@@ -291,8 +305,32 @@ export class Workbench {
   /** The one that works in a project, also while it still starts: no other one takes its place unasked. */
   #agentOf(project) { return this.#agents.find(({ id, problem, starting }) => id === project?.agent && (!problem || starting))?.id ?? null; }
 
+  /** The agent that a project worked with last. */
+  #workedWith({ project, talk }) {
+    const own = project.agent ?? talk.entries.findLast((entry) => entry.agent)?.agent;
+    if (own) return own;
+    const all = Object.keys(project.sessions ?? {});
+    return all.find((id) => !this.#about(id)) ?? all[0] ?? null;
+  }
+
+  #formerOf(open) {
+    const id = this.#workedWith(open);
+    const last = open.talk.entries.findLast(({ type }) => type === 'done');
+    return { name: id && !this.#about(id) ? FORMER[id] ?? 'another agent' : null, cut: last?.end === 'interrupted' && !this.#about(last.agent) };
+  }
+
+  /** The agent for the next message in a project, or in a new one. Null when the person has to choose. */
+  #agentFor(open, otherwise) {
+    const own = open && (this.#picked.get(open.project.id) ?? this.#workedWith(open));
+    // Its chat alone can tell it.
+    if (own && !this.#about(own)) this.#left = true;
+    if (!this.#left) return this.#agentOf(open?.project) ?? otherwise();
+    const id = own ?? this.#choices.instead;
+    return id && this.#about(id) ? id : null;
+  }
+
   #takeFound() {
-    this.#take(this.#agentOf(this.#open?.project) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
+    this.#take(this.#agentFor(this.#open, () => this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null));
     this.#takeSignedIn();
     this.onChange();
   }
@@ -343,7 +381,7 @@ export class Workbench {
    *  @param {string} [just] the one whose sign-in was opened last, when its program does not say what came of it */
   #takeSignedIn(just) {
     const { project, talk, jobs, sending } = this.#open ?? {};
-    if (this.#signedIn[this.#agent] !== false || !['account', undefined].includes(this.#pays(this.#agent)) || project?.agent || talk?.entries.length || jobs || sending) return;
+    if (this.#left || this.#signedIn[this.#agent] !== false || !['account', undefined].includes(this.#pays(this.#agent)) || project?.agent || talk?.entries.length || jobs || sending) return;
     const other = just ?? this.#agents.find((one) => !one.problem && this.#signedIn[one.id])?.id;
     if (other) this.#take(other);
   }
@@ -576,6 +614,7 @@ export class Workbench {
   }
 
   async #enter(id) {
+    await this.choicesRead();
     await this.#leave();
     this.#ended.delete(id);
     if (this.#alive.has(id)) {
@@ -647,7 +686,7 @@ export class Workbench {
   #show(open) {
     this.#open = open;
     this.own.enter(open.project.id);
-    this.#take(this.#agentOf(open.project) ?? this.#agent);
+    this.#take(this.#agentFor(open, () => this.#agent));
     this.onChange();
   }
 
@@ -700,9 +739,15 @@ export class Workbench {
 
   async pickAgent(id) {
     if (!this.#agents.some((agent) => agent.id === id && !agent.problem)) return;
+    const open = this.#open;
+    // Signed in to it meanwhile, or not: this is the person's word, and counts also when it cannot be written.
+    const anew = this.#left && open && !this.#picked.has(open.project.id) && !this.#workedWith(open);
+    if (this.#left && open) this.#picked.set(open.project.id, id);
     this.#take(id);
-    if (this.#open) await this.remember({ agent: id });
+    const kept = await Promise.allSettled([open && this.remember({ agent: id }), anew && this.#choose({ instead: id })]);
     this.onChange();
+    const wrong = kept.find(({ reason }) => reason);
+    if (wrong) throw wrong.reason;
   }
 
   async pickModel(value) {
@@ -728,6 +773,7 @@ export class Workbench {
 
   async newConversation() {
     const open = this.#need();
+    this.#mustKnow(this.#agent);
     const agent = this.#about();
     if (agent) await this.#job(open, () => open.talk.renew(agent));
   }
@@ -788,10 +834,18 @@ export class Workbench {
     this.onChange();
   }
 
-  #mustWork({ agent }) {
+  /** Nothing goes to an agent that nobody chose, or that Creator does not have any more. */
+  #mustKnow(agent, versions) {
+    if (this.#left && !this.#about(agent)) throw new Error('Choose an agent first.');
+    const gone = Array.isArray(versions) && versions.find((one) => !this.#about(one.agent));
+    if (gone) throw new Error(`One version was for ${FORMER[gone.agent] ?? 'another agent'}, which Creator does not work with. Take the message back and choose again.`);
+  }
+
+  #mustWork({ agent }, versions) {
+    this.#mustKnow(agent, versions);
     if (this.#usable(agent)) return;
     const one = this.#agents.find(({ id }) => id === agent);
-    throw new Error(!one?.starting ? 'No agent can be used yet.' : one.problem === STARTING ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : `${one.name} did not start in time. Press “Look again” in the settings, or choose another agent.`);
+    throw new Error(!one?.starting ? this.#left && one ? `${one.name} cannot be used now. ${one.problem}.` : 'No agent can be used yet.' : one.problem === STARTING ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : `${one.name} did not start in time. Press “Look again” in the settings, or choose another agent.`);
   }
 
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
@@ -803,7 +857,7 @@ export class Workbench {
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}, project = this.project?.id) {
     const open = this.#need();
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
-    this.#mustWork(open);
+    this.#mustWork(open, versions);
     if (!text.trim()) return;
     const { stops } = open;
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
@@ -865,8 +919,8 @@ export class Workbench {
   /** Sends a waiting message that a stop or a fault has held: now, or when its turn comes. */
   async sendWaiting(id) {
     const open = this.#need();
-    this.#mustWork(open);
     const message = open.project.later?.find((one) => one.id === id);
+    this.#mustWork(open, message?.versions);
     if (!message) return;
     if (open.sending || open.talk.state !== 'idle') { open.goes.add(id); return this.onChange(); }
     await this.#job(open, async () => {
@@ -1007,6 +1061,11 @@ export class Workbench {
       await open.line;
       const waited = project.later?.some(({ id }) => id === message.id);
       if (open.leaving) return void (waited || await this.#keep(open, message));
+      try { this.#mustKnow(agent?.id, versions); } catch (error) {
+        // It stays where it was, and so does what is beside it.
+        if (!waited && material) this.own.giveBack(material, project.id);
+        throw error;
+      }
       if (waited) await this.rememberFor(project.id, { later: project.later.filter(({ id }) => id !== message.id) });
       open.goes.delete(message.id);
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
