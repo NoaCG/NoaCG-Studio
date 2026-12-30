@@ -206,10 +206,11 @@ export function besides(rundown, apart = []) {
  * @param {object | null} rundown null for a project without a running order, or with one that cannot be read
  * @param {{ name: string, title: string }[]} graphics the ones that can be shown, in the order of their folders
  * @param {string[]} [bare] the folders of untouched starting templates
- * @returns {{ title: string, name?: string, state: 'made' | 'bare' | 'planned' }[]} `planned` has no folder yet
+ * @param {string[]} [making] the folders of those that an agent is making now
+ * @returns {{ title: string, name?: string, state: 'made' | 'making' | 'bare' | 'planned' }[]} `planned` has no folder yet
  */
-export function strip(rundown, graphics, bare = []) {
-  const tile = ({ name, title }) => ({ title: text(title), name, state: bare.includes(name) ? 'bare' : 'made' });
+export function strip(rundown, graphics, bare = [], making = []) {
+  const tile = ({ name, title }) => ({ title: text(title), name, state: making.includes(name) ? 'making' : bare.includes(name) ? 'bare' : 'made' });
   const named = unique((rundown?.cues ?? []).map(titleOf).filter(Boolean));
   return [
     ...named.flatMap((title) => {

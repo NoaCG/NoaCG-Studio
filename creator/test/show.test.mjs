@@ -45,6 +45,9 @@ test('the strip follows the running order, with a place for what is not made', (
   assert.deepEqual([missing(tiles), count(tiles)], [['Table'], { made: 3, all: 4 }]);
   // An untouched template is there and still to be made, also without a running order.
   assert.deepEqual(count(strip(rundown, there, ['name'])), { made: 2, all: 4 });
+  // One that is still being made has its place and its state, and does not count as made.
+  assert.deepEqual(strip(rundown, there, [], ['name']).map(({ state }) => state).filter((one) => one === 'making').length, 1);
+  assert.deepEqual(count(strip(rundown, there, [], ['name'])), { made: 2, all: 4 });
   assert.deepEqual(strip(null, there, ['name']).map(({ name, state }) => [name, state]), [['extra', 'made'], ['name', 'bare'], ['title', 'made']]);
   // The order stays when the last one is made.
   assert.deepEqual(strip(rundown, [...there, ...graphics('Table')]).map(({ title }) => title), ['Title', 'Name', 'Table', 'Extra']);

@@ -29,7 +29,7 @@ export const AGENTS = {
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
     usesGit: true,
-    needs: 'Needs a ChatGPT account, free or paid',
+    needs: 'Needs ChatGPT Plus or a larger plan',
     company: 'OpenAI',
     uses: 'https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
@@ -46,6 +46,7 @@ export const AGENTS = {
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
+    brief: 'Asks before some steps.',
     asks: 'makes graphics, searches the web and runs protected commands without asking. It asks before a command goes outside that protection.',
     unprotected: 'Codex keeps its commands in a sandbox, which holds them back from the rest of your computer. A command that you allow runs outside it, and can do anything your account can.',
   },
@@ -80,6 +81,7 @@ export const AGENTS = {
     picturesByConversation: true,
     // It took the smallest sizes that the check lets through for the sizes to use. The other one does not.
     advice: '- Television is watched from across a room and on phones. On the 1920 by 1080 picture, make names and headlines about 60 pixels or more, and the lines under them 34 or more. The size that the check lets through is the smallest that can be read, not a good one. Let a long text take a second line before it gets smaller. An opening, a closing screen and a list of results may fill the whole picture.',
+    brief: 'Asks before every command.',
     asks: 'makes graphics and searches the web without asking. It asks before every command.',
     unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell which kind of account it is signed in with.',
   },
@@ -88,8 +90,9 @@ export const AGENTS = {
 /** The names of agents that Creator worked with once. Their chats are still there. */
 export const FORMER = { claude: 'Claude' };
 
-/** What the window always says about an agent, and what it says when a person asks for more. */
+/** What the window says about an agent: `brief` always, and the others when a person asks for more. */
 export const rules = (agent, auto = false) => ({
+  brief: auto ? 'Works by itself.' : agent.brief ?? 'Asks before some steps.',
   rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,
   more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.`.trim(),
 });

@@ -58,7 +58,7 @@ const FIRST_ELSEWHERE = `You work in NoaCG Creator, a window for people who make
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
 - The person tries a graphic with the buttons under its picture: Play, Update, Continue and Stop. Call them that. This window saves a graphic as a ZIP in the format that it came in, with "Export".
-- When the person asks for a new graphic instead of a change, say that the plus button in the corner of the picture opens an empty canvas for it.
+- When the person asks for a new graphic instead of a change, say that the plus button after the last small picture opens an empty canvas for it.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -193,8 +193,9 @@ export class Conversation {
   #questions = [];
   #looks = null;
   /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
-   *  `from` the files, by name, that a graphic began with. */
+   *  `through` what it was done with, `from` the files, by name, that a graphic began with. */
   #newest = null;
+  #formed = [];
   #bare;
   #byHand;
   /** Whether a running order was there at some time in this message. */
@@ -387,6 +388,7 @@ export class Conversation {
     this.#by = agent.id;
     this.#set('starting');
     this.stopped = false;
+    this.#formed = [];
     this.#halt = Promise.withResolvers();
   }
 
@@ -520,6 +522,15 @@ export class Conversation {
    *  it starts from. Nobody needs to see those while it works. */
   isBegun(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
   get begun() { return this.#newest ? this.#graphics().filter((name) => this.isBegun(name)) : []; }
+  /** The new graphics of this message that are still being made: those that `isBegun`, and those that the agent looked at
+   *  and works on. One is through when the message is, or when the agent went on to another new one. While the last of
+   *  them is checked it is not through yet. */
+  get forming() { return this.#newest ? this.#graphics().filter((name) => !this.#newest.known.has(name) && !this.#newest.through.has(name)) : this.#formed; }
+  /** Whether a new graphic was asked for that the agent did not begin yet. */
+  get awaited() {
+    const said = this.state !== 'idle' && this.state !== 'checking' && this.entries.find(({ id }) => id === this.asked);
+    return Boolean(said) && Boolean(said.fresh || !this.#graphics().length) && !this.forming.length && !this.#newest?.through.size;
+  }
   /** The starting templates that nobody touched, also from earlier messages. They are not made yet. */
   get bare() { return this.#graphics().filter((name) => this.#bare.has(name)); }
 
@@ -576,6 +587,14 @@ export class Conversation {
       this.#newest.own.add(name);
       void this.#keepWithout([name]).catch(() => { /* the next change keeps it */ });
     }
+  }
+
+  /** The agent changed these files: the other new graphics that it had looked at are through. */
+  #goesOn(changed) {
+    // A command that was stopped can end after its message did.
+    if (!this.#newest) return;
+    const name = changed.length && this.forming.find((one) => { const folder = placeOf(this.project, one) + path.sep; return changed.some((file) => file.startsWith(folder) && isSource(path.basename(file))); });
+    if (name) for (const one of this.#newest.own) if (one !== name) this.#newest.through.add(one);
   }
 
   async stop() {
@@ -671,7 +690,8 @@ export class Conversation {
     const first = await news();
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
-    this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };
+    this.#newest = { known: new Set(this.#graphics()), own: new Set(), through: new Set(), from: new Map() };
+    this.#formed = [];
     this.#said = 0;
     let end = 'stopped';
     let listed = false;
@@ -709,6 +729,7 @@ export class Conversation {
       }
     }
     if (this.#newest) this.#starts(this.#touched());
+    this.#formed = this.forming;
     this.#newest = null;
     this.#ruled ||= Boolean((await this.#rules())?.rules.length);
     this.#set('checking');
@@ -980,6 +1001,7 @@ export class Conversation {
       const own = this.#session?.pictures ?? null;
       this.#looks.hear(event.call, { at, changed, made: madeAt(event.call, this.project, at, own), own, assets: [...now.keys()] });
       this.#grows(event.call, now);
+      this.#goesOn(changed);
       if (!reads && this.#newest) { this.#starts(now); this.#ordered ||= now.has(path.join(this.project, RUNDOWN)); }
       if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));

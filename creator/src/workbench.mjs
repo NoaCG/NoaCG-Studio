@@ -212,16 +212,20 @@ export class Workbench {
   /** The graphics that are shown, in the order of the show, and how far the show is. */
   async #showOf({ project, talk, stage, begun }, idle) {
     const rundown = await readRundown(project.folder).catch(() => null);
-    // While an agent works, what it only began is an empty place. Without a running order an older one stays.
-    const hidden = idle ? [] : rundown ? [...talk.begun, ...talk.bare] : talk.begun;
-    const graphics = this.#withVersions(stage.graphics).filter(({ name }) => !hidden.includes(name));
-    const tiles = strip(rundown, graphics, talk.bare);
+    // While an agent works, what it still makes is a place where that is seen, and what an earlier message only began is an
+    // empty one. Without a running order an older one stays.
+    const making = idle ? [] : talk.forming;
+    const known = this.#withVersions(stage.graphics).filter(({ name }) => idle || !rundown || making.includes(name) || !talk.bare.includes(name));
+    const graphics = known.filter(({ name }) => !making.includes(name));
+    const tiles = strip(rundown, known, talk.bare, making);
     const left = missing(tiles);
     const cues = graphics.filter(({ elsewhere }) => !elsewhere).map(({ name, title }) => [name, cuesOf(rundown, title)]).filter(([, all]) => all.length);
     return {
-      graphics: tiles.filter(({ name }) => name).map(({ name }) => graphics.find((one) => one.name === name)),
+      graphics: tiles.filter(({ name, state }) => name && state !== 'making').map(({ name }) => graphics.find((one) => one.name === name)),
       about: {
         tiles,
+        // A new one was asked for, and there is no sign of it yet.
+        ...(!idle && talk.awaited && !tiles.some(({ state }) => state === 'planned') && { awaited: true }),
         ...(cues.length && { cues: Object.fromEntries(cues) }),
         // While the project is being opened nobody knows yet what is missing.
         ...(rundown && begun && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
@@ -1169,8 +1173,12 @@ export class Workbench {
     });
   }
 
-  setTypeface({ graphic, selector, family }) {
-    return this.#edit(graphic, `Typeface: ${family}`, (folder) => setTypeface(folder, selector, family, this.addTypeface));
+  /** @param {() => Promise<boolean>} [change.wear] shows it on the picture at once. Otherwise the picture loads again */
+  setTypeface({ graphic, selector, family, wear = async () => false }) {
+    return this.#edit(graphic, `Typeface: ${family}`, (folder, { stage }) => stage.shownAlready(graphic, async () => {
+      await setTypeface(folder, selector, family, this.addTypeface);
+      return Boolean(await (async () => wear())().catch(() => false));
+    }));
   }
 
   setSize({ graphic, selector, pixels }) {
@@ -1460,6 +1468,8 @@ export class Workbench {
     if (this.#open !== open || open.leaving) return;
     // What a check writes would take away the steps that were undone.
     if (!open.history.steps.at(-1).now) return;
+    // Changes that come close together have each planned one, and only one that is known can be stopped.
+    this.#stopCheck(open);
     const stop = new AbortController();
     const wait = new Promise((resolve) => {
       const timer = setTimeout(resolve, after);

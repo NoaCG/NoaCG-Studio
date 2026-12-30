@@ -33,7 +33,7 @@ const until = async (what, wanted, seconds = 25) => {
 const idle = () => until(async () => (await view()).state, 'idle', 120);
 const say = async (text) => { await idle(); await window.fill('#message', text); await window.press('#message', 'Enter'); await until(async () => (await view()).state !== 'idle', true); };
 /** The names below the picture, from left to right. An empty place is in brackets. */
-const tiles = () => window.locator('#strip > .planned, #strip > button:not(.all)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim())).join(' | '));
+const tiles = () => window.locator('#strip > .planned, #strip > button:not(.all, #another)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim() + (one.matches('.making') ? '…' : ''))).join(' | '));
 const talk = () => window.locator('#talk .done').last().innerText();
 /** The last answer has these words. The window is drawn a moment after the program says that it is idle. */
 const answers = (...words) => until(async () => { const all = await talk(); return words.every((one) => (one instanceof RegExp ? one.test(all) : all.includes(one))) || all; }, true);
@@ -76,7 +76,7 @@ async function hockey() {
   await begin('hockey', 'stops');
   await say(request);
   // The places are there before the first graphic, and the picture stays where the person put it.
-  await until(tiles, titles.map((one) => `(${one})`).join(' | '));
+  await until(async () => (await tiles()).split(' | ').map((one) => (/^\(.*\)$|…$/.test(one) ? one.replace(/[()…]/g, '') : 'made')).join(' | '), titles.join(' | '));
   await until(() => window.textContent('#state'), `0 of ${titles.length} graphics made. Stand-in is still working`);
   await see('1 places');
   await until(async () => (await view()).show.count.made, 2, 60);
