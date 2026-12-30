@@ -34,6 +34,7 @@ function browser({ clockAheadMs = 0 } = {}) {
       crypto,
       Date: SkewedDate,
       JSON,
+      AbortController,
     });
     return exports;
   };

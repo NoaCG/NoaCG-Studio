@@ -35,6 +35,7 @@ function loadSync() {
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
     Date,
     JSON,
+    AbortController,
   });
   return { ...exports, meta: store };
 }
