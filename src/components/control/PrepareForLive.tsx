@@ -12,14 +12,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PREPARE_WAIT_MS,
-  answerLost,
   answersAtSend,
   bridgeChecks,
   finishedBridgeChecks,
   newestOutputs,
   outputChecks,
   outputSettled,
-  pingSettled,
+  pingStep,
   preparedOutputs,
   requestId,
   stampOf,
@@ -157,19 +156,15 @@ export function usePrepareForLive({
   // THE PING goes out with the request, and starts the preparation where it arrives (output/main.ts
   // `prepareForCheck`): an output says "ready" and its answer in one Presence call, where a ping sent
   // after "ready" waited out the 10 s between two (#5183). Every output present answers, or its
-  // PING_WAIT_MS runs out: from the last send or from the outputs having settled, the later one, so
-  // a long preparation never reads as commands that did not arrive.
-  const pingWait: PingSent | null = pingSent && { ...pingSent, sentAt: settledAt === null ? now : Math.max(pingSent.sentAt, settledAt) };
-  const pingDone = !!pingWait && [...outputs.values()].every((p) => pingSettled(p, pingWait, now));
-  // Sent once more for an answer an output lost, by loading again or to another page's ping.
-  const pingLost = outputsSettled && pingSent?.state === 'sent' && !!pinged.current && !pinged.current.again
-    && [...outputs.values()].some((p) => answerLost(p, pingSent.id, pinged.current!.before));
+  // PING_WAIT_MS runs out; an answer an output lost, by loading again or to another page's ping, is
+  // asked for once more.
+  const pingAt = pingStep({ outputs, sent: pingSent, pinged: pinged.current, settledAt: outputsSettled ? settledAt ?? now : settledAt, now });
 
   // THE END OF A RUN, once. What it stamps is read as it stands at that render.
-  const finished = outputsDone && pingDone && !pingLost;
+  const finished = outputsDone && pingAt.done;
   const peers = presence.peers;
-  const latest = useRef({ publishLine, lines, settled, timedOut, bridgeFacts, peers, target, onPrep, onStamp, now, request, pingWait, ping });
-  latest.current = { publishLine, lines, settled, timedOut, bridgeFacts, peers, target, onPrep, onStamp, now, request, pingWait, ping };
+  const latest = useRef({ publishLine, lines, settled, timedOut, bridgeFacts, peers, target, onPrep, onStamp, now, request, pingAt, ping });
+  latest.current = { publishLine, lines, settled, timedOut, bridgeFacts, peers, target, onPrep, onStamp, now, request, pingAt, ping };
   const sendPing = (id: string) => {
     const at = latest.current;
     pinged.current = { before: answersAtSend(at.peers), again: pinged.current !== null };
@@ -191,8 +186,8 @@ export function usePrepareForLive({
     if (phase === 'preparing' && request && !pinged.current) sendPing(request);
   }, [phase, request]);
   useEffect(() => {
-    if (pingLost && request) sendPing(request);
-  }, [pingLost, request]);
+    if (pingAt.resend && request) sendPing(request);
+  }, [pingAt.resend, request]);
   useEffect(() => {
     if (!finished) return;
     const at = latest.current;
@@ -201,7 +196,7 @@ export function usePrepareForLive({
     runScope.current = null;
     const done = [
       ...(at.publishLine ? [at.publishLine] : []),
-      ...withPing(outputChecks(at.lines, at.settled, at.timedOut), at.peers, at.pingWait, at.now),
+      ...withPing(outputChecks(at.lines, at.settled, at.timedOut), at.peers, at.pingAt.ping, at.now),
       ...finishedBridgeChecks(at.bridgeFacts, run.vmixFilesRequired),
     ];
     setFinalLines(done);
@@ -279,7 +274,7 @@ export function usePrepareForLive({
       : phase === 'preparing'
         ? [
             ...(publishLine ? [publishLine] : []),
-            ...withPing(outputChecks(lines, settled, false), peers, pingSent, now),
+            ...withPing(outputChecks(lines, settled, false), peers, pingAt.ping, now),
             ...(bridgeLines ?? [{ key: 'bridge', tone: 'running', label: vmix ? 'Checking NoaCG Bridge and vMix' : 'Checking NoaCG Bridge and CasparCG' } as CheckLine]),
           ]
         : phase === 'publishing'

@@ -284,7 +284,8 @@ The page:
   one row `{t: 'ping', id, at}` with an empty graphic under the next number, with the same locks
   and burst cap as a Take, so it takes a Take's road on both protocols (the per-row `log-`
   broadcast and the `seq-` frame). `at` is the server's clock at the commit. The renderer never
-  hands it to the stage: it answers in its Presence entry with `ack: {id}`, and no time: its clock and
+  hands it to the stage: it answers in its Presence entry with `ack: {id}` (`late: true` when its
+  catch-up read brought the ping over 5 s after it was sent), and no time: its clock and
   the server's are not the same one. A renderer from this landing on always carries `ack` (empty until a ping arrives), so a
   page can tell one that cannot answer from one that did not. Older renderers and pages ignore the
   row: its type is unknown to them and its graphic names nothing they hold.

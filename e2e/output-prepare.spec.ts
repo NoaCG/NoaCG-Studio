@@ -90,7 +90,7 @@ type ReadyWindow = {
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; chg?: { s: string; n: number; of: number; air?: number; w?: string[]; is?: { k: string; g?: string }[] } };
     prepare: (prep: { id: string; n: number; h: string }) => void;
     command: (graphic: string, msg: Msg) => void;
-    ack: () => { id: string };
+    ack: () => { id: string; late?: true };
   };
 };
 const readyOf = (page: Page) => page.evaluate(() => (window as ReadyWindow).__noacgLive?.ready() ?? null);
@@ -435,7 +435,7 @@ test('a ping that reaches a running output is answered, prepares the published v
   test.setTimeout(120_000);
   const live = { Strap: { data: { f0: 'x' }, state: { groups: { main: 'in' } }, event: 0 } };
   let published = production(1, [graphic('Strap')], { Strap: 'b1' }, live);
-  const ping = (id: number, name: string) => ({ id, graphic: '', msg: { t: 'ping', id: name, at: Date.now() }, created_at: new Date().toISOString() });
+  const ping = (id: number, name: string, age = 0) => ({ id, graphic: '', msg: { t: 'ping', id: name, at: Date.now() - age }, created_at: new Date(Date.now() - age).toISOString() });
   // One in the history the boot reads: it says nothing about this page's own command path.
   const tail: unknown[] = [ping(7, 'pinghistory1')];
   await standInBackend(page, () => published, tail);
@@ -446,12 +446,16 @@ test('a ping that reaches a running output is answered, prepares the published v
   const handled = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('noacg-ready-prep') ?? '[]') as string[]);
 
   published = production(2, [graphic('Strap')], { Strap: 'b1' }, live);
-  tail.push(ping(8, 'pingoffline01'));
+  // A hand-over's check beside it: not this output's to answer or to prepare for.
+  tail.push(ping(8, 'pingoffline01', 20_000), ping(9, 'handover-0000001'));
   await expect.poll(async () => (await ack()).id, { timeout: 45_000 }).toBe('pingoffline01');
+  // Read well after it was sent, as a Take would be: the answer says so.
+  expect((await ack()).late).toBe(true);
   expect(await handled()).not.toContain('pinghistory1');
   // The same 30 s may have brought the version by the output's own check: then this is a check of
   // the version it holds, which waits for its 15 s spacing.
   await expect.poll(handled, { timeout: 25_000 }).toContain('pingoffline01');
+  expect((await handled()).filter((id) => id.startsWith('handover'))).toEqual([]);
   await expect.poll(async () => (await readyOf(page))?.v?.n, { timeout: 10_000 }).toBe(2);
   // The same request over Presence later is the one already done.
   await prepare(page, 'pingoffline01', 2);

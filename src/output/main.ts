@@ -84,7 +84,7 @@ import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
 import { catchUpTimes, createLateness, NOW } from './lateness';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
-import { answersPing, type PingAck, type PrepRequest } from '../control/prepareLive';
+import { answersPing, PING_LATE_MS, type PingAck, type PrepRequest } from '../control/prepareLive';
 import { createPreparer } from './prepare';
 import { createPrepHold } from './prepHold';
 import { createCheckin, createCheckinPace, keptActivity, keptInstances, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
@@ -1938,7 +1938,10 @@ async function boot(): Promise<void> {
       // Read in the boot's history: it says nothing about how commands reach this page now, and the
       // production page asks an output that has loaded again once more.
       if (!followsLog) return;
-      ack = { id: row.msg.id };
+      // Read by the catch-up, and older than one refill takes: a Take would come as late, though
+      // the live channel may still say it is joined.
+      const sent = road === 'tail' ? lateness.sent(row.created_at, false) : null;
+      ack = { id: row.msg.id, ...(sent !== null && Date.now() - sent > PING_LATE_MS ? { late: true as const } : {}) };
       dbg('ping', ack.id);
       prepareForCheck(ack.id);
       prepHold.say();

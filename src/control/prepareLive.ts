@@ -44,15 +44,22 @@ export const PING_WAIT_MS = 15_000;
  *
  *  NO TIME IS SAID WITH IT. It used to carry the output's clock minus the server's, and a computer
  *  half a second off read "609 ms" for a row that took a tenth of that. No time an output can take
- *  by itself says how long a command was on its way, so there is none (#5183). */
+ *  by itself says how long a command was on its way, so there is none (#5183).
+ *
+ *  `late`: its catch-up read brought the ping more than PING_LATE_MS after it was sent, as it would
+ *  bring a Take. The live channel can say it is joined and deliver nothing. */
 export interface PingAck {
   id: string;
+  late?: true;
 }
+
+/** Well clear of a refill that follows a hole at once, and far below the 30 s between two reads. */
+export const PING_LATE_MS = 5_000;
 
 /** A ping answer off the wire, or undefined. An older output's `ms` is left out. */
 export function readPingAck(value: unknown): PingAck | undefined {
   const a = value as Partial<PingAck> | null;
-  return a && typeof a === 'object' && typeof a.id === 'string' ? { id: a.id.slice(0, 40) } : undefined;
+  return a && typeof a === 'object' && typeof a.id === 'string' ? { id: a.id.slice(0, 40), ...(a.late === true ? { late: true as const } : {}) } : undefined;
 }
 
 /** The ping as the production page sent it. */
@@ -104,6 +111,33 @@ export function pingSettled(entry: LiveEntry | undefined, ping: PingSent | null,
 }
 
 /**
+ * WHERE A RUN'S PING STANDS (#5183), read at every render of the run. The ping goes out with the
+ * request, so the wait for its answer begins only once the outputs have settled (or the wait for that
+ * is over), or at a later send: a long preparation never reads as commands that did not arrive.
+ */
+export function pingStep(run: {
+  outputs: ReadonlyMap<string, LiveEntry>;
+  sent: PingSent | null;
+  /** What the outputs said at the last send, and whether that was the second one. */
+  pinged: { before: AnswersAtSend; again: boolean } | null;
+  settledAt: number | null;
+  now: number;
+}): {
+  /** The ping with its wait as it runs: what every line is worded from. */
+  ping: PingSent | null;
+  done: boolean;
+  /** An output lost its answer: send once more, never a third time. */
+  resend: boolean;
+} {
+  const { outputs, sent, pinged, settledAt, now } = run;
+  if (!sent) return { ping: null, done: false, resend: false };
+  const ping = { ...sent, sentAt: settledAt === null ? now : Math.max(sent.sentAt, settledAt) };
+  const entries = [...outputs.values()];
+  const resend = settledAt !== null && sent.state === 'sent' && !!pinged && !pinged.again && entries.some((p) => answerLost(p, sent.id, pinged.before));
+  return { ping, resend, done: !resend && entries.every((p) => pingSettled(p, ping, now)) };
+}
+
+/**
  * THE COMMAND PATH, ON EACH OUTPUT'S OWN LINE (AC-12):
  * "Desk A: Ready for playout · commands reach it", amber "· commands reach it late" for one that
  * answered from its 30 s read, amber "· commands did not reach it in 15 s"
@@ -137,8 +171,8 @@ export function withPing(checks: readonly CheckLine[], peers: readonly LiveEntry
         advice: check.advice ?? 'It was loaded before the check existed. Reload it when nothing is on air to include it.',
       };
     }
-    // It answered, but it is off the live channel: what is taken reaches it by its 30 s read.
-    const late = entry.ack.id === ping.id && entry.log === false;
+    // It answered, but by its 30 s read, or it is off the live channel: a Take comes as late.
+    const late = entry.ack.id === ping.id && (entry.ack.late === true || entry.log === false);
     if (entry.ack.id === ping.id && !late) {
       return { ...check, label: `${check.label} · commands reach it` };
     }

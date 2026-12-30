@@ -207,7 +207,7 @@ The hosted page and the phone show the stamp while the production page is open.
 ### AC-12: The command path is pinged end to end without airing anything
 
 Prepare for Live (and "Check again") sends one ping through the numbered send path; each output
-answers, and its line reads "commands reach it" ("commands reach it late" from its 30 s read). An output that has not answered in 15 s reads
+answers, and its line reads "commands reach it" ("commands reach it late" when its 30 s read brought it). An output that has not answered in 15 s reads
 "Commands did not reach it in 15 s" in amber. No graphic, revision, cue or report changes; old
 outputs and old pages ignore the row.
 
