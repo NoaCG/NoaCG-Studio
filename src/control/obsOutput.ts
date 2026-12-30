@@ -84,10 +84,10 @@ export interface ObsOutputIo {
   clearTimeout: (timer: unknown) => void;
 }
 
-/** `at` orders what the row heard: a reading and a press answer, counted as they arrive. */
 export interface ObsOutputState {
-  read?: { at: number } & ObsOutputReply;
-  sent?: { at: number; result: PlayoutResult };
+  read?: ObsOutputReply;
+  /** The last press's answer; one that was not clear, only until a good reading after it. */
+  sent?: PlayoutResult;
   /** Whether the shown page has loaded in OBS, as of the last reading; absent when that is not known. */
   page?: 'loaded' | 'loading' | 'not-loaded';
   /** This output may be shown in OBS, as last heard or since a press. */
@@ -112,8 +112,7 @@ export function obsOutputView(s: ObsOutputState, url: string | null): ObsOutputV
   const ours = !!slot && !!url && slot.page === url;
   const shown = ours && slot.shown;
   const onAir = shown && !!current?.reading?.onProgram;
-  const unanswered = !!s.sent?.result.uncertain && current?.result.state === 'ok' && current.at > s.sent.at;
-  const refused = s.sent && s.sent.result.state !== 'ok' && !unanswered ? s.sent.result.detail : undefined;
+  const refused = s.sent && s.sent.state !== 'ok' ? s.sent.detail : undefined;
   const quiet = !!current?.noBridge && !s.held && !refused;
   const state = !url ? 'Available after publishing'
     : !current ? '…'
@@ -184,7 +183,6 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
   let alive = true;
   let generation = 0;
   let timer: unknown;
-  let heard = 0;
   const page = followPage(target, io);
   const schedule = () => {
     if (alive) timer = io.setTimeout(() => void readOnce(), OBS_READ_MS);
@@ -201,8 +199,9 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
     if (!alive || asked !== generation) return;
     const loadedNow = page.read(reply);
     const slot = reply.reading?.slot;
-    const held = reply.result.state === 'ok' ? hold(!!slot?.shown && slot.page === target.url) : part.get().held;
-    part.set(prev => ({ ...prev, read: { at: ++heard, ...reply }, page: loadedNow, held }));
+    const good = reply.result.state === 'ok';
+    const held = good ? hold(!!slot?.shown && slot.page === target.url) : part.get().held;
+    part.set(prev => ({ ...prev, read: reply, page: loadedNow, held, sent: good && prev.sent?.uncertain ? undefined : prev.sent }));
     schedule();
   };
   void readOnce();
@@ -223,7 +222,7 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
         result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at OBS before trying again.', uncertain: true };
       }
       if (!alive) return;
-      part.set(prev => ({ ...prev, busy: false, sent: { at: ++heard, result } }));
+      part.set(prev => ({ ...prev, busy: false, sent: result }));
       void readOnce();
     },
     stop() {

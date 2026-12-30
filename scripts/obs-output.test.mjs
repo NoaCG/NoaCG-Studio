@@ -124,7 +124,7 @@ test('a refused press stays said; one with no clear answer is not sent again and
 
 test('another page in the source is never this production on air', () => {
   const other = { ...ours(true), page: 'https://example.com/other' };
-  assert.deepEqual(obsOutputView({ busy: false, read: { at: 1, ...reading(other) } }, URL_), { state: 'Another page', tone: 'warn', shown: false });
+  assert.deepEqual(obsOutputView({ busy: false, read: reading(other) }, URL_), { state: 'Another page', tone: 'warn', shown: false });
   assert.equal(obsOutputView({ busy: false }, null).state, 'Available after publishing');
 });
 
@@ -153,7 +153,7 @@ test('a press or a reading that throws leaves the row working', async () => {
   await settle();
   await row.press('take');
   assert.equal(row.part.get().busy, false);
-  assert.equal(row.part.get().sent.result.uncertain, true);
+  assert.equal(row.part.get().sent.uncertain, true);
   h.reads[1].resolve(reading(undefined));
   await settle();
   h.io.read = () => Promise.reject(new Error('gone'));
