@@ -94,6 +94,8 @@ Derived choices, open to the owner's overrule.
 
 **D1. Three words: page, group, button.** The Playout view gets one switch, *Rundown* and *Dashboard*. It
 is remembered per computer. There is one dashboard, which has pages; "a new dashboard" does not exist.
+**Opt-in** (the owner, 30 December 2026): once it opens to everybody, a production has no dashboard until somebody adds one from the *Setup* menu. Only then does
+the switch appear, and the rundown stays the first view. Until that phase the switch shows only at the unlisted address.
 
 **D2. The page strip** stands above the buttons and never moves: `‹`, the page's name with "2 of 5", `›`, `+`.
 Pressing the name always lists all pages, to jump to one; in Arrange each page in that list also has rename, earlier, later and delete. Page Up and Page Down turn the page unless text is being
@@ -260,7 +262,15 @@ approved for everybody. The list is the prototype's: a choice stages, only *Upda
 
 ### Phase 3: everybody, and the other ways in
 
-After the owner's yes: the switch is visible to all, with a note on What's New and a guide. An agent can hand over pages
+After the owner's try on a real show, and **opt-in** (agreed with the owner, 30 December 2026):
+
+- The *Setup* menu gets *Add a dashboard*. Nothing else on the production page changes for somebody who never presses it: no switch, no hint, no new row.
+- Adding one makes the *Rundown* / *Dashboard* switch appear, in that production, for everybody who works on it. The rundown stays the first view, on every computer, until somebody there switches.
+- *Setup* also turns it off: the switch goes and every computer is back on the rundown. The pages stay saved, so turning it on again brings them back.
+  Neither press touches what is on air.
+- The unlisted address goes away.
+
+A note on What's New and a guide come with it. An agent can hand over pages
 by name (`src/model/productionHandover.ts`, `noacg pack`), and packs carry them. A saved page can be copied to another production by
 matching names, saying what did not match. **Useful alone:** a new user finds it and a show arrives with its pages.
 
@@ -354,7 +364,13 @@ Phase 5. The trial's bar above, with times and what people got wrong written dow
 
 Phase 6. The example takes and clears cues of a published show with only what is written in the contract.
 
-Environments: AC-1, 3, 4, 6, 7 and 8 on a cloud machine; AC-2 on the local server stack in the cloud; AC-5 and AC-10 people; AC-9 real phones
+### AC-12: Nobody meets it who did not ask
+
+Phase 3. A production with no dashboard has the same Playout view, Setup menu aside, as before the phase (pictures compared), at the plain address. *Add a dashboard* makes the
+switch appear there and on a second computer, both still on the rundown. Turning it off with a graphic on air sends nothing, brings both back to the rundown, and
+turning it on again shows the same pages.
+
+Environments: AC-1, 3, 4, 6, 7, 8 and 12 on a cloud machine; AC-2 on the local server stack in the cloud; AC-5 and AC-10 people; AC-9 real phones
 and a real or emulated Companion; AC-11 a cloud machine.
 
 ## Failure cases tested before phase 1 lands
