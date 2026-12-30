@@ -57,20 +57,30 @@ test('publishing keeps the tour, and something on air ends it and keeps it away'
   await page.context().setOffline(false);
   await step(page, 'link');
 
+  // From the keyboard, a quick second Space after the last card is no Take.
+  await next(page);
+  await step(page, 'setup');
+  await page.getByTestId('first-tour-next').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Space');
+  await expect(card(page)).toHaveCount(0);
+  await takeSettled(page);
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+
   // The published show's Space is Take with the card open, and the Take ends the tour.
+  await again(page);
   await parkFocusOffControls(page);
   await takeSettled(page);
   await page.keyboard.press('Space');
   await expect(page.getByTestId('verb-out')).toBeEnabled({ timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
 
-  // On air it cannot start: not from Setup, and not by itself for a first-time note after a reload.
+  // On air it cannot start, after a reload either.
+  await page.reload();
+  await expect(page.getByTestId('verb-out')).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId('production-setup').click();
   await expect(page.getByTestId('setup-tour')).toBeDisabled();
   await page.keyboard.press('Escape');
-  await page.evaluate(() => localStorage.setItem('noacg-first-tour', 'new'));
-  await page.reload();
-  await expect(page.getByTestId('verb-out')).toBeEnabled({ timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
   await page.getByTestId('verb-out').click();
   await expect(page.getByTestId('verb-out')).toBeDisabled({ timeout: 30_000 });

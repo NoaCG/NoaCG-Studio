@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTemplateStore } from '../../store/templateStore';
 import { getSyncState, onSyncState } from '../../backend/syncController';
 import { loadShows } from '../../model/shows';
+import { holdPlaceOf } from './strayPress';
 import { firstNote, placeCard, tourNow, tourStarts, TOUR_KEY, TOUR_STEPS, type Box, type TourFacts, type TourNote } from './firstTour';
 import './FirstTour.css';
 
@@ -16,10 +17,10 @@ const writeNote = (note: TourNote): boolean => {
 };
 
 /** Notes once whether this browser's person starts from nothing (App, at every start). A test run writes
- *  no note: every test is a first visit, and the card would stand in the way of what it checks. */
+ *  no note unless its spec asks: every test is a first visit, and the card would stand in the way. */
 export function useFirstNote(): void {
   useEffect(() => {
-    if (typeof __NOACG_TEST_RUN__ === 'boolean' && __NOACG_TEST_RUN__) return;
+    if (typeof __NOACG_TEST_RUN__ === 'boolean' && __NOACG_TEST_RUN__ && !localStorage.getItem(`${TOUR_KEY}-in-tests`)) return;
     const look = () => {
       const note = firstNote({ note: readNote(), productions: loadShows().length, arriving: !!getSyncState().firstPass });
       if (note) writeNote(note);
@@ -51,11 +52,12 @@ const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all
  *  of Setup, Show me around. */
 export default function FirstTour({ facts, asked }: { facts: TourFacts & { cues: number; team: boolean }; asked: number }) {
   const [open, setOpen] = useState(false);
-  const [answered, setAnswered] = useState(asked);
+  const [answered, setAnswered] = useState(0);
   const now = tourNow(facts);
   const ends = now === 'end';
-  const starts = !open && !ends && !facts.reaches && facts.cues > 0
-    && tourStarts({ ...facts, note: readNote(), productions: loadShows().length, arriving: !!getSyncState().firstPass });
+  const note = open || ends || facts.reaches ? null : readNote();
+  // Counting the library copies it, so only for somebody new.
+  const starts = note === 'new' && tourStarts({ ...facts, note, productions: loadShows().length, arriving: !!getSyncState().firstPass });
   // Remembered as it opens, so it opens by itself once.
   useEffect(() => { if (starts && writeNote('done')) setOpen(true); }, [starts]);
   useEffect(() => { if (open && ends) setOpen(false); }, [open, ends]);
@@ -89,9 +91,14 @@ function TourCard({ hidden, reaches, onEnd }: { hidden: boolean; reaches: boolea
       const box = card.current?.getBoundingClientRect();
       const ring = target && boxOf(target);
       const clear = [...document.querySelectorAll(KEEP_CLEAR)].filter(seen).map(boxOf);
-      const at = ring && box && placeCard(ring, box, { width: document.documentElement.clientWidth, height: window.innerHeight }, clear);
-      // A step with no place when it is reached is passed over.
-      if (!at && fresh) return setAt({ step: stepFrom(step + by, by), by });
+      const view = { width: document.documentElement.clientWidth, height: window.innerHeight };
+      const away = !ring || ring.bottom <= 0 || ring.top >= view.height;
+      const at = ring && box && !(fresh && away) && placeCard(ring, box, view, clear);
+      // A step with no place, or out of sight, when it is reached is passed over; before the first, back again.
+      if (!at && fresh) {
+        const on = stepFrom(step + by, by);
+        return setAt(on < 0 && by < 0 ? { step: stepFrom(step + 1, 1), by: 1 } : { step: on, by });
+      }
       fresh = false;
       const next = at ? { ring: ring!, card: at } : null;
       setPlace((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
@@ -113,6 +120,11 @@ function TourCard({ hidden, reaches, onEnd }: { hidden: boolean; reaches: boolea
     // Nothing may move under a pointer on its way to Take once a Take reaches others.
     if (to >= 0 && !reaches) targetOf(to)?.scrollIntoView({ block: 'nearest' });
     setAt({ step: to, by: dir });
+  };
+  // A press that takes its own button away leaves the focus on the page, where one more quick Space is Take.
+  const press = (act: () => void) => (e: React.MouseEvent<HTMLElement>) => {
+    holdPlaceOf(e.currentTarget, e.timeStamp, e.detail === 0);
+    act();
   };
   const last = stepFrom(step + 1, 1) < 0;
   const { title, text, id } = TOUR_STEPS[step];
@@ -143,9 +155,9 @@ function TourCard({ hidden, reaches, onEnd }: { hidden: boolean; reaches: boolea
           <p>{text}</p>
         </div>
         <div className="first-tour-foot">
-          {!last && <button type="button" className="first-tour-skip" onClick={onEnd} data-testid="first-tour-skip">Skip</button>}
-          {stepFrom(step - 1, -1) >= 0 && <button type="button" onClick={() => go(-1)} data-testid="first-tour-back">Back</button>}
-          <button type="button" className="primary" onClick={() => (last ? onEnd() : go(1))} data-testid="first-tour-next">{last ? 'Done' : 'Next'}</button>
+          {!last && <button type="button" className="first-tour-skip" onClick={press(onEnd)} data-testid="first-tour-skip">Skip</button>}
+          {stepFrom(step - 1, -1) >= 0 && <button type="button" onClick={press(() => go(-1))} data-testid="first-tour-back">Back</button>}
+          <button type="button" className="primary" onClick={press(() => (last ? onEnd() : go(1)))} data-testid="first-tour-next">{last ? 'Done' : 'Next'}</button>
         </div>
       </div>
     </>,

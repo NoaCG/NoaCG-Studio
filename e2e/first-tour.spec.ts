@@ -61,7 +61,9 @@ test('a first production gets the tour once, and Take, Out and the keys work bes
   await page.keyboard.press('Escape');
 
   // Tabbed into, Space presses the card's own button and takes nothing; 0 is still Out.
-  await page.getByTestId('first-tour-next').focus();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('first-tour-next')).toBeFocused();
   await page.keyboard.press('0');
   await expect(onAir).toBeDisabled();
   await page.keyboard.press('Space');
@@ -83,9 +85,18 @@ test('a first production gets the tour once, and Take, Out and the keys work bes
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(1);
   await expect(card(page)).toHaveCount(0);
 
-  // Setup starts it again, and Escape in it skips.
+  // Setup starts it again, it stands down under a dialog, and Escape in it skips.
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-tour').click();
+  await step(page, 'rundown');
+  const dialog = (open: boolean) => page.evaluate(async (up) => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    if (up) useTemplateStore.getState().pushModal();
+    else useTemplateStore.getState().popModal();
+  }, open);
+  await dialog(true);
+  await expect(card(page)).toHaveCount(0);
+  await dialog(false);
   await step(page, 'rundown');
   await page.getByTestId('first-tour-skip').focus();
   await page.keyboard.press('Escape');
@@ -137,4 +148,40 @@ test('it stays away where a Take leaves the page, and a fault in it leaves Take 
   await parkFocusOffControls(page);
   await page.keyboard.press('Space');
   await expect(page.getByTestId('verb-out')).toBeEnabled();
+
+  // One press of Setup, Show me around brings it back.
+  await page.evaluate(async () => (await __noacgImport('/src/components/PanelBoundary.tsx')).failPanelForTest(null));
+  await page.getByTestId('verb-out').click();
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-tour').click();
+  await step(page, 'rundown');
+});
+
+test('only a browser that starts with nothing is noted as new, and storage that refuses the note gets no tour', async ({ page }) => {
+  const note = () => page.evaluate((k) => localStorage.getItem(k), KEY);
+  await bootstrapGraphic(page);
+  await page.evaluate((k) => localStorage.setItem(`${k}-in-tests`, '1'), KEY);
+  await page.reload();
+  await expect.poll(note).toBe('new');
+
+  // It cannot be remembered as seen, so it does not open; once it can, it does.
+  await page.evaluate((k) => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === k) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  }, KEY);
+  await openProductionWithCurrent(page, 'First show');
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(1);
+  await expect(card(page)).toHaveCount(0);
+  await settleDurableWrites(page);
+  await page.reload();
+  await step(page, 'rundown');
+
+  // Somebody with a production and no note is not new.
+  await page.evaluate((k) => localStorage.removeItem(k), KEY);
+  await page.reload();
+  await expect.poll(note).toBe('done');
+  await expect(card(page)).toHaveCount(0);
 });

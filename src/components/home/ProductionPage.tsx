@@ -7712,7 +7712,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       agentBar={<>{practised !== null && <PracticeBand onEnd={() => void endThisPractice()} />}<AgentBar pass={agentPass} /></>}
       tour={inStudio && !compact && !runsOnly ? {
         up: airHeldRef.current || graphicsOnAir.size > 0 || unnamedSlots(serverOwnership).size > 0,
-        unknown: !airKnown.current || (cues.some(isServerCue) && !bridgeOk),
+        unknown: !airKnown.current || cues.some((c) => isServerCue(c) && !bridgeOk && !(bridgeAnswers && answersForItself(c, playoutItemFor))),
         reaches: started || playoutSystemOn || cues.some((c) => !isGraphicCue(c)),
       } : undefined}
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
