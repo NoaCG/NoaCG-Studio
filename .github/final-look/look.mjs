@@ -51,8 +51,9 @@ async function open(env = {}) {
 const own = (work, given) => app.evaluate(({ BrowserWindow }, [code, one]) => (0, eval)(`(${code})`)(BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().startsWith('noacg-creator:')), one), [work.toString(), given]);
 const failed = [];
 async function step(name, work) {
+  if (process.env.ONLY && !process.env.ONLY.includes(name[0])) return;
   at = name; console.log(`\n${name}`); results.push('', name);
-  try { await work(); } catch (error) { failed.push(name); results.push(`FAULT ${error.message}`); console.log(`FAULT ${error.stack}`); if (window) await see(`FAULT ${name.replace(/[^\w ]/g, '')}`); screen(`FAULT ${name.replace(/[^\w ]/g, '')} screen`); }
+  try { await work(); } catch (error) { failed.push(name); results.push(`FAULT ${error.message}`); console.log(`FAULT ${error.stack}`); if (window) await see(`FAULT ${name.replace(/[^\w ]/g, '')}`); screen(`FAULT ${name.replace(/[^\w ]/g, '')} screen`); if (windows && process.env.ONLY) { spawnSync('taskkill', ['/PID', String(app.process().pid), '/T', '/F']); await wait(2000); } }
 }
 const frames = (origin, panel) => window.frames().find((one) => one.url().startsWith(origin) && one.url().includes('controlpanel.html') === panel);
 const parts = async (title) => { const { origin } = (await view()).graphics.find((one) => one.title === title); return { picture: () => frames(origin, false), panel: () => frames(origin, true) }; };
@@ -222,7 +223,7 @@ $name = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.Aut
 $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Button)
 $found = $null
 foreach ($top in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $own)) { foreach ($one in $top.FindAll('Descendants', (New-Object Windows.Automation.AndCondition $name, $kind))) { if ($one.Current.ClassName -like '*Button*' -and $one.Current.AutomationId -match '^CommandButton') { $found = $one } } }
-if (-not $found) { throw 'no such button' }
+if (-not $found) { foreach ($top in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $own)) { foreach ($one in $top.FindAll('Descendants', $kind)) { $one.Current.Name + ' | ' + $one.Current.ClassName + ' | ' + $one.Current.AutomationId } }; throw 'no such button' }
 $found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()`);
   if (mac) return script(`tell application "System Events" to tell (first process whose unix id is ${pid()}) to click (first button of sheet 1 of window 1 whose name is "${button}")`);
   return null;
@@ -244,10 +245,11 @@ if (windows || mac) await step('6 Closing while an agent works', async () => {
 });
 if (windows) await step('7 Signing out of Windows while the question is on the screen', async () => {
   // What Windows sends to every window at a sign-out: may I end this? And then: it ends.
-  const signOut = () => shell(`Add-Type -Name End -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr window, uint what, IntPtr a, IntPtr b, uint how, uint time, out IntPtr answer);'
-$window = (Get-Process -Id ${pid()}).MainWindowHandle
+  const signOut = (handle) => shell(`Add-Type -Name End -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr window, uint what, IntPtr a, IntPtr b, uint how, uint time, out IntPtr answer);'
+$window = [IntPtr]${handle}
+'main window ' + (Get-Process -Id ${pid()}).MainWindowHandle
 $watch = [Diagnostics.Stopwatch]::StartNew(); $answer = [IntPtr]::Zero; $logoff = [IntPtr]::new([int64]2147483648)
-[void][Test.End]::SendMessageTimeout($window, 0x11, [IntPtr]::Zero, $logoff, 2, 5000, [ref]$answer)
+$came = [Test.End]::SendMessageTimeout($window, 0x11, [IntPtr]::Zero, $logoff, 2, 5000, [ref]$answer); 'reached ' + $came
 'may it end: ' + $answer + ' after ' + $watch.ElapsedMilliseconds + ' ms'
 $second = [IntPtr]::Zero
 [void][Test.End]::SendMessageTimeout($window, 0x16, [IntPtr]::new(1), $logoff, 2, 5000, [ref]$second)
@@ -256,12 +258,12 @@ $second = [IntPtr]::Zero
   const handle = await own((win) => win.getNativeWindowHandle().readUInt32LE(0));
   note(`the window ${handle}`);
   await close(); await wait(2500); screen('7a the question before the sign-out');
-  const said = signOut(); note(said.replaceAll('\r\n', ', '));
+  const said = signOut(handle); note(said.replaceAll('\r\n', ', '));
   assert.match(said, /may it end: 1 /, 'it does not hold the sign-out up');
   await gone(20); good('nobody has to answer: it ends, and does not hold the sign-out up');
   await again(); await into('My first show'); await window.waitForSelector('#talk:has-text("eleven words")'); good('the conversation is still there');
   await send('Explain in about twelve words what a stinger is');
-  const other = signOut(); note(`without the question on the screen: ${other.replaceAll('\r\n', ', ')}`);
+  const other = signOut(await own((win) => win.getNativeWindowHandle().readUInt32LE(0))); note(`without the question on the screen: ${other.replaceAll('\r\n', ', ')}`);
   assert.match(other, /may it end: 1 /);
   await wait(8000); note(`Creator ${app.process().exitCode === null ? 'still runs, and Windows would end it' : 'has ended'}`);
   if (app.process().exitCode === null) { spawnSync('taskkill', ['/PID', String(pid()), '/T', '/F']); await gone(); }

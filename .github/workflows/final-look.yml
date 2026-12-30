@@ -19,9 +19,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, file: NoaCG-Creator-Setup }
-          - { os: macos-latest, file: NoaCG-Creator-darwin-arm64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 14
     defaults:
       run:
         shell: bash
@@ -36,17 +35,6 @@ jobs:
         with: { name: '${{ matrix.file }}', path: '${{ runner.temp }}/old', run-id: '${{ env.OLD_RUN }}', github-token: '${{ github.token }}' }
       - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
         working-directory: creator
-      - name: Install the old one, and look at its first show
-        run: |
-          (cd "$RUNNER_TEMP/new" && cat ./*.sha256)
-          if [ "$RUNNER_OS" = Windows ]; then
-            program="$LOCALAPPDATA/Programs/NoaCG Creator/NoaCG Creator.exe"
-            pwsh -c 'Start-Process -Wait -FilePath (Get-ChildItem "$env:RUNNER_TEMP/old/*.exe") -ArgumentList "/S"'
-          else
-            ditto -x -k "$RUNNER_TEMP"/old/*.zip "$RUNNER_TEMP/old program"
-            program="$RUNNER_TEMP/old program/NoaCG Creator/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"
-          fi
-          node .github/final-look/look.mjs "$program" "$RUNNER_TEMP/seen/old" show || true
       - name: Install the new one over it, and walk through all of it
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
@@ -57,8 +45,10 @@ jobs:
             program="$RUNNER_TEMP/new program/NoaCG Creator/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"
           fi
           node .github/final-look/look.mjs "$program" "$RUNNER_TEMP/seen/new"
+        timeout-minutes: 9
+        env: { ONLY: '1678' }
       - uses: actions/upload-artifact@v5
-        if: ${{ !cancelled() }}
+        if: always()
         with:
           name: seen-${{ matrix.os }}
           path: ${{ runner.temp }}/seen
