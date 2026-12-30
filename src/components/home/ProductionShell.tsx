@@ -15,7 +15,8 @@ import {
   type RundownEditKey,
 } from '../playoutKeys';
 import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
-import FirstTour, { useFirstTour } from './FirstTour';
+import { PanelBoundary } from '../PanelBoundary';
+import FirstTour from './FirstTour';
 import type { TourFacts } from './firstTour';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
@@ -174,14 +175,7 @@ export default function ProductionShell({
     nameEdits.flush();
     setRenaming(false);
   };
-  const firstTour = useFirstTour({
-    onPlayout: !!tour && sub === null,
-    mayBeOnAir: tour?.mayBeOnAir ?? true,
-    published: !!tour?.published,
-    playoutOn: !!tour?.playoutOn,
-    cues: show.cues?.length ?? 0,
-    team: !!show.teamId,
-  });
+  const [tourAsked, setTourAsked] = useState(0);
   const panelState = panelTone(panel);
   const chip = panelChip(panel);
 
@@ -385,7 +379,7 @@ export default function ProductionShell({
           onLook={onLook}
           onAgents={onAgents}
           onExport={onExport}
-          tour={tour && sub === null ? { offAir: !tour.mayBeOnAir, start: firstTour.start } : undefined}
+          tour={tour && sub === null ? { blocked: tour.up ? 'When off air' : tour.unknown ? 'Checking what is on air' : null, start: () => setTourAsked((n) => n + 1) } : undefined}
         />
         {panelDialog}
         <button
@@ -409,7 +403,11 @@ export default function ProductionShell({
         </div>
       )}
       {agentBar}
-      {firstTour.open && <FirstTour onEnd={firstTour.end} />}
+      {tour && (
+        <PanelBoundary name="first-tour" silent resetKey={tourAsked}>
+          <FirstTour asked={tourAsked} facts={{ ...tour, onPlayout: sub === null, cues: show.cues?.length ?? 0, team: !!show.teamId }} />
+        </PanelBoundary>
+      )}
       <main className="pd-body" ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no

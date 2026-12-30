@@ -1,22 +1,25 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTemplateStore } from '../../store/templateStore';
 import { getSyncState, onSyncState } from '../../backend/syncController';
 import { loadShows } from '../../model/shows';
-import { firstNote, placeCard, tourEnds, tourStarts, TOUR_KEY, TOUR_STEPS, type Box, type TourFacts, type TourNote } from './firstTour';
+import { firstNote, placeCard, tourNow, tourStarts, TOUR_KEY, TOUR_STEPS, type Box, type TourFacts, type TourNote } from './firstTour';
 import './FirstTour.css';
 
 // Unreadable storage is "seen": the tour could not remember that it was.
 const readNote = (): string | null => {
   try { return localStorage.getItem(TOUR_KEY); } catch { return 'done'; }
 };
-const writeNote = (note: TourNote) => {
-  try { localStorage.setItem(TOUR_KEY, note); } catch { /* readNote answers for it */ }
+/** Whether it is remembered: what cannot be must not open by itself. */
+const writeNote = (note: TourNote): boolean => {
+  try { localStorage.setItem(TOUR_KEY, note); return true; } catch { return false; }
 };
 
-/** Notes once whether this browser's person starts from nothing (App, at every start). */
+/** Notes once whether this browser's person starts from nothing (App, at every start). A test run writes
+ *  no note: every test is a first visit, and the card would stand in the way of what it checks. */
 export function useFirstNote(): void {
   useEffect(() => {
+    if (typeof __NOACG_TEST_RUN__ === 'boolean' && __NOACG_TEST_RUN__) return;
     const look = () => {
       const note = firstNote({ note: readNote(), productions: loadShows().length, arriving: !!getSyncState().firstPass });
       if (note) writeNote(note);
@@ -41,88 +44,108 @@ const boxOf = (el: Element): Box => {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
 };
-/** What the card never lies over. */
-const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all"]';
+/** What the card never lies over: every control that sends to air, and the page's alerts. */
+const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all"], [data-sends-first], [role="alert"]';
 
-/** The tour's state for the production page: whether it is open, and Setup's way to open it again. */
-export function useFirstTour(facts: TourFacts & { cues: number; team: boolean }): { open: boolean; start: () => void; end: () => void } {
+/** The tour, for the production page: it decides by itself whether it is open. `asked` counts the presses
+ *  of Setup, Show me around. */
+export default function FirstTour({ facts, asked }: { facts: TourFacts & { cues: number; team: boolean }; asked: number }) {
   const [open, setOpen] = useState(false);
-  const end = useCallback(() => { writeNote('done'); setOpen(false); }, []);
-  const ends = tourEnds(facts);
-  const starts = !open && facts.cues > 0 && readNote() === 'new'
-    && tourStarts({ ...facts, note: 'new', productions: loadShows().length, arriving: !!getSyncState().firstPass });
-  useEffect(() => { if (starts) setOpen(true); }, [starts]);
-  useEffect(() => { if (open && ends) end(); }, [open, ends, end]);
-  return { open: open && !ends, start: useCallback(() => setOpen(true), []), end };
+  const [answered, setAnswered] = useState(asked);
+  const now = tourNow(facts);
+  const ends = now === 'end';
+  const starts = !open && !ends && !facts.reaches && facts.cues > 0
+    && tourStarts({ ...facts, note: readNote(), productions: loadShows().length, arriving: !!getSyncState().firstPass });
+  // Remembered as it opens, so it opens by itself once.
+  useEffect(() => { if (starts && writeNote('done')) setOpen(true); }, [starts]);
+  useEffect(() => { if (open && ends) setOpen(false); }, [open, ends]);
+  if (asked !== answered) {
+    setAnswered(asked);
+    setOpen(!ends);
+  }
+  const modal = useTemplateStore((s) => s.modalCount > 0);
+  if (!open || ends) return null;
+  return <TourCard key={asked} hidden={modal || now === 'hide'} reaches={facts.reaches} onEnd={() => setOpen(false)} />;
 }
 
 /** One step at a time: a ring around the real control and a small card beside it. Nothing is dimmed or
  *  blocked, the page works as before, and the ring lets every press through. */
-export default function FirstTour({ onEnd }: { onEnd: () => void }) {
-  const [step, setStep] = useState(() => stepFrom(0, 1));
-  const [at, setAt] = useState<{ ring: Box; card: { left: number; top: number } } | null>(null);
+function TourCard({ hidden, reaches, onEnd }: { hidden: boolean; reaches: boolean; onEnd: () => void }) {
+  const [{ step, by }, setAt] = useState<{ step: number; by: 1 | -1 }>(() => ({ step: stepFrom(0, 1), by: 1 }));
+  const [place, setPlace] = useState<{ ring: Box; card: { left: number; top: number } } | null>(null);
   const card = useRef<HTMLDivElement>(null);
-  const go = useRef<HTMLButtonElement>(null);
-  const modal = useTemplateStore((s) => s.modalCount > 0);
-  const last = stepFrom(step + 1, 1) < 0;
+  const ended = useRef(onEnd);
+  useEffect(() => { ended.current = onEnd; });
   const shown = TOUR_STEPS.map((_, i) => i).filter((i) => targetOf(i));
 
   useLayoutEffect(() => {
-    if (step < 0) return onEnd();
+    if (hidden) return;
+    if (step < 0) return ended.current();
     let frame = 0;
+    let fresh = true;
     // Every frame, because the page moves under it: a scroll, a resize, a panel that opens.
     const follow = () => {
       const target = targetOf(step);
-      const c = card.current?.getBoundingClientRect();
-      if (target && c) {
-        const ring = boxOf(target);
-        const clear = [...document.querySelectorAll(KEEP_CLEAR)].filter(seen).map(boxOf);
-        const place = placeCard(ring, c, { width: document.documentElement.clientWidth, height: window.innerHeight }, clear);
-        const next = place && { ring, card: place };
-        setAt((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-      } else setAt(null);
+      const box = card.current?.getBoundingClientRect();
+      const ring = target && boxOf(target);
+      const clear = [...document.querySelectorAll(KEEP_CLEAR)].filter(seen).map(boxOf);
+      const at = ring && box && placeCard(ring, box, { width: document.documentElement.clientWidth, height: window.innerHeight }, clear);
+      // A step with no place when it is reached is passed over.
+      if (!at && fresh) return setAt({ step: stepFrom(step + by, by), by });
+      fresh = false;
+      const next = at ? { ring: ring!, card: at } : null;
+      setPlace((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
       frame = requestAnimationFrame(follow);
     };
     follow();
     return () => cancelAnimationFrame(frame);
-  }, [step, onEnd]);
+  }, [step, by, hidden]);
 
-  // The keyboard starts on Next, unless somebody is already in a control of the page.
-  const drawn = at !== null && !modal;
+  // Once a Take reaches others, Space must be Take: the card gives the keyboard back.
   useEffect(() => {
     const el = document.activeElement;
-    if (drawn && (!el || el === document.body || card.current?.contains(el))) go.current?.focus({ preventScroll: true });
-  }, [drawn, step]);
+    if (reaches && el instanceof HTMLElement && card.current?.contains(el)) el.blur();
+  }, [reaches]);
 
-  if (step < 0 || modal) return null;
+  if (step < 0 || hidden) return null;
+  const go = (dir: 1 | -1) => {
+    const to = stepFrom(step + dir, dir);
+    // Nothing may move under a pointer on its way to Take once a Take reaches others.
+    if (to >= 0 && !reaches) targetOf(to)?.scrollIntoView({ block: 'nearest' });
+    setAt({ step: to, by: dir });
+  };
+  const last = stepFrom(step + 1, 1) < 0;
   const { title, text, id } = TOUR_STEPS[step];
   return createPortal(
     <>
-      {at && <div className="first-tour-ring" style={{ left: at.ring.left - 4, top: at.ring.top - 4, width: at.ring.right - at.ring.left + 8, height: at.ring.bottom - at.ring.top + 8 }} />}
+      {place && <div className="first-tour-ring" style={{ left: place.ring.left - 4, top: place.ring.top - 4, width: place.ring.right - place.ring.left + 8, height: place.ring.bottom - place.ring.top + 8 }} />}
       <div
         ref={card}
         className="first-tour"
-        role="dialog"
-        aria-labelledby="first-tour-title"
-        aria-describedby="first-tour-text"
+        role="region"
+        aria-label="Tour"
         data-testid="first-tour"
         data-step={id}
-        style={at ? { left: at.card.left, top: at.card.top } : { left: 0, top: 0, visibility: 'hidden' }}
-        // Space is Take on this page: a key pressed in the card stays in the card.
+        style={place ? { left: place.card.left, top: place.card.top } : { left: 0, top: 0, visibility: 'hidden' }}
+        // A press here leaves the keyboard where it was, on the page: Space is Take there.
+        onMouseDown={(e) => e.preventDefault()}
         onKeyDown={(e) => {
-          e.stopPropagation();
+          // For somebody who tabs into it. Every other key is the page's.
+          if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') e.stopPropagation();
           if (e.key === 'Escape') onEnd();
         }}
       >
-        <div className="first-tour-head">
-          <strong id="first-tour-title">{title}</strong>
-          <span aria-label={`Step ${shown.indexOf(step) + 1} of ${shown.length}`}>{shown.indexOf(step) + 1}/{shown.length}</span>
+        <div aria-live="polite">
+          <div className="first-tour-head">
+            <strong>{title}</strong>
+            <span aria-label={`Step ${shown.indexOf(step) + 1} of ${shown.length}`}>{shown.indexOf(step) + 1}/{shown.length}</span>
+          </div>
+          <p>{text}</p>
         </div>
-        <p id="first-tour-text">{text}</p>
         <div className="first-tour-foot">
           {!last && <button type="button" className="first-tour-skip" onClick={onEnd} data-testid="first-tour-skip">Skip</button>}
-          {stepFrom(step - 1, -1) >= 0 && <button type="button" onClick={() => setStep(stepFrom(step - 1, -1))} data-testid="first-tour-back">Back</button>}
-          <button ref={go} type="button" className="primary" onClick={() => (last ? onEnd() : setStep(stepFrom(step + 1, 1)))} data-testid="first-tour-next">{last ? 'Done' : 'Next'}</button>
+          {stepFrom(step - 1, -1) >= 0 && <button type="button" onClick={() => go(-1)} data-testid="first-tour-back">Back</button>}
+          <button type="button" className="primary" onClick={() => (last ? onEnd() : go(1))} data-testid="first-tour-next">{last ? 'Done' : 'Next'}</button>
         </div>
       </div>
     </>,

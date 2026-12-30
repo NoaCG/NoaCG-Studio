@@ -273,6 +273,8 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __NOACG_BUILD__: JSON.stringify(buildStamp()),
       __NOACG_E2E__: JSON.stringify(e2e),
+      // Every test starts as a first-time visitor: the production page's tour waits for its own spec.
+      __NOACG_TEST_RUN__: JSON.stringify(testRun),
       // The reviewed CLI version, so the studio's Create with AI card shows the same paste-in
       // prompt as the Tools page and the docs (src/docs/agentRoutes.ts).
       __NOACG_CLI_VERSION__: JSON.stringify(CLI_VERSION),
