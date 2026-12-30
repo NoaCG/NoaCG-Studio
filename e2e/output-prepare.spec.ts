@@ -90,7 +90,7 @@ type ReadyWindow = {
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; chg?: { s: string; n: number; of: number; air?: number; w?: string[]; is?: { k: string; g?: string }[] } };
     prepare: (prep: { id: string; n: number; h: string }) => void;
     command: (graphic: string, msg: Msg) => void;
-    ack: () => { id: string; ms: number | null };
+    ack: () => { id: string };
   };
 };
 const readyOf = (page: Page) => page.evaluate(() => (window as ReadyWindow).__noacgLive?.ready() ?? null);
@@ -432,7 +432,7 @@ test('asked to prepare the version it already holds, the output only checks agai
 
 test('a ping that reaches a running output is answered, prepares the published version under its own id, and never reaches the stage', async ({ page }) => {
   // The output is on the id log with no topic here, so a live row comes with its 30 s read.
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const live = { Strap: { data: { f0: 'x' }, state: { groups: { main: 'in' } }, event: 0 } };
   let published = production(1, [graphic('Strap')], { Strap: 'b1' }, live);
   const ping = (id: number, name: string) => ({ id, graphic: '', msg: { t: 'ping', id: name, at: Date.now() }, created_at: new Date().toISOString() });
@@ -449,7 +449,9 @@ test('a ping that reaches a running output is answered, prepares the published v
   tail.push(ping(8, 'pingoffline01'));
   await expect.poll(async () => (await ack()).id, { timeout: 45_000 }).toBe('pingoffline01');
   expect(await handled()).not.toContain('pinghistory1');
-  await expect.poll(handled, { timeout: 10_000 }).toContain('pingoffline01');
+  // The same 30 s may have brought the version by the output's own check: then this is a check of
+  // the version it holds, which waits for its 15 s spacing.
+  await expect.poll(handled, { timeout: 25_000 }).toContain('pingoffline01');
   await expect.poll(async () => (await readyOf(page))?.v?.n, { timeout: 10_000 }).toBe(2);
   // The same request over Presence later is the one already done.
   await prepare(page, 'pingoffline01', 2);

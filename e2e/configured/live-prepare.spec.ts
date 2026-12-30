@@ -5,7 +5,7 @@
 // AC-11), since docs/work-specs/playout-workflow-simplification behind Check now, Publish changes
 // and Publish: it publishes what changed, asks every output to prepare over the production page's
 // Presence entry, pings the command path, and ends in a stamp both surfaces show. Its result reads
-// in the Playout panel's output rows ("110 ms") and "Checked 14:02". Nothing is locked meanwhile.
+// in the Playout panel's output rows ("Commands reach it") and "Checked 14:02". Nothing is locked meanwhile.
 // The output's own preparation (changes built beside the running graphics, the reload) is the
 // offline e2e/output-prepare.spec.ts; the words are scripts/prepare-live.test.mjs.
 // The command path ping (landing c, AC-12) goes out with the request and is answered in the call
@@ -130,7 +130,7 @@ test('the readiness run publishes what changed, checks every output and ends in 
   await expect(deskRow).toBeVisible();
   // ── AC-12: one ping through the command path, answered by the output (migration 0072), said on
   //    the output's own row. ──
-  await expect(deskRow.getByTestId('ready-path')).toHaveText(/^(\d+ ms|Commands reach it)$/, { timeout: 30_000 });
+  await expect(deskRow.getByTestId('ready-path')).toHaveText('Commands reach it', { timeout: 30_000 });
   const stampOf = () =>
     page.evaluate(async (id) => (await __noacgImport('/src/model/readyMemory.ts')).loadReadyMemory(id).stamp, showId);
   const first = await stampOf();

@@ -126,6 +126,8 @@ export function sceneRows(input: {
   /** The published scenes with their version, so a link that missed a scene-only publish reads
    *  behind here as on the Outputs list (readiness.ts `sceneScopeBehind`). */
   publishedScenes?: PublishedScenes | null;
+  /** This page waits for the outputs' word on what it published (readiness.ts). */
+  updating?: boolean;
   now: number;
 }): { rows: SceneRow[]; claimed: Set<string> } {
   const { scenes, watch, now } = input;
@@ -179,7 +181,7 @@ export function sceneRows(input: {
     const linkLine = (link: LiveEntry): { tone: ReadyTone; state: string; detail: string[] } => {
       // Unless it missed the publish that named its scene: then it is behind, as the Outputs list says.
       if (!link.scene?.known && !sceneScopeBehind(link, input.published, input.publishedScenes)) return { tone: 'warn', state: 'Publish to load', detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] };
-      const line = presentLine(link, scene.name, input.published, input.publishedScenes);
+      const line = presentLine(link, scene.name, input.published, input.publishedScenes, input.updating);
       return { tone: line.tone, state: line.state === 'Ready for playout' ? 'Ready, connected' : line.state, detail: line.detail };
     };
     if (here.length > 1 && scene.shared) {

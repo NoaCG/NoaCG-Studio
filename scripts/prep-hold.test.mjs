@@ -114,3 +114,28 @@ test('with no preparation, every word goes to the gate as it always did', () => 
   o.hold.settle();
   assert.equal(o.calls.length, 1);
 });
+
+test("a page's own row, written with every publish, does not take the call that says ready", () => {
+  const o = output();
+  o.state.p = 6;
+  o.hold.soon();
+  o.advance(300);
+  o.busy = true;
+  o.hold.start();
+  o.advance(500);
+  o.busy = false;
+  o.say({ v: 2, ack: 'p1' });
+  o.hold.settle();
+  assert.deepEqual(o.calls, [{ at: 800, v: 2, p: 6, ack: 'p1' }]);
+});
+
+test('with nothing else to say, the position goes out after HOLD_MS, once for all of them', () => {
+  const o = output();
+  o.state.p = 6;
+  o.hold.soon();
+  o.advance(1_000);
+  o.state.p = 7;
+  o.hold.soon();
+  o.advance(60_000);
+  assert.deepEqual(o.calls, [{ at: HOLD_MS, v: 1, p: 7 }]);
+});

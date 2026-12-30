@@ -84,7 +84,7 @@ import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
 import { catchUpTimes, createLateness, NOW } from './lateness';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
-import { answersPing, pingDelay, type PingAck, type PrepRequest } from '../control/prepareLive';
+import { answersPing, type PingAck, type PrepRequest } from '../control/prepareLive';
 import { createPreparer } from './prepare';
 import { createPrepHold } from './prepHold';
 import { createCheckin, createCheckinPace, keptActivity, keptInstances, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
@@ -429,7 +429,7 @@ async function boot(): Promise<void> {
   let chg: ChangePrep | undefined;
   /** The answer to the last command path ping this page received (migration 0072, R9). Always in
    *  the entry, empty until a ping arrives: an entry without it is an output that cannot answer. */
-  let ack: PingAck = { id: '', ms: null };
+  let ack: PingAck = { id: '' };
   let markRecovered: () => void = () => {};
   const recovered = new Promise<void>((resolve) => {
     markRecovered = resolve;
@@ -1929,8 +1929,8 @@ async function boot(): Promise<void> {
         }
       }
     }
-    // PREPARE FOR LIVE's check of the command path (R9): answered in the Presence entry with how
-    // long the row took from the server's commit, and never handed to the stage. Its graphic is
+    // PREPARE FOR LIVE's check of the command path (R9): answered in the Presence entry, and
+    // never handed to the stage. Its graphic is
     // empty, so it names nothing here to air or to report.
     if (row.msg.t === 'ping') {
       // A production page's hand-over ping (#1797) has done its work by moving the number.
@@ -1938,8 +1938,8 @@ async function boot(): Promise<void> {
       // Read in the boot's history: it says nothing about how commands reach this page now, and the
       // production page asks an output that has loaded again once more.
       if (!followsLog) return;
-      ack = { id: row.msg.id, ms: pingDelay(row.msg.at, Date.now()) };
-      dbg('ping', ack.ms === null ? ack.id : ack.id + ' in ' + ack.ms + ' ms');
+      ack = { id: row.msg.id };
+      dbg('ping', ack.id);
       prepareForCheck(ack.id);
       prepHold.say();
       return;
@@ -1972,7 +1972,9 @@ async function boot(): Promise<void> {
     // section 1): a status row carries none, and a boot's history for a graphic it does not host
     // (removed by a republish, never published, fed by a data road) is read past, never failed.
     applyCommand(row.graphic, row.msg, row.created_at, road, animate, seqMode && command && (following || hosts(row.graphic)) ? row.seq : undefined);
-    presence.touch();
+    // A row that is no command here only moves the position (./prepHold.ts).
+    if (command) presence.touch();
+    else prepHold.soon();
     // Status rows ('cue'/'staged'/'live') are for the operator pages; the stage ignored them
     // and so does the report path.
     const t = row.msg.t;

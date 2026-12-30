@@ -154,16 +154,13 @@ export function useLivePresence(
 }
 
 /** What the line reads off the outputs: who, on which engine and build, which roads, READY, the
- *  last ping answered, the median the tooltip quotes (rounded, so latency jitter re-renders
- *  nothing), and a scene link's report. */
+ *  last ping answered, and a scene link's report. */
 function outputsKey(outputs: LiveEntry[]): string {
   return outputs
     .map((o) => {
-      const lat = (o.stats as { lat?: Record<string, { p50?: number }> } | undefined)?.lat;
-      const p50 = lat ? Object.values(lat).find((l) => typeof l?.p50 === 'number')?.p50 : undefined;
       // A scene link's own word (where OBS has it, the OBS scenes it was seen in) is what its row
       // shows (obs-scenes OS3 M3 to M5), so a change in it alone is a change worth rendering.
-      return `${o.id}|${o.engine}|${o.build}|${o.name ?? ''}|${o.log}|${o.cmd}|${p50 === undefined ? '' : Math.round(p50 / 50)}|${JSON.stringify(o.ready ?? null)}|${o.ack ? o.ack.id : '-'}|${JSON.stringify(o.scene ?? null)}`;
+      return `${o.id}|${o.engine}|${o.build}|${o.name ?? ''}|${o.log}|${o.cmd}|${JSON.stringify(o.ready ?? null)}|${o.ack ? o.ack.id : '-'}|${JSON.stringify(o.scene ?? null)}`;
     })
     .sort()
     .join(',');
@@ -254,6 +251,8 @@ export interface ReadyInputs {
   stamp?: ReadyStamp | null;
   /** The published OBS scenes this page knows, with their version (readiness.ts `sceneScopeBehind`). */
   scenes?: PublishedScenes | null;
+  /** This page waits for the outputs' word on what it published (readiness.ts). */
+  updating?: boolean;
   /** Offered on a gone output's line when this page keeps the list (the production page). */
   onForget?: (id: string) => void;
 }
@@ -263,7 +262,7 @@ export interface ReadyInputs {
  * production page rolls the summary into its one playout status and lists the outputs in its
  * Playout panel (`ReadyOutputList`).
  */
-export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, scenes, onForget }: ReadyInputs) {
+export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, known, now: pageNow, published, expected, stamp, scenes, updating, onForget }: ReadyInputs) {
   const operators = presence.operators;
   // A page that keeps the list (the production page, where Forget is) answers for itself; the
   // hosted page counts what the production page announces.
@@ -292,6 +291,7 @@ export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, 
     published: knownVersion,
     stamp: newestStamp,
     scenes,
+    updating,
     fallback,
     now,
   });
