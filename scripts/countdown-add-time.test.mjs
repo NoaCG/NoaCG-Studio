@@ -618,3 +618,11 @@ test('#4174: a clock not started answers no count, and nothing but a count is pu
   assert.equal(vm.runInContext('noacgCountNow()', bare), null, 'a graphic without a countdown');
   vm.runInContext('noacgCountBack({ s: "run", d: 1, l: 1 })', bare);
 });
+
+test('#5185: the Election Night countdown is the shared clock, and its buttons move its length', () => {
+  const part = (name) => readFileSync(path.join(root, 'packs/election-night/parts', name), 'utf8');
+  assert.equal(part('clock.js').trim(), clockRuntimeJs('countdown', 'f3', 'f2').trim(), 'write clock.js again from clockRuntimeJs');
+  const moves = Object.fromEntries(JSON.parse(part('machine.json')).controls.map((c) => [c.event, [c.adjust, c.min]]));
+  assert.deepEqual(moves.addMinute, [{ f3: 1 }, undefined]);
+  assert.deepEqual(moves.removeMinute, [{ f3: -1 }, { f3: 1 }]);
+});
