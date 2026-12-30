@@ -1,0 +1,88 @@
+/**
+ * THE FIRST-TIME TOUR of the production page: which steps, who gets it, and when. FirstTour.tsx draws it.
+ *
+ * It opens by itself once, for somebody whose first production has just got its first cue. An empty
+ * production is no place for it (Take, Out and Preview have nothing to act on), so there the rundown's
+ * own empty state says what to do first.
+ */
+
+/** This browser's one note: 'new' for somebody who had no production when the note was first written,
+ *  'done' once they saw or skipped the tour, or had productions already. */
+export const TOUR_KEY = 'noacg-first-tour';
+export type TourNote = 'new' | 'done';
+
+export interface TourStep {
+  id: 'rundown' | 'take' | 'publish' | 'link' | 'setup';
+  /** What is ringed: the first of these that is on screen. */
+  targets: readonly string[];
+  title: string;
+  text: string;
+}
+
+const byTest = (id: string) => `[data-testid="${id}"]`;
+
+export const TOUR_STEPS: readonly TourStep[] = [
+  { id: 'rundown', targets: ['.pd-rundown'], title: 'Your rundown', text: 'Everything you can put on air: press a row to see it in Preview, and + Add for more.' },
+  { id: 'take', targets: [byTest('production-verbs')], title: 'On air and off', text: 'TAKE puts the selected graphic on air, and Out removes it.' },
+  { id: 'publish', targets: [byTest('production-publish')], title: 'Go online', text: 'Publish gives your show its link, with a free account.' },
+  { id: 'link', targets: [byTest('production-status')], title: 'Into OBS, vMix or CasparCG', text: 'After publishing, the link for OBS and the switches for vMix and CasparCG are here.' },
+  { id: 'setup', targets: [byTest('production-setup')], title: 'Everything else', text: 'Practice, data and export are in Setup, and so is this tour.' },
+];
+
+/** What to write at the start, or null while it cannot be known: an account whose library is still
+ *  arriving looks like one with nothing in it. */
+export function firstNote(f: { note: string | null; productions: number; arriving: boolean }): TourNote | null {
+  if (f.note !== null) return null;
+  if (f.productions > 0) return 'done';
+  return f.arriving ? null : 'new';
+}
+
+export interface TourFacts {
+  /** The production page itself on Playout: no dock, phone page, practice, Data or Interaction. */
+  onPlayout: boolean;
+  /** Something may be on air: a graphic, a clip on a server, or a state this page cannot read. */
+  mayBeOnAir: boolean;
+  published: boolean;
+  /** vMix, CasparCG or another player is switched on, so a Take leaves this page without a publish. */
+  playoutOn: boolean;
+}
+
+/** Whether it opens by itself. */
+export function tourStarts(f: TourFacts & { note: string | null; productions: number; cues: number; team: boolean; arriving: boolean }): boolean {
+  return f.note === 'new' && f.onPlayout && !f.mayBeOnAir && !f.published && !f.playoutOn
+    && f.productions === 1 && f.cues > 0 && !f.team && !f.arriving;
+}
+
+/** Whether an open tour ends at once: something is on air. Before a publish, with no player on, a Take
+ *  shows on this page alone, so somebody trying the button keeps the tour. */
+export function tourEnds(f: TourFacts): boolean {
+  return !f.onPlayout || (f.mayBeOnAir && (f.published || f.playoutOn));
+}
+
+export interface Box { left: number; top: number; right: number; bottom: number }
+const GAP = 14;
+const EDGE = 8;
+const meets = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/** Where the card stands: beside what it points at, inside the window, and never over a box in `clear`
+ *  (Take, Out, All out). Null when no such place exists, and the step is then not shown. */
+export function placeCard(target: Box, card: { width: number; height: number }, view: { width: number; height: number }, clear: readonly Box[]): { left: number; top: number } | null {
+  const midX = (target.left + target.right - card.width) / 2;
+  const maxX = view.width - card.width - EDGE;
+  const maxY = view.height - card.height - EDGE;
+  const inX = (x: number) => Math.max(EDGE, Math.min(maxX, x));
+  const inY = (y: number) => Math.max(EDGE, Math.min(maxY, y));
+  const places = [
+    { left: inX(midX), top: target.bottom + GAP },
+    { left: target.left - card.width - GAP, top: inY(target.top) },
+    { left: target.right + GAP, top: inY(target.top) },
+    { left: inX(midX), top: target.top - card.height - GAP },
+  ];
+  // A target that fills a phone's screen leaves no side: the card then stands inside it, low or high.
+  const inside = [inY(target.bottom - card.height - GAP), inY(target.top + GAP), maxY, EDGE].map((top) => ({ left: inX(midX), top }));
+  const free = (p: { left: number; top: number }, over: readonly Box[]) => {
+    const box = { left: p.left, top: p.top, right: p.left + card.width, bottom: p.top + card.height };
+    return p.left >= EDGE && p.left <= maxX && p.top >= EDGE && p.top <= maxY && !over.some((o) => meets(box, o));
+  };
+  return places.find((p) => free(p, [target, ...clear])) ?? inside.find((p) => free(p, clear)) ?? null;
+}

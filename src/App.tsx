@@ -15,6 +15,7 @@ import GraphicControlPage from './components/home/GraphicControlPage';
 import { PanelBoundary } from './components/PanelBoundary';
 import PracticePage from './components/home/PracticePage';
 import ProductionPage from './components/home/ProductionPage';
+import { useFirstNote } from './components/home/FirstTour';
 import MultiviewPage from './components/home/MultiviewPage';
 import DockHome from './components/home/DockHome';
 import PasswordRecoveryPage from './components/auth/PasswordRecoveryPage';
@@ -194,6 +195,8 @@ export default function App() {
   // "Sign in and bring this production" (home/bringOnSignIn.ts): read once per page load on every
   // route, and forgotten when the dialog it opened closes with no session.
   useBringNoteLifetime(useAuthUi((s) => s.signInOpen));
+
+  useFirstNote();
 
   // THE ONE BOOT DECISION STILL MADE FROM AN EFFECT: a first-ever visit, which lands on the
   // wizard. Everything else is settled at module load by decideBootRoute, which explains why

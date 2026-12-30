@@ -1088,7 +1088,7 @@ export default function CueRundown({
 
       {cues.length === 0 && (
         <p className="hint pd-cues-empty" data-testid="no-cues">
-          No cues yet. Add a graphic below, then add cues on it.
+          No cues yet. Add your first graphic below, and it appears here, ready to take on air.
         </p>
       )}
 

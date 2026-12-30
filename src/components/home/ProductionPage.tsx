@@ -7710,6 +7710,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onPanel={inStudio ? () => setPanelOpen(true) : undefined}
       practice={inStudio && !dock ? { label: hostedSlug ? 'Practise a copy' : 'Practice', start: () => void practise() } : undefined}
       agentBar={<>{practised !== null && <PracticeBand onEnd={() => void endThisPractice()} />}<AgentBar pass={agentPass} /></>}
+      tour={inStudio && !compact && !runsOnly ? {
+        mayBeOnAir: !airKnown.current || liveLayers.length > 0 || livePlayoutLayers.length > 0 || graphicsOnAir.size > 0,
+        published: started,
+        playoutOn: playoutSystemOn,
+      } : undefined}
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onView={pictureTrial ? () => setViewOpen(true) : undefined}

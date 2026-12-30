@@ -15,6 +15,8 @@ import {
   type RundownEditKey,
 } from '../playoutKeys';
 import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
+import FirstTour, { useFirstTour } from './FirstTour';
+import type { TourFacts } from './firstTour';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
@@ -53,6 +55,7 @@ export default function ProductionShell({
   panelDialog,
   onPlayoutSettings,
   onView,
+  tour,
   onNormalize,
   onLinks,
   onLook,
@@ -94,6 +97,9 @@ export default function ProductionShell({
   onPanel?: () => void;
   /** The way into practice (home/PracticePage.tsx). Absent in a practice page. */
   practice?: { label: string; start: () => void };
+  /** What the first-time tour needs to know (home/firstTour.ts); absent where it has no place: a dock,
+   *  the phone page, a practice. */
+  tour?: Omit<TourFacts, 'onPlayout'>;
   panelDialog?: React.ReactNode;
   onPlayoutSettings?: () => void;
   /** Setup › View settings (home/ViewSettingsDialog.tsx). */
@@ -168,6 +174,14 @@ export default function ProductionShell({
     nameEdits.flush();
     setRenaming(false);
   };
+  const firstTour = useFirstTour({
+    onPlayout: !!tour && sub === null,
+    mayBeOnAir: tour?.mayBeOnAir ?? true,
+    published: !!tour?.published,
+    playoutOn: !!tour?.playoutOn,
+    cues: show.cues?.length ?? 0,
+    team: !!show.teamId,
+  });
   const panelState = panelTone(panel);
   const chip = panelChip(panel);
 
@@ -371,6 +385,7 @@ export default function ProductionShell({
           onLook={onLook}
           onAgents={onAgents}
           onExport={onExport}
+          tour={tour && sub === null ? { offAir: !tour.mayBeOnAir, start: firstTour.start } : undefined}
         />
         {panelDialog}
         <button
@@ -394,6 +409,7 @@ export default function ProductionShell({
         </div>
       )}
       {agentBar}
+      {firstTour.open && <FirstTour onEnd={firstTour.end} />}
       <main className="pd-body" ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no
