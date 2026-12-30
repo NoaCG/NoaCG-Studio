@@ -56,8 +56,8 @@ export function ProductionSetupMenu({
   onAgents?: () => void;
   /** Absent while no playout system is on (#2302). */
   onPlayoutSettings?: () => void;
-  /** How this page looks here (home/ViewSettingsDialog.tsx). Absent until the picture to type on is for everyone. */
-  onView?: () => void;
+  /** How this page looks here (home/ViewSettingsDialog.tsx). */
+  onView: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
    *  (home/NormalizeAllDialog.tsx). Absent while CasparCG is off for the production. */
   onNormalize?: () => void;
@@ -152,11 +152,9 @@ export function ProductionSetupMenu({
             <IconSliders /> Playout settings…
           </button>
         )}
-        {onView && (
-          <button role="menuitem" onClick={pick(onView)} data-testid="setup-view">
-            <IconSliders /> View settings…
-          </button>
-        )}
+        <button role="menuitem" onClick={pick(onView)} data-testid="setup-view">
+          <IconSliders /> View settings…
+        </button>
         {onNormalize && (
           <button role="menuitem" onClick={pick(onNormalize)} data-testid="setup-normalize">
             <IconSliders /> Normalize audio…

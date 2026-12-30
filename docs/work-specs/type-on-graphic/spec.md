@@ -153,7 +153,7 @@ missed. A value it does not find is changed in the boxes below the picture, whic
 value, a connected field and a design from elsewhere are not typed on the picture yet.
 
 The picture is no wider than a monitor above it and at most 720 px. Where the window leaves the monitors
-under 480 px it is 480 px wide, as smaller rows are hard to press.
+under 480 px it is 480 px wide, as smaller rows are hard to press, but never wider than the page's own column.
 
 It was on trial behind `/app?picture` until 2026-12-30, when the owner tried it and gave it to everybody. The
 address does nothing special any more.
@@ -278,7 +278,8 @@ High risk: what is typed is what the operator's Update puts on air.
    nothing while the cue is not on air.
 
 **Unchanged while no picture is open**: the button in the head and **View settings…** in the Setup menu are all
-that is new. Every other pixel, key and sent value of the cue editor and its tables is as it was, except
+that is new; beside the button the box with the cue's name narrows first on a crowded line, down to 200 px.
+Every other pixel, key and sent value of the cue editor and its tables is as it was, except
 that a table box whose row can no longer be told keeps the focus and takes no letters, where it was left
 before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with a picture open
 too (but for the choices this browser keeps),

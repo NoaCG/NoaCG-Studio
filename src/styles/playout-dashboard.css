@@ -1369,8 +1369,8 @@ span.pd-mv-name { cursor: default; }
   min-width: 160px;
   max-width: 340px;
 }
-/* On a computer it gives way first, so "1 change not on air yet" fits beside the buttons and moves no box below. */
-@media (min-width: 901px) { .pd-cue-title { flex: 1 1 200px; } }
+/* Beside "Edit on the graphic" it gives way first, so "1 change not on air yet" fits and moves no box below. */
+@media (min-width: 901px) { .pd-editor-head:has(> .pd-editor-picture) > .pd-cue-title { flex: 1 1 200px; } }
 .pd-cue-title:hover { border-color: var(--border); }
 .pd-cue-title:focus { border-color: var(--accent); background: var(--bg); outline: none; }
 .pd-editor-fate { font-size: 12px; }
