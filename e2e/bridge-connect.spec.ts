@@ -2434,6 +2434,71 @@ test('the OBS row is absent until OBS is set up', async ({ page }) => {
   await publishedProduction(page);
   await expect(page.getByTestId('production-status-panel').getByTestId('caspar-switch')).toBeVisible();
   await expect(page.getByTestId('obs-output')).toHaveCount(0);
+  await expect(page.getByTestId('obs-output-switch')).toHaveCount(0);
+});
+
+test('OBS via Bridge is quiet without a Bridge, and its switch hides the row, keeps the scene and sends nothing', async ({ page }) => {
+  await seedOnce(page, { obs: { scene: 'Game' } });
+  const obs = fakeObs({ program: 'Game' });
+  const bridge = await fakeBridge(page, { obs, missing: true });
+  await publishedProduction(page);
+  const panel = page.getByTestId('production-status-panel');
+  const row = panel.getByTestId('obs-output');
+  const state = row.getByTestId('obs-output-state');
+  await expect(state).toHaveText('Bridge not running');
+  await expect(row).toHaveAttribute('data-tone', 'idle');
+  await expect(row.getByTestId('obs-output-problem')).toHaveCount(0);
+
+  // A Bridge that runs and refuses this site looks the same to `/state`; `/health` tells them apart.
+  bridge.missing = false;
+  await page.route(`${BRIDGE}/state`, route => route.abort('failed'));
+  await expect(state).toHaveText('Not answering');
+  await expect(row).toHaveAttribute('data-tone', 'bad');
+  await page.unroute(`${BRIDGE}/state`);
+  await expect(state).toHaveText('Off');
+
+  // The switch waits for a press's answer, which is said in the row it would remove.
+  const toggle = panel.getByTestId('obs-output-switch');
+  const answer = Promise.withResolvers<void>();
+  await page.route(`${BRIDGE}/act`, async route => {
+    await answer.promise;
+    await route.fallback();
+  });
+  await row.getByTestId('obs-put-on-air').click();
+  await expect(toggle).toBeDisabled();
+  answer.resolve();
+  await expect(state).toHaveText('On air');
+  await expect(toggle).toBeEnabled();
+
+  // On air when the Bridge stops: a fault, also after the panel was closed.
+  bridge.missing = true;
+  await expect(state).toHaveText('Not answering');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.getByTestId('production-status').click();
+  await expect(state).toHaveText('Not answering');
+  await expect(row).toHaveAttribute('data-tone', 'bad');
+  bridge.missing = false;
+  await expect(state).toHaveText('On air');
+
+  // Off: no row and no readings, OBS untouched, the scene kept, and it stays off after a reload.
+  const sent = obs.actions.length;
+  await toggle.click();
+  await expect(row).toHaveCount(0);
+  const reading = await page.waitForRequest(request => request.url() === `${BRIDGE}/state` && request.postDataJSON()?.target?.adapter === 'obs', { timeout: 4000 })
+    .then(() => true, error => { if (error.name !== 'TimeoutError') throw error; return false; });
+  expect(reading, 'a row that is off reads nothing').toBe(false);
+  await expect(toggle).not.toBeChecked();
+  expect(await storedObs(page)).toEqual({ scene: 'Game' });
+  await page.reload();
+  await page.getByTestId('production-status').click();
+  await expect(toggle).not.toBeChecked();
+  await expect(row).toHaveCount(0);
+  expect(obs.actions).toHaveLength(sent);
+  expect(obs.sources[0].shown).toBe(true);
+  await toggle.click();
+  await expect(state).toHaveText('On air');
+  expect(obs.actions).toHaveLength(sent);
 });
 
 test('a Put on air OBS refuses says why, and changes nothing', async ({ page }) => {
@@ -2464,7 +2529,7 @@ test('a Put on air with no clear answer says to look at OBS, is not sent again, 
 });
 
 test('Settings: a saved OBS scene that OBS no longer has is kept and said, until another is chosen', async ({ page }) => {
-  await seedSettings(page, { obs: { scene: 'Old', source: 'Overlay' } });
+  await seedSettings(page, { obs: { scene: 'Old', source: 'Overlay' }, obsOutputOff: true });
   const obs = fakeObs();
   await fakeBridge(page, { obs });
   await openPlayoutSettings(page);
@@ -2476,6 +2541,8 @@ test('Settings: a saved OBS scene that OBS no longer has is kept and said, until
   await section.getByTestId('settings-obs-scene').selectOption('Game');
   await expect(section.getByTestId('settings-obs-missing')).toHaveCount(0);
   expect(await storedObs(page)).toEqual({ scene: 'Game', source: 'Overlay' });
+  // Another scene does not switch the output's row on again.
+  expect(await page.evaluate(async () => (await __noacgImport('/src/control/playoutLink.ts')).loadPlayoutSettings().obsOutputOff)).toBe(true);
 });
 
 test('pairing keeps a saved OBS scene this OBS does not have, and says so', async ({ page }) => {

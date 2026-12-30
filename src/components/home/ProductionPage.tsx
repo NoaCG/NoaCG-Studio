@@ -90,6 +90,7 @@ import {
   watchVmixMediaFolder,
   currentProductionPlayout,
   loadPlayoutSettings,
+  savePlayoutSettings,
   playoutConfigured,
   readState,
   readVmixPlayers,
@@ -1100,6 +1101,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [normalizeOpen, setNormalizeOpen] = useState(false);
   const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
+  /** Draws the page again for the OBS via Bridge switch; the Bridge's polls do not start over for it. */
+  const [, setObsOutputRev] = useState(0);
+  const [obsOutputBusy, setObsOutputBusy] = useState(false);
   const [vmixMediaRev, setVmixMediaRev] = useState(vmixMediaFolderRevision);
   /** Whether a Bridge is paired and a server named - what the header's Playout control shows
    *  before any answer comes back. Re-read with the rev, on the dialog's close. */
@@ -6909,6 +6913,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!on) setReplaceAsk(false);
     if (on) setVmixReplace(undefined);
   };
+  /** This browser's setting, like the scene it hides: nothing is sent, and OBS keeps showing what it shows. */
+  const setObsOutput = (on: boolean) => {
+    savePlayoutSettings({ obsOutputOff: on ? undefined : true });
+    setObsOutputRev((n) => n + 1);
+  };
   /** THE OBS SCENE ROWS (obs-scenes OS3 M2 to M6), while the switch is on: one per scene, and the
    *  outputs they speak for, which leave the generic Outputs list. */
   const scenePresence = sceneWatchJoined ? 'joined' : livePresence.status === 'joined' ? 'joining' : livePresence.status;
@@ -7583,6 +7592,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             <BridgeSection
               vmixOn={vmixOn}
               casparOn={casparFacts.on}
+              obsOutput={obsSetUp(playoutSettings) ? { on: !playoutSettings.obsOutputOff, busy: obsOutputBusy, onToggle: setObsOutput } : undefined}
               locked={casparFacts.locked}
               onVmix={on => void setVmix(on)}
               onCaspar={on => void setCaspar(on)}
@@ -7630,6 +7640,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
               />
               <ObsRows
                 settings={playoutSettings}
+                onBusy={setObsOutputBusy}
                 url={browserOutputUrl}
                 outputSlug={show.outputSlug ?? null}
                 outputs={{ joined: sceneWatchJoined, peers: livePresence.peers, destination: browserDestination?.id, seenAt: outputSeenAt, leftAt: livePresence.outputLeftAt }}
