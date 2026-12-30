@@ -98,7 +98,7 @@ try {
   step('Where an agent is chosen, it says who gets the messages, and the link opens outside');
   await app.evaluate(({ shell }) => { shell.openExternal = async (url) => { globalThis.opened = url; }; });
   await window.click('#agent');
-  assert.equal(await window.innerText('#who .uses'), 'Your messages and pictures go to Example. Your settings there decide if they may be used to improve its AI. Read more');
+  assert.equal(await window.innerText('#who .uses'), 'Your messages and pictures go to Example. Your plan and settings there decide if they may be used to improve its AI. Read more');
   await see('who');
   await window.click('#who .uses a');
   await until(async () => await app.evaluate(() => globalThis.opened) === 'https://example.org/data');

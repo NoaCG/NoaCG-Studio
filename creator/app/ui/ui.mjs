@@ -901,7 +901,7 @@ function drawAgent() {
     make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note, part }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, part ? make('button', { type: 'button', class: 'quiet', onclick: () => { by('who').hidePopover(); by('settings').click(); } }, 'Get it ready') : (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
       // Away from "New conversation", and only for one that may need it.
       one.pays !== 'key' && !one.asking && signInButtons(agent),
-      make('small', { class: 'uses' }, `Your messages and pictures go to ${one.company}. `, usesOf([one]))),
+      make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one]))),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My account', 'account'], ['My API key', 'key']].map(([name, pays]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.pays === pays, onchange: () => act('key', agent, pays === 'key') }), name)))] : []),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name, usual }) => make('option', { value, selected: value === chosen?.value }, usual ? `${name} (${usual})` : name))),
       make('small', {}, [chosen?.about && `${chosen.about.replace(/\.$/, '')}.`, chosen?.usual === 'recommended' && `${one.name} recommends it for your account.`, chosen?.usual === 'default' && `${one.name} takes it by itself.`].filter(Boolean).join(' ')))] : []),
@@ -965,8 +965,9 @@ function goTo(where) {
   begin();
 }
 
-/** Who gets the messages, and whether they learn from them. One who pays by use has no such setting. */
-const usesOf = (agents) => [agents.every((one) => one.pays === 'key' || one.signedIn === 'key') ? '' : 'Your settings there decide if they may be used to improve its AI. ', agents.length > 1 ? 'Read more: ' : '',
+/** Who gets the messages, and whether they learn from them. Who pays by use has no such setting, and can pay
+ *  another company than the agent's own. */
+const usesOf = (agents) => [agents.every(({ id }) => isBilled(id)) ? '' : 'Your plan and settings there decide if they may be used to improve its AI. ', agents.length > 1 ? 'Read more: ' : '',
   ...agents.flatMap(({ company, uses }, index) => [index ? ', ' : '', make('a', { href: uses }, agents.length > 1 ? company : 'Read more')])];
 
 let installing = null; // the agent whose steps are open
@@ -1006,8 +1007,9 @@ function drawAgents(needed) {
   // It may turn out that one is signed in after all.
   by('without').textContent = perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
   by('browser').hidden = view.browser !== false;
-  by('reaches').hidden = !view.agents.length;
-  if (fresh('reaches', view.agents.map(({ id, pays, signedIn }) => [id, pays, signedIn]))) by('reaches').replaceChildren('Your messages and pictures go to the company of the agent you use. ', ...usesOf(view.agents));
+  const there = view.agents.filter(({ missing }) => !missing);
+  by('reaches').hidden = !there.length;
+  if (fresh('reaches', there.map(({ id, pays, signedIn }) => [id, pays, signedIn]))) by('reaches').replaceChildren('Your messages and pictures go to the company of the agent you use. ', ...usesOf(there));
   if (!fresh('settings', view.agents, needed, signing, installing)) return;
   list.replaceChildren(
     ...view.agents.map((one) => {
