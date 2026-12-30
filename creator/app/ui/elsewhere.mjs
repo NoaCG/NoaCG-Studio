@@ -98,6 +98,7 @@ export async function drawWayOut(graphic) {
   if (!graphic?.elsewhere) return;
   by('asitcame').parentElement.querySelector('h3').textContent = kindOf(graphic);
   by('asitwas').textContent = '';
+  by('asittyped').hidden = !Object.keys(graphic.elsewhere.typed ?? {}).length;
   const how = await act('changes', graphic.name);
   if (shown !== graphic.name || !how) return;
   const { same, changed, added, removed } = how;

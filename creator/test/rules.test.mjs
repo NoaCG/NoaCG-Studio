@@ -27,8 +27,8 @@ link('way-out', elsewhere);
 link('nowhere', path.join(elsewhere, 'later'));
 
 test('inside means inside, links included', () => {
-  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html']) assert.equal(insideProject(project, file), true, file);
-  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
+  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html', 'agents/a', '_agents.md', '_agents-2/a', 'my_agents/a', '_agentx']) assert.equal(insideProject(project, file), true, file);
+  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', '_agents', '_agent/rules.md', '_agents/a.json', 'strap/_Agents/a', '_AGENT./a', '_agents /a', '_agents. ./a', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
 });
 
 const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });

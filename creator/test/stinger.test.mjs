@@ -57,7 +57,16 @@ test('the command is told the program, its rate, the sound and the values on the
   assert.deepEqual(result, { ok: true, setup: ['OBS: do this'], notes: [] });
   assert.deepEqual(asked[0].slice(2, -1), ['--for', 'obs', '--fps', '50', '--sound', '/sounds/whoosh.wav', '--data', 'f0=GOAL = 1', '--out']);
   assert.deepEqual(drawn, [50]);
-  assert.deepEqual(fs.readdirSync(root).filter((name) => name.startsWith('My sting')), ['My sting.mov'], 'one file, and nothing beside it');
+  assert.deepEqual(fs.readdirSync(root).filter((name) => name.includes('My sting') || name.startsWith('.')), ['My sting.mov'], 'one file, and nothing beside it');
+  if (process.platform !== 'win32') {
+    // Through a link the movie that OBS has is the one that changes.
+    const real = path.join(root, 'in OBS.mov');
+    fs.writeFileSync(real, 'earlier');
+    fs.symlinkSync(real, path.join(root, 'link.mov'));
+    assert.equal((await makeStinger(what({ file: path.join(root, 'link.mov') }), { answer })).ok, true);
+    assert.equal(fs.readFileSync(real, 'utf8'), 'movie');
+    asked.splice(1);
+  }
 
   // CasparCG counts to the cut in fields on an interlaced channel, so the command has to know the channel.
   for (const [size, rate, words] of [

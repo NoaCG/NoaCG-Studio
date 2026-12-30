@@ -161,7 +161,7 @@ export async function start(options = {}) {
   const reveal = options.reveal ?? ((file) => shell.showItemInFolder(file));
   const log = options.trial ? null : new Log({ folder: data, own: [`${ORIGIN}/`, pathToFileURL(path.join(HERE, '..')).href] });
   if (log) {
-    log.start({ version, build: build?.commit.slice(0, 7), system, release: process.getSystemVersion(), processor: process.arch });
+    log.start({ version, build: build?.commit.slice(0, 7), system, release: /^[\d.]*\d/.exec(process.getSystemVersion())?.[0], processor: process.arch });
     process.on('uncaughtExceptionMonitor', (error) => log.fault('program fault', error));
     process.on('unhandledRejection', (error) => { log.fault('program fault', Object(error)); console.warn(error); });
     app.on('child-process-gone', (_event, { type, reason }) => log.write('part died', { type: type.replaceAll(' ', '-'), reason }));
