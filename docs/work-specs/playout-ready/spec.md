@@ -110,9 +110,13 @@ From the owner's decisions of 2026-09-29 (decision 5) and the session prompt of 
   pages already ignore an unknown type. Each output answers in its Presence entry with the ping's
   id and how long after the server's commit (`at`, the server's clock) the row arrived on its own
   clock; the operator page shows "command path 110 ms" on that output's line, and "commands reach
-  it" without a figure when the two clocks disagree. It is sent by Prepare for Live once every
-  output has settled, so an output that reloads onto the new version answers from the page that
-  will air; pressing Prepare for Live again is the "Check again". Never on a timer. An output from
+  it" without a figure when the two clocks disagree. It is sent by Prepare for Live together with
+  its request, under the request's id, and starts the preparation where it arrives: an output reads
+  the published stamp and prepares what the server holds, so it says "ready" and its answer in one
+  Presence call instead of two that are 10 s apart (#5183; before that it was sent once every
+  output had settled). An output that reloads onto the new version loses its answer, or another
+  page's ping replaces it: the page then sends it once more, so the answer still comes from the page
+  that will air. Pressing Prepare for Live again is the "Check again". Never on a timer. An output from
   this landing on always carries `ack` (empty until a ping arrives); one without it was loaded
   before the ping and is said to be unable to answer, never to have failed. Revert: stop calling
   it; guarantee 7 is judged from the join, as in landing a.

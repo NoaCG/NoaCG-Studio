@@ -163,7 +163,7 @@ test('the output slot is ours only for this slug exactly, never for a longer one
 });
 
 // ── The command path ping (landing c, R9, AC-12) ──
-const { withPing, pingSettled, pingDelay, readPingAck, PING_WAIT_MS } = await import('../src/control/prepareLive.ts');
+const { withPing, pingSettled, pingDelay, readPingAck, answerLost, answersAtSend, newestOutputs, PING_WAIT_MS } = await import('../src/control/prepareLive.ts');
 
 test("the ping is said on each output's own line: a time, a wait, or that commands did not reach it", () => {
   const check = (id, name, tone = 'ok', advice) => ({ key: `output-${id}`, tone, label: `${name}: Ready for playout`, ...(advice ? { advice } : {}) });
@@ -208,6 +208,35 @@ test('an output is done with the ping when it answers, or its wait from the send
   assert.equal(pingSettled(waiting, { ...sent, state: 'sending' }, 1_000 + PING_WAIT_MS), true, 'a send that hangs does not keep the run open');
   assert.equal(pingSettled(entry(undefined), sent, 1_100), true, 'an output that cannot answer is not waited for');
   assert.equal(pingSettled(entry(undefined), { ...sent, state: 'unavailable' }, 1_100), true);
+});
+
+test('an answer that says the row was 15 s on its way is late, not a green time (#5183)', () => {
+  const check = [{ key: 'output-o1', tone: 'ok', label: 'Desk A: Ready for playout' }];
+  const sent = { id: 'p1', sentAt: 1_000, state: 'sent' };
+  const [late] = withPing(check, [entry(undefined, { ack: { id: 'p1', ms: 28_000 } })], sent, 2_000);
+  assert.equal(late.tone, 'warn');
+  assert.match(late.advice, /clock/, 'a clock that far off reads the same');
+  assert.deepEqual(commandPathsOf([late]), { o1: { text: 'Commands late', tone: 'warn' } });
+  const [ok] = withPing(check, [entry(undefined, { ack: { id: 'p1', ms: PING_WAIT_MS - 1 } })], sent, 2_000);
+  assert.equal(ok.tone, 'ok');
+});
+
+test('an answer is lost to a new load of the output or to another ping, never by only being late (#5183)', () => {
+  const at = (load, ack, over = {}) => entry({ n: 1, of: 1, v: V13, is: [], b: load }, { ...(ack === undefined ? {} : { ack: { id: ack, ms: null } }), ...over });
+  const before = answersAtSend([at('load1', 'p0')]);
+  assert.equal(answerLost(at('load1', 'p0'), 'p1', before), false, 'not answered yet: waited for');
+  assert.equal(answerLost(at('load1', 'p1'), 'p1', before), false, 'answered');
+  assert.equal(answerLost(at('load2', 'p1'), 'p1', before), false, 'answered after loading again');
+  assert.equal(answerLost(at('load2', ''), 'p1', before), true, 'loaded again');
+  assert.equal(answerLost(at('load1', 'p2'), 'p1', before), true, "another page's ping replaced it");
+  assert.equal(answerLost(at('load1', undefined), 'p1', before), false, 'an output that cannot answer');
+  assert.equal(answerLost(at('load1', ''), 'p1', answersAtSend([at('load1', '')])), false, 'a first ping, on its way');
+  assert.equal(answerLost(at('load1', ''), 'p1', answersAtSend([])), true, 'an output that joined after the ping');
+});
+
+test('an output listed twice while it loads again is read by its newest entry', () => {
+  const peers = [entry(undefined, { at: 5, ack: { id: 'new', ms: 1 } }), entry(undefined, { at: 2, ack: { id: 'old', ms: 1 } }), entry(undefined, { id: 'x', kind: 'operator' })];
+  assert.deepEqual([...newestOutputs(peers)].map(([id, p]) => [id, p.ack.id]), [['o1', 'new']]);
 });
 
 test('a delay is only given when the two clocks allow it, and an answer off the wire is checked', () => {

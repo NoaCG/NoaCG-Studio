@@ -289,6 +289,13 @@ The page:
   minute). A renderer from this landing on always carries `ack` (empty until a ping arrives), so a
   page can tell one that cannot answer from one that did not. Older renderers and pages ignore the
   row: its type is unknown to them and its graphic names nothing they hold.
+  Prepare for Live sends it with its request, under the same id, and the renderer starts that
+  preparation from it (#5183): it reads the published stamp (`control_output_version`) and prepares
+  what the server holds. It keeps "preparing", "ready" and the answer back until the preparation
+  ends, for 2.5 s at most (`output/prepHold.ts`), so they are one Presence call: a page may make one
+  per 10 s, and three in a row made every publish read "checking" for 11 to 29 s. What a command
+  did is never held. A ping found in the boot's history is not answered. An answer lost to a reload
+  or to another page's ping is asked for once more, when every output has settled.
   The production page also sends one once its follow has first joined the numbered log and read the tail that join asks for (#1797,
   `control/sessionWire.ts`): a renderer that lost a `seq-` frame while the page loaded sees the
   ping's number with a gap in front of it, reads the tail and applies what it missed, rather than
@@ -687,9 +694,9 @@ The production page presents:
   publishes them (or says "Nothing changed since v12"), asks every output to prepare that version,
   checks NoaCG Bridge and CasparCG when they are configured (`control/prepareBridge.ts`: a VERSION
   round trip, whether the output layer holds this production's output URL, and whether every
-  server clip and template the rundown cues is on the server - read-only), waits up to 60 s for
-  every output to settle, then sends one ping through the command path and waits up to 15 s for
-  each output present to answer (said on its line: "Desk A: Ready for playout · command path 6 ms",
+  server clip and template the rundown cues is on the server - read-only), sends one ping
+  through the command path with that request, waits up to 60 s for every output to settle and from
+  then up to 15 s for each output present to answer the ping (said on its line: "Desk A: Ready for playout · command path 6 ms",
   amber "· commands did not reach it in 15 s"; a server without migration 0072 gets one note
   instead), and ends in a checklist and a stamp: "Ready for Live, checked 14:02
   (v12)", or the warnings and problems counted. The stamp is kept per production in the browser,

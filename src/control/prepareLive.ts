@@ -65,15 +65,44 @@ export function pingDelay(at: number, now: number): number | null {
 /** The ping as the production page sent it. */
 export interface PingSent {
   id: string;
-  /** When this page sent it, on its own clock. */
+  /** When the wait for the answer began, on this page's clock. */
   sentAt: number;
   state: 'sending' | 'sent' | 'unavailable' | 'failed';
   detail?: string;
 }
 
+/** Each output's newest entry, by id: a page that has just loaded again can be listed twice. */
+export function newestOutputs(peers: readonly LiveEntry[]): Map<string, LiveEntry> {
+  const newest = new Map<string, LiveEntry>();
+  for (const p of peers) {
+    const held = newest.get(p.id);
+    if (p.kind === 'output' && (!held || p.at > held.at)) newest.set(p.id, p);
+  }
+  return newest;
+}
+
+/** What each output said when a ping went out: which load of the page it was, and its last answer. */
+export type AnswersAtSend = ReadonlyMap<string, { load?: string; ack?: string }>;
+
+export function answersAtSend(peers: readonly LiveEntry[]): AnswersAtSend {
+  return new Map([...newestOutputs(peers)].map(([id, p]) => [id, { load: p.ready?.b, ack: p.ack?.id }]));
+}
+
+/**
+ * IS THIS OUTPUT'S ANSWER TO THE PING LOST (#5183)? The ping goes out before the output has the new
+ * version, so an output that loads again for it drops its answer with the page that gave it, and an
+ * output holds one answer only, so another page's ping can replace it. Both show in its entry. An
+ * output that merely has not answered yet shows neither, and is waited for.
+ */
+export function answerLost(entry: LiveEntry, ping: string, before: AnswersAtSend): boolean {
+  if (!entry.ack || entry.ack.id === ping) return false;
+  const then = before.get(entry.id);
+  return !then || then.load !== entry.ready?.b || then.ack !== entry.ack.id;
+}
+
 /** Has this output finished with the ping: answered, or past the wait, or there is no ping. The
- *  wait runs from the send even while the send has not answered: a request that hangs must not
- *  keep the run open. */
+ *  wait runs even while the send has not answered: a request that hangs must not keep the run
+ *  open. */
 export function pingSettled(entry: LiveEntry | undefined, ping: PingSent | null, now: number): boolean {
   if (!ping || ping.state === 'unavailable' || ping.state === 'failed') return true;
   if (!entry || !entry.ack) return true;
@@ -114,15 +143,16 @@ export function withPing(checks: readonly CheckLine[], peers: readonly LiveEntry
         advice: check.advice ?? 'It was loaded before the check existed. Reload it when nothing is on air to include it.',
       };
     }
-    if (entry.ack.id === ping.id) {
+    if (entry.ack.id === ping.id && !(entry.ack.ms !== null && entry.ack.ms >= PING_WAIT_MS)) {
       return { ...check, label: `${check.label} · ${entry.ack.ms === null ? 'commands reach it' : `command path ${entry.ack.ms} ms`}` };
     }
-    if (now - ping.sentAt >= PING_WAIT_MS) {
+    // No answer in time, or one that says the row itself was that long on its way.
+    if (entry.ack.id === ping.id || now - ping.sentAt >= PING_WAIT_MS) {
       return {
         ...check,
         tone: check.tone === 'bad' ? 'bad' : 'warn',
         label: `${check.label} · commands did not reach it in ${PING_WAIT_MS / 1000} s`,
-        advice: (check.tone === 'ok' ? undefined : check.advice) ?? 'It may be reading commands only every 30 s. Reload it, or check its network.',
+        advice: (check.tone === 'ok' ? undefined : check.advice) ?? `It may be reading commands only every 30 s. Reload it, or check its network${entry.ack.id === ping.id ? " and its computer's clock" : ''}.`,
       };
     }
     return { ...check, tone: check.tone === 'ok' ? 'running' : check.tone, label: `${check.label} · checking the command path` };
