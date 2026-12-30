@@ -589,3 +589,35 @@ test('an updateAction during the entrance lets the parts it does not draw arrive
   const shown = await page.evaluate(() => [...graphicBody(document.querySelector('[data-key="days"]')!).querySelectorAll('.infographic-day')].map((el) => getComputedStyle(el).opacity));
   expect(shown).toEqual(['1', '1', '1']);
 });
+
+// A text sent with load() used to be measured as if it were the design, so it kept its full size and was
+// cut or took more rows, and no updateAction put it right (#5140).
+test('a long text sent with load() is fitted as one sent later is (#5140)', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const long = 'Those who wait for the Lord of the Wisniewska Konstantinopolitan Federation shall renew their strength and mount up with wings as eagles over the harbour';
+  const data = { card35: { f1: long }, qz01: { f0: long, f1: long.slice(0, 90) } } as Record<string, Record<string, string>>;
+  const sources = Object.keys(data).flatMap((id) => ['own', 'early', 'late'].map((when) => [`${id}-${when}`, { kind: 'design', id }] as [string, Source]));
+  await openRenderer(page, Object.fromEntries(sources));
+  const load = (values: object) => ({ data: values, renderType: 'realtime', renderCharacteristics: {} });
+  const fitted = async () => { await page.evaluate(() => document.fonts.ready.then(() => {})); await page.clock.runFor(200); };
+  for (const id of Object.keys(data)) {
+    for (const when of ['own', 'early', 'late']) {
+      expect(await act(page, `${id}-${when}`, 'load', load(when === 'early' ? data[id] : {}))).toEqual({ statusCode: 200 });
+      await fitted();
+    }
+    await act(page, `${id}-late`, 'updateAction', { data: data[id] });
+    for (const when of ['own', 'early', 'late']) await act(page, `${id}-${when}`, 'playAction');
+    await page.clock.runFor(4_000);
+    const read = (when: string) => page.evaluate(({ key, field }) => {
+      const body = graphicBody(document.querySelector(`[data-key="${key}"]`)!);
+      const line = body.querySelector<HTMLElement>(`#${field}`)!;
+      return { fields: body.querySelectorAll(`#${field}`).length, size: parseFloat(getComputedStyle(line).fontSize), height: line.offsetHeight, panel: line.closest<HTMLElement>('[class$="-box"]')!.offsetHeight };
+    }, { key: `${id}-${when}`, field: Object.keys(data[id])[0] });
+    const [own, early, late] = [await read('own'), await read('early'), await read('late')];
+    expect(early, `${id}: sent with load(), against sent later`).toEqual(late);
+    expect(early.size, `${id}: the long text gets smaller`).toBeLessThan(own.size);
+    // Not qz01: where its example question takes one row, this one needs two at the smallest size.
+    if (id === 'card35') expect(early.panel, `${id}: inside the panel's drawn height`).toBeLessThanOrEqual(own.panel + 1);
+    expect(early.fields, `${id}: nothing of the design's copy is left`).toBe(1);
+  }
+});

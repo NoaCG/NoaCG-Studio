@@ -20,7 +20,9 @@
 // `catalog-geometry` asks where it sits — both at the design's own DEFAULT text, which is exactly
 // the one content length at which a size wobble is invisible. This sweep is the instrument for
 // the width-mode contract (src/templates/AGENTS.md): a design declared `fixed` must measure a
-// zero delta here, a design declared `hug` may move and is only recorded.
+// zero WIDTH delta here, a design declared `hug` may move and is only recorded. A staged panel's
+// HEIGHT follows its words up to its drawn room (docs/FOOTPRINT_STABILITY.md), so it may be lower with
+// the short text and never taller than drawn with the long one.
 //
 // Per variant it reports three boxes, in frame coordinates, at each of the two text lengths:
 //   bbox   — the union of every painted element (what the viewer sees change size)
