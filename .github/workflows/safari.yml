@@ -1,4 +1,5 @@
-# A short walk through Studio in the real Safari, with pictures (scripts/safari-walk.mjs). It gates nothing.
+# A short walk through Studio in the real Safari, (scripts/safari-walk.mjs). It gates nothing.
+# Its pictures show surfaces without their text: the machine has no screen of its own.
 name: Safari walk
 
 on:

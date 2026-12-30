@@ -96,7 +96,7 @@ await step('secure page to a window from this computer', async () => {
     document.body.insertAdjacentHTML('afterbegin', '<button id="open">Open</button>');
     document.querySelector('#open').onclick = () => { heard.opened = !!window.open('http://127.0.0.1:4798/window', 'here', 'width=400,height=300'); };
   });
-  await click('#open');
+  await type('#open', '\uE007'); // a key, so that the window opens by a person's act
   await wait(3000);
   return { opened: await js(() => heard.opened), heard: await js(() => heard.slice()), reached: reached.splice(0) };
 });
@@ -131,6 +131,22 @@ await step('the check of a new graphic finishes', () => js(async () => {
   const { ok, errors } = await benchTemplateRuntime(CATALOG['lower-third'][0].create({}));
   return { ok, errors: errors.map((e) => e.message) };
 }));
+await step('names and an upright line have room', () => js(async () => {
+  const { CATALOG } = await window.__noacgImport('/src/templates/catalog.ts');
+  const { composeDocument } = await window.__noacgImport('/src/preview/composeDocument.ts');
+  const room = {};
+  for (const [id, part] of [['lt07', '.lower-third-name'], ['ls10', '.lower-third-name'], ['card83', '.info-card-rail > .info-card-mask']]) {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;opacity:0;pointer-events:none';
+    frame.srcdoc = composeDocument(Object.values(CATALOG).flat().find((v) => v.id === id).create({}));
+    await new Promise((resolve) => { frame.onload = resolve; document.body.append(frame); });
+    await frame.contentDocument.fonts.ready;
+    const { width, height } = frame.contentDocument.querySelector(part).getBoundingClientRect();
+    room[id] = [Math.round(width), Math.round(height)];
+    frame.remove();
+  }
+  return room;
+}));
 let show;
 await step('a production with four graphics', async () => {
   show = await js(async () => {
@@ -158,7 +174,7 @@ await step('a production with four graphics', async () => {
   await wait(3000);
   return show;
 });
-await step('take the first cue', async () => { await click('.pd-cue'); await click(test('verb-take')); await wait(2500); return js(() => document.querySelectorAll('.pd-cue.is-onair, .pd-cue[data-on-air="true"], .pd-cue [data-testid="cue-onair"]').length); });
+await step('take the first cue', async () => { await click('.pd-cue'); await click(test('verb-take')); await wait(2500); return js(() => document.querySelectorAll('.pd-cue.on-air, .pd-cue.up-here').length); });
 await step('reload keeps the production', async () => { await call('POST', `${S}/refresh`, {}); await find(test('cue-list')); await wait(1500); return js(() => document.querySelectorAll('.pd-cue').length); });
 await step('browse templates', async () => { await go(`${base}/app#/new`); await wait(4000); return js(() => document.title); });
 await step('editor', async () => { await go(`${base}/app?editor=foundation#/editor-foundation`); await wait(5000); return js(() => document.body.innerText.slice(0, 120)); });
