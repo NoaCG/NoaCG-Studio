@@ -39,7 +39,7 @@ function ends(file: string, args: string[], code: number): Promise<boolean> {
   });
 }
 
-/** Fetches a version, unless it is there, and has it used from the next start on. Throws when it cannot be used. */
+/** Fetches a version, unless it is there. Throws when it cannot be used. The Bridge that asked accepts it. */
 export async function getUpdate(store: Store, { files, running, opened }: Job, percent: (done: number) => void, how: How = {}): Promise<void> {
   const { version } = files;
   await store.tidy(running);
@@ -49,7 +49,6 @@ export async function getUpdate(store: Store, { files, running, opened }: Job, p
   if (!await check(opened.file, ['--update-check', version], YES)) throw new Error('The Bridge that was opened does not accept it');
   // A computer that blocks unknown programs shows it now, and not before a show.
   if (!await check(store.exe(version), ['--help'], 0)) throw new Error('It does not start on this computer');
-  await store.accept(version, opened.version);
 }
 
 async function download(store: Store, { version, from, size, proof }: UpdateFiles, percent: (done: number) => void, { perSecond = TEST?.perSecond ?? PER_SECOND, quiet = QUIET }: How): Promise<void> {

@@ -161,7 +161,7 @@ async function github(bytes, proof, { stall = false } = {}) {
 }
 const opened = { version: '0.20.0', file: '/opened' };
 
-test('a version is got, checked by the opened file too, started once, and used from the next start on', async () => {
+test('a version is got, checked by the opened file too, and started once', async () => {
   const bytes = Buffer.alloc(300_000, 7);
   const { files, asked, close } = await github(bytes, proofOf('0.21.0', bytes));
   const runs = [];
@@ -176,8 +176,8 @@ test('a version is got, checked by the opened file too, started once, and used f
     assert.ok(Date.now() - began > 200, 'not faster than allowed');
     assert.deepEqual(runs, [['/opened', ['--update-check', '0.21.0'], 10], [store.exe('0.21.0'), ['--help'], 0]]);
     assert.equal(percents.at(-1), 100);
-    assert.deepEqual((await store.read()).next, { version: '0.21.0', opened: '0.20.0' });
-    assert.deepEqual(fs.readdirSync(store.folder).sort(), [fileOf('0.21.0'), fileOf('0.21.0') + PROOF, 'state.json']);
+    assert.deepEqual(fs.readdirSync(store.folder).sort(), [fileOf('0.21.0'), fileOf('0.21.0') + PROOF]);
+    await store.accept('0.21.0', '0.20.0');
     assert.ok(fs.existsSync(path.join(folder, 'midi')), 'what the Bridge unpacked beside it stays');
     await getUpdate(store, { files, running: '0.20.0', opened }, () => {}, { ends });
     assert.deepEqual(asked, ['/proof', '/exe'], 'got once');
@@ -189,7 +189,6 @@ test('what is not ours, stands still, or does not start here is never used', asy
   const yes = async () => true;
   const refused = async (server, how, why) => {
     try { await assert.rejects(getUpdate(store, { files: { ...server.files, ...how.files }, running: '0.20.0', opened }, () => {}, { ends: yes, ...how }), why); } finally { server.close(); }
-    assert.equal((await store.read()).next, undefined);
   };
   await refused(await github(bytes, proofOf('0.21.0', Buffer.from('other'))), {}, /not the file/);
   assert.deepEqual(fs.readdirSync(store.folder), []);
@@ -221,6 +220,19 @@ test('nothing is got without a press, and the press is answered at once', async 
   assert.equal(await step(), 'fetching');
   await until(async () => await step() === 'ready');
   assert.equal(jobs.length, 1);
+  assert.deepEqual((await store.read()).next, { version: '0.21.0', opened: '0.20.0' });
+});
+
+test('the switch pressed just as a version arrives: both are kept', async () => {
+  for (let i = 0; i < 10; i += 1) {
+    await store.change(() => ({ auto: false, next: undefined }));
+    const { one, step } = running(() => [release('0.21.0')]);
+    await one.look();
+    one.get();
+    while (await step() === 'fetching') await one.setAuto(true);
+    const { auto, next } = await store.read();
+    assert.deepEqual([auto, next?.version], [true, '0.21.0']);
+  }
 });
 
 test('a version that the next start would not use is offered again', async () => {
@@ -277,6 +289,7 @@ test('a download that fails leaves the way to the page, and a stop ends it', asy
   await failing.one.look();
   failing.one.get();
   await until(async () => await failing.step() === 'link');
+  assert.equal((await store.read()).next, undefined);
   const slow = running(() => [release('0.21.0')], 'setInterval(() => {}, 1000)');
   await slow.one.look();
   slow.one.get();

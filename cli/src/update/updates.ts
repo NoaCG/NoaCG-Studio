@@ -101,14 +101,19 @@ export class Updates {
       return log(`version ${version} could not be got: ${error instanceof Error ? error.message : String(error)}`);
     }
     this.child = child;
+    let came = false;
     child.on('message', (said: FromWorker) => {
       if (this.child !== child) return;
       if (said.t === 'percent') this.now = { step: 'fetching', percent: said.done };
-      else if (said.t === 'ready') end('ready', `version ${version} is used from the next start on`);
+      else if (said.t === 'ready') {
+        came = true;
+        // Written here, where the switch is written too: two processes would lose each other's change.
+        void this.how.store.accept(version, opened.version).then(() => end('ready', `version ${version} is used from the next start on`), (error: Error) => end('link', `version ${version} could not be kept: ${error.message}`));
+      }
       else end('link', `version ${version} could not be got: ${said.why}`);
     });
     child.once('error', (error) => end('link', `version ${version} could not be got: ${error.message}`));
-    child.once('exit', () => setImmediate(() => end('link', `version ${version} could not be got`)));
+    child.once('exit', () => setImmediate(() => { if (!came) end('link', `version ${version} could not be got`); }));
     child.send({ files, running, opened } satisfies Job, () => undefined);
   }
 }
