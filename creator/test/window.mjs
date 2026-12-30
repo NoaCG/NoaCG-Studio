@@ -927,14 +927,14 @@ async function own() {
   }, between);
   await window.waitForTimeout(500);
   assert.equal(await window.evaluate(() => { clearInterval(window.looking); return window.wentOff; }), 0);
+  await window.keyboard.press('Escape');
+  await window.click('#help');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
-  await window.keyboard.press('Escape');
-  await until(() => window.isVisible('#options'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
   await see('6b back');
   await window.keyboard.press('Escape');

@@ -913,10 +913,11 @@ by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open'
 
 // ── Names, and taking away ──
 
-let naming = null; // { rename, remove, upright }
-function openAbout(button, name, remove, title, rename, take, upright = null) {
-  naming = { rename, take, upright };
+let naming = null; // { rename, take, upright, folder }
+function openAbout(button, name, remove, title, rename, take, { upright = null, folder = null } = {}) {
+  naming = { rename, take, upright, folder };
   by('upright').hidden = !upright;
+  by('showfolder').hidden = !folder;
   by('called').value = name;
   by('remove').textContent = remove;
   by('remove').title = title;
@@ -931,16 +932,17 @@ by('which').addEventListener('click', () => {
   const { name, title, width, height, version, elsewhere } = current();
   openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name),
     // One of several versions is chosen first.
-    width > height && !version && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)));
+    { upright: width > height && !version && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)) });
 });
 by('upright').addEventListener('click', () => { by('about').hidePopover(); void naming.upright(); });
+by('showfolder').addEventListener('click', () => { by('about').hidePopover(); void naming.folder(); });
 
 // ── The rest ──
 
 function drawProjects() {
   if (fresh('list', view.projects)) by('list').replaceChildren(...view.projects.map((one) => make('li', {}, make('button', { onclick: () => act(one.missing ? 'find' : 'open', one.id) },
     make('span', {}, one.name), make('small', {}, one.work ? workOf(one.work) : one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())),
-    make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id)) }, '⋯'))));
+    make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id), { folder: !one.missing && (() => act('showfolder', one.id)) }) }, '⋯'))));
 }
 
 // ── The first screen ──
@@ -1056,6 +1058,7 @@ function draw() {
   const failed = Boolean(missed) && notice === missed;
   if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
   by('version').textContent = `Version ${view.version}`;
+  by('build').textContent = view.build ? `Build ${view.build.commit.slice(0, 7)}, ${new Date(`${view.build.date}T12:00`).toLocaleDateString()}` : 'A developer’s own copy';
   by('newversions').hidden = view.updates === null;
   const { newer, withdrawn, step } = view.release;
   const quiet = step === 'fetching' && view.updates && !withdrawn;
@@ -1140,7 +1143,7 @@ by('message').addEventListener('input', ({ inputType }) => {
 const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolean).join('\n'));
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
 const goBack = () => { if (backTo()) void act('open', left.id); };
-creator.onView((next) => {
+const take = (next) => {
   if (view?.project && !next.project) left = { id: view.project.id, shown, together };
   view = next;
   // Another project: nothing of the last one stays.
@@ -1168,7 +1171,8 @@ creator.onView((next) => {
   // Sent, or put back without a key.
   if (project) keepDraft(project, by('message').value);
   if (other) begin();
-});
+};
+creator.onView(take);
 creator.onNews((news) => say(news, () => act('open', news.project)));
 creator.onSound(sound);
 new ResizeObserver(fit).observe(by('room'));
@@ -1271,8 +1275,24 @@ for (const what of Object.keys(pressed)) by(what).addEventListener('change', asy
   pressed[what] = null;
   draw();
 });
-by('toprivacy').addEventListener('click', () => by('privacy').showModal());
-for (const what of ['getnewer', 'report', 'whatsnew']) by(what).addEventListener('click', () => act(what));
+for (const [button, box] of Object.entries({ tokeys: 'keys', toreport: 'reporting', toprivacy: 'privacy', tolicences: 'licences', toabout: 'aboutcreator' })) by(button).addEventListener('click', () => by(box).showModal());
+by('helps').addEventListener('click', () => by('helps').hidePopover());
+by('helps').addEventListener('toggle', ({ newState }) => {
+  if (newState !== 'open') return;
+  const { right, bottom } = by('help').getBoundingClientRect();
+  Object.assign(by('helps').style, { right: `${innerWidth - right}px`, top: `${bottom + 6}px` });
+});
+const mac = /Mac/.test(navigator.userAgent);
+const HOLD = mac ? '⌘' : 'Ctrl';
+by('keys').querySelector('dl').append(...[
+  ['Space', 'Play, or Stop when it is on air'], ['R', 'Play'], ['U', 'Update'], ['N', 'Next'], ['0', 'Stop'],
+  ['Enter', 'Send the message'], ['Shift Enter', 'New line in the message'],
+  [`${HOLD} Z`, 'Undo'], [mac ? '⇧ ⌘ Z' : 'Ctrl Y', 'Redo'], [`${HOLD} + and −`, 'Everything larger or smaller'], [`${HOLD} 0`, 'The usual size'], ['Esc', 'Back'],
+].flatMap(([keys, does]) => [make('dt', {}, keys), make('dd', {}, does)]));
+for (const button of document.querySelectorAll('.details')) button.addEventListener('click', async () => { if (await act('details')) { button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy details'; }, 2000); } });
+for (const button of by('licences').querySelectorAll('[value]')) button.addEventListener('click', () => act('licence', button.value));
+for (const what of ['error', 'unhandledrejection']) window.addEventListener(what, (event) => { const { name, message, stack } = Object(event.error ?? event.reason); void creator.do('fault', { name, message, stack }).catch(() => {}); });
+for (const what of ['getnewer', 'report', 'whatsnew', 'guide', 'showlog']) by(what).addEventListener('click', () => act(what));
 by('newin').addEventListener('click', () => act('whatsnew'));
 by('privacy').addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
 by('datafolder').addEventListener('click', () => act('datafolder'));
@@ -1319,8 +1339,7 @@ startSpeaking(act, say);
 startStudio(act);
 startElsewhere(act);
 startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);
-view = await act('view');
-project = view?.project?.id;
+// A project is open already when the page was loaded again, and what is not sent yet comes with it.
+take(await act('view'));
 setTimeout(() => { late = true; draw(); }, 5000);
-draw();
 begin();

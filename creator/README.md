@@ -46,6 +46,9 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/looks.mjs` | Which graphic the agent saw a picture of |
 | `src/programs.mjs` | Ends every program that an agent left running |
 | `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
+| `src/log.mjs` | The log that a person can add to a report. It takes single words and numbers only, never a text |
+| `app/place.mjs` | Where the window was, how large, and how large everything in it is |
+| `app/right-click.mjs` | What the right mouse button offers |
 | `src/newer.mjs` | Whether a newer version is out, or this one was withdrawn |
 | `src/update.mjs` | Fetches a newer version on Windows, and starts its installer when Creator closes |
 | `src/ours.mjs`, `src/trusted-root.json` | Whether an installer was made by the release workflow of this repository |
@@ -112,6 +115,16 @@ The very first start opens it as a finished show, `My first show`. Later it stan
 and on the canvas of an empty project. In Tune a color changes in every graphic that has the same color
 under the same variable name, as one step, and a tick turns that off. It is the same for graphics that an
 agent made.
+
+## The log
+
+`log.txt` in Creator's own folder, and `log-before.txt` when it was full, for a person who reports a fault. Nothing
+sends it. The privacy text promises that it holds no messages, names or files, so `src/log.mjs` takes only single
+words and numbers. Give it what Creator itself named, such as the kind of an agent or of a fault: a project
+called "Cup" is one word too. Of an error it keeps the kind and the places in Creator's own code, not the words.
+
+When the page of the window dies, it loads again. The trial start of an update never does that, and it reads and
+writes neither the log nor the place of the window: a version that fails has to fail there.
 
 ## Updates
 

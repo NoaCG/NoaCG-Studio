@@ -56,6 +56,7 @@ test('a version installs by itself only with its installer and its proof, and ne
 test('faults, newer versions and what changed lead to the site, or to GitHub while the page is not there', async () => {
   assert.equal(await whereTo('report', async () => ({ ok: true })), 'https://noacg.studio/creator#report');
   assert.equal(await whereTo('get', async () => ({ ok: true })), 'https://noacg.studio/creator');
+  assert.equal(await whereTo('guide', async () => ({ ok: true })), 'https://noacg.studio/creator');
   assert.equal(await whereTo('changes', async () => ({ ok: true })), 'https://noacg.studio/changelog#creator');
   for (const answer of [async () => ({ ok: false }), async () => { throw new Error('ENOTFOUND'); }]) {
     assert.match(await whereTo('report', answer), /^https:\/\/github\.com\/NoaCG\/NoaCG-Studio\/issues\/new/);

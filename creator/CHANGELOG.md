@@ -28,6 +28,12 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan (Codex not on the Free plan), and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
+- Help beside Settings holds the guide, what is new, all keys, Report a problem, privacy, the licences, and the version with its build.
+- To report a problem, copy the details of your copy, and add the log if you like. It stays on your computer and holds no messages, names or files of yours.
+- Right-click to cut, copy and paste. Press Ctrl and + or − (⌘ on a Mac) to make everything in the window larger or smaller.
+- The window opens where you left it, and as large as it was. If it ever fails, it opens again by itself.
+- “Show folder” beside a project shows where its files are.
+- Closing while an agent works asks first.
 - When a new version is out, Creator says so and shows what is new in it. On Windows you press Update, and it installs when you close Creator. Settings has a switch that does this by itself. On a Mac the button opens the download page.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
