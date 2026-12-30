@@ -469,9 +469,19 @@ export async function runSync(
     if (said) merged.push(said);
   };
   const pendingLocal: Record<string, string[]> = {};
-  const unchanged = async (r: StoredRecord): Promise<boolean> => {
+  // ANOTHER TAB MAY HAVE BROUGHT THE SAME VERSION MEANWHILE (#5159): the library then holds exactly
+  // `full`, the version this pass would write. That is no edit made here, so nothing is owed; taken for
+  // one, it forced the next real edit into a conflicted copy. It is pulled as it is and not written
+  // again: that tab may have edited it since, and this one not have read that yet.
+  const here = new Set<StoredRecord>();
+  const unchanged = async (r: StoredRecord, full?: StoredRecord): Promise<boolean> => {
     const current = await local.get(r.kind, r.id);
     sameWorkspace();
+    if (full && !isSingleton(full.kind) && current?.updatedAt === full.updatedAt) {
+      here.add(full);
+      pulledHere(full);
+      return false;
+    }
     if (JSON.stringify(current ?? undefined) === original.get(recordKey(r))) return true;
     pendingConflict.add(recordKey(r));
     fail('pull', r, new Error('Edited on this device while the cloud revision was arriving. Both revisions will be reconciled on the next pass.'));
@@ -603,7 +613,7 @@ export async function runSync(
       continue;
     }
     try {
-      if (!(await unchanged(r))) continue;
+      if (!(await unchanged(r, full))) continue;
       await local.put(full);
       pulledHere(full);
       pulled += 1;
@@ -614,14 +624,14 @@ export async function runSync(
   if (local.putMany && fetched.length > 0) {
     try {
       const safe: StoredRecord[] = [];
-      for (const r of fetched) if (await unchanged(r)) safe.push(r);
+      for (const r of fetched) if (await unchanged(r, r)) safe.push(r);
       sameWorkspace();
       await local.putMany(safe);
       safe.forEach(pulledHere);
       pulled += safe.length;
     } catch (e) {
-      // Nothing is known to have landed, so every record is owed again, as for any failed pull.
-      for (const r of fetched) fail('pull', r, e);
+      // Nothing this pass wrote is known to have landed, so each is owed again, as for any failed pull.
+      for (const r of fetched) if (!here.has(r)) fail('pull', r, e);
     }
   }
 
