@@ -99,6 +99,12 @@ function another(f: SpxField, was: string, step = 2): string | null {
   return `${Math.floor((time + 120) / 60)}:${String(time % 60).padStart(2, '0')}`;
 }
 
+/** What is known of the elements of one copy: their names, and the wrapper a text goes by. */
+interface Known {
+  names: WeakMap<Element, string>;
+  tops: WeakMap<Element, Element>;
+}
+
 /**
  * Gives each element the name it keeps in this copy: its id, or its first class (the later
  * ones tell its state) and its place among those of that class. Named after the first Take, so that a class or an element a press adds renames nothing.
@@ -121,7 +127,7 @@ function nameAll(win: Window, names: WeakMap<Element, string>): void {
 }
 
 /** What a viewer reads, by element. A line drawn one character at a time (rolling digits) is one text, also while it has one digit. */
-function textsOf(win: Window, names: WeakMap<Element, string>): Record<string, string> {
+function textsOf(win: Window, { names, tops }: Known): Record<string, string> {
   nameAll(win, names);
   const own = (el: Element) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
   const texts: Record<string, string> = {};
@@ -134,8 +140,14 @@ function textsOf(win: Window, names: WeakMap<Element, string>): Record<string, s
       el = line;
       text = (line.textContent ?? '').replace(/\s+/g, '');
     }
-    while (el.parentElement && el.parentElement !== win.document.body && el.parentElement.children.length === 1 && !own(el.parentElement)) el = el.parentElement;
-    texts[names.get(el)!] = text;
+    // A text alone in its wrapper goes by the wrapper, and keeps doing so when a press puts something beside it.
+    let top = tops.get(el);
+    if (!top) {
+      top = el;
+      while (!top.id && top.parentElement && top.parentElement !== win.document.body && top.parentElement.children.length === 1 && !own(top.parentElement)) top = top.parentElement;
+      tops.set(el, top);
+    }
+    texts[names.get(top)!] = text;
   }
   return texts;
 }
@@ -246,8 +258,8 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
       const off = main();
       take();
       const onAir = off === undefined || main() !== off;
-      const names = new WeakMap<Element, string>();
-      nameAll(win, names);
+      const known: Known = { names: new WeakMap(), tops: new WeakMap() };
+      textsOf(win, known);
       for (const act of acts) {
         if (act === 'outAndTake') {
           send({ t: 'stop' });
@@ -262,7 +274,7 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
           send({ t: 'update', data: values });
         }
       }
-      const texts = textsOf(win, names);
+      const texts = textsOf(win, known);
       const seen: Look = {
         texts,
         onAir,
@@ -270,9 +282,9 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
         boxes: { ...values, ...clocksRead(air, specs, win.Date.now()) },
       };
       wait(2000);
-      const later = textsOf(win, names);
+      const later = textsOf(win, known);
       wait(2000);
-      const last = textsOf(win, names);
+      const last = textsOf(win, known);
       for (const [key, text] of Object.entries(texts)) {
         if (!(key in later && key in last) || words(text) !== words(later[key]) || words(text) !== words(last[key])) continue;
         const [one, two, three] = [text, later[key], last[key]].map(numbers);
@@ -363,6 +375,12 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
       // A text that changes with time by itself (lines shown in turn) is what a fresh copy shows as late.
       const late = await look(shown.boxes, [{ wait: acts.reduce((ms, act) => ms + (act === 'outAndTake' ? SETTLE.stop + SETTLE.update + SETTLE.play : 'press' in act ? SETTLE.event : SETTLE.update), 0) }]);
       if (off in late.texts && same(off, shown.texts[off], late.texts[off])) continue;
+      // A clock drawn in parts ("4" and "59", "4 min 59 s"): its minutes were not seen moving, and say nothing.
+      const [a, b, c] = [shown, said, await look(base, [...acts, { wait: 65_000 }])].map((l) => numbers(l.texts[off] ?? ''));
+      if (a.length === b.length && a.length === c.length && a.some((n, i) => n !== b[i] && n !== c[i] && !running.get(off)?.has(i))) {
+        unlike ??= `"${box.title || box.field}" and "${press.label}" change a clock that is drawn in parts`;
+        continue;
+      }
       // Picked at random, or fetched: no two runs agree, so this one says nothing.
       if (changed(shown, await run(base, acts)).includes(off)) continue;
       const at = found.get(box.field) ?? { box, buttons: new Set<string>(), how: told(acts, box, shown, said, off) };

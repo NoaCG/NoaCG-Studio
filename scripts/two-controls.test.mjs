@@ -111,6 +111,7 @@ test('a button with a count of its own is found however the graphic draws it', a
     'a score beside a running clock': own('5', BESIDE('p', "setInterval(function () { t--; p(); }, 1000)", 'v++; p();', "v + ' - 1  4:' + t")),
     'a period beside a running clock': own('5', BESIDE('p', "setInterval(function () { t--; p(); }, 1000)", 'v++; p();', "'Q' + v + ' 4:' + t")),
     'a box of seconds that run from the Take': own('90', "var t; var plainPlay = play; play = function () { plainPlay(); clearInterval(t); t = setInterval(function () { el().textContent = String(el().textContent - 1); }, 1000); }; bugStatusReplay = function () { el().textContent = String(+el().textContent + 30); };"),
+    'something the press puts beside it': own('15', "if (el().parentElement.className !== 'wrap') { var w = document.createElement('div'); w.className = 'wrap'; var f = el(); f.parentElement.insertBefore(w, f); w.appendChild(f); }\n" + COUNTS.replace('};', "el().parentElement.appendChild(document.createElement('i')).textContent = '+1'; };")),
     'a figure with a space in it': own('500', "bugStatusReplay = function () { el().textContent = '1 500'; };"),
     'code that waits in a loop': own('5', COUNTS.replace('{ ', '{ var t = Date.now(); while (Date.now() - t < 5) {} ')),
   };
@@ -122,6 +123,17 @@ test('a clock that runs in any writing is no finding', async () => {
   assert.deepEqual(await own('24', run('el().textContent = String(Math.max(0, el().textContent - 1));')), QUIET, 'seconds alone');
   const step = String.raw`var m = /(\d+):(\d\d)/.exec(el().textContent); if (!m) return; var s = m[1] * 60 + +m[2] - 1; el().textContent = 'Back in ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);`;
   assert.deepEqual(await own('Back in 4:59', run(step), 'textfield'), QUIET, 'words before the time');
+});
+
+test('the minutes of a clock drawn in parts give a note, never a finding', async () => {
+  for (const drawn of ["'<i>' + ('0' + Math.floor(s / 60)).slice(-2) + '</i>:<b>' + ('0' + s % 60).slice(-2) + '</b>'", "Math.floor(s / 60) + ' min ' + ('0' + s % 60).slice(-2) + ' s'"]) {
+    const { warnings, notChecked } = await own('5', `var s = 300, t; var p = function () { el().innerHTML = ${drawn}; };
+      update = function (d) { plain(d); var o = JSON.parse(d); if (o.f0 !== undefined) s = o.f0 * 60; p(); };
+      bugStatusReplay = function () { clearInterval(t); t = setInterval(function () { s--; p(); }, 1000); };`);
+    // Standby, which writes its word over the clock here, is a finding of its own.
+    assert.ok(!warnings.some((w) => w.message.includes('"Replay"')), drawn);
+    assert.match(notChecked, /"Replay" change a clock that is drawn in parts/, drawn);
+  }
 });
 
 test('what was not checked is said', async () => {
