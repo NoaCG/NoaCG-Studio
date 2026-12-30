@@ -10,14 +10,23 @@ async function typeOver(box: Locator, text: string) {
 }
 const note = (page: Page) => page.locator('[data-number-note]');
 
-for (const lang of ['en-US', 'fi']) {
-  test(`a comma typed in a number box is a decimal point in a ${lang} browser, and an unclear figure is refused (#4944)`, async ({ page }) => {
+/** Safari's way: it drops the comma before it says what is typed or pasted. */
+const SAFARI = `addEventListener('beforeinput', (e) => {
+  if (!e.isTrusted || !e.data || !e.data.includes(',')) return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+  const data = e.data.replaceAll(',', '');
+  if (e.target.dispatchEvent(new InputEvent('beforeinput', { inputType: e.inputType, data, bubbles: true, cancelable: true })) && data) document.execCommand('insertText', false, data);
+}, true);`;
+
+for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['en-US', SAFARI]]) {
+  test(`a comma typed in a number box is a decimal point in a ${lang} browser${safari && ' that drops it, as Safari does'}, and an unclear figure is refused (#4944)`, async ({ page }) => {
     await page.goto('/app');
     const js = await page.evaluate(async () => (await __noacgImport('/src/control/numberComma.ts')).NUMBER_COMMA_PAGE_JS);
     const browser = await chromium.launch({ args: [`--lang=${lang}`], env: { ...process.env, LANGUAGE: lang.slice(0, 2) } as Record<string, string> });
     try {
       const p = await browser.newPage();
-      await p.setContent(`<input id="n" type="number" step="any" value="10"><input id="next"><script>${js}</script>`);
+      await p.setContent(`<input id="n" type="number" step="any" value="10"><input id="next"><script>${safari}${js}</script>`);
       const box = p.locator('#n');
       const over = async (text: string) => {
         await p.locator('#next').click();
