@@ -1674,6 +1674,8 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   await expect.poll(barWidth).toBe(520);
   await shot(page, '23-timer-armed');
   // ARMED, a minute press moves the length, and the board shows what Start will count.
+  // A length typed and not sent stays off air: the press counts from what the graphic has.
+  await length.fill('9');
   await page.getByTestId('cue-action-addMinute').click();
   await expect(readout).toHaveText('6:00');
   await expect(length).toHaveValue('6');

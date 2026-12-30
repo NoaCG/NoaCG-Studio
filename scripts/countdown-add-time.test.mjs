@@ -226,6 +226,85 @@ test('a length held in production data still rides the press, and its own row co
   assert.equal(p.shows, '3:10');
 });
 
+test('N presses move the count by N minutes, whatever length each of them was made from', () => {
+  // Two presses made before the first one's length came back (a shared value, or two pages): both
+  // carry the same length, and the rows that follow bring one length each.
+  for (const [call, carried, rows, shows] of [
+    ['addClockMinute()', ['5', '5'], ['5', '6'], '4:10'],
+    ['addClockMinute()', ['5', '5', '6'], ['5', '6', '7'], '5:10'],
+    ['removeClockMinute()', ['3', '3'], ['3', '2'], '0:10'],
+  ]) {
+    for (const between of [false, true]) {
+      const p = page();
+      at210(p);
+      carried.forEach((length, i) => { press(p, call, length); if (between) p.update('f1', rows[i]); });
+      if (!between) rows.forEach((length) => p.update('f1', length));
+      assert.equal(p.shows, shows, `${call} from ${carried} (${between})`);
+    }
+  }
+  // The same on a count they run out: the late rows must not stand a length up over 0:00.
+  const out = page();
+  out.run('startClock()');
+  out.advance(150_000);
+  press(out, 'removeClockMinute()', '3');
+  press(out, 'removeClockMinute()', '3');
+  out.update('f1', '3');
+  out.update('f1', '2');
+  assert.equal(out.shows, '0:00');
+  assert.ok(out.done);
+});
+
+test('a press from a page that is behind never moves the count against the button', () => {
+  const p = page();
+  at210(p);
+  p.update('f1', '10');
+  assert.equal(p.shows, '8:10');
+  press(p, 'addClockMinute()', '5');
+  assert.equal(p.shows, '9:10');
+  const q = page();
+  at210(q);
+  press(q, 'removeClockMinute()', '9');
+  assert.equal(q.shows, '1:10');
+  q.run('clockDataUpdated()');
+  assert.equal(q.shows, '7:10', 'its Update then counts what its box says');
+});
+
+test('-1 min takes a whole minute off a length with part minutes, and the next length agrees again', () => {
+  const p = page({ minutes: '1.5' });
+  p.run('startClock()');
+  press(p, 'removeClockMinute()', '1');
+  assert.equal(p.shows, '0:30');
+  p.update('f1', '3');
+  assert.equal(p.shows, '3:00');
+});
+
+test('random presses, lengths, holds and rows: once the last length is in, the count is the box less the time counted', () => {
+  let seed = 7;
+  const pick = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let round = 0; round < 400; round++) {
+    const p = page({ minutes: '20' });
+    p.run('startClock()');
+    let box = 20, counted = 0, held = false, late = [];
+    for (let i = 0; i < 12; i++) {
+      const what = pick(5);
+      if (what < 2) {
+        const by = what ? 1 : -1;
+        const from = pick(2) || !late.length ? box : late[0] - by;   // now and then a stale page
+        const carried = from + by;
+        press(p, by > 0 ? 'addClockMinute()' : 'removeClockMinute()', String(carried));
+        box += by;
+        late.push(box);
+      } else if (what === 2) { box = 15 + pick(10); late = [box]; p.update('f1', String(box)); }
+      else if (what === 3) { p.run(held ? 'resumeClock()' : 'pauseClock()'); held = !held; }
+      else { p.advance(20_000); if (!held) counted += 20; }
+    }
+    p.update('f1', String(box + 1));
+    p.update('f1', String(box));
+    const left = box * 60 - counted;
+    assert.equal(p.shows, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, `round ${round}`);
+  }
+});
+
 test('a carried length on a count to an end time moves the end by the minute alone', () => {
   const p = page({ target: '12:04' });
   p.run('startClock()');
@@ -368,10 +447,12 @@ test('#4174: a running count goes on through a rebuild, the time in between coun
   q.advance(1000);
   assert.equal(q.shows, '3:04', 'and it counts');
   q.update('f1', '5');
+  assert.equal(q.shows, '3:04', 'five minutes is what it counts already: the box catches up with the bare press');
+  assert.equal(q.run('clockTotalSeconds()'), 300);
+  q.update('f1', '6');
   assert.equal(q.shows, '4:04', 'a new length still moves it by the difference');
-  assert.equal(q.run('clockTotalSeconds()'), 360, 'the added minute is part of the whole');
   assert.equal(rebuilt(p, 5000, { calls: [] }).shows, '3:05', 'a pose whose own calls start no clock');
-  assert.equal(rebuilt(p, 5000, { minutes: '5' }).shows, '4:05', 'a length newer than the count moves it');
+  assert.equal(rebuilt(p, 5000, { minutes: '6' }).shows, '4:05', 'a length newer than the count moves it');
 });
 
 test('#4174: a count that ended while the page was down holds 0:00, and one that had ended stays there', () => {
