@@ -29,6 +29,7 @@ fs.writeFileSync(path.join(target, 'node', 'node.exe'), exe);
 fs.writeFileSync(path.join(target, 'node', 'LICENSE'), licence);
 for (const name of ['src', 'package.json', 'package-lock.json', 'README.md']) fs.cpSync(path.join(root, name), path.join(app, name), { recursive: true });
 execFileSync('npm', ['ci', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--os=win32', '--cpu=x64'], { cwd: app, stdio: 'inherit', shell: process.platform === 'win32' });
+refuseNotOurs(path.join(app, 'node_modules'));
 
 const script = (command) => ['@echo off', 'chcp 65001 >nul', 'cd /d "%~dp0"', `"node\\node.exe" "app\\src\\main.mjs" ${command}`, 'echo.', 'pause', ''].join('\r\n');
 fs.writeFileSync(path.join(target, '1 Check setup.cmd'), script('check'));

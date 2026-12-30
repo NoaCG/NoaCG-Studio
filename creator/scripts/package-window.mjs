@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { logo, name as nameProgram } from './icon.mjs';
 import { licences } from './licences.mjs';
+import { refuseNotOurs } from './not-ours.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [folder, tools] = process.argv.slice(2).filter((one) => !one.startsWith('--'));
@@ -73,9 +74,7 @@ for (const name of windows ? ['koffi', '@koromix/koffi-win32-x64'] : []) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
-// Creator may not work with a person's Claude plan, so nothing that could do it goes out, also not below another package.
-const kept = fs.readdirSync(path.join(app, 'node_modules'), { recursive: true }).filter((file) => /(^|[\\/])(@anthropic-ai|claude-agent-acp)$/.test(file));
-if (kept.length) throw new Error(`These may not go out with Creator: ${kept.join(', ')}`);
+refuseNotOurs(path.join(app, 'node_modules'));
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
 // Help shows them, and a Mac's program is moved to another folder.
