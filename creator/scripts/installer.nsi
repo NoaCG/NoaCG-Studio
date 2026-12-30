@@ -155,6 +155,23 @@ Function un.onInit
   Call un.alone
 FunctionEnd
 
+; A program that has just ended, or a scanner, can hold a file of the folder for a moment. What still stays after ten
+; seconds goes with the next installation.
+!macro away folder
+  StrCpy $1 0
+  ${Do}
+    RMDir /r "${folder}"
+    ${IfNot} ${FileExists} "${folder}\*.*"
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    ${If} $1 > 20
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+!macroend
+
 ; Everything that did not work ends here, with the old program in its place, or put there at the next start.
 Function .onInstFailed
   SetOutPath "$TEMP"
@@ -162,7 +179,7 @@ Function .onInstFailed
   ${OrIfNot} ${FileExists} "$INSTDIR.old\${EXE}"
     DeleteRegValue HKCU "${ONCE}" "${NAME}"
   ${EndIf}
-  RMDir /r "$INSTDIR.new"
+  !insertmacro away "$INSTDIR.new"
   ${If} $run = 1
   ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
     Exec '"$INSTDIR\${EXE}"'
@@ -249,7 +266,7 @@ Section
     Sleep 500
   ${Loop}
   DeleteRegValue HKCU "${ONCE}" "${NAME}"
-  RMDir /r "$INSTDIR.old"
+  !insertmacro away "$INSTDIR.old"
   SetOutPath "$INSTDIR"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   ; Windows keeps the pictures of programs. This tells it to look again (SHCNE_ASSOCCHANGED).
