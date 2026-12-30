@@ -634,6 +634,7 @@ test('the same words give the same panel whenever they arrive', async ({ page })
       heights[id] = {};
       for (const kind of kinds) {
         const frame = await open(template.js), win = frame.contentWindow as any;
+        want.drawn = read(win);
         win.update(values(kind)); await settled(win);
         want[kind] = read(win); heights[id][kind] = win.stageFitBoxes()[0].offsetHeight;
         frame.remove();
@@ -643,7 +644,8 @@ test('the same words give the same panel whenever they arrive', async ({ page })
         .map(([head, ready]) => template.js.split(fit.STAGE_FIT_HEAD).join(head).split(fit.STAGE_READY).join(ready));
       for (const kind of kinds) for (const [made, js] of [['new', template.js], ...(kind === 'long' ? saved.map((js, i) => ['saved ' + i, js]) : [])]) {
         const frame = await open(js, values(kind)), win = frame.contentWindow as any;
-        same(`${kind}, sent with the page (${made})`, want[kind], read(win));
+        // The design's own words sent with the page are the page as drawn, which is what the studio shows.
+        same(`${kind}, sent with the page (${made})`, want[kind === 'own' ? 'drawn' : kind], read(win));
         if (win.document.querySelectorAll('[id="f0"]').length > 1) off.push(id + ' left the design\'s copy on the page');
         if (made === 'new') for (const next of kinds) {
           win.update(values(kind)); await settled(win);
