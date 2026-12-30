@@ -5,12 +5,14 @@
 // falling back to the SPX definition's defaults) and calls play(). The BroadcastChannel
 // control receiver + the bundled controlpanel.html let an operator drive it live.
 
-import { exceptDataFiles } from '../../model/dataFile';
+import { dataFilesOf, exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
-import { addControlPanel, injectGraphicMeta, withControlReceiver } from '../common';
+import { canvasFitTag } from '../canvasFit';
+import { addControlPanel, appendToBody, injectGraphicMeta, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
+import { SETTLE_MOTION_JS } from '../../assets/settleMotion';
 import { slug } from '../../model/slug';
 import { timedOutMs } from '../../model/spxDefinition';
 import { hasRealtimeControl } from '../../control/realtimeControl';
@@ -188,7 +190,7 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
  *  scene kept as an offline fallback: drawn at rest from load, never with an entrance, no automatic
  *  Out, and deaf to OBS showing or hiding it. The settle is the output's own (src/preview/
  *  composeDocument.ts `settleOnAir`, which a scene link runs on every Take), restated here because
- *  this file has no output stage around it. */
+ *  this file has no output stage around it; the motion's half is one source (`SETTLE_MOTION_JS`). */
 function settledAutoplayScript(baked: Record<string, string>, startOff = false): string {
   return `// ── Settled autoplay for an OBS scene fallback ──────────────────────────────
 // This file is drawn AT REST from the moment it loads: its fields are filled with
@@ -218,8 +220,7 @@ function settledAutoplayScript(baked: Record<string, string>, startOff = false):
     return data;
   }
   // The pose the play reached: a state machine is snapped to it with its timers armed, so a clock or
-  // a loop keeps running; otherwise every animation with an end is jumped to it.
-  function settle() {
+  // a loop keeps running; otherwise every animation with an end is jumped to where it first stands.${SETTLE_MOTION_JS}  function settle() {
     try {
       var state = typeof window.noacgSnap === 'function' && typeof window.noacgMachineState === 'function' ? window.noacgMachineState() : null;
       if (state && state.groups) {
@@ -228,31 +229,7 @@ function settledAutoplayScript(baked: Record<string, string>, startOff = false):
         if (lastData != null && update0) update0(lastData);
         return;
       }
-      var gsap = window.gsap;
-      if (gsap && gsap.globalTimeline && gsap.globalTimeline.getChildren) {
-        var kids = gsap.globalTimeline.getChildren(false, true, true);
-        for (var i = 0; i < kids.length; i++) {
-          var kid = kids[i];
-          var total = kid.totalDuration();
-          if (isFinite(total) && total < 1e9) {
-            kid.totalProgress(1);
-          } else if (kid.getChildren) {
-            var end = 0;
-            var parts = kid.getChildren(false, true, true);
-            for (var j = 0; j < parts.length; j++) {
-              var part = parts[j].totalDuration();
-              if (isFinite(part) && part < 1e9) end = Math.max(end, parts[j].startTime() + part);
-            }
-            if (kid.time() < end) kid.time(end);
-          }
-        }
-      }
-      if (document.getAnimations) {
-        document.getAnimations().forEach(function (a) {
-          var end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
-          if (isFinite(end) && a.playState === 'running') a.finish();
-        });
-      }
+      settleMotion();
     } catch (e) {}
   }
   window.addEventListener('load', function () {
@@ -371,40 +348,51 @@ Everything is inlined — no other files are needed at playout${exceptDataFiles(
 `;
 }
 
+/** The graphic's one page. `alone`: with no README to state its size, so it fits the page it is
+ *  given (never with a production's `appearance`, which would replace the fit). */
+async function overlayHtml(template: SpxTemplate, ctx?: ExportContext, alone = false): Promise<string> {
+  // Receiver first (it lands at the end of the body), then the compose inlines everything and
+  // appends the autoplay block after the template JS. An auto-out `out` setting rides
+  // along so the overlay leaves by itself — same behavior as the editor preview.
+  const received = withControlReceiver(template);
+  // NoaCG Bridge drives this file inside OBS through the `noacg` event; the marker tells it so.
+  const withReceiver = { ...received, html: injectGraphicMeta(alone ? appendToBody(received.html, canvasFitTag(template)) : received.html, template.name) };
+  const outMs = timedOutMs(template);
+  const baked = ctx?.sampleData ?? {};
+  // Two receivers, two transports: the BroadcastChannel one (same-origin tabs) and the
+  // LOCAL RELAY one (through the bundled localhost service, the route into a graphic loaded
+  // by vMix's own browser engine, and into OBS from a panel outside it). Both are inert where
+  // they cannot work.
+  return composeSelfContainedHtml(withReceiver, [
+    // First, so whatever calls or wraps the graphic's functions goes through it.
+    { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
+    ...bakeAppearance(ctx?.appearance),
+    { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
+    { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked, ctx.settled === 'off') : autoplayScript(baked, outMs) },
+    // After the autoplay, so a command held through start-up lands on its baked values.
+    { id: 'noacg-obs-event', js: obsEventReceiverJs(template.name) },
+  ]);
+}
+
 export const htmlOverlayTarget: ExportTarget = {
   id: 'html-overlay',
   label: 'HTML overlay (OBS / vMix)',
   description:
-    'One self-contained .html that autoplays as a browser source — OBS, vMix, or any tool that renders a web page. Includes a control panel for live edits.',
+    'One .html that plays by itself as a browser source: drag it into OBS, or add it to vMix or any tool that renders a web page.',
   successMessage: '✓ Exported. Unzip and add the .html as a browser source (see README.md).',
+  oneFile: {
+    refusal: (template) => {
+      const files = dataFilesOf(template.html).map((f) => f.file);
+      return files.length ? `This graphic reads ${files.join(' and ')} beside it, so it comes as a zip.` : null;
+    },
+    successMessage: '✓ Exported. Drag the file into OBS. For new words, export again and choose the new file in the source’s properties.',
+    build: (template, ctx) => overlayHtml(template, ctx, true),
+  },
   async build(template, ctx?: ExportContext) {
     const zip = new JSZip();
     const name = slug(template.name);
     const root = zip.folder(name)!;
-    // Receiver first (it lands at the end of the body), then the compose inlines everything and
-    // appends the autoplay block after the template JS. An auto-out `out` setting rides
-    // along so the overlay leaves by itself — same behavior as the editor preview.
-    const received = withControlReceiver(template);
-    // NoaCG Bridge drives this file inside OBS through the `noacg` event; the marker tells it so.
-    const withReceiver = { ...received, html: injectGraphicMeta(received.html, template.name) };
-    const outMs = timedOutMs(template);
-    const baked = ctx?.sampleData ?? {};
-    // Two receivers, two transports: the BroadcastChannel one (same-origin tabs) and the
-    // LOCAL RELAY one (through the bundled localhost service, the route into a graphic loaded
-    // by vMix's own browser engine, and into OBS from a panel outside it). Both are inert where
-    // they cannot work.
-    root.file(
-      `${name}.html`,
-      await composeSelfContainedHtml(withReceiver, [
-        // First, so whatever calls or wraps the graphic's functions goes through it.
-        { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
-        ...bakeAppearance(ctx?.appearance),
-        { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
-        { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked, ctx.settled === 'off') : autoplayScript(baked, outMs) },
-        // After the autoplay, so a command held through start-up lands on its baked values.
-        { id: 'noacg-obs-event', js: obsEventReceiverJs(template.name) },
-      ]),
-    );
+    root.file(`${name}.html`, await overlayHtml(template, ctx));
     // This package is ONE graphic file: there is no images/ folder beside the panel, so its
     // picker sends the embedded bytes rather than a path that resolves at neither end.
     addControlPanel(root, template, { inlineAssets: true, entries: ctx?.entries });

@@ -51,8 +51,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
   /** Presses answered as landed whose row is still to come, by id; `over`: another screen's cue row
    *  was heard on the graphic since the answer. */
   const toCome = new Map<string, { graphic: string; n: number; over: boolean }>();
-  /** Per graphic, the presses not answered yet: a row settles a press for the marker, not for this. */
-  const waiting = new Map<string, Set<number>>();
+  /** Per graphic, the presses not answered yet, each with its cue: a row settles a press for the marker, not for this. */
+  const waiting = new Map<string, Map<number, string | null>>();
   /** Per graphic, the newest press of this sender that a heard cue is newer than: another screen's (not its Out), or
    *  a later press of its own. */
   const heardAfter = new Map<string, number>();
@@ -109,7 +109,7 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       for (const m of pressed) {
         markers = pressMarker(markers, live, m.graphic, m.n, m.cue);
         own.set(m.oid, m);
-        waiting.set(m.graphic, (waiting.get(m.graphic) ?? new Set()).add(m.n));
+        waiting.set(m.graphic, (waiting.get(m.graphic) ?? new Map<number, string | null>()).set(m.n, m.cue));
       }
       for (const old of own.keys()) {
         if (own.size <= 1024) break;
@@ -211,6 +211,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
     mayBeUp: (graphic: string, cue: string): boolean => !!lost.get(graphic)?.has(cue),
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],
+    /** Those of them where one of the presses is a Take, also with an Out of it out behind. */
+    takesOut: (): string[] => [...waiting].filter(([, presses]) => [...presses.values()].some((cue) => cue !== null)).map(([graphic]) => graphic),
   };
 }
 

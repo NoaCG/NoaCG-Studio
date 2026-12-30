@@ -164,6 +164,18 @@ interface Held { text: DurableValue; value: unknown }
  *  undo waiting for its transaction) stands before the text still being read. */
 const held = new Map<string, Held[]>();
 
+/** Run `work` on another list under `key`, and hold what was held before it again afterwards: the
+ *  list itself is then not parsed a second time (./durableStore.ts `buildApart`). */
+export function heldAside<T>(key: string, work: () => T): T {
+  const before = held.get(key);
+  held.delete(key);
+  try { return work(); }
+  finally {
+    if (before) held.set(key, before);
+    else held.delete(key);
+  }
+}
+
 function matching(entries: readonly Held[], text: DurableValue): Held | undefined {
   const entry = entries.find((e) => e.text === text);
   // The same text in another string: name this one, so the next comparison is of one string with itself.
@@ -183,6 +195,35 @@ function current(key: string, text: DurableValue): unknown {
 /** `JSON.parse(text)` for the value `key` holds now, as a copy the caller owns. Throws as it does. */
 export function readHeld<T>(key: string, text: DurableValue): T {
   return heldCopy(current(key, text)) as T;
+}
+
+/** The records of the list `key` holds now, to edit and store again. A member that is no record is left
+ *  out, and a value that is no list, or does not read, has none. */
+export function readRecords<T extends object>(key: string, text: DurableValue): T[] {
+  try {
+    const list = readHeld<unknown>(key, text);
+    return Array.isArray(list) ? list.filter((record): record is T => typeof record === 'object' && record !== null) : [];
+  } catch { return []; }
+}
+
+/**
+ * For a save that rewrites the list `key` holds now from records read with `shape`, which fills in what an
+ * old one lacks: answers the stored record that `record` is the unchanged reading of, or undefined. The save
+ * then stores that one. Stored as it was read it would count as edited, and this tab's copy of it would
+ * replace what another tab has just made of it (#5080). Only for `writeHeld`: a held record.
+ */
+export function storedAsRead<T extends { id: string }>(key: string, text: DurableValue, shape: (stored: T) => T): (record: T) => T | undefined {
+  let list: unknown;
+  try { list = current(key, text); } catch { /* unreadable: every record is stored as given */ }
+  const stored = new Map<string, T>();
+  for (const record of Array.isArray(list) ? list as T[] : []) {
+    const id = idOf(record);
+    if (id !== undefined && !stored.has(id)) stored.set(id, record);
+  }
+  return (record) => {
+    const before = stored.get(record.id);
+    return before && sameStored(record, shape(before)) ? before : undefined;
+  };
 }
 
 /** A copy of the first record `match` accepts in the list `key` holds now, without copying the

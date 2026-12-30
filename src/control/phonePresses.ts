@@ -6,6 +6,9 @@
 // answered, as on a computer, unless the phone stopped the page in between: an Out that leaves
 // minutes later could take off what somebody else has put up since.
 //
+// The Live dock runs its cards' presses here too (docs/work-specs/obs-scene-operations/spec.md AC-11):
+// never locked, and never taken for asleep (`DOCK_CARDS`).
+//
 // Plain functions and timers through `io`: scripts/phone-presses.test.mjs runs it in Node.
 
 import { storePart } from './storePart.ts';
@@ -26,7 +29,8 @@ const BEAT_MS = 1_000;
 export const ASLEEP_MS = 5_000;
 
 export interface PhonePress {
-  kind: 'play' | 'card' | 'out' | 'all';
+  /** `values`: "Show the new values" of a sheet, which `graphic` then names (`valuesOf`). */
+  kind: 'play' | 'card' | 'values' | 'out' | 'all';
   /** Null for All out. */
   graphic: string | null;
   /** The cue a Play puts up. */
@@ -44,6 +48,9 @@ export interface PhonePress {
 export interface PhoneMark extends PhonePress {
   state: 'sending' | 'unconfirmed';
 }
+
+/** The `graphic` of a press of `values`: no graphic's own name. */
+export const valuesOf = (sourceId: string): string => `source ${sourceId}`;
 
 /** What a press came to: `settled` when it landed or the page has said why not. */
 export type PhoneResult = 'settled' | 'unknown';
@@ -68,6 +75,8 @@ export interface PhonePresses {
   check: () => void;
   /** What is on air, as heard: a press not confirmed is over once air shows what it did. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
+  /** What waits for a cell was heard anew: it says what a press of `values` came to. */
+  valuesHeard: () => void;
   dispose: () => void;
 }
 
@@ -78,6 +87,18 @@ export interface PhonePressIo {
   /** End every press of this page, the Outs too (hostedControl.ts `stopSending`). */
   stopSending: () => void;
 }
+
+/** Where the presses run. */
+export interface PressPlace {
+  /** The page opens locked. */
+  locked: boolean;
+  /** A long gap between two looks at the clock means that the page was stopped, and ends every press. */
+  sleeps: boolean;
+}
+export const ON_PHONE: PressPlace = { locked: true, sleeps: true };
+/** OBS slows a dock's timers while it is hidden, and a computer does not suspend it: a late look ends
+ *  only what is over its own time, and never the dock's Takes and Outs. */
+export const DOCK_CARDS: PressPlace = { locked: false, sleeps: false };
 
 interface Out {
   mark: PhoneMark;
@@ -95,8 +116,8 @@ function narrowed(mark: PhoneMark, keep: (graphic: string, cueId: string) => boo
   return left.length === 0 ? null : left.length === all.length ? mark : { ...mark, up: Object.fromEntries(left) };
 }
 
-export function createPhonePresses(io: PhonePressIo): PhonePresses {
-  const part = storePart<PhoneState>({ locked: true, marks: [] });
+export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHONE): PhonePresses {
+  const part = storePart<PhoneState>({ locked: place.locked, marks: [] });
   /** Presses whose answer is not back, and those that ended without one. */
   let out: Out[] = [];
   let unsure: PhoneMark[] = [];
@@ -119,7 +140,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
 
   const check = () => {
     const now = io.now();
-    const asleep = out.length > 0 && now - lastBeat > ASLEEP_MS;
+    const asleep = place.sleeps && out.length > 0 && now - lastBeat > ASLEEP_MS;
     lastBeat = now;
     if (asleep) {
       for (const o of out) o.slept = true;
@@ -141,7 +162,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
 
   const press = (o: Out, run: () => Promise<PhoneResult>) => {
     // A new press on the graphic replaces what an older one left unsaid; one on All out replaces all.
-    unsure = o.mark.kind === 'all' ? [] : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
+    unsure = o.mark.kind === 'all' ? unsure.filter((m) => m.kind === 'values') : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
     if (out.length === 0) lastBeat = io.now();
     out = [...out, o];
     say();
@@ -178,6 +199,8 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
         // The sender drops an Out that a Play replaces, and the Play is over in ten seconds: with both gone
         // the graphic would stay up. So the Out is answered first.
         if (phoneStopOf(out.map((o) => o.mark), mark.layer ?? [mark.graphic!])) return false;
+      } else if (mark.kind === 'values') {
+        if (out.some((o) => o.mark.graphic === mark.graphic)) return false;
       } else {
         const last = tapped.get(key);
         if (last !== undefined && now - last < PHONE_TAP_MS) return false;
@@ -192,7 +215,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
       if (part.get().locked) return false;
       if (mark.kind === 'out' && out.some((o) => o.mark.kind === 'out' && o.mark.graphic === mark.graphic)) return false;
       // The presses this one replaces have nothing more to say: the sender drops them (graphicVerbs.ts).
-      const replaced = out.filter((o) => o.limit && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
+      const replaced = out.filter((o) => o.limit && o.mark.kind !== 'values' && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
       out = out.filter((o) => !replaced.includes(o));
       for (const o of replaced) o.limit!.abort();
       const o: Out = { mark: { ...mark, state: 'sending' }, at: io.now(), limit: null };
@@ -203,11 +226,17 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
     reconcile(live) {
       const left = unsure.flatMap((m) => {
         if (m.kind === 'all' || m.kind === 'out') return narrowed(m, (graphic, cueId) => live[graphic] === cueId) ?? [];
+        if (m.kind === 'values') return m;
         // A card's press is over with its graphic.
         return (m.kind === 'play' ? live[m.graphic!] !== m.cueId : !!live[m.graphic!]) ? m : [];
       });
       if (left.length === unsure.length && left.every((m, i) => m === unsure[i])) return;
       unsure = left;
+      say();
+    },
+    valuesHeard() {
+      if (!unsure.some((m) => m.kind === 'values')) return;
+      unsure = unsure.filter((m) => m.kind !== 'values');
       say();
     },
     dispose() {

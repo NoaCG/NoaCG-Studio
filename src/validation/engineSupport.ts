@@ -140,7 +140,7 @@ export interface PlayoutEngine {
  * productions on, which makes it the oldest engine anyone here has to satisfy. OBS 32.2.1 reports
  * 127 (2026-09-30), CasparCG 2.5 reports 142 and OBS 33.0.1 reports 150 (2026-12-05). vMix 29
  * reports 115 (2026-10-12): below the floor, but above everything the catalogue uses, so it
- * renders the catalogue as designed. SPX is
+ * renders the catalogue as designed. vMix 30's release notes say 152. SPX is
  * not an engine of its own: on air its renderer runs in whatever host loads it (OBS, vMix,
  * CasparCG), and the operator's browser runs a monitor copy (docs/SPX_ON_A_REAL_SERVER.md §5).
  * The catalogue's own ceiling is 111 (`color-mix()`), so it clears this today with six versions
@@ -178,11 +178,12 @@ export const SUPPORTED_FLOOR = 117;
 export const PLAYOUT_ENGINES: PlayoutEngine[] = [
   { id: 'casparcg-23', label: 'CasparCG 2.3.x', chromium: 71, note: 'measured 2026-09-10 on the 2.3.3 LTS download, below the supported floor' },
   { id: 'obs-30', label: 'OBS Studio 30.x', chromium: 103, note: 'an OBS not updated since 2023 — below the floor' },
-  { id: 'vmix', label: 'vMix 27+', chromium: 115, note: 'measured 2026-10-12 on 29.0.0.49, below the supported floor' },
+  { id: 'vmix', label: 'vMix 27 to 29', chromium: 115, note: 'measured 2026-10-12 on 29.0.0.49, below the supported floor' },
   { id: 'casparcg-24', label: 'CasparCG 2.4.x', chromium: SUPPORTED_FLOOR, note: 'THE SUPPORTED FLOOR' },
   { id: 'obs', label: 'OBS Studio 31.x and 32.x', chromium: 127, note: 'measured 2026-09-30 on 32.2.1' },
   { id: 'casparcg-25', label: 'CasparCG 2.5.x', chromium: 142, note: 'measured 2026-08-07' },
   { id: 'obs-33', label: 'OBS Studio 33.x', chromium: 150, note: 'measured 2026-12-05 on 33.0.1' },
+  { id: 'vmix-30', label: 'vMix 30', chromium: 152, note: 'from the vMix 30 release notes, not measured' },
   { id: 'browser', label: 'A current browser', chromium: null, note: 'the studio preview, and SPX’s monitor copy in the operator’s browser (SPX on air runs in its host)' },
 ];
 

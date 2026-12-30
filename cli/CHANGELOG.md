@@ -10,6 +10,59 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **A browser that hangs while it starts no longer holds a command for three minutes.** It is closed after 30 seconds and
+  started once more, with a line that says so. If it stays silent for another minute, the command ends and says what to do.
+- **The next competitor also starts at their own time when the last clock ran out by itself.** On a clock with
+  `data-new-run`, the next cue showed the last one's 0:00 until Reset was pressed. NoaCG now starts it over, as it did
+  for a clock somebody stopped. The guide no longer asks for Reset there. A graphic you already have needs no change;
+  reload its open outputs. A downloaded control page does the same once you download it again.
+
+## 0.27.0 - 2026-12-29
+
+- **A button works right after a take in a rehearsal.** `noacg operate action` was refused until the agent had looked
+  again, because it did not know the buttons of a graphic it had just taken. It now reads them by itself, and presses
+  only if the cue it took is still up. A name that does not fit is answered with the graphic's buttons. On air nothing
+  changes: a look comes first.
+- **`noacg doctor` no longer passes off another agent's old plugin as yours.** With Claude Code's plugin out of date, an
+  agent in Antigravity told its user to update it. That plugin now has a line of its own, `other agent`.
+- **The guide for a set says to type a result once** and to look at graphics that can be up at the same time together.
+- **More of a Photoshop file is kept:** clipping, masks, drop shadows, strokes, and colour and gradient overlays. The
+  report names what is not kept, such as glows and bevels. It works in 0.26.0 too, since the command loads this part
+  fresh. The file still stays on your computer.
+
+## 0.26.0 - 2026-12-29
+
+- **Your Photoshop file becomes a graphic with its layers.** `noacg psd design.psd --out design` writes an SVG with the
+  same layers, names and groups, ready for `noacg scaffold --svg`. Texts in one style stay text, so they become fields;
+  shapes in one colour stay shapes; everything else is a picture. The report says what each layer became, names what is
+  not as it was in Photoshop (clipping, drawn masks, shadows and other effects are not kept yet) and compares the
+  graphic with the finished picture inside the file. PSD and PSB, up to 200 MB and 300 layers. The file is read on your
+  computer and is not sent anywhere. An agent on an MCP server started with `--root` has it as `psd`.
+- **`noacg fonts add` brings the slanted faces your artwork uses.** A text in a slanted face got a tilted upright one,
+  which is wider.
+- **Tightly set lines stay tight.** A title on two lines, set closer than its own size, was pulled apart on air.
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
+- **A new stinger replaces an earlier one only when it is whole.** `noacg stinger` deleted the earlier pictures
+  before it wrote the new ones, so a full disk or a stop halfway left half a stinger. It now writes the new one beside
+  the earlier one, a movie too, and changes them at the end. While a mixer on Windows has the earlier one open, that
+  one stays as it is, and the command says which file to close.
+- **`noacg stinger` says when nobody has tried its files on that mixer.** That is so for vMix and every ATEM: the
+  files and the steps follow the makers' manuals. OBS and CasparCG are tried.
+- **A button says what it sent, and when that was empty.** "Reveal" on a winner graphic answered `done` while its name
+  field was empty, so the picture showed no name and the agent reported it as working. The answer is now `done. It sent
+  f1 Winner (empty).` An agent that tries to give such a button a value is told that such a value is the cue's, and in
+  a practice how to change it there.
+- **A press that the page did not take in time says that nothing ran,** and to look before pressing again. It was
+  refused without a word about what to do next.
+- **A browser that a sandbox stops is no longer called missing.** `noacg doctor` told you to install Chrome on a
+  computer that has it. It now says that Chrome is installed but could not start, and that the agent has to ask to run
+  the command outside its sandbox. The README has the two Codex settings that let it ask, and the guide tells agents to
+  say what each command does when they ask you.
+
 ## 0.25.0 - 2026-12-28
 
 This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons

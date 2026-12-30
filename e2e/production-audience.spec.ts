@@ -3530,6 +3530,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await trains.fill('Why are trains late?');
   await ws.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await expect.poll(async () => (await ben()).sees).toEqual(['Why are trains late?', 'What about schools?']);
+  // The tab goes on being used below, so it is shown again.
+  await ws.evaluate(() => window.dispatchEvent(new Event('pageshow')));
 
   // One upvote per phone per question, and the result follows the upvotes.
   const approved = panel.getByTestId('qa-question-body');

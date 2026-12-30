@@ -303,6 +303,8 @@ test('no notice at the foot covers a Take or an Out on a page that runs a show (
     }
     for (const [width, height] of [[360, 664], [390, 844], [844, 360], [900, 700], [1024, 600], [1366, 768]]) {
       await page.setViewportSize({ width, height });
+      // The page gives the notice its room at the new size one frame later.
+      await drawn(page);
       for (const verb of ['verb-take', 'verb-out', 'verb-out-all']) await expect(page.getByTestId(verb)).toBeVisible();
       expect(await covered(page, '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]'), `${width} px, save notice ${saveNotice}`).toEqual([]);
       if (!saveNotice) continue;
@@ -320,6 +322,8 @@ test('no notice at the foot covers a Take or an Out on a page that runs a show (
     await expect(page.locator(root)).toBeVisible();
     for (const [width, height] of [...(route === 'dock' ? [[80, 500], [149, 500]] : []), [300, 700], [390, 664], [1024, 600], [1366, 768]]) {
       await page.setViewportSize({ width, height });
+      // The page gives the notice its room at the new size one frame later.
+      await drawn(page);
       // The dock and a narrow or low Operate scroll as one page: what is under the warning scrolls clear
       // of it. The phone page has no buttons for an unpublished show; e2e/configured/phone-page.spec.ts
       // checks those.
@@ -341,18 +345,20 @@ test('no notice at the foot covers a Take or an Out on a page that runs a show (
 const VERBS = '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]';
 const places = (page: Page, selector: string) => page.locator(selector).evaluateAll((all) => all.map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); }));
 
-test('a failed save is a notice on a page that runs a show: it covers and moves no Take or Out, takes no key, and stays until closed (#4923)', async ({ page }) => {
-  await armStorageFailure(page);
-  await bootstrapGraphic(page);
-  await openProductionWithCurrent(page, 'Friday Show');
-  const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
-  const alert = page.getByTestId('storage-alert');
-  const fail = (message: string) => page.evaluate((m) => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: m } })), message);
-  // Pinned on the production page: its Play and Out come before the monitors on a narrow window.
-  await page.getByTestId('cue-menu').first().click();
-  await page.getByTestId('cue-pin').first().click();
-  await expect(page.getByTestId('pin-chip')).toBeVisible();
-  for (const [route, root] of [['production', '.playout-dashboard'], ['operate', '.operate'], ['dock', '.live-dock'], ['phone', '.phone']]) {
+/** One whole frame is on the screen: what the page fits to its size before it draws has been fitted. */
+const drawn = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+const fail = (page: Page, message: string) => page.evaluate((m) => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: m } })), message);
+
+for (const [route, root] of [['production', '.playout-dashboard'], ['operate', '.operate'], ['dock', '.live-dock'], ['phone', '.phone']]) {
+  test(`a failed save is a notice on the ${route} page: it covers and moves no Take or Out (#4923)`, async ({ page }) => {
+    await bootstrapGraphic(page);
+    await openProductionWithCurrent(page, 'Friday Show');
+    const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
+    const alert = page.getByTestId('storage-alert');
+    // Pinned on the production page: its Play and Out come before the monitors on a narrow window.
+    await page.getByTestId('cue-menu').first().click();
+    await page.getByTestId('cue-pin').first().click();
+    await expect(page.getByTestId('pin-chip')).toBeVisible();
     if (route !== 'production') await page.goto(`/app#/${route}/${id}`);
     await expect(page.locator(root)).toBeVisible();
     // 820x1180 leaves a little free space under the narrow TAKE bar and 390x1500 a lot.
@@ -363,10 +369,18 @@ test('a failed save is a notice on a page that runs a show: it covers and moves 
       // Where the page stands before any save has failed: the room stays once it is given.
       await page.evaluate(() => document.documentElement.style.removeProperty('--alert-room'));
       const buttons = `${VERBS}, ${root} header button, .phone-foot, [data-testid=dock-take], [data-testid=dock-out]`;
-      let before = await places(page, buttons);
-      await expect.poll(async () => { const was = JSON.stringify(before); before = await places(page, buttons); return JSON.stringify(before) === was; }, { message: `${at}: at rest`, intervals: [300] }).toBe(true);
-      await fail('Browser storage is full.');
+      // At rest: a size the page measures, such as the dock's shortened name, follows a drawn frame later.
+      let before: number[][] = [];
+      await expect.poll(async () => {
+        const was = JSON.stringify(before);
+        await drawn(page);
+        await page.waitForTimeout(100);
+        before = await places(page, buttons);
+        return JSON.stringify(before) === was;
+      }, { message: `${at}: at rest` }).toBe(true);
+      await fail(page, 'Browser storage is full.');
       await expect(alert).toBeVisible();
+      await drawn(page);
       await expect(alert.getByTestId('storage-alert-close'), at).toBeInViewport({ ratio: 1 });
       expect((await alert.boundingBox())!.height, `${at}: within the room it is given`).toBeLessThanOrEqual(128);
       expect(await places(page, buttons), `${at}: nothing moved`).toEqual(before);
@@ -380,10 +394,16 @@ test('a failed save is a notice on a page that runs a show: it covers and moves 
       expect(await places(page, `${root} button`), `${at}: closing moves nothing`).toEqual(scrolled);
       await page.waitForTimeout(700); // home/strayPress.ts holds the place for a moment
     }
-  }
+  });
+}
 
+test('a failed save during a show takes no key, waits behind the one before it, and stays until closed (#4923)', async ({ page }) => {
+  await armStorageFailure(page);
+  await bootstrapGraphic(page);
+  await openProductionWithCurrent(page, 'Friday Show');
+  const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
+  const alert = page.getByTestId('storage-alert');
   // A real refused save in the background, two failures, and the keys stay the show's.
-  await page.goto(`/app#/production/${id}`);
   await expect(page.getByTestId('verb-take')).toBeVisible();
   await fillStorage(page);
   await page.evaluate(async () => {
@@ -393,8 +413,8 @@ test('a failed save is a notice on a page that runs a show: it covers and moves 
   });
   await expect(alert).toContainText('Saving to this browser');
   await freeStorage(page);
-  await fail('Another reason.');
-  await fail('Another reason.');
+  await fail(page, 'Another reason.');
+  await fail(page, 'Another reason.');
   await expect(alert).toContainText('(and 1 more)');
   await expect(alert).toContainText(/storage is full/i);
   await page.keyboard.press('Escape');
@@ -418,7 +438,7 @@ test('a failed save is a notice on a page that runs a show: it covers and moves 
   await expect(page.getByRole('alert').filter({ hasText: 'Another reason.' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Could not save' })).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#/home/productions'; });
-  await fail('A third reason.');
+  await fail(page, 'A third reason.');
   await page.getByTestId('storage-alert-close').dblclick();
   await expect(page.getByRole('dialog', { name: 'Could not save' }), 'nor does it in the dialog').toContainText('A third reason.');
 });

@@ -152,7 +152,9 @@ async function published(page: Page, showId: string, graphic: string): Promise<P
     async ([id, name]) => {
       const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
       const sb = await getSupabase();
-      const { data } = await sb!.from('control_shows').select('output').eq('id', id).maybeSingle();
+      // As an output reads it: a publish in parts leaves the `output` column as it was.
+      const { data: row } = await sb!.from('control_shows').select('output_slug').eq('id', id).maybeSingle();
+      const { data } = await sb!.rpc('control_output_by_slug', { p_output_slug: (row as { output_slug?: string } | null)?.output_slug ?? '' }).maybeSingle();
       type Out = { ver?: { n: number; g: Record<string, string>; t?: Record<string, string> }; graphics: { key: string; css: string; layer?: number }[]; cues: { graphic: string; values: Record<string, string> }[] };
       const output = (data as { output?: Out } | null)?.output;
       if (!output?.ver) return null;
@@ -343,7 +345,10 @@ test('a newer design on air stops the publish, and a publish landing in between 
       async ([id, name, later, bump, strip]) => {
         const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
         const sb = (await getSupabase())!;
-        const { data } = await sb.from('control_shows').select('output').eq('id', id).single();
+        // From the publication as it is served, written whole: after a publish in parts, `output` still
+        // holds the payload before it.
+        const { data: row } = await sb.from('control_shows').select('output_slug').eq('id', id).single();
+        const { data } = await sb.rpc('control_output_by_slug', { p_output_slug: (row as { output_slug: string }).output_slug }).single();
         const output = (data as { output: { ver?: { n: number; g: Record<string, string>; t: Record<string, string> } } }).output;
         const ver = output.ver!;
         if (later) {
@@ -393,6 +398,12 @@ test('a newer design on air stops the publish, and a publish landing in between 
   await page.route('**/rest/v1/control_shows?**', async (route) => {
     const request = route.request();
     if (request.method() !== 'PATCH' || !(request.postData() ?? '').includes('"panel"')) return route.continue();
+    writes += 1;
+    if (writes === 1) landed = await forge({ bump: 5 });
+    return route.continue();
+  });
+  // With partial_writes on, the same write goes in parts.
+  await page.route('**/rest/v1/rpc/control_publish_parts', async (route) => {
     writes += 1;
     if (writes === 1) landed = await forge({ bump: 5 });
     return route.continue();
@@ -457,6 +468,7 @@ test('a production whose publishing page was closed before its save opens as pub
   answer();
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await expect(second.locator('.pd-cue.up-here, .pd-cue.on-air')).toHaveCount(0);
+  await expect(second.getByTestId('production-note'), 'and it says that it never went on air').toContainText('only on this page');
   const adopted = await second.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const { recordChangedSincePublish } = await __noacgImport('/src/model/publishedRecord.ts');
@@ -473,6 +485,52 @@ test('a production whose publishing page was closed before its save opens as pub
   expect(await (await asked).text()).not.toContain(live.hostedSlug);
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
   await expect(second.getByTestId('production-publish')).toBeVisible();
+  await second.close();
+});
+
+// The other half: the publishing page is still there and its save is only slow. The device that wrote the
+// addresses first is then merged with that save: no "(conflicted copy)", and what was typed since stays.
+test('a publication noted elsewhere before the publishing page saves it costs that page no edit', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await libraryGraphic(page, STRAP);
+  const name = `Slow save ${Date.now()}`;
+  const showId = await productionWith(page, name, STRAP);
+  const mine = (on: Page) =>
+    on.evaluate(async (n) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return loadShows().filter((s) => s.name.startsWith(n)).map((s) => `${s.name}${JSON.stringify(s.cues).includes('typed after Publish') ? ' + typed' : ''}`);
+    }, name);
+  // The production itself is in the account: only what the publish leaves in it is late.
+  await expect
+    .poll(() => page.evaluate(async (id) => (await (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!.from('documents').select('id').eq('id', id)).data?.length, showId), { timeout: 30_000 })
+    .toBe(1);
+  let noted = () => {};
+  const other = new Promise<void>((resolve) => { noted = resolve; });
+  let written = false;
+  await page.route(/\/rest\/v1\/control_shows/, async (route) => {
+    if (route.request().method() === 'POST') written = true;
+    await route.continue();
+  });
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, async (route) => {
+    if (written && route.request().method() !== 'GET') await other;
+    await route.continue();
+  });
+  await publishProduction(page);
+  await typeCue(page, showId, 'typed after Publish');
+  const second = await openSecondProductionPage(page, showId);
+  // Only the second device's note can be in the account now.
+  await expect
+    .poll(() => second.evaluate(async (id) => (await (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!.from('documents').select('slug:body->>hostedSlug').eq('id', id).single()).data?.slug, showId), { timeout: 30_000 })
+    .toBeTruthy();
+  expect(await mine(second)).toEqual([name]);
+  noted();
+  await expect.poll(async () => { await second.evaluate(async () => { await (await __noacgImport('/src/backend/syncController.ts')).syncNow(); }); return mine(second); }, { timeout: 40_000 }).toEqual([`${name} + typed`]);
+  expect(await mine(page), 'one production, with the edit').toEqual([`${name} + typed`]);
+  await unpublishForCleanup(second);
   await second.close();
 });
 
@@ -517,10 +575,12 @@ test.describe('production copies (live-publishing W2)', () => {
     });
   }
 
-  /** The stored production body and the published row's strap css, read as the server holds them. */
+  /** The stored production body and the published strap css, read as an output reads it: a publish in
+   *  parts leaves the `output` column as it was. */
   async function stored(showId: string): Promise<{ body: { graphics: { name: string; savedAt: string; designAt?: string; template: { css: string }; layer?: number }[]; cues: { label: string; values: Record<string, string> }[] } | null; css: string | null; n: number | null }> {
     const docs = await (await service(`documents?id=eq.${showId}&select=body`)).json();
-    const rows = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
+    const [row] = await (await service(`control_shows?id=eq.${showId}&select=output_slug`)).json();
+    const rows = row ? await (await service('rpc/control_output_by_slug', { method: 'POST', body: { p_output_slug: row.output_slug } })).json() : [];
     const output = rows[0]?.output as { ver?: { n: number }; graphics?: { key: string; css: string }[] } | undefined;
     return { body: docs[0]?.body ?? null, css: output?.graphics?.find((g) => g.key === STRAP)?.css ?? null, n: output?.ver?.n ?? null };
   }

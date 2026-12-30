@@ -4,6 +4,7 @@
 // covers: src/components/home/useProductionPublish.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/control/markerSender.ts, src/control/hostedControl.ts
 // covers: src/control/cueDraft.ts
 // covers: api/_lib/me/productions.ts
 //
@@ -109,6 +110,124 @@ test('All out clears a graphic the server says is on that this page holds no cue
   expect(taken.onAir).toMatchObject([{ graphic, cue: { id: taken.rundown[0].id, label: taken.rundown[0].label } }]);
 
   await unpublishForCleanup(page);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
+test('All out also takes off a graphic whose Take has no answer yet, and leaves up what another page put on air after it (#5089, #5092)', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'Hairline' });
+  const showId = await openProductionWithCurrent(page, `All out in doubt ${Date.now()}`);
+  await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { error } = m.addGraphicToShow(id, { ...useTemplateStore.getState().template, name: 'Strap 2' });
+    if (error) throw new Error(error);
+    m.loadShows().find((s) => s.id === id)!.graphics.forEach((g, i) => m.setShowGraphicLayer(id, g.id, i + 1));
+    await commitDurableWrites();
+  }, showId);
+  await publishProduction(page);
+  await page.keyboard.press('Escape');
+  // What the server says is on, as the first page follows it: the second page is the one cut off.
+  const on = () => page.evaluate(async (id) => {
+    const { headsSay } = await __noacgImport('/src/control/hostedControl.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const heads = headsSay(loadShows().find((s) => s.id === id)!.hostedSlug!);
+    return [...(heads ?? [])].filter(([, up]) => up).map(([graphic]) => graphic).sort().join(', ');
+  }, showId);
+
+  let cut = false;
+  const sockets: { close: () => Promise<void> }[] = [];
+  const op = await openSecondProductionPage(page, showId, {
+    prepare: async (tab) => {
+      await tab.routeWebSocket(/\/realtime\//, (socket) => {
+        if (cut) return void socket.close();
+        socket.connectToServer();
+        sockets.push(socket);
+      });
+    },
+  });
+  const net = await context.newCDPSession(op);
+  const connected = (up: boolean) => net.send('Network.emulateNetworkConditions', { offline: !up, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const take = async (cue: number) => {
+    await op.getByTestId('select-cue').nth(cue).click();
+    await op.getByTestId('verb-take').click();
+  };
+  const chip = op.getByTestId('live-cue-chip');
+
+  for (const online of [true, false]) {
+    await take(1);
+    await expect.poll(on, { timeout: 20_000 }).toBe('Strap 2');
+    await expect(chip).toContainText('on air:');
+    // The next Take reaches the server and its answer does not come back: held here, or lost with the
+    // connection. No row of it is heard either.
+    let takes = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await op.route(/\/rpc\/control_send_seq/, async (route) => {
+      if (cut && !online) return route.abort('internetdisconnected');
+      if (route.request().postDataJSON().p_sender.all_out) return route.continue();
+      takes += 1;
+      if (takes > 1) return void (await held, await route.abort('internetdisconnected').catch(() => {}));
+      cut = true;
+      for (const socket of sockets) await socket.close();
+      await route.fetch();
+      if (!online) await connected(false);
+      else await held;
+      await route.abort('internetdisconnected').catch(() => {});
+    });
+    await take(0);
+    await expect.poll(on, { timeout: 20_000 }).toBe('Hairline, Strap 2');
+    if (!online) await expect(op.getByTestId('production-note').filter({ hasText: 'may have reached air' })).toHaveCount(1, { timeout: 30_000 });
+    await op.getByTestId('verb-out-all').click();
+    if (!online) {
+      await op.waitForTimeout(3000);
+      expect(await on(), 'nothing has left yet').toBe('Hairline, Strap 2');
+      await op.unroute(/\/rpc\/control_send_seq/);
+      cut = false;
+      await connected(true);
+    }
+    await expect.poll(on, { timeout: 60_000 }).toBe('');
+    release();
+    await op.unroute(/\/rpc\/control_send_seq/);
+    cut = false;
+    await op.waitForTimeout(8000); // longer than a held press waits between two copies
+    expect(await on(), 'nothing comes back').toBe('');
+    await expect(chip).toContainText('nothing on air');
+    await expect(op.getByTestId('verb-out')).toBeDisabled();
+    await expect(op.getByTestId('production-note').filter({ hasText: 'may have reached air' })).toHaveCount(0);
+  }
+
+  // Pressed without a connection; before it is back, the first page takes one graphic again.
+  await take(0);
+  await take(1);
+  await expect.poll(on, { timeout: 20_000 }).toBe('Hairline, Strap 2');
+  await expect(op.getByTestId('verb-out')).toBeEnabled();
+  cut = true;
+  for (const socket of sockets) await socket.close();
+  await connected(false);
+  await op.getByTestId('verb-out-all').click();
+  await page.getByTestId('select-cue').nth(1).click();
+  await page.getByTestId('verb-out').click();
+  await expect.poll(on, { timeout: 20_000 }).toBe('Hairline');
+  await op.waitForTimeout(6000); // later than the press by more than the 4 s of an ordinary send
+  await page.getByTestId('verb-take').click();
+  await expect.poll(on, { timeout: 20_000 }).toBe('Hairline, Strap 2');
+  cut = false;
+  await connected(true);
+  await expect.poll(on, { timeout: 60_000 }).toBe('Strap 2');
+  await expect(op.getByTestId('production-note').filter({ hasText: 'All out did not take Strap 2 off: another page put it on air meanwhile.' })).toHaveCount(1);
+  await expect(chip).toContainText('Strap 2', { timeout: 40_000 });
+  await op.waitForTimeout(8000);
+  expect(await on(), 'it stays up').toBe('Strap 2');
+  // With a working connection All out clears everything.
+  await op.getByTestId('verb-out-all').click();
+  await expect.poll(on, { timeout: 20_000 }).toBe('');
+  await op.close();
   await clearPublishedShows(page);
   await wipeMyGraphics(page);
 });

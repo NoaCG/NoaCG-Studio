@@ -10,7 +10,7 @@ import { refuseNextProductionSave } from './_storage';
 // The show's cues in one Excel file (issue #4636): the presses. The rules of the file and of the list are
 // scripts/cues-in-a-spreadsheet.test.mjs.
 
-const FILE = 'Talk show.xlsx';
+const FILE = 'Talk show cues.xlsx';
 
 async function talkShow(page: Page, hostedSlug?: string) {
   await page.goto('/app');
@@ -197,7 +197,7 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   await expect(page.getByTestId('cue-book')).toContainText('What is on air is not known now, so nothing is ticked.');
   await line(page, 'Ben').getByRole('checkbox').check();
   await page.getByTestId('cue-book-change').click();
-  await expect(page.getByTestId('rundown-note')).toContainText('✓ 1 cue changed from Talk show.xlsx. Publish changes brings them to the hosted control page.');
+  await expect(page.getByTestId('rundown-note')).toContainText(`✓ 1 cue changed from ${FILE}. Publish changes brings them to the hosted control page.`);
   expect(await cues(page, show, title)).toEqual(['Anna: Host', 'Ben: Cook', 'Cleo: Singer']);
 
   await talkShow(page);

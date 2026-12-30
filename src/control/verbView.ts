@@ -26,6 +26,8 @@ interface HeldFolder {
   stepped: boolean;
   /** It still owes On Out messages (control/folderPlayout.ts `owesOut`): its Out sends them. */
   owesOut: boolean;
+  /** A Take of one of its cues may be on air with no mark (./folderPlayout.ts `takesInDoubt`): Out goes. */
+  mayBeUp?: boolean;
   /** A One-by-one folder's step; null for a Play-through or All-together folder. */
   step: FolderStep | null;
   /** Why the step's next cue would not go, or null. */
@@ -78,6 +80,9 @@ export interface VerbInputs {
   anyUp: boolean;
   /** The selected cue is an OSC cue that owes its own On Out message: Out sends it. */
   selectedOwesOut?: boolean;
+  /** A Take of the selected graphic is owed (./failedSends.ts `owedTakes`): it may be up with no mark, so
+   *  Out goes (#5062). */
+  selectedMayBeUp?: boolean;
   /** The selected server cue's Take is still out (./serverTaking.ts): its TAKE waits for the answer. */
   selectedTaking?: boolean;
   /** Something plays on a slot this rundown uses with no cue to name it (asked only when needed). */
@@ -198,7 +203,7 @@ export function verbView(input: VerbInputs): VerbView {
     next: selectedLayerLive && nextMoves,
     // A folder that still owes On Out messages has an Out to send with nothing up (issue #3628), as
     // its pinned chip has (control/pinChips.ts `outReady`).
-    out: folder ? folderUp || heldStarted || folder.owesOut : selectedLayerLive || !!input.selectedOwesOut,
+    out: folder ? folderUp || heldStarted || folder.owesOut || !!folder.mayBeUp : selectedLayerLive || !!input.selectedOwesOut || !!input.selectedMayBeUp,
     pause: selectedClipUp,
     resume: selectedClipUp,
   };

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { nowShown, panelLook } from '../app/frames.mjs';
+import { nowShown, panelLook, showCue } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -18,7 +18,7 @@ const bench = {
   graphic(name) { if (!this.graphics.some((one) => one.name === name)) throw new Error('This graphic is not there any more'); return { folder: path.join(root, name) }; },
   step: (label, work) => work({ project }),
   say: () => {},
-  view: async () => ({ cannot: [], checks: {} }),
+  view: async () => ({ cannot: [], checks: {}, entries: [], steps: [], agents: [] }),
   marks: async () => ({}),
   rememberFor: async (_id, change) => { Object.assign(project, change); },
 };
@@ -194,16 +194,29 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
     ['validate', path.join('copy', 'strap'), '--zip', path.join(root, 'strap.zip')],
     ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening.json')],
   ]);
+  // An order goes along with both kinds of package, without what no package takes.
+  fs.writeFileSync(path.join(root, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Clock', label: 'Kick-off' }, { clip: 'opener', label: 'Opener' }, { graphic: 'Later', label: 'Later' }, { graphic: 'Strap', label: 'Anna' }], pins: [{ cue: 'Anna' }] }));
+  const beside = fs.mkdtempSync(path.join(root, 'beside-'));
+  const ordered = studioActions({ ...parts('noacg save'), studio: { onCopy: async (project, graphics, work) => work(graphics, beside) } }).actions;
+  for (const [press, kind] of [[ordered.pack, []], [ordered.spx, ['--for', 'spx']]]) {
+    await press();
+    assert.deepEqual(run.at(-1).slice(3, -2), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...kind]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [{ graphic: 'Clock', label: 'Kick-off' }, { graphic: 'Strap', label: 'Anna' }]);
+  }
+  fs.rmSync(path.join(root, 'rundown.json'));
   // The picture has what is shown now, not what the files hold.
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
+  // Also a cue of the show, while one is on it.
+  await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino', f1: '3' }, cue: { f0: 'Lina' } }) }).actions.still('strap');
+  assert.deepEqual(run.at(-1).slice(6, -2), ['--data', 'f0=Lina', '--data', 'f1=3']);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
 });
 
@@ -245,7 +258,7 @@ test('a panel tells what is typed in it before another graphic takes its place, 
       document: { head: { append: () => {} }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
       window: { addEventListener: (kind, run) => { heard[kind] = run; } }, localStorage: storage, sessionStorage: storage,
       GRAPHICS: [{ channel: 'strap', controls: [{ key: 'f0', defaultValue: 'Anna' }], typedNow }],
-      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: (message) => said.push(message.creatorValues) },
+      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: (message) => { if (message.creatorValues) said.push(message.creatorValues); } },
     };
     new Function(...Object.keys(page), panelLook({ f0: 'Anna' }))(...Object.values(page));
     heard.click();
@@ -264,7 +277,7 @@ test('a first Play that brought nothing on is pressed again when the graphic loa
     document: { head: { append: () => {} }, body: { classList: { toggle: () => {} } }, querySelector: (what) => (what === '.card.on-air' && on ? {} : null), querySelectorAll: () => [{ textContent: 'Play', click: () => { plays += 1; } }], addEventListener: () => {}, createElement: () => ({}) },
     window: { addEventListener: () => {} }, addEventListener: () => {}, location: { reload: () => {} }, localStorage: storage, sessionStorage: storage,
     GRAPHICS: [{ channel: 'strap', controls: [] }],
-    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {} },
+    addEventListener: () => {}, BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {} },
   };
   new Function(...Object.keys(page), panelLook({}))(...Object.values(page));
   /** A page of the graphic loads, and time goes by. */
@@ -283,6 +296,90 @@ test('a first Play that brought nothing on is pressed again when the graphic loa
   assert.equal(store['creator-press'], undefined);
 });
 
+test('a cue on the picture goes past the panel, and ends with the next thing that the panel sends', () => {
+  const store = { 'noacg-log-strap': JSON.stringify({ seq: 2, data: { f0: 'Typed' }, sent: [{ seq: 1, msg: { t: 'play' } }, { seq: 2, msg: { t: 'next' } }] }), 'creator-strap': JSON.stringify({ f0: 'Anna', f1: 'Anna' }) };
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
+  const [posted, told, marks] = [[], [], {}];
+  let [line, tick] = [null, null];
+  const window = { addEventListener: () => {} };
+  const page = {
+    document: { head: { append: () => {} }, body: { classList: { toggle: (name, on) => { marks[name] = on; } } }, querySelector: (what) => (what === '.card.on-air' ? {} : null), querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
+    window, localStorage: storage, sessionStorage: storage,
+    GRAPHICS: [{ channel: 'strap', controls: ['f0', 'f1'].map((key) => ({ key, defaultValue: 'Anna' })), typedNow: () => ({}) }],
+    BroadcastChannel: class { constructor() { line = this; } postMessage(message) { posted.push(message); } }, setInterval: (work) => { tick = work; }, parent: { postMessage: (message) => told.push(message) },
+  };
+  const run = (code) => new Function(...Object.keys(page), `return ${code}`)(...Object.values(page));
+  const send = (msg) => { const log = JSON.parse(store['noacg-log-strap']); log.seq += 1; log.sent.push({ seq: log.seq, msg }); store['noacg-log-strap'] = JSON.stringify(log); tick(); };
+  const over = () => [marks['creator-cue'], told.splice(0).some(({ creatorBoxes }) => creatorBoxes)];
+  assert.equal(run(showCue({ f0: 'Lina' })), false, 'the panel is still loading');
+  run(panelLook({ f0: 'Anna' }));
+  // A mark from before this page loaded goes.
+  assert.equal(told.some(({ creatorBoxes }) => creatorBoxes), true);
+  tick();
+  const [before] = [store['noacg-log-strap'], posted.splice(0), told.splice(0)];
+  assert.equal(run(showCue({ f0: 'Lina' })), true);
+  assert.deepEqual(posted.splice(0), [{ t: 'update', data: { f0: 'Lina' } }, { t: 'play' }]);
+  // Nothing of it is among the values of the panel, which are the ones that go to Studio.
+  tick();
+  assert.deepEqual([store['noacg-log-strap'], told, marks['creator-cue']], [before, [], true]);
+  const now = run(nowShown());
+  assert.deepEqual([now.data, now.cue, now.presses], [{ f0: 'Typed' }, { f0: 'Lina' }, []]);
+  send({ t: 'next' });
+  send({ t: 'event', event: 'reveal' });
+  assert.deepEqual([over(), run(nowShown()).presses], [[true, false], ['next', 'reveal']]);
+  // A button and a clock send their own fields alone. The other words of the cue stay on the picture.
+  send({ t: 'event', event: 'goal', payload: { f1: '1' } });
+  send({ t: 'update', data: { f1: '2' } });
+  assert.deepEqual([over(), run(nowShown()).cue], [[true, false], { f0: 'Lina', f1: '2' }]);
+  for (const msg of [{ t: 'update', data: { f0: 'Typed', f1: '' } }, { t: 'stop' }, { t: 'play' }]) {
+    run(showCue({ f0: 'Lina' }));
+    told.length = 0;
+    send(msg);
+    // The press of Next from before the cue is no part of what is on the picture now.
+    const after = run(nowShown());
+    assert.deepEqual([over(), 'cue' in after, after.presses], [[false, true], false, []], msg.t);
+  }
+  // The graphic loaded again, with the values of its panel or of its files.
+  run(showCue({ f0: 'Lina' }));
+  told.length = 0;
+  line.onmessage({ data: { t: 'graphic-online' } });
+  assert.deepEqual(over(), [false, true]);
+});
+
+test('a cue brings in a graphic without states, also after Stop and once the cue is over', () => {
+  const store = { 'noacg-log-strap': JSON.stringify({ seq: 1, data: {}, sent: [{ seq: 1, msg: { t: 'stop' } }] }), 'creator-strap': JSON.stringify({ f0: 'Anna' }) };
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = String(value); }, removeItem: (key) => { delete store[key]; } };
+  const [marks, pressed, shown] = [{}, [], { document: { readyState: 'complete' } }];
+  let [line, tick] = [null, null];
+  const page = {
+    document: { head: { append: () => {} }, body: { classList: { toggle: (name, on) => { marks[name] = on; } } }, querySelector: () => null, querySelectorAll: (what) => (what === '.actions button' ? ['Play', 'Stop'].map((textContent) => ({ textContent, click: () => pressed.push(textContent) })) : []), addEventListener: () => {}, createElement: () => ({}) },
+    window: { addEventListener: () => {} }, localStorage: storage, sessionStorage: storage,
+    GRAPHICS: [{ channel: 'strap', stateNames: {}, controls: [{ key: 'f0', defaultValue: 'Anna' }], typedNow: () => ({}) }],
+    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {}, length: 1, 0: shown },
+  };
+  const run = (code) => new Function(...Object.keys(page), `return ${code}`)(...Object.values(page));
+  run(panelLook({ f0: 'Anna' }));
+  // The first look at the page is the panel's own, for what was on air before.
+  tick();
+  tick();
+  assert.equal(marks['creator-off'], true);
+  run(showCue({ f0: 'Lina' }));
+  tick();
+  assert.equal(marks['creator-off'], false);
+  // Its files changed: it comes back by itself, with the values of the boxes.
+  delete shown.creatorSeen;
+  line.onmessage({ data: { t: 'graphic-online' } });
+  tick();
+  assert.deepEqual([pressed, marks['creator-off'], marks['creator-cue']], [['Play'], false, false]);
+  // The panel alone loads again, while the picture keeps the cue: its own values come on the picture once.
+  run(showCue({ f0: 'Lina' }));
+  pressed.length = 0;
+  page.window = { addEventListener: () => {} };
+  run(panelLook({ f0: 'Anna' }));
+  for (let at = 0; at < 3; at += 1) tick();
+  assert.deepEqual([pressed, 'cue' in run(nowShown())], [['Play'], false]);
+});
+
 test('a graphic without states comes on at once, stays on when it loads again, and dims its buttons after Stop', () => {
   const store = {};
   const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
@@ -298,7 +395,7 @@ test('a graphic without states comes on at once, stays on when it loads again, a
     document: { head: { append: () => {} }, body: { classList: { toggle: (_name, on) => { off = on; } } }, querySelector: () => null, querySelectorAll: () => buttons, addEventListener: () => {}, createElement: () => ({}) },
     window, addEventListener: () => {}, location: { reload: () => {} }, localStorage: storage, sessionStorage: storage, parent,
     GRAPHICS: [{ channel: 'table', controls: [], stateNames: {} }],
-    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; },
+    addEventListener: () => {}, BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; },
   };
   const time = (ticks) => { for (let left = ticks; left; left -= 1) tick(); };
   new Function(...Object.keys(page), panelLook({}))(...Object.values(page));
@@ -346,11 +443,12 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   fs.mkdirSync(beside);
   const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }, { name: 'theirs', title: 'Clock', elsewhere: { format: 'spx' } }];
   const run = [];
+  let copies = 'copy';
   let typed = null;
   const { actions, also } = studioActions({ ...rest,
     shown: async (name) => (name === 'strap' ? typed : null),
     bench: { ...bench, graphics, valuesOf: async () => ({ f0: 'Aino' }), project: { id: 'one', name: 'Evening', folder } },
-    studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join('copy', name)), beside) },
+    studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join(copies, name)), beside) },
     where: async (name) => path.join(root, name),
     command: async (args) => { run.push(args); return { ok: true, output: '--plan --for spx' }; } });
   await new Promise((resolve) => { setImmediate(resolve); });
@@ -358,7 +456,7 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   const out = ['--for', 'spx', '--out', path.join(root, 'Evening for SPX.zip')];
   assert.equal(await actions.spx(false), 'Evening for SPX.zip');
   assert.deepEqual(run.at(-1), ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', ...out], 'nobody arranged them');
-  const cues = [{ graphic: 'Clock', label: 'Now' }, { device: 'camera', label: 'Camera 2' }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
+  const cues = [{ graphic: 'Clock', label: 'Now' }, { label: 'Camera 2', osc: { device: 'Camera', address: '/2' } }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
   fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, pins: [{ cue: 'Host' }] }));
   await actions.spx(false);
   assert.deepEqual(run.at(-1).slice(3), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...out]);
@@ -370,6 +468,19 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   await actions.spx(true);
   assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);
+  // Its pin is of the other shape.
+  assert.deepEqual([await actions.behind(false), await actions.behind(true), await actions.behind(null)], [['pins', 'device cues'], ['device cues'], ['pins', 'device cues']]);
+  // The layers of a template set go into both files.
+  const { marked } = await import('../src/layers.mjs');
+  for (const name of ['strap', 'clock']) { fs.mkdirSync(path.join(root, 'copies', name), { recursive: true }); fs.writeFileSync(path.join(root, 'copies', name, 'index.html'), marked('<head></head>', { set: 'basics', layer: 20, shared: true }, name)); }
+  copies = path.join(root, 'copies');
+  await actions.spx(false);
+  assert.deepEqual(run.at(-1).slice(3, 7), ['--name', 'Evening', '--layer', '20,20']);
+  // And so does what the running order says of them, in the order that they go in.
+  fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, stays: { Strap: true } }));
+  await actions.spx(false);
+  assert.deepEqual(run.at(-1).slice(1, 7).map((one) => path.basename(one)), ['strap', 'clock', '--name', 'Evening', '--layer', '21,20']);
+  assert.equal('stays' in JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), false);
 });
 
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
@@ -420,14 +531,15 @@ function set(rundown, { graphics = [{ name: 'strap', title: 'Strap' }, { name: '
   const kept = [];
   const own = {
     ...bench, graphics, project: { id: 'show', name: 'Evening', folder, ...more },
-    view: async () => ({ cannot: [], checks: {}, ...view }), marks: async () => ({ goal: 'm1' }),
+    view: async () => ({ cannot: [], checks: {}, entries: [], steps: [], agents: [], ...view }), marks: async () => ({ goal: 'm1' }),
     keepChecks: async (results, marks) => { kept.push([results, marks]); view.checks = Object.fromEntries(results.map(({ graphic }) => [graphic, 'fault'])); },
   };
   own.step = (label, work) => work({ project: own.project });
   own.rememberFor = async (_id, change) => { Object.assign(own.project, change); };
-  const { actions } = studioActions({ ...rest, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
+  const heard = { count: 0 };
+  const { actions, also } = studioActions({ ...rest, onChange: () => { heard.count += 1; }, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
   const all = graphics.map(({ name }) => name);
-  return { actions, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, where: { kind: 'new', name: 'News' }, ...extra }) };
+  return { actions, also, heard, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, where: { kind: 'new', name: 'News' }, ...extra }) };
 }
 const row = (graphic, label = graphic) => ({ graphic, label });
 const SHOW = { cues: [row('Strap', 'Anna'), row('Goal'), { label: 'Goal light', osc: { device: 'Desk', address: '/goal' } }, row('Clock'), row('Table')], folders: [{ name: 'Goal moment', cues: ['Goal', 'Goal light'] }], devices: [{ name: 'Desk' }] };
@@ -451,6 +563,31 @@ test('what is not made, cannot be shown or has a fault is named first, and nothi
   assert.equal((await set(null, { view: { checks: { goal: 'owed' } } }).plan()).id, 'a1', 'the save checks it');
 });
 
+test('what an agent left in the middle is named before the press, and goes all the same', async () => {
+  const entries = [
+    { type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap', 'clock', 'goal'], kept: 'b' },
+    { type: 'done', agent: 'codex', end: 'stopped', changed: ['strap'], kept: 'c' },
+    { type: 'done', agent: 'codex', end: 'failed', changed: ['clock'], kept: 'd' },
+    { type: 'done', agent: 'codex', end: 'stopped', changed: ['goal'], kept: 'e' },
+  ];
+  const view = { entries, steps: ['a', 'b', 'c', 'd'], agents: [{ id: 'codex', name: 'Codex' }] };
+  const one = set(null, { view, studio: { plan: async (what) => (what.library ? { id: 'a1', library: { account: 'x', graphics: [{ name: 'strap', title: 'Strap', version: '1' }] } } : { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(null, what) }) } });
+  const names = { graphics: ['strap', 'clock', 'goal'] };
+  const asked = { ...names, where: { kind: 'new', name: 'News' } };
+  const short = [{ title: 'Strap', why: 'It was stopped' }, { title: 'Clock', why: 'Codex stopped before the end' }];
+  const told = await one.actions.before(asked);
+  assert.deepEqual(told.short, short, 'and not the one whose message was undone');
+  const plan = await one.plan({ seen: told.key });
+  assert.deepEqual([plan.id, plan.short, plan.asSeen], ['a1', short, true], 'one press is enough for what stood above it');
+  assert.deepEqual((await one.actions.plan({ ...names, where: { kind: 'library' } })).short, short);
+  // One more is stopped between the list and the press.
+  view.steps.push('e');
+  assert.equal((await one.plan({ seen: told.key })).asSeen, false);
+  // Finished by a later message.
+  entries.push({ type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap', 'clock', 'goal'], kept: 'e' });
+  assert.equal((await one.actions.before(asked)).short, undefined);
+});
+
 test('the list before the press comes from this computer, and only an answer that says the same is as seen', async () => {
   const cues = [SHOW.cues[0], SHOW.cues[1], SHOW.cues[2], SHOW.cues[3]];
   const file = { ...SHOW, cues };
@@ -464,7 +601,7 @@ test('the list before the press comes from this computer, and only an answer tha
   await assert.rejects(one.actions.addtostudio('a1'), /Look at what will be added first/);
   assert.equal((await one.plan({ seen: key })).asSeen, true);
   assert.equal((await one.plan()).asSeen, undefined);
-  assert.equal((await one.plan({ seen: key, where: { kind: 'new', name: 'Other' } })).asSeen, false, 'another name');
+  assert.equal((await one.plan({ seen: key, where: { kind: 'new', name: 'Other' } })).asSeen, true, 'the name is typed on beside the list');
   assert.equal((await one.plan({ seen: key, here: true })).asSeen, true, 'they went along anyway');
   // A light that sends something else, a production that is there, and one that Studio reads in another way.
   await writeRundown(one.folder, { ...file, cues: [cues[0], cues[1], { ...cues[2], osc: { device: 'Desk', address: '/other' } }, cues[3]] });
@@ -500,6 +637,29 @@ test('the list before the press comes from this computer, and only an answer tha
   const first = await plain.actions.before({ ...asked, graphics: ['strap', 'clock', 'goal'] });
   assert.equal((await plain.plan({ seen: first.key })).asSeen, true);
   assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, false);
+});
+
+test('which graphics stay up is asked for a new rundown only, and one press says it of one graphic', async () => {
+  const asked = { graphics: ['strap', 'clock', 'goal'], where: { kind: 'new', name: 'News' } };
+  const show = { ...SHOW, cues: SHOW.cues.slice(0, 4) };
+  const one = set(show);
+  const on = async () => (await one.actions.before(asked)).stays.filter((graphic) => graphic.on).map(({ title }) => title);
+  assert.deepEqual(await on(), ['Strap', 'Clock', 'Goal'], 'as Studio has always done it');
+  await one.actions.stays('Clock', false);
+  assert.deepEqual((await readRundown(one.folder)).stays, { Strap: true, Clock: false, Goal: true });
+  assert.deepEqual((await readRundown(one.folder)).cues, show.cues);
+  assert.deepEqual(await on(), ['Strap', 'Goal']);
+  await one.actions.stays('Nobody', true);
+  await writeRundown(one.folder, { ...show, stays: {} });
+  await one.actions.stays('Strap', true);
+  assert.deepEqual((await readRundown(one.folder)).stays, {}, 'the file is another one than the person saw');
+  assert.deepEqual(await on(), []);
+  for (const other of [{ graphics: ['strap'] }, { where: { kind: 'old', name: 'News' } }]) assert.equal((await one.actions.before({ ...asked, ...other }).catch(() => ({}))).stays, undefined);
+  // Without a running order the first press makes one.
+  const plain = set(null);
+  await plain.actions.before(asked);
+  await plain.actions.stays('Goal', false);
+  assert.deepEqual(await readRundown(plain.folder), { cues: [], stays: { Strap: true, Clock: true, Goal: false } });
 });
 
 test('an untouched template counts as missing, in its own shape', async () => {
@@ -570,11 +730,15 @@ test('while an answer is missing the project adds nothing else, until it is foun
   assert.deepEqual((await one.actions.addtostudio('a1')).unconfirmed, { production: 'News', at: sending.at, error: 'No answer came.' });
   assert.equal((await one.plan()).unconfirmed.production, 'News');
   assert.equal(one.asked.length, 1);
+  // "Export" opens at NoaCG Studio while that is so.
+  assert.deepEqual([one.also().unsettled, one.heard.count > 0], [true, true]);
+  one.heard.count = 0;
   assert.equal((await one.actions.settle()).unconfirmed.error, 'no connection');
   assert.equal((await one.actions.settle()).unconfirmed.asks, true);
   assert.deepEqual([one.own.project.pending, one.own.project.production], [sending, undefined]);
   assert.equal((await one.actions.looked(false)).none, true);
   assert.deepEqual([one.own.project.pending, forgot], [null, [sending]]);
+  assert.deepEqual([one.also().unsettled, one.heard.count], [false, 1]);
   assert.equal((await one.plan()).id, 'a1');
 });
 
@@ -677,7 +841,7 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
 
   assert.equal(await actions.stingersound('wipe', true), 'whoosh.wav', 'the page hears the name and never the place');
   next = async () => {
-    assert.deepEqual(also().drawing, { graphic: 'wipe', title: 'Wipe', frames: 50 });
+    assert.deepEqual(also().drawing, { project: 'three', graphic: 'wipe', title: 'Wipe', frames: 50 });
     await assert.rejects(actions.stinger('wipe', 'obs', '50'), /being drawn already/);
     return { ok: true, setup: ['OBS: do this'], notes: [] };
   };
@@ -735,4 +899,103 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   // A folder beside it whose name only begins like it is another place.
   place = path.join(`${folder}-movies`, 'Wipe.mov');
   assert.equal((await typed.actions.stinger('wipe', 'obs', '50')).saved, 'Wipe.mov');
+});
+
+test('what a person typed in a panel is known from what a button made, and comes back where the files still fit', () => {
+  const store = {};
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
+  const log = 'noacg-log-bug';
+  let [typed, said, runs, loads] = [{}, [], {}, 0];
+  const send = (data) => { store[log] = JSON.stringify({ data: { ...JSON.parse(store[log] ?? '{}').data, ...data } }); typed = {}; };
+  const files = { name: 'Anna', score: '0', clock: '10:00' };
+  /** The panel loads, once more when it asks for it. */
+  const load = (from, kept) => {
+    [runs, said] = [{}, []];
+    const window = { addEventListener: (kind, run, first) => { (runs[kind] ??= [])[first ? 'unshift' : 'push'](run); } };
+    let [gone, again] = [null, false];
+    const page = {
+      document: { head: { append: () => {} }, body: { classList: { toggle: () => {} } }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
+      window, addEventListener: (_kind, run) => { gone = run; }, location: { reload: () => { again = true; } }, localStorage: storage, sessionStorage: storage,
+      GRAPHICS: [{ channel: 'bug', setsClock: ['clock'], controls: Object.entries(files).map(([key, defaultValue]) => ({ key, defaultValue })), typedNow: () => typed }],
+      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: ({ creatorValues }) => said.push(creatorValues) },
+    };
+    new Function(...Object.keys(page), panelLook(from, kept))(...Object.values(page));
+    if (!again) return;
+    loads += 1;
+    gone();
+    load(from, kept);
+  };
+  /** Something happens in a box, or at a button. `work` is what the panel's own handler does. */
+  const event = (kind, box, work, isTrusted = true) => {
+    const [first, ...rest] = runs[kind];
+    const target = { closest: (what) => (box && (box === 'clear' ? what.includes('field-table-clear') : kind !== 'click' || (box === 'choice' && what.includes('.seg'))) ? {} : null) };
+    first({ type: kind, isTrusted, target });
+    work();
+    for (const run of rest) run({ type: kind, isTrusted, target });
+    return said.at(-1)?.byHand;
+  };
+  load(files, { opened: 'one', fields: {} });
+  assert.deepEqual(event('click', null, () => send({ name: 'Anna', score: '2', clock: '10:00' })), {}, 'a press is no typing');
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Bo' })), { name: { value: 'Bo', was: 'Anna' } });
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Eve' }), false), { name: { value: 'Eve', was: 'Anna' } }, 'what is sent later of a field that was typed in counts');
+  // Half a time is none, until the panel sends it.
+  assert.deepEqual(Object.keys(event('input', 'box', () => { typed = { clock: '7' }; })), ['name']);
+  assert.equal(event('change', 'box', () => send({ clock: '7:30' })).clock.value, '7:30');
+  // Emptied by a button and not sent: what was typed stays.
+  assert.equal(event('click', null, () => { typed = { name: '' }; }).name.value, 'Eve');
+  assert.equal(event('click', 'choice', () => send({ name: 'Cy' })).name.value, 'Cy');
+  // Its table's own "Clear all" counts once it is sent, also where nothing was typed before.
+  assert.equal(event('click', 'clear', () => { typed = { score: '' }; }).score, undefined);
+  assert.deepEqual(event('click', null, () => send({ score: '' })).score, { value: '', was: '0' });
+  assert.equal(event('input', 'box', () => send({ score: '0' })).score, undefined);
+  // A row that waits until it is left counts already.
+  assert.equal(event('input', 'box', () => { typed = { name: 'Dan' }; }).name.value, 'Dan');
+  const kept = said.at(-1).byHand;
+  // The agent changed one of them meanwhile. The files win there, and the other one comes back once.
+  for (const key of Object.keys(store)) delete store[key];
+  [typed, loads] = [{}, 0];
+  const now = { ...files, clock: '12:00' };
+  load(now, { opened: 'two', fields: kept });
+  assert.deepEqual([JSON.parse(store[log]).data.name, JSON.parse(store[log]).data.clock, loads], ['Dan', '12:00', 1]);
+  assert.deepEqual(event('focusout', 'box', () => {}), { name: { value: 'Dan', was: 'Anna' } });
+  // It is no text of the files, so it still goes along to Studio as typed.
+  assert.deepEqual([said.at(-1).was.name, said.at(-1).data.name], ['Anna', 'Dan']);
+  load(now, { opened: 'two', fields: kept });
+  assert.equal(loads, 1);
+  // A change in the files wins over it, also while the project is open.
+  load({ ...now, name: 'Fay' }, { opened: 'two', fields: kept });
+  assert.equal(JSON.parse(store[log]).data.name, 'Fay');
+  assert.deepEqual(event('focusout', 'box', () => {}), {});
+  // The same as in the files is nothing typed.
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Gus' })), { name: { value: 'Gus', was: 'Fay' } });
+  assert.deepEqual(event('input', 'box', () => send({ name: 'Fay' })), {});
+});
+
+test('what was typed before the project was closed goes along to Studio, and the last words find their project', async () => {
+  const it = typing();
+  const kept = [];
+  Object.assign(it.bench, { keepTyped: (...what) => kept.push(what), typedIn: (name) => ({ opened: 'one', fields: name === 'clock' ? { f0: { value: 'Cid', was: 'Anna' } } : {} }) });
+  assert.deepEqual((await it.plan())[0], { Clock: { f0: 'Cid' } }, 'its panel was not on the screen since');
+  // The files say something else now, so they win.
+  it.files = { f0: 'Dora', f1: 3 };
+  assert.equal((await it.plan())[0], undefined);
+  const tell = (origin, byHand) => it.actions.values(origin, { data: {}, was: {}, files: {}, byHand });
+  tell('http://a', { f0: { value: '7:30@1798523366222/10:00/7:30', was: '10:00' } });
+  // Studio gets the words themselves, never this record of them.
+  Object.assign(it, { files: { f0: 'Anna', f1: 3 }, on: null });
+  it.actions.values('http://a', { data: { f0: 'Bo', f1: 3 }, was: { f0: 'Anna', f1: 3 }, files: it.files, byHand: { f0: { value: 'Bo', was: 'Anna' } } });
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bo' }, Clock: { f0: 'Cid' } });
+  kept.length = 1;
+  // A version that was not chosen is gone, and its last message with it.
+  const both = it.bench.graphics;
+  it.bench.graphics = both.slice(1);
+  tell('http://a', { f0: { value: 'Too late', was: 'Anna' } });
+  assert.equal(kept.length, 1);
+  it.bench.graphics = both;
+  // Closed already, and another one is open.
+  it.bench.project = { id: 'four', folder: root };
+  it.bench.graphics = [];
+  tell('http://a', { f0: { value: 'Last', was: 'Anna' } });
+  tell('http://unknown', { f0: { value: 'Last', was: 'Anna' } });
+  assert.deepEqual(kept, [['three', 'strap', { f0: { value: '7:30', was: '10:00' } }], ['three', 'strap', { f0: { value: 'Last', was: 'Anna' } }]]);
 });

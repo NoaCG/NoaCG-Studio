@@ -21,6 +21,7 @@ import type {
 } from '../../../model/wizard';
 import { FONTS, fontNameKey, type CustomFont } from '../../../model/fonts';
 import type { DraftPatch, WizardDraft } from '../draft/core';
+import { inlineAssetRefs } from '../../../assets/assetUtils';
 import type { EraseRect, RegionInk } from '../../../assets/eraseRegion';
 import type { SvgArea } from '../../../assets/svgAreas';
 import { looksNumeric, SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
@@ -257,9 +258,10 @@ export interface SvgFieldDraft {
   align?: DesignSvgAlign;
   /**
    * KEEP THE NUDGE THE FILE RECORDED - the checkbox under the grid, offered only where the
-   * drawing has one. Absent = false: the block snaps onto its anchor, the owner's default.
+   * drawing has one. Absent = false: the block snaps onto its anchor, the owner's default. A
+   * Photoshop file's texts start with it set, since its artwork is to stand as it was drawn.
    */
-  keepNudge?: boolean;
+  keepNudge?: boolean | 'file';
   /** STAYS ON ONE LINE - the too-long answer of a row with no box of its own, where nothing can
    *  grow. Absent = wraps into the room the drawing has, which is every row's start. */
   oneLine?: boolean;
@@ -1944,6 +1946,7 @@ function svgDropAnswers(result: SvgImportResult): Pick<SvgImportDraft, 'svgField
         clock: c.clock,
         // Text until the user says otherwise — "22:40" may be the time of day.
         kind: 'text',
+        ...(c.place ? { keepNudge: 'file' as const, ...c.place } : {}),
       })),
       proposed,
     ),
@@ -2145,7 +2148,7 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
         // Both ABSENT unless set, for the same reason `hidden` is: an untouched import must
         // build the bytes it built before the alignment grid existed.
         ...(f.align ? { align: f.align } : {}),
-        ...(f.keepNudge ? { nudge: true } : {}),
+        ...(f.keepNudge ? { nudge: f.keepNudge } : {}),
         ...(f.oneLine ? { oneLine: true } : {}),
         ...(f.max ? { max: f.max } : {}),
         ...(f.box && svgBoxExists(draft, f.box) ? { box: f.box } : {}),
@@ -2488,10 +2491,13 @@ function silencedActions(prior: SpxTemplate, now: SpxTemplate): string[] {
  * either side is not an SVG import: nothing here applies, and the save is the ordinary one.
  */
 export function svgReimported(prior: { template: SpxTemplate; baseline?: SpxTemplate }, built: SpxTemplate): SvgReimport | null {
-  const priorDoc = parseHtml(prior.template.html);
+  // Layers are compared with the earlier graphic's pictures put back: one that a save moved into a
+  // file (assets/embeddedMedia.ts) is still the picture the new artwork carries.
+  const priorHtml = inlineAssetRefs(prior.template.html, prior.template.assets);
+  const priorDoc = parseHtml(priorHtml);
   const priorArt = artOf(priorDoc);
   if (!priorArt || !artOf(parseHtml(built.html))) return null;
-  const match = matchReimport(prior.template, prior.baseline, built);
+  const match = matchReimport({ ...prior.template, html: priorHtml }, prior.baseline, built);
   const unresolved = [...match.unresolved];
   let template = renameFields(built, match.rename);
   const baseline = template;

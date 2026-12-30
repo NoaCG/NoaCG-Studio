@@ -1,10 +1,11 @@
+import { CANVAS_UNITS_JS } from '../canvasFit';
 import { scriptKind } from '../../model/scriptKind';
 import { APPEARANCE_RUNTIME_JS } from '../../control/appearanceRuntime';
 import { isIdentity, type AppliedAppearance } from '../../control/cueAdjust';
 import { hasLoopRuntime, prepareOutRuntime, preparePlacedTextOutput } from '../../blocks/animMigration';
 import { authoredCueEnd } from '../../blocks/animLoopTiming';
 import { GLIDE_MAX_SECONDS, GLIDE_SECONDS, usesValueGlide } from '../../blocks/valueGlideTiming';
-import { lifecyclePair } from '../../blocks/animMachine';
+import { lifecyclePair, timerTransition } from '../../blocks/animMachine';
 import { upgradeFontCss } from '../../model/fonts';
 // OGraf export: packages the template as an EBU OGraf v1 Graphic — a manifest
 // (<slug>.ograf.json) plus a JS entry point (graphic.mjs) exporting a Web Component that
@@ -20,7 +21,7 @@ import { EVERY_FILE, PICTURE_EXTENSIONS, timedOutMs } from '../../model/spxDefin
 import lottieSource from '../../assets/lottie.min.js?raw';
 import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/assetUtils';
 import { templateUsesLottie } from '../../assets/lottieSupport';
-import { ANIM_CALL_NAME_RE, animSounds, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep } from '../../blocks/animData';
+import { ANIM_CALL_NAME_RE, animSounds, hasMeasuredMotion, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep, type AnimTransition } from '../../blocks/animData';
 import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
 import { hasProductionSound, upgradeSoundRuntime } from '../../assets/productionSounds';
 import { eventButtons, kindForField, type ControlButton } from '../../control/controlModel';
@@ -32,9 +33,11 @@ import { RENDER_RUNTIME_JS, GSAP_DETACH_JS } from '../../render/runtimeScript';
 import { addReferencedFonts, projectFormatReadme } from '../common';
 import { slug } from '../../model/slug';
 import { fieldReferenceMd } from '../fieldReference';
+import type { ControlEntry } from '../../model/library';
 import type { ExportTarget, GraphicUsage } from '../registry';
-import { spxLayerFor } from './spxStarter';
-import { emptiableFields, keepsNoFileWord, SPX_TYPED_JS } from '../spxText';
+import { componentHashOf } from './ografImport';
+import { buildStarterInto, spxLayerFor, withPlayoutLayer } from './spxStarter';
+import { emptiableFields, keepsNoFileWord, numberFields, SPX_TYPED_JS } from '../spxText';
 import { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage } from './ografSchema';
 
 export { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage };
@@ -160,6 +163,7 @@ function spxFieldHint(f: SpxField): Record<string, unknown> | null {
   if (f.ftype === 'filelist') {
     return { ftype: 'filelist', assetfolder: f.assetfolder || './images/', extension: f.extension ?? 'png' };
   }
+  if (f.ftype === 'number') return { ftype: 'textfield' }; // as spxField does (spxFiles.ts, #4945)
   return { ftype: f.ftype };
 }
 
@@ -333,6 +337,64 @@ function actionDurations(template: SpxTemplate, stepCount: number, actionIds: st
   ];
 }
 
+/** The clip DaVinci Resolve makes of a graphic nobody has trimmed yet: at least this long, and
+ *  never without this much time to read it between the entrance and the exit. */
+const CLIP_SECONDS = 6;
+const CLIP_READ_SECONDS = 3;
+/** The same for credits that roll or crawl. That takes as long as its text, which only the page
+ *  can measure, so this is a guess on the long side: too short would drop the last names in silence. */
+const CLIP_CREDITS_SECONDS = 60;
+
+/** The seconds a step really moves for: its timeline with every finite repeat, or the transition
+ *  style of the arrow that leads into it, whichever is longer. */
+function motionSeconds(data: AnimData, index: number, arrow?: AnimTransition): number {
+  const own = authoredCueEnd(data.steps[index], true, data.speed || 1);
+  return Math.max(own, arrow?.style ? arrow.duration || 0.6 : 0);
+}
+
+/**
+ * The seconds a graphic's own timers keep it on air, from the end of its entrance to the end of
+ * its exit, or null when it waits for Stop. Only the default path is followed. A timer starts once
+ * its state's motion has landed.
+ */
+function timedRestSeconds(data: AnimData): number | null {
+  const group = data.machine?.groups[0];
+  const path = group?.defaultPath;
+  if (!group || !path || path.length < 2) return null;
+  let at = 0;
+  let seconds = 0;
+  while (at < path.length - 1) {
+    const timer = timerTransition(group, path[at]);
+    const next = timer ? path.indexOf(timer.to) : -1;
+    if (!timer || next <= at) return null;
+    seconds += (timer.after ?? 0) + motionSeconds(data, next, timer);
+    at = next;
+  }
+  return seconds;
+}
+
+/**
+ * The clip length DaVinci Resolve reads from its vendor block, in seconds (measured in 21.2.2:
+ * without it the clip is the entrance and exit alone, about two seconds). Only a starting length:
+ * the exit follows when the clip is trimmed. A graphic that leaves by itself gets the time that
+ * takes, its hold included. Whole seconds, rounded up, so no exit is cut short.
+ */
+function clipSeconds(template: SpxTemplate): number {
+  const data = parseAnimData(template.js);
+  if (!data || data.steps.length < 2) return CLIP_SECONDS;
+  const arrow = (event: string) =>
+    data.machine?.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === event);
+  const enter = motionSeconds(data, 0, arrow('play'));
+  const leave = motionSeconds(data, data.steps.length - 1, arrow('stop'));
+  const seconds = (own: number) => wallMs(data, own) / 1000;
+  const hold = timedOutMs(template);
+  const rest = timedRestSeconds(data);
+  const credits = template.type === 'end-credits' && hasMeasuredMotion(data) ? CLIP_CREDITS_SECONDS : 0;
+  if (hold !== null) return Math.max(credits, 1, Math.ceil(seconds(enter + leave) + hold / 1000));
+  if (rest !== null) return Math.max(credits, 1, Math.ceil(seconds(enter + rest)));
+  return Math.max(credits, CLIP_SECONDS, Math.ceil(seconds(enter + leave) + CLIP_READ_SECONDS));
+}
+
 /**
  * `renderRequirements` — the canvas and frame rate the graphic was AUTHORED for. Declared as
  * `ideal` rather than `exact`: the spec treats these as matching constraints, and an exact
@@ -387,6 +449,9 @@ export function ografGraphicId(name: string): string {
  *  - `sourceHash`: the sources' content hash at generation time, so a reader can tell a fresh
  *    package from one whose sources were edited after the generated half was written (a stale
  *    `graphic.mjs` is the one way the two halves can disagree);
+ *  - `componentHash`: `graphic.mjs` as written, in an OGraf export that ships sources. Its guide
+ *    tells people how to change that file by hand, and a package where somebody did is read as a
+ *    finished graphic (ografImport.ts `componentEdited`), so their change is never rebuilt away;
  *  - `generator`: who wrote the package;
  *  - `playout`: the template's OWN layer (`playlayer`, `webplayout`). The dual package's SPX
  *    half declares the SPX layer instead (`spxLayerFor`, #1048), and the importer restores this
@@ -403,6 +468,7 @@ export interface NoacgVendorBlock {
   type: TemplateType;
   source?: { html: string; css: string; js: string };
   sourceHash: string;
+  componentHash?: string;
   generator: string;
   /** The template's own layer, when the package's SPX half declares another (noacgPackage.ts). */
   playout?: { playlayer: string; webplayout: string };
@@ -554,6 +620,7 @@ export function buildOgrafManifest(
     ...(opts.noacg ? { v_noacg: opts.noacg } : {}),
     ...(hasSounds ? { v_noacg_audio: { version: 1, requires: 'web-audio', receivingHostRehearsal: true } } : {}),
     v_spx: spxManifestHint(template),
+    ...(usage !== 'live' ? { v_bmd: { duration: clipSeconds(template) } } : {}),
   };
 }
 
@@ -1388,15 +1455,7 @@ function fittedFrame(fit, own) {
   return { dx: fit.x + fit.s * (f.ox + f.dx) - f.ox, dy: fit.y + fit.s * (f.oy + f.dy) - f.oy, s: fit.s * f.s, ox: f.ox, oy: f.oy };
 }
 
-// A vw in the design is a hundredth of its own canvas. The browser reads it off the renderer's
-// page, which on a render area of another size is another number. Strings, addresses, comments and
-// escaped names are stepped over, and a class name that only ends like a length (.w-100vw) stays.
-function canvasUnits(css) {
-  const w = CANVAS.width, h = CANVAS.height;
-  const base = { vw: w, vi: w, vh: h, vb: h, vmin: Math.min(w, h), vmax: Math.max(w, h) };
-  const token = /\\/\\*[\\s\\S]*?\\*\\/|"(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|url\\(\\s*[^"'\\s][^)]*\\)|\\\\[\\s\\S]|(^|[\\s:(,+*/])([+-]?\\d*\\.?\\d+)[dsl]?(vw|vh|vi|vb|vmin|vmax)\\b/gi;
-  return css.replace(token, (whole, lead, n, unit) => (unit ? lead + (Number(n) * base[unit.toLowerCase()]) / 100 + 'px' : whole));
-}
+${CANVAS_UNITS_JS}
 
 // The canvas is the element in the shadow root that carries the attribute (see _claimCanvas):
 // the box the template's \`html, body\` rule describes, made a block (all: initial makes it
@@ -1464,7 +1523,8 @@ const substitute = (whole, ref) => {
 };
 
 const withPackageUrls = {
-  css: (css) => css.replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/gi, (whole, _q, ref) => substitute(whole, ref)),
+  // A quoted address is read whole: an SVG written into one has url() of its own.
+  css: (css) => css.replace(/url\\(\\s*(?:"([^"]+)"|'([^']+)'|([^'")]+))\\s*\\)/gi, (whole, a, b, c) => substitute(whole, a || b || c)),
   html: (html) => html.replace(/\\b(?:src|href|poster|data)\\s*=\\s*(['"])([^'"]+)\\1/gi, (whole, _q, ref) => substitute(whole, ref)),
 };
 
@@ -1492,6 +1552,7 @@ ${SPX_TYPED_JS}
 // The fields SPX leaves out when an operator emptied them (issue #4935). Not a number whose default
 // is 0: SPX leaves that one out untouched too, and the graphic's own 0 has to stay.
 const SPX_EMPTIABLE = ${JSON.stringify(emptiableFields(template.fields.filter((f) => schemaDefault(f) !== 0)))};
+const SPX_NUMBERS = ${JSON.stringify(numberFields(template.fields))};
 
 // Non-real-time rendering runs in an isolated, virtual-clock document. The document is
 // recreated for every seek, so no prior playback, timer, GSAP state, or seek order can leak.
@@ -2096,6 +2157,10 @@ class Graphic extends HTMLElement {
     const canvas = this._claimCanvas(withPackageUrls.css(TEMPLATE_CSS));
     this._holdHeadCss();
     canvas.insertAdjacentHTML('beforeend', withPackageUrls.html(TEMPLATE_HTML));
+    // The files that CSS in the markup names, too. Read from the page: an attribute writes quotes as entities.
+    const ownCss = (css, set) => { const resolved = withPackageUrls.css(css); if (resolved !== css) set(resolved); };
+    canvas.querySelectorAll('style').forEach((el) => ownCss(el.textContent, (css) => { el.textContent = css; }));
+    canvas.querySelectorAll('[style]').forEach((el) => ownCss(el.getAttribute('style'), (css) => el.setAttribute('style', css)));
     if (this._fit) {
       canvas.querySelectorAll('style').forEach((el) => { el.textContent = canvasUnits(el.textContent); });
       canvas.querySelectorAll('[style]').forEach((el) => { el.setAttribute('style', canvasUnits(el.getAttribute('style'))); });
@@ -2297,7 +2362,7 @@ class Graphic extends HTMLElement {
   // A real-time payload as the template should get it: as typed when SPX escaped it, with the
   // file-list paths resolved inside the package.
   _asSent(data) {
-    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS, ${keepsNoFileWord(template)}, SPX_EMPTIABLE) : data);
+    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS, ${keepsNoFileWord(template)}, SPX_EMPTIABLE, SPX_NUMBERS) : data);
   }
 
   // True when the graphic's state machine says every group is back at its initial state.
@@ -2407,7 +2472,10 @@ export async function addOgrafPackage(
   const thumbnails: OgrafThumbnail[] = opts.thumbnail
     ? [{ file: opts.thumbnail.file, resolution: { width: opts.thumbnail.width, height: opts.thumbnail.height } }]
     : [];
-  const manifest = buildOgrafManifest(template, usage, { noacg: opts.noacg, thumbnails });
+  const component = graphicModule(template, lib, opts.appearance);
+  // Not in the CLI's folder (`lib` given), whose component is rebuilt on every validate.
+  const noacg = opts.noacg && !opts.lib ? { ...opts.noacg, componentHash: componentHashOf(component) } : opts.noacg;
+  const manifest = buildOgrafManifest(template, usage, { noacg, thumbnails });
   const errors = validateOgrafManifest(manifest);
   if (errors.length) throw new Error(`OGraf manifest invalid: ${errors.join(' ')}`);
 
@@ -2421,7 +2489,7 @@ export async function addOgrafPackage(
   };
 
   write(`${slug(template.name)}.ograf.json`, JSON.stringify(manifest, null, 2));
-  write('graphic.mjs', graphicModule(template, lib, opts.appearance));
+  write('graphic.mjs', component);
   // The ID table travels with every package (LiveOS inherits it here too): an OGraf host's
   // data keys ARE these field ids, and only the package can say what each one means.
   write(
@@ -2456,6 +2524,38 @@ export async function addOgrafPackage(
   const missing = validateOgrafPackage(manifest, packaged);
   if (missing.length) throw new Error(`OGraf package incomplete: ${missing.join(' ')}`);
   return manifest;
+}
+
+/**
+ * The package with its editable SOURCES: the SPX layout first (it IS the sources), then the OGraf
+ * half generated from the template and stamped with the hash of the source files as they landed in
+ * the zip. The sources are what lets NoaCG Studio, NoaCG Creator and `noacg` open the package as
+ * their own graphic; a renderer reads the manifest and `graphic.mjs` and ignores them. The caller
+ * writes the README. Live only: regenerating from the sources writes a live manifest.
+ */
+export async function addOgrafWithSources(
+  root: JSZip,
+  template: SpxTemplate,
+  opts: { entries?: ControlEntry[] } & Pick<OgrafPackageOptions, 'appearance' | 'thumbnail' | 'lib'> = {},
+): Promise<Record<string, unknown>> {
+  const { entries, ...rest } = opts;
+  // The SPX half plays on the layer the SPX export gives the same graphic (spxLayerFor), so two
+  // packages in one SPX 1.4 rundown do not all land on Solo's layer 5 (#1048). The template's
+  // own layer travels in the NoaCG half (`v_noacg.playout`), which the importer reads back.
+  const layered = withPlayoutLayer(template, spxLayerFor(template));
+  await buildStarterInto(root, layered, { entries, appearance: opts.appearance });
+  const source = noacgSourcePaths(layered);
+  const [html, css, js] = await Promise.all(
+    [source.html, source.css, source.js].map((path) => root.file(path)?.async('string') ?? Promise.resolve('')),
+  );
+  return addOgrafPackage(root, layered, 'live', {
+    ...rest,
+    noacg: noacgVendorBlock(layered, {
+      source,
+      sourceHash: sourceHash({ html, css, js }),
+      playout: { playlayer: template.settings.playlayer, webplayout: template.settings.webplayout },
+    }),
+  });
 }
 
 // ── SPX 1.4 ───────────────────────────────────────────────────────────────────
@@ -2522,6 +2622,24 @@ function spxReadmeMd(template: SpxTemplate, manifest: Record<string, unknown>): 
   );
 }
 
+/** The template with its own name in the page's `<title>`, where the importer reads it: a copy that
+ *  a production calls "Ident 2" would otherwise come back as "Ident", with the first one's id. */
+function titled(template: SpxTemplate): SpxTemplate {
+  const name = template.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return { ...template, html: template.html.replace(/(<head\b(?:(?!<\/head>)[\s\S])*?<title[^>]*>)[^<]*(<\/title>)/i, (_, open: string, close: string) => open + name + close) };
+}
+
+/** The README's word on the sources, for whoever wants to change the graphic. */
+function sourcesReadmeMd(template: SpxTemplate): string {
+  const name = slug(template.name);
+  return (
+    `\n## Changing it\n\n` +
+    `Open the zip in NoaCG Studio: it comes back as an editable graphic. Studio reads \`${name}.html\`,\n` +
+    `\`css/template.css\` and \`js/template.js\`, and makes \`graphic.mjs\` and \`${name}.ograf.json\` from them\n` +
+    `again. After a change in \`graphic.mjs\` itself, the package opens as a finished graphic instead.\n`
+  );
+}
+
 // ── The target ────────────────────────────────────────────────────────────────
 
 export const ografTarget: ExportTarget = {
@@ -2533,8 +2651,16 @@ export const ografTarget: ExportTarget = {
     const zip = new JSZip();
     const root = zip.folder(slug(template.name))!;
     const usage = ctx?.graphicUsage ?? 'live';
-    const manifest = await addOgrafPackage(root, template, usage, { appearance: ctx?.appearance });
     const live = usage !== 'post-production';
+    // The renderer's half stays as it always was, `lib/` included: the sources only come beside it.
+    // None for a graphic that a production placed or restyled: NoaCG drops that on the way back in,
+    // so such a package comes back finished, looking as it does here.
+    const sources = usage === 'live' && isIdentity(ctx?.appearance);
+    const manifest = sources
+      ? await addOgrafWithSources(root, titled(template), { appearance: ctx?.appearance })
+      : await addOgrafPackage(root, template, usage, { appearance: ctx?.appearance });
+    // An OGraf renderer is the controller here, so no page that promises to be one.
+    if (sources) root.remove('controlpanel.html');
     if (live && manifest.customActions) root.file(SPX_CUSTOM_ACTIONS_FILE, SPX_CUSTOM_ACTIONS_JS);
     root.file(
       'README.md',
@@ -2542,7 +2668,8 @@ export const ografTarget: ExportTarget = {
         `Load the manifest (${slug(template.name)}.ograf.json) in any OGraf v1 compatible renderer.\n` +
         `Actions map to the embedded template runtime: load/updateAction → update(), playAction → play()/next(), stopAction → stop().\n` +
         `When the graphic carries a state machine, its operator events are declared as customActions in the manifest — customAction({id, payload}) fires them through the template's own serial event queue, payload applied only if the machine accepts the event.\n` +
-        (live ? spxReadmeMd(template, manifest) : ''),
+        (live ? spxReadmeMd(template, manifest) : '') +
+        (sources ? sourcesReadmeMd(template) : ''),
     );
     return zip;
   },

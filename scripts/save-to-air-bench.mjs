@@ -7,8 +7,8 @@
 // receipt (scripts/time-to-air-receipt.mjs has the counting rules) to
 // test-results/save-to-air/receipt.txt, or `--out <file>`:
 //
-//   APP    a signed-in person: the wizard's template road (search, pick, Skip to finish, Add to the
-//          production), then Publish, the output in a player, Take.
+//   APP    a signed-in person: the wizard's template road (search, pick, type the name, Skip to finish,
+//          Add to the production), then Publish, the output in a player, Take.
 //   AGENT  the CLI built from this checkout: scaffold, login with Allow pressed in the browser,
 //          validate, `save --production`. Then a person takes the printed link to air: open it,
 //          Publish, the output in a player, Take.
@@ -276,8 +276,9 @@ async function takeAgain(output) {
   return (await readable(output)) - pressed;
 }
 
-/** The app's shortest road, five clicks and a search from the wizard to the production page, plus the
- *  two names: they carry this run's stamp, which is how the cleanup knows what is its own. */
+/** The app's shortest road, six clicks, a search and the name on the graphic from the wizard to the
+ *  production page, plus the names of the graphic and the production: those carry this run's stamp,
+ *  which is how the cleanup knows what is its own. */
 async function appWalk(run) {
   await run.leg('Open the wizard', 'person', async (did) => {
     await page.goto(`${origin}/app#/new`, { waitUntil: 'domcontentloaded' });
@@ -288,6 +289,12 @@ async function appWalk(run) {
     await click(did, page.locator('[data-entry="template"]'));
     await type(did, page.locator('.wz-browse-search'), 'Hairline');
     await click(did, page.locator('.wz-variant', { hasText: 'Hairline' }).first());
+  });
+  // Typed here as the agent's road types it in `scaffold`: a Take of the design's own sample name asks
+  // first (src/control/sampleName.ts), and no show airs that name.
+  await run.leg('Type the name', 'person', async (did) => {
+    await click(did, page.getByRole('button', { name: 'Next →' }));
+    await type(did, page.locator('.wz-line-row').first().getByPlaceholder('Sample text shown in the design'), `Air ${stamp}`);
   });
   await run.leg('Add it to a new production', 'person', async (did) => {
     await click(did, page.getByTestId('wz-skip-to-finish'));

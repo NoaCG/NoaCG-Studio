@@ -458,7 +458,7 @@ async function verifyLoopCompositionEdits(page: Page) {
   expect(result.after.spans).toEqual([spans, spans]);
   for (const refused of result.refusedPlacement) expect(refused).toContain("Move the playhead outside the loop's extra time");
   expect(result.anchors).toEqual([[.3, .55, .65], [.3, .55, .65]]);
-  expect(result.mismatch).toContain('its animation is preserved');
+  expect(result.mismatch).toContain('its timeline cannot be changed here');
   expect(result.invalidDelay).toContain('finite nonnegative delay');
   await apply(page, result.after.template);
   for (const [at, visibility] of [[2.16, 'hidden'], [2.24, 'visible']] as const) {

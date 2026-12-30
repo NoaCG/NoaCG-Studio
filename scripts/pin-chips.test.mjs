@@ -28,6 +28,7 @@ const input = (over = {}) => ({
   cueOnAir: (c) => c.id === 'sponsor',
   folderOnAir: (f) => f.id === 'all',
   folderOwesOut: () => false,
+  mayBeUp: () => false,
   playRefusal: () => null,
   folderRefusal: () => null,
   ...over,
@@ -154,4 +155,11 @@ test('a chip says what is known: on air only for what surely airs, off air only 
   assert.equal(state([m()], true), 'Sending', "a folder's Take with nothing up yet");
   assert.equal(state([m({ taking: 'unanswered', known: false })]), 'Not answered yet');
   assert.equal(pinState({ live: false, gone: CUE_GONE }, []), null);
+});
+
+test('a pinned cue or folder whose Take may be on air keeps its Out ready, and is not said to be on air (#5078)', () => {
+  const inDoubt = (of) => of.some((c) => c.id === 'sponsor');
+  const all = cues.map((c) => (c.id === 'sponsor' ? { ...c, folderId: 'one' } : c));
+  const chips = pinChips([{ kind: 'cue', id: 'sponsor' }, { kind: 'folder', id: 'one' }, { kind: 'folder', id: 'run' }], input({ cues: all, cueOnAir: () => false, mayBeUp: inDoubt }));
+  assert.deepEqual(chips.map((c) => [c.outReady, c.live]), [[true, false], [true, false], [false, false]]);
 });

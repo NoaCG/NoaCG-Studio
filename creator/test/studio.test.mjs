@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { keepSignInIn } from '../src/agents.mjs';
+import { marked } from '../src/layers.mjs';
 import { besides, readRundown, renamed, replaced, rewritten, RUNDOWN, withTyped, writeRundown } from '../src/show.mjs';
 import { ADDED, answerOf, CHANGED, Studio } from '../src/studio.mjs';
 
@@ -46,7 +47,7 @@ const both = (action) => ['Strap', 'Clock'].map((name) => ({ name, poolName: nam
 const NEW = { ok: true, plan: { production: { isNew: true, name: 'News' }, graphics: both('add'), cues: [{ graphic: 'Strap', label: 'Anna' }, { graphic: 'Clock', label: 'Clock' }] } };
 const THERE = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('update') } };
 const SAVED = { ok: true, production: { name: 'News', url: 'https://studio/x' } };
-const FIELDS = { ok: true, production: { graphics: [{ name: 'Strap', fields: [{ id: 'f0', title: 'Name' }] }, { name: 'Clock', fields: [{ id: 'f0', title: 'Time' }] }] } };
+const FIELDS = { ok: true, production: { graphics: [{ name: 'Strap', fields: [{ id: 'f0', title: 'f0' }] }, { name: 'Clock', fields: [{ id: 'f0', title: 'f0' }] }] } };
 
 test('the plan of a new production carries the arrangement, and the project itself stays out of it', async () => {
   await writeRundown(project, RUN);
@@ -58,6 +59,69 @@ test('the plan of a new production carries the arrangement, and the project itse
   assert.deepEqual(asked[0].args, ['save', 'strap', 'clock', '--production', 'News', '--plan', '--no-bench']);
   assert.deepEqual([asked[0].rundown, asked[0].hidden], [RUN, []]);
   assert.ok(asked[0].folders.every((folder) => !folder.startsWith(project)));
+});
+
+/** Both graphics as those of a set, on one layer. */
+const ofOneSet = () => { for (const name of ['strap', 'clock']) put(`${name}/index.html`, marked(page('f0'), { set: 'basics', layer: 20, shared: true }, name)); };
+
+test('a new production gets the layers of a template set, in the plan and in what is sent', async () => {
+  ofOneSet();
+  put('own/index.html', page('f0'));
+  answers = [NEW, NEW, SAVED];
+  const one = studio();
+  const { id } = await one.plan({ ...what(), graphics: ['strap', 'own', 'clock'], titles: ['Strap', 'Own', 'Clock'], all: ['Strap', 'Own', 'Clock'] });
+  const kept = [];
+  assert.equal((await one.add(id, async (sending) => { kept.push(sending); })).ok, true);
+  assert.deepEqual(asked.map(({ args }) => args[args.indexOf('--layer') + 1]), ['20,21,20', '20,21,20', '20,21,20']);
+  assert.deepEqual(kept[0].what.layers, [20, 21, 20]);
+});
+
+test('what the running order says of the layers goes along as layers, and never as a word of its own', async () => {
+  ofOneSet();
+  put('own/index.html', page('f0'));
+  const three = { ...what(), graphics: ['strap', 'own', 'clock'], titles: ['Strap', 'Own', 'Clock'], all: ['Strap', 'Own', 'Clock'] };
+  const cues = [...RUN.cues, { graphic: 'Own', label: 'Own' }];
+  const planned = { ...NEW, plan: { ...NEW.plan, cues } };
+  for (const [stays, layers] of [[{}, '20,20,20'], [{ Own: true }, '20,21,20'], [{ Own: 'behind', Clock: true }, '20,10,21']]) {
+    put(RUNDOWN, JSON.stringify({ ...RUN, cues, stays }));
+    asked = []; answers = [planned, planned, SAVED];
+    const one = studio();
+    assert.equal((await one.add((await one.plan(three)).id)).ok, true);
+    assert.deepEqual(asked.map(({ args }) => args[args.indexOf('--layer') + 1]), [layers, layers, layers]);
+    assert.ok(asked.every(({ rundown }) => rundown.cues.length === 3 && !('stays' in rundown)));
+  }
+});
+
+test('a production that is there never gets a layer from here', async () => {
+  ofOneSet();
+  const added = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('add') } };
+  const refused = { ok: false, reason: 'refused', error: 'Layer 20 is already taken', plan: added.plan };
+  // By its name, so that only the answer says that it is there.
+  for (const repeat of [undefined, 'add']) {
+    asked = []; answers = [refused, added, added, SAVED];
+    const one = studio();
+    const plan = await one.plan({ ...what(), ...(repeat && { repeat }) });
+    assert.equal(plan.error, undefined);
+    assert.equal((await one.add(plan.id)).ok, true);
+    assert.deepEqual(asked.map(({ args }) => args.includes('--layer')), [true, false, false, false]);
+  }
+  put(RUNDOWN, JSON.stringify({ ...RUN, stays: { Strap: true } }));
+  // Chosen from the list, it is asked once.
+  asked = []; answers = [added];
+  assert.ok((await studio().plan({ ...what(), there: true })).id);
+  assert.deepEqual(asked.map(({ args }) => args.includes('--layer')), [false]);
+});
+
+test('one that comes or goes between two looks is looked at again, and nothing is sent without its layers', async () => {
+  ofOneSet();
+  answers = [THERE, NEW];
+  const plan = await studio().plan(what());
+  assert.deepEqual([plan.id, plan.error], [null, CHANGED]);
+  // Made after the last look: Studio refuses the taken layer, and the person hears it in our words.
+  answers = [NEW, NEW, { ok: false, reason: 'refused', error: 'Not saved: Layer 20 is already taken in this production by another graphic of this delivery: leave the layer out.' }];
+  const one = studio();
+  const result = await one.add((await one.plan(what())).id);
+  assert.deepEqual([result.ok, result.changed, result.error], [false, true, CHANGED]);
 });
 
 test('what a production that is there cannot take is named, then left out of the plan and of the add', async () => {
@@ -155,6 +219,50 @@ test('an update names the fields that go, before and after', async () => {
   const { ok, notes } = await one.add(plan.id);
   assert.deepEqual([ok, notes], [true, ['Strap no longer has Job title.', '1 cue of the rundown left out.']]);
   assert.equal(asked.at(-1).args.at(-1), '--update');
+});
+
+test('a field that means something else now is named, where cues in Studio keep their values', async () => {
+  const wrote = (...fields) => put('strap/index.html', `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields })};</script>`);
+  const field = (id, title, ftype = 'textfield', more = {}) => ({ field: id, ftype, title, ...more });
+  const there = (fields, cue = { values: { f0: '1', f1: '2', f2: '3', f3: '4', f4: '5' } }, more = {}) => ({ ok: true, production: { graphics: [{ name: 'Strap', fields: fields.map(([id, title, type = 'textfield']) => ({ id, title, type })), ...more }, FIELDS.production.graphics[1]], rundown: cue ? [{ graphic: 'Strap', label: 'Cue', ...cue }] : [] } });
+  const told = async (studioHas, plan = THERE, ...rest) => { answers = [plan, studioHas, ...rest]; const { id, meant, lost } = await studio().plan({ ...what(), repeat: 'update' }); assert.ok(id, 'it never stops the update'); return [meant?.map(({ text }) => text) ?? [], lost]; };
+  const END = 'Cues in Studio keep the values they have. Check them before they go on air.';
+  const TEAMS = [['f0', 'Home'], ['f1', 'Away']];
+
+  wrote(field('f0', 'Away'), field('f1', 'Home'));
+  assert.deepEqual(await told(there(TEAMS)), [[`In “Strap”, “Home” is now “Away” and “Away” is now “Home”. ${END}`], []], 'they changed places');
+  wrote(field('f0', ' home '), field('f1', 'AWAY', 'textarea'));
+  assert.deepEqual(await told(there(TEAMS)), [[], []], 'the same words, and two kinds of text');
+  wrote(field('f0', 'Home', 'number'), field('f1', 'Guests', 'textfield', { numeric: true }));
+  assert.deepEqual((await told(there(TEAMS)))[0], [`In “Strap”, “Home” is now a number instead of a text and “Away” is now “Guests”, a number instead of a text. ${END}`]);
+  wrote(field('f0', ''), field('f1', 'Away', 'dropdown'));
+  assert.deepEqual((await told(there([['f0', 'Home'], ['f1', '']])))[0], [`In “Strap”, “f1” is now a list instead of a text. ${END}`], 'no title says nothing');
+  wrote(field('f0', 'Home', 'button'), field('f1', 'Away', 'hidden'));
+  assert.deepEqual(await told(there(TEAMS)), [[], [{ graphic: 'Strap', fields: ['Home', 'Away'] }]], 'no value can come through these');
+  wrote(...['A', 'B', 'C', 'D', 'E'].map((title, i) => field(`f${i}`, title)));
+  assert.match((await told(there([1, 2, 3, 4, 5].map((n, i) => [`f${i}`, `T${n}`]))))[0][0], /“T3” is now “C”, and 2 more fields changed\. Cues/);
+
+  // Only where something holds a value for it.
+  wrote(field('f0', 'Guest'), field('f1', 'Away'));
+  for (const [cue, more, says] of [
+    [null, {}, false], [{ values: { f1: 'x' } }, {}, false], [{ values: { f0: '' } }, {}, true], [{ longValues: ['f0'] }, {}, true], [{ files: ['f0'] }, {}, true],
+    [{ typedData: true }, {}, true], [{ followsData: true }, {}, true], [null, { fromData: ['f0'] }, true], [{ graphic: 'Clock', values: { f0: '1' } }, {}, false],
+  ]) assert.equal((await told(there(TEAMS, cue, more)))[0].length, says ? 1 : 0, JSON.stringify([cue, more]));
+  const blind = there(TEAMS);
+  delete blind.production.rundown;
+  assert.equal((await told(blind))[0].length, 1, 'what cannot be known is said');
+  const shared = structuredClone(THERE);
+  shared.plan.graphics[0].alsoIn = ['Morning'];
+  assert.deepEqual((await told(there(TEAMS, null), shared, { ok: true, productions: [{ name: 'Morning', published: false }] }))[0], ['In “Strap”, “Home” is now “Guest”. Cues in Studio keep the values they have, also in “Morning”. Check them before they go on air.']);
+
+  // It is said once more when it is there, also after half an update, and a Studio that changed since is looked at again.
+  const line = `In “Strap”, “Home” is now “Guest”. ${END}`;
+  const has = there(TEAMS);
+  const press = async (last, second = has) => { answers = [THERE, has, THERE, second, last]; const one = studio((asking) => { const next = answers.shift(); return typeof next === 'function' ? next(asking) : next; }); return one.add((await one.plan({ ...what(), repeat: 'update' })).id); };
+  const updated = (one) => [{ id: 'g1', input: one.folders[0], name: 'Strap', dropped: [], alsoIn: [] }];
+  assert.deepEqual((await press((one) => ({ ...SAVED, updated: updated(one) }))).notes, [line]);
+  assert.deepEqual((await press((one) => ({ ok: false, reason: 'x', error: 'no', updated: updated(one) }))).notes, [line]);
+  assert.equal((await press(SAVED, there([['f0', 'Host'], ['f1', 'Away']]))).changed, true);
 });
 
 test('an update that stops half way tells what is done and what is left', async () => {
@@ -287,9 +395,22 @@ test('the arrangement: none, a plain list, and a broken file', async () => {
 });
 
 test('whether someone is signed in', async () => {
-  answers = [{ ok: true, loggedIn: true, url: 'https://studio', account: { email: 'a@b.c' } }, { ok: false, loggedIn: false, url: 'https://studio' }];
-  assert.deepEqual(await studio().account(), { signedIn: true });
+  answers = [{ ok: true, loggedIn: true, url: 'https://studio', account: { id: 'u1', email: 'a@b.c' }, key: { prefix: 'noacg_ak_x' } }, { ok: false, loggedIn: false, url: 'https://studio' }, { ok: true, loggedIn: true, account: null }];
+  const { mark, ...told } = await studio().account();
+  assert.deepEqual(told, { signedIn: true, address: 'a@b.c' });
+  assert.match(mark, /^[0-9a-f]{24}$/);
   assert.deepEqual(await studio().account(), { signedIn: false });
+  assert.deepEqual(await studio().account(), { signedIn: true, address: null, mark: null }, 'an account without an address, or a Studio that does not say');
+});
+
+test('a sign-out says whether Studio ended it too', async () => {
+  for (const [answer, says] of [
+    [{ ok: true, revoked: true, forgotten: true, source: 'file' }, { ok: true, confirmed: true }],
+    [{ ok: true, revoked: false, forgotten: true, source: 'file' }, { ok: true, confirmed: false }],
+    [{ ok: true, revoked: false, forgotten: false }, { ok: true, confirmed: true }],
+    [{ ok: false, error: 'EACCES' }, { ok: false, confirmed: false }],
+  ]) { answers = [answer]; assert.deepEqual(await studio().signOut(), says); }
+  assert.deepEqual(asked.at(-1).args, ['logout']);
 });
 
 test('without the internet it says so, signed in or not', async () => {
@@ -520,8 +641,8 @@ test('an update whose answer is lost is looked at again from its copy, and never
   const some = await half.one.settle(kept);
   assert.deepEqual([some.none, some.about.graphics.clock.title, some.about.sent.titles, half.saves()], [true, 'Clock', ['Clock'], []]);
   fs.cpSync(path.join(root, 'second'), path.join(root, 'scratch'), { recursive: true });
-  const all = await later({ save: () => actions('keep', 'keep') }).one.settle(kept);
-  assert.deepEqual([all.ok, all.none], [true, undefined]);
+  const all = await later({ save: () => actions('keep', 'keep') }).one.settle({ ...kept, meant: [{ graphic: 'Strap', text: 'It means more now.' }, { graphic: 'Else', text: 'Not this.' }] });
+  assert.deepEqual([all.ok, all.none, all.notes], [true, undefined, ['It means more now.']]);
 });
 
 test('only a copy of Creator\'s own is ever removed', async () => {

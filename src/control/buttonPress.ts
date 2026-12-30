@@ -152,8 +152,11 @@ export interface ButtonPressIo {
   facts: (cueId: string) => ButtonFacts;
   /** The board's own (./dockPress.ts): no other surface's marks. */
   dock: Pick<DockPresses, 'press' | 'say' | 'over'>;
-  /** The page's verb: a direct Take, or the cue's own Out. */
-  send: (cueId: string, action: ButtonOffer) => Promise<DockOutcome>;
+  /** Before a Take that would go (./sampleName.ts): `held` while the page asks about it, `yes` when this
+   *  press is the answer. `at`: when the press went down. */
+  ask: (cueId: string, at: number) => 'go' | 'held' | 'yes';
+  /** The page's verb: a direct Take, or the cue's own Out. `answered`: the press was the yes to a question. */
+  send: (cueId: string, action: ButtonOffer, answered: boolean) => Promise<DockOutcome>;
   /** The status line. */
   note: (text: string) => void;
 }
@@ -189,6 +192,7 @@ interface Kept {
 
 interface Held {
   by: number | string;
+  at: number;
   button: string;
   cueId: string;
   name: string;
@@ -226,7 +230,7 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     return true;
   };
 
-  const run = async (f: ButtonFacts, k: Kept, action: ButtonOffer) => {
+  const run = async (f: ButtonFacts, k: Kept, action: ButtonOffer, answered: boolean) => {
     const { cueId, name } = f;
     const { refused } = buttonState(f);
     let came: DockOutcome | null = null;
@@ -239,7 +243,7 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
       asked.out += 1;
       k.asked = asked;
       try {
-        return (came = await io.send(cueId, action));
+        return (came = await io.send(cueId, action, answered));
       } finally {
         asked.out -= 1;
         // A press that came to nothing asks for no turn: the next one is somebody else's.
@@ -258,7 +262,7 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     const k = kept.get(cueId) ?? fresh();
     kept.set(cueId, k);
     const { name, target } = io.facts(cueId);
-    held = { by, button, cueId, name, target, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
+    held = { by, at, button, cueId, name, target, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
   };
 
   const up: ButtonPresses['up'] = (button, by = 0) => {
@@ -271,7 +275,8 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     const { offer } = buttonState(f);
     if (!k || k.turns !== h.turns || f.target !== h.target || offer !== h.offer) return say(h.cueId, h.offer ?? 'take', changed(h.name));
     if (!offer) return say(h.cueId, 'take', f.target === null ? `${CUE_GONE}.` : f.kind === 'device' ? MESSAGE_OUT : STILL_READING);
-    void run(f, k, offer);
+    const asked = offer === 'take' && !buttonState(f).refused ? io.ask(h.cueId, h.at) : 'go';
+    if (asked !== 'held') void run(f, k, offer, asked === 'yes');
   };
 
   return {

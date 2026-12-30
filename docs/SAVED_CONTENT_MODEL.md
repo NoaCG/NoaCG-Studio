@@ -69,6 +69,11 @@ since the last explicit Save. The store (`templateStore`) tracks
   save opens the SAVE DIALOG: name the graphic (every save is standalone in the flat
   library).
 - **Save As / Duplicate** mints a new GraphicDoc id.
+- **Restore previous version** (a row's ⋯ menu) is there when an agent's save replaced the design:
+  the record keeps ONE earlier version, `previous` (docs/AGENT_SAVE.md §12), and Restore swaps the
+  two, so a second Restore undoes it. It writes the library record only. Productions keep their copy
+  and offer Update. Drafts of the replaced design, one in an editor project included, are detached
+  and keep their work; the open graphic, when unchanged, shows the restored design instead. There is no list of versions, by decision (docs/GOALS.md).
 - The autosave slot is the crash-safety net (reload restores edits, dirty flag included);
   Save is the durable, named, synced record. Both survive; they are never conflated.
 - Opening another document with unsaved changes asks first (Save / Discard / Cancel).
@@ -113,8 +118,11 @@ long part, fetching the whole records. A first pass that FAILS, or completes whi
 refuses what it pulled (recorded as `pullsOwed` in the account's sync metadata, so it survives a
 reload), says the library has not reached this browser yet, with Try again, rather than falling
 back to the empty hint. A first pass that
-lists an empty cloud is a new account after all and gets the first-run hint as before, and once any
-pass has completed, Home behaves exactly as it did. Pinned by `e2e/configured/library-arrival.spec.ts`
+lists no graphics, productions or videos to bring gets the first-run hint as before, and keeps it
+through the rest of that pass, a failure and the next try, until a listing finds some; the cloud
+chip carries the rest. A new production's typed name is Home's own, so it outlives every such
+change (#4985). Once any pass has completed, Home behaves exactly as it did. Pinned by
+`e2e/configured/library-arrival.spec.ts`
 (there is no sync offline, so no offline spec can reach it).
 
 **Account work has an explicit cloud-confirmation state** (studio evening reliability, 2026-10-05).

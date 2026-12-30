@@ -6,6 +6,7 @@
 
 import { isBackendConfigured } from './config';
 import { backoffDelay, focusPassDue } from './pacing';
+import { createReadLog } from './readLog';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
@@ -65,6 +66,9 @@ const local = new LocalStorageProvider();
 // Writes only into the account whose library this page loaded (see SupabaseProvider).
 const remote = new SupabaseProvider({ onlyInto: libraryInUse });
 
+/** `value` with the account's stored files in it fetched; throws when one cannot be. */
+export const withStoredFiles = <T>(value: T): Promise<T> => remote.withStoredFiles(value);
+
 let state: SyncState = { phase: 'offline' };
 const listeners = new Set<(s: SyncState) => void>();
 let unconfirmedSince: number | undefined;
@@ -74,7 +78,11 @@ function setState(next: SyncState): void {
   // only a confirmed pass (or a workspace with no account) resets it.
   if (next.phase === 'synced' || (next.phase === 'offline' && !libraryInUse())) unconfirmedSince = undefined;
   else if (unconfirmedSince === undefined) unconfirmedSince = Date.now();
-  state = unconfirmedSince === undefined ? next : { ...next, unconfirmedSince };
+  // What the cloud was found to hold stands for the whole first pass. A state set later in it (a
+  // record just written, a failure, the next try) has not listed again, and without the count Home
+  // would take an account with nothing to bring for one whose library is still on its way (#4985).
+  const incoming = next.firstPass ? (next.incoming ?? state.incoming) : undefined;
+  state = { ...next, ...(incoming && { incoming }), ...(unconfirmedSince !== undefined && { unconfirmedSince }) };
   listeners.forEach((fn) => fn(state));
 }
 
@@ -215,9 +223,17 @@ function retryTick(): void {
  * about five seconds later, with the URL long since rewritten.
  */
 /** Whether the particular pass awaited by a caller actually completed its cloud read. */
-export interface SyncPassReceipt { readonly completed: boolean }
+export interface SyncPassReceipt {
+  readonly completed: boolean;
+  /** The cloud did not answer, and this browser tries again by itself (RETRY_MS): a caller adds no try. */
+  readonly retrying?: boolean;
+}
 const unavailable: SyncPassReceipt = { completed: false };
 let waiting: Array<(receipt: SyncPassReceipt) => void> = [];
+
+const reads = createReadLog();
+/** Whether a pass that started at `at` or later brought this personal production in (./readLog.ts). */
+export const syncReadSince = (showId: string, at: number): boolean => reads.since(showId, at);
 
 /** Answer every waiter. Called when a pass finishes and when no pass can run at all — a waiter
  *  that hangs is worse than one told "nothing came", because its caller waits forever. */
@@ -269,6 +285,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
   if (debounce) clearTimeout(debounce);
   debounce = null;
   const startedRevision = revision;
+  const startedAt = Date.now();
   const epoch = sessionEpoch;
   // Everyone who asked DURING the previous pass is answered when this one finishes; everyone
   // who asks during THIS pass goes into the fresh list and waits for the next.
@@ -325,7 +342,8 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     if (epoch !== sessionEpoch) return unavailable;
     retryIfUnanswered(result.unanswered === true);
     // Completed reads answer this caller even when a newer revision queues another pass.
-    receipt = { completed: true };
+    receipt = { completed: true, retrying: unansweredPasses > 0 };
+    reads.finished(startedAt, result.failures.filter((f) => f.kind === 'show').map((f) => f.id));
     // A push the cloud refused for a save made elsewhere meanwhile is resolved by the next pass
     // (sync.ts header, #2925): it runs now, once. A second refusal in a row waits for the next edit.
     staleFollowUp = !!result.stale && !staleFollowUp;
@@ -367,6 +385,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
       setState({ phase: 'error', detail, firstPass });
       // A thrown pass counts Failed to fetch and NetworkError as no answer; a completed one's `unanswered` is timeouts only.
       retryIfUnanswered(cloudFailureWords(detail) === CLOUD_NO_ANSWER);
+      receipt = { completed: false, retrying: unansweredPasses > 0 };
     }
   } finally {
     running = false;
@@ -585,7 +604,7 @@ export function startAutoSync(): void {
       setAccountAuthoringEnabled(false);
       sessionEpoch++;
       stopRetrying();
-      setState({ phase: 'offline', detail: 'Account session expired. Sign in again. Pending work is preserved.' });
+      setState({ phase: 'offline', firstPass: !!libraryInUse() && !checkedThisPage, detail: 'Account session expired. Sign in again. Pending work is preserved.' });
       window.dispatchEvent(new CustomEvent('spx-session-expired'));
     }, Math.max(0, auth.expiresAt - Date.now()));
     if (user === lastUser) {

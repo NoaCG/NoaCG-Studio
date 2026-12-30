@@ -102,12 +102,17 @@ test('a Take whose wait for the first resolve runs out is never sent, and nothin
   test.setTimeout(240_000);
   const { chip, stage, release, fulfilled } = await holdFirstResolve(page);
   await expect(stage).toHaveAttribute('data-plays', '0');
+  // Nothing was read yet, so nothing is claimed (#5010).
+  const heading = page.getByTestId('program-monitor').locator('.pd-what');
+  await expect(chip).toContainText('checking what is on air');
+  await expect(heading).toHaveText('checking what is on air');
   await page.getByTestId('verb-take').click();
   // Held past the Take's resend window: the Take counts as unanswered and never leaves (#1697),
   // and the marker its fast road moved here goes back (#1696).
   await page.waitForTimeout(6_000);
   expect(fulfilled(), 'the resolve is still out when the Take gives up').toBe(0);
-  await expect(chip).toContainText('nothing on air');
+  // Nor does it say that it is checking for good.
+  await expect(chip).toContainText('cannot see what is on air', { timeout: 10_000 });
   // Nor does this page's own monitor play what was never sent (#1719): it agrees with the marker.
   await expect(stage).toHaveAttribute('data-plays', '0');
   // The answer, when it comes, agrees: nothing went.

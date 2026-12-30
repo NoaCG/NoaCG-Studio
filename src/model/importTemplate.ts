@@ -190,7 +190,7 @@ export function importHtmlTemplate(
     // Kept, each came back as the graphic's code and stacked on every round trip (#901);
     // the autoplay block reads SPXGCTemplateDefinition, so the test below kept it in the HTML.
     // H2R's GDD block is written again from the fields too (export/targets/h2r.ts gddScript).
-    if (/noacg-(caspar-data|data-file|h2r-toggle|h2r-gdd|hidden-page|local-receiver|overlay-autoplay|obs-event|appearance)\b/.test(attrs)) return '';
+    if (/noacg-(caspar-data|data-file|h2r-toggle|h2r-gdd|hidden-page|local-receiver|overlay-autoplay|obs-event|appearance|canvas-fit)\b/.test(attrs)) return '';
     if (/SPXGCTemplateDefinition/.test(body)) return full;
     // A block that is not classic JavaScript keeps its tag. A module script: import/export only
     // parse as a module, so moving the body into the classic JS pane manufactures a syntax error
@@ -222,8 +222,10 @@ export function importHtmlTemplate(
   // Here a picture is known by its path in the package, so it is written that way again. Only when
   // the definition read above is NoaCG's own block: an author's own, further up, is left as it is.
   const known = new Set(extra?.assets?.map((a) => `./${a.path}`));
+  // A number SPX got as a text field is read as a number again, and written so.
   const ownBlock = html.indexOf(DEFINITION_SCRIPT_ID);
-  if (parsed && ownBlock >= 0 && !parseDefinition(html.slice(0, ownBlock)) && parsed.fields.some((f) => f.ftype === 'filelist' && known.has(f.value))) {
+  const asSpxHasIt = parsed?.fields.some((f) => f.ftype === 'filelist' && known.has(f.value)) || /\bnumeric["']?\s*:\s*true\b/.test(html);
+  if (parsed && asSpxHasIt && ownBlock >= 0 && !parseDefinition(html.slice(0, ownBlock))) {
     const fields = parsed.fields.map((f) => (f.ftype === 'filelist' && known.has(f.value) ? { ...f, value: f.value.slice(2) } : f));
     parsed = { ...parsed, fields };
     html = replaceDefinitionInHtml(html, parsed.settings, fields);

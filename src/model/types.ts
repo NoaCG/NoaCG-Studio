@@ -186,6 +186,8 @@ export interface SpxField {
   extension?: string; // filelist
   fcall?: string; // button
   descr?: string; // button
+  /** Only in what SPX reads: a number field written as a text field (export/spxFiles.ts). */
+  numeric?: true;
 }
 
 /** Playout / display settings from SPXGCTemplateDefinition (minus DataFields). */

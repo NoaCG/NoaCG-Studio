@@ -96,13 +96,16 @@ export type PreviewCmd =
   | { cmd: 'stop'; sound?: false; still?: StillAfterMotion }
   // `after`: a step put back after a restart. It waits until the motion before it is over, at most this
   // many milliseconds for all the steps since the Take, or an entrance still running would finish over the step it was left for.
-  | { cmd: 'next'; after?: number }
+  | { cmd: 'next'; after?: number; settled?: true }
   | { cmd: 'update'; data: string }
   // `id` (playout adjustments): an identified settle or measure answers with the whole measurement
   // under that id (preview/settleGraphic.ts `measureGraphic`); without it, the plain box as before.
   // `still` (#3159): park there with the document's clock stopped, until a play, stop, next or
   // dispatch asks for motion. Only the wizard's phone preview sends it.
-  | { cmd: 'settle'; data: string; id?: number; still?: true }
+  // `rest` (#4818): with `id`, a graphic that can only play is moved on to the end of its entrance
+  // before it answers (./walkToRest.ts). Only a frame nobody sees asks for it (./measureDocument.ts).
+  // The answer to an identified settle says `played` when the graphic settled by playing.
+  | { cmd: 'settle'; data: string; id?: number; still?: true; rest?: true }
   | { cmd: 'measure'; id?: number }
   // `at` carries the ControlMessage's own instant (see control/controlModel.ts): a graphic that
   // runs a clock anchors it to that rather than to its local Date.now(), so two renderers given
@@ -118,8 +121,8 @@ export type PreviewCmd =
    * decides that (docs/work-specs/playout-ready/spec.md R6).
    */
   | { cmd: 'warm'; data?: string }
-  /** Commands of one read of the log that were sent before the page was shown again (#4619), oldest
-   *  first, each with the time it was sent on this computer's clock: they run at those times, in one
+  /** Commands of one read of the log that are late (output/lateness.ts), oldest first, each with
+   *  the time it was sent on this computer's clock, or Infinity for one that runs now: they run at those times, in one
    *  task, and what they start is moved on to now (assets/hiddenTime.ts `runLate`). */
   | { cmd: 'late'; items: { at: number; cmd: PreviewCmd }[] }
   /**
@@ -148,7 +151,7 @@ export type PreviewCmd =
    *  simulatorRuntime.ts) while the liveControl script recovers (timers arm,
    *  composeDocument.ts) — so a sender should always state `timers` explicitly: `false` for a
    *  design-view park, `true` for renderer recovery (the output stage does). */
-  | { cmd: 'snap'; assignments: Record<string, string> | null; timers?: boolean; awards?: Record<string, string>; count?: CountState }
+  | { cmd: 'snap'; assignments: Record<string, string> | null; timers?: boolean; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }
   /**
    * TYPE AND COLOUR (playout adjustments, phase 2): replace the style this document holds with
    * `vars` (`:root` variables by name without dashes, set on `document.documentElement`, which no
@@ -186,9 +189,9 @@ export function postPreviewCmd(win: Window | null | undefined, msg: PreviewCmd):
 
 /** A snap row as a renderer's frame takes it: recovery semantics stated explicitly (the wire field
  *  means opposite things to the editor simulator, parked with timers off, and to a renderer, where
- *  timers arm), and a score board's latched scoring rows passed on when the row has them (#1908). */
-export function snapCommand(msg: { snap: Record<string, string> | null; awards?: Record<string, string>; count?: CountState }): PreviewCmd {
-  return { cmd: 'snap', assignments: msg.snap, timers: true, ...(msg.awards ? { awards: msg.awards } : {}), ...(msg.count ? { count: msg.count } : {}) };
+ *  timers arm), and a score board's latched scoring rows (#1908) and a lit row's competitor (#4760) passed on when the row has them. */
+export function snapCommand(msg: { snap: Record<string, string> | null; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }): PreviewCmd {
+  return { cmd: 'snap', assignments: msg.snap, timers: true, ...(msg.awards ? { awards: msg.awards } : {}), ...(msg.lit ? { lit: msg.lit } : {}), ...(msg.count ? { count: msg.count } : {}) };
 }
 
 /** The graphic's machine pointers — what a state chip names and what greys an event button.
@@ -200,6 +203,9 @@ export interface PreviewMachineState {
   groups?: Record<string, string>;
   /** A score board's latched scoring rows (figure group -> field), beside `groups` (#1908). */
   awards?: Record<string, string>;
+  /** Whom a lit row's number has found, beside `groups` (#4760): the graphic's own words, handed back
+   *  to it as they are (templates/competition/results/shared.ts `litRowJs`). */
+  lit?: Record<string, unknown>;
   /** The events of a choice's buttons whose option its field shows now, beside `groups` (#2849). */
   showing?: string[];
   /** The list a credits take on air holds while a newer one waits (field id -> list): never the

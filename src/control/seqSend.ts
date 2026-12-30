@@ -33,10 +33,14 @@ export interface SeqSession {
   /** Per graphic, whether the head at that revision says it is on: what All out clears whatever
    *  this page's own list believes (playout-workflow-simplification D11). */
   on: Map<string, boolean>;
+  /** The last row of the log this page has heard; null before any. */
+  heard: number | null;
+  /** The smallest delay seen from a live row's writing to its arrival, by the two clocks (#5092). */
+  offset: number | null;
 }
 
 export function createSeqSession(epoch: string | null, graphics: Record<string, HeadSummary> | null | undefined): SeqSession {
-  const session: SeqSession = { epoch, revs: new Map(), on: new Map() };
+  const session: SeqSession = { epoch, revs: new Map(), on: new Map(), heard: null, offset: null };
   learnHead(session, epoch, graphics);
   return session;
 }
@@ -56,6 +60,7 @@ export function learnHead(
     if (session.epoch !== null) {
       session.revs.clear();
       session.on.clear();
+      session.heard = null;
     }
     session.epoch = epoch;
   }
@@ -66,6 +71,15 @@ export function learnHead(
     if (fresh) session.revs.set(graphic, rev);
     // `on` belongs to the revision it came with: an older summary never overwrites a newer one.
     if (typeof summary?.on === 'boolean' && (fresh || rev === known || rev === undefined)) session.on.set(graphic, summary.on);
+  }
+}
+
+/** Rows of the log this page has heard, in order; `live`: as they were written, not read back. */
+export function hearRows(session: SeqSession, rows: readonly { seq: number; created_at?: string }[], live: boolean, now: number): void {
+  for (const { seq, created_at: written } of rows) {
+    session.heard = Math.max(session.heard ?? 0, seq);
+    const delay = live && written ? now - Date.parse(written) : NaN;
+    if (Number.isFinite(delay)) session.offset = Math.min(session.offset ?? Infinity, delay);
   }
 }
 

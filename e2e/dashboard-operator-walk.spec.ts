@@ -106,10 +106,10 @@ test('an imported quiz and scoreboard run from one dashboard through every press
   const chip = page.getByTestId('machine-state-chip');
   await expect(chip).toHaveText('Question');
   // Reveal choice belongs to the hidden-pick road (docs.html #quiz-run), so it is grey here, and
-  // its title says so in the operator's words rather than the machine's event id.
+  // its title names the press it waits for in the operator's words, never the machine's event id.
   const revealChoice = page.getByTestId('cue-action-revealChoice');
   await expect(revealChoice).toBeDisabled();
-  await expect(revealChoice).toHaveAttribute('title', 'Reveal choice does nothing from where the graphic is now, so it is greyed out');
+  await expect(revealChoice).toHaveAttribute('title', 'Press Lock it in first. Reveal choice waits for it.');
 
   await page.getByTestId('cue-pick-select-B').click();
   await expect(quiz(page).locator('[data-noacg-role~="answer.selected/B"]')).toHaveClass(/imported-design-on/);

@@ -1,5 +1,6 @@
 // covers: src/templates/**
 
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import * as rules from '../scripts/rules.mjs';
 import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
@@ -530,8 +531,8 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
     for (const [id, only] of Object.entries(ids)) {
       const template = all.find((v) => v && v.id === id).create(only.some((words) => words.startsWith('a picture')) ? { logoEnabled: true } : {});
       const saved = { ...template, js: template.js
-        .split(fit.STAGE_FIT_HEAD_V2).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY_V2).join(fit.STAGE_READY_V1) };
-      if (saved.js === template.js) { out.push(id + ': no longer carries the wait'); continue; }
+        .split(fit.STAGE_FIT_HEAD).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY).join(fit.STAGE_READY_V1) };
+      if (saved.js === template.js) { out.push(id + ': no longer carries the two openings'); continue; }
       const own = Object.fromEntries(template.fields.map((f) => [f.field, f.value]));
       const long = Object.fromEntries(template.fields.map((f) =>
         [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'Maximilian Oberhausen-Westerholt' : f.value]));
@@ -578,5 +579,161 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
   got.push(...await look({ gt03: ['hidden before its fonts are in'], qz01: ['hidden before its fonts are in'] }));
   expect(got, 'Loaded before it was shown, a staged graphic kept different room for its words (the ' +
     'first number list is the graphic loaded on the page: left, top, width, height, size, words from ' +
-    'the middle). The calibration has to wait for the page: STAGE_HOLD_JS in stageFit.ts.').toEqual([]);
+    'the middle). The calibration has to wait for the page: STAGE_DRAWN_JS in stageFit.ts.').toEqual([]);
+});
+
+// THE SAME WORDS GIVE THE SAME PANEL, WHENEVER THEY ARRIVE (#5140). A value sent with the page (OGraf's
+// load(), a web page file's own values, an output opened again) used to be measured as if it were the
+// design, so a long text kept its full size and took more rows, and no later update put it right. The
+// panel is also only as tall as its words need, up to its drawn room, so a short text must not find
+// what the one before it left. `saved` is a graphic with each opening of the runtime published before.
+const ARRIVALS: Record<string, string> = {
+  card35: 'a card of text lines', card80: 'two columns of text', card23: 'a line in the middle left empty',
+  al01: 'tiles as tall as the panel', sb01: 'names beside a score', sb05: 'a strip that keeps its height',
+  sb22: 'four long names go two by two', qz01: 'a board of rows', qz13: 'an answer count above the panel',
+  pl11: 'rows with a column of figures', st02: 'a table that keeps its height', tt02: 'a table that keeps its height', rs01: 'a board whose rows take a size of their own', ig02: 'rows built from a list',
+  gt04: 'a badge that floats', pi03: 'a line emptied after a long text', lb02: 'tiles closed by a class',
+};
+test('the same words give the same panel whenever they arrive', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const openings = ['2026-12-23', '2026-12-24'].map((day) => readFileSync(new URL(`../scripts/fixtures/stage-fit/head-${day}.txt`, import.meta.url), 'utf8'));
+  const { off, heights } = await page.evaluate(async ({ ids, openings }) => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts') as any;
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts') as any;
+    const fit = await __noacgImport('/src/templates/shared/stageFit.ts') as any;
+    const LONG = ' of the Wisniewska Konstantinopolitan Federation';
+    const off: string[] = [], heights: Record<string, Record<string, number>> = {};
+    const one = async (id: string) => {
+      const template = variantById(id).create({});
+      // qz01's own question takes two rows here and one where the face is hinted narrower; this one always takes two.
+      if (id === 'qz01') {
+        const asked = template.fields[0].value;
+        template.fields[0].value = asked + ' Look at the night sky';
+        template.html = template.html.split(asked).join(template.fields[0].value);
+      }
+      const wordy = template.fields.filter((f: any) => /^text/.test(f.ftype) && /[a-z]{2}/i.test(f.value));
+      const values = (kind: string) => JSON.stringify(Object.fromEntries([
+        ...wordy.map((f: any, i: number) => [f.field, kind === 'long' ? f.value.replace(/^[^|·,\n]+/, (m: string) => m + LONG)
+          : kind === 'short' ? (f.ftype === 'textarea' ? f.value : f.value.split(' ')[0])
+          : kind === 'gaps' ? (i % 2 && f.ftype !== 'textarea' ? '' : f.value) : f.value]),
+        ...template.fields.filter((f: any) => f.title === 'Answers shown').map((f: any) => [f.field, kind === 'short' ? '3' : f.value]),
+      ]));
+      const settled = async (win: any) => { for (let i = 0; i < 2; i++) { await win.document.fonts.ready; await new Promise((r) => setTimeout(r, 20)); } };
+      const open = async (js: string, early?: string) => {
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+        await new Promise<void>((res) => { frame.onload = () => { if (early) (frame.contentWindow as any).update(early); res(); }; frame.srcdoc = composeDocument({ ...template, js }); document.body.appendChild(frame); });
+        await settled(frame.contentWindow);
+        return frame;
+      };
+      const read = (win: any) => [...win.document.body.querySelectorAll('*')].filter((el: any) => el.offsetWidth && !win.stageFitBoxes().every((b: any) => !b.contains(el))).map((el: any) =>
+        [(el.id || el.className) + '', el.offsetWidth, el.offsetHeight, el.children.length ? 0 : parseFloat(win.getComputedStyle(el).fontSize)]);
+      const same = (what: string, want: any[], got: any[]) => {
+        const at = want.findIndex((row, i) => !got[i] || row[0] !== got[i][0] || [1, 2, 3].some((k) => Math.abs(row[k] - got[i][k]) > 1));
+        if (at >= 0 || want.length !== got.length) off.push([id, what, JSON.stringify(want[at]), 'became', JSON.stringify(got[at])].join(' '));
+      };
+      const kinds = ['own', 'long', 'short', 'gaps'], want: Record<string, any[]> = {};
+      heights[id] = {};
+      for (const kind of kinds) {
+        const frame = await open(template.js), win = frame.contentWindow as any;
+        want.drawn = read(win); heights[id].drawn = win.stageFitBoxes()[0].offsetHeight;
+        win.update(values(kind)); await settled(win);
+        want[kind] = read(win); heights[id][kind] = win.stageFitBoxes()[0].offsetHeight;
+        frame.remove();
+      }
+      const readyV2 = fit.STAGE_READY_V1.replace('then(function () {\n', 'then(function stageCalibrate() {\n    if (stageHoldForPage(stageCalibrate)) return;\n');
+      const saved = [[fit.STAGE_FIT_HEAD_V1, fit.STAGE_READY_V1], ...openings.map((head) => [head, readyV2])]
+        .map(([head, ready]) => template.js.split(fit.STAGE_FIT_HEAD).join(head).split(fit.STAGE_READY).join(ready));
+      for (const kind of kinds) for (const [made, js] of [['new', template.js], ...(kind === 'long' ? saved.map((js, i) => ['saved ' + i, js]) : [])]) {
+        const frame = await open(js, values(kind)), win = frame.contentWindow as any;
+        // The design's own words sent with the page are the page as drawn, which is what the studio shows.
+        same(`${kind}, sent with the page (${made})`, want[kind === 'own' ? 'drawn' : kind], read(win));
+        if (win.document.querySelectorAll('[id="f0"]').length > 1) off.push(id + ' left the design\'s copy on the page');
+        if (made === 'new') for (const next of kinds) {
+          win.update(values(kind)); await settled(win);
+          win.update(values(next)); await settled(win);
+          same(`${next} after ${kind}`, want[next], read(win));
+          win.noacgSnap(win.noacgMachineState().groups); win.update(values(next)); await settled(win);
+          same(`${next} after a snap`, want[next], read(win));
+        }
+        frame.remove();
+      }
+    };
+    const left = [...ids];
+    await Promise.all([0, 1, 2, 3].map(async () => { while (left.length) await one(left.shift()!); }));
+    return { off, heights };
+  }, { ids: Object.keys(ARRIVALS), openings });
+  expect(off, 'A panel depends on when its words came, or on the words before them (STAGE_DRAWN_JS in stageFit.ts).').toEqual([]);
+  expect(heights.qz01.short, 'qz01: a short question makes a lower panel').toBeLessThan(heights.qz01.own - 20);
+  for (const id of ['card35', 'card80', 'card23']) {
+    expect(Math.abs(heights[id].own - heights[id].drawn), `${id}: the design's own words sent later leave it as drawn`).toBeLessThanOrEqual(1);
+    expect(heights[id].short, `${id}: a short text makes a lower panel`).toBeLessThan(heights[id].own - 20);
+    expect(heights[id].gaps, `${id}: a line left empty closes up`).toBeLessThan(heights[id].own - 20);
+    // The small lines of these cards are at the smallest legible size already, so there a long text grows.
+    expect(heights[id].long, `${id}: a long text never makes a lower panel`).toBeGreaterThanOrEqual(heights[id].own);
+  }
+  // A strip on air all match keeps its height exactly. A table's rows are built again, a few pixels off, but never a row.
+  for (const [id, off] of Object.entries({ sb05: 1, st02: 19, tt02: 19 })) for (const kind of ['short', 'gaps']) {
+    expect(Math.abs(heights[id][kind] - heights[id].own), `${id}: keeps its height with ${kind} words`).toBeLessThanOrEqual(off);
+  }
+});
+
+// THE SCRIPTS OF AN SPX PACKAGE ARE FILES OF THEIR OWN, and there the fonts are "ready" before the body is
+// parsed. The calibration then found no lines, and every one was held to one row: 56 designs showed
+// their own example text smaller than drawn (#5142). And a measurement that fails must leave the
+// operator's panel on the page, with nothing of the design's copy.
+test('fonts that are ready before the body, and a measurement that fails, keep the drawn sizes', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const got = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts') as any;
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts') as any;
+    const out: Record<string, unknown[]> = {};
+    const size = (win: any, el: any) => Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10;
+    for (const id of ['qz01', 'card35', 'ig02']) {
+      const template = variantById(id).create({});
+      const whole = composeDocument(template) as string;
+      const at = whole.indexOf(template.js.slice(0, 200)), start = whole.lastIndexOf('<script', at);
+      if (at < 0) throw new Error(id + ': the template script was not found in the document');
+      // The promise those pages get: resolved while the head is still being read, and the real one later.
+      const soon = `<script>(() => { const real = document.fonts.ready;
+        Object.defineProperty(document.fonts, 'ready', { get: () => document.readyState === 'loading' ? Promise.resolve() : real }); })()</` + 'script>';
+      const sizes = async (html: string, run?: (win: any) => void) => {
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+        await new Promise<void>((res) => { frame.onload = () => { run?.(frame.contentWindow); res(); }; frame.srcdoc = html; document.body.appendChild(frame); });
+        const win = frame.contentWindow as any;
+        for (let i = 0; i < 2; i++) { await win.document.fonts.ready; await new Promise((r) => setTimeout(r, 30)); }
+        const f0 = win.document.querySelectorAll('[id="f0"]');
+        const box = win.stageFitBoxes()[0];
+        const read = [f0.length, f0[0].textContent.slice(0, 12), win.stageCalibrated, box.style.visibility, box.offsetHeight,
+          Math.min(...[...box.querySelectorAll('*')].filter((el: any) => !el.children.length && el.offsetWidth && el.textContent.trim().length > 60).map((el) => size(win, el)))];
+        frame.remove();
+        return read;
+      };
+      const long = 'Sent with the page and far too long for the room of any line that was drawn here, which is why it has to get smaller to stay inside';
+      const early = (win: any) => win.update(JSON.stringify(Object.fromEntries(template.fields.filter((f: any) => /^text/.test(f.ftype) && f.value.length > 3)
+        .map((f: any) => [f.field, f.ftype === 'textarea' ? f.value.split('\n').concat(f.value.split('\n')).map((l: string) => l.replace(/^[^|]+/, long)).join('\n') : long]))));
+      out[id] = [
+        await sizes(whole),
+        await sizes(whole.slice(0, start) + soon + whole.slice(start)),
+        await sizes(whole, early),
+        await sizes(whole, (win) => { win.stageLayRowsOut = () => { win.stageLayRowsOut = () => {}; throw new Error('a measurement that fails'); }; early(win); }),
+      ];
+    }
+    return out;
+  });
+  for (const [id, [whole, files, sent, failed]] of Object.entries(got) as [string, unknown[][]][]) {
+    expect(files, `${id}: the example text with the fonts ready before the body`).toEqual(whole);
+    // The reserves it falls back to are those of the substitute face, so a row's height apart is right.
+    expect(failed.slice(0, 4), `${id}: a measurement that fails`).toEqual(sent.slice(0, 4));
+    expect(failed[5], `${id}: the long words are fitted all the same`).toBe(sent[5]);
+    expect(Math.abs(Number(failed[4]) - Number(sent[4])), `${id}: in the design's rows, not one each`).toBeLessThan(60);
+    expect(sent.slice(0, 4), id).toEqual([1, 'Sent with th', true, '']);
+  }
 });

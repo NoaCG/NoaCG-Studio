@@ -443,7 +443,7 @@ workbook and shows what would be connected and what would change; "Save the file
 the file is connected.
 
 1. **The workbook** is the kit's filled example, the one whose rows would connect the most fields by rule 2, in two graphics
-   or more. A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
+   or more and four different rows or more ("Name" and "Title" alone are in every other production too). A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
    file already: Fill more is for that. A new production goes on showing what it shows, but for what the example itself has otherwise: the
    cups' example is in the middle of the event, so its match on now is another, its groups are three instead of two and its champion is empty.
 2. **Whole graphics are connected, by Fill more's rule for what it ticks**: the graphic follows nothing yet, two or more
@@ -467,7 +467,9 @@ the file is connected.
    now. After a reload that file is connected with Connect data, as today.
 8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
    the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
-   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by the browser or by NoaCG Bridge, or one that does not end in .xlsx, is refused: nothing is
+   replaces it. A picked file that this browser has linked is refused, and so is one that does not end in .xlsx.
+   A picked file with the name of one that such a source reads, or of a production's remembered cues file, is refused too, unless this browser itself reads that file and finds it elsewhere, still with something in it: two files in two folders may
+   have one name. One that NoaCG Bridge reads, that was moved, or that may not be read now is not told apart, so it is refused. After a refusal nothing is
    written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
    them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
    has linked cannot be recognised; the line beside the button is all that covers it.
@@ -500,10 +502,100 @@ Failure cases, in `scripts/make-sheet.test.mjs` for the list and the write, and 
 - The browser's store refuses the production, or the file's handle.
 - A reload after connecting asks for permission once, and all graphics follow again.
 
-### Part 3: a workbook for any production
+### Part 3: a live file for any production
 
-Its rules are written and reviewed before it is built. The page is part 2's; only the workbook is new: a tab for each
-graphic with its values in the table its titles make, and the same NoaCG tab.
+Issue #4636. High risk, for part 2's reason: what a connected file says goes on air without Update. The page, the save, the
+reading back and the one write are part 2's, with its rules 1 to 10 except where a rule below says otherwise. Only two things are new: the workbook is made here, from
+the production itself, and the person chooses which graphics go into it. The workbook is `src/control/liveBook.ts`, written by `src/control/bookFile.ts`.
+
+**Two kinds of file, never mistaken for each other.** Part 4's file holds the words of every cue and is read at a press. This one holds what a graphic shows whichever cue is taken, and
+what is saved in it goes on air by itself. So each says on its first tab which it is and where the other one is, and the name offered for this one is the production's with "live" after it. "Cues in a spreadsheet", given this file
+or a kit's, says that it feeds the graphics by itself. Part 4 has no column for a field that follows this file, and leaves out a graphic with nothing else.
+
+**When.** The card of part 2 also appears when no kit's workbook fits (none names two of the graphics in four rows, or two name as much) and two
+or more graphics can go into a file. A production with a kit's workbook keeps that one. Where a file or a sheet feeds something already there is no card, as today.
+
+1. **Connecting changes nothing.** The workbook holds the values that the cues show now (a graphic without a cue: its own values), so the list of
+   changes is empty. It is made from the production and read by the reader that goes on reading it, before the save window can open. Until it is saved it is
+   made again whenever the production or a tick changes; after that the ticks are fixed, and what changed since is part 2's rule: the page says "changes 1 value".
+   A graphic of which one value does not come back exactly (part 2's rule on spaces and empty lines applies) is left out and named. So of each graphic
+   everything that rule 2 leaves is in the file, or nothing is.
+2. **Which graphics can go in.** Part 2's refusals hold: a field that a button of the graphic changes, a picture, a prepared message, a
+   recipe, a graphic that follows something or reads a sheet itself. So do part 4's: a package with typed values, a quiz board, a Join card, and a graphic of which a vote or a question fills a cue. What is left of a graphic goes in, also when it is one field: here no name has
+   to be guessed, because each row is made for its field.
+3. **A graphic whose cues hold different values** in a field that would go in **stays out**, as in part 2, because connected they would all show the same. The page
+   says so, and where to go: "Cues in a spreadsheet" (part 4), or a graphic with its own name for each.
+4. **The person chooses.** Each graphic that can go in has a tick, all are ticked at first, and the page says what a tick means: these are then
+   typed in the file and no longer here. Somebody who types the scorer on the page during the game takes Goal out. A graphic without a tick gets no tab. Without
+   any tick nothing can be saved. The choice is part of the list that the one write checks again.
+5. **The rows are known, not matched.** Each field follows the row that was made for it. A row is called by its graphic and the field's title. Where two names are the same
+   to the reader (it takes a dot for a space and several spaces for one), a number is added first. Two graphics with the same titles, such as a home and an away line-up,
+   never share a row. Every row's name must then come back from the reader once and as its own; if not, rule 1 leaves its graphic out.
+6. **A tab for each graphic**, by its name: a table where the titles make one (`fieldTable`), else title and value.
+   A list is a grid: a row for each line, a column for each part between "|", as many as the longest line has now, with empty rows to add to. An empty list takes the columns of the graphic's own default; if that is empty too, its graphic is left out. The NoaCG tab
+   has the same form as a kit's and reads the tabs by formula. Nothing is drawn like the graphic; that needs a person's hand.
+   - Rows after the last filled one are no lines; an empty row between two filled ones is an empty line.
+   - Where every line has as many "|" when the file is made, each row gets them all, also after its last filled part. In any other list empty parts at the end of a line are
+     dropped with their "|"; one with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
+   - A row that lacks a part it needs is not finished: the list gives an error, so the graphic keeps what it had, corrections in other rows too. The row says beside it which part is missing first.
+     - All parts, where no line had an empty one when the file was made and none of the design's own has.
+     - Else only its first part, as some may stay empty: an assist, a player who is not known yet. So a team's name that was cut and pasted elsewhere does not leave its numbers on air without it.
+     - None, where some line starts empty or is a single part ("# Crew"), as in credits. A part that is to stay open gets a "-", which the graphic shows as it is.
+   - A list is joined on its own tab by a locked helper cell for each row. One formula for a whole list is too long for Excel (8,192 characters). No TEXTJOIN: older Excel does not have it.
+7. **What a formula gives is what NoaCG wrote.** The file is read before any spreadsheet program has opened it, so NoaCG writes each formula's result itself.
+   When Excel, Google Sheets or LibreOffice calculates it, the result must be the same text. A difference would go on air at the first save, with nothing typed.
+8. **Text stays text.** Every cell to type in is formatted as Text, number fields too, whatever `numberCells` says. A number cell takes "10.5" or "5/1" for a date, and
+   a formula that reads it loses the format, so a date's serial number (46143) would pass as a number on air. The price is Excel's green corner. "2-1", "007" and "2.1" stay as typed.
+   A value never becomes a formula, whatever it starts with. "|" typed in a grid becomes "/", and a line break in it a space. A switch shows yes and no and its formula gives 1 and 0;
+   a menu shows a choice's label (its value, where two labels are alike) and its formula gives the value. Anything else in either is an error. A menu reads its choices from cells.
+9. **Outside a list an emptied cell empties its field; a broken one keeps it.** An emptied menu or switch is a broken one, as in part 4, unless it was empty when the file was made. An error, a tab that was deleted or a value that the field cannot hold leaves what it had, and is named, as today.
+   What belongs together outside a list only a kit can know: here it goes out as it stands when the file is saved, and the first tab says so.
+10. **A cell that is cut and pasted, and rows that are sorted, stay readable.** Formulas read by place in a range, never one cell by its address. A range starts at the locked heading and ends at the locked
+    end line, so no cell that can be moved is its edge. All cells but those to type in are locked, without a password; the protection allows sorting and column widths, and what must not move
+    stands outside the sorted columns. A cut cell leaves the workbook's Normal style behind, so that style is Text and not locked. The end line of a list says that nothing under it is read.
+11. **It opens anywhere, and it is small enough to go out**: part 1's rule 8 on programs. Tab names have at most 31 characters, none of `[ ] : * ? / \`, no apostrophe at an end, are unique whatever their
+    capitals, and none is NoaCG, History, Choices or the first tab's. A list over 200 rows or a text over 32,767 characters leaves its graphic out, named. In a published production one write with its state may have
+    262,144 bytes (which hold the values and their rows' names three times) and 50 graphics in five seconds; a file over that would say connected and never reach the output. So the first write is measured before the save, with room to
+    type: 150,000 bytes as they are sent and 40 graphics. Above it the page asks to take a tick away. A saved file that somebody typed in before it is connected is measured again, against 240,000 bytes.
+
+12. **Another file saved over it is one line, and nothing on air moves (#4829).** The cues file (part 4) also has a hidden tab called NoaCG, so it is read, and what it lacks keeps its value. The page then says only
+    which file it is and to save the live file there again. A linked file that lacks more than half of the values followed, three at least, gets one line for them, with how many, one by name,
+    and both causes: another file, or names that were changed. Only the words change: such a read writes what it did before. For every source the page shows at most four things that a read could not use, and counts the rest.
+
+**When the page cannot connect it.** Which row belongs to which field is known only to the open page. "Connect the file you saved" works until it is closed. After that it is connected with Connect data
+from the NoaCG tab, each field picked by hand, because the rows carry the graphic's name. So Firefox and Safari get no download here; they say "in Chrome or Edge".
+
+**Unchanged**: the four kits' workbooks, their card and what they fill; Connect data, Fill more, Choose the file and `noacg sheet` with their sheets; sources, bindings and
+stored productions; the readers. No new kind of source and no new field in a production: an older page reads such a file like a kit's.
+
+**A show on air when it deploys**: nothing changes. The card can appear; only a press connects, and not while a graphic it fills is on air.
+
+**Afterwards.** The file does not follow the production. A graphic or a field that is added later is not in it; it is typed in its cue, or connected with Connect data. A graphic that is replaced by another of its name keeps its connections by field, as today. A renamed graphic goes on
+following its rows, and the tab keeps the old name. A graphic that gets a second cue shows the file's values there too, as every connected graphic does.
+
+**Not in this version.** A value for each cue cannot be live, because a graphic's field follows one value for all its cues: that is part 4's file. Also:
+- A fact is typed once for each graphic that shows it (part 1's rule 3 does not hold): a team's name in four graphics is typed four times and can disagree.
+- Fill more may offer a graphic rows of this file that belong to another one with alike names ("Home: Team" for "Home team"), because it goes by names and the file carries no mark.
+- A date pasted from another program brings its own format, so a text field would show its serial number.
+
+Failure cases, in `scripts/live-file.test.mjs` for the workbook and the list (its formulas are worked out by `scripts/lib/sheetProgram.mjs`), and in `e2e/make-sheet.spec.ts` for the page:
+
+- Every template of the catalogue, alone and twice in one production, makes a workbook that gives back its values. This needs a browser, like `live-controls-catalog.test.mjs`.
+- Once before landing, by hand and named in the pull request: the same workbooks after LibreOffice has calculated them anew and saved them, as they are and with something typed.
+- Values: empty, one space, spaces at the ends, `=1+1`, `+358`, `@x`, "2-1", "007", "TRUE", "1e5", `_x0041_`, an emoji, "ß" and "ı", 32,768 characters, a control character.
+- "10.5", "5/1" and "3-2" typed in a number field, in Excel in Finnish and in English: the text as typed or a refusal, never a serial number.
+- "yes", "no" and "maybe" in a switch; a menu whose labels are not its values.
+- A production at the limit of rule 11 and one above it, published, with the first write and one more after typing.
+- Lists: none, with and without a default; an unfinished row where all had every part; 200 and 201 lines, an empty line in the middle, lines with different numbers of parts, lines that end or start with "|".
+- A live file and a kit's workbook chosen in "Cues in a spreadsheet"; a cues file chosen after "Save the file".
+- Graphics named "NoaCG", "Goal" and "GOAL", "A/B", "'x'", 40 characters, only digits, only an emoji; "A.B" beside "A B"; a double quote in a name; two fields of one title in a graphic; a title of digits only.
+- Home and away line-up as two graphics with the same titles: each keeps its own, and typing in one changes one.
+- Two cues that agree, one of them only by its default; a second cue that differs is added between the list and the write: nothing is connected.
+- A tick is taken away; all are; a graphic is renamed, added or removed, or goes on air, between the list and the write.
+- After connecting: a tab renamed, deleted; a row typed under a list's end; letters in a number. In Excel on Windows: a cell cut and pasted elsewhere in the grid, the first and the last row too; a grid sorted.
+- A cue is edited while the card is open, before the save and after it.
+- A set of kit graphics beside others: the kit's workbook, as today. One graphic only, a graphic without a cue, or a graphic that follows a feed: no card, or that one left out.
+- By an agent on a Windows computer, once: desktop Excel in Finnish and in English opens it without a repair question, and saving without typing changes no value.
 
 ### Part 4: Cues in a spreadsheet, one row for each cue, read at a press
 
@@ -553,7 +645,7 @@ field one value for all its cues. "Import cues" makes new cues from a file of on
 8. **What is in the file.** One tab for each graphic with a cue: a column for each field that the cue editor types. Left out for the whole graphic: a field that a button of the graphic changes, one that follows data, a picture, a package with typed values.
    Left out for one cue, with a grey cell that is not read: a field from a prepared message or a live candidate. Left out whole: quiz boards ("Import questions" stays their way), graphics that read a sheet of their own, Join cards, and cues that a vote, a word cloud, an answer wall writes.
    A graphic with nothing left has no tab, and the page names it. The cue's own name is the first column. A changed name shows at once on Companion's keys, as today; it does not follow the guest's name, nor the other way round.
-9. **The form of a tab.** A row for each cue in the rundown's order. Two fields of one title get a number ("Name 1", "Name 2"). A text of several lines and a list are one cell with a line break for each row, as the box in the cue editor shows them ("7 | Virtanen"). A list as its own grid is a second step. Tab names keep rule 11 of the live file.
+9. **The form of a tab.** A row for each cue in the rundown's order. Two fields of one title get a number ("Name 1", "Name 2"). A text of several lines and a list are one cell with a line break for each row, as the box in the cue editor shows them ("7 | Virtanen"). A long heading is wrapped and its row made high enough to show it whole. A list as its own grid is a second step. Tab names keep rule 11 of the live file.
 10. **What a column belongs to is written, not guessed.** The hidden tab says which graphic and field each heading stands for, by id, so renamed titles and graphics go on working. It lists the numbers too: a tab is known by most of its numbers, so it may be renamed; a copied tab is named once: "This tab is there twice. Delete the copy." Neither of the two is read. A column is found by its heading, so it may be moved.
     A heading that was changed or is there twice, a missing column, and a field or graphic that is gone are left out and named, and the rest is read. Without the hidden tab the file is not read: "Make a new file, and copy the words into it."
 11. **Text stays text.** Every cell is formatted as Text, number fields too. NoaCG writes no formula, but the person may. An error, a formula without a saved result, and a value the field cannot hold keep what the cue had, and are named
@@ -565,7 +657,8 @@ field one value for all its cues. "Import cues" makes new cues from a file of on
     so a cue that was read once is not ticked there the next time.
     Where a file is chosen on Windows the page says "Close it in Excel first", because the file window refuses an open one. The list says the file's name and when it was saved, because what is typed in Excel and not saved is not in it.
 14. **A new file never takes the place of one that holds work.** In Chrome and Edge saving goes through `saveNewWorkbook`. "Make a new file" is needed when graphics or cues were added in NoaCG and should be typed in Excel too; it holds the words NoaCG has now, and if the remembered file
-    has changes that were not read, the page says so first, also when it could not look. It never offers the name of a file that it made for this production before.
+    has changes that were not read, the page says so first, also when it could not look. It never offers the name of a file that it made for this production before. The name it offers ends in "cues", so that
+    the file is not taken for the live one, which is named after the production, or that and "live".
 
 **Unchanged**: "Import cues", "Import questions", "Make my sheet", every connected file, sheet and feed; stored productions (no new field); the cue editor; what Take, Update, Next, Clear, Back and Reset do; the exported and hosted pages.
 
@@ -597,6 +690,166 @@ In `scripts/cues-in-a-spreadsheet.test.mjs` for the file, the list and the write
 In `e2e/`: the presses on the talk show; a cue on air is not ticked, and when the person ticks it the output keeps its words until Update; Undo takes all of it back; the editor has unsaved typing when "Read again" is pressed; a published production says "Publish changes"; Firefox downloads and chooses the file.
 
 Still to be tried in desktop Excel on Windows, once: the file opens in Excel in Finnish without a repair question, stays open while it is read, sorting the table keeps each number with its row, and sorting one column asks or keeps them together.
+
+### Part 5: the same workbook as a Google Sheet
+
+One press makes the workbook of part 2 or 3 in the person's own Google Drive and connects it. High risk: it asks Google for a permission, makes something of the person's readable by its link, and what
+is typed there goes on air without Update. The workbook, the list with its ticks, the refusals and the one write are those of parts 2 and 3, and their rules hold unless one below says otherwise.
+The reader is today's reader of a shared Sheet, unchanged. New are only the permission, the few requests to Google, the button, and a Sheet as a source in `MakeSheet` and `connectNewSheet`, which know files only.
+
+**Today** a person uploads the workbook to Google Drive, opens it as a Sheet, shares it, copies the address of one tab and connects each graphic by hand.
+
+#### Rules
+
+*The permission*
+
+1. **As little as possible.** Only `https://www.googleapis.com/auth/drive.file`: files that NoaCG makes itself, no other file. No name, no address, no profile, and `include_granted_scopes` is false.
+   It is not the sign-in to NoaCG: no account is needed, and the Google account may be another one.
+2. **Only at a press, for that press.** Nothing of Google is loaded before the person opens "Make my Google Sheet…". The key that Google gives lives in the memory of the open card, is sent to
+   Google's own two addresses only (`www.googleapis.com`, `sheets.googleapis.com`), and is forgotten when the card closes. It is never stored, logged, put in an address or an error, or sent to NoaCG.
+   No key that renews itself is asked for, and there is no client secret. Google is asked directly in the press, before anything is waited for, also at "Try again", or browsers block its window; so the button waits
+   for Google's script. The script comes only from `https://accounts.google.com/gsi/client`. It stays in the page until a reload and could read what the page can, as any script could; Google does not support a copy of our own.
+3. **NoaCG uses it for these four things**: make the file, read its tab numbers, put a warning on typing in the cells that are not for typing, and let anyone with the link view it. The first tab's words are in the workbook before it goes up.
+   It lists nothing, opens no other file, deletes nothing and changes nothing afterwards. Later reading goes by the link, without a permission.
+4. **Without our Google client the button is not there.** Its id is public and works from `https://noacg.studio` only, so the button shows only where the page's own address is that one.
+
+*What the person is told before the press*
+
+5. The list says, before Google is asked: "Anyone who has its link can read all of it, hidden tabs and names not shown yet too. Leave out names that must stay private." and "What is typed in it goes on air at once, cell by cell". A Sheet has no Ctrl+S: a value goes out
+   when its cell is left. What belongs together outside a list goes out as it stands; an unfinished row of a list holds that list, as in part 3.
+6. The first tab of the Sheet has words for Google Sheets: nothing about Ctrl+S, AutoSave or Enable Editing. They say to empty a row, never to delete or insert one, and what rule 15 says. A kit's first tab without words on files gets them under its own.
+
+*Making it*
+
+7. **What is on air now blocks it**, as in part 2, looked at again right before the write.
+8. **One file for one press.** Once Google has made the file, a later failure keeps it: the card names it with its link and "Try again" goes on with the same file. If the answer to the making itself is lost, the page says that a file may be in the
+   person's Drive, and makes no second one by itself.
+9. **Google's own result decides.** After the sharing the page reads the NoaCG tab with today's reader, by the link and without the key, as every later read does. It connects only if every value that would be connected is the
+   one on the list. Google calculates the formulas itself, so a difference would go on air with nothing typed. It reads again until the cells equal the list, for 30 seconds at most; only then does a difference make a new list, which needs a press of its own.
+   The workbook goes up with its saved results. Google shows none of them: tried by hand on 28 December 2026 with a wrong result put in on purpose, which Google replaced by its own.
+10. **The link names the tab by its number**, taken from Google's answer, never the first tab and never guessed.
+11. **Nothing is connected half.** A refused permission, a closed window, a refused sharing, a read that does not come within 30 seconds or a production that changed leaves the production as it was, and the page says what is left in the person's Drive, whether anyone with the link can read it or that this is not known, and how to stop that in Google. The words stay on the Data tab when the card is closed. Those about a file that Google has named stand there after the tab was left too, and beside whatever is opened or said next, until that Sheet is connected or the page is loaded again.
+12. **A workplace can forbid links that anyone can open.** Then the Sheet cannot feed graphics. The page says so and names the Excel file as the other way. NoaCG never shares it more widely than "anyone with the link can view", which search does not find.
+13. **Locks are only a help.** Google drops the workbook's locks. The NoaCG tab and the worked cells of every tab get a warning, not a lock; if that request fails, the Sheet is connected all the same.
+    A row that is deleted or a tab that is renamed or deleted may break formulas for good: then the graphic keeps what it had, and a new Sheet is made. It never gives another graphic's value.
+
+*Afterwards*
+
+14. It is a shared Sheet like any other: Pause, Disconnect, "Another sheet…" and the warnings are today's. The person ends NoaCG's permission in their Google account, which ends every permission given to the same Google project, a later sign-in with Google too; the Sheet goes on feeding, because reading needs only the link.
+    To stop reading, they disconnect it or take the link away. A connected graphic keeps its last value then, as today.
+15. **An emptied value can wait for an error above it.** The link gives cells as plain text, which cannot tell a value emptied on purpose from a cell that a broken formula left empty. So the reader holds empty values under an error, to the next filled one
+    or, for `#REF!`, to the end of the tab. In an Excel file it can tell. To keep this small, the NoaCG tab of the file made from a production has the lists' rows last; a kit's keeps its order. The first tab says it.
+
+It works in every browser, so Firefox and Safari have a way too. The Excel button stays, and a production has one of the two, as part 3's offer needs a production without a sheet or a file.
+
+**Unchanged**: the workbooks, the Excel button, part 4's file, Connect data and its links, the readers and their timing, stored productions, sign-in to NoaCG, the database and the server. No migration.
+
+**A show on air when it deploys**: nothing changes. The button appears once the client id is in.
+
+#### Privacy and Google's check
+
+- Google asks every app that uses its users' data to say in its privacy policy what it reads, uses, stores and shares. `privacy.html` gets a section for this, in the same landing as the button and never after it. It also says that the production keeps the Sheet's number, that teammates of the production get it, and that for a published production NoaCG's server may read the Sheet while no page is open.
+- `drive.file` is one of Google's non-sensitive permissions, so no full check is needed. To show our name and logo in Google's window, Google checks the brand: the home page, its privacy link and that we own the domain. It is usually done in minutes, else in 2 to 3 working days.
+- The Google project must be "In production". In "Testing" only listed people can use it, and their permission ends after a week.
+
+#### Not in this version
+
+Private Sheets; making it again in the same file; writing to it later; Microsoft's Excel on the web; part 4's cues as a Sheet; a Sheet for a production that is connected already.
+
+#### Failure cases
+
+With Google's answers played by the test (`e2e/google-sheet.spec.ts`), and no request to Google itself:
+
+- Nothing is loaded from Google before the card is opened. The key is in no storage, no address, no message to NoaCG's own server and no error text, also when a request fails.
+- The window is blocked, closed, refused, or the box for the permission is left empty: nothing made, nothing connected.
+- Making fails with 401, 403, 429, 500 or no answer. After the making: tab numbers, sharing and the warning fail, each alone; "Try again" makes no second file. The key has run out at "Try again": Google is asked again.
+- A workplace refuses the sharing. The read answers with a sign-in page, with an error, with nothing for 30 seconds, and with old cells first.
+- Google's result differs in one value: a new list, nothing connected until the second press. A formula gives an error: its graphic is left out, named.
+- The production changes, a graphic goes on air, or the card is closed while each request is under way: nothing connected.
+- Two presses, and a second page that connects another file meanwhile: one source at most.
+- An error of each kind (`#N/A`, `#REF!`, `Loading...`) with an emptied value under it: rule 15. The card is closed after the sharing and before the read: the words of rule 11 stand on the tab.
+- No header of ours stops Google's window (`Cross-Origin-Opener-Policy`). The button is not there on another address.
+- An address with another id than Google's answer, or an answer without a NoaCG tab: refused.
+
+By hand, once, with a real Google account before anyone gets the button: a kit's workbook and a live file with odd values, in an account set to Finnish, one set to English and one set to German (an unfinished row must hold its graphic: the reader knows Google's error words in English and Finnish only); every value unchanged; "10.5" and "5/1" typed; a row sorted, a cell cut and pasted; a list's row deleted and one inserted; a whole tab sorted; a tab renamed; a second person typing through a link that lets them edit.
+
+### Part 6: A graphic keeps its old values whole when a cell is broken
+
+Issue #4898. The owner said yes on 29 December 2026 to: when the name changes and one of its cells is broken, the whole graphic keeps its old content until the cell is fixed. High risk: it decides what is on air.
+
+#### The rules
+
+1. **What is protected.** A connected Google Sheet, Excel file or text file read as named values (`shape: 'values'`). One read never puts a new name above the old name's figures, or another person's words, list or picture under an old name. The one exception is rule 4's: numbers alone go on under a name that cannot be read.
+2. **A lost value** is a followed value that this read does not give and whose field would go on showing an earlier, non-empty value: a cell with an error, a name that stands twice, a row that is gone, or a value the field cannot hold. A value that was never read, or whose last value was empty, is not lost. So a cell broken from the first read never keeps a graphic empty; its field then shows what the cue holds, as today.
+3. **The names of a graphic** are its first words: its followed text fields, in the graphic's own order, from the first one on, up to the first number or list after it; and each later text that stands directly before a number, a list or a text without a letter ("Team B" before "Score B"). Every field of the graphic counts for the order, followed or not. A text without a letter in any script ("8:00", "2-29") is no name, and neither is a picture, a colour or a choice. A graphic with only numbers has none.
+4. **When a graphic waits.** It has a lost value, and
+   - one of its names changed in this read, or
+   - one of its names is itself lost, and another text with a letter, a list or a picture of it changed. Only numbers moving under a lost name go on, as in a match whose team name has an error for a moment.
+   In every other case the values are written one by one, as today: a broken sponsor line never stops a live score.
+5. **Waiting** means that nothing this graphic follows from that source is written. It is worked out anew at each read from what was last written, so it lasts as long as the read is like that, across reloads, a change of reading page and the server's reads. A name has changed when it differs from what was last written and also from what the production's data shows. When nothing was written yet (the first read after Publish) only the data counts. A reader that has no data (the server, or a page that has not read it yet) and no record of an earlier read does not write a graphic with a broken cell, nor one with a name that shares a value with such a graphic: it waits for a page that knows.
+6. **Release.** When the cell is repaired, or the name goes back, all of it is written in one update.
+7. **A value two graphics follow** is one value in the production's data, so it waits for both. For the second graphic it then counts as a value that is missing, and as a changed name if it is one of its names: rule 4 decides. If its name changed, it waits whole with the first; if not, only that value waits. A graphic that shares no value with the waiting one is never stopped.
+8. **What the operator sees.** In the line under the monitors that never scrolls away, and below the pictures on Operate, as long as it lasts: "District keeps its old values until D5 (#N/A) is fixed", with a button "Show the new values". A graphic that is on air comes first and its sentence begins "On air:". One that waits only because it shares a value is named with that value: "Scorebug keeps its old Score A, waiting with Player card for D5 (#N/A)". A value without a cell is named with its trouble: "Candidates (missing)", "Candidates (twice)", "Counted (“abc”)". The same sentence comes first in the source's line, so it is also in the Data button, on the Data tab and in the Live dock, and the cue rows of the graphic have their warning mark (while the source is paused they show the pause, as today; the line under the monitors stays).
+9. **The operator's Take and Update always work** and are never held up: they put on air what PREVIEW shows, which is the old values, whole. The line of rule 8 is there before the press, and begins "On air:" from the moment after it, whichever page, key or panel pressed. What the operator typed in the cue itself goes out as always.
+10. **"Show the new values"** writes everything that waits for that source, at once, as before this part: the new values, with the broken cell's field keeping its old one. It works while the source is paused or cannot be read, with the values of the last good read. The values that wait travel with the source's status, so any page of the production can press, also one that is not reading; it writes them as the operator's own write. The reading page then sees the name on screen and goes on. After it the values are written one by one again. The next change of name is a new question. After a press for a lost name, that graphic does not wait for that lost name again until the name has been read once; a press for one graphic, for a broken figure or for another name does not count for it; the readers remember that between reads, and also the old text on screen of a value that no read has written yet, for the server, which cannot see it. What the press wrote counts as read: a value the operator corrects afterwards holds until its cell changes. While a graphic waits, the reading page reads the production's data anew before each read, so that it sees a press on another page.
+11. **A value the operator writes** by hand on the Data tab still wins until its cell changes. If the operator writes the new name themselves, the graphic does not wait: the name is on screen already. The server does not see such a write, nor the button's, until a page has read once after it.
+12. A press that cannot be written (no key, no network) says so in the page's note line; the graphic goes on waiting and the button stays.
+
+#### The phone page and downloaded control pages
+
+Issue #5086. High risk like the rest of this part: the button changes what is on air.
+
+13. **The phone page asks, and reads no sheet.** While it is published, on the screen and online, and the show has a source that rule 1 protects with a connected field, it asks the server every 10 seconds which graphics wait, and at once when it opens, comes back or has pressed. The question is a new database function that only reads (`control_source_waiting`): it takes no lease, writes nothing and does not move the turn of the server's own reads. So the phone knows what the last reader said, be it a page or the server, and opening it still starts no reading (phone page AC-7). It answers with the graphics and their cells. A wait whose values are all on screen already is over and is not told; one of which a value is still to come is.
+14. **What it shows** is the sentence of rule 8, above the foot, over the end of the rows, and the button. The note line keeps its place and its words. With more than one source waiting, the one with a graphic on air comes first, with "+1 more". "On air:" is said only while the page hears what is on air. Neither the sentence coming nor going moves a row, a card's button, the note line or the unlock button. The line goes at the first answer after the wait is over, so up to 10 seconds after the reader said so.
+15. **"Show the new values" on the phone takes a hold of one second,** since it may come up where a finger is about to tap. A sentence that changes under the finger, "On air:" included, ends the hold. The button is greyed while the page is locked, offline or does not hear air.
+    - The press is one request with the graphics and cells that the sentence named, and the server does the rest in one step (`control_source_let_go`): when the same graphics still wait for the same cells it writes every value that waits, the newest ones, by the operator's own door, and notes them as written with the names let through (rule 10). So nothing can come between the look and the write, and the values are written one by one again also when only the server reads. A read that was under way while it happened writes nothing and starts anew. A value whose field is not connected in the published show (disconnected while the sheet is paused, or connected seconds ago) is left out and holds nothing back; a wait of such values alone is not told.
+    - When other graphics or cells wait by then, it writes nothing and the phone says "What waits has changed. Read the line and hold again." When nothing waits any more it writes nothing and the line goes.
+    - It runs under the phone's 10 seconds and ends when the page locks. It is sent once and never again. Without an answer the note line says "Not confirmed: Show the new values. Look at the output." until an answer about what waits that was asked 5 seconds or more later, when the server is surely done with it. A refusal is said each time. All out does not end it.
+16. **When the phone cannot learn it** (no answer, or a server without the function) it keeps the last sentence with "Last heard:" before it, and asks again after 20, 40 and then every 60 seconds. So does a page that comes back, until its first answer. Without a sentence from before it shows none: it never says that all is well.
+17. **Play, Out, + and the rest** are the same with and without the line.
+18. **A downloaded control page has nothing to say here.** Its graphics show the values that were in the show when it was downloaded, and what is typed there. The page follows no source of a published show and gets no word of what a reader found, so no graphic there waits, and none can be told. A graphic that reads a file or a sheet by its own code (the CSV file beside it, or the reader that some older graphics carry) is outside this part, there and everywhere: NoaCG does not make that read. So nothing is added to it.
+
+#### What does not change
+
+JSON addresses and files, news feeds, lists (`lines`, `table`, `schedule`, `standings`, `credits` hold as a whole already), graphics filled by another system, values typed in a cue, Pause and Resume, how often a source is read, the lease, the database (except the two functions of rules 13 and 15). A graphic whose values are all good is written exactly as today.
+
+#### Not in this version
+
+- A graphic that takes its name from one source and its figures from another, or its name from the cue. The read of one source does not know the other.
+- More than 100,000 bytes waiting: written one by one, as before this part, since the published record has a size limit.
+- A field connected seconds ago that the published show does not know yet is left out of a write, as today, so it can come one read after the others.
+- A choice per graphic. The button is per source, since the graphics that wait share values.
+
+#### Known cost
+
+A graphic whose first words change during play (the batter on a cricket board) waits when a cell of it is broken at that moment and had a value. The same goes for a status in words before the numbers ("Preliminary" to "Final") and for "20 overs" on an innings card. A score that a waiting graphic also follows waits with it (rule 7). Under a team name that cannot be read, a clock that turns to a word ("FT") makes the score wait. A score kept in text fields makes the words before each of them names. The line says so and one press lets it go. A figure that the operator corrects in the few seconds between the press and the reading page's next turn (while paused, seen at Resume) can be written over by the sheet's value. The same goes for a correction made while paused when the wait was started by a server read right after Publish: the first good read then writes every value, as today. While a graphic waits, the reading page asks the server for the data at each turn, about 12 times a minute, also while paused. An open phone page of a show with such a sheet asks 6 times a minute what waits, one small read. A name whose cell never had a value on screen is not a name that changes: when it is first read while the list or a figure is broken or held back, it goes above the one that was there. When a page that is one read behind presses and the sheet then goes back to the name before, the pressed name stays until its cell changes again (rule 11), while the other values move on. With nobody at a page it waits until the cell is repaired: old and whole was chosen above new and mixed.
+
+#### A show that is on air when this lands
+
+Nothing changes until a page is loaded anew or the server reads for a show with no page open. A graphic on air keeps its values. From then on a read that changes a name with a broken cell waits instead of mixing. An older page that is still open goes on as before if it is the one that reads; it ignores the new part of the status.
+
+#### Failure cases
+
+Node (`scripts/whole-graphic.test.mjs`), each through `nextReadState`, which the page and the server share:
+
+- The issue's example for a Sheet (CSV text), an Excel file's rows and a text file: nothing written, the line names District and the cell; repaired: three values in one update; name back: nothing waits.
+- The same with a missing row, a name that stands twice, a value the field cannot hold, a broken name cell with other words, a broken name cell with only numbers.
+- A broken sponsor with the score and the clock moving: written. The same after a new name was let through.
+- Broken from the first read; last value empty; a field connected while the graphic waits.
+- Two graphics: nothing shared; a shared name; a shared number only; a chain of three.
+- Only the second team changes. Status words, and the kits' own graphics: which of their fields are names.
+- The name changes twice while broken; the second name's cells are good.
+- Kept across: a failed read, a pause, a reload, another page, the server's read, Publish (nothing kept, the data shows the old name), Publish and the page closed before its first read, through `runDataTick`; a name or a list that was broken already at the first read after Publish, then read by the server; thousands of random reads by pages and the server, where one name must never stand above another's list; a page that has not read the data yet.
+- After the press: values go one by one; a new name asks again; a lost name does not ask again until it was read; a press for a broken list, for another graphic or for another name does not let a lost name through; a press that lands while the sheet is being read; the press seen by a page that is not the one that reads; the write refused.
+- A feed, a JSON address and a list are as before.
+
+The phone page (Node, `scripts/waiting-look.test.mjs` and `scripts/phone-verbs.test.mjs`): asks only while on the screen; one question at a time; keeps the last sentence as "Last heard" when an answer fails or the page slept, and slows down; a second hold while the first has no answer sends nothing; a locked page or the end of the 10 seconds ends the request and says "Not confirmed"; the next answer clears that; a refusal is said every time; an Out or a goal beside it is not touched.
+
+The database functions (the migration's own check): only this show, only sources still connected; nothing is written by asking; a wait that is all on screen is not told; the press writes and notes everything; the server's next read with a new figure then writes it; other graphics or cells, or no wait: nothing written; a read under way at the press writes nothing; open to the same roles as the lease.
+
+Browser, phone page (one journey on a real backend): the computer reads a sheet with a broken cell; the phone shows the sentence, locked and unlocked, with no request that writes; a tap sends nothing; Play works; a hold shows the new values on the output; both screens lose the line; the rows have not moved.
+
+Browser (one journey): a file feeds a graphic on air; the lookup breaks with a new name; the output keeps all old values; the line and its button; Take; repair changes all three; again, with the button.
 
 ## Still to prove
 

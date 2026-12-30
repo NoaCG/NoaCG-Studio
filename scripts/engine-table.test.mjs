@@ -57,6 +57,11 @@ test('the engines run oldest first, with the floor among them', () => {
   assert.equal(PLAYOUT_ENGINES.at(-1).chromium, null, 'the current browser row stays last');
 });
 
+test('vMix 30 has its own row, apart from the older vMix versions', () => {
+  assert.equal(PLAYOUT_ENGINES.find((e) => e.id === 'vmix')?.label, 'vMix 27 to 29');
+  assert.equal(PLAYOUT_ENGINES.find((e) => e.id === 'vmix-30')?.chromium, 152);
+});
+
 test('OBS 33 is listed at Chromium 150', () => {
   assert.equal(PLAYOUT_ENGINES.find((e) => e.id === 'obs-33')?.chromium, 150);
 });

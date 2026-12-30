@@ -19,6 +19,7 @@ import {
   appearanceEquals,
   appearanceOf,
   appearanceToSend,
+  asksOtherwise,
   IDENTITY,
   effectiveAdjust,
   geometryLimit,
@@ -220,6 +221,13 @@ export interface CueAdjustState {
  *  differs from what its graphic holds applied. Nothing waits for a graphic nobody adjusted. */
 export function placeWaiting(state: Pick<CueAdjustState, 'send'> | null, applied: AppliedAppearance | null | undefined): boolean {
   return !!state?.send && !appearanceEquals(state.send, applied ?? IDENTITY);
+}
+
+/** Whether a press of the cue would ask for another place, size or style than its graphic holds. Asked of
+ *  what the press carries, since a preset is compared as the preset it is, not as where it came out. */
+export function pressAsksOtherwise(state: Pick<CueAdjustState, 'send' | 'from'> | null, applied: AppliedAppearance | null | undefined): boolean {
+  const own = pressed(state);
+  return !!own && asksOtherwise(own, applied);
 }
 
 /** WHAT A SEND TO ON-AIR GRAPHICS CARRIES for the cue a graphic airs (phase 3): its style as the

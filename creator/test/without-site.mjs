@@ -35,6 +35,7 @@ export async function withoutSite(window) {
   assert.equal(await checked(), line);
   // Nobody is signed in here. With a sign-in the words are the same (studio.test.mjs).
   await window.click('#tostudio');
+  await window.click('#to-studio');
   await window.waitForSelector('#studioplan .bad:has-text("noacg.studio could not be reached. Check the internet connection")', { timeout: 30_000 });
   await window.click('#studioplan button:has-text("Try again")');
   await window.waitForSelector('#studioplan .bad:has-text("noacg.studio could not be reached")', { timeout: 30_000 });

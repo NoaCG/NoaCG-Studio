@@ -48,6 +48,20 @@ test('nothing on air: TAKE takes, and Re-take, Update, Next and Out are grey', (
   assert.equal(v.editingIsLive, false);
 });
 
+test('a Take that may be on air though nothing marks it: Out goes, and nothing else changes (#5062)', () => {
+  const v = verbView(inputs({ published: true, selectedMayBeUp: true }));
+  assert.deepEqual(v.disabled, { retake: true, update: true, next: true, out: false });
+  assert.equal(v.take.space, 'take');
+});
+
+test('a held folder with a Take that may be on air: Out goes, and nothing else changes (#5078)', () => {
+  const folder = { name: 'Opening', up: false, stepped: false, owesOut: false, step: null, stepBlocked: null, takeBlocked: null, serverMembers: false, staged: true, labelOf: () => '' };
+  const before = verbView(inputs({ published: true, folder }));
+  const v = verbView(inputs({ published: true, folder: { ...folder, mayBeUp: true } }));
+  assert.equal(before.disabled.out, true);
+  assert.deepEqual(v, { ...before, allowed: { ...before.allowed, out: true }, disabled: { ...before.disabled, out: false } });
+});
+
 test('the selected cue on air: TAKE takes it off, and every verb on it is live', () => {
   const v = verbView(inputs({ liveCue: { Strap: 'c1' } }));
   assert.deepEqual(v.take, { space: 'take-off', disabled: false, title: 'Take this cue off' });

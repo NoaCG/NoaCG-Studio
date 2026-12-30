@@ -218,7 +218,9 @@ client; it is the only place the two vocabularies meet.
 
 1. **Sources → + → Browser**.
 2. For the cloud output: paste the `…/output?production=<slug>` URL.
-   For an exported overlay: tick **Local file** and pick the `.html`.
+   For one exported graphic: drag its `.html` into OBS. It fits itself to OBS's canvas, so skip
+   step 3. For new words, export again and choose the new file under **Local file**.
+   From the overlay's zip: tick **Local file** and pick the `.html`.
 3. Set **Width** and **Height** to the graphic's own resolution (1920 × 1080 unless you chose
    otherwise), and **FPS** to your channel's.
 4. Leave the background alone — the page is already transparent.
@@ -246,15 +248,17 @@ OBS-specific notes (the dock, local-file and refresh behaviour below was measure
   load: for those, tick **"Refresh browser when scene becomes active"**, and OBS reloads the page
   as the scene goes on program. The cloud output and a relay-driven source wait for a command
   instead of playing by themselves.
-- An exported overlay package ships a **local relay + launcher**: double-click
+- The overlay's zip ships a **local relay + launcher**: double-click
   "Start controller.cmd" (Windows) or "start-controller.command" (macOS; Linux
   `./start-controller.sh`). It serves the folder at `http://localhost:<port>/`, opens the
   operator page, and relays every command through an ordered log, which reaches a graphic in
   OBS or vMix whichever page the operator uses. Point the browser source at the graphic ON
   that address (not the file on disk) and operate from the panel. For a production, use the
   addresses the launcher and GETTING-ON-AIR.md list, which end in `?stream=program`: at its plain
-  address every graphic goes on air by itself with sample text. Fully offline, no installs
-  (Windows PowerShell / macOS python3 are OS-bundled).
+  address every graphic goes on air by itself with sample text. Fully offline. Windows needs no
+  install (PowerShell is part of it). A Mac refuses the downloaded launcher at the first double-click
+  and may have to install python3 with Apple's command line tools, so start it once before the show
+  day; GETTING-ON-AIR.md has the steps, and "Move to Trash" is not one of them.
 - **Operate from inside OBS with a Custom Browser Dock** (**Docks → Custom Browser Docks**):
   give it the operator page's address on the relay, for example
   `http://localhost:8787/controller.html`. Two graphics were taken, updated and taken out that
@@ -338,7 +342,8 @@ play clips this way.
   clear, not as the way to end a graphic.
 - **vMix 27 to 29 render with Chromium 115**, below NoaCG's floor of 117 but above everything the
   catalogue uses. vMix leaves no mark on the page, so the playout status names it "Chrome 115";
-  add `&name=vMix` to the output URL to see it by name.
+  add `&name=vMix` to the output URL to see it by name. vMix 30's release notes say Chromium 152,
+  which is above the floor; it is not measured here.
 - **An exported HTML overlay plays its entrance when vMix loads it.** For a live show use the
   output URL, or the export's launcher and relay so its controller can take and out.
 

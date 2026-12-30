@@ -196,7 +196,7 @@ function inspectAnchorCss(template: SpxTemplate, base: BaseValues, keyed: boolea
   const origins = ['transform-origin', '-webkit-transform-origin'];
   const pivot = [...anchorVariables, ...origins, 'transform-box', 'all',
     ...(base.mode === 'svg' ? ['transform', '-webkit-transform', 'translate', 'rotate', 'scale'] : [])];
-  const reason = 'This layer has competing pivot CSS. Its source is preserved.';
+  const reason = 'This layer has competing pivot CSS. The graphic stays as it is.';
   const authored = inspectCss(template.css);
   const rules = matchingRules(authored.rules, node, true);
   const own = rules.find(rule => !rule.nested && rule.selectorText === target);
@@ -204,7 +204,7 @@ function inspectAnchorCss(template: SpxTemplate, base: BaseValues, keyed: boolea
   const motion = parseAnimData(template.js), steps = motion ? allTimelines(motion) : [];
   if (keyed) {
     const consumer = ownedVariableRead(node, [authored, ...embedded], { own, steps });
-    if (consumer) return 'This artwork uses its pivot value in other artwork CSS (' + consumer + '). Its source is preserved.';
+    if (consumer) return 'This artwork uses its pivot value in other artwork CSS (' + consumer + '). The graphic stays as it is.';
     if (base.svgGroupPivot) return null;
   }
   const other = [...rules.filter(rule => rule !== own), ...embedded.flatMap(css => matchingRules(css.rules, node, true))];
@@ -283,7 +283,7 @@ function inspectBaseValues(template: SpxTemplate, selector: string): BaseValues 
   if (!part || nodes.length !== 1) throw new Error('Select one uniquely addressable artwork layer.');
   const node = nodes[0];
   const groupFrame = node.hasAttribute('data-noacg-group') ? { x: Number(node.getAttribute('data-group-x')), y: Number(node.getAttribute('data-group-y')), width: Number(node.getAttribute('data-group-width')), height: Number(node.getAttribute('data-group-height')) } : undefined;
-  if (groupFrame && (Object.values(groupFrame).some(value => !Number.isFinite(value)) || groupFrame.width <= 0 || groupFrame.height <= 0)) throw new Error('This group has no valid transform frame. Its source is preserved.');
+  if (groupFrame && (Object.values(groupFrame).some(value => !Number.isFinite(value)) || groupFrame.width <= 0 || groupFrame.height <= 0)) throw new Error('This group has no valid transform frame. The graphic stays as it is.');
   const placed = placedLines(template.html, template.css)[selector];
   const svg = node.namespaceURI === 'http://www.w3.org/2000/svg' && node.tagName.toLowerCase() !== 'svg';
   const target = placed ? '#' + placed.wrapperId : selector;
@@ -295,7 +295,7 @@ function inspectBaseValues(template: SpxTemplate, selector: string): BaseValues 
   // Panels and ordinary blocks (including Quiz answer rows) use the same guarded
   // flow offset as text. Their existing animation still owns transform.
   const mode = placed ? 'placed' : svg ? 'svg' : left && top ? 'absolute' : ['line', 'panel', 'block'].includes(part.kind) ? 'flow' : null;
-  if (!mode) throw new Error('This layer has no supported base placement. Its source is preserved.');
+  if (!mode) throw new Error('This layer’s place is set by the design, so it cannot be moved here. The graphic stays as it is.');
   const targetNode = doc.querySelector(target)!;
   const marked = svg && !!groupFrame && node.localName === 'g' && node.hasAttribute(SVG_GROUP_PIVOT_ATTRIBUTE);
   const fixedMarker = marked && node.matches(SVG_GROUP_PIVOT_SELECTOR);
@@ -313,10 +313,10 @@ function inspectBaseValues(template: SpxTemplate, selector: string): BaseValues 
     try { const matrix = new DOMMatrix(raw); return !matrix.is2D || Math.abs(matrix.b) > 1e-8 || Math.abs(matrix.c) > 1e-8 || Math.abs(matrix.e) > 1e-8 || Math.abs(matrix.f) > 1e-8; }
     catch { return true; }
   });
-  const axisResizeReason = mixed ? selector + ': its own transform cannot resize along the local axes about the existing pivot exactly. Its source is preserved.' : null;
+  const axisResizeReason = mixed ? selector + ': its own transform cannot resize along the local axes about the existing pivot exactly. The graphic stays as it is.' : null;
   const rotationReason = owned.has('rotation') ? 'Rotation is animated on this layer. Use its animation controls to preserve motion.'
-    : owned.has('transform') ? `${selector} animates a raw transform string, which would replace a base rotation. Its source is preserved.` : null;
-  if (svg && ['xPercent', 'yPercent', 'transform'].some(key => owned.has(key))) throw new Error('This SVG uses an unsupported position channel. Its source is preserved.');
+    : owned.has('transform') ? `${selector} animates a raw transform string, which would replace a base rotation. The graphic stays as it is.` : null;
+  if (svg && ['xPercent', 'yPercent', 'transform'].some(key => owned.has(key))) throw new Error('This SVG uses an unsupported position channel. The graphic stays as it is.');
   // Existing independent transforms are not ours to replace. Our declarations are marked
   // by the readable custom properties, so reopening requires no hidden metadata.
   for (const property of ['translate', 'scale', 'rotate']) {
@@ -413,15 +413,15 @@ function inspectBaseValues(template: SpxTemplate, selector: string): BaseValues 
   }
   const originSet = tracksOn(motion ? allTimelines(motion) : [], targetNode).some(tracks => tracks.transformOrigin?.length)
     || externalWrite(template.js, targetNode, /transformOrigin|transform-origin|--base-anchor-[xy]/);
-  const anchorReason = marked && !fixedMarker ? 'This SVG group has an unrecognized pivot format. Its source is preserved.'
-    : inheritedProperty ? `This artwork inherits a group transform property (${inheritedProperty}). Its source is preserved.`
-    : svgGroupPivot === false ? 'This SVG group has a conflicting pivot owner. Its source is preserved.'
+  const anchorReason = marked && !fixedMarker ? 'This SVG group has an unrecognized pivot format. The graphic stays as it is.'
+    : inheritedProperty ? `This artwork inherits a group transform property (${inheritedProperty}). The graphic stays as it is.`
+    : svgGroupPivot === false ? 'This SVG group has a conflicting pivot owner. The graphic stays as it is.'
     : svg && !groupFrame && !cssSvgAnchor ? 'This SVG member has a transform or source GSAP places independently. Its pivot is preserved.'
-    : originSet && !ownedSvgPivot ? 'This graphic\'s script or animation data sets this layer\'s transformOrigin itself, which would replace an anchor written in CSS. Its source is preserved.'
-    : rival ? `This layer's transform-origin is set by another rule, or measured from another box by transform-box (${rival}), so an anchor written here would not hold. Its source is preserved.`
-    : repeated ? 'This layer\'s own rule declares transform-origin more than once, so an anchor written there would lose to the later one. Its source is preserved.'
-    : /(?:^|;)\s*(?:transform-(?:origin|box)|--base-anchor-[xy])\s*:/.test(targetNode.getAttribute('style') ?? '') ? 'This layer\'s inline style sets its transform-origin, which another rule cannot override. Its source is preserved.'
-    : textMotion ? `${selector} animates Rotation or Scale on its text inside its placed box, which turns about the text's own centre, so no anchor on the box can be its pivot. Its source is preserved.`
+    : originSet && !ownedSvgPivot ? 'This graphic\'s script or animation data sets this layer\'s transformOrigin itself, which would replace an anchor written in CSS. The graphic stays as it is.'
+    : rival ? `This layer's transform-origin is set by another rule, or measured from another box by transform-box (${rival}), so an anchor written here would not hold. The graphic stays as it is.`
+    : repeated ? 'This layer\'s own rule declares transform-origin more than once, so an anchor written there would lose to the later one. The graphic stays as it is.'
+    : /(?:^|;)\s*(?:transform-(?:origin|box)|--base-anchor-[xy])\s*:/.test(targetNode.getAttribute('style') ?? '') ? 'This layer\'s inline style sets its transform-origin, which another rule cannot override. The graphic stays as it is.'
+    : textMotion ? `${selector} animates Rotation or Scale on its text inside its placed box, which turns about the text's own centre, so no anchor on the box can be its pivot. The graphic stays as it is.`
     : null;
   return { selector, target, mode, groupFrame, offsetPosition, scaleReason, axisResizeReason, rotationReason, scaled: placed?.scaled ?? left?.scaled ?? false,
     originX, originY, anchor, anchorReason, cssSvgAnchor: cssSvgAnchor && !anchorReason, svgGroupPivot,
@@ -452,7 +452,7 @@ export function settleSvgOffset(template: SpxTemplate, selector: string, keep = 
   if (!node.hasAttribute('transform')) return unchanged;
   const range = artworkRange(template.html, node), opening = template.html.slice(range.start, range.content);
   const attr = /(\stransform\s*=\s*)(["'])(.*?)\2/;
-  if (!attr.test(opening)) throw new Error('This SVG uses an unsupported transform attribute. Its source is preserved.');
+  if (!attr.test(opening)) throw new Error('This SVG uses an unsupported transform attribute. The graphic stays as it is.');
   // A leading translate takes the offset into its own numbers, so repeated moves stay one translate.
   const changed = opening.replace(attr, (_, lead: string, quote: string, own: string) => {
     const first = own.match(/^\s*translate\(\s*(-?[\d.]+(?:e-?\d+)?)(?:[\s,]+(-?[\d.]+(?:e-?\d+)?))?\s*\)\s*/);
@@ -463,7 +463,7 @@ export function settleSvgOffset(template: SpxTemplate, selector: string, keep = 
   css = setCssDeclaration(css, base.target, '--base-y', transformPrecision(keep.y) + 'px');
   const next = { ...template, html: template.html.slice(0, range.start) + changed + template.html.slice(range.content), css };
   const after = baseValues(next, selector);
-  if (Math.abs(after.x - base.x) > 1e-6 || Math.abs(after.y - base.y) > 1e-6) throw new Error('This SVG base offset cannot move into its transform exactly. Its source is preserved.');
+  if (Math.abs(after.x - base.x) > 1e-6 || Math.abs(after.y - base.y) > 1e-6) throw new Error('This SVG base offset cannot move into its transform exactly. The graphic stays as it is.');
   return { template: next, x: dx, y: dy };
 }
 /** Base values a source edit writes. The anchor (R1.2b.1) is written as a pair, in layer pixels. */
@@ -496,12 +496,12 @@ export function editBase(template: SpxTemplate, selector: string, patch: BasePat
     // Moving its authored coordinates preserves motion instead of writing a CSS
     // translate that GSAP would fold into (and then overwrite in) its own matrix.
     const node = artworkNode(template, selector), tag = node.tagName.toLowerCase();
-    if (!['rect', 'text', 'image', 'circle', 'ellipse'].includes(tag)) throw new Error('Base offsets on this animated SVG shape require a geometry adapter. Its source is preserved.');
+    if (!['rect', 'text', 'image', 'circle', 'ellipse'].includes(tag)) throw new Error('The editor cannot move or resize this kind of animated SVG shape. The graphic stays as it is.');
     const axes = tag === 'circle' || tag === 'ellipse' ? ['cx', 'cy'] : ['x', 'y'];
     const values = axes.map(axis => node.getAttribute(axis) ?? '0');
-    if (values.some(value => !/^-?(?:\d+\.?\d*|\.\d+)$/.test(value))) throw new Error('This SVG uses nonnumeric or multiple placement coordinates. Its source is preserved.');
+    if (values.some(value => !/^-?(?:\d+\.?\d*|\.\d+)$/.test(value))) throw new Error('This SVG uses nonnumeric or multiple placement coordinates. The graphic stays as it is.');
     const matrix = parseTransform(node.getAttribute('transform')), determinant = matrix.a * matrix.d - matrix.b * matrix.c;
-    if (Math.abs(determinant) < 1e-8) throw new Error('This SVG transform is singular. Restore a nonzero scale first.');
+    if (Math.abs(determinant) < 1e-8) throw new Error('This shape is scaled to nothing. Give it a scale above 0 first.');
     const dx = x - base.x, dy = y - base.y;
     const local = [(matrix.d * dx - matrix.c * dy) / determinant, (-matrix.b * dx + matrix.a * dy) / determinant];
     const range = artworkRange(html, node);
@@ -510,7 +510,7 @@ export function editBase(template: SpxTemplate, selector: string, patch: BasePat
     axes.forEach((axis, index) => {
       const value = String(transformPrecision(Number(values[index]) + local[index]));
       const attr = new RegExp('(\\s' + axis + '\\s*=\\s*)(["\'])(.*?)\\2');
-      if (node.hasAttribute(axis) && !attr.test(changed)) throw new Error('This SVG uses an unsupported coordinate attribute. Its source is preserved.');
+      if (node.hasAttribute(axis) && !attr.test(changed)) throw new Error('This SVG uses an unsupported coordinate attribute. The graphic stays as it is.');
       changed = attr.test(changed) ? changed.replace(attr, '$1"' + value + '"') : changed.replace(/\s*\/?>$/, match => ' ' + axis + '="' + value + '"' + match);
     });
     html = html.slice(0, range.start) + changed + html.slice(range.content);
@@ -563,7 +563,7 @@ export function editBase(template: SpxTemplate, selector: string, patch: BasePat
   let js = template.js;
   if (anchored && base.groupFrame && base.mode === 'svg' && !base.svgGroupPivot) {
     const data = losslessAnimData(js);
-    if (!data) throw new Error('This SVG group has no supported pivot initializer. Its source is preserved.');
+    if (!data) throw new Error('This SVG group has no supported pivot initializer. The graphic stays as it is.');
     for (const step of allTimelines(data)) if (step.layers[selector]?.transformOrigin) step.layers[selector].transformOrigin = [{time:0,value:transformPrecision(patch.anchorX!)+'px '+transformPrecision(patch.anchorY!)+'px'}];
     const changed = writeAnimData(js, data); if (!changed) throw new Error('The group pivot initializer cannot be written.'); js = changed;
   }

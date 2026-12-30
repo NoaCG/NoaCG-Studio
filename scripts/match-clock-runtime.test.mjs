@@ -37,6 +37,8 @@ function clock({ down = false, start = '0:00', stopAt = null } = {}) {
     send(value) { el.textContent = value; api.update(value); },
     now: () => now,
     timers: () => timers.size,
+    /** Time passes and no timer runs: a hidden page, or several rows played at once. */
+    late(ms) { now += ms; },
     wait(ms) {
       const until = now + ms;
       for (;;) {
@@ -147,6 +149,25 @@ test('Start pressed at zero leaves the clock stopped, so the next Start is not r
   press(); c.wait(100); assert.equal(c.current.clock, 'stopped');
   reads(c, '0:00');
   assert.equal(c.timers(), 0);
+});
+
+test('a time that arrives after the end, before the last repaint, waits for Start (#4872)', () => {
+  for (const [opts, next, runs] of [[{ down: true, start: '0:30' }, '0:45', '0:44'], [{ stopAt: '0:30' }, '0:10', '0:11']]) {
+    for (const value of [next, `${next}@/0:30/${next}~bella`, `${next}@0z1/0:30/${next}~bella`]) {
+      const c = clock(opts);
+      const press = () => { c.current.clock = 'running'; c.start(); };
+      press(); c.wait(500); c.late(40_000);
+      c.send(value); reads(c, next, value);
+      assert.equal(c.current.clock, 'stopped', 'Start is offered');
+      assert.equal(c.timers(), 0);
+      c.wait(5000); reads(c, next, value);
+      press(); c.wait(1000); reads(c, runs);
+    }
+    const c = clock(opts);
+    c.start(); c.late(10_000);
+    c.send(next); c.wait(5000);
+    reads(c, opts.down ? '0:40' : '0:15', 'one that has not ended runs on from the typed time');
+  }
 });
 
 test('one paint that throws costs that repaint, not the clock', () => {

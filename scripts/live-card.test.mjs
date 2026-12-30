@@ -1,14 +1,18 @@
-// guards: src/control/liveCard.ts
+// guards: src/control/liveCard.ts, src/control/cardWords.ts
 //
 // THE LIVE CARD'S LAYOUT (#4685): which buttons and figures stand beside which team's name, what a
 // button says there, and what a name and a figure read. The same layout over every catalog graphic and
 // starter pack is scripts/live-controls-catalog.test.mjs.
 
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import './lib/tsResolve.mjs';
 
-const { cardFigure, cardNameParts, cardTeamNames, liveCardLayout } = await import('../src/control/liveCard.ts');
+const { cardShape, liveCardLayout } = await import('../src/control/liveCard.ts');
+const words = await import('../src/control/cardWords.ts');
 const { arrangeControls } = await import('../src/control/controlModel.ts');
 
 const field = (key, label, kind = 'text') => ({ key, label, kind, defaultValue: '' });
@@ -105,30 +109,65 @@ test('a one-press pick stays whole in its section', () => {
   assert.deepEqual(l.sections.flatMap((s) => s.controls.map((c) => c.control.button.event)).sort(), ['goal1', 'start']);
 });
 
-test('a team reads its own name, its declared title when that is empty, and both when two are the same', () => {
-  const teams = [{ nameField: 'f0', title: 'Short name 1' }, { nameField: 'f2', title: 'Short name 2' }];
-  assert.deepEqual(cardTeamNames(teams, { f0: ' NPI ', f2: 'TIM' }), ['NPI', 'TIM']);
-  assert.deepEqual(cardTeamNames(teams, { f0: '', f2: 'TIM' }), ['Short name 1', 'TIM']);
-  assert.deepEqual(cardTeamNames(teams, { f0: 'TIM', f2: 'tim' }), ['Short name 1: TIM', 'Short name 2: tim']);
-  assert.deepEqual(cardTeamNames(teams, null), ['Short name 1', 'Short name 2']);
-  assert.deepEqual(cardTeamNames([{ nameField: 'constructor', title: 'A' }], {}), ['A']);
-});
+/** The words as the production page has them, as the exported controller's page script declares them, and as
+ *  that script comes out of the production build (Vite's own rolldown, minified), in a bare context. */
+const fromPage = (js) => {
+  const context = vm.createContext({});
+  vm.runInContext(js, context);
+  // Back into this realm, where deepEqual knows its arrays.
+  const own = (fn) => (...args) => JSON.parse(JSON.stringify(fn(...args)));
+  return Object.fromEntries(Object.entries(context.cardWords).map(([k, fn]) => [k, own(fn)]));
+};
+async function builtWords() {
+  const root = new URL('..', import.meta.url);
+  const fromVite = createRequire(createRequire(fileURLToPath(new URL('package.json', root))).resolve('vite'));
+  const { rolldown } = await import(pathToFileURL(fromVite.resolve('rolldown')).href);
+  const bundle = await rolldown({ input: fileURLToPath(new URL('src/control/cardWords.ts', root)), transform: { target: 'es2017' } });
+  const { output } = await bundle.generate({ format: 'es', minify: true });
+  await bundle.close();
+  return import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString('base64')}`);
+}
 
-test('two names that begin alike are cut where they differ, at a word', () => {
-  const read = (...names) => cardNameParts(names).map(({ start, end }) => [start, end]);
-  assert.deepEqual(read('Northview Basketball Blue', 'Northview Basketball Gold', 'Harbour City'), [['Northview Basketball', ' Blue'], ['Northview Basketball', ' Gold'], ['Harbour City', '']]);
-  assert.deepEqual(read('Northview Blue', 'Northview Blues'), [['Northview', ' Blue'], ['Northview', ' Blues']]);
-  assert.deepEqual(read('Player 1: SAM', 'player 2: SAM'), [['Player', ' 1: SAM'], ['player', ' 2: SAM']]);
-  assert.deepEqual(read('Mannheim-Red Eagles', 'Mannheim-Blue Eagles'), [['Mannheim-', 'Red Eagles'], ['Mannheim-', 'Blue Eagles']]);
-  assert.deepEqual(read('Featherstonehaugh', 'Featherstonelow'), [['Featherstone', 'haugh'], ['Featherstone', 'low']]);
-  assert.deepEqual(read('Team\u{1F534}', 'Team\u{1F535}'), [['Team', '\u{1F534}'], ['Team', '\u{1F535}']]);
-  assert.deepEqual(read('Tigers', 'Timber', 'New York'), [['Tigers', ''], ['Timber', ''], ['New York', '']]);
-  assert.deepEqual(read('Northview', 'Northview United'), [['Northview', ''], ['Northview', ' United']]);
-  assert.deepEqual(read('Same Name', 'Same Name'), [['Same Name', ''], ['Same Name', '']]);
-});
+for (const [name, cardWords] of [['the module', words.cardWords], ['the page script', fromPage(words.CARD_WORDS_PAGE_JS)], ['the built page script', fromPage((await builtWords()).CARD_WORDS_PAGE_JS)]]) {
+  test(`${name}: a team reads its own name, its declared title when that is empty, and both when two are the same`, () => {
+    const teams = [{ nameField: 'f0', title: 'Short name 1' }, { nameField: 'f2', title: 'Short name 2' }];
+    assert.deepEqual(cardWords.teamNames(teams, { f0: ' NPI ', f2: 'TIM' }), ['NPI', 'TIM']);
+    assert.deepEqual(cardWords.teamNames(teams, { f0: '', f2: 'TIM' }), ['Short name 1', 'TIM']);
+    assert.deepEqual(cardWords.teamNames(teams, { f0: 'TIM', f2: 'tim' }), ['Short name 1: TIM', 'Short name 2: tim']);
+    assert.deepEqual(cardWords.teamNames(teams, null), ['Short name 1', 'Short name 2']);
+    assert.deepEqual(cardWords.teamNames([{ nameField: 'constructor', title: 'A' }], {}), ['A']);
+  });
 
-test('a figure the page does not know is a dash, never a number', () => {
-  assert.equal(cardFigure('f1', { f1: '0' }), '0');
-  for (const values of [null, {}, { f1: '' }]) assert.equal(cardFigure('f1', values), '–');
-  assert.equal(cardFigure('toString', {}), '–');
+  test(`${name}: two names that begin alike are cut where they differ, at a word`, () => {
+    const read = (...names) => cardWords.nameParts(names).map(({ start, end }) => [start, end]);
+    assert.deepEqual(read('Northview Basketball Blue', 'Northview Basketball Gold', 'Harbour City'), [['Northview Basketball', ' Blue'], ['Northview Basketball', ' Gold'], ['Harbour City', '']]);
+    assert.deepEqual(read('Northview Blue', 'Northview Blues'), [['Northview', ' Blue'], ['Northview', ' Blues']]);
+    assert.deepEqual(read('Player 1: SAM', 'player 2: SAM'), [['Player', ' 1: SAM'], ['player', ' 2: SAM']]);
+    assert.deepEqual(read('Mannheim-Red Eagles', 'Mannheim-Blue Eagles'), [['Mannheim-', 'Red Eagles'], ['Mannheim-', 'Blue Eagles']]);
+    assert.deepEqual(read('Featherstonehaugh', 'Featherstonelow'), [['Featherstone', 'haugh'], ['Featherstone', 'low']]);
+    assert.deepEqual(read('Team\u{1F534}', 'Team\u{1F535}'), [['Team', '\u{1F534}'], ['Team', '\u{1F535}']]);
+    assert.deepEqual(read('Tigers', 'Timber', 'New York'), [['Tigers', ''], ['Timber', ''], ['New York', '']]);
+    assert.deepEqual(read('Northview', 'Northview United'), [['Northview', ''], ['Northview', ' United']]);
+    assert.deepEqual(read('Same Name', 'Same Name'), [['Same Name', ''], ['Same Name', '']]);
+  });
+
+  test(`${name}: a figure the page does not know is a dash, never a number`, () => {
+    assert.equal(cardWords.figure('f1', { f1: '0' }), '0');
+    for (const values of [null, {}, { f1: '' }]) assert.equal(cardWords.figure('f1', values), '–');
+    assert.equal(cardWords.figure('toString', {}), '–');
+    assert.deepEqual([cardWords.figureClass('0', '7'), cardWords.figureClass('0', '1500'), cardWords.figureClass('100000', '1234567')], ['', ' small', ' long tiny']);
+  });
+}
+
+test('the card\'s shape comes from its layout alone', () => {
+  const shape = (l, cues = {}) => cardShape(l, { namedPlays: false, namedCue: false, ...cues });
+  const teams = layout(PRESSES, HOCKEY);
+  assert.deepEqual(shape(teams), { shape: 'band', many: false, cells: false, columns: [null, null], bare: 2, beside: true });
+  assert.equal(shape(teams, { namedPlays: true }).shape, 'stack');
+  assert.equal(shape(teams, { namedCue: true }).shape, 'stack');
+  const line = layout([1, 2, 3].map((n) => button(`e${n}`, `Go ${n}`, 'Steps')), [field('f0', 'Title')]);
+  assert.deepEqual([shape(line).shape, shape(line).many, shape(line, { namedCue: true }).shape], ['line', false, 'line']);
+  assert.equal(shape(layout([1, 2, 3, 4, 5, 6, 7].map((n) => button(`e${n}`, `Go ${n}`, 'Steps')), [field('f0', 'Title')])).many, true);
+  const table = layout([], [1, 2].flatMap((n) => [field(`n${n}`, `Team ${n}: name`), field(`p${n}`, `Team ${n}: points`, 'number')]));
+  assert.deepEqual([shape(table).cells, shape(table).columns], [true, null]);
 });

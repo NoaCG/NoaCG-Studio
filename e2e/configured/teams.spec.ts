@@ -1348,7 +1348,7 @@ test.describe('team designs: one copy of each design per production', () => {
         const m = await __noacgImport('/src/model/shows.ts');
         const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
         const pick = Object.values(CATALOG).flat().find((v) => v.name === 'Hairline')!;
-        const draft = mergeDraft(initialDraft(), { variantId: pick.id, lines: pick.suggestedLines.map((l) => ({ ...l })), zone: null, logoEnabled: null, animation: { presetId: null, outPresetId: null }, paletteId: null, customPalette: null, fontId: null });
+        const draft = mergeDraft(initialDraft(), { variantId: pick.id, lines: pick.suggestedLines.map((l, i) => (i ? { ...l } : { ...l, sample: 'Maija Virta' })), zone: null, logoEnabled: null, animation: { presetId: null, outPresetId: null }, paletteId: null, customPalette: null, fontId: null });
         const base = await formatTemplate(buildDraftTemplate(pick, draft));
         const { show, error } = m.createShowNamedChecked(name);
         if (error) throw new Error(error);

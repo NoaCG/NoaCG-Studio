@@ -11,7 +11,7 @@ export function selectionGroupBox(parts: RenderedPart[]): GroupBox {
   const space = parts[0]?.parentSpace;
   if (!space || !space.every(Number.isFinite) || parts.some(part => !part.parentSpace || part.parentSpace.some((value, index) => Math.abs(value - space[index]) > 1e-6))) throw new Error('Group artwork in the same measured parent coordinate space.');
   const [a, b, c, d, e, f] = space, determinant = a * d - b * c;
-  if (Math.abs(determinant) < 1e-12) throw new Error('This parent transform is singular. Restore a nonzero parent scale before grouping.');
+  if (Math.abs(determinant) < 1e-12) throw new Error('The artwork around this is scaled to nothing. Give it a scale above 0 before grouping.');
   const points = parts.flatMap(part => {
     if (!part.corners?.length) throw new Error('Wait for the selected artwork to be measured before grouping.');
     return part.corners.map(point => ({ x: (d * (point.x - e) - c * (point.y - f)) / determinant, y: (-b * (point.x - e) + a * (point.y - f)) / determinant }));

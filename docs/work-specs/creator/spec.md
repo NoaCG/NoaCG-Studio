@@ -155,7 +155,8 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 - Making a picture is never counted as looking at the graphic.
 - The agent is told that setup, sign-in to NoaCG and saving are not its task in Creator, so that it does
   not stop to ask about them. A question about the web says so in plain words.
-- A message written while the agent works waits and goes out afterwards. The person can take it back.
+- A message written while the agent works waits and goes out afterwards. The person can take it back. What waits when
+  Stop is pressed, or when the agent fails, goes only when the person sends it.
 - Several parts, also of different graphics, can be pointed at in one message.
 - The color of a selected text can be changed by hand, beside the text, typeface and size.
 - A project and a graphic can be renamed and removed by hand. Removing a graphic is a step of undo.
@@ -316,7 +317,7 @@ with a real one or on Windows:
 - After "Don't allow" Antigravity ends without a word. The window now says that it stopped at the no,
   and offers to go on without it.
 - A message sent right after Stop, during the check, waited until the person sent it once more. It now
-  goes out by itself, before what waited from earlier.
+  goes out by itself. What waited from earlier stays until the person sends it.
 - Antigravity's own picture needed a question, see [the feature list](features.md).
 - "Ask me questions first" gave a plain list with Claude Code, without buttons. The note to the agent now
   asks for its own question tool.
@@ -341,8 +342,8 @@ changed since then, and checked only with a stand-in agent:
   nothing. The window now looks after every step of the agent, and says in a few words what it does.
 - A press beside the text of the message went nowhere, and what was typed after it was lost.
 - After the sign-in to NoaCG Studio the window showed what the command says, with the account's address and
-  the start of its key. It was only on the screen, in no file and in no conversation. The window now says
-  "Signed in", and nothing of that text leaves the part that runs the command.
+  the start of its key. It was only on the screen, in no file and in no conversation. Nothing of that text
+  leaves the part that runs the command any more. The address alone stands in "Add to Studio", see below.
 - Tables in answers read as tables, an export says that the file is there, and a warning with words for
   programmers is folded away.
 
@@ -408,7 +409,8 @@ Still to come: the other two agents, dictation on a real Windows and macOS, and 
   again when its files change, and Stop, Update and Next are dimmed after Stop.
 - A cue that only shows a graphic goes by the graphic's name when `rundown.json` gives it no `label`. Every other
   kind of cue needs one. "Add to Studio" names the cues that still say a text which was replaced in their graphic.
-- Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and
+- A row that a person chose is matched by the name in it, and by its number only when two have that name or the
+  name was corrected. A row that is gone or doubled changes nothing, and
   a text that a person changed by hand stays through a refresh.
 - Templates, packs and earlier projects become graphics through the same bridge as `noacg scaffold`, so
   they need the internet. An earlier project stays where it is, and Creator makes a new one from it.
@@ -513,7 +515,10 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   the changed graphics are checked, and "Go on with it" takes the work up. Claude Code finished two graphics so.
 - Claude Code tries again for more than two minutes when the network is gone, and then calls it a server error, which
   the chat told as "too busy". It is told as a lost connection now. Meanwhile the line above the message says
-  that it waits for the internet connection, or that nothing was heard for some minutes.
+  that it waits for the internet connection, or that nothing was heard for some minutes. Below that it says for how
+  long the agent works, without the time in which it waited for an answer, and which graphic changed last. Creator looks
+  at the files every five seconds for this, because Antigravity can write for minutes without a word. A file that
+  changed counts as a sign of life.
 - A Stop pressed in the instant after sending, before the agent had the message, was lost. Found after about
   2,400 jobs.
 - A message sent in the instant before its project or the window was closed could start an agent after everything
@@ -585,7 +590,12 @@ Three versions and upright video worked. The repairs after it:
 - "Refresh" kept old scores when the agent had filled the list in its own way, with names in capitals or a dash for an
   empty cell: Creator took every difference for a change by hand. Now it writes down what a person really wrote into a
   connected graphic (`hand` in `material/data.json`), and only that stays.
-- **Picture (PNG)**, under "Add to Studio" and "Other ways": the graphic as it stands on the picture, with the values that
+- **Export** is the one button for everything that leaves Creator. It opens a panel with the places at the side: NoaCG
+  Studio, SPX, CasparCG, OGraf, a picture, a stinger for a transition, and the NoaCG package. A place that has nothing
+  to take is not there, only NoaCG Studio stays and says why a graphic made elsewhere cannot go. The panel opens where
+  something went last, in every project. An adding that Studio has not confirmed and a stinger with news come before
+  that. Studio is asked about the account only when its place is open.
+- **Picture (PNG)**, under "Export": the graphic as it stands on the picture, with the values that
   were typed and the buttons that were pressed since the last Play, in its full size and with a transparent background. It
   is a backup without NoaCG, and something to show for an approval. It is `noacg screenshot --background transparent`, so
   an agent can save the same picture when it is asked.
@@ -656,6 +666,55 @@ Three versions and upright video worked. The repairs after it:
 - **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
   along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
   to find it again later.
+- **Words typed below a picture stay with the project (29 December).** They were gone when the project was opened again,
+  without a word. Now they come back in the same boxes and on the picture. They are kept beside the project, not in its
+  files, so nothing is checked, undone or loaded again because of them, and the files stay what the agent made. The rules:
+  - What counts is a value that a person typed or chose in a box, and the rows of a list. A score that a button made, a
+    running clock and a loaded entry do not count. Of a field that was typed in, whatever was sent later counts too: 5
+    typed and 2 pressed is 7. A clock comes back with the time that it was set to. "Clear all" of a table counts once it
+    is sent.
+  - Each letter is kept at once, so also the words of a box that was not left when the project or Creator closes.
+  - A field whose value in the files changed meanwhile, by an agent, an undo or a spreadsheet, shows what the files say.
+  - "Add to Studio" takes them along as before, also when their picture was not on the screen since the project was opened,
+    and still names the graphics where they do not go along.
+  - The words of versions go with the version that is chosen, and come back with the undo of that choice, as long as the
+    project stays open.
+  - A full disk is said, and the words are written with the next ones, or when the project or Creator closes.
+  - Known limits: Undo does not take back what was typed, an agent does not see it, and words typed for a graphic that was
+    made elsewhere stay only until Creator closes. Where an agent renames the folder of a graphic or a field, the words of
+    it are gone. A graphic that was removed and made again under the same name gets its words back.
+- **Getting an agent (29 December).** "Install" opens the steps for this computer: where to paste, the line that the
+  makers publish for their own program, with "Copy", and what comes after it. Creator runs nothing itself. It also looks in
+  the folders where those installers put their programs, and "Look again" asks the computer for its folders afresh,
+  because a program that is open already does not hear of a new PATH. The rows of Codex and Antigravity ask for the
+  program for the terminal: their desktop apps do not bring it. Antigravity signs in with "agy login", which opens the
+  browser itself and takes work accounts too; a version before 1.5.28 gets the older way with a code. Without Google Chrome and Microsoft Edge the first screen says that one of them is needed. In a project without
+  an agent the chat has one sentence and one button.
+- **The way to OBS (29 December).** "Open in Studio" opens the rundown with the playout panel and its OBS steps open, where
+  "Publish" and the link are (`#/production/<id>/obs`). Its button stands right below "Added". It publishes nothing. A reload shows the page as ever.
+- **Before something goes to Studio (29 December).**
+  - "Not finished" stands above the button for a graphic whose agent was stopped or ended early, in the words of the
+    canvas. It can be added all the same. What counts is the newest message that changed the graphic and was not undone.
+    A version that is chosen keeps the mark of the message that made it.
+  - An update names a field that got another title or another kind while cues in Studio hold a value for it: "Home" is
+    now "Away". A cue finds its value by the field's id alone, so it would show under the new meaning. Nothing is stopped
+    and no value is changed. It is said once more after "Added". Two kinds of text are the same kind, and a field that
+    became a button counts as one that is gone. Where the cues cannot be known, as in another rundown with the same
+    graphic, it is said too.
+  - The account that is signed in to NoaCG Studio is named, with "Change account" and "Sign out". The address goes from
+    the command to that list and into no file, log or conversation. The account of now stays until another one has signed
+    in. Both wait while an adding has no answer, because only the same sign-in can find it again. The rundown that was
+    used last is offered only to the account that it belongs to, where that is known.
+- **The cues of a graphic (29 December).** A graphic with several cues in `rundown.json` has them in one line under its
+  picture. A press plays that cue: the values in the graphic's files, those of the cue over them, and the shared ones of
+  `data` and `bindings` over both, as a new production does. Nothing is written. The boxes below keep what is in them
+  and are pale meanwhile, and only they go to Studio as typed words. Play, Update, Stop, a new word in a box, or the same
+  cue pressed once more ends it, and so does a new load of the graphic. A PNG and a stinger have the words that are on
+  the picture. Not yet: changing the words of a cue there, cues of graphics that were made elsewhere, and the values
+  that a spreadsheet of the show gives a cue in Studio. A graphic with one cue has no line.
+- **A table without a column for a text (29 December).** When a person connects a table to a graphic, a line names the
+  texts that it has no column for, once: the sample text of a design would stand on air beside the words of the table.
+  Nothing is guessed. Not named are empty fields, colors and pictures, and what the person typed below the picture.
 - **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
   only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
   first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole

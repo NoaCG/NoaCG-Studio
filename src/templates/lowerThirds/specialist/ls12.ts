@@ -27,7 +27,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 import { keepWordsWholeCss } from '../../shared/standard';
 import { keepWordsFitJs } from '../../shared/keepWords';
@@ -239,7 +239,9 @@ ${
 }
 
 /* A long handle comes down in size before it breaks in two; the layout keeps its measure. */
-${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}
+
+${emptiedLinesCss(['.lower-third-footrow'])}`,
       runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
       hasAccent: true,
     };

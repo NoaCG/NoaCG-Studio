@@ -4,7 +4,8 @@
 // scripts/controller-pins.test.mjs runs it in Node.
 //
 // The controller airs only the cues the export emitted (showExport.ts: a graphic cue of the pool
-// with prepared values), so a chip is drawn only for those, in pin order. Everything else pinned is
+// with prepared values), so a chip is drawn only for those, in pin order, and not for one whose Play is on
+// its graphic's live card (./controllerCards.ts, #4685). Everything else pinned is
 // left out by name with its reason, never redirected to something else (D3): a folder does not
 // travel, a live candidate cue's Take would send its prepared values (E7.1), and the rest cannot
 // air there either. A pin whose target is gone has nothing to name and is dropped.
@@ -38,6 +39,7 @@ export function controllerPins(
   cues: readonly ShowCue[],
   folders: readonly ShowFolder[],
   emitted: ReadonlySet<string>,
+  onCard: ReadonlySet<string> = new Set(),
 ): ControllerPins {
   const pinCues: string[] = [];
   const pinsLeftOut: PinLeftOut[] = [];
@@ -48,7 +50,7 @@ export function controllerPins(
       continue;
     }
     if (emitted.has(pin.id)) {
-      pinCues.push(pin.id);
+      if (!onCard.has(pin.id)) pinCues.push(pin.id);
       continue;
     }
     const cue = cues.find((c) => c.id === pin.id);

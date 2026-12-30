@@ -17,7 +17,7 @@ const logo = { ftype: 'filelist', title: 'Logo', value: '', assetfolder: './imag
 /** The order of an evening, for the show that the very first start opens. */
 export const SHOW = ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you'];
 
-/** What people look for most stands first. `layer`: what may be on air together has layers of its own. */
+/** What people look for most stands first. `layer`: a Take replaces what is up on the same one. */
 export const GRAPHICS = [
   {
     id: 'name', name: 'Name', type: 'lower-third', layer: 20, description: 'Name and title of one person',
@@ -53,20 +53,20 @@ export const GRAPHICS = [
     out: [0.35, { '.corner-low': closesLeft(0, 0.28), '.corner-top': closesLeft(0.12, 0.35) }],
   },
   {
-    id: 'title', name: 'Title', type: 'infographic', layer: 22, description: 'Name of the show, large over the picture',
+    id: 'title', name: 'Title', type: 'infographic', layer: 20, description: 'Name of the show, large over the picture',
     fields: [text('Title', 'The Harbour Hour'), text('Line below', 'Live from the old customs house'), logo],
     in: [1.2, { '.title-top': opens(0, 0.75), '.title-low': opens(0.22, 0.9), '#f0': rises(0.25, 0.95), '#f1': rises(0.5, 1.2), '.title-logo': cut(0.45, 0.95, '100% 0 0 0', '0% 0 0 0') }],
     out: [0.5, { '.title-logo': cut(0, 0.22, '0% 0 0 0', '100% 0 0 0'), '.title-low': closes(0, 0.36), '.title-top': closes(0.1, 0.5) }],
   },
   {
     // Its countdown is NoaCG's own: clock.js, with the buttons in clock.json.
-    id: 'start', name: 'Starting soon', type: 'starting-soon', layer: 5, description: 'Full screen before the show, with a countdown', root: 'starting-soon', clock: [0.88, 0],
+    id: 'start', name: 'Starting soon', type: 'starting-soon', layer: 20, description: 'Full screen before the show, with a countdown', root: 'starting-soon', clock: [0.88, 0],
     fields: [text('Small line', 'Starting soon'), text('Title', 'The Harbour Hour'), { ftype: 'number', title: 'Countdown (minutes)', value: '5' }, logo],
     in: [1.3, { '.starting-soon-box': opens(0, 0.7), '#f0': rises(0.4, 1), '#f1': rises(0.5, 1.2), '.starting-soon-low': moves(0.35, 1.05, 105, 0), '.starting-soon-logo': moves(0.7, 1.3, -105, 0) }],
     out: [0.6, { '.starting-soon-low': moves(0, 0.35, 0, 105), '.starting-soon-logo': moves(0, 0.3, 0, -105), '#f0': moves(0, 0.3, 0, 110), '#f1': moves(0, 0.34, 0, 110), '.starting-soon-box': closesLeft(0.2, 0.6) }],
   },
   {
-    id: 'end', name: 'Thank you', type: 'starting-soon', layer: 5, description: 'Full screen after the show',
+    id: 'end', name: 'Thank you', type: 'starting-soon', layer: 20, description: 'Full screen after the show',
     fields: [text('Title', 'Thank you for watching'), text('Line below', 'Next time: Thursday at 19.00'), logo],
     in: [1.2, { '.end-box': opens(0, 0.7), '#f0': rises(0.4, 1.1), '.end-low': moves(0.35, 1.05, 105, 0), '#f1': rises(0.6, 1.2), '.end-logo': moves(0.6, 1.2, -105, 0) }],
     out: [0.6, { '.end-low': moves(0, 0.35, 0, 105), '.end-logo': moves(0, 0.3, 0, -105), '#f0': moves(0, 0.34, 0, 110), '.end-box': closesLeft(0.2, 0.6) }],

@@ -1,7 +1,8 @@
 // MEASURE A GRAPHIC IN A FRAME OF ITS OWN (docs/work-specs/playout-adjustments/spec.md, "What is
 // measured, honestly"): a composed document at its own resolution, settled with the values and
 // measured twice 250 ms apart (./settleGraphic.ts `measureGraphic`, qualified by
-// control/cueAdjust.ts `qualifyStep`). Two callers: the production page's background measurer
+// control/cueAdjust.ts `qualifyStep`), a graphic that can only play at the end of its entrance
+// (./walkToRest.ts). Two callers: the production page's background measurer
 // (components/home/measureCue.ts) and an output resolving a Take's preset against its own box
 // (output/placeOnOutput.ts, live-publishing W1).
 //
@@ -19,6 +20,8 @@ let serial = 0;
 export interface Qualify<M> {
   read: (msg: unknown) => M | null;
   step: (first: M | null, m: M, tries: number) => { done: M | null } | { giveUp: true } | { again: M; tries: number };
+  /** The same for a graphic that settled by playing, where the caller can wait longer for it. */
+  played?: Qualify<M>['step'];
   gapMs: number;
 }
 
@@ -59,6 +62,9 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
     ].join(';');
     let first: M | null = null;
     let tries = 0;
+    let ask = qualify.step;
+    /** What an impatient caller would have taken by now: the answer when the cap comes first. */
+    let sofar: M | null = null;
     let asked = -1;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const done = (m: M | null) => {
@@ -68,19 +74,22 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
       iframe.remove();
       resolve(m);
     };
-    const cap = setTimeout(() => done(null), job.capMs);
+    const cap = setTimeout(() => done(sofar), job.capMs);
     const settle = () => {
       asked = ++serial;
-      postPreviewCmd(iframe.contentWindow, { cmd: 'settle', data: JSON.stringify(job.values), id: asked });
+      postPreviewCmd(iframe.contentWindow, { cmd: 'settle', data: JSON.stringify(job.values), id: asked, rest: true });
     };
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== iframe.contentWindow) return;
-      const msg = ev.data as { type?: string; id?: number } | undefined;
+      const msg = ev.data as { type?: string; id?: number; played?: boolean } | undefined;
       if (msg && msg.type === PREVIEW_RESTYLED_TYPE && asked < 0) return settle();
       if (!msg || msg.type !== PREVIEW_BOX_TYPE || msg.id !== asked) return;
       const m = qualify.read(msg);
       if (!m) return done(null);
-      const step = qualify.step(first, m, tries);
+      if (msg.played && qualify.played) ask = qualify.played;
+      const quick = qualify.step(first, m, 0);
+      if ('done' in quick) sofar = quick.done;
+      const step = ask(first, m, tries);
       if ('done' in step) return done(step.done);
       if ('giveUp' in step) return done(null);
       first = step.again;

@@ -1,6 +1,7 @@
-// guards: src/backend/syncController.ts, src/backend/graphicWhenSynced.ts
+// guards: src/backend/syncController.ts, src/backend/graphicWhenSynced.ts, src/backend/readLog.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as readLog from '../src/backend/readLog.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -33,6 +34,7 @@ function controller(timers = [], browser = { navigator: {} }) {
   const noop = () => {};
   const stubs = {
     './config': { isBackendConfigured: () => true },
+    './readLog': readLog,
     './pacing': { focusPassDue: (last, gap, now) => now - last >= gap, backoffDelay: (failures, base, max) => Math.min(max, base * 2 ** (failures - 1)) },
     './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: (message) => (/did not answer/.test(message) ? 'no answer' : message) },
     './auth': { getSignedInUserId: async () => user, subscribeAuth: cb => { auth = cb; }, consumeDeliberateSignOut: () => true },
@@ -201,6 +203,30 @@ test('a pass that failed for another reason waits for its usual triggers', async
   await tick(); h.passes[0].reject(new Error('Browser storage is full'));
   await tick(); assert.equal(h.api.getSyncState().phase, 'error');
   assert.deepEqual(timers.filter((fn) => fn.ms >= 15_000), []);
+});
+
+test('a receipt says whether this browser tries again by itself, and which productions a pass brought in since when (#5059)', async () => {
+  const h = controller(), t0 = Date.now();
+  const pass = async (end) => { const answer = h.api.syncNow(); await tick(); end(h.passes.at(-1)); return answer; };
+  const show = { kind: 'show', id: 'mine', name: 'Mine', message: 'made up' };
+  assert.equal(h.api.syncReadSince('mine', t0), false, 'nothing read yet');
+  assert.equal((await pass((p) => p.reject(new Error('Cloud list(show) failed: made up')))).retrying, false, 'refused: nothing tries again');
+  assert.equal((await pass((p) => p.reject(new Error('The cloud did not answer.')))).retrying, true);
+  assert.equal(h.api.syncReadSince('mine', t0), false);
+  // A finished pass that could not bring this production in, its connection broken or refused.
+  const missed = await pass((p) => p.resolve({ failures: [show] }));
+  assert.deepEqual([missed.completed, missed.retrying], [true, false]);
+  assert.deepEqual(['mine', 'other'].map((id) => h.api.syncReadSince(id, t0)), [false, true]);
+  await pass((p) => p.resolve(result()));
+  assert.equal(h.api.syncReadSince('mine', t0), true);
+  await pass((p) => p.resolve({ failures: [show] }));
+  assert.equal(h.api.syncReadSince('mine', t0), true, 'an earlier read still stands');
+  // A pass counts from its start: one that listed the cloud before `at` may lack what was saved after.
+  const early = h.api.syncNow();
+  await tick(); await new Promise((r) => setTimeout(r, 5));
+  const at = Date.now();
+  h.passes.at(-1).resolve(result()); await early;
+  assert.equal(h.api.syncReadSince('other', at), false);
 });
 
 /** Tabs of one browser: what one posts on a channel the others hear, and one Web Lock each name. */

@@ -14,6 +14,7 @@ const {
   AIR_WAIT_MS,
   LATE_LIMIT_MS,
   aired,
+  armStands,
   armedNext,
   chipLane,
   cleanAfter,
@@ -537,4 +538,13 @@ test('a fire refused because the lane moved on never hides the Take that moved i
   desk.follow();
   assert.equal(desk.arms().A?.cue, 'c', 'the new Take arms the lane');
   assert.deepEqual(fired, []);
+});
+
+test('a missed Out is said only while its cue is up; a missed next cue, and a lane that counts, always (#4860)', () => {
+  const missed = (then) => markMissed(aired(markerEffect({}, 'Goal', 'c1', spec(4, then, 'c2'), 0), 'Goal', 0), 'Goal').Goal;
+  assert.equal(missed('out').phase, 'missed');
+  assert.equal(armStands(missed('out'), true), true);
+  assert.equal(armStands(missed('out'), false), false);
+  for (const then of ['next', 'out-next']) assert.equal(armStands(missed(then), false), true, then);
+  assert.equal(armStands(markerEffect({}, 'Goal', 'c1', spec(4, 'out'), 0).Goal, false), true);
 });

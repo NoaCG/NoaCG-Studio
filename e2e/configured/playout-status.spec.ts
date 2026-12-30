@@ -163,8 +163,9 @@ test('the playout status: quiet until something reports, green when it does, red
   //    it and the open output moves onto that version with no press and no reload. ──
   const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const stored = async () => {
-    const { data } = await admin.from('control_shows').select('output').eq('id', showId).single();
-    return (data?.output as { ver?: { n: number; g: Record<string, string> } }).ver;
+    // The stamp's own column: a publish in parts leaves `output` as it was.
+    const { data } = await admin.from('control_shows').select('published_ver').eq('id', showId).single();
+    return data?.published_ver as { n: number; g: Record<string, string> } | undefined;
   };
   const scorebugBefore = (await stored())!.g['House Scorebug'];
   await addCatalogGraphic(page, showId, 'Hairline');

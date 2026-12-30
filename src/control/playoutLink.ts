@@ -37,6 +37,7 @@ import type { OgrafAction } from './ografVerbs';
 import { OGRAF_NO_PLACE, wholeOgrafSlot } from './ografCues';
 import { ografAddress, ografAddresses } from './ografSetup';
 import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } from '../model/ografItem';
+import { sentNow, type Sent } from './answerOrder';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
@@ -156,6 +157,9 @@ export interface PlayoutSettings {
    *  output goes to, and the browser source's name when it is not `NoaCG <output slug>`. Absent =
    *  OBS is not set up. Pairing saves it with OBS's program scene once OBS answers. */
   obs?: { scene: string; source?: string };
+  /** "OBS via Bridge" is switched off in the Playout panel: the production output's OBS row is neither drawn
+   *  nor read. Kept beside `obs`, whose scene the rundown's cues still need, and which others replace whole. */
+  obsOutputOff?: boolean;
   /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,
    *  and the renderer a new graphic starts on. This browser only, never published. Absent = none. */
   ograf?: { baseUrl: string; rendererId?: string };
@@ -485,6 +489,8 @@ export interface PlayoutResult {
   uncertain?: true;
   /** A named CasparCG Out was not sent: something else plays on the slot now. */
   replaced?: true;
+  /** When a CasparCG or OBS action left this page, for the order of late answers (./answerOrder.ts). */
+  sent?: Sent;
   /** What an OGraf server's answer says besides (`actOgraf`). */
   ograf?: OgrafAnswer;
 }
@@ -747,10 +753,12 @@ async function probeBridge(bridgeUrl: string, slowIsKnown = false): Promise<{
   return probed;
 }
 
-async function probeHealth(bridgeUrl: string): Promise<{
+async function probeHealth(bridgeUrl: string, timeoutMs = BRIDGE_TIMEOUT_MS): Promise<{
   unreachable: PlayoutResult | null; features: BridgeFeature[]; timedOut?: boolean;
+  /** Nothing listens on that address: no connection, and no permission in the way. */
+  absent?: boolean;
 }> {
-  const health = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS);
+  const health = await callBridge(bridgeUrl, '/health', null, timeoutMs);
   if ('http' in health) {
     const { agent, v, features, version } = health.body ?? {};
     if (agent === 'noacg-bridge' && typeof v === 'number' && v >= MIN_PLAYOUT_V) {
@@ -763,7 +771,8 @@ async function probeHealth(bridgeUrl: string): Promise<{
   }
   const unreachable = await unreachableBridge(bridgeUrl, health);
   // A request held up by the permission prompt says nothing of a slow Bridge.
-  return { unreachable, features: [], timedOut: 'timedOut' in health && unreachable.state !== 'permission' };
+  const asked = unreachable.state !== 'permission';
+  return { unreachable, features: [], timedOut: asked && 'timedOut' in health, absent: asked && 'networkError' in health };
 }
 
 function outdatedBridge(bridgeUrl: string, version?: string): PlayoutResult {
@@ -1310,10 +1319,12 @@ export async function act(settings: PlayoutSettings, action: PlayoutAction, canS
   // This road names the CasparCG server as its target: a graphic on an OGraf server never takes it.
   if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
   let named = false;
+  let left: Sent | undefined;
   const send = (nameless: boolean) => through(settings, '/act', (features) => {
     if (canSend && !canSend()) return null;
     const sent = nameless || !features.includes('out-guard') ? unnamedOut(action) : action;
     named = sent.verb === 'out' && !!(sent.expectedInstance ?? sent.expectedCue);
+    left = sentNow(casparAt(settings));
     return { action: sent };
   }, 'act', verify);
   let reply = await send(false);
@@ -1322,8 +1333,11 @@ export async function act(settings: PlayoutSettings, action: PlayoutAction, canS
     currentBridges.delete(settings.agentUrl);
     reply = await send(true);
   }
-  return reply?.result ?? null;
+  return reply ? { ...reply.result, ...(left ? { sent: left } : {}) } : null;
 }
+
+/** One CasparCG server behind one Bridge: the Bridge counts its generations for each apart. */
+const casparAt = (settings: PlayoutSettings) => JSON.stringify([settings.agentUrl, targetOf(settings)]);
 
 /** A CasparCG Out without the names of the playback it means, as a Bridge without `out-guard` takes it. */
 function unnamedOut(action: PlayoutAction): PlayoutAction {
@@ -1335,7 +1349,8 @@ function unnamedOut(action: PlayoutAction): PlayoutAction {
 /** The same, on its way before this returns, also to a Bridge not heard yet: All out's cut of a Take
  *  still out must reach the slot's queue ahead of whatever is taken there next (issue #4694). */
 export async function actAtOnce(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult> {
-  return (await through(settings, '/act', { action }, 'act', undefined, true)).result;
+  const sent = sentNow(casparAt(settings));
+  return { ...(await through(settings, '/act', { action }, 'act', undefined, true)).result, sent };
 }
 
 /** How long the page waits for `/osc`. The Bridge itself sends within 500 ms or refuses unsent;
@@ -2183,6 +2198,14 @@ export interface ObsSceneReading {
   slot?: ObsSlotState;
 }
 
+/** One reading for the production output's OBS row (./obsOutput.ts). */
+export interface ObsOutputReply {
+  result: PlayoutResult;
+  reading?: ObsSceneReading;
+  /** NoaCG Bridge is not running. */
+  noBridge?: true;
+}
+
 const OBS_SETUP_STATES: readonly ObsSetupState[] = ['not-found', 'server-off', 'not-running', 'not-obs', 'password', 'old', 'kicked'];
 
 const obsReplyFields = {
@@ -2298,15 +2321,22 @@ export function obsSourceName(settings: PlayoutSettings, outputSlug: string): st
 }
 
 /** One OBS scene as the Bridge reads it (`/state`), or why it could not be read. */
-async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean }> {
+async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean; noConnection: boolean }> {
   const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
   const { result, body, setup, missing } = readObsReply(settings, call, '/state');
-  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running' };
+  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running', noConnection: 'networkError' in call };
 }
 
-/** What the configured scene holds, and where `source` is in it. */
-export async function readObsScene(settings: PlayoutSettings, scene: string, source: string): Promise<{ result: PlayoutResult; reading?: ObsSceneReading }> {
-  const { result, reply } = await readObsState(settings, scene);
+/** What the configured scene holds, and where `source` is in it. With no connection, `/health` tells a
+ *  Bridge that is not running (`noBridge`) from one that refuses this site, which looks the same here. One
+ *  that connects and says nothing is not asked again: the row says so at once. */
+export async function readObsScene(settings: PlayoutSettings, scene: string, source: string): Promise<ObsOutputReply> {
+  const { result, reply, noConnection } = await readObsState(settings, scene);
+  if (noConnection) {
+    const { unreachable, absent } = await probeHealth(settings.agentUrl, STATE_TIMEOUT_MS * 2);
+    if (absent) return { result, noBridge: true };
+    return { result: unreachable?.state === 'permission' ? unreachable : result };
+  }
   return { result, ...(reply ? { reading: { onProgram: reply.onProgram, slot: reply.slots.find(row => row.source === source) } } : {}) };
 }
 
@@ -2390,15 +2420,16 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
   if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
   if (!canSend()) return null;
   const answered = noteSendStarted();
+  const sent = sentNow(JSON.stringify([settings.agentUrl, obsTarget]));
   try {
     const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
     // No answer may mean it is still working on it, unless the Bridge no longer answers at all:
     // then it is said as not reached, as a CasparCG action is (`throughBridge`).
     if (!('http' in call)) {
       const { unreachable } = await probeHealth(settings.agentUrl);
-      if (unreachable) return unreachable;
+      if (unreachable) return { ...unreachable, sent };
     }
-    return readObsReply(settings, call, '/act').result;
+    return { ...readObsReply(settings, call, '/act').result, sent };
   } finally {
     answered();
   }

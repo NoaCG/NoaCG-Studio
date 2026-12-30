@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -31,11 +31,13 @@ import { libraryKind } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
+import { besideButtons } from './rowClick';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
 import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } from '../../model/showFolders';
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
 import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
+import { cueWords, wordFieldsOf, type CueWords, type WordField } from '../../control/cueWords';
 import { verbWords } from '../../control/panelFeedback';
 import { adjustedSays } from '../../control/cueAdjust';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
@@ -67,11 +69,12 @@ import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
 import { SlotRemaining } from './ClipClock';
+import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
 import { ArmedTag, RowAutoChip } from './CueTiming';
-import { armedNext, readAuto, type CueArms } from '../../control/cueAuto';
+import { armedNext, armStands, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
 import { cueShortcutLabel } from '../../model/cueShortcuts';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
@@ -196,6 +199,7 @@ export default function CueRundown({
   offOutputs,
   offlineItems,
   started,
+  takenAt,
   casparOn,
   vmixOn,
   vmixMediaReady,
@@ -240,6 +244,7 @@ export default function CueRundown({
   removeCue,
   removeCues,
   removeGraphic,
+  removalAsks,
   newFolder,
   newEmptyFolder,
   duplicateCues,
@@ -296,6 +301,8 @@ export default function CueRundown({
   /** The production is started, so a graphic's Take reaches air. Not started, a graphic that is up
    *  plays on this page only and its row says UP, never ON AIR (the program monitor's rule). */
   started: boolean;
+  /** When each graphic on air was taken, by the server's clock, where that is known. */
+  takenAt: ReadonlyMap<string, number>;
   /** The production's CasparCG switch (playout-workflow-simplification AC-4): on, the graphics'
    *  badge names the slot they ride on and the CasparCG add items show; off, a native cue reads
    *  "CasparCG off" and cannot be taken. */
@@ -387,6 +394,8 @@ export default function CueRundown({
   /** Remove the selected cues, in one write, each taken off air first as one removal would be. */
   removeCues: (cueIds: readonly string[]) => Promise<void>;
   removeGraphic: (poolId: string) => Promise<void>;
+  /** A delete that takes something off air asks by itself (home/RemovalQuestion.tsx), so the menu does not. */
+  removalAsks: (what: { cueIds: readonly string[]; sourceId?: string }) => boolean;
   newFolder: (cueIds: readonly string[]) => Promise<void>;
   /** A folder with no cue yet, after every cue (#3382). */
   newEmptyFolder: () => Promise<boolean>;
@@ -509,22 +518,27 @@ export default function CueRundown({
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
-    const out = new Map<string, { key: string; defaultValue: string }[]>();
-    for (const [id, g] of graphicByPoolId) {
-      out.set(
-        id,
-        fieldDescriptors(g.template.fields)
-          .filter((d) => d.kind === 'text' || d.kind === 'lines')
-          .map((d) => ({ key: d.key, defaultValue: String(d.defaultValue ?? '') })),
-      );
-    }
+    const out = new Map<string, WordField[]>();
+    for (const [id, g] of graphicByPoolId) out.set(id, wordFieldsOf(fieldDescriptors(g.template.fields)));
     return out;
   }, [graphicByPoolId]);
   /** The rail, and the list that scrolls inside it. */
   const rail = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  /** Every native cue of a graphic with its words, worked out once a render: they depend on each other. */
+  const graphicWords = new Map<string, Map<string, CueWords>>();
+  const wordsOfGraphic = (poolId: string): Map<string, CueWords> => {
+    let words = graphicWords.get(poolId);
+    if (!words) {
+      const own = cues.filter((c) => c.sourceId === poolId && !isControlCue(c) && typedSummaryOf?.(c) == null);
+      words = cueWords(wordFields.get(poolId) ?? [], own.map((c) => ({ id: c.id, values: takeValues(c, viewOf(typed, c).values) })));
+      graphicWords.set(poolId, words);
+    }
+    return words;
+  };
   /** THE DIM SUMMARY after a row's name: what tells two cues of one graphic apart at a glance - a
-   *  graphic's first words ("Alexandra Riva"), a server item's own name. A graphic with no words (a
+   *  graphic's first words ("Alexandra Riva"), or the values in which cues that read alike differ
+   *  (control/cueWords.ts), a server item's own name. A graphic with no words (a
    *  logo, a picture) falls back to its name, as the old second line did. The find matches it too. */
   const summaryOf = (cue: ShowCue): string => {
     const poolEntry = graphicByPoolId.get(cue.sourceId);
@@ -536,12 +550,7 @@ export default function CueRundown({
       return isOgrafItem(item) ? typedWords || ografGraphicName(item) : item?.name ?? 'missing graphic';
     }
     if (typedWords != null) return typedWords || cueGraphic || '';
-    const shown = takeValues(cue, viewOf(typed, cue).values);
-    return (wordFields.get(poolEntry.id) ?? [])
-      .map((d) => (shown[d.key] ?? d.defaultValue).split('\n')[0].replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-      .slice(0, 2)
-      .join(' · ') || cueGraphic || '';
+    return wordsOfGraphic(poolEntry.id).get(cue.id)?.row || cueGraphic || '';
   };
 
   // ── THE FIND (docs/work-specs/show-control-surfaces/spec.md AC-4): `/` or Ctrl+K puts the caret
@@ -564,7 +573,7 @@ export default function CueRundown({
         cues.map((c) => {
           const v = viewOf(typed, c);
           const f = c.folderId ? rundown.folders.get(c.folderId) : undefined;
-          return { id: c.id, texts: [v.label, summaryOf(c), v.note, f ? folderName(f) : ''] };
+          return { id: c.id, texts: [v.label, summaryOf(c), graphicWords.get(c.sourceId)?.get(c.id)?.first, v.note, f ? folderName(f) : ''] };
         }),
         query,
       )
@@ -1280,9 +1289,10 @@ export default function CueRundown({
           const offline = !!playoutItem && !poolEntry && !!offlineItems?.includes(playoutItem.id);
           const miss = !cueIsLive ? takeMisses[cue.id] : undefined;
           // A TIMED CUE (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1), only where timed cues run: its length and
-          // end, or its own lane's countdown while it is the cue that armed it.
+          // end, or its own lane's countdown while it is the cue that armed it. A missed Out
+          // says so only while its cue is up: a card that left by itself needed none (#4860).
           const lane = cueGraphic ? cueArms?.[cueGraphic] : undefined;
-          const laneArm = lane?.cue === cue.id ? lane : undefined;
+          const laneArm = lane?.cue === cue.id && armStands(lane, cueIsLive) ? lane : undefined;
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
           const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
@@ -1294,9 +1304,16 @@ export default function CueRundown({
           const drop = markFor(row.id);
           /** The channel's tone on the slot, when the rundown has two or more channels. */
           const ch = { 'data-ch': playoutItem && !ografItem ? channelOfCue(cue) : 'output', style: { '--pd-ch': routeTone } as CSSProperties };
+          const press = (e: ReactMouseEvent) => {
+            if (finding) return chooseMatch(cue.id);
+            setRundownNote(null);
+            clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey);
+          };
           return (
             <div
               key={cue.id}
+              onMouseDown={(e) => (finding || e.shiftKey) && besideButtons(e) && e.preventDefault()}
+              onClick={(e) => { if (besideButtons(e)) press(e); }}
               className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? (ografSays || offProgram ? ' up-off' : ' up-here') : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={finding ? 'rundown-find-match' : rowTestId(row)}
               {...(finding && row.id === matchIds[activeAt] ? { 'aria-current': 'true' as const } : {})}
@@ -1339,11 +1356,7 @@ export default function CueRundown({
                 tabIndex={tabStop(row)}
                 // A shift-click extends the selection; it must not also select the text under it.
                 onMouseDown={(e) => e.shiftKey && e.preventDefault()}
-                onClick={(e) => {
-                  if (finding) return chooseMatch(cue.id);
-                  setRundownNote(null);
-                  clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey);
-                }}
+                onClick={press}
                 data-testid="select-cue"
                 aria-current={isSelected ? 'true' : undefined}
               >
@@ -1527,6 +1540,7 @@ export default function CueRundown({
                   NEXT
                 </span>
               ) : null}
+              {cueAirs && !playoutItem && takenAt.has(cueGraphic ?? '') && <OnAirFor since={takenAt.get(cueGraphic ?? '')!} />}
               {timed && (
                 <span className="pd-cue-len" data-testid="cue-length">
                   {/* While the clip is up, the time it has LEFT, counting between readings. */}
@@ -1758,7 +1772,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'range') {
+                        if (armedRemove !== 'range' && !removalAsks({ cueIds: [...range] })) {
                           setArmedRemove('range');
                           return;
                         }
@@ -1776,7 +1790,7 @@ export default function CueRundown({
                   <button
                     role="menuitem"
                     onClick={() => {
-                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue') {
+                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue' && !removalAsks({ cueIds: [cue.id] })) {
                         setArmedRemove('cue');
                         return;
                       }
@@ -1804,7 +1818,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'graphic') {
+                        if (armedRemove !== 'graphic' && !removalAsks({ cueIds: [], sourceId: cue.sourceId })) {
                           setArmedRemove('graphic');
                           return;
                         }

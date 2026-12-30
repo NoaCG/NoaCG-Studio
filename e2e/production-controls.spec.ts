@@ -187,7 +187,11 @@ async function seedPublishedProduction(page: Page, variant?: string) {
     const { createShowNamed, addGraphicToShow, setShowHostedSlug, setShowOutputSlug, loadShows } = await __noacgImport('/src/model/shows.ts');
     const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
     const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
-    const { doc, error } = createGraphic((variant ? variantById(variant)! : variantsFor('lower-third')[0]).create({}), { name: 'Guest Strap' });
+    const { isSamplePerson } = await __noacgImport('/src/control/sampleName.ts');
+    const made = (variant ? variantById(variant)! : variantsFor('lower-third')[0]).create({});
+    // A typed name: a published Take of our own sample asks first (sample-name.spec.ts).
+    const fields = made.fields.map((f) => (typeof f.value === 'string' && isSamplePerson(f.value) ? { ...f, value: 'Maija Virta' } : f));
+    const { doc, error } = createGraphic({ ...made, fields }, { name: 'Guest Strap' });
     if (error || !doc) throw new Error(error ?? 'seed failed');
     const show = createShowNamed('Evening News');
     addGraphicToShow(show.id, doc.template, { graphicId: doc.id });
@@ -1668,6 +1672,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { withPinnedGraphic } = await __noacgImport('/src/model/profile.ts');
     const tpl = variantById('sb03')!.create({});
     // The graphic says how low this score goes (#4083).
     tpl.js = tpl.js.replace('"adjust": { "f1": 1 }', '"adjust": { "f1": 1 }, "min": { "f1": 0 }');
@@ -1678,6 +1683,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     shows.updateShowCue(show.id, fresh0.cues![0].id, { label: 'Kick-off' });
     const card = variantById('sb17')!.create({});
     shows.addGraphicToShow(show.id, card, { graphicId: createGraphic(card, { name: 'Event Card' }).doc!.id });
+    const pool = shows.loadShows().find((s) => s.id === show.id)!.graphics.map((g) => g.name);
+    shows.setShowProfile(show.id, withPinnedGraphic(undefined, pool[1], true, pool));
     const fresh = shows.loadShows().find((s) => s.id === show.id)!;
     return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
   });
@@ -1707,7 +1714,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await goalA.click();
   await expect.poll(() => programEvents().length).toBe(1);
   const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
-  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
+  // What the package prepared rides along, so that a page opened later keeps the score off air too (#5015).
+  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue, prepared: { f1: '0' } });
   await expect(air.locator('#f1')).toHaveText('1', { timeout: 10_000 });
   // The box moved with the press, and the second goal counts from it.
   await expect(ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]')).toHaveValue('1');
@@ -1749,8 +1757,11 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).toHaveClass(/on-air/);
   await playFor(ctl, 6_000);
   await expect(card).toHaveClass(/on-air/);
+  await expect(ctl.getByTestId('live-card-state')).toHaveText('On air');
   await playFor(ctl, 3_000);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
+  await expect(ctl.getByTestId('live-card-state')).toHaveText('Off air');
+  await playFor(ctl, 1_000); // past the hold of a press just after a card went off by itself (#4915)
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 2);
   await expect(card).toHaveClass(/on-air/);
@@ -1763,9 +1774,24 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).toHaveClass(/on-air/);
   await playFor(ctl, 9_000);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
+  await playFor(ctl, 1_000);
   await card.click();
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 3);
+  await playFor(ctl, 9_000);
+  await expect(ctl.getByTestId('live-card-state')).toHaveText('Off air');
+
+  // The per-graphic panel plays it with no cue row, twice: its card says up, and off when its seconds are over.
+  const { graphic } = rows.findLast((r) => (r.msg as { t: string }).t === 'play')!;
+  rows.push({ id: rows.at(-1)!.id + 1, graphic, stream: 'program', msg: { t: 'cue', cue: null } });
+  for (const time of ['once', 'again']) {
+    rows.push({ id: rows.at(-1)!.id + 1, graphic, stream: 'program', msg: { t: 'play' } });
+    await expect(ctl.getByTestId('live-card-state'), time).toHaveText('On air');
+    await playFor(ctl, 5_000);
+    await expect(ctl.getByTestId('live-card-state'), time).toHaveText('On air');
+    await playFor(ctl, 4_000);
+    await expect(ctl.getByTestId('live-card-state'), time).toHaveText('Off air');
+  }
 
   await ctl.close();
   await air.close();
@@ -1821,11 +1847,11 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await goalA.click();
   await expect.poll(() => program(before).length).toBe(1);
   const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue, prepared: { f1: '0' } });
   await expect(f1).toHaveValue('1');
   await f3Row.locator('button.step', { hasText: '+' }).click();
   await expect.poll(() => program(before).length).toBe(2);
-  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' }, cue });
+  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' }, cue, prepared: { f3: '0' } });
   await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
 
   // A press whose send fails writes nothing into the cue: its box keeps the aired figure,
@@ -1868,7 +1894,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before), 'the second press waits for the first').toEqual([]);
   await letPass(ctl, 7_000);
   await expect.poll(() => program(before).length).toBe(1);
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' }, cue });
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' }, cue, prepared: { f1: '0' } });
   await expect(f1).toHaveValue('4');
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(2);
@@ -3328,11 +3354,11 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await expect(ctl.locator('#mode')).toContainText('SHOW');
 
   // THE STACK: one pinned block, above the editor, greyed until its graphic is on air.
-  const block = ctl.locator('#live-stack .live-block');
+  const block = ctl.getByTestId('live-block');
   await expect(block).toHaveCount(1);
-  await expect(block.locator('.lb-name')).toHaveText('House Score');
-  await expect(block.locator('.lb-cue')).toHaveText('not on air');
-  const goalA = block.getByRole('button', { name: '⚡ Goal A' });
+  await expect(block.getByTestId('live-block-name')).toHaveText('House Score');
+  await expect(block.getByTestId('live-card-state')).toHaveText('Off air');
+  const goalA = block.getByRole('button', { name: 'Goal A' });
   await expect(goalA).toBeDisabled();
   expect(
     await ctl.evaluate(() => !!(document.getElementById('live-stack')!.compareDocumentPosition(document.getElementById('editor')!) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -3343,7 +3369,8 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await ctl.locator('.cue', { hasText: 'Score up' }).click();
   await expect(ctl.locator('#editor-events button', { hasText: 'Goal A' })).toHaveCount(0);
   await ctl.locator('#v-take').click();
-  await expect(block.locator('.lb-cue')).toHaveText('Score up', { timeout: 10_000 });
+  await expect(block.getByTestId('live-card-state')).toHaveText('On air', { timeout: 10_000 });
+  await expect(block.locator('.pd-card-cue')).toHaveText('Score up');
   await expect(goalA).toBeEnabled();
 
   // A correction typed into the score's cue and NOT aired: never the base of a pinned press.
@@ -3366,12 +3393,12 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   expect((program()[before + 1].msg as { payload: Record<string, string> }).payload).toEqual({ f1: '2' });
 
   // The ± pair on the pinned block is the editor's partial update, on the pinned graphic.
-  await block.locator('.lb-number[data-field="f3"] button', { hasText: '+' }).click();
+  await block.getByTestId('live-number-f3-up').click();
   await expect.poll(() => program().length).toBe(before + 3);
   expect(program()[before + 2]).toMatchObject({ graphic: 'House Score', msg: { t: 'update', data: { f3: '1' } } });
   // A second quick press waits until the first is answered (#1727). Sends that never reach the relay
   // hold nothing: both failing, one after the other, leave the next press counting from air (1).
-  const plus = block.locator('.lb-number[data-field="f3"] button', { hasText: '+' });
+  const plus = block.getByTestId('live-number-f3-up');
   const held: Route[] = [];
   await ctl.route(`${origin}/relay/send`, (route) => void held.push(route), { times: 2 });
   await plus.click();
@@ -3386,8 +3413,8 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   // The figures the two sends carry: the first failed, so each counts from air.
   const cue = (program().findLast((r) => r.graphic === 'House Score' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   expect(held.map((r) => (r.request().postDataJSON() as { items: { msg: unknown }[] }).items[0].msg)).toEqual([
-    { t: 'update', data: { f3: '2' }, cue },
-    { t: 'update', data: { f3: '2' }, cue },
+    { t: 'update', data: { f3: '2' }, cue, prepared: { f3: '0' } },
+    { t: 'update', data: { f3: '2' }, cue, prepared: { f3: '0' } },
   ]);
   await held[1].abort();
   await expect.poll(() => failures).toBe(2);
@@ -3484,17 +3511,20 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   await expect(ctl.locator('#mode')).toContainText('SHOW');
   const drawn = () =>
     ctl.evaluate(() =>
-      Array.from(document.querySelectorAll('#live-stack button:not(.step), #editor-events button')).map((b) => {
+      Array.from(document.querySelectorAll('#live-stack .pd-action, #editor-events button')).map((b) => {
         const el = b as HTMLButtonElement;
         return [el.textContent, el.disabled || (el.getAttribute('aria-disabled') === 'true' && 'grey'), el.title, el.getAttribute('aria-pressed')].join(' | ');
       }),
     );
   const offAir = 'The graphic is not on air. Take the cue first.';
-  const pinnedOff = ['⚡ Goal A', '⚡ Goal B', '⚡ Clear flag', '⚡ Full time'].map((t) => `${t} | true | ${offAir} | `);
+  const pinnedOff = ['Goal', 'Goal', 'Clear flag', 'Full time'].map((t) => `${t} | true | ${offAir} | `);
   // The quiz's controls, those named in `illegal` greyed because the machine ignores them where it is.
-  const quiz = (pressed: [string, string], illegal: string[] = []) => {
+  // One that waits for a single press names it (#5023).
+  const quiz = (pressed: [string, string], illegal: string[] = [], waits: Record<string, string> = {}) => {
     const said = (name: string, fires: string) =>
-      illegal.includes(name) ? `grey | ${name} does nothing from where the graphic is now, so it is greyed out` : `false | ${fires}`;
+      !illegal.includes(name) ? `false | ${fires}`
+        : waits[name] ? `grey | Press ${waits[name]} first. ${name} waits for it.`
+          : `grey | ${name} does nothing from where the graphic is now, so it is greyed out`;
     return [
       `A | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with A.')} | ${pressed[0]}`,
       `B | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with B.')} | ${pressed[1]}`,
@@ -3515,18 +3545,18 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('.cue', { hasText: 'Question 1' })).toHaveClass(/on-air/, { timeout: 10_000 });
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'], { 'Reveal correct': 'Lock it in' })]);
 
   // Another cue of the graphic selected while this one holds its layer: the controls read and press
   // the one on air, as on the production page.
   await ctl.locator('.cue', { hasText: 'Question 2' }).click();
   await expect(ctl.locator('#ed-name')).toHaveText('Question 2');
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'], { 'Reveal correct': 'Lock it in' })]);
 
   // Locked: what the graphic now takes reads pressable, the rest grey. A grey button still sends,
   // since the output may stand somewhere this page cannot see (NoaCG Bridge moves it off the log).
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'], { 'Audience result': 'Reveal correct' })]);
   const greyPress = rows.length;
   const question1 = (rows.findLast((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Audience result' }).click({ force: true });

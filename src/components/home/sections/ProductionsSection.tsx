@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, setShowHostedSlug, setShowOutputSlug, type Show } from '../../../model/shows';
+import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, clearShowPublication, type Show } from '../../../model/shows';
 import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
 import { isBackendConfigured } from '../../../backend/config';
 import { destinationUrl } from '../../../model/outputSetup';
@@ -8,7 +8,7 @@ import { keptWrite } from '../../../model/keptWrite';
 import { raiseStorageAlert } from '../../../store/storageAlert';
 import { outputPageUrl } from '../../../control/hostedControl';
 import { lastCommandAt, publishedRows, stopPublishing, unpublishForDelete, type PublishedRow } from '../../../control/publishedTidy';
-import { isUnused, lastUse, lastUseText } from '../../../control/publishedUse';
+import { isUnused, lastUse, lastUseText, type Agreed, type StopQuestion } from '../../../control/publishedUse';
 import { installOverlap, installPack, parsePack } from '../../../packs/graphicsPack';
 import { trackEvent } from '../../../backend/events';
 import {
@@ -23,6 +23,7 @@ import { useRouter } from '../../../app/router';
 import { useAuthState } from '../../auth/useAuthState';
 import SignInPrompt from '../../auth/SignInPrompt';
 import { copyLink } from '../copyLink';
+import { StopAnswer, STOP_STEPS } from '../StopPublishing';
 import ProductionExportDialog from '../ProductionExportDialog';
 import GraphicThumb from '../GraphicThumb';
 import RowMenu from '../RowMenu';
@@ -153,6 +154,8 @@ function TeamBands({
  */
 export default function ProductionsSection({
   productions,
+  newName,
+  onNewName,
   onOpen,
   onBrowseGraphics,
   onChanged,
@@ -161,6 +164,10 @@ export default function ProductionsSection({
   focusPackage,
 }: {
   productions: Show[];
+  /** The new production's typed name. Home holds it, because Home takes this section down and puts
+   *  another up: between the dashboard and Productions, and while a library arrives (#4985). */
+  newName: string;
+  onNewName: (name: string) => void;
   onOpen: (p: Show) => void;
   onBrowseGraphics?: (showId: string) => void;
   onChanged: () => void;
@@ -188,7 +195,6 @@ export default function ProductionsSection({
   // Enter, or when Home goes away (../useDeferredEdits); Escape puts the stored name back first.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<{ id: string; message: string } | null>(null);
-  const [newName, setNewName] = useState('');
   const [exportShow, setExportShow] = useState<Show | null>(null);
   // The pack door's state: which file is installing, and the outcome line.
   const [packBusy, setPackBusy] = useState<string | null>(null);
@@ -241,9 +247,11 @@ export default function ProductionsSection({
   const [readAt, setReadAt] = useState(0);
   const [commands, setCommands] = useState<Record<string, string | null>>({});
   const [stopError, setStopError] = useState<{ id: string; message: string } | null>(null);
+  /** The one production being asked about or stopped: no other can be until it ends. */
   const [stopping, setStopping] = useState<string | null>(null);
-  /** "Stop anyway" (#4387): what the server said at the press, put to the person before it stops. */
-  const [stopAsk, setStopAsk] = useState<{ id: string; message: string } | null>(null);
+  /** What the press found, put to the person before anything stops (#5041). */
+  const [stopAsk, setStopAsk] = useState<({ id: string } & StopQuestion) | null>(null);
+  const [stopStep, setStopStep] = useState<string | null>(null);
   const publishedKey = productions.filter((p) => p.hostedSlug).map((p) => p.id).sort().join(',');
   const productionKey = productions.map((p) => p.id).sort().join(',');
   useEffect(() => {
@@ -262,30 +270,30 @@ export default function ProductionsSection({
     return () => { live = false; };
   }, [backendConfigured, user?.id, productionKey, publishedKey]);
   const isPublished = (r: Show) => (published ? published.has(r.id) : !!r.hostedSlug);
-  const stopPublishingPress = (r: Show, agreed: string | null = null) => {
+  const stopPublishingPress = (r: Show, agreed: Agreed | null = null) => {
     setStopError(null);
-    setStopAsk(null);
+    // A yes keeps its question on screen, with what the stop is doing on its button.
+    if (!agreed) setStopAsk(null);
+    setStopStep(agreed ? 'Checking…' : null);
     setStopping(r.id);
     void (async () => {
-      const outcome = await stopPublishing(r.id, agreed)
-        .catch(() => ({ kind: 'refused' as const, message: 'Could not reach the server. Try again.' }));
+      const outcome = await stopPublishing(r.id, { agreed, slug: r.hostedSlug, onStep: (at) => setStopStep(STOP_STEPS[at]) })
+        .catch(() => ({ kind: 'failed' as const, message: 'Could not reach the server. Try again.' }));
+      setStopStep(null);
+      if (outcome.kind !== 'ask') setStopAsk(null);
       if (outcome.kind !== 'stopped') {
         setStopping(null);
-        if (outcome.kind === 'ask') setStopAsk({ id: r.id, message: outcome.message });
+        if (outcome.kind === 'ask') setStopAsk({ id: r.id, ...outcome });
         else setStopError({ id: r.id, message: outcome.message });
         return;
       }
       // The links stay on the server (migration 0040); this record stops claiming a publication.
-      // The audience pair stays on it, as every unpublish leaves it: the join and presenter links
-      // are the same ones the next publish reads back.
-      const { kept } = keptWrite(() => {
-        setShowHostedSlug(r.id, undefined);
-        return { shows: setShowOutputSlug(r.id, undefined), error: null };
-      });
+      const { kept } = keptWrite(() => ({ shows: clearShowPublication(r.id), error: null }));
       setPublished((m) => { if (!m) return m; const next = new Map(m); next.delete(r.id); return next; });
       const failure = await kept;
       setStopping(null);
-      if (failure) setStopError({ id: r.id, message: failure });
+      const said = failure ?? outcome.note;
+      if (said) setStopError({ id: r.id, message: said });
       onChanged();
     })();
   };
@@ -349,7 +357,7 @@ export default function ProductionsSection({
       });
       return;
     }
-    setNewName('');
+    onNewName('');
     onOpen(show);
   };
 
@@ -646,7 +654,7 @@ export default function ProductionsSection({
               { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming(r.id); } },
               // STOP PUBLISHING (#2304): one press; the links come back on the next publish. Offered
               // where Delete is, once the server says the production is published.
-              ...(row && canDelete && stopping !== r.id ? [{ label: 'Stop publishing', icon: <IconStop />, testid: 'stop-publishing', onClick: () => stopPublishingPress(r) }] : []),
+              ...(row && canDelete && !stopping ? [{ label: 'Stop publishing', icon: <IconStop />, testid: 'stop-publishing', onClick: () => stopPublishingPress(r) }] : []),
               { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
                 const result = keptWrite(() => duplicateShowChecked(r.id));
                 const failure = await result.kept;
@@ -696,8 +704,7 @@ export default function ProductionsSection({
       {stopAsk?.id === r.id && (
         <div className="prod-card-stop" role="alert" data-testid="stop-publishing-ask">
           <p>{stopAsk.message}</p>
-          <button className="destructive" onClick={() => stopPublishingPress(r, stopAsk.message)} data-testid="stop-publishing-anyway">Stop anyway</button>
-          <button onClick={() => setStopAsk(null)} data-testid="stop-publishing-cancel">Cancel</button>
+          <StopAnswer ask={stopAsk} step={stopStep} onYes={() => stopPublishingPress(r, stopAsk.agree)} onKeep={() => setStopAsk(null)} testid="stop-publishing" />
         </div>
       )}
 
@@ -885,7 +892,7 @@ export default function ProductionsSection({
           <input
             value={newName}
             placeholder="Production name…"
-            onChange={(e) => setNewName(e.target.value)}
+            onChange={(e) => onNewName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && newName.trim()) void create(); }}
             data-testid="new-production-name"
           />

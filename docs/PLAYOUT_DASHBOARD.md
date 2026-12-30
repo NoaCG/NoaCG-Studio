@@ -576,7 +576,9 @@ contract in `e2e/hosted-control.spec.ts`.
 timed step or a graphic that clears itself can turn TAKE into TAKE OFF, or back, under an operator's
 finger. A click or SPACE made before that, or within 0.7 s after the page drew it, does nothing, and the
 note says why. What the operator's own press asked for never holds the next one, also a Clear or Next
-that ends a card. A panel's key is never held, and Out and All out always go.
+that ends a card, or an edit or Undo that moves a One by one folder's step. A panel's key is never held,
+and Out and All out always go. The exported controller carries the same rule and the same double click
+rule as source (#4915), and SPACE held down there is one press, as here.
 
 ### 2g. The clip clock and the server's word (built 2026-09-28)
 
@@ -768,7 +770,8 @@ name and tooltip say the kind and the graphic in words, "Lower third · Hairline
 `⌀` clears, nothing for Hold; `✎` a cue with an operator note, the note in its tooltip and
 accessible name; an amber `⚠` when a data source its graphic follows has a problem, the source
 named in its tooltip, by the rule the header's Data chip uses), and a dim summary (a graphic's first words, "Alexandra Riva"; a server
-item's own name). Then, in the same place on every row so they read down the list: the ON AIR /
+item's own name). Cues of one graphic whose first words are the same show the values in which they differ instead, a
+choice by its label ("Final, lower player"), and the graphic's name when nothing differs or that value is blank (`src/control/cueWords.ts`). Then, in the same place on every row so they read down the list: the ON AIR /
 UP / PVW tag, the clip's length (a column only when the rundown has a server clip), the **slot**
 (`L20`, or `2-10` for a server cue) and the `⋯`. What the old second line carried is moved, never
 dropped - the kind and the graphic's name are the icon's, the note is the ✎'s, the layer is the
@@ -812,6 +815,33 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
     entry deleted from under it would keep rendering with nothing left able to stop it.
   A removal that destroys typed content asks twice — the pictures graphic carries the uploads
   themselves, so its wording names the count ("Also deletes 3 pictures. Confirm?").
+- **A delete that takes something off air asks first** (#4924, `control/removalAir.ts`,
+  `control/removalRun.ts`), in the status
+  slot, naming what goes: a published graphic that is up and loses the cue that is on air or its last one
+  (#5007), and a CasparCG, OBS, vMix or OGraf server cue that is up. So does a Take not answered yet ("may be on air"). The question
+  takes no focus, so SPACE stays Take. The Out goes before the row does, and one that does not go
+  through keeps the cue. A page that cannot read what is on air says so and sends no Out.
+  A cue of that graphic that stays and was taken meanwhile is not taken off: no Out goes then.
+- **Our own sample name asks once before it airs** (#5073, `control/sampleName.ts`, `control/samplePeople.ts`): a
+  name nobody typed, equal to the design's own and on the catalog's list of made-up people. The row, the pin
+  and the editor say so; the first Take viewers would see asks, on the page, the dock, Operate and the phone.
+  Yes, or the same Take pressed again, sends it. A folder asks once for all it takes, a scene's Ready in its
+  confirm. Agents are told in words. A panel's own buttons, scores and clocks never ask.
+- **A click on a row's marks selects the row** (#5009), a folder's header too: only a row's buttons have
+  another job. A lost click would leave SPACE on the row held before.
+- **A cursor that moves by itself holds the press meant for the row before** (#5014, `control/heldRow.ts`): the
+  held row or folder was removed elsewhere, or a removed row came back. A SPACE or TAKE within 0.7 s says so and
+  does nothing; Out is never held, and picking a row ends the hold. With the removed row's graphic still up, the cursor goes to another cue of
+  that graphic, so Out acts on what is on air. Else it goes to the first cue.
+- **The page claims nothing about air before it has read it** (#5010, `control/airReading.ts`): opened on a
+  published production it says "checking what is on air", and "cannot see what is on air" while offline, while
+  the server does not answer, or after 10 s. Words only. A folder's line "Take: Opening, 3 of 3 on air" goes once
+  none of that Take's cues is on air (`control/folderLine.ts`); one that names a failure stays.
+- **A graphic on air says for how long** (#4925, `control/airSince.ts`), on its row where a clip shows its
+  remaining time: since its last Take, by the server's clock and the Take's own row in the log, so every
+  page says the same after a reload too. What the page cannot know it leaves out: a graphic up on this
+  page only, one that took itself off and came back, and anything a server plays. PROGRAM's heading ends
+  with this computer's time of day, where there is room.
 - The rail's foot is how graphics GET IN: the library picker, `＋ New graphic for this
   production…`, `＋ Add pictures…`. Nothing else belongs there.
 - **An empty rundown's line sits where the first row would** (2026-09-28): "No cues yet" is in
@@ -887,9 +917,14 @@ link), then CasparCG: its switch, the Bridge (Download and Pair when it is missi
 with Load and Unload. Turning CasparCG on never removes the browser source.
 
 **The other links are in Setup › Links…**: the presenter link (private) and the
-audience link with its readable name (public), each marked as such. There is no Unpublish on
-the page: links persist (`control_show_identity`, migration 0040), and a publication costs one
-row.
+audience link with its readable name (public), each marked as such.
+
+**Stop publishing is in the ⋯ beside Publish** (#5031, `home/StopPublishing.tsx`), drawn once the
+production is published. At 480 px and narrower it gives way to a due action such as Publish changes, and Home's
+card still has it. It always asks, naming what is on air and what stops working, and a yes takes
+the graphics off air, waits for an open output and stops (#5041, docs/CLOUD_PLAYOUT.md). The question hangs from the
+header, takes no focus and covers neither Take, Out nor All out. The links persist
+(`control_show_identity`, migration 0040), so the next publish has the same ones.
 
 ## 7b. The live card and its ⚡ actions, in the operator's words
 
@@ -901,7 +936,9 @@ has any, in one write; a graphic without them is a chip in the strip above. Butt
 and keep their places, and Play and Out never share one spot, so a second press on either changes nothing.
 After Unpin a quick next press in the same place does nothing (`strayPress.ts`), because the card below
 has moved up under the pointer. **Edit buttons** opens the arranger under the card, which stays usable.
-The exported control page still draws the blocks this card replaced.
+The exported control page draws the same card, laid out at export (`export/controllerCards.ts`,
+`control/controllerCardsPageJs.ts`), without Pin and Edit buttons: both are fixed in a package. It also
+says what it cannot know, such as "Not answered yet" after a Take whose answer never came.
 
 Two of its controls were unreadable to their first real operator (acceptance pass, 2026-08-06),
 so both explain themselves ON the surface — a control that needs a document read to be understood

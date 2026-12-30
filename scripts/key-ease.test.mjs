@@ -211,7 +211,7 @@ test('one registry operation writes the batch, upgrades a known older interprete
   const upgraded = applyOperations(saved, [{ kind: 'key.ease', keys: SELECTION, preset: 'hold' }]).template.js;
   assert.ok(upgraded.includes(runtime.ANIM_INTERPRETER_JS) && upgraded.endsWith('\n// keep this user code'));
   const custom = { ...saved, js: saved.js.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;') };
-  assert.throws(() => applyOperations(custom, [{ kind: 'key.ease', keys: SELECTION, preset: 'hold' }]), /custom/);
+  assert.throws(() => applyOperations(custom, [{ kind: 'key.ease', keys: SELECTION, preset: 'hold' }]), /changed by hand/);
   // A refused batch changes nothing.
   assert.throws(() => applyOperations(template, [{ kind: 'key.ease', keys: [key('#box', 'x', 0)], preset: 'easeIn' }]), /Nothing to ease/);
 });

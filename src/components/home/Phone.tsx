@@ -1,5 +1,5 @@
 import { pageFoot } from '../save/StorageAlertNotice';
-import type { ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import BrandLogo from '../BrandLogo';
 import HoldButton from './HoldButton';
 import LiveCard from './LiveCard';
@@ -26,7 +26,7 @@ const noPin = { pinned: true, disabled: true, toggle: () => {} };
  * hands it what it shows and its own verbs. Nothing moves with the air: a row keeps its place, and Play
  * and Out are two buttons that stay where they are.
  */
-export default function Phone({ name, instead, locked, onUnlock, onLock, unlockOff, cards, rows, more, also, airWords, onPlay, onOut, onAllOut, allOutOff, clearing, line }: {
+export default function Phone({ name, instead, locked, onUnlock, onLock, unlockOff, cards, rows, more, also, airWords, onPlay, onOut, onAllOut, allOutOff, clearing, line, question, waiting }: {
   name: string;
   /** Said in place of everything, while the page can run nothing. */
   instead: string | null;
@@ -45,7 +45,11 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
   onAllOut: () => void;
   allOutOff: boolean;
   clearing: boolean;
-  line: { text: string; bad: boolean } | null;
+  /** The question before a Take airs our sample name, in the place of the note (SampleNameQuestion.tsx). */
+  question?: ReactNode;
+  /** The graphics that keep their old values for a broken cell, above the note (PhoneWaiting.tsx). */
+  waiting?: ReactNode;
+  line: { text: string; tone: 'ok' | 'warn' | 'bad' } | null;
 }) {
   const row = (r: PhoneRow, press: (id: string) => void): ReactNode => (
     <div key={r.id} className={`phone-row${r.live ? ' live' : ''}`} data-testid="phone-row" data-on={r.live || undefined}>
@@ -59,6 +63,24 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
       <button type="button" disabled={r.outOff} onClick={() => press(r.id)} data-testid="phone-out">Out</button>
     </div>
   );
+  /** What waits stands over the end of the rows, which keep room below them for the tallest it has been: neither
+   *  its coming nor its going moves one. */
+  const body = useRef<HTMLElement>(null);
+  const above = useCallback((el: HTMLElement | null) => {
+    if (!el) return undefined;
+    let tallest = 0;
+    const observer = new ResizeObserver(() => {
+      tallest = Math.max(tallest, el.offsetHeight);
+      body.current?.style.setProperty('--above-room', `${tallest}px`);
+      // A notice at the foot stands above this too.
+      document.documentElement.style.setProperty('--above-foot', `${el.offsetHeight}px`);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty('--above-foot');
+    };
+  }, []);
   return (
     <div className="phone" data-testid="phone-page" data-locked={locked || undefined}>
       <header className="phone-head">
@@ -67,7 +89,7 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
         {!instead && !locked && <button type="button" onClick={onLock} data-testid="phone-lock">Lock</button>}
         {!instead && <HoldButton className="phone-allout" label={clearing ? 'Clearing…' : 'All out'} prefix={clearing ? '' : undefined} disabled={allOutOff} onHold={onAllOut} testId="verb-out-all" />}
       </header>
-      <main className="phone-body">
+      <main className="phone-body" ref={body}>
         {instead ? (
           <p className="phone-instead" data-testid="phone-instead">{instead}</p>
         ) : (
@@ -87,7 +109,9 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
       </main>
       {!instead && (
         <footer className="phone-foot" ref={pageFoot}>
-          <p className={line?.bad ? 'status-bad' : 'status-ok'} role="status" data-testid="phone-line">{line?.text}</p>
+          <div className="phone-above" ref={above}>{waiting}</div>
+          {question}
+          {(!question || (line && line.tone !== 'ok')) && <p className={`status-${line?.tone ?? 'ok'}`} role="status" data-testid="phone-line">{line?.text}</p>}
           {locked && <HoldButton className="primary phone-unlock" prefix="Hold to " label="unlock" disabled={unlockOff} onHold={onUnlock} testId="phone-unlock" />}
         </footer>
       )}

@@ -26,7 +26,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
     setTimeout: (go, ms) => (timers.push({ id: ++n, at: now + ms, go }), n),
     clearTimeout: (id) => { timers = timers.filter((t) => t.id !== id); },
   };
-  const page = { read, known: true, refused: null, names: {}, cues: { ...cues }, auto: true };
+  const page = { read, known: true, refused: null, ask: () => 'go', names: {}, cues: { ...cues }, auto: true };
   let live = {};
   const mark = (graphic, cue) => { live = { ...live, [graphic]: cue ?? undefined }; };
   const markers = createMarkerSender({ live: () => live, mark, ordered: () => true, mintOid: (i) => `o${i}` });
@@ -78,7 +78,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
     kind: 'graphic', cueId: id, name: page.names[id] ?? id, target: page.cues[id] ?? null, read: page.read, known: page.known,
     live: live[page.cues[id]] ?? null, heardUp: markers.heardUp(page.cues[id]), next: markers.onLayer(page.cues[id]), taking: takes.of(id), refused: page.refused,
   });
-  const presses = createButtonPresses({ now: clock.now, facts, dock, send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
+  const presses = createButtonPresses({ now: clock.now, facts, dock, ask: (id, at) => page.ask(id, at), send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
   const state = (id) => buttonState(facts(id));
   const all = Object.keys(cues);
   const draw = () => {
@@ -148,6 +148,29 @@ test('a button offers what the facts say, and its own colour only while the cue 
   }
   assert.equal(buttonState({ ...base, refused: 'no' }).refused, 'no');
   assert.equal(buttonState({ ...base, ...up, refused: 'no' }).refused, null, 'an Out is never greyed');
+});
+
+test('a Take that the page asks about waits for the answer; an Out and a refused Take are never asked', async () => {
+  const b = board();
+  const asked = [];
+  let says = 'held';
+  b.page.ask = (id, at) => (asked.push([id, at]), says);
+  const down = b.now();
+  await b.press('A');
+  assert.deepEqual([asked, b.log], [[['A', down]], []]);
+  assert.deepEqual(see(b, 'A'), ['take', 'off', 'Off air'], 'the button marks nothing while the page asks');
+  says = 'yes';
+  await b.press('A');
+  assert.deepEqual(b.log, ['take A'], 'the same button again is the yes, and no double click of the press that asked');
+  await b.last().lands();
+  await b.wait(2000);
+  await b.press('A');
+  assert.equal(asked.length, 2);
+  assert.deepEqual(b.log, ['take A', 'out A']);
+  b.page.refused = 'no.';
+  await b.press('C');
+  assert.equal(asked.length, 2);
+  assert.equal(b.notes.at(-1), 'C: Take was not sent: no.');
 });
 
 test('no colour that could be taken for live is worn, and the six pass', () => {

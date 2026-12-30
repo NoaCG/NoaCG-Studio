@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "9878a1224fb3a87e1b21f51046b920b76ec0409473f7ce3cbe45a42c20a4ecc5",
+  "specSha256": "27b566e7f3fab3d14ad369e4a4bf1ad5aeee05e875a146aed7f98cc22b099e6d",
   "authority": {
     "status": "agreed",
-    "source": "Mirko, 28 December 2026: yes to building phase 1 in its six steps, first behind an unlisted address; showing it to everybody needs a second yes"
+    "source": "Mirko, 28 December 2026: yes to building phase 1 in its six steps, first behind an unlisted address; showing it to everybody needs a second yes. 30 December 2026: opt-in, added from the Setup menu, with the rundown as the first view"
   },
   "review": null
 }

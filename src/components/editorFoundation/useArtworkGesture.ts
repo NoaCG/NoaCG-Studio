@@ -13,7 +13,7 @@ import { apply, centreOf, edgePoints, handleRatios, invert, localFrame, multiply
 
 /** A screen vector in a parent's coordinates (the 2x2 part of `matrix`, which may carry a translation). */
 export const inverseDelta = (matrix: number[], point: Point): Point =>
-  apply(invert(matrix.slice(0, 4) as Linear, 'This parent transform is singular. Restore a nonzero parent scale first.'), point);
+  apply(invert(matrix.slice(0, 4) as Linear, 'The artwork around this is scaled to nothing. Give it a scale above 0 first.'), point);
 /** What a press on the selected layer grabbed (R1.2b.1): a corner or side scale handle (corners and
  *  sides numbered from the top-left, clockwise), the rotation handle, or the anchor (the Anchor tool). */
 export type Handle = { kind: 'corner' | 'edge'; index: number } | { kind: 'rotate' } | { kind: 'anchor' };
