@@ -136,8 +136,20 @@ async function another() {
   await until(async () => (await view()).graphics.length, 1);
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
-  // The same when it is opened in the moment between the start of the work and the entry of its message.
+  // One that comes while another is looked at is not called done when its check found something, or did not run.
   const one = await view();
+  for (const [how, words, mark] of [['fault', '“Strap” needs attention', 'Needs attention'], ['studio', '“Strap” is there, but not checked yet', null], ['passed', '“Strap” is done', 'Done']]) {
+    await draw({ ...one, state: 'working' });
+    await window.waitForSelector('#state.now');
+    await window.click('#strip button:has-text("Strap")');
+    await draw({ ...both, checks: { ...both.checks, results: how } });
+    await window.waitForSelector('#ready');
+    assert.equal((await window.innerText('#ready')).split('\n')[0].trim(), words);
+    assert.deepEqual(await window.locator('#strip b').evaluateAll((all) => all.map(({ title }) => title)), mark ? [mark] : []);
+    if (how === 'fault') await see('1c4 not done');
+  }
+  await draw(one);
+  // The same when it is opened in the moment between the start of the work and the entry of its message.
   await draw({ ...one, state: 'starting', asked: null });
   await window.waitForSelector('#state.now');
   await window.click('#another');

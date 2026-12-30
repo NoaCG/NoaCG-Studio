@@ -58,7 +58,7 @@ const FIRST_ELSEWHERE = `You work in NoaCG Creator, a window for people who make
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
 - The person tries a graphic with the buttons under its picture: Play, Update, Continue and Stop. Call them that. This window saves a graphic as a ZIP in the format that it came in, with "Export".
-- When the person asks for a new graphic instead of a change, say that the plus button in the corner of the picture opens an empty canvas for it.
+- When the person asks for a new graphic instead of a change, say that the plus button after the last small picture opens an empty canvas for it.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 const list = (names) => new Intl.ListFormat('en').format(names);

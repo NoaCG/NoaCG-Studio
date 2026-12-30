@@ -253,6 +253,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #strip b.bad { background: var(--red); color: #1a0608; }
 #strip b svg { width: 13px; height: 13px; stroke-width: 2.4; }
 #ready { position: absolute; z-index: 5; left: 50%; bottom: 22px; translate: -50% 0; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 24px; background: var(--green); color: #0b1f10; font-size: 16px; font-weight: 600; box-shadow: 0 8px 28px #000a; animation: ready .3s ease-out; }
+#ready.bad { background: var(--amber); }
 #ready svg { width: 19px; height: 19px; stroke-width: 2.2; }
 #ready button { background: #0b1f10; border-color: #0b1f10; color: #fff; }
 #ready button:hover:enabled { background: #1c3d25; }
