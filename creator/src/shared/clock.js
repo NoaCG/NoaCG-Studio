@@ -308,15 +308,19 @@ function resumeClock() {
 
 // The machine runs a press's call a frame after the press lands. What comes in the same frame, as
 // everything does when an output starts again, cut the minute off or gave it another press's length.
-// So +1 / -1 count at the press, before whatever comes next.
+// So each press, and a Take or Out just before it, runs its first calls before whatever comes next.
 if (typeof noacgDispatch === 'function') {
   var clockDispatch = noacgDispatch;
-  noacgDispatch = function (event, payload) {
-    var played = clockDispatch(event, payload);
+  var clockCallsNow = function () {
     noacgMachine.groups.forEach(function (group) {
-      var press = noacgGroupTl[group.id];
-      if ((group.id === 'addTime' || group.id === 'removeTime') && press && press.time() === 0) press.progress(1);
+      var tl = noacgGroupTl[group.id];
+      if (tl && tl.time() === 0 && !tl.paused()) tl.time(0.001);
     });
+  };
+  noacgDispatch = function (event, payload) {
+    clockCallsNow();
+    var played = clockDispatch(event, payload);
+    clockCallsNow();
     return played;
   };
 }

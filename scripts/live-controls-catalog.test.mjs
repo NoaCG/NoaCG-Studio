@@ -182,14 +182,16 @@ test('the live card holds every control and figure once, and a row per team only
 
 test('every minute press and a typed length count when an output that starts again gets them all in one frame (#5185)', async () => {
   const pack = JSON.parse(readFileSync(path.join(projectRoot, 'public/packs/election-night.noacgpack.json'), 'utf8')).graphics.find((g) => g.js.includes('function addClockTime('));
-  const specs = [['templates/catalog.ts', 'NOACG_CATALOG'], ['preview/composeDocument.ts', 'NOACG_COMPOSE']].map(([rel, globalName]) => ({ entry: src(rel), globalName }));
+  const drawn = readFileSync(path.join(projectRoot, 'e2e/fixtures/svg-corpus/illustrator-question-timer-board.svg'), 'utf8');
+  const specs = [['templates/catalog.ts', 'NOACG_CATALOG'], ['preview/composeDocument.ts', 'NOACG_COMPOSE'], ['assets/svgImport.ts', 'NOACG_SVG'], ['components/wizard/import/draft.ts', 'NOACG_DRAFT'], ['templates/importedDesign/svg.ts', 'NOACG_IMPORTED']].map(([rel, globalName]) => ({ entry: src(rel), globalName }));
   const seen = await withBundledPage(specs, async (page) => {
     await installDrivenPage(page);
-    return page.evaluate(async (pack) => {
+    return page.evaluate(async ({ pack, drawn }) => {
       const out = [];
+      const imported = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(window.__importDraft(window.NOACG_SVG.importSvgMarkup(drawn))) });
       const all = Object.values(window.NOACG_CATALOG.CATALOG).flat();
       const designs = [['ss01', 'f2'], ['gt05', 'f1']].map(([id, field]) => [all.find((v) => v.id === id).create({}), field]);
-      for (const [template, field] of [...designs, [{ fields: [], ...pack, html: `<head></head>${pack.html}` }, 'f3']]) {
+      for (const [template, field] of [...designs, [{ fields: [], ...pack, html: `<head></head>${pack.html}` }, 'f3'], [imported, 'f1']]) {
         const w = await window.__mountDesign(template);
         const left = () => w.eval('clockSecondsLeft');
         w.update(JSON.stringify({ [field]: '5', ...(field === 'f3' ? { f2: '' } : {}) }));
@@ -200,9 +202,34 @@ test('every minute press and a typed length count when an output that starts aga
         w.update(JSON.stringify({ [field]: '9' })); // typed right behind them
         w.__advance(1000);
         out.push([Math.round((left() - before) / 60), w.document.getElementById(field).textContent]);
+        // Presses without a length, as an outside controller sends them, keep their order too.
+        const alone = [['removeMinute', 'addMinute', 'addMinute'], ['pause', 'addMinute', 'resume', 'addMinute'], ['pause', 'resume', 'addMinute', 'addMinute']].map((presses) => {
+          const at = left();
+          for (const event of presses) w.noacgDispatch(event);
+          w.__advance(100);
+          return Math.round((left() - at) / 60);
+        });
+        // Right behind the Take they count where the count starts with it (gt05), not before it starts.
+        w.stop();
+        w.__advance(3000);
+        w.update(JSON.stringify({ [field]: '1' }));
+        w.play();
+        for (const event of ['addMinute', 'addMinute']) w.noacgDispatch(event);
+        w.__advance(3000);
+        const started = Math.ceil(left() / 60);
+        // A shared length: the presses are bare, and the rows with the new lengths land behind them.
+        const at = left();
+        for (const event of ['addMinute', 'addMinute']) w.noacgDispatch(event);
+        for (const length of ['2', '3']) w.update(JSON.stringify({ [field]: length }));
+        w.__advance(100);
+        const shared = Math.round((left() - at) / 60);
+        // Only the imported countdown has a Reset: from 3 minutes, Start and one more.
+        for (const event of template === imported ? ['reset', 'start', 'addMinute'] : []) w.noacgDispatch(event);
+        w.__advance(100);
+        out.push([...alone, started, shared, ...(template === imported ? [Math.ceil(left() / 60)] : [])]);
       }
       return out;
-    }, pack);
+    }, { pack, drawn });
   });
-  assert.deepEqual(seen, [[4, '9'], [4, '9'], [4, '9']]);
+  assert.deepEqual(seen, [[4, '9'], [1, 2, 2, 1, 2], [4, '9'], [1, 2, 2, 3, 2], [4, '9'], [1, 2, 2, 1, 2], [4, '9'], [1, 2, 2, 1, 2, 4]]);
 });
