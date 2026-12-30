@@ -1040,7 +1040,7 @@ test('a message that was sent just before the end is kept, also while what is be
   assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello', 'And this']);
 });
 
-test('a message that could not be taken back stays, also when its list waited for the disk', async () => {
+for (const slow of [false, true]) test(`a message that could not be taken back stays, also when its list waited for the disk${slow ? ' and was written slowly' : ''}`, async () => {
   const id = await open();
   const { projects } = bench;
   await bench.stop();
@@ -1061,13 +1061,18 @@ test('a message that could not be taken back stays, also when its list waited fo
   const [{ id: message }] = (await bench.view()).later;
   // Its write fails late, and another one goes well meanwhile.
   let refuse;
-  projects.update = (of, change) => { if (!change.later || refuse) return update(of, change); return new Promise((resolve, reject) => { refuse = () => reject(new Error('EBUSY')); }); };
+  const other = Promise.withResolvers();
+  const written = Promise.withResolvers();
+  if (!slow) other.resolve();
+  projects.update = async (of, change) => { if (!change.later) return update(of, change); if (refuse) { await other.promise; await update(of, change); return written.resolve(); } return new Promise((resolve, reject) => { refuse = () => reject(new Error('EBUSY')); }); };
   const back = bench.takeBack(message);
   await until(() => refuse);
   bench.keepDraft(id, { text: 'More' });
   await until(async () => (await projects.list())[0].draft?.text === 'More');
+  if (!slow) await written.promise;
   refuse();
   await assert.rejects(back, /EBUSY/);
+  other.resolve();
   assert.equal(await bench.end(), true);
   assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello']);
 });

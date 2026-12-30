@@ -933,7 +933,8 @@ export class Workbench {
       await Promise.allSettled([
         ...all.map(([id, change]) => this.projects.update(id, change).catch(() => { this.#drafts.set(id, { ...change, ...this.#drafts.get(id) }); waits(); })),
         // The list as it is now: a message that was sent or taken back since does not return.
-        ...[...this.#owing].map(([id, project]) => this.projects.update(id, { later: project.later }).then(() => { if (this.#owing.get(id) === project) this.#owing.delete(id); }, waits)),
+        // One that changed while it was written, as when a failed take back returns it, is written once more.
+        ...[...this.#owing].map(([id, project]) => { const { later } = project; return this.projects.update(id, { later }).then(() => { if (this.#owing.get(id) === project && project.later === later) this.#owing.delete(id); }, waits); }),
       ]);
       return kept;
     });
