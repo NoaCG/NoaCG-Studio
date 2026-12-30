@@ -95,7 +95,7 @@ test('clicks', async ({ page }) => {
     await page.reload();
     await page.getByTestId('wz-continue').waitFor();
     await page.waitForTimeout(2_500 * Math.min(CPU, 3));
-    home.push(await press(page, page.locator('.wz-continue-text')));
+    home.push(await press(page, page.getByTestId('wz-continue')));
     await expect(page.getByTestId('home-page')).toBeVisible();
   }
   const whole = summary(home.map((p) => p.whole)), click = summary(home.map((p) => p.click));
