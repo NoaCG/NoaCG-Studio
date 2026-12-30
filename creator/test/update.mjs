@@ -263,14 +263,18 @@ try {
   try {
     fs.symlinkSync(mount, programs, 'junction');
     const was = contents(folder);
+    const small = () => { const { blocks, bfree, bsize } = fs.statfsSync(programs); assert.ok(blocks * bsize < size * 2, 'the small disk is gone'); return Math.round(bfree * bsize / 1e6); };
+    step(`${small()} MB are free, and the new version needs ${Math.round(size / 1e6)}`);
     assert.equal(install({ file: busy }, '/UPDATE'), 2);
+    small();
     assert.equal(contents(folder), was);
     assert.ok(clean());
     assert.ok(!fs.existsSync(path.join(data, 'update', 'busy')), 'it did not come as far as changing places');
   } finally {
     fs.rmdirSync(programs);
     fs.renameSync(aside, programs);
-    diskpart(`select vdisk file="${disk}"`, 'detach vdisk');
+    // The computer goes away, so a disk that stays or that Windows took away already is no fault.
+    try { diskpart(`select vdisk file="${disk}"`, 'detach vdisk'); } catch { /* as above */ }
   }
   step('All of it went through.');
 } catch (error) {
