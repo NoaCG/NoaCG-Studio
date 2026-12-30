@@ -84,7 +84,7 @@
 // removes it locally).
 
 import { hasStorageSentinel } from './assets';
-import { isPutDenied, isPutStale, isSingleton, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
+import { isPutDenied, isPutStale, isSingleton, type FilledRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { uuid } from '../model/id';
 import { accountKey } from '../model/accountScope';
 import { needsSettle, settleGraphics } from '../model/copySettle';
@@ -488,15 +488,16 @@ export async function runSync(
     return false;
   };
 
-  // 1. Stored files first. A record whose body still holds a Storage sentinel is re-fetched via
-  //    get(), so the provider can rehydrate its externalized assets; every other record is applied
-  //    as fetched. Falls back to the fetched record if get() returns nothing. A failed pull is
+  // 1. Stored files first. The records whose body still holds a Storage sentinel get their files
+  //    together (`withFiles`, #5182), from the bodies already fetched: a record is not read a second
+  //    time, and a file many of them use is asked for once. A provider without it is asked for each
+  //    record whole, through get(). Every other record is applied as fetched. A failed pull is
   //    carried in `pendingPull` to the next pass, because the bookmark moves past it. A conflict
   //    whose winner cannot be read waits whole, with no copy made: a file that keeps failing would
-  //    otherwise leave one more copy behind every edit.
+  //    otherwise leave one more copy behind every edit. No unfinished body is used in its place.
   //
-  //    Skipping get() when there is nothing to rehydrate (see hasStorageSentinel) is not a
-  //    micro-optimization: the loop is sequential and a fresh device pulls everything the
+  //    Skipping this when there is nothing to rehydrate (see hasStorageSentinel) is not a
+  //    micro-optimization: get() goes record by record, and a fresh device pulls everything the
   //    account holds. It was first done for TOMBSTONES alone: on a GitHub runner 2026-08-24
   //    (run 32767300909), 141 of 155 pulls were tombstones, 207 ms each, 29.4 s in total, past
   //    the 30 s the UI was waited on for. Live records paid the same way: on 2026-09-26 (run
@@ -507,11 +508,18 @@ export async function runSync(
   const skipPull = new Set<string>();
   const restored = new Map<string, StoredRecord>();
   const losers = new Set(plan.conflicts.map(recordKey));
-  for (const r of plan.toLocal) {
-    if (!hasStorageSentinel(r.body)) continue;
+  const unfilled = plan.toLocal.filter((r) => hasStorageSentinel(r.body));
+  const filled = remote.withFiles && unfilled.length > 0
+    ? await remote.withFiles(unfilled).catch((error: unknown): FilledRecord[] => unfilled.map(() => ({ error })))
+    : null;
+  for (const [i, r] of unfilled.entries()) {
     const key = recordKey(r);
     try {
-      restored.set(key, (await askCloud(() => remote.get(r.kind, r.id))) ?? r);
+      const answer = filled?.[i];
+      if (answer && 'error' in answer) throw answer.error;
+      const whole = answer ? answer.record : await askCloud(() => remote.get(r.kind, r.id));
+      if (!whole) throw new Error('The cloud no longer holds this record. The next pass looks again.');
+      restored.set(key, whole);
     } catch (e) {
       fail('pull', r, e);
       skipPull.add(key);
