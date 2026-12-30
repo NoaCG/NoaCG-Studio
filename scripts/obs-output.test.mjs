@@ -9,7 +9,7 @@ const { createObsOutput, obsOutputsSeen, obsOutputView, OBS_LOAD_MS, OBS_READ_MS
 const { rememberObs, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 
 const URL_ = 'https://noacg.studio/output?production=demo';
-const target = { scene: 'Game', source: 'NoaCG demo', url: URL_ };
+const target = { id: 'demo', scene: 'Game', source: 'NoaCG demo', url: URL_ };
 const ok = { state: 'ok', detail: 'Connected.' };
 const reading = (slot, onProgram = true) => ({ result: ok, reading: { onProgram, ...(slot ? { slot } : {}) } });
 const ours = (shown) => ({ source: 'NoaCG demo', shown, producer: 'html', page: URL_, generation: 1 });
@@ -23,6 +23,7 @@ function harness() {
   /** Not known unless a test says what the page hears. */
   const heard = { seen: null, now: 1_000_000 };
   const io = {
+    held: new Set(),
     outputs: () => heard.seen,
     now: () => heard.now,
     read: (scene, source) => new Promise((resolve) => reads.push({ scene, source, resolve })),
@@ -161,6 +162,64 @@ test('a press or a reading that throws leaves the row working', async () => {
   assert.equal(obsOutputView(row.part.get(), URL_).state, 'Not answering');
   assert.equal(h.timers.size, 1, 'reading goes on after a reading that threw');
   row.stop();
+});
+
+// ── A Bridge that is not running (#5170) ────────────────────────────────────────────────────────
+
+const gone = { result: { state: 'bridge', detail: 'NoaCG Bridge stopped answering: Failed to fetch' }, noBridge: true };
+const quiet = { state: 'Bridge not running', tone: 'idle', shown: false };
+const lost = { state: 'Not answering', tone: 'bad', problem: gone.result.detail, shown: false };
+
+test('a Bridge that is not running is said quietly while this output is not in OBS', async () => {
+  const { row, step } = await followed();
+  assert.deepEqual(await step(null, gone), quiet);
+  assert.equal((await step(null, reading(ours(false)))).state, 'Off', 'the row recovers by itself');
+  assert.deepEqual(await step(null, gone), quiet);
+  // A Bridge that runs and refuses is a fault as before.
+  assert.equal((await step(null, { result: gone.result })).tone, 'bad');
+  assert.equal(obsOutputView(row.part.get(), null).state, 'Available after publishing');
+  row.stop();
+});
+
+test('a Bridge that stops while the output is shown stays a fault, also for a row made later', async () => {
+  const { h, row, step } = await followed();
+  await step(null);
+  assert.deepEqual(await step(null, gone), lost);
+  row.stop();
+  const later = createObsOutput(target, h.io);
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.deepEqual(obsOutputView(later.part.get(), URL_), lost);
+  later.stop();
+  const other = createObsOutput({ ...target, id: 'other' }, h.io);
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.deepEqual(obsOutputView(other.part.get(), URL_), quiet, 'another output holds nothing');
+  other.stop();
+});
+
+test('a Bridge that stops right after a press stays a fault until OBS is read again', async () => {
+  for (const answer of [ok, { state: 'bridge', detail: 'Look at OBS.', uncertain: true }, { state: 'server', detail: 'OBS refused.' }]) {
+    const { h, row, step } = await followed();
+    await step(null, gone);
+    const pressed = row.press('take');
+    h.acts[0].resolve(answer);
+    await pressed;
+    h.reads[1].resolve(gone);
+    await settle();
+    const view = obsOutputView(row.part.get(), URL_);
+    assert.deepEqual([view.state, view.tone, view.problem], ['Not answering', 'bad', answer === ok ? gone.result.detail : answer.detail]);
+    h.fire();
+    h.reads[2].resolve(reading(undefined));
+    await settle();
+    h.fire();
+    h.reads[3].resolve(gone);
+    await settle();
+    // The good reading ends it, but a refusal stays said until the next press.
+    if (answer.state === 'server') assert.equal(obsOutputView(row.part.get(), URL_).problem, 'OBS refused.');
+    else assert.deepEqual(obsOutputView(row.part.get(), URL_), quiet);
+    row.stop();
+  }
 });
 
 // ── Has OBS loaded the page? (#4618) ──────────────────────────────────────────────────────────

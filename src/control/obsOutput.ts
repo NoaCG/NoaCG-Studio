@@ -13,11 +13,14 @@
 // - And it needs the page to have loaded there, where that can be known (#4618): OBS on a Mac can hold a
 //   source whose page it never opens. Until the output reports in from OBS the row says Loading…, then
 //   Not loaded. It only changes what is said: nothing is sent, held back or taken off because of it.
+// - A Bridge that is not running is no fault while nothing of ours is in OBS (#5170): the row says so
+//   quietly. It is one from a press, or a reading that shows this output, until a good reading that
+//   does not (`held`, which outlives the row, so a closed panel forgets nothing).
 // - A refused press stays said until the next press. A press with no clear answer (`uncertain`)
 //   is never sent again here, and it is said only until a reading taken after it shows OBS.
 
 import { storePart, type StorePart } from './storePart';
-import type { ObsSceneReading, PlayoutResult } from './playoutLink';
+import type { ObsOutputReply, PlayoutResult } from './playoutLink';
 import { OUTPUT_FRESH_MS, LEFT_MARGIN_MS, type LiveEntry } from './livePath';
 import { RESTART_OVERLAP_MS, type ReadyTone } from './readiness';
 import type { ObsSlot } from './playoutProtocol';
@@ -61,6 +64,8 @@ export function obsOutputsSeen(heard: OutputsHeard, now: number): ObsOutputsSeen
 }
 
 export interface ObsOutputTarget {
+  /** Names this output's place in OBS, for `held`. */
+  id: string;
   scene: string;
   source: string;
   /** The production's output URL; null before it is published. */
@@ -68,7 +73,9 @@ export interface ObsOutputTarget {
 }
 
 export interface ObsOutputIo {
-  read: (scene: string, source: string) => Promise<{ result: PlayoutResult; reading?: ObsSceneReading }>;
+  read: (scene: string, source: string) => Promise<ObsOutputReply>;
+  /** The targets that may show their output in OBS now, by `id`. */
+  held: Set<string>;
   /** What the production page hears from outputs in OBS now. */
   outputs: () => ObsOutputsSeen;
   now: () => number;
@@ -79,10 +86,12 @@ export interface ObsOutputIo {
 
 /** `at` orders what the row heard: a reading and a press answer, counted as they arrive. */
 export interface ObsOutputState {
-  read?: { at: number; result: PlayoutResult; reading?: ObsSceneReading };
+  read?: { at: number } & ObsOutputReply;
   sent?: { at: number; result: PlayoutResult };
   /** Whether the shown page has loaded in OBS, as of the last reading; absent when that is not known. */
   page?: 'loaded' | 'loading' | 'not-loaded';
+  /** This output may be shown in OBS, as last heard or since a press. */
+  held?: boolean;
   busy: boolean;
 }
 
@@ -103,16 +112,18 @@ export function obsOutputView(s: ObsOutputState, url: string | null): ObsOutputV
   const ours = !!slot && !!url && slot.page === url;
   const shown = ours && slot.shown;
   const onAir = shown && !!current?.reading?.onProgram;
+  const unanswered = !!s.sent?.result.uncertain && current?.result.state === 'ok' && current.at > s.sent.at;
+  const refused = s.sent && s.sent.result.state !== 'ok' && !unanswered ? s.sent.result.detail : undefined;
+  const quiet = !!current?.noBridge && !s.held && !refused;
   const state = !url ? 'Available after publishing'
     : !current ? '…'
+      : quiet ? 'Bridge not running'
       : current.result.state !== 'ok' ? 'Not answering'
         : !slot || (ours && !slot.shown) ? 'Off'
           : !ours ? 'Another page'
             : !onAir ? 'Scene not on program'
               : s.page === 'loading' ? 'Loading…' : s.page === 'not-loaded' ? 'Not loaded' : 'On air';
-  const unanswered = !!s.sent?.result.uncertain && current?.result.state === 'ok' && current.at > s.sent.at;
-  const problem = (s.sent && s.sent.result.state !== 'ok' && !unanswered ? s.sent.result.detail : undefined) ??
-    (current && current.result.state !== 'ok' ? current.result.detail : undefined);
+  const problem = refused ?? (current && current.result.state !== 'ok' && !quiet ? current.result.detail : undefined);
   const tone: ReadyTone = problem ? 'bad' : onAir && s.page === 'loading' ? 'idle' : onAir && s.page !== 'not-loaded' ? 'ok' : shown || (slot && !ours) ? 'warn' : 'idle';
   const advice = !problem && onAir && s.page === 'not-loaded' ? 'Check the picture in OBS. If it is empty, restart OBS when you are not streaming or recording.' : undefined;
   return { state, tone, ...(problem ? { problem } : {}), ...(advice ? { advice } : {}), shown };
@@ -133,7 +144,7 @@ function followPage(target: ObsOutputTarget, io: Pick<ObsOutputIo, 'outputs' | '
   return {
     /** A press starts the wait again. */
     pressed: () => { waiting = null; },
-    read({ result, reading }: { result: PlayoutResult; reading?: ObsSceneReading }): ObsOutputState['page'] {
+    read({ result, reading }: ObsOutputReply): ObsOutputState['page'] {
       const seen = io.outputs();
       const now = io.now();
       const slot = reading?.slot;
@@ -164,7 +175,12 @@ function followPage(target: ObsOutputTarget, io: Pick<ObsOutputIo, 'outputs' | '
 /** One row's lifetime: reads start at once and stop with `stop`. One per target; a new target is
  *  a new one, so nothing read for another scene, source or URL is ever shown. */
 export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOutput {
-  const part = storePart<ObsOutputState>({ busy: false });
+  const part = storePart<ObsOutputState>({ busy: false, held: io.held.has(target.id) });
+  const hold = (held: boolean) => {
+    if (held) io.held.add(target.id);
+    else io.held.delete(target.id);
+    return held;
+  };
   let alive = true;
   let generation = 0;
   let timer: unknown;
@@ -184,7 +200,9 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
     }
     if (!alive || asked !== generation) return;
     const loadedNow = page.read(reply);
-    part.set(prev => ({ ...prev, read: { at: ++heard, ...reply }, page: loadedNow }));
+    const slot = reply.reading?.slot;
+    const held = reply.result.state === 'ok' ? hold(!!slot?.shown && slot.page === target.url) : part.get().held;
+    part.set(prev => ({ ...prev, read: { at: ++heard, ...reply }, page: loadedNow, held }));
     schedule();
   };
   void readOnce();
@@ -196,7 +214,8 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
       generation += 1;
       io.clearTimeout(timer);
       page.pressed();
-      part.set(prev => ({ ...prev, busy: true }));
+      const held = hold(true);
+      part.set(prev => ({ ...prev, busy: true, held }));
       let result: PlayoutResult;
       try {
         result = await io.act({ adapter: 'obs', scene: target.scene, source: target.source }, verb, url);
