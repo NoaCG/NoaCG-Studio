@@ -1,4 +1,5 @@
-import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { afterPaint } from '../../app/afterPaint';
 import { useRouter, type Route } from '../../app/router';
 import { loadGraphics, type GraphicDoc } from '../../model/library';
 import { loadLooks } from '../../model/packets';
@@ -61,7 +62,12 @@ const REFRESH_EVERY_MS = 250;
  * sync). Rendered for `#/home[/<section>]`; browser Back/Forward walk it like any pages.
  * Retired section routes (`recent`, `controls`, old `#/package/*` links) land on the dashboard.
  */
-export default function HomePage({ route }: { route: Route }) {
+export default function HomePage({ route, frameFirst = false }: {
+  route: Route;
+  /** Opened by a press in the app: the bar and the nav are drawn first and the lists right after.
+   *  Building the cards inside the press kept the page being left on screen for the whole of it. */
+  frameFirst?: boolean;
+}) {
   const navigate = useRouter((s) => s.navigate);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The profile button (AuthStatus) renders, and carries Settings, only with a backend AND a
@@ -123,9 +129,8 @@ export default function HomePage({ route }: { route: Route }) {
   const videos = useMemo(() => listSavedVideoProjects(), [rev]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const personalCount = productions.filter((p) => !p.teamId).length;
-  // The press that opens Home draws the bar and the nav first and the lists right after: building
-  // the cards inside the press kept the old page on screen for the whole of it.
-  const listsDue = useDeferredValue(true, false);
+  const [listsDue, setListsDue] = useState(!frameFirst);
+  useEffect(() => (listsDue ? undefined : afterPaint(() => setListsDue(true))), [listsDue]);
 
   // A BROWSER THAT HAS NONE OF THE ACCOUNT'S LIBRARY YET is not an empty account. The first pass
   // on a new browser can take a minute for a real library, and "Nothing saved yet" through all of

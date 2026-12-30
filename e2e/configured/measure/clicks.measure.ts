@@ -32,7 +32,8 @@ const TIMINGS = () => {
   }).observe({ type: 'event', durationThreshold: 16 } as PerformanceObserverInit);
 };
 
-/** One mouse click, and what the browser measured of it. Faster than one frame it reports nothing: 0. */
+/** One mouse click, and what the browser measured of it, read once its picture is drawn. A press the
+ *  browser answers within one frame has no entry (`durationThreshold`), and only then is it 0. */
 async function press(page: Page, button: Locator): Promise<{ whole: number; click: number }> {
   await expect(button).toBeEnabled();
   await button.hover();
@@ -41,9 +42,16 @@ async function press(page: Page, button: Locator): Promise<{ whole: number; clic
   await page.mouse.down();
   await page.waitForTimeout(60);
   await page.mouse.up();
-  await page.waitForTimeout(700 * Math.min(CPU, 3));
+  // Two frames after the release, however long the page took, then the time to deliver the entry.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 300)))));
   const seen = await page.evaluate(() => (window as unknown as { __clicks: Timing[] }).__clicks);
   return { whole: Math.max(0, ...seen.map((e) => e.dur)), click: seen.find((e) => e.name === 'click')?.proc ?? 0 };
+}
+
+function report(name: string, presses: { whole: number; click: number }[]) {
+  const whole = summary(presses.map((p) => p.whole)), click = summary(presses.map((p) => p.click));
+  console.log(`${name.padEnd(32)} whole ${whole.p50}/${whole.max} ms, click ${click.p50?.toFixed(0)}/${click.max?.toFixed(0)} ms (middle/longest of ${whole.n})`);
+  return { name, whole, click };
 }
 
 test.afterEach(async ({ page }) => {
@@ -70,7 +78,7 @@ test('clicks', async ({ page }) => {
   };
   const moves: Record<string, { before?: () => Promise<void>; at: (i: number) => Locator }> = {
     'pick a cue': { at: (i) => cue(`LP2 G0${3 + (i % 4)}`) },
-    Take: { before: async () => { await cue('LP2 Score').click(); }, at: () => page.getByTestId('verb-take') },
+    'Take and Take off': { before: async () => { await cue('LP2 Score').click(); }, at: () => page.getByTestId('verb-take') },
     'open and close the status panel': { at: () => page.getByTestId('production-status') },
     'a switch in the panel': { before: () => openPanel(true), at: () => page.getByTestId('obs-scenes-switch') },
   };
@@ -78,13 +86,17 @@ test('clicks', async ({ page }) => {
   for (const [name, { before, at }] of Object.entries(moves)) {
     await before?.();
     await page.waitForTimeout(700);
-    const all = [];
-    // The first press of each kind warms the code up and is not counted.
-    for (let i = 0; i <= PRESSES; i++) all.push(await press(page, at(i)));
-    const counted = all.slice(1);
-    const whole = summary(counted.map((p) => p.whole)), click = summary(counted.map((p) => p.click));
-    rows.push({ name, whole, click });
-    console.log(`${name.padEnd(32)} whole ${whole.p50}/${whole.max} ms, click ${click.p50?.toFixed(0)}/${click.max?.toFixed(0)} ms (middle/longest of ${whole.n})`);
+    // Take is a toggle, so each press is counted under what its button said. The first press of each
+    // warms the code up and is not counted.
+    const all: Record<string, { whole: number; click: number }[]> = {};
+    const toggles = name.startsWith('Take');
+    for (let i = 0; i < (PRESSES + 1) * (toggles ? 2 : 1); i++) {
+      const button = at(i);
+      const as = !toggles ? name : /OFF/i.test(await button.innerText()) ? 'Take off' : 'Take';
+      (all[as] ??= []).push(await press(page, button));
+      await page.waitForTimeout(700);
+    }
+    for (const [as, presses] of Object.entries(all)) rows.push(report(as, presses.slice(1)));
   }
   await openPanel(false);
 
@@ -98,9 +110,7 @@ test('clicks', async ({ page }) => {
     home.push(await press(page, page.getByTestId('wz-continue')));
     await expect(page.getByTestId('home-page')).toBeVisible();
   }
-  const whole = summary(home.map((p) => p.whole)), click = summary(home.map((p) => p.click));
-  rows.push({ name: 'Home card', whole, click });
-  console.log(`${'Home card'.padEnd(32)} whole ${whole.p50}/${whole.max} ms, click ${click.p50?.toFixed(0)}/${click.max?.toFixed(0)} ms (middle/longest of ${whole.n})`);
+  rows.push(report('Home card', home));
   await page.goto(production);
   console.log(writeResult(`clicks-${FIXTURE}-${BUILD}-cpu${CPU}`, rows));
 });
