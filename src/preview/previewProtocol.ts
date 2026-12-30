@@ -151,7 +151,7 @@ export type PreviewCmd =
    *  simulatorRuntime.ts) while the liveControl script recovers (timers arm,
    *  composeDocument.ts) — so a sender should always state `timers` explicitly: `false` for a
    *  design-view park, `true` for renderer recovery (the output stage does). */
-  | { cmd: 'snap'; assignments: Record<string, string> | null; timers?: boolean; awards?: Record<string, string>; count?: CountState }
+  | { cmd: 'snap'; assignments: Record<string, string> | null; timers?: boolean; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }
   /**
    * TYPE AND COLOUR (playout adjustments, phase 2): replace the style this document holds with
    * `vars` (`:root` variables by name without dashes, set on `document.documentElement`, which no
@@ -189,9 +189,9 @@ export function postPreviewCmd(win: Window | null | undefined, msg: PreviewCmd):
 
 /** A snap row as a renderer's frame takes it: recovery semantics stated explicitly (the wire field
  *  means opposite things to the editor simulator, parked with timers off, and to a renderer, where
- *  timers arm), and a score board's latched scoring rows passed on when the row has them (#1908). */
-export function snapCommand(msg: { snap: Record<string, string> | null; awards?: Record<string, string>; count?: CountState }): PreviewCmd {
-  return { cmd: 'snap', assignments: msg.snap, timers: true, ...(msg.awards ? { awards: msg.awards } : {}), ...(msg.count ? { count: msg.count } : {}) };
+ *  timers arm), and a score board's latched scoring rows (#1908) and a lit row's competitor (#4760) passed on when the row has them. */
+export function snapCommand(msg: { snap: Record<string, string> | null; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }): PreviewCmd {
+  return { cmd: 'snap', assignments: msg.snap, timers: true, ...(msg.awards ? { awards: msg.awards } : {}), ...(msg.lit ? { lit: msg.lit } : {}), ...(msg.count ? { count: msg.count } : {}) };
 }
 
 /** The graphic's machine pointers — what a state chip names and what greys an event button.
@@ -203,6 +203,9 @@ export interface PreviewMachineState {
   groups?: Record<string, string>;
   /** A score board's latched scoring rows (figure group -> field), beside `groups` (#1908). */
   awards?: Record<string, string>;
+  /** Whom a lit row's number has found, beside `groups` (#4760): the graphic's own words, handed back
+   *  to it as they are (templates/competition/results/shared.ts `litRowJs`). */
+  lit?: Record<string, unknown>;
   /** The events of a choice's buttons whose option its field shows now, beside `groups` (#2849). */
   showing?: string[];
   /** The list a credits take on air holds while a newer one waits (field id -> list): never the

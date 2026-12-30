@@ -377,10 +377,15 @@ export function hostedReceiverBlock(cfg: HostedReceiverConfig): string {
       given(mine.data);
       if (mine.data && typeof update === 'function') update(JSON.stringify(mine.data));
       if (mine.state && mine.state.groups && typeof noacgSnap === 'function') {
-        // A score board's latched scoring rows ride beside the pose (#1908); only a plain object
-        // is handed on, as control/outputRecovery.ts reportedSnap does for the output renderer.
-        var awards = mine.state.awards;
-        noacgSnap(mine.state.groups, awards && typeof awards === 'object' && !Array.isArray(awards) ? { awards: awards } : undefined);
+        // A score board's latched scoring rows (#1908) and a lit row's competitor (#4760) ride
+        // beside the pose; only a plain object is handed on, as control/outputRecovery.ts
+        // reportedSnap does for the output renderer.
+        var beside = {};
+        ['awards', 'lit'].forEach(function (key) {
+          var value = mine.state[key];
+          if (value && typeof value === 'object' && !Array.isArray(value)) beside[key] = value;
+        });
+        noacgSnap(mine.state.groups, beside);
         // Snap resets the graphic first, clearing every inline style — including the ones the
         // DATA layer owns (an image field with no picture is hidden inline). Restate the data.
         if (mine.data && typeof update === 'function') update(JSON.stringify(mine.data));

@@ -341,7 +341,7 @@ import { collectionsRefusal } from '../../control/publishedCollections';
 import { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
 import { getSyncState, onSyncState, syncNow, syncReadSince } from '../../backend/syncController';
 import { getTeamState, refreshTeams, subscribeTeamState, teamReadSince } from '../../backend/teamProductions';
-import type { ReplayItem } from '../../control/outputRecovery';
+import { reportedSnap, type ReplayItem } from '../../control/outputRecovery';
 import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
 import { fastEventGraphics, needsServerInstant, needsServerInstantAtZero } from '../../control/matchClockWire';
@@ -4866,9 +4866,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return g && !isForeignGraphic(g.template) ? g.name : null;
   };
   const snapOf = (graphic: string): PreviewSnap | null => {
-    const groups = machineStates[graphic]?.groups;
-    const count = programCounts[graphic];
-    return groups && Object.keys(groups).length ? { snap: groups, ...(count ? { count } : {}) } : null;
+    const pose = reportedSnap({ state: { ...machineStates[graphic], count: programCounts[graphic] } });
+    return pose && Object.keys(pose.snap).length ? pose : null;
   };
   // The previewed cue, when it is the one on air and its countdown is under way (#4414). Any other
   // cue, one of the same graphic included, is drawn as its own Take will start it.

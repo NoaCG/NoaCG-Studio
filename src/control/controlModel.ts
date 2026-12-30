@@ -914,8 +914,9 @@ export type ControlMessage =
   | { t: 'event'; event: string; payload?: Record<string, string>; at?: number; typed?: TypedActionCall }
   // `awards`: a score board's latched scoring rows (figure group -> field), from the report a
   // reboot recovers (#1908); only a boot sends it, and a graphic without a score board ignores it.
-  // `count`: a countdown's count, put back the same way (#4174).
-  | { t: 'snap'; snap: Record<string, string> | null; awards?: Record<string, string>; count?: CountState }
+  // `lit`: whom a lit row's number found, and `count`: a countdown's count, put back the same way
+  // (#4760, #4174).
+  | { t: 'snap'; snap: Record<string, string> | null; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState }
   | { t: 'hello' };
 
 /** What the graphic sends back on the same channel: its machine state after every handled
