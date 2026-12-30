@@ -9,7 +9,7 @@ import { apart, makeZip } from '../src/zips.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-zips-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[]};</script></head><body></body></html>';
+const PAGE = '<html><head><title>Goal</title><script>window.SPXGCTemplateDefinition = {"description": "Goal", "DataFields":[]};</script></head><body></body></html>';
 const folders = (...names) => names.map((name) => {
   const at = path.join(root, name);
   fs.mkdirSync(at, { recursive: true });
@@ -19,7 +19,7 @@ const folders = (...names) => names.map((name) => {
 
 /** @param {Record<string, 'fault' | 'unreadable' | 'elsewhere' | 'same'>} [is] by the folder's name */
 function page(is = {}, { hang = false } = {}) {
-  const it = { closed: 0, checked: [], exported: [] };
+  const it = { closed: 0, checked: [], exported: [], pages: [] };
   let broke;
   const gone = new Promise((_, reject) => { broke = reject; });
   gone.catch(() => {});
@@ -34,6 +34,7 @@ function page(is = {}, { hang = false } = {}) {
     },
     exportPackage: async (template) => {
       it.exported.push(template.name);
+      it.pages.push([/<title>(.*)<\/title>/.exec(template.html)[1], /"description": ("[^"]*")/.exec(template.html)[1]].join(' '));
       const zip = new JSZip();
       zip.file(is[template.of] === 'same' ? 'one/index.html' : `${template.name.toLowerCase().replace(/ /g, '_')}/index.html`, template.of);
       return zip.generateAsync({ type: 'uint8array' });
@@ -54,6 +55,7 @@ test('every graphic is checked, and each has a folder in the one file', async ()
   const { bytes, faults } = await makeZip(folders('a', 'b', 'c'), { open: it.open, progress: (done) => seen.push(done) });
   assert.deepEqual(await inside(bytes), { 'goal/index.html': 'a', 'goal_2/index.html': 'b', 'goal_3/index.html': 'c' });
   assert.deepEqual([faults, seen, it.closed], [[], [1, 2, 3], 1]);
+  assert.deepEqual(it.pages.sort(), ['Goal "Goal"', 'Goal 2 "Goal 2"', 'Goal 3 "Goal 3"'], 'the name that opening the file again finds');
   assert.deepEqual(it.checked.map(([, options]) => options), Array(3).fill({ bench: true, houseContract: true }), 'the whole check');
 });
 

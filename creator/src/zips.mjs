@@ -6,6 +6,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { openBridge } from './bridge.mjs';
 import { inWords } from './check.mjs';
+import { withName } from './handedit.mjs';
 
 /** So many are checked at the same time. The check plays the graphic, and on a slow computer it must not lose its breath. */
 const AT_ONCE = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
@@ -37,6 +38,13 @@ export function apart(names) {
     used.add(slug(one));
     return one;
   });
+}
+
+/** A graphic under another name, in its page too: whoever opens the ZIP again gets the name from there. */
+function called(template, name) {
+  if (name === template.name) return template;
+  const html = /<title>[^<]*<\/title>/i.test(template.html) ? withName(template.html, name) : template.html;
+  return { ...template, name, html, settings: { ...template.settings, description: name } };
 }
 
 /** One ZIP of several, each of which has a folder of its own. */
@@ -88,7 +96,7 @@ export async function makeZip(folders, { anyway = () => false, progress = () => 
     const [faults, unreadable] = [found(({ ok }) => !ok), found((one) => one.unreadable)];
     if (unreadable.length || (faults.length && !await anyway(faults))) return { faults, unreadable };
     const names = apart(read.map(({ template }) => template.name));
-    const zips = await each(read, async ({ template, picture }, at) => Buffer.from(await bridge.exportPackage({ ...template, name: names[at] }, picture ? { thumbnail: { png: new Uint8Array(picture), width: template.resolution.width, height: template.resolution.height } } : {})));
+    const zips = await each(read, async ({ template, picture }, at) => Buffer.from(await bridge.exportPackage(called(template, names[at]), picture ? { thumbnail: { png: new Uint8Array(picture), width: template.resolution.width, height: template.resolution.height } } : {})));
     if (signal?.aborted) return { stopped: true, faults, unreadable };
     return { bytes: zips.length > 1 ? await merged(zips) : zips[0], faults, unreadable };
   } catch (error) {
