@@ -866,10 +866,10 @@ test('a graphic is measured with the look\'s logo as with the same logo built in
 
 /** Graphics that can only play, for a measuring frame (#4818): their words, and how they come in. */
 const PLAYS: Record<string, { html: string; css?: string; js: string }> = {
-  // Revealed over a second from a clip, inside a card that is there at once.
+  // The words slide for over a second inside a card that is there at once.
   words: {
     html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
-    js: "function play() { gsap.timeline().fromTo('#w', { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1, ease: 'none' }, 0.2); }",
+    js: "function play() { gsap.timeline().fromTo('#w', { x: -400 }, { x: 0, duration: 1.2, ease: 'none' }, 0.1); }",
   },
   // The same with an endless pulse beside it.
   pulse: {
