@@ -562,7 +562,7 @@ const layers = () => view.graphics.filter(({ name }) => picks.isChosen(name));
 /** Why they cannot be there at once, or null. */
 const apart = (those) => {
   if (those.some(({ width, height }) => width !== those[0].width || height !== those[0].height)) return 'These have different shapes';
-  return those.some(({ name, version }) => version && those.some((one) => one.name !== name && version.all.includes(one.name))) ? 'These are versions of one graphic' : null;
+  return picks.twoVersions(those) ? 'These are versions of one graphic' : null;
 };
 
 /** Keeps one frame for each wanted page. A page whose address changed loads again in its frame. */

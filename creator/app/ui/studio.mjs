@@ -40,8 +40,6 @@ const going = (place) => (BY_SHAPE.includes(place) && !(place === 'studio' && wh
 const namesOf = (those) => those.map(({ name }) => name);
 /** Whether some that could go stay here. */
 const isPart = (place) => { const all = going(place).length; return all < (BY_SHAPE.includes(place) && where?.kind !== 'library' ? ours().filter((one) => shaped(one) === upright) : ours()).length; };
-/** Two versions of one design cannot be in one rundown. */
-const twoVersions = (those) => those.some(({ name, version }) => version && those.some((one) => one.name !== name && version.all.includes(one.name)));
 const NONE = 'Choose a graphic';
 
 const say = (...lines) => {
@@ -189,7 +187,7 @@ async function drawBefore() {
   if (!asks) return say();
   // The person's own graphics take both shapes.
   if (!asks.graphics.length) return say(madeElsewhere(), row(Object.assign(action(NONE), { disabled: true })));
-  if (twoVersions(going('studio'))) return say(line(VERSIONS));
+  if (picks.twoVersions(going('studio'))) return say(line(VERSIONS));
   const told = await act('before', asks);
   if (mine !== asked) return;
   if (!told) return say();
@@ -422,7 +420,7 @@ function forget() {
 async function drawWhere(account, went, mine) {
   if (mine !== asked) return;
   if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
-  if (!account?.signedIn) return say(line('NoaCG Playout plays these graphics on air, for example through OBS. Sign in to NoaCG to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  if (!account?.signedIn) return say(line('NoaCG Playout plays these graphics on air, for example through OBS or CasparCG. Sign in to NoaCG to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   const whose = by('account');
   whose.hidden = false;
   whose.querySelector('span').textContent = account.address ? `Signed in as ${account.address}` : 'Signed in';
@@ -589,7 +587,7 @@ function drawWhich() {
 function drawButtons() {
   for (const [place, words] of Object.entries({ spx: 'Save # for SPX', casparcg: 'Save # for CasparCG', ograf: 'Save # as OGraf', pack: 'Save the backup file' })) {
     const those = going(place);
-    const wrong = place === 'spx' && twoVersions(those);
+    const wrong = place === 'spx' && picks.twoVersions(those);
     by(place).textContent = !those.length ? NONE : wrong ? VERSIONS.slice(0, -1) : counting(words, those.length);
     by(place).disabled = !those.length || wrong || Boolean(view.making);
     for (const zips of by('place').querySelectorAll(`[data-place=${place}] .zips`)) zips.hidden = those.length < 2;
