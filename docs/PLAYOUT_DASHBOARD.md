@@ -867,7 +867,7 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
 - **An empty rundown's line sits where the first row would** (2026-09-28): "No cues yet" is in
   from the rail edge by the list's own inset, not flush against it. The wizard's New production
   lands a first-time user on exactly this page, so it is their first look at Playout.
-- **A first-time user gets a short tour** (#5178, `home/firstTour.ts`, `home/FirstTour.tsx`): six cards beside
+- **A first-time user gets a short tour** (#5178, `home/tourNotes.ts`, `home/FirstTour.tsx`): six cards beside
   the real controls, once per browser, when the first production has its first cue. It must never matter to a
   show on air: it takes no focus, covers nothing that sends to air, ends when something is on air that others
   see, hides while the page cannot read what is on air, and draws nothing if it fails. Setup, Show me around
