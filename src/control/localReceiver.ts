@@ -421,15 +421,17 @@ ${applyMessageJs(looks)}
       && !!row.msg && row.msg.t === 'play';
   }
 
-  // ── A COUNTDOWN IS REPLAYED IN ITS OWN TIME (#4156) ───────────────────────────────────────
+  // ── A COUNTDOWN AND A LIT ROW ARE REPLAYED IN THEIR OWN TIME (#4156, #5172) ───────────────
   // startClock() counts from the moment it runs, so a replay that runs everything now gives the
   // countdown its full length back. So for a graphic with a countdown (templates/shared/clock.ts)
   // the clock is set back to the play's own time and moved on from row to row up to now: Date for
   // the count, and GSAP's timeline, because the count is started, held and resumed by calls on it.
   // All of it runs inside one task, and Date is back before anything else on the page can read it.
+  // So is a row lit by number (litRow, templates/competition/results/shared.ts): the number means the
+  // list that stood there at the press, and the light has to be on before the next list comes.
   // Every other graphic replays as it always has, and so does a log whose rows carry no time.
-  function hasCountdown() {
-    return typeof startClock === 'function' && typeof tickClock === 'function'
+  function runsInTime() {
+    return ((typeof startClock === 'function' && typeof tickClock === 'function') || typeof litRow === 'function')
       && typeof gsap !== 'undefined' && !!gsap.globalTimeline && typeof gsap.updateRoot === 'function';
   }
   function replayInTime(rows, begin, each) {
@@ -615,7 +617,7 @@ ${applyMessageJs(looks)}
       if (typeof noacgSoundSetQuiet === 'function') attempt(function () { noacgSoundSetQuiet(true); });
       var airing = [];
       for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom && !refusedRow(mine[k])) airing.push(mine[k]); }
-      var timed = hasCountdown() && !!airing[0].at;
+      var timed = runsInTime() && !!airing[0].at;
       var good = timed ? airData : merged;
       var threw = false;
       // What the graphic starts from, then its rows. False when it cannot take the first: then

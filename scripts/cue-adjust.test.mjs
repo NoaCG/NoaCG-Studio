@@ -976,9 +976,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // the page was hidden, which run at the time they were sent (issue #4619),
     // and for a value the template throws on, which costs only itself after a reload (issue #4647), and for an
     // old goal, which a page that could not reach its relay does not play (issue #5017), and for a snap that
-    // hands on whom the graphic lit and who scored (issue #5161).
+    // hands on whom the graphic lit and who scored (issue #5161), and for a row lit by number, which is
+    // replayed in its own time (issue #5172).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '1dad4ac52cd64740d4937f7d8c83c0b73a839ceeb558954f7dd15b6ac993d84d');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '16140b60b71e4118e1636fa3f402ffb870c78e6fba2d5a4933113b2487fa12c9');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
