@@ -1,4 +1,4 @@
-// covers: src/components/home/{FirstTour,ProductionShell,ProductionSetupMenu}.tsx, src/components/home/{firstTour.ts,FirstTour.css}
+// covers: src/components/home/{FirstTour,ProductionShell,ProductionSetupMenu}.tsx, src/components/home/{tourNotes.ts,FirstTour.css}
 // covers: src/components/PanelBoundary.tsx
 //
 // THE FIRST-TIME TOUR (#5178): the walk on a computer and a phone, and that Take, Out and their keys work

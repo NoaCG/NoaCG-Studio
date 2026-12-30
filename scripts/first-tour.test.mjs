@@ -1,11 +1,11 @@
-// guards: src/components/home/firstTour.ts
+// guards: src/components/home/tourNotes.ts
 //
 // THE FIRST-TIME TOUR (#5178): who gets it by itself, when it ends or only hides, and where its card stands.
 // The walk itself is e2e/first-tour.spec.ts, and a show on air e2e/configured/first-tour-on-air.spec.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstNote, placeCard, tourNow, tourStarts } from '../src/components/home/firstTour.ts';
+import { firstNote, placeCard, tourNow, tourStarts } from '../src/components/home/tourNotes.ts';
 
 const quiet = { onPlayout: true, up: false, unknown: false, reaches: false };
 const first = { ...quiet, note: 'new', productions: 1, cues: 1, team: false, arriving: false };
