@@ -1,0 +1,42 @@
+# A short walk through Studio in the real Safari, (scripts/safari-walk.mjs). It gates nothing.
+# Its pictures show surfaces without their text: the machine has no screen of its own.
+name: Safari walk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [noacg/project-thread-2c7fax]
+    paths: ['.github/workflows/safari.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: Safari walk
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:e2e
+      - run: sudo safaridriver --enable
+      - run: |
+          npx vite preview --outDir dist-e2e --port 4173 --strictPort --host 127.0.0.1 &
+          for i in $(seq 40); do curl -fs http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures
+          # Once more in Finnish, whose decimal mark is the comma.
+          defaults write -g AppleLanguages -array fi-FI && defaults write -g AppleLocale fi_FI
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/fi number
+          defaults write -g AppleLanguages -array de-DE && defaults write -g AppleLocale de_DE
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/de number
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: safari-walk
+          path: safari-pictures
+          retention-days: 5
