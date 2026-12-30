@@ -1,0 +1,62 @@
+# The offline browser tests in Safari's engine (playwright.webkit.config.ts). It gates nothing and
+# nothing waits for it: its reports are leads for a person or an agent to read.
+name: Safari engine survey
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [noacg/project-thread-2c7fax]
+    paths: ['.github/workflows/webkit.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webkit
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Run this machine's share
+        env:
+          SHARD: ${{ matrix.shard }}
+          NOACG_E2E_ON_BUILD: '1'
+          E2E_WORKERS: '2'
+        run: |
+          SPECS="$(node -e '
+            const { minutes } = JSON.parse(require("fs").readFileSync("scripts/e2e-durations.json"));
+            const { readdirSync, readFileSync } = require("fs");
+            // Left out: the tools and AI routes that reach no page a person opens in Safari.
+            const out = /^(bench|spike|ai|pro|lite|jev|creative|catalog|baseline|svg-templates|import-svg-corpus|motion-presets|video-gen|template-pack|local-relay|editor-model-proposals|stage-fit|competition-pack|design-rules|anim-engine|svg-examples)[-.]/;
+            const load = Array(7).fill(0), files = Array.from({ length: 7 }, () => []);
+            readdirSync("e2e").filter((f) => f.endsWith(".spec.ts") && !out.test(f) && !readFileSync("e2e/" + f, "utf8").includes("runs on: dev server"))
+              .sort((a, b) => (minutes[b] ?? 0.3) - (minutes[a] ?? 0.3))
+              .forEach((f) => { const i = load.indexOf(Math.min(...load)); load[i] += (minutes[f] ?? 0.3) + 0.05; files[i].push("e2e/" + f); });
+            console.log(files[+process.env.SHARD].join(" "));
+          ')"
+          echo "$SPECS"
+          npx playwright test --config=playwright.webkit.config.ts --workers=2 $SPECS || true
+          test -s webkit-report.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: webkit-${{ matrix.shard }}
+          path: |
+            webkit-report.json
+            test-results/**/*.png
+          retention-days: 5
