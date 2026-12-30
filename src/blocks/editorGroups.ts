@@ -186,7 +186,7 @@ function ungroup(template: SpxTemplate, selector: string) {
   const rule = rules.find(rule => !rule.nested && rule.selectorText === selector);
   if (!rule) throw new Error('This group has no owned transform rule. The graphic stays as it is.');
   const ownedProperties = new Set(['position', 'left', 'top', 'width', 'height', 'margin', 'padding', 'border', 'box-sizing',
-    'transform-box', 'transform-origin', '--base-anchor-x', '--base-anchor-y', '--base-x', '--base-y', '--base-scale-x', '--base-scale-y', '--base-rotation',
+    'transform-box', 'transform-origin', 'transform-origin-x', 'transform-origin-y', 'transform-origin-z', '--base-anchor-x', '--base-anchor-y', '--base-x', '--base-y', '--base-scale-x', '--base-scale-y', '--base-rotation',
     'transform', 'translate', 'scale', 'rotate', 'visibility', 'overflow', 'opacity',
     'filter', 'backdrop-filter', 'clip-path', 'mask', 'mask-image', 'mix-blend-mode', 'isolation', 'background', 'background-color', 'box-shadow']);
   if (fixed) for (const property of Object.values(SVG_GROUP_TRACK_CSS)) ownedProperties.add(property);
