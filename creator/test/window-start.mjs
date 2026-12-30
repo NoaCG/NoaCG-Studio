@@ -9,6 +9,7 @@ import { noacg, SAID } from '../src/check.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { maker } from '../src/starts.mjs';
 import { StandInEar } from './stand-in-ear.mjs';
+import { standInUpdate } from './stand-in-update.mjs';
 import { studioAnswers } from './studio-answers.mjs';
 
 const root = process.env.CREATOR_TEST;
@@ -38,6 +39,7 @@ void start({
   material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
   // Creator's own dictation has a walk of its own. Without a list there is only that of the computer, as on a Mac.
   dictation: { list: JSON.parse(process.env.SPEECH_LIST ?? '{"model":{"from":null,"files":[]},"engine":{}}'), ...(process.env.SPEECH_LIST && !process.env.SPEECH_VOICE && { platform: 'here', engine: () => new StandInEar(root) }) },
+  ...(process.env.UPDATE && { version: '0.1.0', updates: standInUpdate(root) }),
   // Without the site it is the real thing: nobody is there to add anything to.
   studio: process.env.NOACG_URL ? {} : { studio: studioAnswers(root) },
   bench: {

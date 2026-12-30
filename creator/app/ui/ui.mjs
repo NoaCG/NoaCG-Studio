@@ -31,7 +31,7 @@ let blank = null; // an empty canvas beside graphics: 'new' until its message is
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
-const pressed = { messages: null, sounds: null, building: null }; // the last press, until a view shows it
+const pressed = { messages: null, sounds: null, building: null, updates: null }; // the last press, until a view shows it
 
 /** Every message names the project that it is for, also one that a button writes. */
 const named = (text, points = [], versions = false, canvas = {}) => [text, points, versions, canvas, project];
@@ -1056,11 +1056,18 @@ function draw() {
   const failed = Boolean(missed) && notice === missed;
   if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
   by('version').textContent = `Version ${view.version}`;
-  const { newer, withdrawn } = view.release;
-  by('release').hidden = !newer && !withdrawn;
+  by('newversions').hidden = view.updates === null;
+  const { newer, withdrawn, step } = view.release;
+  const quiet = step === 'fetching' && view.updates && !withdrawn;
+  by('release').hidden = quiet || (!newer && !withdrawn);
   by('release').classList.toggle('bad', withdrawn);
-  by('release').querySelector('span').textContent = withdrawn ? `This version, ${view.version}, was withdrawn because of a fault.` : `Version ${newer} is ready.`;
-  by('getnewer').textContent = newer ? 'Get it' : 'Read more';
+  by('release').querySelector('span').textContent = [
+    withdrawn && `This version, ${view.version}, was withdrawn because of a fault.`,
+    newer && ({ link: `Version ${newer} is out.`, offered: `Version ${newer} is out.`, fetching: `Getting version ${newer}…`, ready: `Version ${newer} is ready. It installs when you close Creator.` })[step],
+  ].filter(Boolean).join(' ');
+  by('getnewer').hidden = Boolean(newer) && step === 'fetching';
+  by('newin').hidden = !newer;
+  by('getnewer').textContent = newer ? { offered: 'Update', ready: 'Restart now' }[step] ?? 'Get it' : 'Read more';
   drawSpeaking(view);
   if (!project) {
     drawProjects();
@@ -1265,7 +1272,8 @@ for (const what of Object.keys(pressed)) by(what).addEventListener('change', asy
   draw();
 });
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
-for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
+for (const what of ['getnewer', 'report', 'changes']) by(what).addEventListener('click', () => act(what));
+by('newin').addEventListener('click', () => act('changes'));
 by('privacy').addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('newproject').addEventListener('click', () => askName(true));

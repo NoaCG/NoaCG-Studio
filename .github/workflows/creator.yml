@@ -306,7 +306,7 @@ jobs:
         if: ${{ matrix.part != 'shows' }}
         env:
           PART: ${{ matrix.part }}
-          WALKS: ${{ matrix.part == 'window' && 'window' || runner.os == 'Linux' && 'window-show window-import window-speak window-building' || 'window-speak' }}
+          WALKS: ${{ matrix.part == 'window' && 'window' || runner.os == 'Linux' && 'window-show window-import window-speak window-building window-update' || 'window-speak' }}
         run: |
           # Electron's own protection needs this on Ubuntu.
           [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

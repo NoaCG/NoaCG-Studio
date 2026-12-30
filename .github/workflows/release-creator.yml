@@ -21,7 +21,9 @@ on:
       - 'creator/scripts/**'
       - 'creator/test/installer.mjs'
       - 'creator/test/mac-sign-in.mjs'
+      - 'creator/test/pretend-proof.mjs'
       - 'creator/test/programs.mjs'
+      - 'creator/test/update.mjs'
       - 'creator/test/window-package.mjs'
       - 'creator/test/without-site.mjs'
       - 'creator/package.json'
@@ -126,6 +128,16 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
+      - name: The same as two later versions, one of which does not start
+        working-directory: creator
+        run: node scripts/package-later.mjs "$RUNNER_TEMP/NoaCG Creator" "$RUNNER_TEMP/later"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: later-versions
+          path: ${{ runner.temp }}/later
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   try:
     name: Install, open, update and remove it on Windows
@@ -156,6 +168,39 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: installed
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # From one version to the next as people get it, with everything that can go wrong on the way.
+  update:
+    name: Update itself on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/setups/first
+      - uses: actions/download-artifact@v6
+        with:
+          name: later-versions
+          path: ${{ runner.temp }}/setups
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - run: node test/update.mjs "$RUNNER_TEMP/setups" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: updated
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 7
@@ -207,12 +252,14 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [build, try, elsewhere]
+    needs: [build, try, update, elsewhere]
     if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      # For the proof that this workflow made the installer. No other job may ask for one.
+      id-token: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
@@ -229,6 +276,18 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/out"
           for file in "NoaCG-Creator-${VERSION}-Setup.exe" "NoaCG-Creator-${VERSION}-mac-arm64.zip"; do sha256sum -c "$file.sha256"; done
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # An installed Creator installs only what this proves, and compares the name of this very file and branch with
+      # what it knows (creator/src/ours.mjs). The proof leaves a line in Sigstore's public log.
+      - name: Have GitHub's word that this workflow made the installer signed
+        working-directory: creator
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+          node scripts/prove.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-Setup.exe"
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}

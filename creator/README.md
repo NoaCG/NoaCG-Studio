@@ -47,6 +47,8 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/programs.mjs` | Ends every program that an agent left running |
 | `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
 | `src/newer.mjs` | Whether a newer version is out, or this one was withdrawn |
+| `src/update.mjs` | Fetches a newer version on Windows, and starts its installer when Creator closes |
+| `src/ours.mjs`, `src/trusted-root.json` | Whether an installer was made by the release workflow of this repository |
 | `src/page.mjs` | Keeps a copy of the page of noacg.studio that checks graphics, for when the site cannot be reached |
 | `app/watch.mjs` | Ends a graphic that never answers again |
 | `src/show.mjs` | The running order of a show: what a row means, what is missing, and what goes to Studio |
@@ -110,6 +112,24 @@ The very first start opens it as a finished show, `My first show`. Later it stan
 and on the canvas of an empty project. In Tune a color changes in every graphic that has the same color
 under the same variable name, as one step, and a tick turns that off. It is the same for graphics that an
 agent made.
+
+## Updates
+
+At each start Creator reads the public list of releases on GitHub. On Windows the button Update fetches the
+new installer, and it runs when the person closes Creator. A switch in the settings, off at first, does the
+same without the button. On a Mac and Linux the button opens the download page: macOS checks an unsigned
+program again after every change, and the Linux package belongs to the computer's administrator.
+
+- An installer runs only with a proof beside it that `release-creator.yml` made it on `main` of this
+  repository. Every Creator out there compares that name, so renaming the workflow, the branch or the
+  repository ends the updates of all of them. A person then gets the download page.
+- The new version is unpacked beside the old one and has to start once, hidden (`--trial-start`), before the
+  two folders change places. Whatever goes wrong before that leaves the old version as it was.
+- Never publish a version that writes a newer undo history without a way back. The old program may return.
+- `src/trusted-root.json` holds the public keys of Sigstore. When they change there, fetch the file again
+  before the next release, from a version that still trusts the old ones.
+- `npm run test:update` walks through what the window says. `test/update.mjs` makes real updates on one of
+  GitHub's Windows computers, and is part of `release-creator.yml`.
 
 ## Traps
 
