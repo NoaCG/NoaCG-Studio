@@ -231,6 +231,8 @@ Phase 1 is built - manual, local, no API.
   (`home/useDeferredEdits`): each one rewrites the whole production record. They opt in to
   `landOnCommit`, so any wait for this tab's saves (`commitDurableWrites`) includes the cell being
   typed: a half-typed cell acts on nothing until an operator loads its row.
+- **Every click on the production page should answer in under 40 ms**: the goal, how to measure it and
+  what costs a redraw are docs/PLAYOUT_DASHBOARD.md §1b.
 - **ProductionPage is split, and its playout behaviour lives in `src/control/`** (the compiled rule
   `components/playout-behaviour-production-page-lands-verb`; the plan and its evidence are
   `docs/work-specs/production-page-refactor/`, which closes [issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766)).

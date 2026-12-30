@@ -2,12 +2,12 @@
 // releases on GitHub, the same list that the download page reads. Nothing about the person is sent.
 
 export const RELEASES = 'https://api.github.com/repos/NoaCG/NoaCG-Studio/releases?per_page=100';
-/** Where a person gets Creator, how to report a fault, and what changed in every version. */
-const PAGES = { get: 'https://noacg.studio/creator', report: 'https://noacg.studio/creator#report', changes: 'https://noacg.studio/changelog#creator' };
+/** Where a person gets Creator and its guide, how to report a fault, and what changed in every version. */
+const PAGES = { get: 'https://noacg.studio/creator', guide: 'https://noacg.studio/creator', report: 'https://noacg.studio/creator#report', changes: 'https://noacg.studio/changelog#creator' };
 
 /** For the time before those pages are there. */
-const MEANWHILE = { report: 'https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml', get: 'https://github.com/NoaCG/NoaCG-Studio/releases', changes: 'https://github.com/NoaCG/NoaCG-Studio/blob/main/creator/CHANGELOG.md' };
-/** @param {'report'|'get'|'changes'} why */
+const MEANWHILE = { report: 'https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml', get: 'https://github.com/NoaCG/NoaCG-Studio/releases', guide: 'https://github.com/NoaCG/NoaCG-Studio/tree/main/creator#readme', changes: 'https://github.com/NoaCG/NoaCG-Studio/blob/main/creator/CHANGELOG.md' };
+/** @param {'report'|'get'|'guide'|'changes'} why */
 export async function whereTo(why, get = fetch) {
   const there = await get(PAGES[why], { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5_000) }).then(({ ok }) => ok, () => false);
   return there ? PAGES[why] : MEANWHILE[why];

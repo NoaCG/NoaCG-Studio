@@ -89,7 +89,7 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // suite runs, started by hand or by hosted-latency.yml's `spec` dispatch.
   'playwright.instrument.config.ts',
   'agents.html', 'casparcg.html', 'sofie.html', 'obs-scoreboard.html', 'compare', 'compare.html', 'privacy.html', 'public', 're-design', 'render-worker', 'roadmap.html', 'scripts', 'src',
-  'supabase', 'svg-templates.html', 'templates.html', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html',
+  'supabase', 'svg-templates.html', 'templates.html', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html', 'changelog.html',
 ]);
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|webm|mp4|mov)$/i;

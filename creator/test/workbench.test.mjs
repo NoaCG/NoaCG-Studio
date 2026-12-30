@@ -336,6 +336,7 @@ test('nothing is edited or undone while the agent works or asks', async () => {
   await bench.undo();
   const { notice, undo, state, waiting } = await bench.view();
   assert.deepEqual([notice, undo, state], ['Wait until the agent is done.', null, 'waiting']);
+  assert.equal(bench.cutsOff, true);
   assert.equal(read('strap', 'index.html'), PAGE);
   bench.answer(waiting[0], 'refuse');
   await sent;
@@ -598,6 +599,15 @@ test('an agent works on while the person looks at the list or at another project
   assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
   await bench.close();
   assert.equal(await work(), null);
+});
+
+test('an agent that ended with a question waits for the person, but closing cuts nothing off', async () => {
+  const id = await open();
+  const sent = bench.send('Plan a map');
+  await bench.close();
+  await sent;
+  await until(async () => (await bench.view()).projects.find((one) => one.id === id).work === 'waiting');
+  await until(() => !bench.cutsOff);
 });
 
 test('a message sent just before the project is left goes out, and what waits behind it too', async () => {

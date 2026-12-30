@@ -39,41 +39,70 @@ export const PREPARE_WAIT_MS = 60_000;
 /** How long an output has to answer a ping before its line says commands did not reach it. */
 export const PING_WAIT_MS = 15_000;
 
-/** An output's answer to a ping, in its Presence entry: the ping's id, and how long after the
- *  server wrote the row it arrived there (null when the two clocks cannot be compared honestly).
- *  An output that can answer always carries one (id '' until a ping arrives); an entry without it
- *  is an output loaded before the ping existed. */
+/** An output's answer to a ping, in its Presence entry: the ping's id ('' until one arrives). An
+ *  entry without it is an output loaded before the ping existed.
+ *
+ *  NO TIME IS SAID WITH IT. It used to carry the output's clock minus the server's, and a computer
+ *  half a second off read "609 ms" for a row that took a tenth of that. No time an output can take
+ *  by itself says how long a command was on its way, so there is none (#5183).
+ *
+ *  `late`: its catch-up read brought the ping more than PING_LATE_MS after it was sent, as it would
+ *  bring a Take. The live channel can say it is joined and deliver nothing. */
 export interface PingAck {
   id: string;
-  ms: number | null;
+  late?: true;
 }
 
-/** A ping answer off the wire, or undefined. */
+/** Well clear of a refill that follows a hole at once, and far below the 30 s between two reads. */
+export const PING_LATE_MS = 5_000;
+
+/** A ping answer off the wire, or undefined. An older output's `ms` is left out. */
 export function readPingAck(value: unknown): PingAck | undefined {
   const a = value as Partial<PingAck> | null;
-  if (!a || typeof a !== 'object' || typeof a.id !== 'string') return undefined;
-  return { id: a.id.slice(0, 40), ms: typeof a.ms === 'number' && a.ms >= 0 ? Math.round(a.ms) : null };
-}
-
-/** How long after the server's `at` a ping arrived, on the output's clock. A negative or huge
- *  figure is the two clocks disagreeing, not the road: then there is no figure to give. */
-export function pingDelay(at: number, now: number): number | null {
-  const ms = now - at;
-  return ms >= 0 && ms < 60_000 ? Math.round(ms) : null;
+  return a && typeof a === 'object' && typeof a.id === 'string' ? { id: a.id.slice(0, 40), ...(a.late === true ? { late: true as const } : {}) } : undefined;
 }
 
 /** The ping as the production page sent it. */
 export interface PingSent {
   id: string;
-  /** When this page sent it, on its own clock. */
+  /** When the wait for the answer began, on this page's clock. */
   sentAt: number;
   state: 'sending' | 'sent' | 'unavailable' | 'failed';
   detail?: string;
 }
 
+/** Each output's newest entry, by id: a page that has just loaded again can be listed twice. */
+export function newestOutputs(peers: readonly LiveEntry[]): Map<string, LiveEntry> {
+  const newest = new Map<string, LiveEntry>();
+  for (const p of peers) {
+    const held = newest.get(p.id);
+    if (p.kind === 'output' && (!held || p.at > held.at)) newest.set(p.id, p);
+  }
+  return newest;
+}
+
+/** What each output said when a ping went out: which load of the page it was, and its last answer. */
+export type AnswersAtSend = ReadonlyMap<string, { load?: string; ack?: string }>;
+
+export function answersAtSend(peers: readonly LiveEntry[]): AnswersAtSend {
+  return new Map([...newestOutputs(peers)].map(([id, p]) => [id, { load: p.ready?.b, ack: p.ack?.id }]));
+}
+
+/**
+ * IS THIS OUTPUT'S ANSWER TO THE PING LOST (#5183)? The ping goes out before the output has the new
+ * version, so an output that loads again for it drops its answer with the page that gave it, and an
+ * output holds one answer only, so another page's ping can replace it. Both show in its entry. An
+ * output that merely has not answered yet shows neither, and is waited for.
+ */
+export function answerLost(entry: LiveEntry, ping: string, before: AnswersAtSend): boolean {
+  if (!entry.ack || entry.ack.id === ping) return false;
+  const then = before.get(entry.id);
+  return !then || then.load !== entry.ready?.b || then.ack !== entry.ack.id;
+}
+
 /** Has this output finished with the ping: answered, or past the wait, or there is no ping. The
- *  wait runs from the send even while the send has not answered: a request that hangs must not
- *  keep the run open. */
+ *  wait runs even while the send has not answered: a request that hangs must not keep the run
+ *  open. */
 export function pingSettled(entry: LiveEntry | undefined, ping: PingSent | null, now: number): boolean {
   if (!ping || ping.state === 'unavailable' || ping.state === 'failed') return true;
   if (!entry || !entry.ack) return true;
@@ -82,8 +111,39 @@ export function pingSettled(entry: LiveEntry | undefined, ping: PingSent | null,
 }
 
 /**
- * THE COMMAND PATH, ON EACH OUTPUT'S OWN LINE (AC-12: "its line reads 'command path 110 ms'"):
- * "Desk A: Ready for playout · command path 110 ms", amber "· commands did not reach it in 15 s"
+ * WHERE A RUN'S PING STANDS (#5183), read at every render of the run. The ping goes out with the
+ * request, so the wait for its answer begins only once the outputs have settled (or the wait for that
+ * is over), or at a later send: a long preparation never reads as commands that did not arrive.
+ */
+export function pingStep(run: {
+  outputs: ReadonlyMap<string, LiveEntry>;
+  sent: PingSent | null;
+  /** What the outputs said at the last send, and whether that was the second one. */
+  pinged: { before: AnswersAtSend; again: boolean } | null;
+  /** When the outputs had first settled, or the wait for that was over; null while one is not
+   *  settled NOW. An output that loads again late in a run must hold the version before it is asked
+   *  again, or the ping lands in the history its boot reads; and a run that has ended asks nothing. */
+  settledAt: number | null;
+  now: number;
+}): {
+  /** The ping with its wait as it runs: what every line is worded from. */
+  ping: PingSent | null;
+  done: boolean;
+  /** An output lost its answer: send once more, never a third time. */
+  resend: boolean;
+} {
+  const { outputs, sent, pinged, settledAt, now } = run;
+  if (!sent) return { ping: null, done: false, resend: false };
+  const ping = { ...sent, sentAt: settledAt === null ? now : Math.max(sent.sentAt, settledAt) };
+  const entries = [...outputs.values()];
+  const resend = settledAt !== null && sent.state === 'sent' && !!pinged && !pinged.again && entries.some((p) => answerLost(p, sent.id, pinged.before));
+  return { ping, resend, done: !resend && entries.every((p) => pingSettled(p, ping, now)) };
+}
+
+/**
+ * THE COMMAND PATH, ON EACH OUTPUT'S OWN LINE (AC-12):
+ * "Desk A: Ready for playout · commands reach it", amber "· commands reach it late" for one that
+ * answered from its 30 s read, amber "· commands did not reach it in 15 s"
  * for one that has not answered in PING_WAIT_MS, and a note for one loaded before the ping existed.
  * An output that has gone is already "not answering"; its line is left as it is. A server without
  * the ping, or a ping that could not be sent, is one line of its own after the outputs.
@@ -114,14 +174,16 @@ export function withPing(checks: readonly CheckLine[], peers: readonly LiveEntry
         advice: check.advice ?? 'It was loaded before the check existed. Reload it when nothing is on air to include it.',
       };
     }
-    if (entry.ack.id === ping.id) {
-      return { ...check, label: `${check.label} · ${entry.ack.ms === null ? 'commands reach it' : `command path ${entry.ack.ms} ms`}` };
+    // It answered, but by its 30 s read, or it is off the live channel: a Take comes as late.
+    const late = entry.ack.id === ping.id && (entry.ack.late === true || entry.log === false);
+    if (entry.ack.id === ping.id && !late) {
+      return { ...check, label: `${check.label} · commands reach it` };
     }
-    if (now - ping.sentAt >= PING_WAIT_MS) {
+    if (late || now - ping.sentAt >= PING_WAIT_MS) {
       return {
         ...check,
         tone: check.tone === 'bad' ? 'bad' : 'warn',
-        label: `${check.label} · commands did not reach it in ${PING_WAIT_MS / 1000} s`,
+        label: `${check.label} · ${late ? 'commands reach it late' : `commands did not reach it in ${PING_WAIT_MS / 1000} s`}`,
         advice: (check.tone === 'ok' ? undefined : check.advice) ?? 'It may be reading commands only every 30 s. Reload it, or check its network.',
       };
     }
@@ -211,24 +273,22 @@ export function stampOf(lines: readonly CheckLine[], target: HeldVersion, now: n
  */
 /**
  * EACH OUTPUT'S COMMAND PATH from a check's lines (`withPing`), in the short words the Playout
- * panel's output rows have room for (docs/work-specs/playout-workflow-simplification D5): "110 ms",
+ * panel's output rows have room for (docs/work-specs/playout-workflow-simplification D5):
  * "Commands reach it", "Commands late", "Checking…", "Cannot check". Keyed by output id.
  */
 export function commandPathsOf(lines: readonly CheckLine[]): Record<string, { text: string; tone: ReadyTone }> {
   const paths: Record<string, { text: string; tone: ReadyTone }> = {};
   for (const line of lines) {
     if (line.key.indexOf('output-') !== 0) continue;
-    const m = / · (command path (\d+) ms|commands reach it|commands did not reach it in \d+ s|checking the command path|cannot answer the command path check)$/.exec(line.label);
+    const m = / · (commands reach it|commands reach it late|commands did not reach it in \d+ s|checking the command path|cannot answer the command path check)$/.exec(line.label);
     if (!m) continue;
-    const text = m[2]
-      ? `${m[2]} ms`
-      : m[1] === 'commands reach it'
-        ? 'Commands reach it'
-        : m[1].startsWith('commands did not')
-          ? 'Commands late'
-          : m[1].startsWith('checking')
-            ? 'Checking…'
-            : 'Cannot check';
+    const text = m[1] === 'commands reach it'
+      ? 'Commands reach it'
+      : m[1].startsWith('commands')
+        ? 'Commands late'
+        : m[1].startsWith('checking')
+          ? 'Checking…'
+          : 'Cannot check';
     paths[line.key.slice('output-'.length)] = { text, tone: text === 'Commands late' ? 'warn' : line.tone === 'running' ? 'idle' : line.tone };
   }
   return paths;

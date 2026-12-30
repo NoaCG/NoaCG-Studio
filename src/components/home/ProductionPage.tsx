@@ -2054,6 +2054,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     expected: expectedOutputs,
     stamp: readyStamp,
     scenes: publishedScenesAt,
+    updating: prepareFlow.phase === 'preparing',
     onForget: forgetOutput,
   });
   /** WHAT THIS PAGE HAS SEEN THE PUBLISHED OUTPUT RUN, for the own-reader gate (C6): the payload's
@@ -6922,7 +6923,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  outputs they speak for, which leave the generic Outputs list. */
   const scenePresence = sceneWatchJoined ? 'joined' : livePresence.status === 'joined' ? 'joining' : livePresence.status;
   const scenePanel = show.obsScenes
-    ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, publishedScenes: publishedScenesAt, now })
+    ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, publishedScenes: publishedScenesAt, updating: prepareFlow.phase === 'preparing', now })
     : null;
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.

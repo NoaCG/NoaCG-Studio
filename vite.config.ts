@@ -11,6 +11,7 @@ import { aiApiPlugin } from './scripts/aiDevPlugin.mjs';
 import { eventsApiPlugin } from './scripts/eventsDevPlugin.mjs';
 import { meApiPlugin } from './scripts/meDevPlugin.mjs';
 import { dataApiPlugin } from './scripts/dataDevPlugin.mjs';
+import { renderChangelogHtml } from './scripts/changelog.mjs';
 import { renderLatestHtml, renderUpdatesHtml } from './scripts/whats-new.mjs';
 import { renderNowHtml, renderRoadmapHtml } from './scripts/roadmap.mjs';
 import { renderSiteChrome } from './scripts/site-nav.mjs';
@@ -51,6 +52,8 @@ import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalo
  */
 const GENERATED: Record<string, () => string> = {
   '<!--whats-new:updates-->': () => renderUpdatesHtml(),
+  // Every version of each tool, from its own change list (scripts/changelog.mjs).
+  '<!--changelog:tools-->': () => renderChangelogHtml(),
   '<!--roadmap:columns-->': () => renderRoadmapHtml(),
   // The landing's What's new section: the newest update and the roadmap's Now items.
   '<!--whats-new:latest-->': () => renderLatestHtml(),
@@ -388,6 +391,7 @@ export default defineConfig(({ command, mode }) => {
           svgTemplates: 'svg-templates.html',
           whatsNew: 'whats-new.html',
           roadmap: 'roadmap.html',
+          changelog: 'changelog.html',
           ...(e2e ? { e2eRegistry: 'src/e2eRegistry.ts' } : {}),
         },
       },
