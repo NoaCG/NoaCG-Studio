@@ -84,8 +84,8 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 
 - From the press on the offer is `out` (line 3), and works after R3's 0.4 s.
 - Answered: the state is the air's. Refused, dropped or replaced: the reason for 6 seconds, on the button and the status line.
-- Never answered: "No reply", and after 30 s (`UNCONFIRMED_MS`) dockPress's own sentence. With no cue marked on the graphic it stays so until an Out or a later press lands or
-  another cue is heard, since it may be on air: the pin, TAKE's Out and a folder keep their Out as long (#5062, #5078). With another cue marked there, the air's state counts after the 30 s.
+- Never answered: "No reply", and after 30 s (`UNCONFIRMED_MS`) dockPress's own sentence. With no cue marked on the graphic it stays so until an Out or a later press
+  from this page lands or another cue is heard, since it may be on air. Another screen's Out alone does not end it: the Take may have landed behind it, and one press settles it. In the same way the pin, TAKE's Out and a folder keep their Out as long (#5062, #5078). With another cue marked there, the air's state counts after the 30 s.
 - **It ends sooner, for good,** when an Out of the graphic or an All out from this page lands that was pressed after it, or when another cue is heard on the graphic. The Takes
   an Out ends are noted at the Out's press (`takesOut.off(graphic, press)`, called when it lands), so its answer never ends a Take pressed after it. Another cue heard
   counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard after the Take had left the page (not while it waited for its save), once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
