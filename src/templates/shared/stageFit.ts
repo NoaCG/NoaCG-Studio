@@ -165,6 +165,14 @@ function stageKeepDrawn() {
   });
 }
 
+// Rows a design builds from its data are built again by a load that changes nothing. A panel with the
+// same words in the same parts is the drawn one, so its new rows stand where the drawn ones did.
+function stageSameParts(drawn, now) {
+  return now.length === drawn.els.length && drawn.box.textContent === drawn.copy.textContent && now.every(function (el, i) {
+    return el.tagName === drawn.els[i].tagName && el.getAttribute('class') === drawn.els[i].getAttribute('class');
+  });
+}
+
 // Whether a panel holds anything but what the design drew: other words, another picture, or its
 // rows built again.
 function stageChanged(drawn) {
@@ -243,10 +251,11 @@ function stageMeasureDrawn(calibrate) {
   stageDrawn.forEach(function (drawn) {
     // A measurement that failed leaves what was measured when the document was ready.
     var pins = measured ? drawn.twins.map(stagePinsOf) : drawn.pins;
-    stageWithin(drawn.box).forEach(function (el, i) {
+    var now = stageWithin(drawn.box), same = stageSameParts(drawn, now);
+    now.forEach(function (el, i) {
       if (!i) return;
-      var is = pins[drawn.els.indexOf(el)] || null;
-      // A row built since has no reserve, as one built after the calibration has none.
+      var is = pins[same ? i : drawn.els.indexOf(el)] || null;
+      // A row built since with other words has no reserve, as one built after the calibration has none.
       if ((is && is.any) || stagePinsOf(el).any || lines.indexOf(el) >= 0) stagePin(el, is);
       el.stageRest = is && is.any ? is : null;
     });
