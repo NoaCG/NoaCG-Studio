@@ -6805,7 +6805,7 @@ async function buttonsOn(r, cues) {
   const said = [];
   const facts = (id) => {
     const cue = cues.find((c) => c.id === id);
-    return { cueId: id, name: cue.label ?? id, graphic: cue.graphic, read: true, known: true, live: r.liveCue()[cue.graphic] ?? null, heardUp: verbs.heardUp(cue.graphic), next: verbs.onLayer(cue.graphic), taking: takes.of(id), refused: null };
+    return { cueId: id, name: cue.label ?? id, graphic: cue.graphic, read: true, known: true, live: r.liveCue()[cue.graphic] ?? null, heardUp: verbs.heardUp(cue.graphic), next: verbs.onLayer(cue.graphic), mayBeUp: verbs.mayBeUp(cue.graphic, id), taking: takes.of(id), refused: null };
   };
   const send = async (id, action) => {
     const cue = cues.find((c) => c.id === id);
@@ -6816,7 +6816,9 @@ async function buttonsOn(r, cues) {
   const draw = () => { takes.reconcile(r.liveCue()); presses.drew(cues.map((c) => [c.id, buttonState(facts(c.id)).offer])); };
   draw();
   return {
-    said, state: (id) => buttonState(facts(id)), leftOn: (id) => dock.get().get(id)?.leftOn,
+    said, state: (id) => buttonState(facts(id)),
+    /** The 30 seconds of a Take with no answer are over. */
+    late: (graphic) => { takes.before(graphic)(); draw(); }, leftOn: (id) => dock.get().get(id)?.leftOn,
     async press(id, after = 1000) {
       now += after;
       draw();
@@ -6903,6 +6905,26 @@ test('a dashboard button: Out of a Take that was never answered goes though anot
   assert.match(r.notes.at(-1), /C2 went.* another cue on Strap may have gone off instead/);
   await b.answer(1);
   assert.deepEqual([r.liveCue().Strap ?? null, b.state('c1').word, b.state('c2').word], [null, 'Off air', 'Off air']);
+});
+
+test('a dashboard button: a Take with no answer keeps its Out after 30 seconds, one the server refused does not', async () => {
+  const r = rig({ fast: true, liveCue: {} });
+  const b = await buttonsOn(r, BUTTON_CUES());
+  await b.press('c1');
+  await b.answer(0, Object.assign(new Error('the server did not answer'), { unanswered: true }));
+  b.late('Strap');
+  assert.deepEqual([b.state('c1').offer, b.state('c1').word], ['out', 'No reply'], 'it may be on air');
+  assert.equal(b.state('c2').offer, 'take');
+  await b.press('c1');
+  assert.equal(r.sends.length, 2);
+  assert.match(sentOf(r)[1], /Strap:stop/, 'the press takes it off and never plays it again');
+  await b.answer(1);
+  assert.deepEqual([b.state('c1').offer, b.state('c1').word], ['take', 'Off air']);
+  const no = rig({ fast: true, liveCue: {} });
+  const c = await buttonsOn(no, BUTTON_CUES());
+  await c.press('c1');
+  await c.answer(0, new Error('no'));
+  assert.equal(c.state('c1').offer, 'take');
 });
 
 test('a dashboard button: that Out leaves alone a cue heard or taken there since the Take', async () => {

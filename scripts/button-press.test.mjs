@@ -76,7 +76,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
   };
   const facts = (id) => ({
     cueId: id, name: page.names[id] ?? id, graphic: page.cues[id] ?? null, read: page.read, known: page.known,
-    live: live[page.cues[id]] ?? null, heardUp: markers.heardUp(page.cues[id]), next: markers.onLayer(page.cues[id]), taking: takes.of(id), refused: page.refused,
+    live: live[page.cues[id]] ?? null, heardUp: markers.heardUp(page.cues[id]), next: markers.onLayer(page.cues[id]), mayBeUp: markers.mayBeUp(page.cues[id], id), taking: takes.of(id), refused: page.refused,
   });
   const presses = createButtonPresses({ now: clock.now, facts, dock, ask: (id, at) => page.ask(id, at), send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
   const state = (id) => buttonState(facts(id));
@@ -500,14 +500,25 @@ test('Out works half a second after a Take that nobody answered, its late answer
   }
 });
 
-test('a Take never answered reads No reply for 30 seconds, then as the air, with a sentence', async () => {
+test('a Take never answered reads No reply until something settles it, and says after 30 seconds that it was not confirmed', async () => {
   const b = board();
   await b.press('A');
   await b.last().lost();
   assert.deepEqual(see(b, 'A'), ['out', 'sending', 'No reply']);
   await b.wait(UNCONFIRMED_MS + 10);
-  assert.deepEqual(see(b, 'A'), ['take', 'off', 'Off air']);
+  assert.deepEqual(see(b, 'A'), ['out', 'sending', 'No reply'], 'it may be on air');
   assert.match(b.said('A'), /was not confirmed/);
+  await b.press('A');
+  assert.equal(b.log.at(-1), 'out A');
+  await b.last().lands();
+  assert.deepEqual(see(b, 'A'), ['take', 'off', 'Off air']);
+  // With another cue marked there, the air's state counts again after the 30 seconds.
+  const two = board();
+  await two.up('B');
+  await two.press('A');
+  await two.last().lost();
+  await two.wait(UNCONFIRMED_MS + 10);
+  assert.deepEqual([see(two, 'A'), two.state('B').word], [['take', 'off', 'Off air'], 'On air']);
 });
 
 test('another cue heard since ends an unanswered Take, and neither what was up before it nor an earlier press does', async () => {
