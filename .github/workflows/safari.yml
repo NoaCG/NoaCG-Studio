@@ -27,6 +27,9 @@ jobs:
           npx vite preview --outDir dist-e2e --port 4173 --strictPort --host 127.0.0.1 &
           for i in $(seq 40); do curl -fs http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures
+          # Once more in Finnish, whose decimal mark is the comma.
+          defaults write -g AppleLanguages -array fi-FI && defaults write -g AppleLocale fi_FI
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/fi number
       - uses: actions/upload-artifact@v5
         if: always()
         with:

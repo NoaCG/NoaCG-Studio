@@ -1,14 +1,15 @@
+/* global heard, n, told -- names of the pages under test */
 // A short walk in the REAL Safari, through the driver Apple ships with it (macOS only), with a
 // picture of each stop. Started by hand, by .github/workflows/webkit.yml. The browser suite in
 // Safari's engine is playwright.webkit.config.ts; this is for what only Safari itself can show.
 //
-//   sudo safaridriver --enable && node scripts/safari-walk.mjs <base URL of the e2e build> <pictures folder>
+//   sudo safaridriver --enable && node scripts/safari-walk.mjs <base URL of the e2e build> <pictures folder> [only the steps with this in their name]
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [base = 'http://127.0.0.1:4173', out = 'safari-pictures'] = process.argv.slice(2);
+const [base = 'http://127.0.0.1:4173', out = 'safari-pictures', only] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const PORT = 4799;
 const driver = process.platform === 'darwin'
@@ -45,6 +46,7 @@ const test = (id) => `[data-testid="${id}"]`;
 
 const results = [];
 async function step(name, run) {
+  if (only && !name.includes(only)) return;
   const started = Date.now();
   try { results.push({ name, ok: true, ms: 0, saw: await run() }); }
   catch (error) { results.push({ name, ok: false, saw: String(error.message) }); }
@@ -59,8 +61,12 @@ const local = createServer((request, response) => {
   reached.push(`${request.method} ${request.headers.host}${request.url}`);
   response.setHeader('access-control-allow-origin', '*');
   response.setHeader('access-control-allow-private-network', 'true');
-  response.setHeader('content-type', request.url === '/window' ? 'text/html' : 'text/plain');
-  response.end(request.url === '/window' ? '<script>opener.postMessage("from this computer", "*"); addEventListener("message", (e) => opener.postMessage("answer to " + e.data, "*"))</script>' : 'here');
+  const pages = {
+    '/number': '<input id="n" type="number" step="any"><script>told = []; n.addEventListener("beforeinput", (e) => told.push(e.data))</script>',
+    '/window': '<script>opener.postMessage("from this computer", "*"); addEventListener("message", (e) => opener.postMessage("answer to " + e.data, "*"))</script>',
+  };
+  response.setHeader('content-type', pages[request.url] ? 'text/html' : 'text/plain');
+  response.end(pages[request.url] ?? 'here');
 }).on('upgrade', (request, socket) => { reached.push('websocket'); socket.destroy(); }).listen(4798, '127.0.0.1');
 
 await call('POST', `${S}/window/rect`, { x: 0, y: 0, width: 1366, height: 900 }).catch(() => undefined);
@@ -83,16 +89,48 @@ await step('secure page to this computer', async () => {
   });
   return { ...seen, reached: reached.splice(0) };
 });
-await step('secure page to a window from this computer', async () => js(() => new Promise((resolve) => {
-  const heard = [];
-  addEventListener('message', (e) => { heard.push(`${e.origin}: ${e.data}`); if (heard.length === 1) e.source.postMessage('hello', '*'); else resolve(heard); });
-  const opened = window.open('http://127.0.0.1:4798/window');
-  if (!opened) resolve('the window was not allowed');
-  setTimeout(() => resolve(heard.length ? heard : 'nothing heard'), 6000);
-})));
+await step('secure page to a window from this computer', async () => {
+  await js(() => {
+    window.heard = [];
+    addEventListener('message', (e) => { heard.push(`${e.origin}: ${e.data}`); if (heard.length === 1) e.source.postMessage('hello', '*'); });
+    document.body.insertAdjacentHTML('afterbegin', '<button id="open">Open</button>');
+    document.querySelector('#open').onclick = () => { heard.opened = !!window.open('http://127.0.0.1:4798/window', 'here', 'width=400,height=300'); };
+  });
+  await click('#open');
+  await wait(3000);
+  return { opened: await js(() => heard.opened), heard: await js(() => heard.slice()), reached: reached.splice(0) };
+});
+// What a number box keeps of a typed comma and point, and what the page is told (#4944).
+await step('a number box alone', async () => {
+  await go('http://127.0.0.1:4798/number');
+  const kept = { language: await js(() => navigator.language) };
+  for (const typed of ['52,3', '52.3', '1,234']) {
+    await js(() => { n.value = ''; told.length = 0; });
+    await type('#n', typed);
+    kept[typed] = await js(() => [n.value, ...told]);
+  }
+  return kept;
+});
 
 const boot = async () => { await go(`${base}/app#/home`); await find(test('home-page'), 40_000); };
 await step('home', boot);
+await step('the number boxes of Studio', async () => {
+  await js(() => { document.body.insertAdjacentHTML('beforeend', '<input id="walk-n" type="number" step="any" style="position:fixed;top:0;left:0;z-index:99999">'); });
+  const kept = {};
+  for (const typed of ['52,3', '52.3', '1,234']) {
+    await js(() => { const box = document.querySelector('#walk-n'); box.blur(); box.value = '10'; box.focus(); box.select(); });
+    await type('#walk-n', typed);
+    kept[typed] = await js(() => document.querySelector('#walk-n').value);
+  }
+  await js(() => document.querySelector('#walk-n').remove());
+  return kept;
+});
+await step('the check of a new graphic finishes', () => js(async () => {
+  const { CATALOG } = await window.__noacgImport('/src/templates/catalog.ts');
+  const { benchTemplateRuntime } = await window.__noacgImport('/src/validation/runtimeBench.ts');
+  const { ok, errors } = await benchTemplateRuntime(CATALOG['lower-third'][0].create({}));
+  return { ok, errors: errors.map((e) => e.message) };
+}));
 let show;
 await step('a production with four graphics', async () => {
   show = await js(async () => {
@@ -125,7 +163,6 @@ await step('reload keeps the production', async () => { await call('POST', `${S}
 await step('browse templates', async () => { await go(`${base}/app#/new`); await wait(4000); return js(() => document.title); });
 await step('editor', async () => { await go(`${base}/app?editor=foundation#/editor-foundation`); await wait(5000); return js(() => document.body.innerText.slice(0, 120)); });
 for (const page of ['', 'tools.html', 'docs.html', 'templates.html', 'whats-new.html']) await step(`website ${page || 'front page'}`, async () => { await go(`${base}/${page}`); await wait(1500); return js(() => [document.title, document.documentElement.scrollWidth, innerWidth]); });
-void type;
 
 writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 1));
 await call('DELETE', S).catch(() => undefined);
