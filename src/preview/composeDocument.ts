@@ -18,6 +18,7 @@ import { inlineAssetRefs } from '../assets/assetUtils';
 import { namedPicturesTag } from '../assets/namedPictures';
 import { templateUsesLottie } from '../assets/lottieSupport';
 import { settleGraphic, reportGraphicBox, measureGraphic } from './settleGraphic';
+import { WALK_TO_REST_JS } from './walkToRest';
 import {
   PREVIEW_CMD_TYPE,
   PREVIEW_STATE_TYPE,
@@ -320,6 +321,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(measureGraphic, 'measureBox')}
   ${COUNT_RECOVERY_JS}
   ${HIDDEN_TIME_JS}${options.redrawn ? REDRAWN_JS : ''}
+  ${WALK_TO_REST_JS}
   /* The wait the queue stands on now, or null: is it over, and what ends it. A hidden page's timers run
      rarely, so a page that comes back ends a wait that is over itself (below), or an old command would
      play after its return. A wait that is not over yet goes on as on any page. */
@@ -1039,13 +1041,17 @@ window.addEventListener('unhandledrejection', function (ev) {
         /* A plain settle is no request for stillness: it lets go of one held before. */
         if (msg.still) beginStill();
         else releaseStill();
+        if (msg.rest) noteTickers();
         settle(window, dress(msg.data));
         /* A graphic with no builder settles by PLAYING, so a still one jumps what has an end to it
            before the hold stops the clock on its first frame. */
         if (still && typeof window.buildInTimeline !== 'function') settleOnAir();
         /* An identified settle answers with the whole measurement (settleGraphic.ts measureGraphic). */
-        if (typeof msg.id === 'number') measureBox(window, msg.id);
-        else report(window);
+        if (typeof msg.id !== 'number') return report(window);
+        var played = typeof window.buildInTimeline !== 'function' && typeof window.play === 'function';
+        stoodBox = stoodPaint = null;
+        if (msg.rest && played && motionRunning()) walkToRest(function () { answerBox(msg.id, played); });
+        else answerBox(msg.id, played);
       });
     } else if (msg.cmd === 'stop') {
       var priorQuiet = window.noacgSoundQuiet === true;
@@ -1066,7 +1072,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       keepPayloads();
       try { window.noacgDispatch && window.noacgDispatch(msg.event, msg.payload); } catch (e) {}
     } else if (msg.cmd === 'measure') {
-      if (typeof msg.id === 'number') measureBox(window, msg.id);
+      if (typeof msg.id === 'number') answerBox(msg.id);
       else report(window);
     } else if (msg.cmd === 'warm') {
       /* THE WARM PASS (previewProtocol.ts 'warm'): the update runs HERE, in the queue, so a Take

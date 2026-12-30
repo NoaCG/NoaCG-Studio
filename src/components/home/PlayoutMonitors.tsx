@@ -292,7 +292,8 @@ export default function PlayoutMonitors({
   measure?: {
     keyOf: (settleData: string) => string;
     onMeasured: (key: string, m: Measurement) => void;
-    /** Measures these values in a document of their own: this one counts, and its box moves with it. */
+    /** Measures these values in a document of their own: this one counts or plays its entrance, and
+     *  its box moves with it. */
     apart: (settleData: string) => void;
   } | null;
   /** THE OVERLAP LINE's boxes (issue #3626 AC-2): a part of their own and the measurer that fills
@@ -323,7 +324,7 @@ export default function PlayoutMonitors({
    */
   const measureRef = useRef(measure);
   measureRef.current = measure;
-  const asked = useRef(new Map<number, { key: string; first: Measurement | null; tries: number; done: (key: string, m: Measurement) => void }>());
+  const asked = useRef(new Map<number, { key: string; first: Measurement | null; tries: number; done: (key: string, m: Measurement) => void; apart: () => void }>());
   const serial = useRef(0);
   /** The 250 ms asks still waiting: a new settle cancels them, so an older identity is never
    *  measured over the newer values. */
@@ -357,19 +358,22 @@ export default function PlayoutMonitors({
       return;
     }
     const id = ++serial.current;
-    asked.current.set(id, { key: want.keyOf(data), first: null, tries: 0, done: want.onMeasured });
+    asked.current.set(id, { key: want.keyOf(data), first: null, tries: 0, done: want.onMeasured, apart: () => want.apart(data) });
     postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'settle', data, id });
   }, [postUp]);
   useEffect(() => {
     const timers = retries.current;
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== previewIframe.current?.contentWindow) return;
-      const msg = ev.data as { type?: string; id?: number } | undefined;
+      const msg = ev.data as { type?: string; id?: number; played?: boolean } | undefined;
       if (!msg || msg.type !== PREVIEW_BOX_TYPE || typeof msg.id !== 'number') return;
       const job = asked.current.get(msg.id);
       asked.current.delete(msg.id);
       const m = readMeasurement(msg);
       if (!job || !m) return;
+      // It is playing its entrance here, for the operator to see: a frame of its own finds where it
+      // comes to rest (#4818).
+      if (msg.played) return job.apart();
       const step = qualifyStep(job.first, m, job.tries);
       if ('done' in step) {
         job.done(job.key, step.done);

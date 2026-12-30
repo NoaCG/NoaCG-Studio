@@ -102,7 +102,10 @@ export type PreviewCmd =
   // under that id (preview/settleGraphic.ts `measureGraphic`); without it, the plain box as before.
   // `still` (#3159): park there with the document's clock stopped, until a play, stop, next or
   // dispatch asks for motion. Only the wizard's phone preview sends it.
-  | { cmd: 'settle'; data: string; id?: number; still?: true }
+  // `rest` (#4818): with `id`, a graphic that can only play is moved on to the end of its entrance
+  // before it answers (./walkToRest.ts). Only a frame nobody sees asks for it (./measureDocument.ts).
+  // The answer to an identified settle says `played` when the graphic settled by playing.
+  | { cmd: 'settle'; data: string; id?: number; still?: true; rest?: true }
   | { cmd: 'measure'; id?: number }
   // `at` carries the ControlMessage's own instant (see control/controlModel.ts): a graphic that
   // runs a clock anchors it to that rather than to its local Date.now(), so two renderers given

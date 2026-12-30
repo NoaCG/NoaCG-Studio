@@ -230,7 +230,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, appearanceEquals, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, MEASURE_PATIENTLY, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, appearanceEquals, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, MEASURE_PATIENTLY, MEASURE_QUALIFY, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
@@ -5610,7 +5610,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const holds = session.air.get().looks?.[graphic];
       const worn = holds && appearanceEquals(holds, sent) ? holds : sent;
       const style = hasStyle(worn) ? { id: '', ...documentStyle(worn, onAirFile) } : null;
-      void measureCue(templateForSavedGraphic(g, library), values, style)
+      void measureCue(templateForSavedGraphic(g, library), values, style, MEASURE_QUALIFY)
         .catch(() => null)
         .then((m) => {
           const resolved = placedAppearance(sent, place, m);
