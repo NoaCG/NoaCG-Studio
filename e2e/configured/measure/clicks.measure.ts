@@ -76,14 +76,23 @@ test('clicks', async ({ page }) => {
   const openPanel = async (open: boolean) => {
     if (await page.getByTestId('production-status-panel').isVisible() !== open) await page.getByTestId('production-status').click();
   };
-  const moves: Record<string, { before?: () => Promise<void>; at: (i: number) => Locator }> = {
+  // Publish changes needs something to publish, and waits for the last one to finish.
+  const typed = async (i: number) => {
+    const box = page.locator('.pd-editor input[type=text]').first();
+    await box.fill(`Name ${i}`);
+    await box.blur();
+    await expect(page.getByTestId('panel-publish-changes')).toBeEnabled({ timeout: 60_000 });
+    await page.waitForTimeout(3_000);
+  };
+  const moves: Record<string, { before?: () => Promise<void>; each?: (i: number) => Promise<void>; at: (i: number) => Locator }> = {
     'pick a cue': { at: (i) => cue(`LP2 G0${3 + (i % 4)}`) },
     'Take and Take off': { before: async () => { await cue('LP2 Score').click(); }, at: () => page.getByTestId('verb-take') },
     'open and close the status panel': { at: () => page.getByTestId('production-status') },
     'a switch in the panel': { before: () => openPanel(true), at: () => page.getByTestId('obs-scenes-switch') },
+    'Publish changes': { before: async () => { await openPanel(false); await cue('LP2 G03').click(); await openPanel(true); }, each: typed, at: () => page.getByTestId('panel-publish-changes') },
   };
   const rows = [];
-  for (const [name, { before, at }] of Object.entries(moves)) {
+  for (const [name, { before, each, at }] of Object.entries(moves)) {
     await before?.();
     await page.waitForTimeout(700);
     // Take is a toggle, so each press is counted under what its button said. The first press of each
@@ -91,6 +100,7 @@ test('clicks', async ({ page }) => {
     const all: Record<string, { whole: number; click: number }[]> = {};
     const toggles = name.startsWith('Take');
     for (let i = 0; i < (PRESSES + 1) * (toggles ? 2 : 1); i++) {
+      await each?.(i);
       const button = at(i);
       const as = !toggles ? name : /OFF/i.test(await button.innerText()) ? 'Take off' : 'Take';
       (all[as] ??= []).push(await press(page, button));
