@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { joined, leftBehind, namesFor, OVER, stayingAs } from './backup.mjs';
+import { joined, leftBehind, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
 import { setValues, valuesOf, withName } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
@@ -1432,7 +1432,7 @@ export class Own {
       next = came.rundown ?? rundown;
     }
     // One with a fault is for the person or the agent to repair, and stays as it is.
-    if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push('which graphics replace each other on air');
+    if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
     else if (!broken) {
       // Studio counts by the folders where nothing is said.
       const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
@@ -1440,6 +1440,7 @@ export class Own {
       const came = stayingAs(next, about, { stays, layers }, new Map(were.map((name, i) => [name, names[i]])));
       next = came.rundown;
       if (!came.over && !lost.includes(OVER)) lost.unshift(OVER);
+      if (!came.said) lost.push(REPLACE);
     }
     if (next !== rundown) await writeRundown(folder, next);
     const other = names.filter((name, i) => name !== were[i]).map((name) => `“${name}”`);

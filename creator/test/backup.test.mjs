@@ -11,7 +11,7 @@ const cue = (graphic, label = graphic, more = {}) => ({ graphic, label, ...more 
 test('cues, folders and pins come back as they were', () => {
   const show = { cues: [cue('Strap', 'Anna', { values: { f0: 'Anna' }, note: 'After the jingle', duration: 5 }), cue('Clock')], folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }, { folder: 'Guests' }] };
   const read = showIn(pack(show, 'Strap', 'Clock'));
-  assert.deepEqual(read, { show, left: [], stays: null, layers: new Map() });
+  assert.deepEqual(read, { show, left: [], stays: null, layers: new Map([['Strap', 20], ['Clock', 21]]) });
   assert.equal(leftBehind(read.left), undefined);
 });
 
@@ -71,8 +71,19 @@ test('beside others nothing moves, and what lies otherwise is said', () => {
   const said = showIn({ format: 'noacg-pack', graphics: [{ name: 'A', layer: 21 }, { name: 'B', layer: 20 }], cues: [cue('B'), cue('A')] });
   const names = new Map([['A', 'A'], ['B', 'B']]);
   const rundown = { cues: [cue('Z'), cue('B'), cue('A')] };
-  assert.deepEqual(stayingAs(rundown, about, said, names), { rundown, over: false });
-  assert.deepEqual(stayingAs({ cues: rundown.cues.slice(1) }, about.slice(0, 2), said, names), { rundown: { cues: rundown.cues.slice(1), stays: { A: true, B: true } }, over: true });
+  assert.deepEqual(stayingAs(rundown, about, said, names), { rundown, over: false, said: true });
+  assert.deepEqual(stayingAs({ cues: rundown.cues.slice(1) }, about.slice(0, 2), said, names), { rundown: { cues: rundown.cues.slice(1), stays: { A: true, B: true } }, over: true, said: true });
+  // A word about the one behind would turn round the two that are there.
+  const all = ['C', 'D', 'E', 'F'].map((title) => ({ title, mark: null, transition: false }));
+  const behind = showIn({ format: 'noacg-pack', graphics: [{ name: 'E', layer: 10 }, { name: 'F', layer: 20 }] });
+  const there = { cues: [cue('D'), cue('C')] };
+  const came = new Map([['E', 'E'], ['F', 'F']]);
+  assert.deepEqual(stayingAs(there, all, behind, came), { rundown: there, over: true, said: false });
+  assert.deepEqual(stayingAs({ cues: there.cues.toReversed() }, all, behind, came).rundown.stays, { C: true, D: true, E: 'behind', F: true });
+  // A file without layers means the order of its graphics.
+  const turned = showIn({ format: 'noacg-pack', graphics: [{ name: 'Zed' }, { name: 'Alpha' }], cues: [cue('Zed'), cue('Alpha')] });
+  const two = ['Alpha', 'Zed'].map((title) => ({ title, mark: null, transition: false }));
+  assert.deepEqual(stayingAs({ cues: turned.show.cues }, two, turned, new Map([['Zed', 'Zed'], ['Alpha', 'Alpha']])).rundown.stays, { Zed: true, Alpha: true });
 });
 
 test('a name that is taken gets a number, also one that is only planned', () => {

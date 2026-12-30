@@ -9,6 +9,7 @@ import { fault, labelsOf, RUNDOWN } from './show.mjs';
 const MOST = 2000;
 /** What is lost where the layers of a file cannot be kept. */
 export const OVER = 'which graphic lies over which';
+export const REPLACE = 'which graphics replace each other on air';
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === 'string';
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -71,8 +72,10 @@ export function showIn(raw, others = []) {
   const [folders, pins] = ['folders', 'pins'].map((key) => partIn(raw, key));
   const { show, left } = usable({ cues: cues.filter(Boolean), folders: folders ?? [], pins: pins ?? [] }, titles);
   const { stays, over } = staysBy(all, show?.cues ?? []);
+  // A file that names none means the order of its graphics.
+  const named = all.some(({ layer }) => Number.isFinite(layer));
   return {
-    show, stays, layers: new Map(all.filter(({ layer }) => Number.isFinite(layer)).map(({ name, layer }) => [String(name).trim(), layer])),
+    show, stays, layers: new Map(all.flatMap(({ name, layer }, i) => (named && !Number.isFinite(layer) ? [] : [[String(name).trim(), named ? layer : FIRST + i]]))),
     left: [
       !over && OVER,
       ...others.map((name) => `“${name}”, which opens only in NoaCG Playout`),
@@ -118,7 +121,8 @@ function staysBy(all, cues) {
  * @param {object[]} about of `aboutLayers`, all of the project now, in the order of their folders
  * @param {{ stays: object | null, layers: Map<string, number> }} said of `showIn`
  * @param {Map<string, string>} names of those that came: in the file, and in the project now
- * @returns {{ rundown: object | null, over: boolean }} `over`: whether they lie over each other as in the file
+ * @returns {{ rundown: object | null, over: boolean, said: boolean }} `over`: whether they lie over each other as in the
+ *   file. `said`: whether what the file says of those that stay up could be written
  */
 export function stayingAs(rundown, about, { stays, layers }, names) {
   const write = (all) => {
@@ -135,14 +139,22 @@ export function stayingAs(rundown, about, { stays, layers }, names) {
     const came = [...names].filter(([was]) => layers.has(was)).map(([was, title]) => { const at = about.findIndex((one) => one.title === title); return { was: layers.get(was), now: now[at], passes: about[at]?.transition }; });
     return came.every((low) => low.passes || came.every((high) => high.was <= low.was || high.now > low.now));
   };
+  // The first word about any changes how Studio counts all. The ones that were there stay as they lay.
+  const own = about.flatMap(({ title, transition }, i) => (transition || [...names.values()].includes(title) ? [] : [i]));
+  const moves = (next) => {
+    const [had, has] = [rundown, next].map((one) => layersFrom(about, one) ?? about.map((_, i) => i));
+    return own.some((a) => own.some((b) => Math.sign(had[a] - had[b]) !== Math.sign(has[a] - has[b])));
+  };
   // A set says it by itself, as long as its graphics have their folders.
   const now = new Map(staying(about, rundown).map((one) => [one.title, one]));
   const differs = [...names].some(([was, title]) => { const one = now.get(title); return one && stays && Object.hasOwn(stays, was) && ((stays[was] !== false) !== one.on || (stays[was] === 'behind') !== Boolean(one.behind)); });
-  const next = differs ? write(stays) : rundown;
-  if (isOver(next)) return { rundown: next, over: true };
+  const wanted = differs ? write(stays) : rundown;
+  const said = !moves(wanted);
+  const next = said ? wanted : rundown;
+  if (isOver(next)) return { rundown: next, over: true, said };
   // Beside others a word about these would move those too.
-  const said = about.length === names.size && write(stays ?? Object.fromEntries([...names].map(([was]) => [was, true])));
-  return said && isOver(said) ? { rundown: said, over: true } : { rundown: next, over: false };
+  const all = about.length === names.size && write(stays ?? Object.fromEntries([...names].map(([was]) => [was, true])));
+  return all && isOver(all) ? { rundown: all, over: true, said } : { rundown: next, over: false, said };
 }
 
 const numbered = (name, taken) => {
