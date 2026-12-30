@@ -1158,7 +1158,8 @@ test('a hosted graphic reports a style-only appearance and restores it from its 
       w.snaps = [];
       w.noacgSnap = (...args) => { w.snaps.push(args); };
     });
-    await posed.routeWebSocket('wss://bootref.supabase.co/**', () => {});
+    let live: import('@playwright/test').WebSocketRoute | null = null;
+    await posed.routeWebSocket('wss://bootref.supabase.co/**', (ws) => { live = ws; });
     await posed.route('https://bootref.supabase.co/**', (route) => {
       const name = new URL(route.request().url()).pathname.split('/').pop();
       return route.fulfill({ json: name === 'control_show_by_slug' ? [{ id: 'show-1', last_event_id: 5, live: { Board: { data: { f0: 'ON AIR' }, state } } }] : [] });
@@ -1167,6 +1168,10 @@ test('a hosted graphic reports a style-only appearance and restores it from its 
     await posed.goto('http://hosted-look.local/board.html', { waitUntil: 'load' });
     await expect(posed.locator('#f0')).toHaveText('ON AIR', { timeout: 30_000 });
     expect(await posed.evaluate(() => (window as unknown as { snaps: unknown[] }).snaps)).toEqual([[{ main: 'on' }, beside]]);
+    // A snap that comes live hands on what its row carries, as the other receivers do (#5161).
+    await expect.poll(() => live !== null).toBe(true);
+    live!.send(JSON.stringify({ event: 'postgres_changes', payload: { data: { record: { id: 6, graphic: 'Board', msg: { t: 'snap', snap: { main: 'on' }, ...beside } } } } }));
+    await expect.poll(() => posed.evaluate(() => (window as unknown as { snaps: unknown[] }).snaps.slice(1).map((args) => JSON.parse(JSON.stringify(args))))).toEqual([[{ main: 'on' }, beside]]);
     await posed.close();
   }
   // A restored look in another face than the file loaded with refits once it is in, as the relay

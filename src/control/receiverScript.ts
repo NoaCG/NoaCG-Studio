@@ -61,7 +61,7 @@ export function controlReceiverScript(templateName: string, channelName: string)
         window.noacgEventAt = (typeof m.at === 'number' && m.at > 0) ? m.at : null;
         noacgDispatch(m.event, m.payload);
       }
-      else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+      else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null, { awards: m.awards, lit: m.lit });
       reply(m.t === 'hello');
       watch();
     };

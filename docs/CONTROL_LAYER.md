@@ -152,7 +152,10 @@ watcher) and `graphic-online` (once at boot). Four receivers forward commands to
 template globals (`update/play/stop/next` + `noacgDispatch`/`noacgSnap`) and must stay in
 agreement: `receiverScript.ts` (BroadcastChannel), `realtimeControl.ts` (Realtime Broadcast,
 send-only panel path), `hostedReceiver.ts` (the durable log path), and `localReceiver.ts`
-(the local relay — the production controller's wire, above). An event's payload is
+(the local relay — the production controller's wire, above). A snap that puts a reported state
+back also carries what the graphic said beside its pose: `awards` (a score board's scoring team)
+and `lit` (whom a lit row's number found). Every receiver hands both to `noacgSnap`, where the
+graphic checks them; a snap without them leaves what the page holds. An event's payload is
 applied only if the machine accepts the event — that is the atomic multi-part change.
 
 ## The operator verbs (the one glossary)
@@ -186,7 +189,7 @@ nothing reaches air because it was typed.
 - The standalone panel keeps a per-channel EVENT LOG in localStorage (`noacg-log-<channel>`):
   a capped timestamped history of sent commands + the merged latest data + the last reported
   state. Recovery is both halves of reset, in order: the data half (update), then the visual
-  half (snap — timers arm). A rebooted graphic announces `graphic-online` and is rebuilt; a
+  half (snap — timers arm, with the state's `awards` and `lit` beside the pose). A rebooted graphic announces `graphic-online` and is rebuilt; a
   reloaded panel seeds fields/chip/legality from the log.
 - An accepted event's payload merges into the log's latest data — recovery must replay it.
 - **A MATCH CLOCK is written into that log by the panel itself**, because it is the one value

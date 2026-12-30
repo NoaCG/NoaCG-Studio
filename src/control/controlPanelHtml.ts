@@ -570,6 +570,17 @@ GRAPHICS.forEach(function (g) {
     sendRemote(msg);
     if (msg.t !== 'hello') { sendRelay(g.name, msg, failed); record(msg); awaitAnswer(); }
   }
+  // The snap back to a reported state. Beside its pose ride a score board's scoring team (awards,
+  // #1908) and whom a lit row's number found (lit, #4760): without them the reloaded graphic asks
+  // again and lights another one (#5161). Only a plain object, as outputRecovery.ts reportedSnap.
+  function snapBack(reported) {
+    var msg = { t: 'snap', snap: reported.groups };
+    ['awards', 'lit'].forEach(function (key) {
+      var value = reported[key];
+      if (value && typeof value === 'object' && !Array.isArray(value)) msg[key] = value;
+    });
+    return msg;
+  }
   // PREPARED vs PUBLISHED: with Live off, edits stay in this panel (staged — the badge
   // says so) and go on air only on an explicit ✎ Update / ▶ Play. Nothing airs merely
   // because it was typed.
@@ -1469,11 +1480,11 @@ GRAPHICS.forEach(function (g) {
     }
     // A rebooted graphic (browser-source refresh, crash) announces itself: rebuild it from
     // the log — the latest data first (the data half of reset), then snap to the last known
-    // state (the visual half; timers arm, recovery semantics). First boot has nothing
-    // logged and replays nothing.
+    // state (the visual half; timers arm, recovery semantics), with the scoring team and the lit
+    // competitor it reported. First boot has nothing logged and replays nothing.
     else if (m.t === 'graphic-online') relayPress(function () {
       if (log.data) post({ t: 'update', data: log.data });
-      if (log.state && log.state.groups) post({ t: 'snap', snap: log.state.groups });
+      if (log.state && log.state.groups) post(snapBack(log.state));
       // Snap resets the graphic before composing the pose, clearing every inline style —
       // including the data layer's own (an image field with no picture hides itself inline).
       if (log.state && log.data) post({ t: 'update', data: log.data });
