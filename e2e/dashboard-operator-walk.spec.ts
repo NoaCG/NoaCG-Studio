@@ -410,6 +410,23 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(pageName).toContainText('1 of 1');
   expect(await logRows.count(), 'opening and filling send nothing').toBe(0);
   await shot(page, 'board-1-filled');
+  // The tour's card stands over no button: the second half of a double press on its Next would be a Take.
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-tour').click();
+  const tour = page.getByTestId('first-tour');
+  for (let i = 0; i < 8 && (await tour.count()); i++) {
+    await expect(tour).toBeVisible();
+    const over = await page.evaluate(() => {
+      const c = document.querySelector('[data-testid="first-tour"]')!.getBoundingClientRect();
+      return [...document.querySelectorAll('[data-testid="dashboard-button"]')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return c.left < r.right && c.right > r.left && c.top < r.bottom && c.bottom > r.top;
+      }).length;
+    });
+    expect(over, `step ${await tour.getAttribute('data-step')}`).toBe(0);
+    await page.getByTestId('first-tour-next').click();
+  }
+  await expect(tour).toHaveCount(0);
   // Filling is one step to take back.
   await page.getByTestId('dashboard-arrange').click();
   await page.getByTestId('dashboard-undo').click();

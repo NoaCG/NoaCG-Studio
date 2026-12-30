@@ -46,7 +46,7 @@ const boxOf = (el: Element): Box => {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
 };
 /** What the card never lies over: every control that sends to air, and the page's alerts. */
-const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all"], [data-sends-first], [role="alert"]';
+const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all"], [data-sends-first], [data-board-button], [role="alert"]';
 
 /** The tour, for the production page: it decides by itself whether it is open. `asked` counts the presses
  *  of Setup, Show me around. */

@@ -6973,6 +6973,11 @@ test('a dashboard button: a row heard while the reloaded page still catches up m
     await b.answer(0, Object.assign(new Error('no answer'), { unanswered: true, items: r.sends[0].batches[0] }));
     assert.deepEqual([b.state('c1').offer, b.state('c1').word], [offer, word]);
     boot?.end();
+    if (!booting) continue;
+    // Which of the two airs is not known: the Out goes, and says that the other may have gone off.
+    await b.press('c1');
+    assert.match(sentOf(r).at(-1), /Strap:stop/);
+    assert.match(r.notes.at(-1), /another cue on Strap may have gone off instead/);
   }
 });
 

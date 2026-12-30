@@ -98,7 +98,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 - It is sent until it lands, without a limit. The offer stays `out` meanwhile, and a second press replaces the first: harmless.
 - **This page's own Take of the cue was never answered**, and another cue was up before it: the marker went back to that cue, and nobody knows which one airs. The board asks by
   `verbs.press(cue, 'out', 'lost')` while `takesOut.of(cue)` is `unanswered`, and the Out goes: "Out of <name> went, though its Take had no answer: another cue on <graphic> may have gone off instead."
-  Not once a later press of this page landed there, the earlier cue taken again included, or another screen's cue was heard since that Take left (`markerSender.ts` `mayBeUp`), and not when
+  Not once a later press of this page landed there, the earlier cue taken again included, or another screen's cue was heard since that Take left (`markerSender.ts` `mayBeUp`; one heard while a reloaded page catches up does not count, so the Out goes and may take it off), and not when
   one is taken after the Out: then the next line holds.
 - **Another cue is up:** nothing is sent. The verb's own sentence names it ("Out of <name> was not sent: <other> is on <graphic> now."), and `leftOn` lets the board draw it without the look of an error.
 - **This page has just taken another cue on the graphic and has no answer:** the Out waits for that answer, at most 4 s from the press of Out, then judges. A later press on the

@@ -723,9 +723,9 @@ const MEASURE_GRID_OFF =
   typeof sessionStorage !== 'undefined' &&
   sessionStorage.getItem('noacg-measure-multiview-off') === '1';
 
-/** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
 /** A page whose clock stood still this long was asleep. */
 const SLEPT_MS = 10_000;
+/** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
 const DOCK_PRESS_IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
  *  control/controlModel.ts (which Node cannot load), the clock and the bound presses' timer. */
