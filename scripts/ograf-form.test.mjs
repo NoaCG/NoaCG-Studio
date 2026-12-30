@@ -278,6 +278,8 @@ test('a scalar argument keeps its type and value to the Graphic, false and 0 inc
   assert.deepEqual(contract.ografCallFor({ t: 'event', event: 'flag', typed: sent }), { call: 'custom', args: ['flag', false] });
   const go = typedActionFor(scalar, 'go', undefined).typed;
   assert.deepEqual(contract.ografCallFor({ t: 'event', event: 'go', typed: go }), { call: 'custom', args: ['go', 0] });
+  // A step put back at a rebuild lands without its animation; a pressed one plays (#5019).
+  assert.deepEqual([{ t: 'next' }, { t: 'next', settled: true }].map((msg) => contract.ografCallFor(msg).args[0]), [{ delta: 1 }, { delta: 1, skipAnimation: true }]);
   // The host passes it on as it is (control/ografHost.ts `custom`).
   assert.match(readFileSync(path.join(root, 'src/control/ografHost.ts'), 'utf8'), /payload: data === undefined \|\| data === null \? \{\} : data/);
   // The kept arguments' hash is the declared schema's, not this reader's parse of it.
