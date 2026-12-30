@@ -337,7 +337,10 @@ SVG text fit does not follow it. It remains the right knob for a designer and ma
   timeline is still running, and two measurements 250 ms apart agree. A document whose motion has
   no finite end (a marquee, a loop, a staggered reveal that never parks) reports its painted
   extent (the clipping window's rectangle) and no information box; a document that answers
-  nothing (a foreign package, a broken template) has no measurement.
+  nothing (a foreign package, a broken template) has no measurement. A design with no house entrance
+  builder can only play, so a measuring frame moves it on to the end of its entrance first (#4818,
+  `src/preview/walkToRest.ts`): its words count where they end up, its painted extent from every
+  phase that stands still, and one that clears itself counts as it stood last.
 - **The pivot and the anchor.** The anchor is a nine-point zone, derived **once** when a record
   is first written, from the zone the qualified box's centre falls in by thirds of the frame, and
   stored on the record, so a longer name never moves the anchor. A hugging design anchors at its
