@@ -314,7 +314,11 @@ function trouble(entry, _open, last) {
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
       // Of several agents the others may have made theirs.
-      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, Array.isArray(again.versions) && again.versions.some((one) => view.former[one.agent]) ? true : again.versions, { fresh: again.fresh, on: again.on }) }, 'Try again')));
+      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => {
+        const gone = Array.isArray(again.versions) && again.versions.find((one) => view.former[one.agent]);
+        if (gone && view.agent) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: `${view.agents.find(({ id }) => id === view.agent).name} makes all of them` });
+        void act('send', again.text, again.points, gone ? true : again.versions, { fresh: again.fresh, on: again.on });
+      } }, 'Try again')));
 }
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
@@ -1130,7 +1134,8 @@ function draw() {
   drawStudio(view, current());
   drawTune(view, tunable);
   drawElsewhere(view, current());
-  by('send').disabled = !view.agent;
+  // Where somebody has to be chosen first, a press says so.
+  by('send').disabled = !view.agent && !view.choose;
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
 

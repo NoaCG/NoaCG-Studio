@@ -269,9 +269,14 @@ export class Workbench {
       const { keys = {}, ...said } = JSON.parse(text);
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
     }).catch(() => { /* nothing chosen yet */ }).then(async () => {
-      const known = (id) => Boolean(this.#about(id));
-      const all = await this.projects.list({ removed: true }).catch(() => []);
-      this.#left = ![...Object.keys(this.#choices.pays), ...all.flatMap(({ agent, sessions }) => [agent, ...Object.keys(sessions ?? {})])].filter(Boolean).every(known);
+      const all = await this.projects.list({ removed: true }).catch(() => null);
+      this.#left = !all || Object.keys(this.#choices.pays).some((id) => !this.#about(id)) || all.some((project) => this.#formerIn(project));
+      // A new conversation takes the number away, so in the end only the chat can tell it.
+      for (const { id } of all ?? []) {
+        if (this.#left) break;
+        const chat = await fs.readFile(this.#chatOf(id), 'utf8').catch(() => '');
+        this.#left = [...chat.matchAll(/"agent":\s*"([^"\\]+)"/g)].some(([, agent]) => !this.#about(agent));
+      }
     });
     await this.#read;
     return this.#choices;
@@ -305,6 +310,11 @@ export class Workbench {
   /** The one that works in a project, also while it still starts: no other one takes its place unasked. */
   #agentOf(project) { return this.#agents.find(({ id, problem, starting }) => id === project?.agent && (!problem || starting))?.id ?? null; }
 
+  #chatOf(id) { return path.join(this.projects.data, id, 'conversation.json'); }
+
+  /** Whether what is kept with a project names an agent that Creator does not have. */
+  #formerIn({ agent, sessions, models, modelNames }) { return [agent, ...Object.keys({ ...sessions, ...models, ...modelNames })].some((id) => id && !this.#about(id)); }
+
   /** The agent that a project worked with last. */
   #workedWith({ project, talk }) {
     const own = project.agent ?? talk.entries.findLast((entry) => entry.agent)?.agent;
@@ -315,8 +325,7 @@ export class Workbench {
 
   #formerOf(open) {
     const id = this.#workedWith(open);
-    const last = open.talk.entries.findLast(({ type }) => type === 'done');
-    return { name: id && !this.#about(id) ? FORMER[id] ?? 'another agent' : null, cut: last?.end === 'interrupted' && !this.#about(last.agent) };
+    return { name: id && !this.#about(id) ? FORMER[id] ?? 'another agent' : null, cut: Boolean(open.talk.unanswered) };
   }
 
   /** The agent for the next message in a project, or in a new one. Null when the person has to choose. */
@@ -647,7 +656,7 @@ export class Workbench {
     open.talk = new Conversation({
       project: project.folder,
       history,
-      file: path.join(this.projects.data, id, 'conversation.json'),
+      file: this.#chatOf(id),
       unkept: unkept?.entries,
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
       brought: (agent) => this.#brought(project, agent),
@@ -741,7 +750,8 @@ export class Workbench {
     if (!this.#agents.some((agent) => agent.id === id && !agent.problem)) return;
     const open = this.#open;
     // Signed in to it meanwhile, or not: this is the person's word, and counts also when it cannot be written.
-    const anew = this.#left && open && !this.#picked.has(open.project.id) && !this.#workedWith(open);
+    // In a project where nothing happened yet it is the answer for new ones, and the last one counts.
+    const anew = this.#left && open && !open.talk.entries.length && !Object.keys(open.project.sessions ?? {}).length && !this.#formerIn(open.project);
     if (this.#left && open) this.#picked.set(open.project.id, id);
     this.#take(id);
     const kept = await Promise.allSettled([open && this.remember({ agent: id }), anew && this.#choose({ instead: id })]);

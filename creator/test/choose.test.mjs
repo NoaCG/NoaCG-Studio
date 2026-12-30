@@ -135,6 +135,50 @@ test('each old project asks for itself, and a new one asks once', async () => {
   assert.deepEqual([await now(), started], [ASKS, []]);
 });
 
+test('in a new project the last answer counts for the next one, and an old one gives none', async () => {
+  const id = await old();
+  await start();
+  await bench.create('New');
+  await bench.pickAgent('codex');
+  await bench.pickAgent('antigravity');
+  await bench.create('Newer');
+  assert.equal((await now()).agent, 'antigravity');
+  await bench.send('Hello');
+  await bench.pickAgent('codex');
+  await bench.open(id);
+  await bench.pickAgent('codex');
+  await bench.create('Newest');
+  assert.deepEqual([(await now()).agent, [...new Set(started)]], ['antigravity', ['antigravity']]);
+});
+
+test('who moved on from the earlier agent is asked in a new project, whatever is left that tells it', async () => {
+  const ways = [
+    [{ agent: 'codex', sessions: {}, models: { claude: 'opus' } }, []], [{ agent: 'codex', sessions: {}, modelNames: { claude: 'Opus' } }, []],
+    [{ agent: 'codex', sessions: {} }, CHAT],
+  ];
+  for (const [n, [about, chat]] of ways.entries()) {
+    await old('Old', about, chat);
+    await start();
+    await bench.create('New');
+    assert.deepEqual([(await now()).agent, (await now()).choose], [null, { name: null, cut: false }], `way ${n}`);
+    await bench.end();
+    for (const folder of ['data', 'documents']) fs.rmSync(path.join(root, folder), { recursive: true });
+  }
+  // What a person or an agent only wrote about it is no sign.
+  await old('Talk', { agent: 'codex', sessions: {} }, [{ id: 'a', at: at(1), type: 'person', text: 'Write {"agent":"claude"} on it' }, { ...CHAT[2], agent: 'codex' }]);
+  await start();
+  await bench.create('New');
+  assert.equal((await now()).agent, 'codex');
+});
+
+test('a list that cannot be read makes nobody the agent unasked', async () => {
+  await start({}, false);
+  bench.projects.list = async () => { throw new Error('EIO'); };
+  await bench.findAgents();
+  await bench.create('New');
+  assert.equal((await now()).agent, null);
+});
+
 test('one that was taken off the list, and a choice of how it is paid, count too', async () => {
   const id = await old();
   await bench.projects.remove(id);
@@ -210,6 +254,9 @@ test('what the earlier agent did not answer goes along, and that is said', async
   await bench.open(id);
   assert.deepEqual((await now()).choose, { name: 'Claude', cut: true });
   assert.deepEqual([(await bench.view()).entries.at(-1).end, started], ['interrupted', []]);
+  // It does not where a new conversation began since then.
+  await old('Fresh', undefined, [...CHAT, { id: 'd', at: at(4), type: 'person', text: 'And a scoreboard' }, { ...CHAT[2], id: 'e', at: at(5), end: 'interrupted' }, { id: 'f', at: at(6), type: 'fresh' }]).then(async (fresh) => { await start(); await bench.open(fresh); });
+  assert.deepEqual((await now()).choose, { name: 'Claude', cut: false });
 });
 
 test('who never used it notices nothing: the first agent is taken, and the first message goes out', async () => {

@@ -193,8 +193,9 @@ try {
   assert.equal(await window.isVisible('#agent'), false);
   await window.fill('#message', 'Make it blue');
   await see('choose');
-  await window.press('#message', 'Enter');
+  await window.click('#send');
   await window.waitForSelector('text=Choose an agent first.');
+  await window.press('#message', 'Enter');
   assert.equal(await window.inputValue('#message'), 'Make it blue', 'the words stay');
   assert.equal(await window.locator('#talk:has-text("Make it blue")').count(), 0);
   await window.click('#choose button:has-text("Other")');
