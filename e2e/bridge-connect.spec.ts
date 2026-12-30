@@ -2457,9 +2457,20 @@ test('OBS via Bridge is quiet without a Bridge, and its switch hides the row, ke
   await page.unroute(`${BRIDGE}/state`);
   await expect(state).toHaveText('Off');
 
-  // On air when the Bridge stops: a fault, also after the panel was closed.
+  // The switch waits for a press's answer, which is said in the row it would remove.
+  const toggle = panel.getByTestId('obs-output-switch');
+  const answer = Promise.withResolvers<void>();
+  await page.route(`${BRIDGE}/act`, async route => {
+    await answer.promise;
+    await route.fallback();
+  });
   await row.getByTestId('obs-put-on-air').click();
+  await expect(toggle).toBeDisabled();
+  answer.resolve();
   await expect(state).toHaveText('On air');
+  await expect(toggle).toBeEnabled();
+
+  // On air when the Bridge stops: a fault, also after the panel was closed.
   bridge.missing = true;
   await expect(state).toHaveText('Not answering');
   await page.keyboard.press('Escape');
@@ -2472,9 +2483,11 @@ test('OBS via Bridge is quiet without a Bridge, and its switch hides the row, ke
 
   // Off: no row and no readings, OBS untouched, the scene kept, and it stays off after a reload.
   const sent = obs.actions.length;
-  const toggle = panel.getByTestId('obs-output-switch');
   await toggle.click();
   await expect(row).toHaveCount(0);
+  const reading = await page.waitForRequest(request => request.url() === `${BRIDGE}/state` && request.postDataJSON()?.target?.adapter === 'obs', { timeout: 4000 })
+    .then(() => true, error => { if (error.name !== 'TimeoutError') throw error; return false; });
+  expect(reading, 'a row that is off reads nothing').toBe(false);
   await expect(toggle).not.toBeChecked();
   expect(await storedObs(page)).toEqual({ scene: 'Game' });
   await page.reload();

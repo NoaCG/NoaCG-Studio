@@ -6,7 +6,7 @@ import test from 'node:test';
 import './lib/tsResolve.mjs';
 
 const { createObsOutput, obsOutputsSeen, obsOutputView, OBS_LOAD_MS, OBS_READ_MS } = await import('../src/control/obsOutput.ts');
-const { rememberObs, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
+const { readObsScene, rememberObs, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 
 const URL_ = 'https://noacg.studio/output?production=demo';
 const target = { id: 'demo', scene: 'Game', source: 'NoaCG demo', url: URL_ };
@@ -220,6 +220,64 @@ test('a Bridge that stops right after a press stays a fault until OBS is read ag
     else assert.deepEqual(obsOutputView(row.part.get(), URL_), quiet);
     row.stop();
   }
+});
+
+test('a panel opened again while a press is on the wire does not forget what the press may have shown', async () => {
+  const h = harness();
+  const first = createObsOutput(target, h.io);
+  const pressed = first.press('take');
+  first.stop();
+  const second = createObsOutput(target, h.io);
+  h.reads.at(-1).resolve(reading(undefined));
+  await settle();
+  h.acts[0].resolve(ok);
+  await pressed;
+  h.fire();
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.deepEqual(obsOutputView(second.part.get(), URL_), lost);
+  second.stop();
+});
+
+test('only a Bridge neither /state nor /health can connect to is not running', async (t) => {
+  const stub = (name, value) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => (prior ? Object.defineProperty(globalThis, name, prior) : delete globalThis[name]));
+  };
+  let permission = 'granted';
+  stub('window', { location: { origin: 'https://noacg.studio', host: 'noacg.studio' } });
+  stub('navigator', { userAgent: 'Chrome/150', permissions: { query: async () => ({ state: permission }) } });
+  const asked = [];
+  const refused = () => Promise.reject(new TypeError('Failed to fetch'));
+  const silent = (init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  const health = () => Promise.resolve(new Response(JSON.stringify({ ok: true, agent: 'noacg-bridge', v: 2, adapters: ['obs'] })));
+  const answers = {};
+  stub('fetch', (url, init) => {
+    const path = new globalThis.URL(url).pathname;
+    asked.push(path);
+    return answers[path](init);
+  });
+  const read = () => readObsScene({ ...PLAYOUT_DEFAULTS, agentToken: 'tok' }, 'Game', 'NoaCG demo');
+
+  Object.assign(answers, { '/state': refused, '/health': refused });
+  assert.equal((await read()).noBridge, true);
+  answers['/health'] = health;
+  const site = await read();
+  assert.equal(site.noBridge, undefined);
+  assert.match(site.result.detail, /stopped answering/);
+  answers['/health'] = refused;
+  permission = 'denied';
+  const blocked = await read();
+  assert.deepEqual([blocked.noBridge, blocked.result.state], [undefined, 'permission']);
+
+  // One that connects and says nothing is a fault at once, with no second question to wait for.
+  asked.length = 0;
+  answers['/state'] = silent;
+  const hung = await read();
+  assert.equal(hung.noBridge, undefined);
+  assert.notEqual(hung.result.state, 'ok');
+  assert.deepEqual(asked, ['/state']);
 });
 
 // ── Has OBS loaded the page? (#4618) ──────────────────────────────────────────────────────────

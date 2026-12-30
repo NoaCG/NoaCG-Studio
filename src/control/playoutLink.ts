@@ -753,12 +753,12 @@ async function probeBridge(bridgeUrl: string, slowIsKnown = false): Promise<{
   return probed;
 }
 
-async function probeHealth(bridgeUrl: string): Promise<{
+async function probeHealth(bridgeUrl: string, timeoutMs = BRIDGE_TIMEOUT_MS): Promise<{
   unreachable: PlayoutResult | null; features: BridgeFeature[]; timedOut?: boolean;
   /** Nothing listens on that address: no connection, and no permission in the way. */
   absent?: boolean;
 }> {
-  const health = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS);
+  const health = await callBridge(bridgeUrl, '/health', null, timeoutMs);
   if ('http' in health) {
     const { agent, v, features, version } = health.body ?? {};
     if (agent === 'noacg-bridge' && typeof v === 'number' && v >= MIN_PLAYOUT_V) {
@@ -2321,18 +2321,19 @@ export function obsSourceName(settings: PlayoutSettings, outputSlug: string): st
 }
 
 /** One OBS scene as the Bridge reads it (`/state`), or why it could not be read. */
-async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean; unanswered: boolean }> {
+async function readObsState(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reply?: ObsStateReply; gone?: boolean; noConnection: boolean }> {
   const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
   const { result, body, setup, missing } = readObsReply(settings, call, '/state');
-  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running', unanswered: !('http' in call) };
+  return { result, ...(result.state === 'ok' && body ? { reply: body as unknown as ObsStateReply } : {}), gone: missing || setup === 'not-running', noConnection: 'networkError' in call };
 }
 
-/** What the configured scene holds, and where `source` is in it. With no answer, `/health` tells a Bridge
- *  that is not running (`noBridge`) from one that refuses this site, which looks the same here. */
+/** What the configured scene holds, and where `source` is in it. With no connection, `/health` tells a
+ *  Bridge that is not running (`noBridge`) from one that refuses this site, which looks the same here. One
+ *  that connects and says nothing is not asked again: the row says so at once. */
 export async function readObsScene(settings: PlayoutSettings, scene: string, source: string): Promise<ObsOutputReply> {
-  const { result, reply, unanswered } = await readObsState(settings, scene);
-  if (unanswered) {
-    const { unreachable, absent } = await probeHealth(settings.agentUrl);
+  const { result, reply, noConnection } = await readObsState(settings, scene);
+  if (noConnection) {
+    const { unreachable, absent } = await probeHealth(settings.agentUrl, STATE_TIMEOUT_MS * 2);
     if (absent) return { result, noBridge: true };
     return { result: unreachable?.state === 'permission' ? unreachable : result };
   }

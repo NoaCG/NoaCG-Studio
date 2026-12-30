@@ -200,7 +200,7 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
     const loadedNow = page.read(reply);
     const slot = reply.reading?.slot;
     const good = reply.result.state === 'ok';
-    const held = good ? hold(!!slot?.shown && slot.page === target.url) : part.get().held;
+    const held = good ? hold(!!slot?.shown && slot.page === target.url) : io.held.has(target.id);
     part.set(prev => ({ ...prev, read: reply, page: loadedNow, held, sent: good && prev.sent?.uncertain ? undefined : prev.sent }));
     schedule();
   };
@@ -221,6 +221,8 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
       } catch {
         result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at OBS before trying again.', uncertain: true };
       }
+      // Again: a row made while the press was out may have read OBS from before it.
+      hold(true);
       if (!alive) return;
       part.set(prev => ({ ...prev, busy: false, sent: result }));
       void readOnce();
