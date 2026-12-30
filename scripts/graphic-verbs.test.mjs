@@ -2808,6 +2808,32 @@ test('an event cannot move the aired candidate\'s field even when its cue is gon
   assert.deepEqual(r.notes, ['F1 shows a live candidate, so it comes from its source.']);
 });
 
+test('a minute press goes without its length where a candidate gives the length or the cue on air is unknown, and with it otherwise (#5185)', async () => {
+  const add = { event: 'addMinute', adjust: { f1: 1 }, countLength: 'f1' };
+  // As controlModel.ts `pressSend` says it: a moved figure rides in the payload, and nothing moved sends none.
+  const pressSend = (button, _bound, valueOf) => {
+    const fields = Object.fromEntries(Object.entries(button.adjust ?? {}).map(([key, delta]) => [key, String(Number(valueOf(key) ?? 0) + delta)]));
+    return { payload: Object.keys(fields).length > 0 ? fields : undefined, fields, tree: [] };
+  };
+  const cases = [
+    [{ liveCue: { Strap: 'gone' }, airedFields: { Strap: ['f1'] } }, null, undefined],
+    [{ liveCue: { Strap: 'gone' } }, null, undefined],
+    [{ liveCue: { Strap: 'gone' }, aired: { Strap: { f1: '5' } } }, null, { f1: '6' }],
+    [{ liveCue: { Strap: 'a' }, aired: { Strap: { f1: '5' } } }, graphicCue('a', 'Strap'), { f1: '6' }],
+  ];
+  for (const [setup, airCue, payload] of cases) {
+    const r = rig({ ...setup, ioWith: { pressSend } });
+    const pressing = r.verbs.event(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue }), add);
+    await settle();
+    assert.equal(r.sends.length, 1, JSON.stringify(setup));
+    const { event, payload: sent } = r.sends[0].batches.flat().at(-1).msg;
+    assert.deepEqual([event, sent], ['addMinute', payload], JSON.stringify(setup));
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await pressing;
+    assert.deepEqual(r.notes, []);
+  }
+});
+
 // ── The live marker after presses that overtake and fail (#1696) ───────────────────────────────
 
 /** Take then answer later: the held send, by its press order. */
