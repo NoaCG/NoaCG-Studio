@@ -5,8 +5,8 @@ Stop/Clear recovery. Native picture cues default to Fit with opaque black paddin
 slot; choose Stretch in the selected cue editor when proportions should change. Fit requires
 Bridge 0.9.0 and CasparCG 2.5 or later. An older Bridge or unsupported file/channel format gives
 an explicit error before replacing foreground. Updating the Bridge does not require changing
-CasparCG configuration or upgrading the server. Existing Bridge installations are not updated
-automatically by a website release.
+CasparCG configuration or upgrading the server. A website release never changes a Bridge; a newer
+Bridge is used only after the operator asked for it, from its next start on (§6, How a Bridge updates).
 
 **What this is.** NoaCG runs in the cloud; CasparCG runs on a studio network that must never be
 reachable from the internet. NoaCG Bridge is a small program on the operator's own machine that
@@ -540,6 +540,7 @@ Routes, all JSON:
 | `POST /obs/scene` | yes | From 0.19.0: `{ target, sendId, scene, transition? }` -> `{ sent: { to, already? } }`, one change of the program scene in OBS for a cue made for it (`docs/work-specs/obs-scene-cues/spec.md`), with a transition OBS already has. `already`: the scene was on program and nothing was sent. A missing scene or transition is `not-found`, a change while OBS is still changing scenes `refused`; a change with no answer is `uncertain`. The send ids and the rate limit of the cues above hold. Listed as `obs-scenes` |
 | `POST /obs/scenes` | yes | From 0.19.0: `{ target }` -> `obsScenes`, the scene on program, the scenes and the transitions in OBS now, a stinger marked. Not logged, since the page asks every three seconds |
 | `POST /midi` | yes | From 0.17.0: `{ sendId, port, message }` -> `{ sent: { to, bytes } }`, one MIDI message for a MIDI cue (issue #3151); no target, no adapter. `port` is a name from `/midi/ports`. `message` is `{ type: 'note-on' \| 'note-off' \| 'control', channel, data1, data2 }`, `{ type: 'program', channel, data1 }`, or a MIDI Show Control command `{ type: 'show', device, format, command, cue, list }`; channel 1 to 16, data 0 to 127. `sent` means the MIDI driver took it: MIDI has no receipt. An output that is missing, busy or refuses it is `refused` (not sent); a driver that took the message and did not answer is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC, HTTP and MIDI sends share one rate limit. Listed as `midi` only by a Bridge that carries a MIDI driver for its system |
+| `POST /update` | yes | From the version after 0.20.0: `{ do: 'look' }`, `{ do: 'get' }` or `{ do: 'auto', on }` -> `update`, `{ version, opened, newer, withdrawn, step, percent?, auto }` (§6). No address, version or file is ever taken from the page; a route with no target |
 | `POST /midi/ports` | yes | From 0.17.0: `{}` -> `{ ports }`, the MIDI outputs of the Bridge's computer now, by name |
 
 **Two lists, two questions** (0.4.2, `CLIP_PLAYBACK_PLAN.md` §6.9). `features` on `/health` is what
@@ -548,7 +549,7 @@ this Bridge build understands; it names no server, so it says nothing about one.
 features `state`, `playback` and `sequence`, 0.6.0 adds `sequence-loop` (a 0.5.0 Bridge would
 read a sequence's `loop` field by field and drop it, so the page never sends one without the word),
 0.7.0 adds `servers` (`/servers` and `/connect`, which an older Bridge answers with a 404, so the
-page uses them only when the word is there), and 0.8.0 adds `studio` (each server's `studio` and
+page uses them only when the word is there), `update` is there from the version after 0.20.0 on (`/update`, on Windows only), and 0.8.0 adds `studio` (each server's `studio` and
 `/studio`; without it the setup stays in the browser) and `pair-link`; a CasparCG 2.3 or later has the capabilities `state`,
 `end`, `fade`, `trim`, `level` and `sequence`, an older one only `end` (Clear at the end is a plain
 `LOADBG … EMPTY AUTO`), and an OGraf target none. The page offers a control only when both lists
@@ -1183,7 +1184,7 @@ protocol version stays the same: a page that needs a newer feature says so by re
 Bridge is for the operator connecting NoaCG Playout to a playout system. To the people who use
 them they are two tools with nothing in common, and the release path keeps them apart: the CLI is published to npm by `release-cli.yml` on a `cli-v*`
 tag, and the Bridge is published to the repository's GitHub Releases page by
-`release-bridge.yml` on a `bridge-v*` tag. Both are described, side by side, on the public
+`release-bridge.yml`, which makes the `bridge-v*` tag. Both are described, side by side, on the public
 Tools page (`/tools`, `tools.html`), which the landing page, the docs and the
 studio's Playout settings all link.
 
@@ -1218,9 +1219,8 @@ A Bridge release is moving `bridgeVersion` and writing its section at the top of
 `cli/BRIDGE_CHANGELOG.md`, in one change; `npm run build` refuses one without the other, and
 changes not ready to release wait under an `## Unreleased` heading. When that lands on `main`
 (owner, 2026-10-08) the workflow builds the exe from that commit and creates the Release and its
-`bridge-vX.Y.Z` tag. Pushing that tag by hand re-drives a release; the workflow refuses a commit
-that is not on main, a tag that disagrees with `bridgeVersion`, a version already released, and a
-version with no section in `cli/BRIDGE_CHANGELOG.md`, written for the operator deciding whether
+`bridge-vX.Y.Z` tag. "Run workflow" on main with `dry_run` off repeats one that failed. The workflow
+publishes only from main and refuses a version already released and a version with no section in `cli/BRIDGE_CHANGELOG.md`, written for the operator deciding whether
 to download again. The Release page is that section placed into `cli/BRIDGE_RELEASE.md` (what it
 is, what changed, how to install, where the guide is), and
 `node cli/scripts/release-notes.mjs --bridge` prints it. The Actions tab's "Run workflow" is a
@@ -1233,6 +1233,31 @@ outright. Signing is an identity the project has to buy (Azure Trusted Signing i
 route). The studio compares the Bridge's protocol version from `/health`, not its semver: an
 older Bridge is told apart from a missing one, and Settings -> Playout says "update NoaCG
 Bridge".
+
+### How a Bridge updates
+
+Issue #5168 has the rules and the failure cases. On Windows only: no other Bridge is released. The code is in
+`cli/src/update/`, each file with its reasons.
+
+- **The operator decides, and a running Bridge never changes.** Settings -> Playout and the pairing page say that a newer
+  version is out. **Update** fetches it, and the next start uses it. **Update NoaCG Bridge automatically** is off at first
+  and takes a version only once it has been public for three days.
+- **It must be ours.** Beside the exe a release has `<exe>.sigstore.json`: GitHub's word, signed by Sigstore, that
+  `release-bridge.yml` on main made the file with this name and checksum. A Bridge checks it without the internet after
+  the fetch and again at every start. It does not hold against somebody who can change main. An exe whose copy
+  of Sigstore's keys (`trusted-root.json`) is too old takes no update and shows the way to the Tools page.
+- **The file that the operator opened stays as it is.** It starts the newest accepted version from
+  `%LOCALAPPDATA%\NoaCG\Bridge\update` in the same window and with the same options, and waits for its end. A version that does not
+  say within 30 seconds that it can start gives way to the last one that worked, then to the opened file itself. After it has
+  taken the port nothing is started over; if it crashes later on, the next opening uses the good one.
+- **Promises that no later version may break**, because an exe opened years ago keeps choosing and starting what runs: the
+  name of the workflow file, the branch, the repository, the tag and the exe; `state.json`; `--handover` and its messages; `--update-check` with
+  its answer 10; `--help` with its answer 0. The release starts the new exe through the oldest one that updates itself.
+- **To withdraw a version**: put "(withdrawn)" into the title of its Release, then delete its files, and keep the Release. A
+  Bridge that has read that uses the version no more from its next start on, and its page says so.
+- **What is sent**: requests to GitHub for the public list, after each start and once a day, and for the file.
+- **Tried by** `cli/test/updates.test.mjs`, and `cli/test/updates-exe.mjs` with real programs, which the release runs on Windows with a
+  real console window. Its exes have a list and signing keys of the test built in, so no other exe can be told another address.
 
 ---
 

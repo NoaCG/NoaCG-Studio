@@ -11,14 +11,26 @@
 
 import { runBridge } from './commands/bridge.js';
 import { measure } from './playout/audio/analyse.js';
-import { audioTools } from './playout/audio/tools.js';
+import { audioTools, seaModule } from './playout/audio/tools.js';
 import { runMidiWorker } from './playout/midiWorker.js';
-import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, Out, parseArgs } from './output.js';
+import { bridgeVersion } from './config.js';
+import { Handover, HANDOVER, runNewer } from './update/launch.js';
+import { Store } from './update/store.js';
+import { TEST } from './update/test.js';
+import { Updates } from './update/updates.js';
+import { runUpdateWorker, YES } from './update/worker.js';
+import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, Out, parseArgs, UsageError } from './output.js';
+
+/** Started by an opened Bridge, which waits for the word that this one can start. */
+const handover = process.argv.includes(HANDOVER) && process.send ? new Handover() : undefined;
 
 async function main(): Promise<number> {
   // This exe started again by its own Bridge to run the MIDI driver (./playout/midiWorker.ts).
   if (process.argv[2] === '--midi-worker') return runMidiWorker().then(() => EXIT_OK);
-  const args = parseArgs(process.argv.slice(2));
+  const store = new Store();
+  if (process.argv[2] === '--update-worker') return runUpdateWorker(store).then(() => EXIT_OK);
+  if (process.argv[2] === '--update-check') return (await store.proven(process.argv[3] ?? '')) ? YES : EXIT_FINDINGS;
+  const args = parseArgs(process.argv.slice(2).filter((one) => one !== HANDOVER));
   const out = new Out(args.flags.json === true);
   if (args.flags.help === true) {
     out.say('NoaCG Bridge - lets the NoaCG page in your browser drive a playout server on your studio network.');
@@ -27,7 +39,14 @@ async function main(): Promise<number> {
     return 0;
   }
   if (typeof args.flags.measure === 'string') return measureFile(args.flags.measure, args.flags.in, args.flags.out);
-  return runBridge({ ...args, _: ['bridge', ...args._] }, out);
+  // Only the program for Windows is released, and a newer one comes as that file.
+  if (!seaModule() || (process.platform !== 'win32' && !TEST)) return runBridge({ ...args, _: ['bridge', ...args._] }, out);
+  const version = bridgeVersion();
+  if (!handover) {
+    const code = await runNewer({ store, own: version, out });
+    if (code !== null) return code;
+  }
+  return runBridge({ ...args, _: ['bridge', ...args._] }, out, { handover, updates: (opened, log) => new Updates({ version, opened, store, log }) });
 }
 
 /**
@@ -53,7 +72,8 @@ main().then(
   (code) => {
     process.exitCode = code;
   },
-  (e) => {
+  async (e) => {
+    if (await handover?.cannot(e instanceof UsageError)) return process.exit(EXIT_USAGE);
     process.stderr.write(`\nNoaCG Bridge could not start: ${e instanceof Error ? e.message : String(e)}\n`);
     // On macOS and Linux it runs in a terminal, which keeps the window of a program that has ended.
     if (process.platform !== 'win32') return process.exit(EXIT_USAGE);
