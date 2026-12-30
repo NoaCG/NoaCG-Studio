@@ -20,10 +20,10 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NOT_ANSWERED, getSupabase, isNotAnswered } from './supabase';
-import { bodyUpdatedAt, isSingleton, markPutDeferred, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
+import { bodyUpdatedAt, isSingleton, markPutDeferred, markPutDenied, markPutStale, toStoredRecord, type FilledRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
-import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
-import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, AssetRefused, StoredKeys } from './assets';
+import { laterTask, noteWritten, partialWritesOn, unitPace } from './partialWrites';
+import { externalizeAssets, rehydrateAssets, rehydrateMany, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, AssetRefused, StoredKeys } from './assets';
 import { deterministicUuid } from '../model/id';
 
 const TABLE = 'documents';
@@ -201,9 +201,15 @@ export class SupabaseProvider implements StorageProvider {
     const sb = await this.client();
     const { data, error } = await sb.from(TABLE).select('id, kind, name, body, deleted').eq('kind', kind).in('id', ids);
     if (error) throw new Error(`Cloud get(${kind}) failed: ${error.message}`);
-    // Not rehydrated: the engine restores a record's assets through get() as it applies it, one
-    // record at a time, so a large pull never holds every asset at once.
+    // Not rehydrated: the engine asks for the files of all the records of a pass together
+    // (`withFiles`), so one that many records use is fetched once.
     return ((data ?? []) as DocumentRow[]).map((row) => toStoredRecord(kind, row.id, row.body));
+  }
+
+  async withFiles(records: readonly StoredRecord[]): Promise<FilledRecord[]> {
+    const sb = await this.client();
+    const filled = await rehydrateMany(records.map((r) => r.body), (key) => this.download(sb, key), isNotAnswered, laterTask);
+    return filled.map((f, i) => ('error' in f ? f : { record: toStoredRecord(records[i].kind, records[i].id, f.body) }));
   }
 
   async get(kind: SyncKind, id: string): Promise<StoredRecord | null> {
@@ -437,13 +443,28 @@ export class SupabaseProvider implements StorageProvider {
     this.uploaded.add(key);
   }
 
+  /** The token a request sent now would carry, or null: signed out, a session the library could not
+   *  refresh, or another account's than the one whose library is open. */
+  private async heldToken(sb: SupabaseClient): Promise<string | null> {
+    const session = await sb.auth.getSession().then(({ data }) => data.session, () => null);
+    if (!session || (this.options.onlyInto && this.options.onlyInto() !== session.user.id)) return null;
+    return session.access_token;
+  }
+
   private async download(sb: SupabaseClient, key: string): Promise<string | null> {
+    const asked = await this.heldToken(sb);
     const { data, error } = await sb.storage.from(BUCKET).download(key);
     if (data) return blobToDataUrl(data);
     // Only an object that is really gone may read as blank (rehydrateAssets). A read that failed
     // fails the pull, or the blank would be saved here, read as Synced and pushed to every device.
     const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown };
-    if (String(statusCode) === '404' || /not found/i.test(String(message))) return null;
+    if (String(statusCode) === '404' || /not found/i.test(String(message))) {
+      // To a request without a session Storage says "not found" for a file that exists. A session can
+      // lapse and be back between the question and here (backend/supabase.ts `sessionState`), so the
+      // answer counts only when one token was held throughout.
+      if (asked !== null && asked === await this.heldToken(sb)) return null;
+      throw new Error('Cloud get(asset) failed: the session changed while the file was read');
+    }
     throw new Error(`Cloud get(asset) failed: ${String(message ?? 'no answer')}`);
   }
 }
