@@ -87,6 +87,6 @@ test('a text picked at random says nothing about its box', async () => {
 });
 
 test('what was not checked is said', async () => {
-  assert.match((await check({ id: 'ss01', options: { budgetMs: 0 } })).notChecked, /too many buttons and boxes/);
+  assert.match((await check({ id: 'ss01', options: { budgetMs: 0 } })).notChecked, /did not finish in/);
   assert.match((await check({ id: 'ss01', edits: [['$(?![\\s\\S])', '\nplay = function () {};']] })).notChecked, /its first Take showed no text/);
 });

@@ -51,7 +51,7 @@ interface Look {
 }
 
 /** How long the whole check may take. */
-const BUDGET_MS = 15_000;
+const BUDGET_MS = 8_000;
 /** How long the graphic is left to settle after an Update, a press, and a Take or an Out. */
 const SETTLE = { update: 700, event: 1200, play: 3500, stop: 3500 } as const;
 /** Two readings of one clock may be this far apart: the time the acts themselves took. */
@@ -113,13 +113,21 @@ function textsOf(win: Window): Record<string, string> {
 }
 
 /** One copy of the graphic, off screen, on a clock that is moved by hand. */
-async function mount(template: SpxTemplate, html: string): Promise<HTMLIFrameElement> {
+async function mount(template: SpxTemplate, html: string, ends: number): Promise<HTMLIFrameElement> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   const { width, height } = template.resolution;
   frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;border:0;opacity:0;pointer-events:none;z-index:-1;`;
-  await new Promise<void>((resolve) => {
-    frame.onload = () => resolve();
+  await new Promise<void>((resolve, reject) => {
+    // A page that never finishes loading must not hold the whole validation.
+    const late = setTimeout(() => {
+      frame.remove();
+      reject(new OutOfTime());
+    }, Math.max(0, ends - performance.now()));
+    frame.onload = () => {
+      clearTimeout(late);
+      resolve();
+    };
     frame.srcdoc = html;
     document.body.appendChild(frame);
   });
@@ -154,13 +162,14 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
   const ends = performance.now() + budgetMs;
   const specs = clockSpecsFrom([{ key: G, html: template.html, js: template.js }]);
   const clocks = clockFieldsOf(specs.clocks.get(G), specs.pairs.get(G), specs.declared?.get(G));
-  const html = withFirst(composeDocument(template), DRIVEN_CLOCK);
+  // Only words are read, and an embedded font is most of what a fresh copy takes to load.
+  const html = withFirst(composeDocument(template).replace(/@font-face\s*\{[^}]*\}/g, ''), DRIVEN_CLOCK);
   const looks = new Map<string, Promise<Look>>();
 
   /** A fresh copy, taken with `start`, and then the acts. */
   const run = async (start: Values, acts: Act[]): Promise<Look> => {
     if (performance.now() > ends) throw new OutOfTime();
-    const frame = await mount(template, html);
+    const frame = await mount(template, html, ends);
     try {
       const win = frame.contentWindow as GraphicWindow;
       let air = NO_AIR;
@@ -238,6 +247,9 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
     }
     if (shows.length === 0) return;
 
+    // The first order of every button, then the second of every button: a check that runs out of time
+    // has then tried the commonest fault (the press alone) on all of them.
+    const tries: { press: ControlButton; box: SpxField; acts: Act[]; keys: string[]; round: number }[] = [];
     for (const press of buttons) {
       const others = buttons.filter((b) => b !== press).slice(0, MAX_OTHERS);
       // A press the graphic refuses at first is tried after another one ("Resume" after "Pause").
@@ -269,19 +281,20 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
             if (keys.length > 0) cases.push({ acts: [{ type: typed }, ...acts, { press: back }], keys });
           }
         }
-        for (const one of cases) {
-          const shown = await look(base, one.acts);
-          const said = await look(shown.boxes);
-          const off = one.keys.find((key) => key in shown.texts && key in said.texts && !reads(shown.texts[key], said.texts[key]));
-          if (off === undefined) continue;
-          // Picked at random, or fetched: no two runs agree, so this one says nothing.
-          if (changed(shown, await run(base, one.acts)).includes(off)) continue;
-          const at = found.get(box.field) ?? { box, buttons: new Set<string>(), how: told(one.acts, box, shown, said, off) };
-          at.buttons.add(press.label);
-          found.set(box.field, at);
-          break;
-        }
+        cases.forEach((one, round) => tries.push({ press, box, ...one, round }));
       }
+    }
+    for (const { press, box, acts, keys } of tries.sort((a, b) => a.round - b.round)) {
+      if (found.get(box.field)?.buttons.has(press.label)) continue;
+      const shown = await look(base, acts);
+      const said = await look(shown.boxes);
+      const off = keys.find((key) => key in shown.texts && key in said.texts && !reads(shown.texts[key], said.texts[key]));
+      if (off === undefined) continue;
+      // Picked at random, or fetched: no two runs agree, so this one says nothing.
+      if (changed(shown, await run(base, acts)).includes(off)) continue;
+      const at = found.get(box.field) ?? { box, buttons: new Set<string>(), how: told(acts, box, shown, said, off) };
+      at.buttons.add(press.label);
+      found.set(box.field, at);
     }
   };
 
@@ -294,7 +307,7 @@ export async function twoControlFindings(template: SpxTemplate, { budgetMs = BUD
     if (times.length > 0) await checkFrom({ ...base, ...Object.fromEntries(times.map((f) => [f.field, ''])) });
   } catch (error) {
     if (error instanceof NotShown) notChecked = 'its first Take showed no text';
-    else if (error instanceof OutOfTime) notChecked = `it has too many buttons and boxes to try them all in ${Math.round(budgetMs / 1000)} seconds`;
+    else if (error instanceof OutOfTime) notChecked = `it did not finish in ${Math.round(budgetMs / 1000)} seconds, so some buttons and boxes were not tried together`;
     else throw error;
   }
   return { warnings: [...found.values()].map(finding), notChecked };
