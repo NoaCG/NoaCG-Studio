@@ -281,7 +281,7 @@ export interface OutputPayload {
  *  the digest of the design its place was applied to (./cueAdjust.ts `lookOfOlderDesign`). A graphic
  *  airing typed data adds `typed`, `steps` and `on`, its typed baseline (E1.2b, ./outputRecovery.ts
  *  `reportedTyped`). */
-export type ReportState = { groups?: Record<string, string>; awards?: Record<string, string>; count?: CountState; showing?: string[]; appearance?: AppliedAppearance; design?: string; typed?: unknown; steps?: number; on?: boolean } | null;
+export type ReportState = { groups?: Record<string, string>; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState; showing?: string[]; appearance?: AppliedAppearance; design?: string; typed?: unknown; steps?: number; on?: boolean } | null;
 
 export type LiveReportMap = Record<
   string,

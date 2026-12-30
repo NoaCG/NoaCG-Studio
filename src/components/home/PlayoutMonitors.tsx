@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import type { CountState } from '../../model/countRecovery';
+import type { reportedSnap } from '../../control/outputRecovery';
 import type { GraphicDoc } from '../../model/library';
 import type { PlayoutItem, Show, ShowCue } from '../../model/shows';
 import type { Resolution, SpxTemplate } from '../../model/types';
@@ -51,12 +51,9 @@ export interface PreviewCompanionFrame {
   style: PreviewStyle | null;
 }
 
-/** Where a graphic on air stands, as it last reported it: its state, and the count of a countdown
- *  under way, which its values do not say (#4414). */
-export interface PreviewSnap {
-  snap: Record<string, string>;
-  count?: CountState;
-}
+/** Where a graphic on air stands, as it last reported it: its state, and beside it what its values do
+ *  not say, such as the count of a countdown under way (#4414). */
+export type PreviewSnap = NonNullable<ReturnType<typeof reportedSnap>>;
 
 /** One companion: its own document, told its style, settled with its values and parked in its state.
  *  Never measured or asked about overflow: only the cue being typed is. */

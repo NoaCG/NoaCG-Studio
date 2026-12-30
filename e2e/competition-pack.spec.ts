@@ -1132,6 +1132,55 @@ test('the lit row stays with its competitor when the order changes, on every lin
         return lit();
       };
       r.loaded = [await loaded('ANNA'), await loaded('1')];
+      // Handed whom the number had found (its report's \`lit\`, #4760), it lights that competitor and
+      // goes on as the output that stayed up does. Anything else handed over is asked again.
+      const told = async (names, text, moved) => {
+        ({ win, doc } = await boot(b.id));
+        win.play();
+        await start(names, text);
+        if (moved) send(moved);
+        return JSON.parse(JSON.stringify(win.noacgMachineState())).lit;
+      };
+      const rebuilt = async (given, names, text = '1') => {
+        ({ win, doc } = await boot(b.id));
+        send(names, text);
+        win.noacgSnap({ main: b.state }, { timers: true, lit: given });
+        win.update(JSON.stringify({ f2: list(...names), [b.field]: text }));
+        await beat();
+        return lit();
+      };
+      const over = ['BEN', 'ANNA', 'CARA'];
+      const anna = await told(three, '1', over);
+      r.handed = [await rebuilt(anna, over)];
+      send(['BEN', 'ANNIE', 'CARA']);
+      r.handed.push(lit());                            // corrected after the start
+      send(null, '3');
+      r.handed.push(lit());                            // another number is asked now
+      await rebuilt(anna, over);
+      await press('1');
+      r.handed.push(lit());                            // and so is a new press
+      r.handed.push(await rebuilt(await told(three, '1'), three));
+      send(over);
+      r.handed.push(lit());                            // the overtake came after the report
+      r.handed.push(await rebuilt(anna, ['BEN', 'CARA']));
+      send(['BEN', 'CARA', 'ANNA']);
+      r.handed.push(lit());                            // it had left, and is back
+      r.handed.push(await rebuilt(anna, over, '3'));   // the field changed on the way
+      await rebuilt(await told(['TBD', 'ANNA', 'TBD'], '3', ['ANNA', 'TBD', 'TBD']), ['ANNA', 'TBD', 'TBD'], '3');
+      r.handed.push(rows().findIndex((row) => row.classList.contains('results-board-row-on')) + 1);
+      r.odd = [];
+      for (const given of [null, 'ANNA', [], {}, { ...anna, name: 7 }, { ...anna, same: -1 }, { ...anna, same: '0' }, { ...anna, text: null }]) r.odd.push(await rebuilt(given, over));
+      // Off air and level it has nobody to say, and a name in the field needs none.
+      win.noacgSnap({ main: 'enter' });
+      r.silent = [win.noacgMachineState().lit, await told(three, 'BEN')].map((v) => v === undefined);
+      // Handed to a level board, it lights nobody and the next press asks anew.
+      ({ win, doc } = await boot(b.id));
+      send(over, '1');
+      win.noacgSnap({ main: 'enter' }, { lit: anna });
+      await beat();
+      r.level = [lit()];
+      await press('1');
+      r.level.push(lit());
       if (b.event === 'focus') {
         // The shorthand a tower is typed in: the name is what is drawn, not the line.
         win.update(JSON.stringify({ f2: 'MAX VERSTAPPEN +0.0\\nNORRIS +1.2' }));
@@ -1155,6 +1204,8 @@ test('the lit row stays with its competitor when the order changes, on every lin
       refilled: 'BEN', arriving: 'ANNA, level', arrived: 'BEN', pressedFirst: 'GUS', ends: ['CARA', 'ANNA', 'ANNA'], twins: ['TBD', 3],
       named: 'BEN', namedMoved: 'Ben', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',
       accents: 'POGAČAR', numberName: ['1', 'nobody, level', '1'], numberJoins: 'BEN', levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
+      handed: ['ANNA', 'ANNIE', 'CARA', 'BEN', 'ANNA', 'ANNA', 'nobody, level', 'ANNA', 'CARA', 3],
+      odd: Array(8).fill('BEN'), silent: [true, true], level: ['nobody, level', 'BEN'],
       counted: [1, 3, 3, 0, 1, 2, 0], agree: true, box: id.startsWith('st') ? 'f4 f2' : 'f3 f2',
       ...(id.startsWith('tt') ? { shorthand: 'MAX VERSTAPPEN' } : id.startsWith('st') ? { gap: 'nobody, level' } : {}),
     });

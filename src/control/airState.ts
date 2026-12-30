@@ -24,7 +24,7 @@
 
 import type { ClockReplay, ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
 import type { AppliedOnce } from './commandRoads';
-import { countState, type CountState } from '../model/countRecovery.ts';
+import type { CountState } from '../model/countRecovery.ts';
 import type { LogEntry } from './eventLog';
 import type { AirPart, LogPart } from './playoutSession';
 import { withLiveCue, type LiveCueMap } from './liveCue.ts';
@@ -748,7 +748,7 @@ export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<N
  */
 export function restoreItems(
   air: AirPart,
-  machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
+  machineStates: Readonly<Record<string, { groups?: Record<string, string>; awards?: Record<string, string>; lit?: Record<string, unknown>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
   specs: ClockSpecs,
   only?: LiveCueMap,
   steps?: ReadonlyMap<string, readonly ReplayItem[]>,
@@ -767,10 +767,9 @@ export function restoreItems(
     }
     const data = heldClockData(replaying ? report?.data : (air.aired[graphic] ?? report?.data), graphic, { clocks, speaking }, specs);
     const poseOf = replaying ? report?.state : machineStates[graphic];
-    const groups = poseOf?.groups;
-    // A countdown goes on from its count, as the output's own rebuild does (#4174).
-    const count = countState(poseOf?.count);
-    const pose = groups ? { t: 'snap' as const, snap: groups, ...(count ? { count } : {}) } : null;
+    // As the output's own rebuild: a countdown goes on from its count (#4174), a lit row stays with
+    // its competitor (#4760).
+    const pose = reportedSnap({ state: poseOf });
     // Its place and size go with the first data write (rule 4: what was applied, never what is
     // prepared): the report's while its rows replay, else what this page aired.
     // (`looks` was seeded from the reports, so an entry cleared since is cleared, not the report's.)

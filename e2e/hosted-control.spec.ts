@@ -1146,6 +1146,29 @@ test('a hosted graphic reports a style-only appearance and restores it from its 
     }
     await graphic.close();
   }
+  // Beside the pose, a score board's scoring rows and whom a lit row's number found (#1908, #4760).
+  const lit = { text: '1', name: 'anna', same: 0, place: '2', named: false };
+  for (const [state, beside] of [
+    [{ groups: { main: 'on' }, awards: { a: 'f1' }, lit, showing: ['x'] }, { awards: { a: 'f1' }, lit }],
+    [{ groups: { main: 'on' }, lit: 'anna' }, {}],
+  ]) {
+    const posed = await context.newPage();
+    await posed.addInitScript(() => {
+      const w = window as unknown as { snaps: unknown[]; noacgSnap: (...args: unknown[]) => void };
+      w.snaps = [];
+      w.noacgSnap = (...args) => { w.snaps.push(args); };
+    });
+    await posed.routeWebSocket('wss://bootref.supabase.co/**', () => {});
+    await posed.route('https://bootref.supabase.co/**', (route) => {
+      const name = new URL(route.request().url()).pathname.split('/').pop();
+      return route.fulfill({ json: name === 'control_show_by_slug' ? [{ id: 'show-1', last_event_id: 5, live: { Board: { data: { f0: 'ON AIR' }, state } } }] : [] });
+    });
+    await posed.route('http://hosted-look.local/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
+    await posed.goto('http://hosted-look.local/board.html', { waitUntil: 'load' });
+    await expect(posed.locator('#f0')).toHaveText('ON AIR', { timeout: 30_000 });
+    expect(await posed.evaluate(() => (window as unknown as { snaps: unknown[] }).snaps)).toEqual([[{ main: 'on' }, beside]]);
+    await posed.close();
+  }
   // A restored look in another face than the file loaded with refits once it is in, as the relay
   // receiver's boot does: the values shown go to update() a second time.
   const face: AppliedAppearance = { v: 1, vars: { accent: '#ff7a00', 'font-heading': '"Archivo", Arial, sans-serif' } };

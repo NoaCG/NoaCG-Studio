@@ -7,6 +7,7 @@
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
 import { test, expect, type Frame, type Page } from '@playwright/test';
+import { installDoor } from './_door';
 import { HIDEABLE } from './_hidden';
 
 /**
@@ -32,7 +33,7 @@ import { HIDEABLE } from './_hidden';
 const HARNESS = `
 import { createOutputStage } from '/src/output/stage.ts';
 import { airWhenSettled } from '/src/output/catchUp.ts';
-import { stepsBack } from '/src/control/outputRecovery.ts';
+import { reportedSnap, stepsBack } from '/src/control/outputRecovery.ts';
 import { lt01 } from '/src/templates/lowerThirds/lt01.ts';
 import { st01 } from '/src/templates/competition/results/st01.ts';
 import { rs01 } from '/src/templates/competition/results/rs01.ts';
@@ -115,10 +116,12 @@ const q = new URLSearchParams(location.search);
 const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, sb05, dc01, drift, steps, chain, idle };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
+// The tower as the wizard makes it, with its machine. Loaded only for the test that presses it.
+if (keys.includes('tower')) variants.tower = (await __noacgImport('/src/templates/catalog.ts')).variantById('tt01');
 const graphics = [];
 let design;
 keys.forEach((id, i) => {
-  design = variants[id].create();
+  design = variants[id].create({});
   graphics.push({
     key: q.get('designs') ? id : 'lt' + i,
     html: design.html,
@@ -137,6 +140,9 @@ const stage = createOutputStage(document.body, { v: 1, resolution: design.resolu
 window.__stage = stage;
 window.__airWhenSettled = airWhenSettled;
 window.__stepsBack = stepsBack;
+window.__reportedSnap = reportedSnap;
+window.__states = {};
+stage.onState((graphic, state) => { window.__states[graphic] = JSON.stringify(state); });
 // ?hide=lt0: hidden by its own flag before its document loads, and taken (live-publishing G2 R9).
 window.__outcomes = [];
 stage.onOutcome((at, graphic, outcome) => window.__outcomes.push({ at, graphic, outcome }));
@@ -154,6 +160,7 @@ window.__stageReady = true;
  *  asserts on `swapped` AFTER navigating: an assertion thrown inside a route handler leaves the
  *  navigation unanswered, so the run reports a timeout instead of what actually went wrong. */
 async function mountHarness(page: Page): Promise<{ swapped: boolean }> {
+  await installDoor(page.context());
   const result = { swapped: false };
   await page.route('**/first-paint/boot.js*', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: HARNESS }),
@@ -453,6 +460,32 @@ test.describe('the /output shell on load', () => {
     await expect
       .poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('iframe')!).visibility))
       .toBe('visible');
+  });
+
+  test('an output started after an overtake lights the row of the outputs that stayed up (#4760)', async ({ page }) => {
+    type Stage = { apply(g: string, m: unknown): void };
+    const list = (...names: string[]) => names.map((name) => `${name} | +1.0`).join('\n');
+    const order = list('BEN', 'ANNA', 'CARA');
+    const opened = async () => {
+      await page.goto('/first-paint/output?designs=tower');
+      await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    };
+    const apply = (...msgs: unknown[]) =>
+      page.evaluate((all) => { for (const m of all) (window as unknown as { __stage: Stage }).__stage.apply('tower', m); }, msgs);
+    const lit = () => page.frames().find((f) => f !== page.mainFrame())!.evaluate(() => Array.from(document.querySelectorAll('.results-board-row-on .results-board-row-name'), (el) => el.textContent));
+    await opened();
+    await apply({ t: 'update', data: { f2: list('ANNA', 'BEN', 'CARA') } }, { t: 'play' });
+    await page.evaluate(() => { const w = window as unknown as { __stage: unknown; __airWhenSettled(s: unknown): Promise<string> }; return w.__airWhenSettled(w.__stage); });
+    await apply({ t: 'event', event: 'focus', payload: { f3: '1' } }, { t: 'update', data: { f2: order } });
+    await expect.poll(lit).toEqual(['ANNA']);
+    // The report as it travels: JSON, read by the boot's own rule.
+    await motionOf(page, 'tower');
+    const report = await page.evaluate(() => (window as unknown as { __states: Record<string, string> }).__states.tower);
+    await opened();
+    const pose = await page.evaluate((state) => (window as unknown as { __reportedSnap(r: unknown): unknown }).__reportedSnap({ state: JSON.parse(state) }), report);
+    const data = { f2: order, f3: '1' };
+    await apply({ t: 'update', data }, pose, { t: 'update', data });
+    await expect.poll(lit).toEqual(['ANNA']);
   });
 });
 

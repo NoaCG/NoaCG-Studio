@@ -84,7 +84,7 @@ test('airedAfter merges updates and event payloads, forgets a graphic taken off'
 test('a graphic carried from before a republish is reported with what it holds, never as on air', () => {
   const run = { o: 'A', p: 3, h: {}, e: 'bbbbbbbb' };
   const appearance = { preset: 'tr' };
-  const whole = { groups: { main: 'onair' }, awards: { a: 'f1' }, showing: ['x'], shown: true, count: { left: 4 }, held: { f1: 'list' }, steps: 2, ograf: { i: 'a1', on: true }, appearance, design: 'd1', run };
+  const whole = { groups: { main: 'onair' }, awards: { a: 'f1' }, lit: { text: '1' }, showing: ['x'], shown: true, count: { left: 4 }, held: { f1: 'list' }, steps: 2, ograf: { i: 'a1', on: true }, appearance, design: 'd1', run };
   assert.deepEqual(carriedState(whole), { appearance, design: 'd1', run });
   assert.equal(reportedSnap({ state: carriedState(whole) }), null, 'nothing for another output to put up');
   assert.deepEqual(carriedState({ typed: { v: 1 }, steps: 2, on: true, run }), { typed: { v: 1 }, steps: 0, on: false, run });
@@ -100,4 +100,13 @@ test('a report written on the log a republish ended puts nothing on air; every o
   assert.deepEqual(read.Old.data, { f0: 'x' }, 'its values stay');
   for (const key of ['New', 'Unnamed', 'Before', 'Bare']) assert.equal(read[key], live[key], key);
   assert.equal(reportsOfLog(live, null), live, 'a log with no epoch yet');
+});
+
+test('a report hands back whom a lit row number found, whole and only as a plain object (#4760)', () => {
+  const groups = { main: 'focused' };
+  const lit = { text: '1', name: 'anna', same: 0, place: '2', named: false };
+  assert.deepEqual(reportedSnap({ state: { groups, lit } }), { t: 'snap', snap: groups, lit });
+  assert.deepEqual(reportedSnap({ state: { groups, lit, awards: { a: 'f1' } } }), { t: 'snap', snap: groups, lit, awards: { a: 'f1' } });
+  for (const odd of [undefined, null, 'anna', 2, ['anna']]) assert.deepEqual(reportedSnap({ state: { groups, lit: odd } }), { t: 'snap', snap: groups });
+  assert.equal(reportedSnap({ state: { lit } }), null, 'nobody is lit without a pose');
 });
