@@ -7,8 +7,8 @@
 // that says `rest` does it (previewProtocol.ts), and only measureDocument.ts sends that.
 //
 // On the way it reads the graphic at every quarter of a second. Two readings that agree are a STILL
-// PHASE. The words count where they end up. What is painted counts from every still phase together: a
-// goal that first fills the width of the picture is a full-width graphic, though it ends as a strap.
+// PHASE. The words count where they end up. A still phase that paints from edge to edge counts to the
+// end: a goal that first fills the width of the picture is a full-width graphic, though it ends as a strap.
 // A graphic that clears itself is measured as it stood last.
 //
 // The animations are moved, endless ones too (a crawl enters the picture on its way), not the clock:
@@ -30,7 +30,7 @@ const REST_CAP_MS = 5_000;
 export const WALK_TO_REST_JS = `
   /* What every later reading answers: the last still phase of a graphic with nothing left to see. */
   var stoodBox = null;
-  /* What the still phases on the way painted, together. */
+  /* What the still phases that reach from edge to edge painted (control/cueAdjust.ts spansFrame). */
   var stoodPaint = null;
   function nearBox(a, b) {
     return !!a && !!b && Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
@@ -41,7 +41,7 @@ export const WALK_TO_REST_JS = `
     var y = Math.min(a.y, b.y);
     return { x: x, y: y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
   }
-  /* Every answer carries what the still phases painted, or the caller's second reading would drop it. */
+  /* Every answer carries a full-width phase, or the caller's second reading would drop it. */
   function answerBox(id, played) {
     var m = stoodBox || measureBox(window);
     if (!m) return;
@@ -101,7 +101,7 @@ export const WALK_TO_REST_JS = `
       if (last && m) {
         var info = nearBox(last.info, m.info);
         var paint = nearBox(last.paint, m.paint);
-        if (paint) stoodPaint = joinBox(stoodPaint, m.paint);
+        if (paint && m.paint.x <= 1 && m.paint.x + m.paint.w >= window.innerWidth - 1) stoodPaint = joinBox(stoodPaint, m.paint);
         if (info || paint) {
           var still = { type: m.type, x: m.x, y: m.y, w: m.w, h: m.h, info: info ? m.info : null, paint: paint ? m.paint : null, minText: m.minText };
           if (info) words = still;
@@ -113,7 +113,7 @@ export const WALK_TO_REST_JS = `
       if (running) ran = spent;
       if (spent < ${REST_CAP_MS} && spent - ran < ${QUIET_MS}) return channel.port2.postMessage(0);
       channel.port1.close();
-      if (running || !m || !m.info) stoodBox = words || (running || !m || !m.paint ? shape : null);
+      if (running || !m || (!m.info && !m.paint)) stoodBox = words || shape;
       done();
     };
     channel.port2.postMessage(0);

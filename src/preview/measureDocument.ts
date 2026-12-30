@@ -63,6 +63,8 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
     let first: M | null = null;
     let tries = 0;
     let ask = qualify.step;
+    /** What an impatient caller would have taken by now: the answer when the cap comes first. */
+    let sofar: M | null = null;
     let asked = -1;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const done = (m: M | null) => {
@@ -72,7 +74,7 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
       iframe.remove();
       resolve(m);
     };
-    const cap = setTimeout(() => done(null), job.capMs);
+    const cap = setTimeout(() => done(sofar), job.capMs);
     const settle = () => {
       asked = ++serial;
       postPreviewCmd(iframe.contentWindow, { cmd: 'settle', data: JSON.stringify(job.values), id: asked, rest: true });
@@ -85,6 +87,8 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
       const m = qualify.read(msg);
       if (!m) return done(null);
       if (msg.played && qualify.played) ask = qualify.played;
+      const quick = qualify.step(first, m, 0);
+      if ('done' in quick) sofar = quick.done;
       const step = ask(first, m, tries);
       if ('done' in step) return done(step.done);
       if ('giveUp' in step) return done(null);
