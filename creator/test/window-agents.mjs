@@ -314,6 +314,8 @@ try {
   note(`picture: ${await see('the test stopped').catch(() => 'none')}`);
   process.exitCode = 1;
 }
+// An agent that still works would make it ask, and nobody is here to answer.
+await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); }).catch(() => {});
 await app.close();
 await wait(15);
 const now = running();

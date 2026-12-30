@@ -20,6 +20,7 @@
     "test:import": "node test/window-import.mjs",
     "test:speak": "node test/window-speak.mjs",
     "test:building": "node test/window-building.mjs",
+    "test:basics": "node test/window-basics.mjs",
     "test:update": "node test/window-update.mjs",
     "test:delivery": "node test/delivery.mjs",
     "test:whole": "node test/whole-shows.mjs",

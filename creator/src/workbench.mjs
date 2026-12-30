@@ -154,8 +154,8 @@ export class Workbench {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
-        const { needs, ways = [] } = this.#about(one.id);
-        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
+        const { needs, company, uses, ways = [] } = this.#about(one.id);
+        return { ...one, needs, company, uses, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
       // Several agents can make the versions of one message.
@@ -232,6 +232,9 @@ export class Workbench {
   #knownOf({ project }) { return knownIn(project.folder, project); }
   /** Whether the project has one of those now. */
   #strange(open) { if (!open.project.elsewhere) return false; try { return Object.keys(this.#knownOf(open).elsewhere).length > 0; } catch { return Boolean(open.project.elsewhere); } }
+
+  /** Whether the end of the program would cut an agent off. One that ended with a question waits too, but not here. */
+  get cutsOff() { return this.#runs().some(({ work, state }) => work === 'working' || state === 'waiting'); }
 
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
    *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */
