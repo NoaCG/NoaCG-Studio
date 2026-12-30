@@ -36,11 +36,15 @@ export { drop as leave };
 
 /** @param {object|null|undefined} graphic the one on the picture, null for an empty canvas that waits for one,
  *    undefined where nothing is to be drawn
- *  @param {{ holds: boolean, good: boolean }} how it stands: nothing comes from the agent now, or all went well */
-export function drawBuilding(view, graphic, { holds, good }) {
+ *  @param {{ holds: boolean, good: boolean, next?: object, comes?: boolean, besides?: boolean }} how it stands: nothing comes
+ *    from the agent now, or all went well. `next` is a message that waits for its turn and whose place is on the picture,
+ *    `comes` when the graphic takes the place that was on it, and `besides` when the agent makes another one */
+export function drawBuilding(view, graphic, { holds, good, next, comes = false, besides = false }) {
+  // Not one that the person only looks at meanwhile.
+  if (graphic && !comes && !now?.arrives && (besides || now?.name === '')) { drop(); if (besides) return; }
   const wide = graphic && !graphic.elsewhere && Math.abs(graphic.width / graphic.height - 16 / 9) < 0.01;
   const name = !view.project || graphic === undefined || !view.building || view.opening || (graphic && !wide) ? null : graphic?.name ?? '';
-  const message = view.entries.findLast(({ type }) => type === 'person');
+  const message = next || view.entries.findLast(({ type }) => type === 'person');
   const works = Boolean(view.state) && view.state !== 'idle' && Boolean(view.asked);
   const key = `${view.project?.id} ${message?.id}`;
   if (now && (name === null || now.key !== key || (!works && !name) || (now.name && !name) || (now.arrives && now.name !== name))) drop();
@@ -55,9 +59,9 @@ export function drawBuilding(view, graphic, { holds, good }) {
   const ends = now.works && !works;
   const steps = `${view.doing} ${view.entries.length}`;
   const news = now.steps !== steps;
-  Object.assign(now, { view, holds, works, steps });
+  Object.assign(now, { view, holds, works, steps, besides });
   if (!now.name && name) void arrive(graphic);
-  else if (name && works && !now.arrives && (now.name !== name || now.stamp !== graphic.stamp)) void around(graphic);
+  else if (name && works && !besides && !now.arrives && (now.name !== name || now.stamp !== graphic.stamp)) void around(graphic);
   if (ends && good && !calm.matches) by('picture').animate([{ outline: '2px solid #7fc98b', outlineOffset: '16px' }, { outline: '2px solid #7fc98b', outlineOffset: '3px', offset: 0.4 }, { outline: '2px solid #7fc98b00', outlineOffset: '3px' }], { duration: 1500, easing: 'ease-out' });
   const { sketch } = now;
   // One that turns into the graphic now comes to its own end.
@@ -79,7 +83,7 @@ function begin() {
     bare();
     Object.assign(now, { sketch: null, arrives: false });
     const graphic = now.view.graphics.find((one) => one.name === now.name);
-    if (now.works && graphic) void around(graphic); else drop();
+    if (now.works && !now.besides && graphic) void around(graphic); else drop();
   };
   now.sketch = sketch;
   return sketch;

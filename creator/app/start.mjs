@@ -414,10 +414,14 @@ export async function start(options = {}) {
     about: async (graphic, selector) => {
       if (foreign(graphic)) return null;
       const looks = await answerOf(frame(graphic), measure(selector));
-      return looks && { ...looks, ...await bench.about(graphic, selector) };
+      if (!looks) return null;
+      const { shows, ...how } = looks;
+      const known = await bench.about(graphic, selector);
+      // A clock is set by the script of the graphic. What is typed into it here would be gone with its next step.
+      return { ...how, ...known, ...((shows === null || (known.text !== shows && /^[-+]?\d{1,3}([:.]\d\d?){1,3}$/.test(shows))) && { text: null }) };
     },
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
-    typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
+    typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family), wear: () => answerOf(frame(graphic), wearing(String(family))) }),
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
     /** What can be changed of a graphic with sliders and lists, and one such change. */
     tuned: (graphic) => bench.tuned(String(graphic)),
