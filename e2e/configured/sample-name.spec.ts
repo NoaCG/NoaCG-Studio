@@ -113,7 +113,8 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await expect(rows(page).first()).toContainText('ON AIR');
   await page.keyboard.press('Space');
   await expect(page.getByTestId('production-note')).toContainText('had just gone on air');
-  expect(await airLog(page, slug)).toBe('play');
+  // The page marks its own Take before the server has answered, so the row can come after the mark.
+  await expect.poll(() => airLog(page, slug)).toBe('play');
 
   // F12: answered once. Out and Take again ask nothing.
   await page.keyboard.press('0');
@@ -122,6 +123,8 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await page.keyboard.press('Space');
   await expect(rows(page).first()).toContainText('ON AIR');
   await expect(ask(page)).toHaveCount(0);
+  // Every row so far: the presses above sent one Take each, and one Out.
+  await expect.poll(() => airLog(page, slug)).toBe('play stop play');
 
   // F3: the yes takes the cue it asked about, wherever the selection is. F10: an Out goes at once meanwhile,
   // and one of its own graphic ends it.
@@ -324,6 +327,7 @@ test('a scene joins with nothing asked, and its Ready names our sample in the co
   await expect(cue).toHaveAttribute('data-on', 'false');
 
   // F15: a double click asks for the confirm and does not answer it.
+  await expect.poll(() => airLog(page, slug)).toMatch(/stop$/);
   const before = await airLog(page, slug);
   await dock.getByTestId('dock-ready-press').dblclick();
   await expect(dock.getByTestId('dock-ready-sample')).toContainText(`Still has our sample name, “${OURS}”`);
@@ -338,5 +342,5 @@ test('a scene joins with nothing asked, and its Ready names our sample in the co
   expect(await airLog(page, slug)).toBe(before);
   await dock.getByTestId('dock-ready-press').click();
   await expect(cue).toHaveAttribute('data-on', 'true');
-  expect(await airLog(page, slug)).toBe(`${before} play`);
+  await expect.poll(() => airLog(page, slug)).toBe(`${before} play`);
 });
