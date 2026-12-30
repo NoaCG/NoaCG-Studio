@@ -1,0 +1,66 @@
+# A look at a finished build of NoaCG Creator before it is released, on this branch only. It takes the files of a
+# run of "Release NoaCG Creator" and walks through them (.github/final-look/look.mjs). Nothing is released.
+name: Final look at NoaCG Creator
+on:
+  push:
+    branches: [noacg/project-thread-r1f0m3]
+    paths: ['.github/workflows/final-look.yml', '.github/final-look/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  NEW_RUN: '52819232911'
+  OLD_RUN: '52777110478'
+  COMMIT: 8b487b6a532418b057f4e86139aa7c906b969996
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: NoaCG-Creator-Setup }
+          - { os: macos-latest, file: NoaCG-Creator-darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v6
+        with: { name: '${{ matrix.file }}', path: '${{ runner.temp }}/new', run-id: '${{ env.NEW_RUN }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v6
+        with: { name: '${{ matrix.file }}', path: '${{ runner.temp }}/old', run-id: '${{ env.OLD_RUN }}', github-token: '${{ github.token }}' }
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+        working-directory: creator
+      - name: Install the old one, and look at its first show
+        run: |
+          (cd "$RUNNER_TEMP/new" && cat ./*.sha256)
+          if [ "$RUNNER_OS" = Windows ]; then
+            program="$LOCALAPPDATA/Programs/NoaCG Creator/NoaCG Creator.exe"
+            pwsh -c 'Start-Process -Wait -FilePath (Get-ChildItem "$env:RUNNER_TEMP/old/*.exe") -ArgumentList "/S"'
+          else
+            ditto -x -k "$RUNNER_TEMP"/old/*.zip "$RUNNER_TEMP/old program"
+            program="$RUNNER_TEMP/old program/NoaCG Creator/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"
+          fi
+          node .github/final-look/look.mjs "$program" "$RUNNER_TEMP/seen/old" show || true
+      - name: Install the new one over it, and walk through all of it
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            program="$LOCALAPPDATA/Programs/NoaCG Creator/NoaCG Creator.exe"
+            pwsh -c 'Start-Process -Wait -FilePath (Get-ChildItem "$env:RUNNER_TEMP/new/*.exe") -ArgumentList "/S"'
+          else
+            ditto -x -k "$RUNNER_TEMP"/new/*.zip "$RUNNER_TEMP/new program"
+            program="$RUNNER_TEMP/new program/NoaCG Creator/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"
+          fi
+          node .github/final-look/look.mjs "$program" "$RUNNER_TEMP/seen/new"
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: seen-${{ matrix.os }}
+          path: ${{ runner.temp }}/seen
+          retention-days: 7
