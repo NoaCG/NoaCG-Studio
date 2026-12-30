@@ -4,7 +4,7 @@
 // THE FIRST-TIME TOUR AND A SHOW ON AIR (#5178): publishing during the tour goes on with it, also with a
 // rehearsal left up; going offline only hides it; a Take, here or on another page, ends it; and while
 // something is on air it never starts. The rules are scripts/first-tour.test.mjs.
-// covers: src/components/home/{FirstTour,ProductionShell,ProductionPage}.tsx, src/components/home/firstTour.ts
+// covers: src/components/home/{FirstTour,ProductionShell,ProductionPage}.tsx, src/components/home/tourNotes.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';

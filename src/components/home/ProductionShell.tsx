@@ -17,7 +17,7 @@ import {
 import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
 import { PanelBoundary } from '../PanelBoundary';
 import FirstTour from './FirstTour';
-import type { TourFacts } from './firstTour';
+import type { TourFacts } from './tourNotes';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
@@ -98,7 +98,7 @@ export default function ProductionShell({
   onPanel?: () => void;
   /** The way into practice (home/PracticePage.tsx). Absent in a practice page. */
   practice?: { label: string; start: () => void };
-  /** What the first-time tour needs to know (home/firstTour.ts); absent where it has no place: a dock,
+  /** What the first-time tour needs to know (home/tourNotes.ts); absent where it has no place: a dock,
    *  the phone page, a practice. */
   tour?: Omit<TourFacts, 'onPlayout'>;
   panelDialog?: React.ReactNode;
