@@ -61,8 +61,8 @@ test('a first production gets the tour once, and Take, Out and the keys work bes
   await page.keyboard.press('Escape');
 
   // Tabbed into, Space presses the card's own button and takes nothing; 0 is still Out.
-  await parkFocusOffControls(page);
-  await page.keyboard.press('Shift+Tab');
+  await page.getByTestId('first-tour-back').focus();
+  await page.keyboard.press('Tab');
   await expect(page.getByTestId('first-tour-next')).toBeFocused();
   await page.keyboard.press('0');
   await expect(onAir).toBeDisabled();
