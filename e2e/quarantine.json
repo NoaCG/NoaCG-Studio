@@ -12,6 +12,11 @@
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52747759129"
     },
+    "e2e/configured/sample-name.spec.ts": {
+      "since": "2026-12-30",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52754969741"
+    },
     "e2e/configured/update-after-correction.spec.ts": {
       "since": "2026-12-29",
       "count": 1,
