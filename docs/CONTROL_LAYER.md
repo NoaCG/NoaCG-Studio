@@ -148,7 +148,8 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
 
 `ControlMessage` = `update | play | stop | next | event | snap | hello`; replies
 (`ControlReply`) = `state` (after every handled message, and on timer advances via a 1 s
-watcher) and `graphic-online` (once at boot). Four receivers forward commands to the
+watcher) and `graphic-online` (once at boot, when the page
+is read and its own code can take the answer). Four receivers forward commands to the
 template globals (`update/play/stop/next` + `noacgDispatch`/`noacgSnap`) and must stay in
 agreement: `receiverScript.ts` (BroadcastChannel), `realtimeControl.ts` (Realtime Broadcast,
 send-only panel path), `hostedReceiver.ts` (the durable log path), and `localReceiver.ts`

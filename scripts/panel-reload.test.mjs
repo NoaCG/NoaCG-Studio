@@ -1,10 +1,11 @@
-// guards: src/control/controlPanelHtml.ts, src/control/receiverScript.ts, src/control/localReceiver.ts, src/control/realtimeControl.ts, src/templates/competition/results/shared.ts, src/templates/importedDesign/behaviourRuntime.ts
+// guards: src/control/controlPanelHtml.ts, src/control/receiverScript.ts, src/control/localReceiver.ts, src/control/realtimeControl.ts, src/export/selfContained.ts, src/templates/competition/results/shared.ts, src/templates/importedDesign/behaviourRuntime.ts
 // needs: browser
 //
 // A GRAPHIC RELOADED BESIDE ITS EXPORTED CONTROL PANEL LIGHTS WHOM IT LIT (#5161). The panel puts the
 // graphic back from its own log: the values, a snap to the last state, the values again. That state
 // also says whom a lit row's number found (`lit`) and which team scored (`awards`), and both were
 // dropped on the way, so a table lit another row after an overtake and a score board another team.
+// And the page is put back however soon the panel answers (#5173).
 // Real exported files on one address, driven by the panel's own buttons.
 //
 //   node --test scripts/panel-reload.test.mjs
@@ -101,6 +102,7 @@ async function show(browser, files, run, { relay = false } = {}) {
         const after = Number(url.searchParams.get('after') ?? 0);
         return route.fulfill({ json: { ok: true, v: 1, head: head(), log: rows[0]?.at ?? 0, rows: rows.filter((r) => r.id > after) } });
       }
+      if (url.pathname === '/slow.js') return setTimeout(() => route.fulfill({ contentType: 'text/javascript', body: '' }), 800);
       return route.fulfill({ contentType: 'text/html', body: files[url.pathname.slice(1)] });
     });
     const open = async (what) => {
@@ -140,7 +142,15 @@ const until = async (read, wanted, what) => {
   assert.deepEqual(got, wanted, what);
 };
 const press = async (panel, name) => { await panel.locator('button', { hasText: name }).first().click(); await settle(panel); };
-const reload = async (page) => { await page.reload(); await page.waitForTimeout(1500); };
+/** Reload a page; the graphic is there when the panel has put it back in a state that is on air. */
+const reload = async (page) => {
+  await page.reload();
+  if (page.url().endsWith('graphic')) await rebuilt(page);
+};
+const rebuilt = async (page) => {
+  await page.waitForFunction(() => window.noacgMachineState().groups.main !== 'off');
+  await settle(page); // the values that follow the snap, and the row they light
+};
 const load = async (panel, label) => {
   await panel.locator('select').filter({ has: panel.locator(`option:text-is("${label}")`) }).selectOption({ label });
   await settle(panel);
@@ -173,11 +183,10 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
     runs.push(t.test('a number that was overtaken, and a second page that stayed up', () => show(browser, tower, async ({ open }) => {
       const { graphic, panel } = await overtaken({ open });
       const second = await open('graphic');
-      await second.waitForTimeout(800);
-      assert.deepEqual(await lit(second), VER);
+      await until(() => lit(second), VER, 'a second page opened beside it');
       await panel.evaluate(() => { window.sent.length = 0; });
       await reload(graphic);
-      assert.deepEqual(await lit(graphic), VER);
+      await until(() => lit(graphic), VER, 'after the reload');
       assert.deepEqual(await lit(second), VER);
       const sent = await panel.evaluate(() => window.sent);
       assert.deepEqual(sent.map((m) => m.t), ['update', 'snap', 'update']);
@@ -203,7 +212,7 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
       const { graphic, panel } = await overtaken({ open });
       await reload(panel);
       await reload(graphic);
-      assert.deepEqual(await lit(graphic), VER);
+      await until(() => lit(graphic), VER, 'after the reload');
     })));
 
     runs.push(t.test('a stored state with something else in its place, and a competitor who is gone', () => show(browser, tower, async ({ open }) => {
@@ -221,7 +230,7 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
         }, odd);
         await panel.reload();
         const again = await open('graphic');
-        await again.waitForTimeout(1200);
+        await rebuilt(again);
         states.push([(await lit(again)).lit[0] ?? null, await again.evaluate(() => window.noacgMachineState().groups.main)]);
         await again.close();
       }
@@ -234,7 +243,7 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
       for (let i = 0; i < 2; i++) {
         await reload(graphic);
         await until(() => graphic.evaluate(() => document.documentElement.style.opacity), '', 'shown again');
-        assert.deepEqual(await lit(graphic), VER, `reload ${i + 1}`);
+        await until(() => lit(graphic), VER, `reload ${i + 1}`);
       }
       assert.equal(rows.filter((r) => r.msg.t === 'snap').length, 2);
       assert.equal(rows.find((r) => r.msg.t === 'snap').msg.lit.name, 'ver');
@@ -249,7 +258,17 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
       await panel.getByRole('button', { name: /\+1/ }).nth(2).click();
       await until(() => flash(graphic), [3], `the third team scored (${plus.join(', ')})`);
       await reload(graphic);
-      assert.deepEqual(await flash(graphic), [3]);
+      await until(() => flash(graphic), [3], 'after the reload');
+    })));
+
+    // The graphic's own code comes after its receiver, so an answer can be there first (#5173).
+    runs.push(t.test('a panel that answers before the graphic is read', () => show(browser, {
+      ...tower, graphic: tower.graphic.replace(/(<script id="spx-control-receiver">[^]*?<\/script>)/, '$1<script src="/slow.js"></script>'),
+    }, async ({ open }) => {
+      const { graphic } = await overtaken({ open });
+      assert.ok(await graphic.evaluate(() => !!document.querySelector('#spx-control-receiver + [src="/slow.js"]')));
+      await reload(graphic);
+      await until(() => lit(graphic), VER, 'after the reload');
     })));
 
     // Files exported before go on as they were, beside new ones too.
@@ -260,7 +279,7 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
       runs.push(t.test(`${what}: as it was, and no error`, () => show(browser, files, async ({ open }) => {
         const { graphic } = await overtaken({ open });
         await reload(graphic);
-        assert.deepEqual(await lit(graphic), { lit: ['NOR'], first: 'NOR' });
+        await until(() => lit(graphic), { lit: ['NOR'], first: 'NOR' }, 'after the reload');
       })));
     }
     await Promise.all(runs);
@@ -287,7 +306,7 @@ test('every receiver hands on what the snap carries, and nothing more', () => {
   };
   for (const [what, start] of Object.entries(receivers)) {
     const snaps = [];
-    const page = { location: { search: '' }, URLSearchParams, noacgSnap: (...args) => snaps.push(JSON.parse(JSON.stringify(args))) };
+    const page = { location: { search: '' }, URLSearchParams, document: { readyState: 'complete' }, noacgSnap: (...args) => snaps.push(JSON.parse(JSON.stringify(args))) };
     page.window = page;
     const receive = start(page);
     receive({ t: 'snap', snap: { main: 'on' }, awards, lit, timers: false });

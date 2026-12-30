@@ -87,8 +87,12 @@ export function controlReceiverScript(templateName: string, channelName: string)
     }
     watch();
     // Announce the boot: a control panel that kept an event log hears this and rebuilds a
-    // refreshed graphic (latest data, then snap to the last known state) — crash recovery.
-    ch.postMessage({ t: 'graphic-online' });
+    // refreshed graphic (latest data, then snap to the last known state) — crash recovery. In a
+    // single-file package the template's own JS comes after this block, and a rebuild that arrives
+    // before it is lost for good, a blank graphic on air (#5173): so it is said once the page is read.
+    var online = function () { ch.postMessage({ t: 'graphic-online' }); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', online);
+    else online();
   } catch (e) { /* channel unavailable — the graphic still works, just not remotely driven */ }
 })();
 </script>`;
