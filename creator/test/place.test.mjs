@@ -33,7 +33,7 @@ test('the right mouse button offers what can be done there, and nothing elsewher
   assert.deepEqual(names({}), []);
   assert.deepEqual(names({ isEditable: true }), ['Cut', 'Copy', 'Paste', undefined, 'Select all']);
   assert.deepEqual(names({ selectionText: 'a' }), ['Copy']);
-  assert.deepEqual(names({ linkURL: 'https://noacg.studio' }), ['Copy link']);
+  for (const linkURL of ['https://noacg.studio', 'http://example.com/a']) assert.deepEqual(names({ linkURL }), ['Copy link']);
   assert.deepEqual(names({ linkURL: 'http://127.0.0.1:5000/x' }), []);
   let copied;
   rowsFor({ isEditable: false, selectionText: '', linkURL: 'mailto:a@b.test', editFlags: flags }, (text) => { copied = text; })[0].click();

@@ -233,7 +233,8 @@ export class Workbench {
   /** Whether the project has one of those now. */
   #strange(open) { if (!open.project.elsewhere) return false; try { return Object.keys(this.#knownOf(open).elsewhere).length > 0; } catch { return Boolean(open.project.elsewhere); } }
 
-  get runs() { return this.#runs(); }
+  /** Whether the end of the program would cut an agent off. One that ended with a question waits too, but not here. */
+  get cutsOff() { return this.#runs().some(({ work, state }) => work === 'working' || state === 'waiting'); }
 
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
    *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */

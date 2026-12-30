@@ -233,6 +233,8 @@ export async function start(options = {}) {
   const updates = new Updates({ version, folder: path.join(data, 'update'), able: installed(), fetch, onChange: tell, ...options.updates });
   /** Closing leads to a new start: the person pressed "Restart now", or opened Creator again while it closed. */
   let again = false;
+  /** From the press of "Restart now" until GitHub has answered. */
+  let restarting = null;
   const view = async () => {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
@@ -272,14 +274,21 @@ export async function start(options = {}) {
     window, session: own, origin: ORIGIN, folder: path.join(data, 'speech'), fetch, project: () => bench.project?.id, system: material.also({}).dictation,
     choice: { get: () => bench.dictates, set: (how) => bench.setDictates(how) }, onChange: tell, ...options.dictation,
   });
-  /** Whether an agent would be cut off by the end of this window. */
-  const busy = () => bench.runs.some(({ work }) => work === 'working' || work === 'waiting');
   /** A question of a window that is minimized would stay out of sight with it. */
   const ask = async (question) => {
     if (window.isMinimized()) window.restore();
     return (await dialog.showMessageBox(window, { cancelId: 1, noLink: true, ...question })).response === 0;
   };
-  const sure = (button, signal) => ask({ message: `An agent is not done yet. ${button} anyway?`, detail: 'It stops where it is. What it has made so far is kept.', buttons: [button, 'Cancel'], defaultId: 1, signal });
+  let asking = null;
+  /** Whether the agents may be cut off: yes, no, or null when the computer shuts down before there is an answer. */
+  const sure = async (button) => {
+    if (!bench.cutsOff) return true;
+    asking = new AbortController();
+    const { signal } = asking;
+    const yes = await ask({ message: `An agent is not done yet. ${button} anyway?`, detail: 'It stops where it is. What it has made so far is kept.', buttons: [button, 'Cancel'], defaultId: 1, signal }).catch(() => true);
+    asking = null;
+    return signal.aborted ? null : yes;
+  };
   const actions = {
     ...material.actions,
     ...dictation.actions,
@@ -317,11 +326,17 @@ export async function start(options = {}) {
       if (step === 'link') return shell.openExternal(await whereTo('get', fetch));
       if (step === 'offered') return updates.get();
       if (step !== 'ready') return;
-      if (busy() && !await sure('Restart')) return;
-      // Asked before the window goes: without an answer there is nothing to restart for.
-      if (!await updates.stillGood()) { if (updates.release.step === 'ready') throw new Error('GitHub did not answer, so the new version was not installed. Creator tries again when you close it.'); return; }
-      again = true;
-      window.close();
+      if (asking || restarting) return;
+      const mine = restarting = {};
+      try {
+        if (!await sure('Restart')) return;
+        // Asked before the window goes: without an answer there is nothing to restart for.
+        if (!await updates.stillGood()) { if (updates.release.step === 'ready') throw new Error('GitHub did not answer, so the new version was not installed. Creator tries again when you close it.'); return; }
+        // Closing was pressed meanwhile, and that has asked for itself.
+        if (restarting !== mine) return;
+        again = true;
+        window.close();
+      } finally { if (restarting === mine) restarting = null; }
     },
     report: async () => shell.openExternal(await whereTo('report', fetch)),
     whatsnew: async () => shell.openExternal(await whereTo('changes', fetch)),
@@ -446,10 +461,9 @@ export async function start(options = {}) {
   let closing = false;
   // The computer shuts down, or the person signs out: no time to install anything.
   let ending = false;
-  let asking = null;
   for (const what of ['query-session-end', 'session-end']) window.on(what, () => { ending = true; asking?.abort(); });
   // Somebody works here again, so the computer did not shut down after all.
-  window.on('focus', () => { ending = false; });
+  window.on('focus', () => { if (!closing) ending = false; });
   window.on('close', (event) => {
     if (closing) return;
     event.preventDefault();
@@ -457,17 +471,13 @@ export async function start(options = {}) {
   });
   const leave = async () => {
     if (asking) return;
+    restarting = null;
     // "Restart now" has asked already.
-    if (!again && !ending && busy()) {
-      asking = new AbortController();
-      const { signal } = asking;
-      const yes = await sure('Close', signal).catch(() => true);
-      asking = null;
-      // The computer shuts down meanwhile: then nobody answers any more.
-      if (!yes && !signal.aborted) return;
-    }
-    if (closing) return;
+    const yes = again || ending || await sure('Close');
+    if (yes === false || closing) return;
     closing = true;
+    // The question goes, and the window under it gets the focus: that is no person who works here again.
+    if (yes === null) ending = true;
     place?.keep();
     dictation.close();
     window.hide();
@@ -506,7 +516,8 @@ export async function start(options = {}) {
       await window.loadURL(`${ORIGIN}/`).then(() => webContents.send('news', { kind: 'failed', title: 'The window failed and was opened again', body: 'Your projects are kept' }), (error) => log.fault('window not loaded', error));
     });
   }
-  await window.loadURL(`${ORIGIN}/`);
+  // A page that dies already here is loaded again, and needs its window.
+  await window.loadURL(`${ORIGIN}/`).catch((error) => { if (options.trial) throw error; log.fault('window not loaded', error); });
   if (options.trial) return { window, bench };
   if (maximized) window.maximize();
   window.show();
