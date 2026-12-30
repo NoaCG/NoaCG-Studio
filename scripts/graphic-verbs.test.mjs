@@ -6797,6 +6797,7 @@ function bootingWire(r) {
   const reads = [];
   const answers = { resolve: held(), reports: held(), history: held() };
   const follows = [];
+  let gates = null;
   const wirePage = new Proxy(
     {
       cues: () => [],
@@ -6830,12 +6831,16 @@ function bootingWire(r) {
   };
   const tail = async (after, epoch) => {
     reads.push(after);
+    if (gates) await gates[reads.length - 1].promise;
     return { epoch, rows: rows.filter((row) => row.seq > after) };
   };
   const stop = startSessionWire(r.session, io, { slug: 'slug-1', showId: 'show-1', page: () => wirePage });
   return {
     reads,
     stop,
+    hear: (items) => wirePage.hear(items),
+    /** The first `count` reads answer when the test says so. */
+    hold: (count) => (gates = Array.from({ length: count }, held)),
     commit: (graphic, msg) => rows.push({ id: 100 + rows.length, seq: 1 + rows.length, graphic, msg: { oid: `row-${rows.length}`, ...msg } }),
     resolved: async (liveCue = {}) => {
       answers.resolve.resolve({ ok: true, value: { id: 'show-1', liveCue, live: {}, lastEventId: 0, output: null, outputSeenAt: null, seq: { epoch: 'e1', from: 0, tail } } });
@@ -6874,7 +6879,8 @@ const caughtUp = (follow) => {
 };
 
 test('#5181: hearing rows while the page catches up reads nothing; each landed send and each Take on a shared layer still reads once', async () => {
-  const r = rig({ liveCue: {} });
+  // Half of the rows are this page's own.
+  const r = rig({ liveCue: {}, ioWith: { sentHere: (msg) => Number(msg.oid.slice(4)) % 2 === 0 } });
   r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
   r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
   const w = bootingWire(r);
@@ -6890,14 +6896,38 @@ test('#5181: hearing rows while the page catches up reads nothing; each landed s
   w.commit('Bug', { t: 'play' });
   w.commit('Bug', { t: 'cue', cue: 'b1' });
   const board = r.verbs.take(graphicCue('k1', 'Board'));
-  const again = r.verbs.take(graphicCue('k2', 'Board'));
   await settle();
-  assert.equal(w.reads.length, 3, 'one read for each Take');
-  const sent = r.log.filter(([k]) => k === 'send').map(([, what]) => what);
-  assert.equal(sent[0], 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue');
-  assert.equal(sent.length, 2, 'released in press order');
+  assert.equal(w.reads.length, 2, 'one read for the Take');
+  assert.equal(r.log.filter(([k]) => k === 'send').at(-1)[1], 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  w.stop();
+});
+
+test('#5181: two Takes on one layer while the page catches up read once each and leave in press order, rows heard between them or not', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const w = bootingWire(r);
+  await w.resolved();
+  await w.seeded();
+  const [first, second] = w.hold(2);
+  const takes = [r.verbs.take(graphicCue('k1', 'Board'))];
+  await settle();
+  w.hear([{ graphic: 'Strap', msg: { t: 'play', oid: 'between-1' } }]);
+  w.hear([{ graphic: 'Strap', msg: { t: 'cue', cue: 's1', oid: 'between-2' } }]);
+  takes.push(r.verbs.take(graphicCue('k2', 'Board')));
+  await settle();
+  assert.equal(w.reads.length, 2, 'one read for each Take, none for the rows');
+  second.resolve();
+  await settle();
+  assert.equal(r.sends.length, 0, 'the later Take has its rows and waits for the earlier one');
+  first.resolve();
+  await settle();
+  const cues = r.sends.map((send) => send.batches.flat().find(({ graphic, msg }) => graphic === 'Board' && msg.t === 'cue').msg.cue);
+  assert.deepEqual(cues, ['k1', 'k2']);
   for (const send of r.sends) send.answer.resolve({ ...noneLeft });
-  await Promise.all([board, again]);
+  await Promise.all(takes);
   assert.equal(r.liveCue().Board, 'k2');
   w.stop();
 });
