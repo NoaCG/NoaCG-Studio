@@ -227,10 +227,10 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
   // schema (`fieldProperty`) — a number field described as a string would have the host's
   // generated form send text where the graphic expects a number.
   const byId = new Map(template.fields.map((f) => [f.field, f]));
-  // A countdown's +1 min moves its count by itself, and its length (`rides`) only follows. A generic
+  // A countdown's +1 min moves its count by itself, and its length (`countLength`) only follows. A generic
   // host's form would send the field's sample for it and move the count to that, so the length is
   // not a parameter; a NoaCG host reads it from `v_noacg.adjust`.
-  const figures = (button: ControlButton) => Object.keys(button.adjust ?? {}).filter((key) => !button.rides?.includes(key));
+  const figures = (button: ControlButton) => Object.keys(button.adjust ?? {}).filter((key) => key !== button.countLength);
   return eventButtons(template.js).map((button: ControlButton) => ({
     id: button.event,
     name: button.label,

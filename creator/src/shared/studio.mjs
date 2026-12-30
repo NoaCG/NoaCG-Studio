@@ -1527,7 +1527,7 @@ function eventButtons(js) {
   const machine = parseAnimData(js)?.machine;
   if (!machine) return [];
   const length = countdownField(js);
-  return machineControls(upgradeControls(machine, js)).map((b) => length && b.adjust && length in b.adjust ? { ...b, rides: [length] } : b);
+  return machineControls(upgradeControls(machine, js)).map((b) => length && b.adjust && length in b.adjust ? { ...b, countLength: length } : b);
 }
 var adjustWords = actionButtons.adjustWords;
 var showingTitle = actionButtons.showingTitle;

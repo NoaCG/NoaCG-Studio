@@ -327,11 +327,10 @@ export interface ControlButton {
   add?: Record<string, string>;
   remove?: Record<string, string>;
   destructive?: boolean;
-  /** Fields the press sends with the event even where production data holds them, because the event
-   *  itself moves what they measure: a countdown's +1 min moves the count, so its new length must
-   *  come with it, or the length's own update row would add the minute again. Never authored:
-   *  derived by control/controlModel.ts `eventButtons`. */
-  rides?: string[];
+  /** The field holding the length of the countdown whose time this press moves (+1 min): on air it
+   *  counts from the length the graphic has. Never authored: derived by control/controlModel.ts
+   *  `eventButtons`. */
+  countLength?: string;
   /** A foreign OGraf custom action (control/ografContract.ts `typedActionButtons`, E2.1): its
    *  press carries the cue's typed arguments in E1's action envelope, never a native payload. */
   typed?: true;

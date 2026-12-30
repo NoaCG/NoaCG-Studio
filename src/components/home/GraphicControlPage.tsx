@@ -525,7 +525,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
     const payload = eventPayload(b, (key) => {
       // On air a countdown's length counts from what was sent: its press is one minute of that
       // count, and a length typed and not sent is not part of it.
-      if (aired && b.rides?.includes(key) && airedValues.current[key] !== undefined) return airedValues.current[key];
+      if (aired && b.countLength === key && airedValues.current[key] !== undefined) return airedValues.current[key];
       const entryValue = active?.values[key];
       if (entryValue !== undefined) return String(entryValue);
       if (counted.has(key)) return adjusted[key] ?? descriptorByKey.get(key)?.defaultValue;

@@ -1285,7 +1285,7 @@ GRAPHICS.forEach(function (g) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
       // On air a countdown's length counts from what was sent: its press is one minute of that count,
       // and a length typed and not sent is not part of it.
-      var from = (e.rides || []).indexOf(ak) !== -1 && onAirHere() ? lastSent[ak] : baseOf(ak);
+      var from = e.countLength === ak && onAirHere() ? lastSent[ak] : baseOf(ak);
       stage(ak, adjustedValue(from, adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};

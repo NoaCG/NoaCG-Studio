@@ -193,72 +193,59 @@ test('a carried length: held, run out, on its last minute, before the count star
   assert.equal(empty.shows, '5:00');
 });
 
-test('a length held in production data still rides the press, and its own row counts nothing more', () => {
-  const button = { event: 'addMinute', label: '+1 min', payload: [], adjust: { f1: 1 } };
-  const bound = { f1: 'show.break' };
-  assert.equal(pressSend(button, bound, () => '4').payload, undefined, 'any other shared figure goes by its row alone');
-  const sent = pressSend({ ...button, rides: ['f1'] }, bound, () => '4');
-  assert.deepEqual(sent.payload, { f1: '5' });
-  assert.deepEqual(sent.fields, {});
+test('a length held in production data goes by its own row, as any shared figure', () => {
+  const button = { event: 'addMinute', label: '+1 min', payload: [], adjust: { f1: 1 }, countLength: 'f1' };
+  const sent = pressSend(button, { f1: 'show.break' }, () => '4');
+  assert.equal(sent.payload, undefined);
   assert.equal(sent.tree.length, 1);
-  assert.equal(countdownField(clockRuntimeJs('x', 'f1')), 'f1', 'and the graphic says which field that is');
-  const p = page();
-  at210(p);
-  press(p, 'addClockMinute()', sent.payload.f1);
-  p.run('clockDataUpdated()');                   // the shared value's row, which goes after the event
-  assert.equal(p.shows, '3:10');
+  assert.deepEqual(pressSend(button, {}, () => '4').payload, { f1: '5' }, 'and with the press where nothing else brings it');
+  assert.equal(countdownField(clockRuntimeJs('x', 'f1')), 'f1', 'the graphic says which field that is');
 });
 
-test('N presses move the count by N minutes, whatever length each of them was made from', () => {
-  // Two presses made before the first one's length came back (a shared value, or two pages): both
-  // carry the same length, and the rows that follow bring one length each.
-  for (const [call, carried, rows, shows] of [
-    ['addClockMinute()', ['5', '5'], ['5', '6'], '4:10'],
-    ['addClockMinute()', ['5', '5', '6'], ['5', '6', '7'], '5:10'],
-    ['removeClockMinute()', ['3', '3'], ['3', '2'], '0:10'],
-  ]) {
-    for (const between of [false, true]) {
-      const p = page();
-      at210(p);
-      carried.forEach((length, i) => { press(p, call, length); if (between) p.update('f1', rows[i]); });
-      if (!between) rows.forEach((length) => p.update('f1', length));
-      assert.equal(p.shows, shows, `${call} from ${carried} (${between})`);
+test('a shared length: every press is its minute at once, and the rows that follow move nothing, wherever they land', () => {
+  let seed = 5;
+  const pick = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % n; };
+  for (let round = 0; round < 4000; round++) {
+    const start = [1, 1.5, 2, 2.5, 3, 5, 20][pick(7)];
+    const p = page({ minutes: String(start) });
+    p.run('startClock()');
+    let tree = start, left = start * 60, counted = 0;
+    const rows = [];
+    const trail = [start];
+    const shown = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+    const check = (what) => { trail.push(what); assert.equal(p.shows, shown(left), `round ${round}: ${trail.join(' ')}`); };
+    for (let i = 0; i < 14; i++) {
+      const what = pick(5);
+      if (what < 2) {
+        const by = what ? 1 : -1;
+        p.run(by > 0 ? 'addClockMinute()' : 'removeClockMinute()');
+        tree = Math.max(1, tree + by);          // the shared value's own rule, -1 stops at 1
+        rows.push(tree);
+        left = Math.max(0, left + by * 60);
+        check(by > 0 ? '+' : '-');
+      } else if (what === 2) {
+        const run = Math.min(left, 10);
+        p.advance(10_000);
+        left -= run; counted += run;
+        check('wait');
+      } else if (rows.length) { p.update('f1', String(rows.shift())); check(`row`); }
     }
+    while (rows.length) { p.update('f1', String(rows.shift())); check('late row'); }
+    if (!left) continue;                          // at 0:00 a length is shown, not counted
+    p.update('f1', String(tree + 7));
+    left = (tree + 7) * 60 - counted;
+    check(`typed ${tree + 7}`);
   }
-  // Three from one length, and +1 then -1: right after every row, not only after the last.
-  for (const [steps, shows] of [
-    [[['add', '5'], ['add', '5'], ['add', '5'], '5', '6', '7'], ['3:10', '4:10', '5:10', '5:10', '5:10', '5:10']],
-    [[['add', '5'], ['add', '5'], '5', ['add', '6'], '6', '7'], ['3:10', '4:10', '4:10', '5:10', '5:10', '5:10']],
-    [[['add', '5'], ['remove', '3'], '5', '4'], ['3:10', '2:10', '2:10', '2:10']],
-    [[['add', '5'], ['add', '5'], ['remove', '3'], '5', '6', '5'], ['3:10', '4:10', '3:10', '3:10', '3:10', '3:10']],
-  ]) {
-    const p = page();
-    at210(p);
-    const seen = steps.map((step) => { if (typeof step === 'string') p.update('f1', step); else press(p, `${step[0]}ClockMinute()`, step[1]); return p.shows; });
-    assert.deepEqual(seen, shows, JSON.stringify(steps));
-  }
-  // -1, -1, +1 on the last stretch: a row on its way must not run the count out.
-  const last = page({ minutes: '5' });
-  last.run('startClock()');
-  last.advance(210_000);
-  press(last, 'removeClockMinute()', '4');
-  press(last, 'removeClockMinute()', '4');
-  assert.equal(last.shows, '0:00');
-  press(last, 'addClockMinute()', '6');
-  for (const length of ['4', '3', '4']) { last.update('f1', length); assert.equal(last.shows, '1:00', length); }
-  // The same on a count they run out: the late rows must not stand a length up over 0:00.
-  for (const carried of [['3', '3'], ['3', '3', '3']]) {
-    const out = page();
-    out.run('startClock()');
-    out.advance(150_000);
-    for (const length of carried) press(out, 'removeClockMinute()', length);
-    for (const length of ['3', '2', '1'].slice(0, carried.length)) {
-      out.advance(8000);                         // however long the row takes
-      out.update('f1', length);
-      assert.equal(out.shows, '0:00');
-      assert.ok(out.done);
-    }
-  }
+});
+
+test('two pages press from the same length, each sending it: both minutes count', () => {
+  const p = page();
+  at210(p);
+  press(p, 'addClockMinute()', '5');
+  press(p, 'addClockMinute()', '5');
+  assert.equal(p.shows, '4:10');
+  p.update('f1', '7');
+  assert.equal(p.shows, '5:10', 'and the next length puts the box and the count together');
 });
 
 test('presses that find nothing left to take off are not owed to the next length', () => {
