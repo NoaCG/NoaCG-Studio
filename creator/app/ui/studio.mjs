@@ -535,7 +535,7 @@ async function drawBehind(place) {
   says.replaceChildren(...parts([
     left?.length > 0 && line(`Not in this file: ${list(left)}.`),
     about?.broken && line('The cues are not in it, because their order in rundown.json needs a repair first.', { class: 'bad' }),
-    about?.faulty.length > 0 && line(`${named(about.faulty)} ${about.faulty.length > 1 ? 'need' : 'needs'} attention, and ${about.faulty.length > 1 ? 'go' : 'goes'} in as ${about.faulty.length > 1 ? 'they are' : 'it is'}.`),
+    about?.faulty.length > 0 && line(`${named(about.faulty)} ${about.faulty.length > 1 ? 'need' : 'needs'} attention, and ${about.faulty.length > 1 ? 'go' : 'goes'} in as ${about.faulty.length > 1 ? 'they are' : 'it is'}. NoaCG Playout may refuse the file until ${about.faulty.length > 1 ? 'they are' : 'it is'} repaired.`),
     cannot.length > 0 && line(`Not in this file, because it cannot be shown: ${named(cannot)}.`, { class: 'bad' }),
     about?.numbered.length > 0 && line(`A name that is there twice gets a number: ${named(about.numbered)}.`),
     madeElsewhere('Not in this file'),

@@ -173,6 +173,11 @@ async function faulty() {
   await window.click('#spx');
   await window.waitForSelector('#saved button:has-text("Save without it")');
   assert.equal(await window.locator('#saved button:has-text("Save anyway")').count(), 0);
+  // A backup keeps it as it is. Playout takes no file with a graphic that its own check refuses, so that is said.
+  await exportTo('pack');
+  await window.waitForSelector('#place :text("“Score” needs attention, and goes in as it is. NoaCG Playout may refuse the file until it is repaired.")');
+  await exportTo('spx');
+  await window.click('#spx');
   await window.click('#saved button:has-text("Repair")');
   await until(() => window.inputValue('#message'), 'The check found something in “Score”. Repair it.');
   await window.fill('#message', '');
