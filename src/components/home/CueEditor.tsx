@@ -2183,7 +2183,7 @@ export default function CueEditor({
 
       {!fieldsFolded && (
       <div id="pd-setup-fields">
-      {pictureShows && <PictureSlot key={`${editingCue.id}:${picturePresses}`} onSilent={() => { pictureStops(pictureOf); setPictureStops((n) => n + 1); }} graphic={poolGraphic.id} cue={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
+      {pictureShows && <PictureSlot key={`${editingCue.id}:${picturePresses}`} onSilent={() => { pictureStops(pictureOf); setPictureStops((n) => n + 1); }} graphic={poolGraphic.id} cue={editingCue.id} stopped={pictureStopped(pictureOf)} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
       <div className="pd-fields">
         {/* LOAD A DATA ROW (the Data workspace's other half): a table whose column names
             match this graphic's field titles offers its rows here. Loading fills the

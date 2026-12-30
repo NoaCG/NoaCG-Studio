@@ -611,10 +611,11 @@ test('a cue whose values are not drawn says so in the same place, also after one
   await expect(on('Name')).toBeVisible();
 });
 
+/** The copy goes deaf to the page's questions once a value says so. */
+const deaf = `window.addEventListener('message', function (ev) { if (window.deaf && ev.data && ev.data.type === 'noacg-value-places') ev.stopImmediatePropagation(); }, true);
+  (function () { var own = update; update = window.update = function (data) { own(data); if (String(typeof data === 'string' ? data : JSON.stringify(data)).indexOf('Deaf') >= 0) window.deaf = true; }; }());`;
+
 test('a picture that does not answer goes, and the letters typed on it are in the draft', async ({ page }) => {
-  // The copy goes deaf to the page's questions once its title says so.
-  const deaf = `window.addEventListener('message', function (ev) { if (window.deaf && ev.data && ev.data.type === 'noacg-value-places') ev.stopImmediatePropagation(); }, true);
-    (function () { var own = update; update = window.update = function (data) { own(data); if (String(typeof data === 'string' ? data : JSON.stringify(data)).indexOf('Deaf') >= 0) window.deaf = true; }; }());`;
   const { air, picture, on, below } = await onAir(page, 'Hairline', { js: deaf });
   await on('Name').click();
   await on('Name').fill('Deaf');
@@ -644,6 +645,21 @@ test('a picture that does not answer goes, and the letters typed on it are in th
   await expect(place(page)).toHaveCount(0);
   await toggle(page).click();
   await expect(on('Name')).toBeVisible();
+});
+
+test('folding the fields starts no picture that has stopped', async ({ page }) => {
+  const { picture } = await onAir(page, 'House Scorebug', { js: deaf });
+  await picture.locator('input').first().fill('Deaf');
+  await expect(picture.locator('iframe')).toHaveCount(0, { timeout: 12_000 });
+  const fold = page.getByTestId('cue-fields-fold');
+  await fold.click();
+  await expect(place(page)).toHaveCount(0);
+  await fold.click();
+  await expect(place(page)).toHaveText('The picture is not answering. Change the values below.');
+  await page.waitForTimeout(900);
+  await expect(place(page).locator('iframe')).toHaveCount(0);
+  await toggle(page).click(); // the button does
+  await expect(place(page).locator('iframe')).toHaveCount(1);
 });
 
 test('a picture whose first answer comes late is shown', async ({ page }) => {

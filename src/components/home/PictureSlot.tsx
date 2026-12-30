@@ -21,7 +21,7 @@ const sizeOf = (graphic: string, { html, css }: Props['template']) => {
   return kept && kept.html === html && kept.css === css ? kept.view : undefined;
 };
 
-type Props = Omit<ComponentProps<typeof PictureEditor>, 'view' | 'none' | 'onView'> & { graphic: string; cue: string };
+type Props = Omit<ComponentProps<typeof PictureEditor>, 'view' | 'none' | 'onView'> & { graphic: string; cue: string; stopped: boolean };
 
 const drawnBy = ({ template, values }: Props) => JSON.stringify([values, template.html, template.css]);
 const viewOf = (props: Props): PictureView | undefined => (nothing.get(props.cue) === drawnBy(props) ? 'nothing' : sizeOf(props.graphic, props.template));
@@ -74,10 +74,10 @@ const EmptyPlace = ({ view, template, words }: { view?: PictureView; template: P
 export class PictureSlot extends Component<Props, { failed: boolean }> {
   state = { failed: false };
   seen = viewOf(this.props);
-  /** It stopped answering: nothing is loaded here any more. */
-  silent = false;
-  /** Its fields all went meanwhile. */
-  emptied = false;
+  /** It stopped answering, here or before the fields were folded: nothing is loaded here any more. */
+  silent = this.props.stopped;
+  /** Nothing of the picture stands here, no box that has the focus either. */
+  emptied = this.props.stopped;
 
   static getDerivedStateFromError() {
     return { failed: true };
