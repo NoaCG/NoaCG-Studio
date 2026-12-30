@@ -20,10 +20,8 @@ interface Change {
 }
 
 /** A graphic on air in a production, with its cue open and typed on its picture. */
-async function onAir(page: Page, name: string, change: Change = {}, trial = true, mode: 'auto' | 'on' = 'on') {
+async function onAir(page: Page, name: string, change: Change = {}, trial = true, open = true) {
   if (trial) {
-    // On, unless Auto itself is the subject: most of these graphics have too few fields for it.
-    if (mode === 'on') await page.addInitScript(() => localStorage.getItem('spx-gfx-prefs') ?? localStorage.setItem('spx-gfx-prefs', JSON.stringify({ v: 2, picture: 'on' })));
     await page.goto('/app?picture#/home');
     await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 }); // the tab has noted the address
   }
@@ -38,6 +36,7 @@ async function onAir(page: Page, name: string, change: Change = {}, trial = true
   await openProductionWithCurrent(page, 'Picture Night');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
+  if (trial && open && (await toggle(page).getAttribute('aria-pressed')) === 'false') await toggle(page).click();
   const picture = page.getByTestId('picture-editor');
   return {
     air: page.frameLocator(`[data-testid="program-stage"] iframe[title="${name}"]`).locator('body'),
@@ -105,7 +104,7 @@ test('a value is typed on the picture, counted and ordered as in the table, and 
   await expect(air).toContainText(/Harbour[\s\S]*Timber/);
 });
 
-test('on a large screen the picture is no wider than the monitors, and one press hides it until another shows it', async ({ page }) => {
+test('on a large screen the picture is no wider than the monitors, and one press closes it until another opens it', async ({ page }) => {
   const { air, below, picture, on } = await onAir(page, 'House Standings', STANDINGS);
   await expect(on('Won, row 3')).toBeVisible();
   const wide = async (one: Locator) => (await one.boundingBox())!.width;
@@ -115,7 +114,7 @@ test('on a large screen the picture is no wider than the monitors, and one press
   }
 
   await on('Title').fill('GROUP B');
-  await page.getByRole('button', { name: 'Hide picture' }).click();
+  await toggle(page).click();
   await expect(picture).toHaveCount(0);
   await expect(below('F0 · Title')).toHaveValue('GROUP B');
   await page.getByTestId('verb-update').click();
@@ -126,7 +125,7 @@ test('on a large screen the picture is no wider than the monitors, and one press
   await expect(below('F0 · Title')).toBeVisible();
   await page.waitForTimeout(900); // past the half second that a cue is open before its picture loads
   await expect(picture).toHaveCount(0);
-  await page.getByRole('button', { name: 'Show picture' }).click();
+  await toggle(page).click();
   await expect(on('Title')).toHaveValue('GROUP B');
 });
 
@@ -418,7 +417,7 @@ test('a graphic that keeps a search word is not shown, and one that fails leaves
   await page.waitForTimeout(2000);
   await expect(kept.picture.locator('iframe')).toBeHidden();
   await expect(kept.picture.locator('input')).toHaveCount(0); // no box to type in that would go
-  await expect.poll(async () => (await place(page).boundingBox())!.height).toBeLessThan(5); // and leaves no empty place
+  await expect(place(page)).toHaveText(/^Nothing on the graphic/);
   await kept.below('F0 · Name').fill('Ann');
   await expect(kept.below('F0 · Name')).toHaveValue('Ann');
 
@@ -436,67 +435,99 @@ test('without the picture’s own file the cue editor works as before', async ({
   await expect(page.getByTestId('panel-fault-editor')).toHaveCount(0);
 });
 
-const choose = async (page: Page, choice: 'Auto' | 'On' | 'Off') => {
+const offered = async (page: Page, on: boolean) => {
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-view').click();
-  await page.getByTestId('view-settings').getByRole('radio', { name: choice }).check();
+  await page.getByTestId('view-settings').getByRole('checkbox', { name: 'Edit on the graphic' }).setChecked(on);
   await page.getByTestId('view-settings-close').click();
 };
 const place = (page: Page) => page.locator('.pic-editor');
 const toggle = (page: Page) => page.getByTestId('picture-toggle');
 
-test('Auto shows the picture for five fields or a table, On for every graphic, Off never and without a button', async ({ page }) => {
-  const { picture, air, below } = await onAir(page, 'Hairline', {}, true, 'auto');
-  await expect(toggle(page)).toHaveText('Show picture');
+test('a graphic opens on its picture by a press alone, is remembered, and View settings takes the button away', async ({ page, context }) => {
+  const { picture, air, below } = await onAir(page, 'House Standings', STANDINGS, true, false);
+  await expect(toggle(page)).toHaveText('Edit on the graphic');
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+  await page.waitForTimeout(900); // a table opens nothing by itself
   await expect(place(page)).toHaveCount(0);
 
-  // The dialog keeps the operator's keys from the verbs: Space there chooses, and airs nothing.
-  await page.getByTestId('production-setup').click();
-  await page.getByTestId('setup-view').click();
-  const auto = page.getByTestId('view-settings').getByRole('radio', { name: 'Auto' });
-  await expect(auto).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(page.getByTestId('view-settings').getByRole('radio', { name: 'On' })).toBeChecked();
-  await page.keyboard.press(' ');
-  await expect(air).toContainText(await below('F0 · Name').inputValue());
-  await page.keyboard.press('Escape');
-  await expect(picture).toBeVisible();
-
-  await choose(page, 'Off');
-  await expect(place(page)).toHaveCount(0);
-  await expect(toggle(page)).toHaveCount(0);
-  await page.reload();
-  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
-  await expect(below('F0 · Name')).toBeVisible();
-  await expect(toggle(page)).toHaveCount(0);
-
-  await choose(page, 'Auto');
-  await expect(toggle(page)).toHaveText('Show picture');
+  // The button keeps the focus and takes no key: Space is Out, then Take, and the picture stays.
   await toggle(page).click();
   await expect(picture).toBeVisible();
+  await expect(toggle(page)).toBeFocused();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await expect(air).toContainText(await below('F0 · Title').inputValue());
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
 
-  // The limit is five fields, or one table.
-  expect(await page.evaluate(async () => {
-    const { pictureShown } = await __noacgImport('/src/model/pictureTrial.ts');
-    return [pictureShown('another', 4, false), pictureShown('another', 5, false), pictureShown('another', 1, true)];
-  })).toEqual([false, true, true]);
+  // Another cue of it, a reload and a new tab open it so.
+  await change(page, 'second cue');
+  const opened = async (on: Page) => {
+    await on.getByTestId('cue-list').locator('.pd-cue').nth(1).locator('.pd-cue-label').click();
+    await expect(on.getByTestId('picture-editor')).toBeVisible();
+  };
+  await opened(page);
+  await page.reload();
+  await opened(page);
+  const other = await context.newPage();
+  await other.goto(page.url().replace('/app', '/app?picture'));
+  await opened(other);
+  await other.close();
 
-  // A press for one graphic is forgotten when the setting changes.
-  await choose(page, 'On');
-  await choose(page, 'Auto');
+  // The dialog keeps the operator's keys from the verbs: Space there switches, and airs nothing.
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-view').click();
+  const offer = page.getByTestId('view-settings').getByRole('checkbox', { name: 'Edit on the graphic' });
+  await expect(offer).toBeFocused();
+  await expect(offer).toBeChecked();
+  await page.keyboard.press(' ');
+  await expect(offer).not.toBeChecked();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(place(page)).toHaveCount(0);
+  await expect(toggle(page)).toHaveCount(0);
+
+  await offered(page, true);
+  await expect(picture).toBeVisible();
+  await toggle(page).click();
   await expect(place(page)).toHaveCount(0);
 });
 
-test('Auto keeps to what it decided when the cue was opened', async ({ page }) => {
-  const { on } = await onAir(page, 'House Now Next', {}, true, 'auto'); // five fields and no table
-  await on('Now detail').fill('Live');
-  await change(page, 'source', 'House Now Next');
-  await expect(on('Now label')).toHaveCount(0); // four are left to type
-  await keepsFocus(on('Now detail'), ' now');
+/** Every field of the graphic follows the source, or none does. */
+const followed = (page: Page, all: boolean) => page.evaluate(async (all) => {
+  const shows = await __noacgImport('/src/model/shows.ts');
+  const show = shows.loadShows().find((one) => location.hash.includes(one.id))!;
+  const [graphic] = show.graphics;
+  for (const { field } of graphic.template.fields) shows.setFieldBinding(show.id, graphic.name, field, all ? `match.${field}` : null);
+}, all);
+
+test('a field that gets a source leaves the picture, and the last one leaves its place as it is', async ({ page }) => {
+  const { on, below } = await onAir(page, 'Hairline', {}, true, false);
+  // A box below has the focus, so the place stands at the size of the whole canvas.
+  await toggle(page).click();
+  await below('F0 · Name').focus();
+  await expect(on('Name')).toBeVisible();
+  const height = async () => (await place(page).boundingBox())!.height;
+  const before = await height();
+  await change(page, 'source', 'Hairline');
+  await expect(on('Name')).toHaveCount(0);
+  await expect(page.getByTestId('picture-editor')).toBeVisible();
+  await followed(page, true);
+  await expect(place(page)).toHaveText('Nothing on the graphic to type on here. Use the boxes below.');
+  expect(await height()).toBe(before);
+  await expect(toggle(page)).toBeVisible();
+  await followed(page, false);
+  await expect(on('Name')).toBeVisible();
+  expect(await height()).toBe(before);
 });
 
 test('a cue left within half a second loads nothing, and the picture keeps its height', async ({ page }) => {
-  const { picture, on } = await onAir(page, 'House Standings', STANDINGS, true, 'auto');
+  const { picture, on } = await onAir(page, 'House Standings', STANDINGS);
   await expect(on('Title')).toBeVisible();
   await expect(picture.locator('iframe')).toBeVisible();
   const height = async () => (await place(page).boundingBox())!.height;
@@ -556,16 +587,20 @@ test('the place is as large as the graphic, and a longer text is seen whole once
   await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
 });
 
-test('a cue whose values are not drawn has no picture, also after one that has', async ({ page }) => {
-  const { picture, on } = await onAir(page, 'Hairline', { js: drawnAs("e.textContent = v.f0; document.body.style.visibility = v.f1 === 'off' ? 'hidden' : '';") });
+test('a cue whose values are not drawn says so in the same place, also after one that has', async ({ page }) => {
+  const { on } = await onAir(page, 'Hairline', { js: drawnAs("e.textContent = v.f0; document.body.style.visibility = v.f1 === 'off' ? 'hidden' : '';") });
   await expect(on('Name')).toBeVisible();
   await change(page, 'second cue', '', { f0: 'Ann', f1: 'off' });
   const cues = page.getByTestId('cue-list').locator('.pd-cue-label');
+  const height = async () => (await place(page).boundingBox())!.height;
+  const before = await height();
   for (let time = 0; time < 2; time += 1) {
     await cues.nth(1).click();
-    if (time) await expect(place(page)).toBeHidden({ timeout: 300 }); // known from the start now
-    await expect(picture).toBeHidden();
-    await expect(place(page)).toBeHidden();
+    if (time) await expect(place(page)).toHaveText(/^Nothing on the graphic/, { timeout: 300 }); // known from the start now
+    await expect(place(page)).toHaveText(/^Nothing on the graphic/);
+    if (time) expect(await height()).toBeLessThan(before);
+    else expect(await height()).toBeCloseTo(before, 0); // nothing moves under a press
+    await expect(on('Name')).toHaveCount(0);
     if (time) await page.locator('.pd-fields').getByLabel(/^F1 · /).fill('Guest');
     await cues.nth(0).click();
     await expect(on('Name')).toBeVisible();
@@ -576,10 +611,11 @@ test('a cue whose values are not drawn has no picture, also after one that has',
   await expect(on('Name')).toBeVisible();
 });
 
+/** The copy goes deaf to the page's questions once a value says so. */
+const deaf = `window.addEventListener('message', function (ev) { if (window.deaf && ev.data && ev.data.type === 'noacg-value-places') ev.stopImmediatePropagation(); }, true);
+  (function () { var own = update; update = window.update = function (data) { own(data); if (String(typeof data === 'string' ? data : JSON.stringify(data)).indexOf('Deaf') >= 0) window.deaf = true; }; }());`;
+
 test('a picture that does not answer goes, and the letters typed on it are in the draft', async ({ page }) => {
-  // The copy goes deaf to the page's questions once its title says so.
-  const deaf = `window.addEventListener('message', function (ev) { if (window.deaf && ev.data && ev.data.type === 'noacg-value-places') ev.stopImmediatePropagation(); }, true);
-    (function () { var own = update; update = window.update = function (data) { own(data); if (String(typeof data === 'string' ? data : JSON.stringify(data)).indexOf('Deaf') >= 0) window.deaf = true; }; }());`;
   const { air, picture, on, below } = await onAir(page, 'Hairline', { js: deaf });
   await on('Name').click();
   await on('Name').fill('Deaf');
@@ -593,6 +629,14 @@ test('a picture that does not answer goes, and the letters typed on it are in th
   await expect(below('F0 · Name')).toBeFocused();
   await expect(on('Name')).toHaveCount(0);
   expect((await place(page).boundingBox())!.height).toBe(height);
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false'); // the next press tries again
+  await followed(page, true);
+  await expect(below('F0 · Name')).not.toBeEditable();
+  await followed(page, false);
+  await expect(below('F0 · Name')).toBeEditable();
+  await page.waitForTimeout(900);
+  await expect(place(page).locator('iframe')).toHaveCount(0); // nothing but a press starts it anew
+  await below('F0 · Name').fill('Deaf Ann');
   await page.getByTestId('verb-update').click();
   await expect(air).toContainText('Deaf Ann');
 
@@ -601,6 +645,21 @@ test('a picture that does not answer goes, and the letters typed on it are in th
   await expect(place(page)).toHaveCount(0);
   await toggle(page).click();
   await expect(on('Name')).toBeVisible();
+});
+
+test('folding the fields starts no picture that has stopped', async ({ page }) => {
+  const { picture } = await onAir(page, 'House Scorebug', { js: deaf });
+  await picture.locator('input').first().fill('Deaf');
+  await expect(picture.locator('iframe')).toHaveCount(0, { timeout: 12_000 });
+  const fold = page.getByTestId('cue-fields-fold');
+  await fold.click();
+  await expect(place(page)).toHaveCount(0);
+  await fold.click();
+  await expect(place(page)).toHaveText('The picture is not answering. Change the values below.');
+  await page.waitForTimeout(900);
+  await expect(place(page).locator('iframe')).toHaveCount(0);
+  await toggle(page).click(); // the button does
+  await expect(place(page).locator('iframe')).toHaveCount(1);
 });
 
 test('a picture whose first answer comes late is shown', async ({ page }) => {

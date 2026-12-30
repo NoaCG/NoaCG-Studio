@@ -427,7 +427,7 @@ import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
-import { pictureMode, pictureTrial, setPictureMode } from '../../model/pictureTrial';
+import { offerPicture, pictureOffered, pictureTrial } from '../../model/pictureTrial';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
@@ -1097,7 +1097,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
   const bookAir = useCallback(() => bookAirRef.current(), []);
-  const [picture, setPicture] = useState(pictureMode);
+  const [picture, setPicture] = useState(pictureOffered);
   const [normalizeOpen, setNormalizeOpen] = useState(false);
   const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
@@ -8650,9 +8650,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         </PanelBoundary>
       )}
       {viewOpen && (
-        <ViewSettingsDialog picture={picture} onClose={() => setViewOpen(false)} onPicture={(mode) => {
-          setPictureMode(mode);
-          setPicture(mode);
+        <ViewSettingsDialog picture={picture} onClose={() => setViewOpen(false)} onPicture={(offer) => {
+          offerPicture(offer);
+          setPicture(offer);
         }} />
       )}
       {playoutSettingsOpen && inStudio && (
