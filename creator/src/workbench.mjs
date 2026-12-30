@@ -88,6 +88,8 @@ export class Workbench {
    *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
   #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, updates: false, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
+  /** Whether a message could not be kept while everything ended. */
+  #lost = false;
 
   /**
    * @param {object} options
@@ -547,6 +549,7 @@ export class Workbench {
   /** Ends everything, before the window closes. What agents changed is kept.
    *  @returns {Promise<boolean>} whether everything is on the disk */
   async end() {
+    this.#lost = false;
     const before = await this.#writeDrafts();
     await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
@@ -554,7 +557,7 @@ export class Workbench {
       await this.own.photoshop.settled();
     });
     // The page can have said something meanwhile.
-    return await this.#writeDrafts() && before;
+    return await this.#writeDrafts() && before && !this.#lost;
   }
 
   async #enter(id) {
@@ -809,7 +812,7 @@ export class Workbench {
   /** A message that did not go out waits in its project. */
   async #keep({ project }, message) {
     project.later = [message, ...project.later ?? []];
-    await this.projects.update(project.id, { later: project.later });
+    await this.projects.update(project.id, { later: project.later }).catch((error) => { this.#lost = true; throw error; });
     this.onChange();
   }
 

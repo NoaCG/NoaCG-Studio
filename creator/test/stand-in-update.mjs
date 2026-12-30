@@ -1,5 +1,6 @@
 // A newer version for the window: its file and its list of releases lie in the folder of the test. The checks of the
 // file are in ours.test.mjs and update.test.mjs, and a real update on Windows in update.mjs.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -13,6 +14,6 @@ export const standInUpdate = (root) => ({
     if (url.startsWith('https://api.github.com/')) return new Response(fs.readFileSync(path.join(root, 'releases.json')));
     return new Response(url.endsWith('setup') ? 'installer' : 'proof');
   },
-  ours: (proof) => { if (proof !== 'proof') throw new Error('Not ours'); },
+  ours: (proof) => (proof === 'proof' ? [createHash('sha256').update('installer').digest('hex')] : []),
   launch: async (file, args) => { fs.appendFileSync(path.join(root, 'installed.txt'), `${path.basename(file)} ${args.join(' ')}\n`); },
 });

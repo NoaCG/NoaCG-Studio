@@ -369,6 +369,8 @@ export async function start(options = {}) {
   // The computer shuts down, or the person signs out: no time to install anything.
   let ending = false;
   for (const what of ['query-session-end', 'session-end']) window.on(what, () => { ending = true; });
+  // Somebody works here again, so the computer did not shut down after all.
+  window.on('focus', () => { ending = false; });
   window.on('close', (event) => {
     if (closing) return;
     event.preventDefault();

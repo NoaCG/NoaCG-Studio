@@ -125,6 +125,8 @@ program again after every change, and the Linux package belongs to the computer'
   repository ends the updates of all of them. A person then gets the download page.
 - The new version is unpacked beside the old one and has to start once, hidden (`--trial-start`), before the
   two folders change places. Whatever goes wrong before that leaves the old version as it was.
+  When the second change of names fails, the old folder goes back at once, or at the next start of Windows
+  (`RunOnce`). After three tries, or five that met files in use, the person gets the download page.
 - Never publish a version that writes a newer undo history without a way back. The old program may return.
 - `src/trusted-root.json` holds the public keys of Sigstore. When they change there, fetch the file again
   before the next release, from a version that still trusts the old ones.

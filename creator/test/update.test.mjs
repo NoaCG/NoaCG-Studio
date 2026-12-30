@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { MAKER, mustBeOurs } from '../src/ours.mjs';
+import { MAKER, sumsOfOurs } from '../src/ours.mjs';
 import { Updates } from '../src/update.mjs';
 import { pretendSigstore } from './pretend-proof.mjs';
 
@@ -32,7 +32,7 @@ const fetch = async (url) => {
   if (url.startsWith('https://api.github.com/')) return Response.json(list);
   return files[url] === undefined ? new Response('Not Found', { status: 404 }) : new Response(files[url]);
 };
-const make = (more = {}) => new Updates({ version: '0.1.0', folder, able: true, fetch, onChange() {}, launch: async (file, args) => { runs.push([path.basename(file), ...args]); }, ours: (proof, file) => mustBeOurs(proof, file, { root }), ...more });
+const make = (more = {}) => new Updates({ version: '0.1.0', folder, able: true, fetch, onChange() {}, launch: async (file, args) => { runs.push([path.basename(file), ...args]); }, ours: (proof, file) => sumsOfOurs(proof, file, { root }), ...more });
 const there = () => (fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []);
 
 test('a newer version is fetched at the start and installed at the end', async () => {
@@ -160,6 +160,46 @@ test('a try that met an open Creator does not count', async () => {
     assert.equal(await one.install({ again: false }), true, String(time));
     fs.writeFileSync(path.join(folder, 'busy'), '');
   }
+  // Something holds the files every time. Without an end the person would be asked to restart for ever.
+  const one = make();
+  await one.look(true);
+  assert.equal(one.release.step, 'link');
+});
+
+test('a press counts until the version is there, also after a start without internet', async () => {
+  await release('0.2.0');
+  const one = make();
+  await one.look(false);
+  assert.equal(one.release.step, 'offered');
+  await one.get();
+  online = false;
+  assert.equal(await one.install({ again: false }), false);
+  await make().look(false);
+  online = true;
+  const later = make();
+  await later.look(false);
+  assert.equal(later.release.step, 'ready');
+  assert.equal(await later.install({ again: false }), true);
+  await release('0.3.0');
+  const other = make();
+  await other.look(false);
+  assert.deepEqual([other.release.newer, other.release.step], ['0.3.0', 'offered'], 'not for the next one');
+});
+
+test('without a proof of ours the installer is not even fetched', async () => {
+  await release('0.2.0', { maker: MAKER.replace('release-creator', 'ci') });
+  const one = make();
+  await one.look(true);
+  assert.equal(one.release.step, 'link');
+  assert.equal(asked.some((url) => url.endsWith('/0.2.0')), false);
+});
+
+test('a download that brings nothing any more is given up', async () => {
+  await release('0.2.0');
+  const stuck = (url, options) => (url.endsWith('/0.2.0') ? new Response(new ReadableStream({ start(way) { way.enqueue(bytes.subarray(0, 100)); options.signal.addEventListener('abort', () => way.error(new Error('aborted'))); } })) : fetch(url));
+  const one = make({ fetch: stuck, quiet: 50 });
+  await one.look(true);
+  assert.deepEqual([one.release.step, there()], ['link', []]);
 });
 
 test('closing in the middle of the download ends it, and leaves nothing half', async () => {

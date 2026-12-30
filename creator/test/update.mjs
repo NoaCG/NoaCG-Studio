@@ -176,9 +176,13 @@ try {
   const done = new Promise((resolve) => { one.once('exit', resolve); });
   await later(1500);
   assert.equal(install(next, '/UPDATE'), 3);
+  // The one of "Restart now" lets the other finish, and opens Creator.
+  assert.equal(install(next, '/UPDATE', '/RUN'), 3);
   assert.equal(await done, 0);
   assert.equal(versionThere(), next.version);
   assert.ok(clean());
+  await until('Creator opened', () => running() > 0);
+  await endAll();
 
   step('A program of the old version still runs, as an agent left behind would: it waits for its end');
   firstAgain();
@@ -210,7 +214,40 @@ try {
   assert.equal(versionThere(), first.version);
   assert.ok(clean());
 
+  step('Something holds the new files and then the old ones too: the program is back after the next start of Windows');
+  const whole = contents(folder);
+  // A folder that a program stands in cannot be renamed.
+  const hold = (where) => { const holder = spawn('ping', ['-n', '900', '127.0.0.1'], { cwd: where, stdio: 'ignore' }); return () => new Promise((resolve) => { holder.once('exit', resolve); holder.kill(); }); };
+  const stuck = spawn(busy, ['/S', '/UPDATE'], { stdio: 'ignore' });
+  const gaveUp = new Promise((resolve) => { stuck.once('exit', resolve); });
+  await until('the new files are there', () => fs.existsSync(path.join(`${folder}.new`, 'resources')));
+  const letNew = hold(path.join(`${folder}.new`, 'resources'));
+  await until('the old one was moved', () => fs.existsSync(`${folder}.old`), 180);
+  const letOld = hold(path.join(`${folder}.old`, 'resources'));
+  assert.notEqual(await gaveUp, 0);
+  assert.deepEqual([versionThere(), contents(`${folder}.old`)], [null, whole]);
+  await Promise.all([letNew(), letOld()]);
+  fs.rmSync(`${folder}.new`, { recursive: true, force: true });
+  // What Windows does at the next start: it takes the line away, and then runs it.
+  const line = /REG_SZ\s+(.+?)\r?\n/.exec(execFileSync('reg', ['query', ONCE, '/v', 'NoaCG Creator'], { encoding: 'utf8' }))[1];
+  execFileSync('reg', ['delete', ONCE, '/v', 'NoaCG Creator', '/f']);
+  assert.equal(spawnSync(line, { shell: true, timeout: 120_000 }).status, 0, line);
+  assert.equal(contents(folder), whole);
+  assert.ok(clean());
+
+  step('Only the new files are held: the old version is back at once');
+  const held = spawn(busy, ['/S', '/UPDATE'], { stdio: 'ignore' });
+  const failed = new Promise((resolve) => { held.once('exit', resolve); });
+  await until('the new files are there', () => fs.existsSync(path.join(`${folder}.new`, 'resources')));
+  const letGo = hold(path.join(`${folder}.new`, 'resources'));
+  assert.notEqual(await failed, 0);
+  assert.equal(contents(folder), whole);
+  assert.ok(!has(ONCE, 'NoaCG Creator'));
+  await letGo();
+  fs.rmSync(`${folder}.new`, { recursive: true, force: true });
+
   step('The disk is full: the old version stays');
+  fs.rmSync(path.join(data, 'update', 'busy'), { force: true });
   const size = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((file) => file.isFile()).reduce((sum, file) => sum + Math.ceil(fs.statSync(path.join(file.parentPath, file.name)).size / 4096) * 4096, 0);
   const disk = path.join(os.tmpdir(), 'small.vhdx');
   const script = path.join(os.tmpdir(), 'disk.txt');
@@ -227,6 +264,7 @@ try {
     assert.notEqual(install({ file: busy }, '/UPDATE'), 0);
     assert.equal(contents(folder), was);
     assert.ok(clean());
+    assert.ok(!fs.existsSync(path.join(data, 'update', 'busy')), 'it did not come as far as changing places');
   } finally {
     fs.rmdirSync(programs);
     fs.renameSync(aside, programs);

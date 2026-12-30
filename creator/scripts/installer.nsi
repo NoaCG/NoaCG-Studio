@@ -60,12 +60,32 @@ FunctionEnd
 !insertmacro closed ""
 !insertmacro closed "un."
 
+Var update
+Var run
+
 ; One at a time: two of them would empty the same folder. Windows forgets this name when the program ends.
+; "Restart now" can meet one that is still at work. Then this one only waits for its end and opens Creator.
 !macro alone un
 Function ${un}alone
-  System::Call 'kernel32::CreateMutex(p 0, i 0, t "NoaCG Creator Setup") p .r0 ?e'
-  Pop $0
-  ${If} $0 = 183 ; ERROR_ALREADY_EXISTS
+  StrCpy $3 0
+  ${Do}
+    System::Call 'kernel32::CreateMutex(p 0, i 0, t "NoaCG Creator Setup") p .r2 ?e'
+    Pop $0
+    ${If} $0 <> 183 ; ERROR_ALREADY_EXISTS
+    ${OrIf} $run <> 1
+    ${OrIf} $3 > 480
+      ${ExitDo}
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r2)'
+    IntOp $3 $3 + 1
+    Sleep 500
+  ${Loop}
+  ${If} $3 > 0
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
+  ${If} $0 = 183
+  ${OrIf} $3 > 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "NoaCG Creator is being updated right now. Try again in a minute." /SD IDOK
     SetErrorLevel 3
     Quit
@@ -75,17 +95,34 @@ FunctionEnd
 !insertmacro alone ""
 !insertmacro alone "un."
 
-; The computer went off between the two renames: the old program is there under its other name.
+; Between the two renames the computer went off, or the second one failed: the old program is there under its other
+; name. While something holds its files, Windows is asked to try once more at the next start.
 Function putBack
-  ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
-  ${AndIf} ${FileExists} "$INSTDIR.old\${EXE}"
+  StrCpy $1 0
+  ${DoWhile} ${FileExists} "$INSTDIR.old\${EXE}"
+    ${If} ${FileExists} "$INSTDIR\${EXE}"
+      ${ExitDo}
+    ${EndIf}
     RMDir /r "$INSTDIR"
     Rename "$INSTDIR.old" "$INSTDIR"
-  ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\${EXE}"
+      DeleteRegValue HKCU "${ONCE}" "${NAME}"
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    ${If} $1 > 40
+      Call atNextStart
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+  ${Loop}
 FunctionEnd
 
-Var update
-Var run
+; Written to the disk at once: it is there for a computer that goes off a moment later.
+Function atNextStart
+  WriteRegStr HKCU "${ONCE}" "${NAME}" '"$EXEPATH" /S /REPAIR'
+  System::Call 'advapi32::RegFlushKey(p 0x80000001)' ; HKEY_CURRENT_USER
+FunctionEnd
 
 ; Whatever folder is named on the command line, or the uninstaller is started from: only ours is ever emptied.
 Function .onInit
@@ -105,6 +142,7 @@ Function .onInit
   ${EndIf}
   Call alone
   Call putBack
+  ${GetParameters} $1
   ClearErrors
   ${GetOptions} $1 "/REPAIR" $2
   ${IfNot} ${Errors}
@@ -116,10 +154,13 @@ Function un.onInit
   Call un.alone
 FunctionEnd
 
-; Everything that did not work ends here, with the old program in its place.
+; Everything that did not work ends here, with the old program in its place, or put there at the next start.
 Function .onInstFailed
   SetOutPath "$TEMP"
-  DeleteRegValue HKCU "${ONCE}" "${NAME}"
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+  ${OrIfNot} ${FileExists} "$INSTDIR.old\${EXE}"
+    DeleteRegValue HKCU "${ONCE}" "${NAME}"
+  ${EndIf}
   RMDir /r "$INSTDIR.new"
   ${If} $run = 1
   ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
@@ -157,8 +198,11 @@ Section
   ${EndIf}
 
   ; The folders change places. The first rename works only when nothing in the old one is in use, also not by an agent.
-  RMDir /r "$INSTDIR.old"
-  WriteRegStr HKCU "${ONCE}" "${NAME}" '"$EXEPATH" /S /REPAIR'
+  ; What putBack could not move is the only program there is. It stays until the new one is in place.
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+    RMDir /r "$INSTDIR.old"
+  ${EndIf}
+  Call atNextStart
   ${If} ${FileExists} "$INSTDIR\*.*"
     StrCpy $1 0
     ${Do}
@@ -192,8 +236,12 @@ Section
     ${EndIf}
     IntOp $1 $1 + 1
     ${If} $1 > 20
-      Rename "$INSTDIR.old" "$INSTDIR"
-      MessageBox MB_OK|MB_ICONSTOP "The new files could not be put in place. The version that you had is still there." /SD IDOK
+      Call putBack
+      ${If} ${FileExists} "$INSTDIR.old\${EXE}"
+        MessageBox MB_OK|MB_ICONSTOP "The files of NoaCG Creator are in use. Restart the computer, and the version that you had is back." /SD IDOK
+      ${Else}
+        MessageBox MB_OK|MB_ICONSTOP "The new files could not be put in place, so nothing was changed. Try again." /SD IDOK
+      ${EndIf}
       Abort
     ${EndIf}
     Sleep 500

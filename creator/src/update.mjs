@@ -9,10 +9,14 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { compare, filesOf, PROOF, releasesOf, setupOf } from './newer.mjs';
-import { mustBeOurs, sumOf } from './ours.mjs';
+import { sumOf, sumsOfOurs } from './ours.mjs';
 
 /** After so many tries that did not lead to the new version, the person gets the link instead. */
 const TRIES = 3;
+/** The same when the files of the program were in use each time. The installer that the person starts says so. */
+const BUSY = 5;
+/** A download that brings nothing for so long is given up. */
+const QUIET = 60_000;
 /** Far above any installer of ours, so that a wrong file cannot fill the disk. */
 const MOST = 1024 ** 3;
 
@@ -22,7 +26,7 @@ export class Updates {
   release = { newer: null, withdrawn: false, step: 'link' };
   /** Off until the person turns it on in the settings. */
   #auto = false;
-  /** The person asked for this version, whatever the switch says. */
+  /** The person asked for this version, whatever the switch says. Remembered until it is installed. */
   #asked = false;
   /** Where the newer version comes from. */
   #files = null;
@@ -36,8 +40,8 @@ export class Updates {
    * @param {boolean} options.able whether this copy is one that the installer for Windows made
    * @param {(file: string, args: string[]) => Promise<void>} [options.launch]
    */
-  constructor({ version, folder, able, fetch, onChange, launch = start, ours = mustBeOurs }) {
-    Object.assign(this, { version, folder, able, fetch, onChange, launch, ours });
+  constructor({ version, folder, able, fetch, onChange, launch = start, ours = sumsOfOurs, quiet = QUIET }) {
+    Object.assign(this, { version, folder, able, fetch, onChange, launch, ours, quiet });
   }
 
   /** At the start. */
@@ -48,8 +52,10 @@ export class Updates {
     const { newer, withdrawn } = this.#compare(list);
     this.#files = newer && this.able ? filesOf(newer, list) : null;
     if (this.able) await this.#tidy(this.#files && newer);
-    this.#set({ newer, withdrawn, step: this.#files && await this.#tried(newer) < TRIES ? 'offered' : 'link' });
-    if (this.#auto) await this.get(false);
+    const { count, busy, asked } = await this.#known(newer);
+    this.#asked = asked;
+    this.#set({ newer, withdrawn, step: this.#files && count < TRIES && busy < BUSY ? 'offered' : 'link' });
+    if (this.#auto || asked) await this.get(asked);
   }
 
   /** The switch in the settings. */
@@ -65,6 +71,7 @@ export class Updates {
     if (this.release.step !== 'offered') return;
     const { newer } = this.release;
     this.#set({ step: 'fetching' });
+    if (asked) await this.#keep(newer, { asked }).catch(() => { /* then it is asked again at the next start */ });
     const got = await (this.#work = this.#fetch(newer).then(() => true, () => false));
     // Turned off meanwhile: the file stays for a press.
     this.#set({ step: !got ? 'link' : this.#auto || this.#asked ? 'ready' : 'offered' });
@@ -93,7 +100,7 @@ export class Updates {
     try { await this.#check(newer); } catch { await this.#tidy(null); return false; }
     if (!wanted()) return false;
     // Before it starts: whatever goes wrong then, there is no fourth time.
-    await fs.writeFile(path.join(this.folder, 'tries.json'), JSON.stringify({ version: newer, count: await this.#tried(newer) + 1 }));
+    await this.#keep(newer, { count: (await this.#known(newer)).count + 1 });
     return this.launch(setup, ['/S', '/UPDATE', ...(again ? ['/RUN'] : [])]).then(() => true, () => false);
   }
 
@@ -102,29 +109,37 @@ export class Updates {
 
   #set(change) { this.release = { ...this.release, ...change }; this.onChange(); }
 
-  /** How often this version was tried. The installer leaves the file "busy" when Creator was open again, which is
-   *  nobody's fault and does not count. */
-  async #tried(version) {
-    const file = path.join(this.folder, 'tries.json');
-    const said = await fs.readFile(file, 'utf8').then(JSON.parse).catch(() => null);
-    if (said?.version !== version || !Number.isInteger(said.count)) return 0;
-    const busy = path.join(this.folder, 'busy');
-    if (!await fs.access(busy).then(() => true, () => false)) return said.count;
-    await fs.writeFile(file, JSON.stringify({ version, count: said.count - 1 }));
-    await fs.rm(busy, { force: true });
-    return said.count - 1;
+  /** What is remembered about a version: how often it was tried, how often its files were in use, whether the person
+   *  asked for it. The installer leaves the file "busy" when Creator was open again or something else held its files.
+   *  That is no fault of the version, so it is counted by itself. */
+  async #known(version) {
+    const said = await fs.readFile(path.join(this.folder, 'known.json'), 'utf8').then(JSON.parse).catch(() => null);
+    const number = (one) => (Number.isInteger(one) ? one : 0);
+    const now = said?.version === version ? { count: number(said.count), busy: number(said.busy), asked: said.asked === true } : { count: 0, busy: 0, asked: false };
+    const mark = path.join(this.folder, 'busy');
+    if (!now.count || !await fs.access(mark).then(() => true, () => false)) return now;
+    const next = { ...now, count: now.count - 1, busy: now.busy + 1 };
+    await fs.writeFile(path.join(this.folder, 'known.json'), JSON.stringify({ version, ...next }));
+    await fs.rm(mark, { force: true });
+    return next;
+  }
+
+  async #keep(version, change) {
+    const now = await this.#known(version);
+    await fs.mkdir(this.folder, { recursive: true });
+    await fs.writeFile(path.join(this.folder, 'known.json'), JSON.stringify({ version, ...now, ...change }));
   }
 
   /** Keeps the installer of one version or of none. One that still runs stays until the next start. */
   async #tidy(version) {
-    const keep = ['tries.json', 'busy', ...(version ? [setupOf(version), setupOf(version) + PROOF] : [])];
+    const keep = ['known.json', 'busy', ...(version ? [setupOf(version), setupOf(version) + PROOF] : [])];
     for (const name of await fs.readdir(this.folder).catch(() => [])) if (!keep.includes(name)) await fs.rm(path.join(this.folder, name), { recursive: true, force: true }).catch(() => {});
   }
 
   async #check(version) {
-    const name = setupOf(version);
-    const file = path.join(this.folder, name);
-    this.ours(await fs.readFile(file + PROOF, 'utf8'), { name, sha256: await sumOf(file) });
+    const file = path.join(this.folder, setupOf(version));
+    const sums = this.ours(await fs.readFile(file + PROOF, 'utf8'), setupOf(version));
+    if (!sums.includes(await sumOf(file))) throw new Error('The proof is for another file');
   }
 
   async #fetch(version) {
@@ -132,25 +147,33 @@ export class Updates {
     if (await this.#check(version).then(() => true, () => false)) return;
     const { name, from, size, proof } = this.#files;
     const file = path.join(this.folder, name);
+    const silence = new AbortController();
+    const signal = AbortSignal.any([this.#stop.signal, silence.signal]);
+    let timer;
+    const heard = () => { clearTimeout(timer); timer = setTimeout(() => silence.abort(), this.quiet); };
     const ask = async (url) => {
-      const answer = await this.fetch(url, { credentials: 'omit', signal: this.#stop.signal });
+      heard();
+      const answer = await this.fetch(url, { credentials: 'omit', signal });
       if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
       return answer;
     };
     if (!(size > 0 && size < MOST)) throw new Error('Not the size of an installer');
     await fs.mkdir(this.folder, { recursive: true });
     try {
-      await fs.writeFile(file + PROOF, await (await ask(proof)).text());
+      const text = await (await ask(proof)).text();
+      // The small one first: without it the large one is not even fetched.
+      if (!this.ours(text, name).length) throw new Error('The proof is for another file');
+      await fs.writeFile(file + PROOF, text);
       let had = 0;
       await pipeline(Readable.fromWeb((await ask(from)).body), async function* counted(parts) {
-        for await (const part of parts) { had += part.length; if (had > size) throw new Error('More than was announced'); yield part; }
-      }, createWriteStream(`${file}.part`), { signal: this.#stop.signal });
+        for await (const part of parts) { heard(); had += part.length; if (had > size) throw new Error('More than was announced'); yield part; }
+      }, createWriteStream(`${file}.part`), { signal });
       await fs.rename(`${file}.part`, file);
       await this.#check(version);
     } catch (error) {
       await this.#tidy(null);
       throw error;
-    }
+    } finally { clearTimeout(timer); }
   }
 }
 

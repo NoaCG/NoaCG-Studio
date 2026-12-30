@@ -24,11 +24,11 @@ export async function sumOf(file) {
   return sum.digest('hex');
 }
 
-/** Throws unless the proof says that MAKER made a file with this name and content. The name holds the version, so an
- *  older file of ours cannot pass for a newer one.
+/** The checksums of the files that MAKER made under this name. The name holds the version, so an older file of ours
+ *  cannot pass for a newer one. Throws when the proof is not ours.
  *  @param {string} proof the text of the .sigstore.json beside the file
- *  @param {{ name: string, sha256: string }} file */
-export function mustBeOurs(proof, { name, sha256 }, { root = JSON.parse(readFileSync(ROOT, 'utf8')), maker = MAKER } = {}) {
+ *  @returns {string[]} empty when the proof is for other files */
+export function sumsOfOurs(proof, name, { root = JSON.parse(readFileSync(ROOT, 'utf8')), maker = MAKER } = {}) {
   const bundle = bundleFromJSON(JSON.parse(proof));
   const { identity } = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(root))).verify(toSignedEntity(bundle));
   // The library would take these for patterns.
@@ -37,5 +37,11 @@ export function mustBeOurs(proof, { name, sha256 }, { root = JSON.parse(readFile
   if (content.$case !== 'dsseEnvelope' || content.dsseEnvelope.payloadType !== 'application/vnd.in-toto+json') throw new Error('The proof is of another kind');
   const { predicateType, subject } = JSON.parse(content.dsseEnvelope.payload.toString('utf8'));
   if (predicateType !== 'https://slsa.dev/provenance/v1') throw new Error('The proof is of another kind');
-  if (!subject.some((one) => one.name === name && one.digest?.sha256 === sha256)) throw new Error('The proof is for another file');
+  return subject.filter((one) => one.name === name && /^[0-9a-f]{64}$/.test(one.digest?.sha256)).map(({ digest }) => digest.sha256);
+}
+
+/** Throws unless MAKER made a file with this name and content.
+ *  @param {{ name: string, sha256: string }} file */
+export function mustBeOurs(proof, { name, sha256 }, options) {
+  if (!sumsOfOurs(proof, name, options).includes(sha256)) throw new Error('The proof is for another file');
 }

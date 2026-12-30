@@ -68,12 +68,22 @@ try {
   await app.close();
   assert.deepEqual(installed(), []);
 
-  step('A press gets it, and closing installs it');
+  step('A press gets it. A computer that shuts down leaves no time for it');
   await open();
   await says('Version 0.2.0 is out.', 'Update');
   await window.click('#getnewer');
   await says(READY, 'Restart now');
   await see('ready');
+  const hears = (what) => app.evaluate(({ BrowserWindow }, name) => { BrowserWindow.getAllWindows()[0].emit(name); }, what);
+  await hears('query-session-end');
+  await app.close();
+  assert.deepEqual(installed(), []);
+
+  step('The press still counts at the next start. The shutdown is called off, and closing installs it');
+  await open();
+  await says(READY, 'Restart now');
+  await hears('query-session-end');
+  await hears('focus');
   await app.close();
   assert.deepEqual(installed(), [`${NAME} /S /UPDATE`]);
 
