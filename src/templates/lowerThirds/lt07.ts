@@ -70,8 +70,7 @@ ${lineMasks(o, '        ')}
 
 /* The badge: a solid accent square holding the logo — the one bold accent moment. */
 .lower-third-accent {
-  flex: none;                       /* fixed badge width; long text never squeezes it */
-  width: calc(107px * var(--scale));  /* a width, not a flex-basis: Safari leaves a basis out when it sizes the panel */
+  flex: 0 0 calc(107px * var(--scale));    /* fixed badge width; long text never squeezes it */
   min-height: calc(107px * var(--scale));  /* stays roughly square even with one short line */
   position: relative;              /* the logo below is placed against the badge */
   display: flex;                   /* an in-flow child would be centered here */

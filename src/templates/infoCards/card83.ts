@@ -123,12 +123,6 @@ ${maskLines([
   color: var(--label-color);  /* the family's label colour - editorial accents its kickers */
 }
 
-/* The mask around a filled spine is as wide as its one line (24px type, 1.5 leading). Safari
-   gives a sideways line no width when it sizes the mask, and the mask then hides the line. */
-.info-card-rail > .info-card-mask:has(> .info-card-spine:not(:empty)) {
-  min-width: calc(36px * var(--scale) * var(--type-scale));  /* the turned line's own width */
-}
-
 /* The word stack. Nothing separates the rows: the tight leading is what locks the three
    words into one printed block instead of three lines of text. */
 .info-card-stack {

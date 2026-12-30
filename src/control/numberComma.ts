@@ -25,11 +25,10 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
   let before = ''; // what stood in it when the edit began
   let last = ''; // what the last key here left in it
   let comma = false; // its point was typed as a comma
-  let open = false; // it ends in a point, which a number box reports as no value, or leaves out
+  let open = false; // it ends in a point, which a number box reports as no value
   let refused = false; // the rest of a refused figure is being typed
   let own = false; // the running event is this listener's
   let landed = false; // and its text arrived
-  let meant = ''; // the comma pressed, or the text pasted: Safari reports it with the comma already dropped
   let note: HTMLElement | null = null;
 
   const numberBox = (e: Event): HTMLInputElement | null => {
@@ -97,9 +96,7 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
   doc.addEventListener('beforeinput', (e) => {
     const t = numberBox(e);
     if (!t || own) return;
-    const told = e.data === null && e.dataTransfer ? e.dataTransfer.getData('text/plain') : e.data;
-    const data = meant.indexOf(',') !== -1 && told !== null && told.indexOf(',') === -1 ? meant : told;
-    meant = '';
+    const data = e.data === null && e.dataTransfer ? e.dataTransfer.getData('text/plain') : e.data;
     if (refused && t === box && /^insert/.test(e.inputType)) {
       e.preventDefault();
       return;
@@ -144,7 +141,7 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
       refuse(t, e.data || '');
       return;
     }
-    open = t.value.indexOf('.') === -1 && !!e.data && /\.$/.test(e.data);
+    open = t.value === '' && t.validity.badInput && !!e.data && /\.$/.test(e.data);
     // The point is gone. A box says nothing of what is no number, so 1.23e tells nothing yet.
     if (!own && t.value.indexOf('.') === -1 && !t.validity.badInput) comma = false;
     if (comma && /^-?[1-9]\d{0,2}\.\d{3}$/.test(t.value)) {
@@ -156,11 +153,7 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
     clearNote();
   }, true);
 
-  doc.addEventListener('paste', (e) => {
-    meant = numberBox(e) && e.clipboardData ? e.clipboardData.getData('text/plain') : '';
-  }, true);
   doc.addEventListener('keydown', (e) => {
-    meant = e.key === ',' ? ',' : '';
     if (e.key === 'Enter') end();
     else if (e.ctrlKey || e.metaKey) refused = false; // a paste, Undo
     else if (e.key.length > 1 && !/^(?:Shift|Control|Alt|AltGraph|Meta|CapsLock|Process|Unidentified|Dead)$/.test(e.key)) refused = false;

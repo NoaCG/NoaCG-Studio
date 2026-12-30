@@ -21,7 +21,6 @@ import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
 import { designRulesWarnings, LEGIBILITY_UNMEASURED } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
-import { hiddenFrameCss } from './hiddenFrame';
 import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN, lettersStandOn } from './occlusion';
 import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
 import { benchValues, leadStressData } from './stressValues';
@@ -1280,7 +1279,7 @@ export async function benchTemplateRuntime(
   const { width, height } = template.resolution;
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.cssText = hiddenFrameCss(width, height);
+  iframe.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;border:0;visibility:visible;`;
 
   // Runtime errors surface two ways: synchronous throws from the entry points we call
   // (caught directly below) and async errors from GSAP callbacks/timeouts, which the
