@@ -58,10 +58,11 @@ picture shows must be true: a busy state may say "Publishing", nothing may say d
 - **Redraws:** a click should draw the page once. An updater that returns the value it was given still
   costs a redraw; `useQuietState` in `ProductionPage.tsx` avoids it.
 
-Where it stood on 2026-12-30 (middle press, cloud machine, Chrome): pick a cue 48 ms, Take 40, the
-switches 40 to 80, plus and minus 32, Goal 16 to 24, Publish changes 24 (88 to 104 before its work
-waited for the picture). With 100 cues: pick 80, Take 56. Most of what is left is the whole page
-redrawing for a change in one part.
+Where it stood on 2026-12-30 (middle press, cloud machine, Chrome, 22 cues with pictures): pick a cue
+32 ms, or 24 inside one graphic, right after a Take 48; Take, Take off, plus and Update 32, the status
+panel 24, Publish changes 40, a switch in the panel 88 (its save copies the production). With 100 cues a
+pick takes 48. Apart from the pick right after a Take, no press waited more than a few milliseconds for
+other work, the page's one-second clock included.
 
 ## 2. Layout — desktop
 
