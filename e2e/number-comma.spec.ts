@@ -10,12 +10,12 @@ async function typeOver(box: Locator, text: string) {
 }
 const note = (page: Page) => page.locator('[data-number-note]');
 
-/** Safari's way: it drops the comma before it says what is typed or pasted. */
+/** Safari's way: it drops a comma, and a second point, before it says what is typed or pasted. */
 const SAFARI = `addEventListener('beforeinput', (e) => {
-  if (!e.isTrusted || !e.data || !e.data.includes(',')) return;
+  if (!e.isTrusted || !e.data || !(e.data.includes(',') || (e.data === '.' && e.target.value.includes('.')))) return;
   e.stopImmediatePropagation();
   e.preventDefault();
-  const data = e.data.replaceAll(',', '');
+  const data = e.data === '.' ? '' : e.data.replaceAll(',', '');
   if (e.target.dispatchEvent(new InputEvent('beforeinput', { inputType: e.inputType, data, bubbles: true, cancelable: true })) && data) document.execCommand('insertText', false, data);
 }, true);`;
 
@@ -83,6 +83,11 @@ for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', S
       await box.press('End');
       await box.press(',');
       await expect(box).toHaveValue('1.24');
+      // A mark that no key typed, such as a dictated one, is refused as well.
+      await over('1.5');
+      await p.keyboard.insertText(',');
+      await expect(box).toHaveValue('1.5');
+      await expect(note(p)).toBeVisible();
     } finally {
       await browser.close();
     }

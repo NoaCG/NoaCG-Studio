@@ -29,7 +29,9 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
   let refused = false; // the rest of a refused figure is being typed
   let own = false; // the running event is this listener's
   let landed = false; // and its text arrived
-  let meant = ''; // the comma pressed, or the text pasted: Safari reports it with the comma already dropped
+  // Safari drops a mark it does not want before it says what is typed, so the key and the clipboard tell it.
+  let key = '';
+  let pasted = '';
   let note: HTMLElement | null = null;
 
   const numberBox = (e: Event): HTMLInputElement | null => {
@@ -98,18 +100,28 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
     const t = numberBox(e);
     if (!t || own) return;
     const told = e.data === null && e.dataTransfer ? e.dataTransfer.getData('text/plain') : e.data;
-    const data = meant.indexOf(',') !== -1 && told !== null && told.indexOf(',') === -1 ? meant : told;
-    meant = '';
+    const hidden = told === '' && e.inputType === 'insertText';
+    const data = hidden && (key === ',' || key === '.') ? key
+      : e.inputType === 'insertFromPaste' && told !== null && told.indexOf(',') === -1 && pasted.indexOf(',') !== -1 ? pasted : told;
+    // Something was typed, and neither the text nor the key says what: it may be a mark.
+    const unknown = hidden && data === '' && key.length !== 1;
+    key = pasted = '';
     if (refused && t === box && /^insert/.test(e.inputType)) {
       e.preventDefault();
       return;
     }
     refused = false;
     follow(t);
+    if (unknown && e.cancelable) {
+      e.preventDefault();
+      refuse(t, t.value);
+      return;
+    }
     const second = (open || t.value.indexOf('.') !== -1) && String(doc.getSelection() || '').indexOf('.') === -1;
     if (!data || data.indexOf(',') === -1) {
       // A point typed as a point makes the figure plain, but not as the second mark of 1,2.34.
-      if (data === '.' && comma && second && e.cancelable) {
+      // A box that shows the figure without its point drops the second mark by itself, unless it hid it.
+      if (data === '.' && comma && second && (hidden || t.value === '' || t.value.indexOf('.') !== -1) && e.cancelable) {
         e.preventDefault();
         refuse(t, t.value + '.');
       } else if (data && data.indexOf('.') !== -1) comma = false;
@@ -157,10 +169,10 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
   }, true);
 
   doc.addEventListener('paste', (e) => {
-    meant = numberBox(e) && e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    pasted = numberBox(e) && e.clipboardData ? e.clipboardData.getData('text/plain') : '';
   }, true);
   doc.addEventListener('keydown', (e) => {
-    meant = e.key === ',' ? ',' : '';
+    key = numberBox(e) && !e.ctrlKey && !e.metaKey ? e.key : '';
     if (e.key === 'Enter') end();
     else if (e.ctrlKey || e.metaKey) refused = false; // a paste, Undo
     else if (e.key.length > 1 && !/^(?:Shift|Control|Alt|AltGraph|Meta|CapsLock|Process|Unidentified|Dead)$/.test(e.key)) refused = false;
