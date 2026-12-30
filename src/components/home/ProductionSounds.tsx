@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AssetFile, GraphicSoundBinding, ProductionSounds as Config, SoundAssetRef, SpxTemplate } from '../../model/types';
 import { productionSoundTargets, setProductionSound, soundPath } from '../../blocks/productionSoundEdit';
 import { isProductionSounds, soundTopology, productionSoundSourceError } from '../../assets/productionSounds';
@@ -27,9 +27,10 @@ export default function ProductionSounds({ template, config, assets: shared, vis
   template: SpxTemplate; config?: Config; assets: SoundAssetRef[]; visual: string;
   onSave: (config: Config, expected: string, source: {js: string; topology: string}) => Promise<void>;
 }) {
-  const targets = productionSoundTargets(template);
+  // Read once per graphic: each reads the whole animation, and the page draws this on every click.
+  const targets = useMemo(() => productionSoundTargets(template), [template]);
+  const sourceError = useMemo(() => productionSoundSourceError(template), [template]);
   const invalid = !!config && !isProductionSounds(config);
-  const sourceError = productionSoundSourceError(template);
   const bindings = (invalid ? {} : config?.visuals?.[visual]?.bindings) ?? Object.fromEntries(targets.filter(t=>t.sound).map(t=>[t.key,t.sound!]));
   const attached = Object.entries(bindings), unused = targets.filter(t=>!bindings[t.key]);
   const changed = invalid || !!sourceError || (!!config?.visuals?.[visual] && attached.length > 0 && config.visuals[visual].topology !== soundTopology(template));

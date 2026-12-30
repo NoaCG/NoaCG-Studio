@@ -7,7 +7,7 @@
 
 import { SAMPLE_PEOPLE } from './samplePeople.ts';
 
-const plain = (text: string) => text.trim().toLocaleLowerCase('en');
+const plain = (text: string) => text.trim().toLowerCase();
 const PEOPLE = new Set(SAMPLE_PEOPLE.map(plain));
 
 export const isSamplePerson = (text: string): boolean => PEOPLE.has(plain(text));
