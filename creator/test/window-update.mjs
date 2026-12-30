@@ -95,7 +95,7 @@ try {
   await window.waitForSelector('#starts');
   await window.fill('#message', 'Work step by step on a lower third');
   await window.press('#message', 'Enter');
-  await window.waitForFunction(async () => (await window.creator.do('view')).runs.some(({ work }) => work === 'working'));
+  while (!await window.evaluate(async () => (await window.creator.do('view')).runs.some(({ work }) => work === 'working'))) await window.waitForTimeout(200);
   const answer = (response) => app.evaluate(({ dialog }, said) => { dialog.showMessageBox = async (_window, { message }) => { globalThis.asked = message; return { response: said }; }; }, response);
   await answer(1);
   await window.click('#getnewer');

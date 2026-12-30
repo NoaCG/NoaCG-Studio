@@ -23,6 +23,7 @@ on:
       - 'creator/test/mac-sign-in.mjs'
       - 'creator/test/pretend-proof.mjs'
       - 'creator/test/programs.mjs'
+      - 'creator/test/scan.mjs'
       - 'creator/test/update.mjs'
       - 'creator/test/window-package.mjs'
       - 'creator/test/without-site.mjs'
@@ -159,6 +160,8 @@ jobs:
           path: ${{ runner.temp }}/out
       - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
       - run: (cd "$RUNNER_TEMP/out" && sha256sum -c ./*.sha256)
+      - name: Windows' own virus scanner looks at the installer and at everything in it
+        run: node test/scan.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe"
       - name: The agent programs, the way a person installs them
         run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
       - env:
@@ -279,6 +282,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Refuse packages with a known serious fault, or that are not signed as npm got them
+        run: |
+          for part in creator cli; do
+            (cd "$part" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund && npm audit --omit=dev --audit-level=high && npm audit signatures)
+          done
       # An installed Creator installs only what this proves, and compares the name of this very file and branch with
       # what it knows (creator/src/ours.mjs). The proof leaves a line in Sigstore's public log.
       - name: Have GitHub's word that this workflow made the installer signed
@@ -286,7 +294,6 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          npm ci --omit=optional --ignore-scripts --no-audit --no-fund
           node scripts/prove.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-Setup.exe"
       - name: Create the Release
         env:

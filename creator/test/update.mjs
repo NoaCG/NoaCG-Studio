@@ -77,7 +77,7 @@ const open = async () => {
   await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
 };
 const see = async (name) => { if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
-const notice = (step_) => window.waitForFunction(async (wanted) => { const { release: now } = await window.creator.do('view'); return now.newer && now.step === wanted; }, step_);
+const notice = (step_) => until(`the notice says ${step_}`, () => window.evaluate(async (wanted) => { const { release: now } = await window.creator.do('view'); return Boolean(now.newer) && now.step === wanted; }, step_));
 const ended = () => until('the installer ended', () => !setups(), 180);
 
 try {
