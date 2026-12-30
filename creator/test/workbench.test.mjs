@@ -1026,19 +1026,18 @@ test('a message that waited for the disk does not return when it was taken back 
 test('a message that was sent just before the end is kept, also while what is beside it is read', async () => {
   await open();
   const { take } = bench.own;
-  let read;
-  bench.own.take = async (...of) => { await new Promise((resolve) => { read = resolve; }); return take.apply(bench.own, of); };
+  const { promise: ready, resolve: read } = Promise.withResolvers();
+  bench.own.take = async (...of) => { await ready; return take.apply(bench.own, of); };
   const { projects } = bench;
-  const sent = bench.send('Hello');
-  await until(() => read);
+  const sent = [bench.send('Hello'), bench.send('And this')];
   let ended = false;
   const end = bench.end().then((kept) => { ended = true; return kept; });
   await wait(100);
   assert.equal(ended, false);
   read();
   assert.equal(await end, true);
-  await sent;
-  assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello']);
+  await Promise.all(sent);
+  assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello', 'And this']);
 });
 
 test('a message that could not be taken back stays, also when its list waited for the disk', async () => {

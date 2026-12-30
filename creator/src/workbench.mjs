@@ -836,7 +836,7 @@ export class Workbench {
       open.taken = Promise.allSettled([open.taken, material]);
       await open.taken;
       const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), material: await material };
-      if (open.leaving) return this.#keep(open, message);
+      if (open.leaving) return this.#keep(open, message, true);
       // Stop was pressed after it was sent, while what is beside it was read.
       const halted = open.stops !== stops;
       if (halted || open.talk.state !== 'idle' || open.sending) {
@@ -851,9 +851,10 @@ export class Workbench {
     });
   }
 
-  /** A message that did not go out waits in its project. */
-  async #keep({ project }, message) {
-    project.later = [message, ...project.later ?? []];
+  /** A message that did not go out waits in its project: before the others, which are newer, or as the `newest`. */
+  async #keep({ project }, message, newest = false) {
+    const others = project.later ?? [];
+    project.later = newest ? [...others, message] : [message, ...others];
     await this.projects.update(project.id, { later: project.later }).catch(() => {
       this.#owing.set(project.id, project);
       this.#say(this.#unsaved(this.#open?.project.id));
