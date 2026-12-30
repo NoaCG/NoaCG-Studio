@@ -454,7 +454,7 @@ function drawState() {
   by('starts').hidden = view.state !== 'idle';
   by('examples').hidden = view.state !== 'idle' || !view.agent;
   const next = here()?.waits && view.later.find(({ id }) => id === place.key);
-  drawBuilding(view, together || blank === 'new' ? undefined : current(), { holds: Boolean(next) || view.state === 'waiting' || offline() || silent() >= 2, good: how === 'good', next, comes: came !== null && came === shown, besides: besides() });
+  drawBuilding(view, together || blank === 'new' ? undefined : current(), { holds: Boolean(next) || view.state === 'waiting' || offline() || silent() >= 2, good: how === 'good' && (together || Boolean(view.entries.findLast(({ type }) => type === 'done')?.changed?.includes(shown))), next, comes: came !== null && came === shown, besides: besides() });
   came = null;
   drawReady(how);
   const copy = view.state === 'idle' && text ? withCopy(pictured().map((one) => view.kept[one])) : '';
@@ -463,6 +463,12 @@ function drawState() {
   by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '', ...(copy ? [make('small', {}, copy)] : []));
 }
 
+/** What the check of a graphic said, also while an agent works on another one: null when it did not run. */
+const checkOf = (name) => {
+  if (view.state === 'idle') return ['passed', 'fault'].find((how) => how === view.checks[name]) ?? null;
+  const about = view.entries.findLast(({ type, checks }) => type === 'done' && checks?.some(({ graphic }) => graphic === name))?.checks.find(({ graphic }) => graphic === name);
+  return !about || about.away ? null : about.ok ? 'passed' : 'fault';
+};
 /** Says over the picture that the work is done, and leads to it where another graphic is on the picture. */
 function drawReady(how) {
   const { state, entries, graphics } = view;
@@ -477,9 +483,11 @@ function drawReady(how) {
   if (last?.type !== 'done' || last.end !== 'end_turn' || !last.changed?.length || last.asks) return;
   const other = !last.changed.includes(shown) && !together && graphics.find((one) => last.changed.includes(one.name));
   if (!other && how !== 'good') return;
-  ready.replaceChildren(icon(CHECK), other ? `“${other.title}” is done` : 'Done', ...(other ? [make('button', { type: 'button', class: 'first', onclick: () => { ready.hidden = true; lookAt(other.name); } }, 'Show it')] : []));
+  const bad = other && checkOf(other.name) !== 'passed';
+  ready.replaceChildren(icon(bad ? WARN : CHECK), other ? `“${other.title}” ${!bad ? 'is done' : checkOf(other.name) ? 'needs attention' : 'is there, but not checked yet'}` : 'Done', ...(other ? [make('button', { type: 'button', class: 'first', onclick: () => { ready.hidden = true; lookAt(other.name); } }, 'Show it')] : []));
   ready.dataset.name = other ? other.name : '';
   ready.classList.toggle('passes', !other);
+  ready.classList.toggle('bad', Boolean(bad));
   ready.hidden = false;
 }
 by('ready').addEventListener('animationend', ({ animationName }) => { if (animationName === 'passes') by('ready').hidden = true; });
@@ -682,10 +690,11 @@ function drawPicture() {
   const last = view.state === 'idle' ? view.entries.findLast(({ type }) => type === 'done' || type === 'person') : null;
   unseen.delete(shown);
   const ended = [...last?.type === 'done' && last.end === 'end_turn' && !undone(last) ? last.changed ?? [] : [], ...unseen];
-  if (fresh('strip', !together && shown, together, blank, place?.key, making, ended, view.checks, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
+  if (fresh('strip', !together && shown, together, blank, place?.key, making, ended.map((name) => [name, checkOf(name)]), view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
       const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => lookAt(one.name));
-      if (ended.includes(one.name)) button.firstChild.append(view.checks[one.name] === 'fault' ? make('b', { class: 'bad', title: 'Needs attention' }, icon(WARN)) : make('b', { title: 'Done' }, icon(CHECK)));
+      const how = ended.includes(one.name) && checkOf(one.name);
+      if (how) button.firstChild.append(how === 'fault' ? make('b', { class: 'bad', title: 'Needs attention' }, icon(WARN)) : make('b', { title: 'Done' }, icon(CHECK)));
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
       if (mark) button.append(make('small', {}, mark));
       const maker = one.version && madeBy(one.name);
