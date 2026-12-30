@@ -101,6 +101,20 @@ test('a first production gets the tour once, and Take, Out and the keys work bes
   await page.getByTestId('first-tour-skip').focus();
   await page.keyboard.press('Escape');
   await expect(card(page)).toHaveCount(0);
+
+  // A window made narrow hides the status and Setup: the tour ends there, never open and unseen.
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-tour').click();
+  for (const id of ['rundown', 'panel', 'take', 'publish']) {
+    await step(page, id);
+    await next(page);
+  }
+  await step(page, 'link');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByTestId('production-setup')).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
 });
 
 test('a phone gets the steps it can show, clear of its fixed Take bar', async ({ page }) => {

@@ -94,8 +94,9 @@ function TourCard({ hidden, reaches, onEnd }: { hidden: boolean; reaches: boolea
       const view = { width: document.documentElement.clientWidth, height: window.innerHeight };
       const away = !ring || ring.bottom <= 0 || ring.top >= view.height;
       const at = ring && box && !(fresh && away) && placeCard(ring, box, view, clear);
-      // A step with no place, or out of sight, when it is reached is passed over; before the first, back again.
-      if (!at && fresh) {
+      // A step with no place, or out of sight, when it is reached is passed over, and so is one whose control
+      // leaves the page (a narrower window hides Setup); before the first, back again.
+      if (!at && (fresh || !target)) {
         const on = stepFrom(step + by, by);
         return setAt(on < 0 && by < 0 ? { step: stepFrom(step + 1, 1), by: 1 } : { step: on, by });
       }
