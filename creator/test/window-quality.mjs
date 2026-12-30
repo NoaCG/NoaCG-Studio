@@ -370,6 +370,8 @@ try {
   note(`\n## The trial itself stopped\n${error.stack}`);
   process.exitCode = 1;
 }
+// An agent that still works would make it ask, and nobody is here to answer.
+await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); }).catch(() => {});
 await app.close();
 note('\n## After closing');
 process.exit();

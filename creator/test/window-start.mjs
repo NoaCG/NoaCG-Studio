@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app } from 'electron';
+import { app, dialog } from 'electron';
 import { start } from '../app/start.mjs';
 import { AS_NODE, ownSignIn } from '../src/agents.mjs';
 import { noacg, SAID } from '../src/check.mjs';
@@ -32,6 +32,9 @@ const onlyWords = () => {
 app.on('web-contents-created', (_event, contents) => contents.on('dom-ready', () => {
   if (contents.getURL().startsWith('noacg-creator:')) contents.executeJavaScript(`(${onlyWords})()`).catch(() => { /* it closed */ });
 }));
+// Nobody is here to answer, so a walk that ends while the agent still works would wait for ever. A walk that is
+// about a question gives its own answer.
+dialog.showMessageBox = async () => ({ response: 0 });
 void start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
