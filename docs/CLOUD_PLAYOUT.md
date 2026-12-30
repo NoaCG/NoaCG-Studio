@@ -293,7 +293,8 @@ The page:
   preparation from it (#5183): it reads the published stamp (`control_output_version`) and prepares
   what the server holds. It keeps "preparing", "ready" and the answer back until the preparation
   ends, for 2.5 s at most (`output/prepHold.ts`), so they are one Presence call: a page may make one
-  per 10 s, and three in a row made every publish read "checking" for 11 to 29 s. What a command
+  per 10 s, and three in a row made every publish read "checking" for 11 to 29 s. A preparation that
+  starts before the check of the same publish has come waits for it too, within the 2.5 s. What a command
   did is never held. A row only pages read (the page writes one with every publish) is said with the
   next call, or 2.5 s later. A ping found in the boot's history is not answered. An answer lost to a reload
   or to another page's ping is asked for once more, when every output has settled.
