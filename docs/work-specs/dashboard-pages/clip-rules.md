@@ -105,8 +105,8 @@ A button for a folder itself comes in step 5; until then a folder's cues are but
 | An Out message was refused | C4: it stays owed | Node |
 | 25 the wrong clip was pressed and is still opening | C3 | Node; browser with the pretend Bridge; the real CasparCG |
 | 26 a light was changed and its Out is owed | C4 | Node and browser |
-| 10 the connection is lost | C2 lines 4 and 5: "On air?" or "Unknown", never "Off air" | Node |
-| 24 the page was reloaded while a clip is on | C2 line 2, then the reading names the cue | Node and browser |
+| 10 the connection is lost | C2 lines 3 and 8: "On air?" or "Unknown", never "Off air" | Node |
+| 24 the page was reloaded while a clip is on | C2 line 6, then the reading names the cue | Node and browser |
 | Two people press Take of one clip | R2 and the reading twice a second. Inside that half second the clip starts again; written down, as today | written down |
 | 15 a clip opening on one computer, All out on another | All out clears the layer in the queue behind the Take when both use one Bridge. With a Bridge on each computer the clip comes on after it, as today: the button then says "On air" and Out works | Node; written down |
 | 17 a press starts the next clip | direct Take | Node |
@@ -143,6 +143,20 @@ Still to try. These need Windows, or real devices. For each: the button's word, 
 
 ## A show on air when this is deployed
 
-Nothing changes for a page that has no buttons open: the board opens only by its private address. The pins of clips change for everybody, in words only:
-"Sending" while the file opens, "Checking" until its source has been read, and "On air?" for a file on its place that nobody claims, each in place of "Off air".
-Two repairs reach today's rundown too: Out of one cue on an OGraf server no longer takes another cue of the same graphic off, and an Out message that surely was not sent stays owed.
+Nothing changes for a page that has no buttons open: the board opens only by its private address. Three things change for everybody, in Operate, the dock and
+the phone page too where they show them.
+
+**The words on the pin of a clip, and of a folder with clips:**
+
+- "Sending" while the file opens, "Checking" until its source has been read, and "On air?" for a file on its place that nobody claims, each in place of "Off air".
+- "No reply" after a Take that got no answer.
+- "Unknown" in place of "Off air" when the source could never be read, or this page does not ask it.
+- When the Bridge answers and the source has not been read for 7 s: "On air?" in place of "On air", and "Checking" in place of "Off air".
+- "On air" and "Off air" without the doubt where the source is read though the page never asked for the Bridge's own status.
+- A folder's pin can say "On air?" for a file that nobody claims while its Out is grey: Out goes by the cues known to be up. All out takes the file off.
+
+**Out of a graphic on an OGraf server:** Out of one cue no longer takes another cue of the same graphic off. It is refused, with the reason, while another graphic is on its way
+to that place. Behind a Take that was sent over another cue it waits for that Take's answer. Out of a Take that has not left yet stops it and says so.
+
+**An Out message to a device that surely was not sent stays owed.** So Out of the cue and its folder stays offered, each All out sends it again, it outlives a reload, Undo and Redo
+cannot remove the cue, and Practice does not start. When it can never go, because its device was removed from the show, that lasts until the device is back or the cue is deleted.
