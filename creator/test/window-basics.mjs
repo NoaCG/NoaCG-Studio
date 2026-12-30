@@ -95,6 +95,15 @@ try {
   assert.deepEqual(await app.evaluate(() => globalThis.shown), [path.join(root, 'data', 'log.txt'), path.join(root, 'documents', NAME)]);
   await project();
 
+  step('Where an agent is chosen, it says who gets the messages, and the link opens outside');
+  await app.evaluate(({ shell }) => { shell.openExternal = async (url) => { globalThis.opened = url; }; });
+  await window.click('#agent');
+  assert.equal(await window.innerText('#who .uses'), 'Your messages and pictures go to Example. Your settings there decide if they may be used to improve its AI. Read more');
+  await see('who');
+  await window.click('#who .uses a');
+  await until(async () => await app.evaluate(() => globalThis.opened) === 'https://example.org/data');
+  await window.keyboard.press('Escape');
+
   step('The right mouse button offers Copy and Paste in a field, and nothing on an empty place');
   await app.evaluate(({ Menu }) => { globalThis.menus = []; Menu.prototype.popup = function popup() { globalThis.menus.push(this.items.map(({ label }) => label)); }; });
   await window.click('#empty', { button: 'right', position: { x: 5, y: 5 } });

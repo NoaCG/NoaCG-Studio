@@ -154,8 +154,8 @@ export class Workbench {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
-        const { needs, ways = [] } = this.#about(one.id);
-        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
+        const { needs, company, uses, ways = [] } = this.#about(one.id);
+        return { ...one, needs, company, uses, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
       // Several agents can make the versions of one message.

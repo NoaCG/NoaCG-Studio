@@ -931,7 +931,7 @@ async function own() {
   await window.click('#help');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
-  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
+  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'help.openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);

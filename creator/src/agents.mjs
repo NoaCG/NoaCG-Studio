@@ -36,6 +36,9 @@ export const AGENTS = {
     // Git's settings in a folder can name programs, and "git status" is one of the commands it runs by itself.
     usesGit: true,
     needs: 'Needs a paid Claude plan or API billing',
+    company: 'Anthropic',
+    // Whether its maker learns from what a person sends, and where they change that.
+    uses: 'https://code.claude.com/docs/en/data-usage',
     install: 'https://code.claude.com/docs/en/setup',
     // The line of the makers for their own program, word for word from the page above. The person runs it.
     get: { win32: 'irm https://claude.ai/install.ps1 | iex', other: 'curl -fsSL https://claude.ai/install.sh | bash' },
@@ -75,6 +78,8 @@ export const AGENTS = {
     pathVar: 'CODEX_PATH',
     usesGit: true,
     needs: 'Needs a ChatGPT account, free or paid',
+    company: 'OpenAI',
+    uses: 'https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     // From https://github.com/openai/codex#readme: the page above leaves out the one for Windows.
     get: { win32: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', other: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' },
@@ -107,6 +112,8 @@ export const AGENTS = {
     usesGit: true,
     args: ['acp', '--process-per-session'],
     needs: 'Needs a Google account. The free plan has a weekly limit',
+    company: 'Google',
+    uses: 'https://antigravity.google/terms',
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     get: { win32: 'irm https://antigravity.google/cli/install.ps1 | iex', other: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
     update: 'agy update',

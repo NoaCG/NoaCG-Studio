@@ -62,7 +62,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #needed { flex: 1; overflow: auto; width: min(560px, 100%); margin: 0 auto; padding: 56px 20px 32px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 #needed h2 { font-size: 22px; font-weight: 600; line-height: 1.25; }
 #needed p { color: var(--mid); }
-#needed #tip { color: var(--dim); font-size: 13px; }
+#needed #tip, #needed #reaches { color: var(--dim); font-size: 13px; }
 #needed #agents { gap: 10px; margin: 8px 0 2px; }
 #needed #agents .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-height: 68px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; align-content: center; }
 #needed b { align-self: end; color: var(--text); font-size: 15px; font-weight: 600; }
@@ -91,7 +91,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .agent th, .agent td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
 .agent th { color: var(--dim); font-weight: 500; }
 .agent pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--mid); }
-.agent a, #privacy a { color: inherit; text-underline-offset: 2px; }
+.agent a, #privacy a, #who a, #reaches a { color: inherit; text-underline-offset: 2px; }
 .thought { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--dim); font-size: 13px; }
 .thought ul, .thought ol { padding-left: 18px; }
 details .thought { margin-top: 6px; }
@@ -192,7 +192,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #who:popover-open, #about:popover-open { display: flex; flex-direction: column; gap: 12px; }
 #who { width: 260px; }
 #who small { margin-left: auto; color: var(--dim); }
-#who #model + small { display: block; margin: 6px 0 0; max-width: 34ch; }
+#who #model + small, #who .uses { display: block; margin: 6px 0 0; max-width: 34ch; }
 #who button { justify-content: flex-start; }
 #who .rare { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin: 0 -8px -6px; padding-top: 8px; }
 #who select, #about input { width: 100%; }
