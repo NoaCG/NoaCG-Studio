@@ -591,6 +591,8 @@ export class Conversation {
 
   /** The agent changed these files: the other new graphics that it had looked at are through. */
   #goesOn(changed) {
+    // A command that was stopped can end after its message did.
+    if (!this.#newest) return;
     const name = changed.length && this.forming.find((one) => { const folder = placeOf(this.project, one) + path.sep; return changed.some((file) => file.startsWith(folder) && isSource(path.basename(file))); });
     if (name) for (const one of this.#newest.own) if (one !== name) this.#newest.through.add(one);
   }
