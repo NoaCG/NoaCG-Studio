@@ -253,9 +253,18 @@ export interface StyleReach {
  *  the two equal). */
 export const SVG_DESIGN_MARKER = 'function fitSvgText';
 
+/** The last answer, by its stylesheet: the page asks about the selected graphic on every click, and an
+ *  answer reads the whole stylesheet eight times. */
+let reached: { css: string; reach: StyleReach } | null = null;
+
 export function styleReach(template: { css: string; js: string }): StyleReach {
   const { css } = template;
   if (template.js.includes(SVG_DESIGN_MARKER)) return { family: false, weight: false, colours: [] };
+  if (reached?.css !== css) reached = { css, reach: readReach(css) };
+  return { ...reached.reach, colours: [...reached.reach.colours] };
+}
+
+function readReach(css: string): StyleReach {
   return {
     family: cssPaintsWith(css, 'font-heading'),
     weight: cssPaintsWith(css, 'display-weight'),
