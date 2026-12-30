@@ -146,6 +146,7 @@ Function .onInit
   ClearErrors
   ${GetOptions} $1 "/REPAIR" $2
   ${IfNot} ${Errors}
+    SetErrorLevel 0
     Quit
   ${EndIf}
 FunctionEnd
