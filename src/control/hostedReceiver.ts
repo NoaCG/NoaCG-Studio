@@ -179,7 +179,7 @@ export function hostedReceiverBlock(cfg: HostedReceiverConfig): string {
       if (typeHere() !== typeBefore) refit();
     }
     else if (m.t === 'event' && typeof noacgDispatch === 'function') { keepPayloads(); noacgDispatch(m.event, m.payload); }
-    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null, { awards: m.awards, lit: m.lit });
     else return; // 'staged' / 'live' meta rows are for control pages, not for us
     // A held graphic never reports, as on the /output renderer: its report would bank the previous
     // cue's values with no hold, and a reload of this graphic would air them.

@@ -1369,6 +1369,8 @@ span.pd-mv-name { cursor: default; }
   min-width: 160px;
   max-width: 340px;
 }
+/* Beside "Edit on the graphic" it gives way first, so "1 change not on air yet" fits and moves no box below. */
+@media (min-width: 901px) { .pd-editor-head:has(> .pd-editor-picture) > .pd-cue-title { flex: 1 1 200px; } }
 .pd-cue-title:hover { border-color: var(--border); }
 .pd-cue-title:focus { border-color: var(--accent); background: var(--bg); outline: none; }
 .pd-editor-fate { font-size: 12px; }
@@ -1440,6 +1442,7 @@ span.pd-mv-name { cursor: default; }
   box-shadow: 0 0 8px rgba(246, 166, 35, 0.55);
 }
 .pd-editor-switch { font-size: 12px; padding: 4px 9px; }
+.pd-editor-picture.active { border-color: var(--accent); color: var(--accent); }
 /* Stop publishing's question (home/StopPublishing.tsx). */
 .lib-menu.pd-stop-ask { width: min(380px, calc(100vw - 32px)); padding: 10px 12px; gap: 8px; }
 .pd-stop-ask p { margin: 0; font-size: 13px; line-height: 1.4; white-space: pre-line; }
@@ -3139,7 +3142,7 @@ span.pd-mv-name { cursor: default; }
   /* The ⋯ host takes the menu slot; a flat row's trailing delete button shares it. */
   .lib-row > .lib-menu-host, .lib-row > button:last-child { grid-area: menu; align-self: start; }
   .lib-actions button,
-  .lib-menu-host > button { min-height: 44px; min-width: 44px; }
+  .lib-menu-host > button, .pd-editor-picture { min-height: 44px; min-width: 44px; }
   .lib-create-row input { max-width: none; flex: 1; }
 }
 
@@ -3475,8 +3478,7 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
    shows only the graphic until it is entered. No wider than a monitor above it, except where that is too
    small to type on: a monitor's width is a share of the column or follows its height. A graphic that is
    small, or higher than wide, takes less (components/home/picturePlace.ts). */
-.pic-editor[hidden] { display: block; visibility: hidden; margin: 0; }
-.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); max-width: min(var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
+.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); max-width: min(100%, var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
 .pic-editor iframe { position: absolute; left: 50%; top: 50%; border: 0; transform-origin: center; pointer-events: none; }
 .pic-editor input { position: absolute; width: var(--wide); padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: transparent; font-size: var(--size); line-height: 1; cursor: text; }
 .pic-editor input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }

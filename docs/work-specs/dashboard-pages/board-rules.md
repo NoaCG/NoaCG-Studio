@@ -5,8 +5,11 @@ The rules of the third step of [the plan](spec.md). The presses keep [their own 
 ## B1. Who meets it
 
 Nothing on the page changes until a tab is opened with `?dashboard` in the app's address. The tab remembers it. No link, menu or guide names it. The one change for
-everybody is in what holds a live card's Play after an unanswered Take: an Out, an All out or another screen's cue that landed since now ends the hold, instead of the
-30 seconds alone. The question before a delete, and the warning while a cue on its way to air is edited, read the same and end with it.
+everybody is when a Take that got no answer counts as over: also when an Out, an All out, this page's Take of another graphic in its place or another screen's cue landed
+since, instead of the 30 seconds alone. It lasts longer in one case: the cue is marked on air while this page's Out of it has no answer yet. Read by it: Play on a live card
+and on the phone page with their waiting line, a pin's "No reply", the question before a delete, the warning while a cue on its way to air is edited, and Undo and Redo while one is.
+
+The first-time tour's card never lies over a button of the board, as it never lies over TAKE: its second press would land on the button.
 
 ## B2. What stays where it is
 

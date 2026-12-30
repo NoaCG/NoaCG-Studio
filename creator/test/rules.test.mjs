@@ -27,8 +27,8 @@ link('way-out', elsewhere);
 link('nowhere', path.join(elsewhere, 'later'));
 
 test('inside means inside, links included', () => {
-  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html']) assert.equal(insideProject(project, file), true, file);
-  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
+  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html', 'agents/a', '_agents.md', '_agents-2/a', 'my_agents/a', '_agentx']) assert.equal(insideProject(project, file), true, file);
+  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', '_agents', '_agent/rules.md', '_agents/a.json', 'strap/_Agents/a', '_AGENT./a', '_agents /a', '_agents. ./a', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
 });
 
 const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });
@@ -144,9 +144,9 @@ test('paid keys and other servers reach an agent only when the person chose that
   assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c', ...always });
   assert.deepEqual(removed, ['ANTHROPIC_API_KEY', 'openai_api_key', 'OPENAI_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'GEMINI_API_KEY', 'AGY_ADC_AUTH']);
   const both = { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', OPENAI_API_KEY: 'c' };
-  assert.deepEqual(agentEnv(both, AGENTS.claude).env, { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', ...always });
+  assert.deepEqual(agentEnv({ ...both, GEMINI_API_KEY: 'd' }, AGENTS.antigravity).env, { GEMINI_API_KEY: 'd', ...always });
   assert.deepEqual(agentEnv(both, AGENTS.codex).env, always);
-  assert.deepEqual([hasKey(AGENTS.claude, both), hasKey(AGENTS.codex, both), hasKey(AGENTS.antigravity, both), hasKey(AGENTS.claude, { ANTHROPIC_BASE_URL: 'b' })], [true, false, false, false]);
+  assert.deepEqual([hasKey(AGENTS.antigravity, { GEMINI_API_KEY: 'd' }), hasKey(AGENTS.codex, both), hasKey(AGENTS.antigravity, both), hasKey(AGENTS.antigravity, { GOOGLE_GEMINI_BASE_URL: 'b' })], [true, false, false, false]);
 });
 
 test('Codex gets protection on Windows only where the person chose none', () => {
@@ -166,9 +166,8 @@ test('Codex gets protection on Windows only where the person chose none', () => 
 });
 
 test('versions', () => {
-  assert.equal(fits(AGENTS.claude, '2.1.327'), 'ok');
-  assert.equal(fits(AGENTS.claude, '2.1.90'), 'older');
-  assert.equal(fits(AGENTS.claude, '2.2.0'), 'newer');
+  const line = { minVersion: '2.1.327', line: '2.1' };
+  assert.deepEqual(['2.1.327', '2.1.90', '2.2.0'].map((version) => fits(line, version)), ['ok', 'older', 'newer']);
   assert.equal(fits(AGENTS.codex, '1.0.0'), 'ok');
   assert.equal(fits(AGENTS.codex, null), 'older');
 });
@@ -319,12 +318,8 @@ test('the saved order of a real Antigravity run counts nine pictures and three c
 
 test('a plan and a key are told apart, and nothing else of the answer goes on', async () => {
   const says = (id, text) => readSignedIn({ signedIn: { ...AGENTS[id].signedIn, args: ['-e', `console.error(${JSON.stringify(text)})`] } }, process.execPath);
-  const claude = (loggedIn, authMethod) => says('claude', JSON.stringify({ loggedIn, authMethod, email: 'someone@example.com' }, null, 2));
-  assert.deepEqual(await Promise.all([claude(true, 'claude.ai'), claude(false, 'none'), claude(true, 'api_key')]), [true, false, 'key']);
-  // Both at once, as its program told it for a key that was kept at "/login": the key pays.
-  assert.equal(await says('claude', '{"loggedIn": true, "authMethod": "claude.ai", "apiKeySource": "/login managed key"}'), 'key');
-  assert.equal(await says('claude', '{"loggedIn": true, "authMethod": "claude.ai", "apiKeySource": null}'), true);
-  assert.equal(await says('claude', '{"loggedIn": true, "authMethod": "third_party", "apiProvider": "bedrock", "apiKeySource": null}'), 'key');
+  // Both at once: the key pays.
+  assert.equal(await says('codex', 'Logged in using ChatGPT\nLogged in using an API key'), 'key');
   assert.deepEqual(await Promise.all([says('codex', 'Logged in using ChatGPT'), says('codex', 'Not logged in'), says('codex', 'Logged in using an API key'), says('codex', 'error: unknown')]), [true, false, 'key', null]);
   // Antigravity's program says it with its exit code, and an older one cannot be asked.
   const ends = (code, since) => readSignedIn({ signedIn: { args: ['-e', `process.exit(${code})`], since } }, process.execPath);

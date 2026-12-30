@@ -26,7 +26,9 @@ import {
   postVerdict,
   UNPOSTED_FAILURE_STEP,
   quarantinedSpecs,
+  branchFor,
   queueStoreChange,
+  runCreatedAt,
   readStore,
   release,
   serializeStore,
@@ -347,6 +349,35 @@ test('a store change that origin/main already holds is not committed, and a queu
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a closed request is a no to the runs before it, and a flake from a later run is entered on a branch of its own', () => {
+  const NO = '2026-12-29T12:14:39Z';
+  const origin = (prs) => ({
+    git: (args) => ({ status: 0, out: args[0] === 'ls-remote' && args.some((a) => Object.keys(prs).some((b) => a === `refs/heads/${b}` || a === b)) ? 'sha\tref' : '', err: '' }),
+    gh: (args) => {
+      const pr = prs[args[args.indexOf('--head') + 1]];
+      return { status: 0, out: JSON.stringify(pr && pr.state === args[args.indexOf('--state') + 1] ? [pr] : []), err: '' };
+    },
+  });
+  const closed = (number, closedAt) => ({ number, url: `u${number}`, state: 'closed', mergedAt: null, closedAt });
+  const at = (prs, since) => { const { branch, state } = branchFor({ branch: 'q', since, ...origin(prs) }); return [branch, state.state]; };
+
+  assert.deepEqual(at({}, '2026-12-29T19:59:14Z'), ['q', 'free']);
+  assert.deepEqual(at({ q: closed(1, NO) }, '2026-12-29T19:59:14Z'), ['q-2', 'free'], 'the run began after the no');
+  assert.deepEqual(at({ q: closed(1, NO) }, '2026-12-29T10:27:33Z'), ['q', 'closed'], 'the run the no was about, or one beside it');
+  for (const unread of [undefined, '', 'gone']) assert.deepEqual(at({ q: closed(1, NO) }, unread), ['q', 'closed'], 'no readable time: the no stands');
+  assert.deepEqual(at({ q: closed(1) }, '2026-12-29T19:59:14Z'), ['q', 'closed'], 'nor without the time of the no');
+  assert.deepEqual(at({ q: closed(1, NO), 'q-2': { number: 2, url: 'u2', state: 'open' } }, '2026-12-29T21:00:00Z'), ['q-2', 'open'], 'one open request, not two');
+  assert.deepEqual(at({ q: closed(1, NO), 'q-2': closed(2, '2026-12-29T20:30:00Z') }, '2026-12-29T19:59:14Z'), ['q-2', 'closed'], 'the second no holds too');
+  assert.deepEqual(at({ q: closed(1, NO), 'q-2': closed(2, '2026-12-29T20:30:00Z') }, '2026-12-29T21:00:00Z'), ['q-3', 'free']);
+
+  const asked = [];
+  const gh = (args) => { asked.push(args[1]); return { status: 0, out: '2026-12-29T19:59:14Z\n', err: '' }; };
+  assert.equal(runCreatedAt('https://github.com/NoaCG/NoaCG-Studio/actions/runs/52602008823', gh), '2026-12-29T19:59:14Z');
+  assert.deepEqual(asked, ['repos/NoaCG/NoaCG-Studio/actions/runs/52602008823']);
+  assert.equal(runCreatedAt('', gh), '');
+  assert.equal(runCreatedAt('https://github.com/o/r/actions/runs/1', () => ({ status: 1, out: '', err: 'no' })), '');
 });
 
 test('identities convert both ways and the branch slug is stable', () => {

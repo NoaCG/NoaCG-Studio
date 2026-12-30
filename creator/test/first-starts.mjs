@@ -3,7 +3,7 @@
 // a few times, and what it says meanwhile stands in the log with its time. The first round on a computer is the
 // one that counts, because the browser that makes the graphics has never run there either.
 //   node test/first-starts.mjs <program> [rounds] [folder for pictures]
-//   GET_PART presses "Get it" first, as in window-package.mjs. LIMIT is the longest wait in seconds, 240 by default
+//   LIMIT is the longest wait in seconds, 240 by default
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,11 +29,6 @@ for (let round = 1; round <= Number(rounds); round += 1) {
   try {
     const window = await app.firstWindow();
     await window.waitForSelector('#needed:not([hidden])', { timeout: limit });
-    if (process.env.GET_PART) {
-      const row = window.locator('#agents .row:has-text("Claude")');
-      await row.locator('button:has-text("Get it")').click();
-      await row.filter({ hasText: 'through a small part' }).waitFor({ state: 'detached', timeout: limit });
-    }
     const since = Date.now();
     await window.click('#without');
     let there = false;

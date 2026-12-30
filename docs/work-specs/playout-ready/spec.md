@@ -108,11 +108,15 @@ From the owner's decisions of 2026-09-29 (decision 5) and the session prompt of 
   empty graphic under the next seq: the same locks, the same numbered frame, the same poll floor as
   a Take, and no revision moves (0071's head effect ignores the empty graphic). Old outputs and
   pages already ignore an unknown type. Each output answers in its Presence entry with the ping's
-  id and how long after the server's commit (`at`, the server's clock) the row arrived on its own
-  clock; the operator page shows "command path 110 ms" on that output's line, and "commands reach
-  it" without a figure when the two clocks disagree. It is sent by Prepare for Live once every
-  output has settled, so an output that reloads onto the new version answers from the page that
-  will air; pressing Prepare for Live again is the "Check again". Never on a timer. An output from
+  id; the operator page shows "commands reach it" on that output's line. No time is said: the
+  output's clock minus the server's put a computer half a second off at "609 ms" for a row that took
+  a tenth of that, and no clock there measures the way alone (#5183). It is sent by Prepare for Live together with
+  its request, under the request's id, and starts the preparation where it arrives: an output reads
+  the published stamp and prepares what the server holds, so it says "ready" and its answer in one
+  Presence call instead of two that are 10 s apart (#5183; before that it was sent once every
+  output had settled). An output that reloads onto the new version loses its answer, or another
+  page's ping replaces it: the page then sends it once more, so the answer still comes from the page
+  that will air. Pressing Prepare for Live again is the "Check again". Never on a timer. An output from
   this landing on always carries `ack` (empty until a ping arrives); one without it was loaded
   before the ping and is said to be unable to answer, never to have failed. Revert: stop calling
   it; guarantee 7 is judged from the join, as in landing a.
@@ -203,7 +207,7 @@ The hosted page and the phone show the stamp while the production page is open.
 ### AC-12: The command path is pinged end to end without airing anything
 
 Prepare for Live (and "Check again") sends one ping through the numbered send path; each output
-answers, and its line reads "command path 110 ms". An output that has not answered in 15 s reads
+answers, and its line reads "commands reach it" ("commands reach it late" when its 30 s read brought it). An output that has not answered in 15 s reads
 "Commands did not reach it in 15 s" in amber. No graphic, revision, cue or report changes; old
 outputs and old pages ignore the row.
 
@@ -249,7 +253,7 @@ Recorded above as R1 to R10 and revertible; the ones that change what an operato
 
 Two more from building landing c:
 
-- The ping is said on each output's own line ("Desk A: Ready for playout · command path 6 ms")
+- The ping is said on each output's own line ("Desk A: Ready for playout · commands reach it")
   rather than as a second list, and an output loaded before the ping reads "cannot answer the
   command path check", never amber. Revert: list the ping lines separately (`withPing` in
   `control/prepareLive.ts`).

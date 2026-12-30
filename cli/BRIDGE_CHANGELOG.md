@@ -17,6 +17,14 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
+NoaCG Bridge gets newer versions by itself. When one is out, the Playout settings and the page that opens
+with the Bridge offer Update. The Bridge you run goes on as it is: the new version is used the next
+time you start it, from the same file you always open. If the new version does not start, the Bridge uses
+the last one that worked. "Update NoaCG Bridge automatically" in the Playout settings does the pressing for
+you, once a version has been out for three days. It is off until you turn it on. Before a new version is
+used, the Bridge checks that NoaCG made it. After this version you normally do not need to download
+NoaCG Bridge from the website again.
+
 Out pressed just after your own Take on CasparCG no longer stops another person's clip. Before, for a
 second and a half after your Take, Out stopped whatever was on that layer. Now it does so only until the
 Bridge has seen your clip there, normally within half a second.

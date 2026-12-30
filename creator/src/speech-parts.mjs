@@ -7,7 +7,9 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
-import { TAR } from './part.mjs';
+
+/** Windows, macOS and Linux all bring a `tar`. Git for Windows brings another one, which reads C: as a computer. */
+export const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 
 /** So long nothing may come before the connection counts as lost. */
 const STALL = 30_000;

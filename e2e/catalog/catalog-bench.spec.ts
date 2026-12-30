@@ -6,7 +6,8 @@ import { ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '../_catalogScope';
 import { BENCH_CATEGORIES, REPORT, benchSlices, unitLabel } from './_bench-scope.mjs';
 
 // The CALIBRATION TRIPWIRE: every catalog variant's create() output must pass its own runtime
-// bench (src/validation/runtimeBench.ts) - the house catalog is the ground truth the thresholds
+// bench (src/validation/runtimeBench.ts), and no button and box of it may disagree
+// (src/bridge/twoControls.ts) - the house catalog is the ground truth the thresholds
 // are tuned against, so a bench change that fails the catalog is a bench bug, not a catalog bug.
 // This is a CATALOG-WIDE quality gate, not a feature-flow test: it does not run as part of the
 // default `npm run test:e2e` merge-gate suite (excluded via playwright.config.ts's testIgnore,
@@ -55,6 +56,7 @@ test.describe('catalog calibration tripwire', () => {
         const rows = await page.evaluate(`(async (category, slice, slices, only) => { ${HELPERS}
           const artwork = window.__benchArtwork;
           const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+          const { twoControlFindings } = await __noacgImport('/src/bridge/twoControls.ts');
           async function made(v) {
             if (!artwork[v.id]) return v.create();
             const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
@@ -72,8 +74,12 @@ test.describe('catalog calibration tripwire', () => {
             if (i % slices !== slice) continue;
             const v = all[i];
             if (only && only.indexOf(v.id) < 0) continue;
-            const res = await bench(await made(v));
-            out.push({ id: v.id, ok: res.ok, errors: res.errors.map((e) => e.rule + ': ' + e.message) });
+            const template = await made(v);
+            const res = await bench(template);
+            // A button and a box that disagree are a warning to an agent, and a fault in the library.
+            const { warnings, notChecked } = await twoControlFindings(template, { budgetMs: 30000 });
+            const errors = res.errors.concat(warnings, notChecked ? [{ rule: 'controls-disagree', message: 'not checked, ' + notChecked }] : []);
+            out.push({ id: v.id, ok: res.ok && errors.length === 0, errors: errors.map((e) => e.rule + ': ' + e.message) });
           }
           return out;
         })(${JSON.stringify(category)}, ${slice}, ${slices}, ${JSON.stringify(ONLY_DESIGNS)})`);

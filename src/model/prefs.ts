@@ -46,12 +46,10 @@ export interface UserPrefs {
    *  and a production opened on a 1366 laptop and on a 1920 monitor wants two different answers.
    *  The page clamps it to 320px and 60% of the window whatever is stored. */
   rundownWidth: number | null;
-  /** When the cue editor shows the graphic's picture to type on (model/pictureTrial.ts): for the
-   *  graphics that need it, always or never. */
-  picture: PictureMode;
+  /** Whether the cue editor offers "Edit on the graphic" (model/pictureChoice.ts). Anything but 'off'
+   *  is on. */
+  picture: 'on' | 'off';
 }
-
-export type PictureMode = 'auto' | 'on' | 'off';
 
 /** The two SPACE modes. One word with a safe default; `control/spaceMode.ts` normalises it. */
 export type SpaceMode = 'take' | 'preview-then-take';
@@ -66,7 +64,7 @@ const DEFAULTS: UserPrefs = {
   libraryView: 'grid',
   spaceMode: 'take',
   rundownWidth: null,
-  picture: 'auto',
+  picture: 'on',
 };
 
 /** What the stored record turned out to be. `writable` is false only for a newer build's record. */

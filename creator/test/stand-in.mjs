@@ -64,7 +64,7 @@ async function act(sessionId, call, permission, work, end = 'completed') {
 const bring = (from, to) => { for (const pages of [false, true]) fs.cpSync(from, to, { recursive: true, force: false, filter: (at) => pages || !/\.html$/.test(at) }); };
 const write = (name, text) => () => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); return []; };
 const edit = (sessionId, name, text) => act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, true, write(name, text));
-const noacg = (command) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, 'lower-third') } } });
+const noacg = (command, name = 'lower-third') => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, name) } } });
 const text = (words) => ({ type: 'content', content: { type: 'text', text: words } });
 
 /** Antigravity's way, from the saved conversation of a real run: the picture of a NoaCG tool becomes a
@@ -94,7 +94,7 @@ async function lookInFile(sessionId) {
   const [content, end] = OPENS[wrong] ?? OPENS['opens-media-record'];
   await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: wrong === 'opens-old' ? old : file } }, false, content, end);
 }
-const look = (sessionId) => (/^(open|never-open)/.test(wrong) ? lookInFile(sessionId) : act(sessionId, noacg('screenshot'), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]));
+const look = (sessionId, name) => (/^(open|never-open)/.test(wrong) ? lookInFile(sessionId) : act(sessionId, noacg('screenshot', name), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]));
 
 async function answer(sessionId, prompt) {
   // A note from Creator can come before the message itself.
@@ -125,6 +125,23 @@ async function answer(sessionId, prompt) {
     }
     if (/ask after/.test(text)) await asks();
     talk(mine.length === 3 ? 'Three versions.' : `Version ${mine.join(' and ')}, by ${model}.`);
+  } else if (/^Work step by step/.test(text)) {
+    // The test says when the next step comes.
+    const step = async (n) => { for (let i = 0; i < 1200 && Number(fs.readFileSync(`${memory}.step`, { encoding: 'utf8', flag: 'a+' })) < n; i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); }); };
+    const [name = 'lower-third'] = /scoreboard|table/.exec(text) ?? [];
+    const page = path.join(project, name, 'css', 'template.css');
+    await act(sessionId, { kind: 'read', title: 'Read contract.md', locations: [{ path: path.join(project, 'contract.md') }] }, false, () => []);
+    await step(1);
+    await act(sessionId, { kind: 'edit', title: 'Edit notes', locations: [{ path: path.join(project, 'notes.md') }] }, false, write('notes.md', 'blue'));
+    await step(2);
+    if (/ask/.test(text)) await ask(sessionId, 'Which color?', COLORS);
+    if (/fail/.test(text)) return 'refusal';
+    await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => { if (!fs.existsSync(page)) { const at = path.join(project, name); bring(graphic, at); if (name !== 'lower-third') for (const one of fs.readdirSync(at).filter((file) => file.endsWith('.html'))) fs.writeFileSync(path.join(at, one), fs.readFileSync(path.join(at, one), 'utf8').replaceAll('Strap', name)); } return []; });
+    await look(sessionId, name);
+    await step(3);
+    await act(sessionId, { kind: 'edit', title: 'Edit template.css', locations: [{ path: page }] }, false, () => { fs.appendFileSync(page, '\n:root { --accent: #1e78c8; }\n'); return []; });
+    await step(4);
+    talk('Made it.');
   } else if (prompt.some((part) => /the person opened an empty canvas/.test(part.text))) {
     // Time for the window to show the empty canvas with a message under way.
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
@@ -206,22 +223,6 @@ async function answer(sessionId, prompt) {
     });
     await moment();
     await act(sessionId, own('screenshot', { path: there }), false, () => []);
-    talk('Made it.');
-  } else if (/^Work step by step/.test(text)) {
-    // The test says when the next step comes.
-    const step = async (n) => { for (let i = 0; i < 1200 && Number(fs.readFileSync(`${memory}.step`, { encoding: 'utf8', flag: 'a+' })) < n; i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); }); };
-    const page = path.join(project, 'lower-third', 'css', 'template.css');
-    await act(sessionId, { kind: 'read', title: 'Read contract.md', locations: [{ path: path.join(project, 'contract.md') }] }, false, () => []);
-    await step(1);
-    await act(sessionId, { kind: 'edit', title: 'Edit notes', locations: [{ path: path.join(project, 'notes.md') }] }, false, write('notes.md', 'blue'));
-    await step(2);
-    if (/ask/.test(text)) await ask(sessionId, 'Which color?', COLORS);
-    if (/fail/.test(text)) return 'refusal';
-    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, false, () => { if (!fs.existsSync(page)) bring(graphic, path.join(project, 'lower-third')); return []; });
-    await look(sessionId);
-    await step(3);
-    await act(sessionId, { kind: 'edit', title: 'Edit template.css', locations: [{ path: page }] }, false, () => { fs.appendFileSync(page, '\n:root { --accent: #1e78c8; }\n'); return []; });
-    await step(4);
     talk('Made it.');
   } else if (/^Think/.test(text)) {
     think('**Which color.** ');
@@ -352,6 +353,11 @@ async function answer(sessionId, prompt) {
     if (text.startsWith('Run')) talk('Ran it.');
   } else if (/^Say nothing at a no/.test(text)) {
     await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
+  } else if (/^Go on after the stop/.test(text)) {
+    await edit(sessionId, 'board/index.html', '<b>BOARD</b>');
+    const last = () => edit(sessionId, 'board/index.html', '<b>LATE</b>');
+    talk('Made it.');
+    return new Promise((resolve) => { stop = () => { setTimeout(last, 100); resolve('cancelled'); }; });
   } else if (/^Write after the stop/.test(text)) {
     return new Promise((resolve) => {
       // Well inside the 400 ms in which Creator looks again, also when the computer has much to do.

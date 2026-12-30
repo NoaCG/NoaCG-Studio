@@ -1,4 +1,4 @@
-// How the last work on a graphic ended. The picture and "Add to Studio" say it in the same words, so the program reads
+// How the last work on a graphic ended. The picture and "Add to Playout" say it in the same words, so the program reads
 // this file too: nothing of a page is used in it.
 
 /** Whether a change of that time was undone. What is older than the oldest step cannot be.

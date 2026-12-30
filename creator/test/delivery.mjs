@@ -1,4 +1,4 @@
-// "Add to Studio" from Creator's own side to what NoaCG Studio stores, without an account and without the
+// "Add to Playout" from Creator's own side to what NoaCG Studio stores, without an account and without the
 // internet: the real `noacg` command, and Studio's own doors (api/_lib/me/) over a store in memory. Only the
 // page that reads and checks a graphic (/bridge) is a small one of this file's: it calls a graphic with
 // "broken" in it faulty, so that a save can refuse what its plan let through.

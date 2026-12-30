@@ -1005,9 +1005,7 @@ export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: Speakin
   return [clock?.field, pair?.fieldA, pair?.fieldB, ...declared.map((c) => c.field)].filter((field): field is string => !!field);
 }
 
-/** The field a graphic's countdown takes its length from, or null. Emptied, it would set a count that
- *  is on air. */
-export const countdownField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+export { countdownField } from './countdownField.ts';
 
 /** The field of a countdown's start time or deadline, or null. Empty is a value there: the length counts. */
 export const countdownTargetField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('\w+'\) \+ '\|' \+ clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;

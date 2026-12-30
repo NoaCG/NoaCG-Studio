@@ -5,11 +5,12 @@
 // AC-11), since docs/work-specs/playout-workflow-simplification behind Check now, Publish changes
 // and Publish: it publishes what changed, asks every output to prepare over the production page's
 // Presence entry, pings the command path, and ends in a stamp both surfaces show. Its result reads
-// in the Playout panel's output rows ("110 ms") and "Checked 14:02". Nothing is locked meanwhile.
+// in the Playout panel's output rows ("Commands reach it") and "Checked 14:02". Nothing is locked meanwhile.
 // The output's own preparation (changes built beside the running graphics, the reload) is the
 // offline e2e/output-prepare.spec.ts; the words are scripts/prepare-live.test.mjs.
-// The command path ping (landing c, AC-12) is said on each output's line once the outputs settle.
-// covers: src/components/control/PrepareForLive.tsx, src/control/prepareLive.ts, src/output/prepare.ts, src/components/home/ProductionPage.tsx, src/components/home/PlayoutPanel.tsx, supabase/migrations/0072_command_ping.sql
+// The command path ping (landing c, AC-12) goes out with the request and is answered in the call
+// that says ready (#5183).
+// covers: src/components/control/PrepareForLive.tsx, src/control/prepareLive.ts, src/output/prepare.ts, src/output/prepHold.ts, src/components/home/ProductionPage.tsx, src/components/home/PlayoutPanel.tsx, supabase/migrations/0072_command_ping.sql
 // covers: src/components/home/CueEditor.tsx
 // A graphic edited in the library counts as an unpublished change (docs/work-specs/studio-day-playout AC-5).
 // covers: src/components/home/usePublishDrift.ts
@@ -92,6 +93,20 @@ test('the readiness run publishes what changed, checks every output and ends in 
 
   await installDoor(anon);
   const air = await anon.newPage();
+  // What the output says over Presence, as the server receives it, and the checks the page sends.
+  type Said = { ready?: { n: number; of: number; v?: { n: number }; chg?: unknown }; ack?: { id: string } };
+  const said: Said[] = [];
+  air.on('websocket', (ws) => ws.on('framesent', ({ payload }) => {
+    if (typeof payload !== 'string' || !payload.includes('"track"')) return;
+    const body = (JSON.parse(payload) as unknown[])[4] as { payload?: Said } | undefined;
+    if (body?.payload) said.push(body.payload);
+  }));
+  const checks: string[] = [];
+  page.on('request', (req) => {
+    if (!req.url().includes('/rpc/control_ping_seq') || req.method() !== 'POST') return;
+    const { p_id } = req.postDataJSON() as { p_id: string };
+    if (!p_id.startsWith('handover')) checks.push(p_id);
+  });
   await air.goto(`/output?production=${encodeURIComponent(outputSlug)}&destination=browser&name=${encodeURIComponent('Desk A')}&debug=1`);
   await expect(air.locator('pre')).toContainText('realtime: following', { timeout: 60_000 });
   const presence = () => air.evaluate(() => (window as ReadyWindow).__noacgLive!.presence());
@@ -115,7 +130,7 @@ test('the readiness run publishes what changed, checks every output and ends in 
   await expect(deskRow).toBeVisible();
   // ── AC-12: one ping through the command path, answered by the output (migration 0072), said on
   //    the output's own row. ──
-  await expect(deskRow.getByTestId('ready-path')).toHaveText(/^(\d+ ms|Commands reach it)$/, { timeout: 30_000 });
+  await expect(deskRow.getByTestId('ready-path')).toHaveText('Commands reach it', { timeout: 30_000 });
   const stampOf = () =>
     page.evaluate(async (id) => (await __noacgImport('/src/model/readyMemory.ts')).loadReadyMemory(id).stamp, showId);
   const first = await stampOf();
@@ -138,6 +153,7 @@ test('the readiness run publishes what changed, checks every output and ends in 
   await panel.getByTestId('playout-check-now').click();
   await expect.poll(async () => (await stampOf())?.at ?? 0, { timeout: 90_000 }).toBeGreaterThan(checkedBefore);
   expect((await stampOf())?.v.n, 'Check now must not publish the edit').toBe(1);
+  expect(checks, 'one check for each press').toHaveLength(2);
   await expect(panel.getByTestId('panel-publish-changes')).toBeVisible();
   await panel.getByTestId('panel-publish-changes').click();
   // The panel shuts on any click outside it (a Take, say), here while the run is still publishing;
@@ -147,6 +163,12 @@ test('the readiness run publishes what changed, checks every output and ends in 
   await expect.poll(async () => (await stampOf())?.v.n ?? 0, { timeout: 90_000 }).toBe(2);
   await expect.poll(async () => (await readyOf(air))?.v?.n, { timeout: 30_000 }).toBe(2);
   expect(reloads, 'cue metadata must not reload the output').toBe(metadataReloads);
+  // ── #5183: the check goes out with the request, so the call that says "ready on version 2" also
+  //    carries its answer. A second call would wait 10 s for its turn. ──
+  expect(checks, 'one check for the publish').toHaveLength(3);
+  const ready = said.filter((e) => e.ready?.v?.n === 2 && e.ready.n === e.ready.of && !e.ready.chg);
+  expect(ready.length).toBeGreaterThan(0);
+  expect(ready[0].ack?.id).toBe(checks[2]);
 
   // ── The graphic edited in the LIBRARY, as the editor's save does. The production's copy is the
   //    only truth (live-publishing W2): nothing changes for the outputs and the header asks for no

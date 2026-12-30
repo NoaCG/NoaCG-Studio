@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { cueWords, wordFieldsOf } = await import('../src/control/cueWords.ts');
+const { cueWords, keptCueWords, wordFieldsOf } = await import('../src/control/cueWords.ts');
 
 const field = (key, kind = 'text', extra = {}) => ({ key, label: key, kind, defaultValue: '', ...extra });
 const spots = ['Quarter-final 1, upper', 'Final, upper player', 'Final, lower player'].map((label, i) => ({ label, value: String(i) }));
@@ -80,4 +80,23 @@ test('an unset value reads as the default, a choice outside its list as itself, 
   const fields = wordFieldsOf([field('t', 'lines', { defaultValue: 'One\nTwo' }), field('n', 'number'), field('c', 'select', { options: spots, defaultValue: '1' })]);
   assert.deepEqual(words(fields, {}), ['One']);
   assert.deepEqual(words(fields, {}, { c: 'gone' }), ['Final, upper player', 'gone']);
+});
+
+test('kept words are read again when a value, a cue or the fields change, and only then', () => {
+  const kept = keptCueWords();
+  const values = { name: 'Anna', title: 'Host' };
+  const cues = [{ id: 'a', values }, { id: 'b', values: { name: 'Bo', title: 'Host' } }];
+  const first = kept('g', strap, cues);
+  assert.deepEqual(first, cueWords(strap, cues));
+  assert.equal(kept('g', strap, cues.map((c) => ({ id: c.id, values: { ...c.values } }))), first);
+  // Another graphic with the same cues has its own.
+  assert.notEqual(kept('h', tournament, cues), first);
+  // A value written into the caller's own object, a value gone, a cue gone, a new order, new fields.
+  values.name = 'Annika';
+  assert.equal(kept('g', strap, cues).get('a').row, 'Annika · Host');
+  const gone = [{ id: 'a', values: { name: 'Annika', style: undefined } }, cues[1]];
+  assert.deepEqual(kept('g', strap, gone), cueWords(strap, gone));
+  assert.deepEqual([...kept('g', strap, [cues[1]]).keys()], ['b']);
+  assert.deepEqual([...kept('g', strap, [cues[1], cues[0]]).keys()], ['b', 'a']);
+  assert.equal(kept('g', [...strap], cues).get('a').row, 'Annika · Host');
 });

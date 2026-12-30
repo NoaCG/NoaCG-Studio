@@ -1,30 +1,29 @@
-// The pieces every LIVE-STATUS bug shares: the three hidden word sources, their SPX fields,
+// The pieces every LIVE-STATUS bug shares: the two hidden word sources, their SPX fields,
 // and the class-driven look the machine switches between.
 //
 // Why the words are FIELDS and not values baked into the machine: an operator event carries
 // state, not copy. A Norwegian channel wants DIREKTE, a sports feed wants REPLAY vs REPRISE,
 // and a school stream wants RECORDING — so each mode owns an ordinary text field the operator
-// can edit, and the runtime (bugRuntimes.ts) copies the entered mode's word into the visible
-// status element. Nothing about the wording is hard-coded anywhere.
+// can edit, and the runtime (bugRuntimes.ts) shows the entered mode's word in the visible status
+// element. Live's own field IS the visible one, Status: a second box for the live word was two
+// boxes for one word, and Live put the other one on air than the operator had typed. Nothing about the wording is hard-coded anywhere.
 
 import type { SpxField } from '../../model/types';
 
-/** The `fN` ids a live bug's four status fields compiled to. */
+/** The `fN` ids a live bug's three status fields compiled to. */
 export interface StatusIds {
-  /** The VISIBLE status element — the word currently on air. */
+  /** The VISIBLE status element, and the word it shows while live. */
   status: string;
-  live: string;
   replay: string;
   standby: string;
 }
 
-/** The three hidden word sources: SPX writes into them, the runtime reads them, nothing
+/** The two hidden word sources: SPX writes into them, the runtime reads them, nothing
  *  renders them. */
 export function statusSourcesHtml(ids: StatusIds, indent = '    '): string {
   return (
-    `${indent}<!-- The three status words. Hidden sources: SPX writes the operator's wording\n` +
-    `${indent}     here, and the machine copies the entered mode's word into #${ids.status}. -->\n` +
-    `${indent}<div id="${ids.live}" class="corner-bug-source">LIVE</div>\n` +
+    `${indent}<!-- The other two status words. Hidden sources: SPX writes the operator's wording\n` +
+    `${indent}     here, and the machine shows the entered mode's word in #${ids.status}. -->\n` +
     `${indent}<div id="${ids.replay}" class="corner-bug-source">REPLAY</div>\n` +
     `${indent}<div id="${ids.standby}" class="corner-bug-source">STANDBY</div>`
   );
@@ -49,7 +48,6 @@ export const STATUS_SOURCE_CSS = `/* The status word sources — data holders th
 /** The SPX fields behind those sources — plain text fields, so the wording stays editable. */
 export function statusSourceFields(ids: StatusIds): SpxField[] {
   return [
-    { field: ids.live, ftype: 'textfield', title: 'Live word', value: 'LIVE' },
     { field: ids.replay, ftype: 'textfield', title: 'Replay word', value: 'REPLAY' },
     { field: ids.standby, ftype: 'textfield', title: 'Standby word', value: 'STANDBY' },
   ];

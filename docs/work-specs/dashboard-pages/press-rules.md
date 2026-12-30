@@ -88,7 +88,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
   from this page lands or another cue is heard, since it may be on air. Another screen's Out alone does not end it: the Take may have landed behind it, and one press settles it. In the same way the pin, TAKE's Out and a folder keep their Out as long (#5062, #5078). With another cue marked there, the air's state counts after the 30 s.
 - **It ends sooner, for good,** when an Out of the graphic or an All out from this page lands that was pressed after it, or when another cue is heard on the graphic. The Takes
   an Out ends are noted at the Out's press (`takesOut.off(graphic, press)`, called when it lands), so its answer never ends a Take pressed after it. Another cue heard
-  counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard after the Take had left the page (not while it waited for its save), once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
+  counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard after the Take had left the page (not while it waited for its save), once that is given up. A row heard while a reloaded page still catches up does not count: it may be older than the Take. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
 
 ## R5. Out
 
@@ -98,7 +98,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 - It is sent until it lands, without a limit. The offer stays `out` meanwhile, and a second press replaces the first: harmless.
 - **This page's own Take of the cue was never answered**, and another cue was up before it: the marker went back to that cue, and nobody knows which one airs. The board asks by
   `verbs.press(cue, 'out', 'lost')` while `takesOut.of(cue)` is `unanswered`, and the Out goes: "Out of <name> went, though its Take had no answer: another cue on <graphic> may have gone off instead."
-  Not once a later press of this page landed there, the earlier cue taken again included, or another screen's cue was heard since that Take left (`markerSender.ts` `mayBeUp`), and not when
+  Not once a later press of this page landed there, the earlier cue taken again included, or another screen's cue was heard since that Take left (`markerSender.ts` `mayBeUp`; one heard while a reloaded page catches up does not count, so the Out goes and may take it off), and not when
   one is taken after the Out: then the next line holds.
 - **Another cue is up:** nothing is sent. The verb's own sentence names it ("Out of <name> was not sent: <other> is on <graphic> now."), and `leftOn` lets the board draw it without the look of an error.
 - **This page has just taken another cue on the graphic and has no answer:** the Out waits for that answer, at most 4 s from the press of Out, then judges. A later press on the

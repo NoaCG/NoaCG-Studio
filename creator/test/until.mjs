@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
  */
 export async function until(what, how = () => '', seconds = 25) {
   for (const end = Date.now() + seconds * 1000; !await what();) {
-    if (Date.now() >= end) assert.fail(`After ${seconds} seconds this was still not so: ${what}\n${JSON.stringify(await Promise.try(how).catch(String), null, 1)}`);
+    if (Date.now() >= end) assert.fail(`After ${seconds} seconds this was still not so: ${what}\n${JSON.stringify(await (async () => how())().catch(String), null, 1)}`);
     await new Promise((resolve) => { setTimeout(resolve, 20); });
   }
 }

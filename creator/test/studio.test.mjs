@@ -1,4 +1,4 @@
-// "Add to Studio" without a Studio: what is asked of `noacg save`, and what the window hears.
+// "Add to Playout" without a Studio: what is asked of `noacg save`, and what the window hears.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -226,7 +226,7 @@ test('a field that means something else now is named, where cues in Studio keep 
   const field = (id, title, ftype = 'textfield', more = {}) => ({ field: id, ftype, title, ...more });
   const there = (fields, cue = { values: { f0: '1', f1: '2', f2: '3', f3: '4', f4: '5' } }, more = {}) => ({ ok: true, production: { graphics: [{ name: 'Strap', fields: fields.map(([id, title, type = 'textfield']) => ({ id, title, type })), ...more }, FIELDS.production.graphics[1]], rundown: cue ? [{ graphic: 'Strap', label: 'Cue', ...cue }] : [] } });
   const told = async (studioHas, plan = THERE, ...rest) => { answers = [plan, studioHas, ...rest]; const { id, meant, lost } = await studio().plan({ ...what(), repeat: 'update' }); assert.ok(id, 'it never stops the update'); return [meant?.map(({ text }) => text) ?? [], lost]; };
-  const END = 'Cues in Studio keep the values they have. Check them before they go on air.';
+  const END = 'Cues in Playout keep the values they have. Check them before they go on air.';
   const TEAMS = [['f0', 'Home'], ['f1', 'Away']];
 
   wrote(field('f0', 'Away'), field('f1', 'Home'));
@@ -253,7 +253,7 @@ test('a field that means something else now is named, where cues in Studio keep 
   assert.equal((await told(blind))[0].length, 1, 'what cannot be known is said');
   const shared = structuredClone(THERE);
   shared.plan.graphics[0].alsoIn = ['Morning'];
-  assert.deepEqual((await told(there(TEAMS, null), shared, { ok: true, productions: [{ name: 'Morning', published: false }] }))[0], ['In “Strap”, “Home” is now “Guest”. Cues in Studio keep the values they have, also in “Morning”. Check them before they go on air.']);
+  assert.deepEqual((await told(there(TEAMS, null), shared, { ok: true, productions: [{ name: 'Morning', published: false }] }))[0], ['In “Strap”, “Home” is now “Guest”. Cues in Playout keep the values they have, also in “Morning”. Check them before they go on air.']);
 
   // It is said once more when it is there, also after half an update, and a Studio that changed since is looked at again.
   const line = `In “Strap”, “Home” is now “Guest”. ${END}`;
@@ -341,7 +341,7 @@ test('files that have no room are refused in the plan already, and a full storag
   const planned = async (storage) => { answers = [{ ok: true, plan: { ...NEW.plan, storage } }]; return studio().plan(what()); };
   const refused = await planned({ used: 40, limit: 50, adds: 11 });
   assert.deepEqual([refused.ask, refused.reason, refused.id], [false, 'quota', null]);
-  assert.match(refused.error, /do not fit in your NoaCG Studio storage/);
+  assert.match(refused.error, /do not fit in your NoaCG storage/);
   assert.equal((await planned({ used: 40, limit: 50, adds: 10 })).error, undefined);
   assert.equal((await planned({ used: 60, limit: 50, adds: 0 })).error, undefined);
 });
@@ -669,7 +669,7 @@ test('one that was added before and deleted there since is not said to be added'
   const one = studio();
   const { error, ...told } = await one.add((await one.plan(what())).id);
   assert.deepEqual(told, { ok: false, reason: 'deleted' });
-  assert.match(error, /deleted in NoaCG Studio since/);
+  assert.match(error, /deleted in NoaCG since/);
   assert.deepEqual(left(), []);
 });
 
