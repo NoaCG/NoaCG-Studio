@@ -119,6 +119,32 @@ test('Home Ice is found and created, its table keeps itself in order, and its bu
   await page.getByRole('button', { name: 'TIM 2:00' }).first().click();
   await expect(air.locator('#tab2')).toContainText('2:00');
   await celebrate(page, ['Goal', 'Penalty'], 'Goal TIM');
+
+  // PROGRAM drawn again with no press (a cue is removed and its graphic goes) shows the goal card as it
+  // stands: a second "GOAL!" reads as a new goal (#5019).
+  const inProgram = (title: string) => page.locator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+  const goal = inProgram('Goal').contentFrame();
+  await page.getByTestId('pin-chip').filter({ has: page.getByText('Goal', { exact: true }) }).getByTestId('pin-play').click();
+  await expect(goal.locator('#moment')).toBeVisible();
+  await expect(goal.locator('#moment')).toBeHidden();
+  await page.addInitScript(() => {
+    const w = window as unknown as { shouted?: number };
+    w.shouted = 0;
+    const look = () => {
+      const moment = document.getElementById('moment');
+      if (moment && Number(getComputedStyle(moment).opacity) > 0 && getComputedStyle(moment).visibility === 'visible') w.shouted! += 1;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.getByText('Three stars', { exact: true }) });
+  await row.getByTestId('cue-menu').click();
+  await page.getByTestId('delete-cue').click();
+  await expect(inProgram('Three stars')).toHaveCount(0);
+  await expect(goal.locator('#name')).toBeVisible();
+  await expect.poll(() => goal.locator('#name').evaluate((el) => getComputedStyle(el.closest('#who')!).clipPath)).toMatch(/^inset\(0(%|px)/);
+  await page.waitForTimeout(1_500);
+  expect(await goal.locator('body').evaluate(() => (window as unknown as { shouted?: number }).shouted)).toBe(0);
 });
 
 test('Home Ground is found and created, its sheet fills the match, and its buttons run the clock over the break', async ({ page }, testInfo) => {
