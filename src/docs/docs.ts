@@ -3,7 +3,7 @@
 // link shows and plain anchors already work), so everything here is progressive and silently
 // stands down when it has nothing to do.
 
-import { COMMAND } from '../components/commandKey';
+import { COMMAND } from '../app/commandKey';
 
 const root = document.documentElement;
 const nav = document.querySelector('.doc-nav');

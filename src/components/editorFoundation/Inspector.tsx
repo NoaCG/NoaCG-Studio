@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { COMMAND } from '../commandKey';
+import { COMMAND } from '../../app/commandKey';
 import { ownerOf, type TimelineView } from './timelineView';
 import { animatedProps } from '../../blocks/animEval';
 import type { SpxTemplate } from '../../model/types';

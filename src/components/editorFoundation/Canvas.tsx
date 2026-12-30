@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { COMMAND } from '../commandKey';
+import { COMMAND } from '../../app/commandKey';
 import type { SpxTemplate } from '../../model/types';
 import type { EditorSession } from './session';
 import { PreviewController } from './PreviewController';

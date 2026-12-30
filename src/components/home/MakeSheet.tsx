@@ -4,7 +4,7 @@
 // person's own Drive (control/googleSheet.ts).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { COMMAND } from '../commandKey';
+import { COMMAND } from '../../app/commandKey';
 import { bookFed, loadBookHandle } from '../../control/cueBookMemory';
 import { canSaveFiles, saveFileHandle, saveNewWorkbook, type LinkedFile } from '../../control/fileHandles';
 import { fileChoice, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';

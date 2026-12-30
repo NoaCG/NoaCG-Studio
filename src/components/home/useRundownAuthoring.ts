@@ -12,7 +12,7 @@
 // closes over that render's values exactly as the inline code did.
 
 import { useRef, useState } from 'react';
-import { COMMAND } from '../commandKey';
+import { COMMAND } from '../../app/commandKey';
 import {
   addShowCues,
   addEmptyFolder,

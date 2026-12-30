@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { COMMAND } from '../commandKey';
+import { COMMAND } from '../../app/commandKey';
 import { useTemplateStore } from '../../store/templateStore';
 import { saveCurrentGraphic, useSaveUi } from '../../store/saveActions';
 import { useRouter } from '../../app/router';

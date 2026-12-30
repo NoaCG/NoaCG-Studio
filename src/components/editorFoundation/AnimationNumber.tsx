@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { COMMAND } from '../commandKey';
+import { COMMAND } from '../../app/commandKey';
 import { FieldControl } from '../fields/FieldControl';
 import type { SpxTemplate } from '../../model/types';
 import type { EditorOperation } from './operations';
