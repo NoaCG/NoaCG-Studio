@@ -55,7 +55,8 @@ Antigravity. It works with its own tools on real files.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
 - Add to Studio is one clear action with a summary first. It adds exactly what the summary showed, never
   duplicates by itself, and never updates a graphic in a published production. New graphics can be added to
-  one.
+  one. In the window, what goes to a rundown says Playout ("Add to Playout"), graphics alone go to "my
+  graphics", and the account is NoaCG.
 - Operator dashboards are a prototype and a test. The ordinary rundown stays as it is.
 - No public claim about speed or quality before the trials show it.
 

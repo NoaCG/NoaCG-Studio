@@ -1,4 +1,4 @@
-// The window's side of "Add to Studio": what the page may ask, and that nothing is added unseen.
+// The window's side of "Add to Playout": what the page may ask, and that nothing is added unseen.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

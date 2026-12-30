@@ -1,4 +1,4 @@
-// Where "Add to Studio" puts things: the choice of the person is a promise. A small model of NoaCG Studio and of
+// Where "Add to Playout" puts things: the choice of the person is a promise. A small model of NoaCG Studio and of
 // its command answers here, so that what lands is looked at and not only what is asked.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -453,7 +453,7 @@ test('an answer about the person’s own graphics that was lost is found again, 
   }
   // It came, and was deleted in Studio since.
   const gone = await lost('after', (studio) => { studio.library = []; });
-  assert.match((await gone.one.actions.settle()).error, /deleted in NoaCG Studio/);
+  assert.match((await gone.one.actions.settle()).error, /deleted in NoaCG/);
   assert.equal((await gone.one.plan(LIBRARY)).library[0].state, 'new');
 });
 

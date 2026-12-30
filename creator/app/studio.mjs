@@ -99,7 +99,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const [two] = doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
-    return wrong && { ...nothing, error: seen(wrong.text), repair: `NoaCG Studio cannot use the running order. ${wrong.text} Repair it.` };
+    return wrong && { ...nothing, error: seen(wrong.text), repair: `NoaCG Playout cannot use the running order. ${wrong.text} Repair it.` };
   };
 
   /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
@@ -186,7 +186,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const filled = bench.graphics.filter((one) => sheets[one.name] && !sheets[one.name].show && isUpright(one) === upright);
     // The spreadsheet of a set fills several.
     const groups = Map.groupBy(filled, ({ name }) => (sheets[name].without ? sheets[name].file ?? sheets[name].sheet.sheetId : name));
-    const how = ([{ name, title }, ...more]) => `To fill “${title}” from its spreadsheet in Studio: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}${sheets[name].without ? ' and its tab “NoaCG”' : ''}. Close it in Excel for that moment` : 'your Google Sheet'}.${more.length ? ` Then press “Fill more graphics” in the Data tab for ${more.map((one) => `“${one.title}”`).join(', ')}.` : ''}`;
+    const how = ([{ name, title }, ...more]) => `To fill “${title}” from its spreadsheet in Playout: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}${sheets[name].without ? ' and its tab “NoaCG”' : ''}. Close it in Excel for that moment` : 'your Google Sheet'}.${more.length ? ` Then press “Fill more graphics” in the Data tab for ${more.map((one) => `“${one.title}”`).join(', ')}.` : ''}`;
     const notes = [...told.notes ?? [], ...[...groups.values()].map(how)];
     return { ...told, ...(notes.length && { notes }) };
   };
@@ -403,7 +403,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...without(held),
       ...(renamed.length && { renamed }),
       ...(still.length && { still }),
-      ...(told.repair && { repair: `NoaCG Studio cannot use the running order. ${told.repair} Repair it.` }),
+      ...(told.repair && { repair: `NoaCG Playout cannot use the running order. ${told.repair} Repair it.` }),
     };
   };
   const write = async (name, graphics, args) => {
@@ -437,7 +437,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
   const mayChange = async () => {
     const waits = await waitsIn();
-    if (waits !== null) throw new Error(`Studio has not confirmed an adding from “${waits}” yet. Open that project and press “Export” first.`);
+    if (waits !== null) throw new Error(`NoaCG has not confirmed an adding from “${waits}” yet. Open that project and press “Export” first.`);
   };
   /** The sign-in that waits in the browser. An adding gives it up, since it would take the account away in the middle, and so does a sign-out. */
   let login = null;
@@ -665,7 +665,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       behind: async (upright) => {
         const file = await readRundown(bench.project.folder);
         const titles = ours(bench.graphics).filter((one) => upright === null || isUpright(one) === upright).map(({ title }) => title);
-        // In one with a fault it can be unknown what belongs to what. "Add to Studio" says the fault.
+        // In one with a fault it can be unknown what belongs to what. "Add to Playout" says the fault.
         try { return file ? behind(file, { titles, all: bench.graphics.map(({ title }) => title), spx: upright !== null }) : []; } catch { return []; }
       },
       /** All the graphics in one file for NoaCG Studio, with the cues in their order. */
