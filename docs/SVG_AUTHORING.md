@@ -497,7 +497,8 @@ They get Start, Pause, Reset, +1 min and −1 min. Reset puts the clock back to 
 also how you get a "3, 2, 1, go" — Reset, then Start.
 
 **The length is a field**, in minutes, so it is typed into the cue like any other value and can be
-corrected while the graphic is on air. Beside it sits **Warn at (seconds)**, which is when the
+corrected while the graphic is on air. **+1 min and −1 min move it too**, so the box always says what
+the graphic counts, and the next Take or Reset counts that length. Beside it sits **Warn at (seconds)**, which is when the
 `Warning` layer comes up; it starts at 10.
 
 **A bar is drawn at an extreme, not as a moment** — the same rule as a vote board's bars. It has no

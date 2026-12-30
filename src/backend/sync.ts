@@ -84,7 +84,7 @@
 // removes it locally).
 
 import { hasStorageSentinel } from './assets';
-import { isPutDenied, isPutStale, isSingleton, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
+import { isPutDenied, isPutStale, isSingleton, type FilledRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { uuid } from '../model/id';
 import { accountKey } from '../model/accountScope';
 import { needsSettle, settleGraphics } from '../model/copySettle';
@@ -469,24 +469,35 @@ export async function runSync(
     if (said) merged.push(said);
   };
   const pendingLocal: Record<string, string[]> = {};
-  const unchanged = async (r: StoredRecord): Promise<boolean> => {
+  // ANOTHER TAB MAY HAVE BROUGHT THE SAME VERSION MEANWHILE (#5159): the library then holds exactly
+  // `full`, the version this pass would write. That is no edit made here, so nothing is owed; taken for
+  // one, it forced the next real edit into a conflicted copy. It is pulled as it is and not written
+  // again: that tab may have edited it since, and this one not have read that yet.
+  const here = new Set<StoredRecord>();
+  const unchanged = async (r: StoredRecord, full?: StoredRecord): Promise<boolean> => {
     const current = await local.get(r.kind, r.id);
     sameWorkspace();
+    if (full && !isSingleton(full.kind) && current?.updatedAt === full.updatedAt) {
+      here.add(full);
+      pulledHere(full);
+      return false;
+    }
     if (JSON.stringify(current ?? undefined) === original.get(recordKey(r))) return true;
     pendingConflict.add(recordKey(r));
     fail('pull', r, new Error('Edited on this device while the cloud revision was arriving. Both revisions will be reconciled on the next pass.'));
     return false;
   };
 
-  // 1. Stored files first. A record whose body still holds a Storage sentinel is re-fetched via
-  //    get(), so the provider can rehydrate its externalized assets; every other record is applied
-  //    as fetched. Falls back to the fetched record if get() returns nothing. A failed pull is
+  // 1. Stored files first. The records whose body still holds a Storage sentinel get their files
+  //    together (`withFiles`, #5182), from the bodies already fetched: a record is not read a second
+  //    time, and a file many of them use is asked for once. A provider without it is asked for each
+  //    record whole, through get(). Every other record is applied as fetched. A failed pull is
   //    carried in `pendingPull` to the next pass, because the bookmark moves past it. A conflict
   //    whose winner cannot be read waits whole, with no copy made: a file that keeps failing would
-  //    otherwise leave one more copy behind every edit.
+  //    otherwise leave one more copy behind every edit. No unfinished body is used in its place.
   //
-  //    Skipping get() when there is nothing to rehydrate (see hasStorageSentinel) is not a
-  //    micro-optimization: the loop is sequential and a fresh device pulls everything the
+  //    Skipping this when there is nothing to rehydrate (see hasStorageSentinel) is not a
+  //    micro-optimization: get() goes record by record, and a fresh device pulls everything the
   //    account holds. It was first done for TOMBSTONES alone: on a GitHub runner 2026-08-24
   //    (run 32767300909), 141 of 155 pulls were tombstones, 207 ms each, 29.4 s in total, past
   //    the 30 s the UI was waited on for. Live records paid the same way: on 2026-09-26 (run
@@ -497,11 +508,18 @@ export async function runSync(
   const skipPull = new Set<string>();
   const restored = new Map<string, StoredRecord>();
   const losers = new Set(plan.conflicts.map(recordKey));
-  for (const r of plan.toLocal) {
-    if (!hasStorageSentinel(r.body)) continue;
+  const unfilled = plan.toLocal.filter((r) => hasStorageSentinel(r.body));
+  const filled = remote.withFiles && unfilled.length > 0
+    ? await remote.withFiles(unfilled).catch((error: unknown): FilledRecord[] => unfilled.map(() => ({ error })))
+    : null;
+  for (const [i, r] of unfilled.entries()) {
     const key = recordKey(r);
     try {
-      restored.set(key, (await askCloud(() => remote.get(r.kind, r.id))) ?? r);
+      const answer = filled?.[i];
+      if (answer && 'error' in answer) throw answer.error;
+      const whole = answer ? answer.record : await askCloud(() => remote.get(r.kind, r.id));
+      if (!whole) throw new Error('The cloud no longer holds this record. The next pass looks again.');
+      restored.set(key, whole);
     } catch (e) {
       fail('pull', r, e);
       skipPull.add(key);
@@ -603,7 +621,7 @@ export async function runSync(
       continue;
     }
     try {
-      if (!(await unchanged(r))) continue;
+      if (!(await unchanged(r, full))) continue;
       await local.put(full);
       pulledHere(full);
       pulled += 1;
@@ -614,14 +632,14 @@ export async function runSync(
   if (local.putMany && fetched.length > 0) {
     try {
       const safe: StoredRecord[] = [];
-      for (const r of fetched) if (await unchanged(r)) safe.push(r);
+      for (const r of fetched) if (await unchanged(r, r)) safe.push(r);
       sameWorkspace();
       await local.putMany(safe);
       safe.forEach(pulledHere);
       pulled += safe.length;
     } catch (e) {
-      // Nothing is known to have landed, so every record is owed again, as for any failed pull.
-      for (const r of fetched) fail('pull', r, e);
+      // Nothing this pass wrote is known to have landed, so each is owed again, as for any failed pull.
+      for (const r of fetched) if (!here.has(r)) fail('pull', r, e);
     }
   }
 

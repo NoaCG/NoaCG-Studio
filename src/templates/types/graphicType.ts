@@ -955,12 +955,14 @@ export function setupFields(type: GraphicType): TypeField[] {
   // a usable value when it is built - a quiz's answer key, a nominee reveal's winner. The payload
   // on that press is a re-send of what the operator can see, so a correction made on air lands
   // with the reveal; it is not a pick nobody has made yet.
+  //
+  // A countdown's length stays setup too: the first Take counts it, and +1 / -1 min only keep it true.
   const pathEvents = new Set(type.machine.main?.pathEvents ?? []);
   const live = new Set(
     (type.controls ?? []).flatMap((control) => [
       ...(pathEvents.has(control.event) ? [] : (control.payload ?? [])),
       ...Object.keys(control.set ?? {}),
-      ...Object.keys(control.adjust ?? {}),
+      ...(control.event === 'addMinute' || control.event === 'removeMinute' ? [] : Object.keys(control.adjust ?? {})),
       ...Object.keys(control.add ?? {}),
       ...Object.keys(control.remove ?? {}),
     ]),

@@ -82,7 +82,7 @@ export function RendererRows({
   waiting?: boolean;
   /** "Checked 14:02": when the last check finished. */
   checked?: string;
-  /** Each output's command path from the last check ("110 ms", "Commands late"), by output id. */
+  /** Each output's command path from the last check ("Commands reach it", "Commands late"), by output id. */
   paths?: Record<string, { text: string; tone: ReadyTone }>;
   /** Outputs present that the remembered list has no room for (obs-scenes OS3 M9). */
   unwatched?: number;

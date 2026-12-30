@@ -859,9 +859,6 @@ function enginesOf(outputs: LiveEntry[]): string {
 /** One output, for the tooltip. No age: an entry is on the topic exactly while its page is
  *  connected, so "connected" is already the freshness, and a quiet output re-sends nothing. */
 function describeOutput(o: LiveEntry): string {
-  const stats = o.stats as Partial<LiveSummary> | undefined;
-  const lat = stats?.lat;
-  const p50 = lat ? ROADS.map((r) => lat[r]?.p50).find((v) => typeof v === 'number') : undefined;
   const roads =
     o.log === false
       ? 'NOT following the log live: commands reach it through the 30 s poll'
@@ -869,8 +866,8 @@ function describeOutput(o: LiveEntry): string {
         ? 'fast road not joined: commands come by the log, a few hundred ms slower'
         : 'following live';
   return (
-    `${o.engine}${o.build ? `, build ${o.build}` : ''}: connected now, ${roads}` +
-    `${typeof p50 === 'number' ? `, press to screen about ${p50} ms` : ''}.`
+    // Its press-to-screen times are not said: they subtract one computer's clock from another's.
+    `${o.engine}${o.build ? `, build ${o.build}` : ''}: connected now, ${roads}.`
   );
 }
 

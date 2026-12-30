@@ -13,9 +13,10 @@
 import { motionSpeedJs } from '../shared/base';
 
 /**
- * The live-status runtime. The machine calls one of the three entry points; each reads its own
- * operator-editable label field and paints it into the visible status element, then re-tags the
- * root so the CSS can recolour the bug.
+ * The live-status runtime. The machine calls one of the three entry points; Replay and
+ * Standby each read their own operator-editable label field and paint it into the visible status
+ * element, Live puts the operator's Status word back; each then re-tags the root so the CSS can
+ * recolour the bug.
  *
  * The label ids are passed in because a design's field numbering depends on how many text
  * lines the wizard emitted — the same reason every logo slot computes its own `fN`.
@@ -23,30 +24,30 @@ import { motionSpeedJs } from '../shared/base';
  * A TAKE STARTS LIVE, WITH THE OPERATOR'S OWN STATUS WORD (#3275). The visible element is also
  * the operator's Status field, and the entrance is the live state, so a Take (and a snap, which
  * poses from rest) first puts back what a mode painted: the Status word it covered and the
- * untagged root. Not the Live word: that would overwrite what the operator typed in Status. The
+ * untagged root. The
  * interpreter puts back what keyframes change but never a call's effects, and a call on the
  * entrance step would be dropped by the next category preset swap, so the runtime wraps the two
  * entry points every output reaches a Take and a snap through.
  *
  * The Status word is RECORDED where it is written, in update(), never inferred from the text on
- * screen (the default Status and the default Live word are both LIVE). An update while a mode is
+ * screen, which may be a mode's. An update while a mode is
  * showing keeps that mode's word on screen, repainted, so an edited Replay word airs at once and
  * an SPX Update that resends every field does not put the Status word under the Replay look.
  */
-export function liveStatusJs(ids: { status: string; live: string; replay: string; standby: string }): string {
+export function liveStatusJs(ids: { status: string; replay: string; standby: string }): string {
   return `// ── Live status ─────────────────────────────────────────────────────────────
 // Three words, one element. The operator's Live / Replay / Standby buttons dispatch the
-// machine events; the machine calls one of these, which copies that mode's label (its own
-// SPX field, so the wording is editable) into the visible status element and re-tags the
-// graphic so the CSS can recolour it.
-var bugStatusSources = { live: '${ids.live}', replay: '${ids.replay}', standby: '${ids.standby}' };
+// machine events; the machine calls one of these, which shows that mode's word in the visible
+// status element and re-tags the graphic so the CSS can recolour it. Live is the Status field
+// itself; Replay and Standby each have a field of their own.
+var bugStatusSources = { replay: '${ids.replay}', standby: '${ids.standby}' };
 var bugStatusMode = null;   // the mode whose word is on screen; null while the Status word is
 var bugStatusTyped = '';    // the operator's Status word, kept while a mode's word covers it
 
 function bugStatusPaint() {
   var out = document.getElementById('${ids.status}');
   var source = document.getElementById(bugStatusSources[bugStatusMode]);
-  if (out && source) out.textContent = source.textContent;   // the word the operator typed for this mode
+  if (out) out.textContent = source ? source.textContent : bugStatusTyped;   // the word the operator typed for this mode
 }
 
 function setBugStatus(mode) {
@@ -57,7 +58,7 @@ function setBugStatus(mode) {
   if (typeof noacgCurrent !== 'undefined' && typeof noacgMachine !== 'undefined'
     && noacgCurrent[noacgMachine.groups[0].id] !== mode) return;
   if (bugStatusMode === null) bugStatusTyped = out.textContent;  // at rest the element shows Status
-  bugStatusMode = mode;
+  bugStatusMode = bugStatusSources[mode] ? mode : null;   // live shows the Status word
   bugStatusPaint();
   var root = document.querySelector('.corner-bug');
   if (!root) return;

@@ -3,8 +3,8 @@
 // guards: *
 //
 // Refuse tracked files that nobody meant to commit: an unexpected entry at the repo ROOT, a
-// path segment that is really a mistyped command-line flag, or a picture under docs/ or
-// benchmarks/.
+// path segment that is really a mistyped command-line flag, a picture under docs/ or
+// benchmarks/, or two modules a Mac or Windows cannot tell apart.
 //
 // Why this exists. On 2026-08-09 a sweep was invoked as `node scripts/l3-sweep.mjs --category
 // lower-third`. That script takes POSITIONAL arguments, so `--category` became its output
@@ -89,8 +89,12 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // suite runs, started by hand or by hosted-latency.yml's `spec` dispatch.
   'playwright.instrument.config.ts',
   'agents.html', 'casparcg.html', 'sofie.html', 'obs-scoreboard.html', 'compare', 'compare.html', 'privacy.html', 'public', 're-design', 'render-worker', 'roadmap.html', 'scripts', 'src',
-  'supabase', 'svg-templates.html', 'templates.html', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html',
+  'supabase', 'svg-templates.html', 'templates.html', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html', 'changelog.html',
 ]);
+
+// `firstTour.ts` beside `FirstTour.tsx`: where the disk ignores case (macOS, Windows), an import of
+// './FirstTour' finds the first of them and the build fails, while Linux, and so every check here, is green.
+const MODULE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|webm|mp4|mov)$/i;
 
@@ -119,6 +123,8 @@ export function treeShapeProblems(paths, allowed = ALLOWED_ROOT_ENTRIES) {
   const unexpectedRoots = new Map();
   const flagSegments = new Map();
   const pictures = [];
+  const modules = new Map();
+  const sameButCase = [];
 
   for (const file of paths) {
     const segments = file.split('/');
@@ -129,6 +135,12 @@ export function treeShapeProblems(paths, allowed = ALLOWED_ROOT_ENTRIES) {
     // root: the same mistake inside scripts/ or benchmarks/ would pass the allowlist above.
     const flagged = segments.find((segment) => segment.startsWith('-'));
     if (flagged) flagSegments.set(flagged, (flagSegments.get(flagged) ?? 0) + 1);
+    if (MODULE.test(file)) {
+      const name = file.replace(MODULE, '');
+      const other = modules.get(name.toLowerCase());
+      if (other && other.replace(MODULE, '') !== name) sameButCase.push([other, file]);
+      modules.set(name.toLowerCase(), file);
+    }
     if ((segments[0] === 'docs' || segments[0] === 'benchmarks') && PICTURE.test(file)
       && !KEPT_PICTURES.some((kept) => kept.test(file))) pictures.push(file);
   }
@@ -142,6 +154,9 @@ export function treeShapeProblems(paths, allowed = ALLOWED_ROOT_ENTRIES) {
   for (const file of pictures.sort()) {
     problems.push(`picture under docs/ or benchmarks/ "${file}" - keep it on your machine, describe it in words`);
   }
+  for (const [one, other] of sameButCase) {
+    problems.push(`"${one}" and "${other}" differ only in case - a Mac or Windows imports the wrong one; rename one`);
+  }
   return problems;
 }
 
@@ -150,7 +165,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   measured(paths.length, 'tracked paths');
   const problems = treeShapeProblems(paths);
   if (!problems.length) {
-    console.log('Tree shape OK - no unexpected top-level entries, no flag-shaped path segments, no pictures under docs/ or benchmarks/.');
+    console.log('Tree shape OK - no unexpected top-level entries, no flag-shaped path segments, no pictures under docs/ or benchmarks/, no modules that differ only in case.');
   } else {
     for (const problem of problems) console.error(`  x ${problem}`);
     console.error(

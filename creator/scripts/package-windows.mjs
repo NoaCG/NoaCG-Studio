@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { refuseNotOurs } from './not-ours.mjs';
 
 const NODE = 'v24.24.0';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,6 +30,7 @@ fs.writeFileSync(path.join(target, 'node', 'node.exe'), exe);
 fs.writeFileSync(path.join(target, 'node', 'LICENSE'), licence);
 for (const name of ['src', 'package.json', 'package-lock.json', 'README.md']) fs.cpSync(path.join(root, name), path.join(app, name), { recursive: true });
 execFileSync('npm', ['ci', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--os=win32', '--cpu=x64'], { cwd: app, stdio: 'inherit', shell: process.platform === 'win32' });
+refuseNotOurs(path.join(app, 'node_modules'));
 
 const script = (command) => ['@echo off', 'chcp 65001 >nul', 'cd /d "%~dp0"', `"node\\node.exe" "app\\src\\main.mjs" ${command}`, 'echo.', 'pause', ''].join('\r\n');
 fs.writeFileSync(path.join(target, '1 Check setup.cmd'), script('check'));
@@ -36,7 +38,7 @@ fs.writeFileSync(path.join(target, '2 Run the test.cmd'), script('run'));
 fs.writeFileSync(path.join(target, 'Read me.txt'), [
   'NoaCG agent test',
   '',
-  '1. Double-click "1 Check setup". It looks for Claude Code, Codex and Antigravity and sends nothing.',
+  '1. Double-click "1 Check setup". It looks for Codex and Antigravity and sends nothing.',
   '2. Do what it says is missing, then check again.',
   '3. Double-click "2 Run the test". It says how much it will send and starts only after you type yes.',
   '4. Stay near. When an agent wants to do something outside its rules, the question comes in the window.',

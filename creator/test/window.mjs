@@ -65,7 +65,7 @@ async function ranking() {
   await exportTo('studio');
   await window.fill('#production', 'Points night');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
   assert.equal(cues.find(({ graphic }) => graphic === 'Table').values.f1.replaceAll(' ', ''), 'Ash|5|15\nElm|4|12');
@@ -110,7 +110,7 @@ async function another() {
   await window.click('#another');
   await say('The results of the evening');
   await window.waitForSelector('#talk .person:has-text("New graphic"):has-text("The results of the evening")');
-  await window.waitForSelector('#empty:has-text("as soon as it is ready")');
+  await window.waitForSelector('#empty:has-text("shows here when it is done")');
   await see('1c2 on its way');
   await until(async () => (await view()).graphics.length, 2);
   await until(async () => (await view()).graphics.find(({ name }) => name === 'results')?.title.length > 0, true);
@@ -136,8 +136,20 @@ async function another() {
   await until(async () => (await view()).graphics.length, 1);
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
-  // The same when it is opened in the moment between the start of the work and the entry of its message.
+  // One that comes while another is looked at is not called done when its check found something, or did not run.
   const one = await view();
+  for (const [how, words, mark] of [['fault', '“Strap” needs attention', 'Needs attention'], ['studio', '“Strap” is there, but not checked yet', null], ['passed', '“Strap” is done', 'Done']]) {
+    await draw({ ...one, state: 'working' });
+    await window.waitForSelector('#state.now');
+    await window.click('#strip button:has-text("Strap")');
+    await draw({ ...both, checks: { ...both.checks, results: how } });
+    await window.waitForSelector('#ready');
+    assert.equal((await window.innerText('#ready')).split('\n')[0].trim(), words);
+    assert.deepEqual(await window.locator('#strip b').evaluateAll((all) => all.map(({ title }) => title)), mark ? [mark] : []);
+    if (how === 'fault') await see('1c4 not done');
+  }
+  await draw(one);
+  // The same when it is opened in the moment between the start of the work and the entry of its message.
   await draw({ ...one, state: 'starting', asked: null });
   await window.waitForSelector('#state.now');
   await window.click('#another');
@@ -167,7 +179,7 @@ async function versions() {
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
   assert.equal(await window.isVisible('#three'), false);
   // The other two come first, each with its check.
-  await window.waitForSelector('#strip .set button:has-text("Version 2")', { timeout: 60_000 });
+  await window.waitForSelector('#strip .making:has-text("Version")', { timeout: 60_000 });
   assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
   // Three checks, each as long as one may take elsewhere.
   await until(async () => (await view()).state, 'idle', 75);
@@ -326,7 +338,7 @@ async function upright() {
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   await see('7b upright to studio');
   // Somebody new learns how it gets on air.
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   await see('7c upright added');
   // The wide ones cannot go to the same rundown.
@@ -456,7 +468,7 @@ async function pressInTheMiddle() {
   await until(() => window.locator('#picture iframe').getAttribute('title'), 'Strap');
 }
 
-/** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
+/** "Add to Playout" shows what will happen before it does it. Studio's answers are made up. */
 async function studio() {
   const added = path.join(root, 'studio.json');
   // With one graphic in the picture the others have no controls on the screen, and they still go along.
@@ -467,7 +479,7 @@ async function studio() {
   const whose = '#account:has-text("Signed in as anna@example.org")';
   await window.waitForSelector(whose);
   await window.click('#signout');
-  await window.waitForSelector('#signed:has-text("Signed out here. NoaCG Studio did not confirm it")');
+  await window.waitForSelector('#signed:has-text("Signed out here. NoaCG did not confirm it")');
   assert.equal(await window.locator('#account').isVisible(), false);
   await see('5a0 signed out');
   await window.click('#studioplan button:has-text("Sign in")');
@@ -520,13 +532,13 @@ async function studio() {
   await window.click('#studiowhere label:has-text("Only my graphics")');
   await window.waitForSelector('#openstudio:has-text("Quiz night")');
   await window.waitForSelector('#studioplan li:has-text("Reporter") button:has-text("Add again")');
-  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  assert.equal(await window.locator('#studioplan button:has-text("Add to my graphics")').count(), 0);
   assert.equal(await window.isVisible('#studioname'), false);
   await see('5b2 only the graphics');
   await window.click('#studioplan li:has-text("Reporter") button:has-text("Add again")');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to my graphics")');
   assert.equal(await window.locator('#studioplan li').count(), 1);
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to my graphics")');
   await window.waitForSelector('#studioplan:has-text("Added to your graphics in NoaCG Studio.")');
   assert.deepEqual(((one) => [one.production, one.graphics.length])(JSON.parse(fs.readFileSync(added, 'utf8'))), [null, 1]);
   fs.rmSync(added);
@@ -534,7 +546,7 @@ async function studio() {
   await window.keyboard.press('Escape');
   await window.click('#tostudio');
   await window.waitForSelector('#wentlast:has-text("Quiz night") input:checked');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
   await see('5b3 the last rundown');
   // Another one comes from the list, and nothing of the project is told for it.
   fs.rmSync(path.join(root, 'planned.txt'));
@@ -543,7 +555,7 @@ async function studio() {
   await see('5b4 another rundown');
   await window.click('#rundowns button:has-text("Morning show")');
   await window.waitForSelector('#studiowhere label:has-text("Morning show") input:checked');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
   assert.equal(await window.isVisible('#rundowns'), false);
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   // An answer that comes during a press is shown after it.
@@ -557,22 +569,22 @@ async function studio() {
   // What came into the project after the list was drawn is shown first, and not added with the press.
   await window.fill('#production', 'Quiz two');
   await window.press('#production', 'Enter');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
   await window.evaluate(() => window.creator.do('cue', 1, -1));
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("Something changed since you looked")');
   assert.equal(fs.existsSync(added), false);
   await window.evaluate(() => window.creator.do('undo'));
   // A new one never becomes one that is there without a word.
   await window.fill('#production', THERE.toLowerCase());
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("A rundown called “Late show” is there already.")');
   await see('5b5 the name is taken');
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan button:has-text("Add again")');
-  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  assert.equal(await window.locator('#studioplan button:has-text("Add to Playout")').count(), 0);
   await see('5c there already');
   await window.click('#studioplan button:has-text("Update")');
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
@@ -584,14 +596,14 @@ async function studio() {
   assert.equal(fs.existsSync(added), false);
   // It stops half way, says how far it came, and does the rest.
   fs.writeFileSync(path.join(root, 'half.txt'), '');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("Not updated yet: lower-third")');
   await see('5c3 half way');
   await window.click('#studioplan button:has-text("Finish")');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("Added.")');
   await window.waitForSelector('#studioplan:has-text("lower-third no longer has Company.")');
-  await until(() => window.innerText('#openstudio'), 'Open “Late show” in Studio');
+  await until(() => window.innerText('#openstudio'), 'Open “Late show” in Playout');
   const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
   assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
   await see('5d added');
@@ -599,7 +611,7 @@ async function studio() {
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', LIVE);
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("“Live show” is there already, and it is published.")');
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan:has-text("not changed from here")');
@@ -678,7 +690,7 @@ async function studio() {
   await until(() => strength('Update'), '1');
   // Such words cannot go to a graphic that is there already, and the summary says so.
   await exportTo('studio');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
   await see('5f1 only typed');
   // They go along to a new production, also from a graphic that is not on the screen any more.
@@ -691,7 +703,7 @@ async function studio() {
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', 'Quiz three');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).cues.map(({ graphic, values }) => [graphic, values?.f0]), [['Strap', 'Typed last'], ['Reporter', undefined]]);
   await window.keyboard.press('Escape');
@@ -927,14 +939,14 @@ async function own() {
   }, between);
   await window.waitForTimeout(500);
   assert.equal(await window.evaluate(() => { clearInterval(window.looking); return window.wentOff; }), 0);
+  await window.keyboard.press('Escape');
+  await window.click('#help');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
-  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
+  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['help.openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
-  await window.keyboard.press('Escape');
-  await until(() => window.isVisible('#options'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
   await see('6b back');
   await window.keyboard.press('Escape');
@@ -1102,10 +1114,18 @@ async function firstShow(kept, site) {
   assert.equal(await window.inputValue('#kits .look select'), 'Sora');
   await window.waitForTimeout(300);
   await see('9d Basics');
-  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"])').all()) await box.uncheck();
-  await window.click('#kits .first:has-text("Add 2")');
-  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Name,Title', 60);
+  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"], [value="basics/start"])').all()) await box.uncheck();
+  await window.click('#kits .first:has-text("Add 3")');
+  await until(async () => (await view()).graphics.map(({ title }) => title).toSorted().join(), 'Name,Starting soon,Title', 60);
   assert.equal(await window.isVisible('#basics'), false);
+  // A running clock is not a text to type into. The title beside it is.
+  await window.click('#strip button:has-text("Starting soon")');
+  await press('#f1');
+  await until(() => window.isVisible('#text'), true);
+  assert.equal(await window.inputValue('#text'), 'The Harbour Hour');
+  await press('.starting-soon-clock');
+  await until(async () => [await window.isVisible('#typeface'), await window.isVisible('#text')].join(), 'true,false');
+  await see('9e the clock');
   assert.deepEqual(colors(path.join(fresh, 'documents', 'Harbour')), ['#ffd21f']);
   await app.close();
   return fs.readdirSync(show, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => path.join(show, one.name));
@@ -1305,15 +1325,29 @@ try {
   await see('1b style');
   await window.keyboard.press('Escape');
 
-  // Auto is on from the start. What the agent may do is always there to read, and one click changes it.
-  assert.match(await window.innerText('#rules'), /works by itself. It asks only when a step looks risky/);
+  // Auto is on from the start. One short line tells what the agent may do, and the rest is a press away. One click changes it.
+  assert.equal(await window.innerText('#rule'), 'Works by itself. Check its facts.');
   await window.click('#ask');
   await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
   // It offers its models when its list is opened.
-  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
-  await window.click('#rules summary');
+  assert.equal(await window.innerText('#rule'), 'Asks before some steps. Check its facts.');
+  const places = () => window.evaluate(() => ['write', 'talk', 'doing', 'steps'].map((id) => { const { top, height } = document.getElementById(id).getBoundingClientRect(); return [id, top, height]; }));
+  const stands = await places();
+  await window.click('#morerules');
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
-  await window.click('#rules summary');
+  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
+  assert.deepEqual(await places(), stands);
+  await see('1b2 more');
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#rules'), false);
+  // Whatever stands there, for every agent and state, it is one line and moves nothing.
+  const real = await view();
+  for (const change of [{ brief: 'Works by itself.' }, { brief: 'Asks before some steps.' }, { brief: 'Asks before every command.' }, { autoMissing: true }, { pays: 'key', brief: 'Asks before every command.' }]) for (const state of ['idle', 'working']) for (const asks of [false, true]) {
+    await draw({ ...real, state, asks, ...(state === 'working' && { since: Date.now() - 1_900_000, quiet: Date.now() - 1_500_000, latest: { at: Date.now() - 1_500_000, name: 'lower-third' } }), agents: real.agents.map((one) => (one.id === real.agent ? { ...one, ...change } : one)) });
+    await window.waitForTimeout(60);
+    assert.deepEqual([await places(), await window.evaluate(() => { const at = document.getElementById('rule'); return [at.scrollWidth <= at.clientWidth, at.getClientRects().length, at.offsetHeight < 24]; })], [stands, [true, 1, true]], `${JSON.stringify(change)} ${state} ${asks}: ${await window.innerText('#rule')}`);
+  }
+  await drawReal();
   await window.click('#agent');
   // The agent's "Default" stands there under the name of its model, and what is chosen shows without opening the list.
   await window.waitForSelector('#who:has-text("For complex work. Stand-in recommends it for your account.")');
@@ -1426,11 +1460,18 @@ try {
   await until(async () => { larger = await size(); return larger > before * 1.1; }, true);
   await window.evaluate(async () => { for (let n = 0; n < 3; n += 1) { document.getElementById('larger').click(); await new Promise((resolve) => { setTimeout(resolve, n * 60); }); } });
   await until(async () => await size() > larger * 1.15, true);
+  // The graphic takes another typeface where it stands, without coming in anew.
+  // What was changed just before is on it first.
+  await window.waitForTimeout(1500);
+  await graphicFrame().locator('#f0').evaluate(() => { window.sameStart = true; });
+  const chosenAt = Date.now();
   await window.selectOption('#typeface', 'JetBrains Mono');
   await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).fontFamily.includes('JetBrains Mono') && document.fonts.check('20px "JetBrains Mono"')), true);
+  console.log(`Another typeface was on the picture after ${Date.now() - chosenAt} ms`);
   // The check that follows an edit writes the graphic's own control panel anew.
   await until(async () => fs.readFileSync(path.join(strap, 'controlpanel.html'), 'utf8').includes('Anna Virtanen'), true);
   await window.waitForTimeout(500);
+  assert.equal(await graphicFrame().locator('#f0').evaluate(() => window.sameStart), true);
   await see('3 edited');
   await tune(strap);
   assert.equal(await window.isVisible('#notice'), false);
@@ -1767,7 +1808,8 @@ try {
   await say('Hello');
   await until(() => window.getAttribute('#auto', 'aria-checked'), 'false');
   assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
-  assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
+  assert.match(await window.innerText('#rule'), /No Auto here, so it asks/);
+  assert.match(await window.textContent('#rules'), /Stand-in has no Auto here, so it asks/);
   await see('7 no auto');
   await app.close();
   // The site cannot be reached, and Creator has a copy of its page from before.

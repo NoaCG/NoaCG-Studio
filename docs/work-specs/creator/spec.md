@@ -14,8 +14,8 @@ what should change, undoes a bad turn and hands the result to a production.
 ## Goal
 
 A desktop window with a chat, a canvas, the graphic's own controls, simple hand edits, undo and one
-clear way into Studio. The agent is the one the person already uses: Claude Code, Codex or
-Antigravity. It works with its own tools on real files.
+clear way into Studio. The agent is the one the person already uses: Codex or Antigravity. (Claude was a third until 2026-12-30. A program
+by somebody else may not run on a person's Claude plan, so what is said about it below is history.) It works with its own tools on real files.
 
 ## Owner requirements
 
@@ -55,7 +55,8 @@ Antigravity. It works with its own tools on real files.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
 - Add to Studio is one clear action with a summary first. It adds exactly what the summary showed, never
   duplicates by itself, and never updates a graphic in a published production. New graphics can be added to
-  one.
+  one. In the window, what goes to a rundown says Playout ("Add to Playout"), graphics alone go to "my
+  graphics", and the account is NoaCG.
 - Operator dashboards are a prototype and a test. The ordinary rundown stays as it is.
 - No public claim about speed or quality before the trials show it.
 
@@ -67,7 +68,7 @@ Where every idea for Creator stands, with the reasons for what is left out, is i
 - **New and small, on current `main`.** The branch `codex/noacg-creator` stays as a reference. Single
   parts may be brought over; the branch is never merged.
 - **ACP for all three agents** (Agent Client Protocol: an app talks to an agent program over its
-  standard input and output). Claude Code and Codex through their maintained adapters, Antigravity
+  standard input and output). Codex through its maintained adapter, Antigravity
   through its own support. The open source app [Gui](https://github.com/brijr/gui) (Apache-2.0)
   connects the same way. Code taken from it keeps its notice. Gui is not forked: most of it serves
   websites and phone apps.
@@ -568,8 +569,10 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   first message on the project stays with it until the person chooses another.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
-- **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
-  work ends. Before that the window says that the first version is on its way.
+- **No bare templates.** A new graphic comes on the picture when it is done: when the agent's work ends, or, of several
+  in one message, when the agent has looked at it and goes on with another. Until then it has a place of its own in
+  the row, with the drawing, and so has every message for a new graphic that waits. The person can go from one to the
+  other, and what they chose stays on the picture until all of it is done.
 - **Less thinking at a time.** One or two whole sentences, each long enough to read. All of it still opens afterwards.
 - **A spreadsheet for many values.** The agent offers one, makes it with the values that are there, connects it, and
   says what goes where. "Open" beside the table makes an Excel file of the person's own from it, in "Spreadsheets"
@@ -638,8 +641,7 @@ Three versions and upright video worked. The repairs after it:
 - **Fields as a table.** The control panel that NoaCG Studio writes shows rows of fields as a table with "Clear all" and
   "Undo clear". In Creator it has the whole width, and Play, Stop and Update stay in sight below it.
 - **Installing.** One Setup file for Windows, without administrator rights and without a signature, so Windows warns about it.
-  Anthropic's own part for Claude Code does not come with Creator: "Get it" in the list of agents fetches the fixed
-  version, about 1 MB. Codex and Antigravity need nothing more. The start tells when there is a newer version.
+  Codex and Antigravity need nothing more. The start tells when there is a newer version.
 - **The same test on Windows, 26 December.** An agent asked a second question instead of making the bracket: it now asks
   in one message and makes the graphic after the answer. Numbers typed into the Excel file got warning marks: the cells of
   number fields are numbers now, and a score is such a field. What was stopped before it had a graphic is named by the

@@ -33,13 +33,13 @@ Read the skill's references/setup.md. Install Node 20 or newer with npm and syst
 or Edge, then install the reviewed CLI:
 
 ~~~sh
-npm i -g @noacg/cli@0.27.0
+npm i -g @noacg/cli@0.28.0
 noacg --version
 noacg doctor
 ~~~
 
 The installed version must match this plugin version. If it differs, install the exact pin or
-use npx -y @noacg/cli@0.27.0 for each command. The maintained generator updates these pins with
+use npx -y @noacg/cli@0.28.0 for each command. The maintained generator updates these pins with
 cli/package.json. Explicit NOACG_URL selects a self-hosted deployment; NOACG_BROWSER selects
 a Chromium executable. Doctor diagnoses missing browser, deployment reachability and protocol.
 A managed organization can prohibit install or execution; its administrator must grant access.
@@ -64,7 +64,20 @@ needed; it costs a process and context in every enabled session.
 - Login opens a consent page and receives the answer on 127.0.0.1. A scoped key stays on this
   machine. Save and pack --save send graphics, including their field text, to the chosen deployment.
   Logout or NoaCG Settings revokes the key. Saving does not publish or take anything on air.
-- Separate bridge/caspar playout commands connect to servers the user selects. They require
+- With a key, the agent also reads the account's name, the working preferences, brands and favourites
+  set in NoaCG, and the user's productions when asked about them. `noacg operate` presses a
+  production's buttons only after the user allows it in NoaCG. It rehearses unless the user asks
+  for on air; then viewers see each press.
+- When the account has turned on "Allow NoaCG to use my data to improve NoaCG" (off by default), a
+  save also sends a short description of what the user asked for. NoaCG keeps it with the graphic
+  and a record of what became of it, as the privacy policy describes. When it is off, the skill tells
+  the agent to send none, and NoaCG keeps none.
+- `pack --share` sends a copy for review to the public Community packs shelf, only when the user asks
+  to share and accepts the licence.
+- `fonts add` downloads a font and its licence from fonts.googleapis.com, fonts.gstatic.com and
+  raw.githubusercontent.com. `sheet --check` with a Google Sheets link reads that spreadsheet.
+- `preview` serves a page on 127.0.0.1 until it is stopped, so the user can watch and adjust.
+- Separate bridge/caspar playout commands, and `companion`, connect to servers the user selects. They require
   separate setup and permission. The skill's authoring loop does not connect live hardware.
 
 The CLI sends no usage telemetry. [Privacy](https://noacg.studio/privacy),

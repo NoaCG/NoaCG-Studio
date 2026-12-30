@@ -81,3 +81,26 @@ export function cueWords(fields: readonly WordField[], cues: readonly CueValues[
   }
   return out;
 }
+
+/** `cueWords` that keeps each graphic's last answer and gives it again while its fields and every cue's
+ *  values are the same, so a click that changes no text reads no text. */
+export function keptCueWords(): (graphic: string, fields: readonly WordField[], cues: readonly CueValues[]) => Map<string, CueWords> {
+  const kept = new Map<string, { fields: readonly WordField[]; cues: readonly CueValues[]; words: Map<string, CueWords> }>();
+  return (graphic, fields, cues) => {
+    const last = kept.get(graphic);
+    if (last && last.fields === fields && sameCues(last.cues, cues)) return last.words;
+    // The values are copied: a caller may write into its own.
+    const words = cueWords(fields, cues);
+    kept.set(graphic, { fields, cues: cues.map((c) => ({ id: c.id, values: { ...c.values } })), words });
+    return words;
+  };
+}
+
+function sameCues(a: readonly CueValues[], b: readonly CueValues[]): boolean {
+  return a.length === b.length && a.every((c, i) => c.id === b[i].id && sameValues(c.values, b[i].values));
+}
+
+function sameValues(a: CueValues['values'], b: CueValues['values']): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && a[k] === b[k]);
+}

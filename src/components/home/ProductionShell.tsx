@@ -16,6 +16,9 @@ import {
 } from '../playoutKeys';
 import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
 import type { DashboardState } from './useDashboard';
+import { PanelBoundary } from '../PanelBoundary';
+import FirstTour from './FirstTour';
+import type { TourFacts } from './tourNotes';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
@@ -54,6 +57,7 @@ export default function ProductionShell({
   panelDialog,
   onPlayoutSettings,
   onView,
+  tour,
   onNormalize,
   onLinks,
   onLook,
@@ -96,10 +100,13 @@ export default function ProductionShell({
   onPanel?: () => void;
   /** The way into practice (home/PracticePage.tsx). Absent in a practice page. */
   practice?: { label: string; start: () => void };
+  /** What the first-time tour needs to know (home/tourNotes.ts); absent where it has no place: a dock,
+   *  the phone page, a practice. */
+  tour?: Omit<TourFacts, 'onPlayout'>;
   panelDialog?: React.ReactNode;
   onPlayoutSettings?: () => void;
   /** Setup › View settings (home/ViewSettingsDialog.tsx). */
-  onView?: () => void;
+  onView: () => void;
   /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
   onNormalize?: () => void;
   onLinks?: () => void;
@@ -172,6 +179,7 @@ export default function ProductionShell({
     nameEdits.flush();
     setRenaming(false);
   };
+  const [tourAsked, setTourAsked] = useState(0);
   const panelState = panelTone(panel);
   const chip = panelChip(panel);
 
@@ -384,6 +392,7 @@ export default function ProductionShell({
           onLook={onLook}
           onAgents={onAgents}
           onExport={onExport}
+          tour={tour && sub === null ? { blocked: tour.up ? 'When off air' : tour.unknown ? 'Checking what is on air' : null, start: () => setTourAsked((n) => n + 1) } : undefined}
         />
         {panelDialog}
         <button
@@ -407,6 +416,11 @@ export default function ProductionShell({
         </div>
       )}
       {agentBar}
+      {tour && (
+        <PanelBoundary name="first-tour" silent resetKey={tourAsked}>
+          <FirstTour asked={tourAsked} facts={{ ...tour, onPlayout: sub === null, cues: show.cues?.length ?? 0, team: !!show.teamId }} />
+        </PanelBoundary>
+      )}
       <main
         className="pd-body"
         data-view={dashboard?.view === 'dashboard' ? 'dashboard' : undefined}

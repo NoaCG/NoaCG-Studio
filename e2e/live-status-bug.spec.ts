@@ -9,7 +9,7 @@
 //
 // Every design on the live-bug type, every status state, on the catalog emit: Take, the state's
 // event, Out, Take. The second Take must read like the first, word and root classes both. The
-// operator's Status is set to a word that is NOT the Live word, so a fix that paints the Live
+// operator's Status is set to a word that is NOT the default, so a fix that paints the default
 // word over what the operator typed fails here too.
 
 import { test, expect } from '@playwright/test';
@@ -32,7 +32,7 @@ test('a second Take of every live status design reads like the first, from every
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const all = Object.values(CATALOG).flat() as { id: string; create: (o: object) => unknown }[];
-    const out: { design: string; state: string; first: Look; changed: Look; again: Look; edited: Look; liveWord: Look; updated: Look; afterUpdate: Look; snapped: Look; quick: Look; switched: Look }[] = [];
+    const out: { design: string; state: string; first: Look; changed: Look; again: Look; edited: Look; live: Look; liveWord: Look; updated: Look; afterUpdate: Look; snapped: Look; quick: Look; switched: Look }[] = [];
     for (const id of designs) {
       for (const state of states) {
         const frame = document.createElement('iframe');
@@ -51,7 +51,7 @@ test('a second Take of every live status design reads like the first, from every
           classes: doc.querySelector('.corner-bug')!.className,
           state: JSON.stringify((w.noacgMachineState() as { groups: Record<string, string> }).groups),
         });
-        // The operator's own Status: not the Live word, so painting the Live word over it fails.
+        // The operator's own Status: not the default word, so painting that over it fails.
         w.update({ f0: 'ON AIR' });
         w.play(); settle();
         const first = look();
@@ -66,17 +66,18 @@ test('a second Take of every live status design reads like the first, from every
         w.update({ f0: 'EN DIRECT' });
         w.play(); settle();
         const edited = look();
-        // Status set back to the Live word after the bug aired Live: the edit is the operator's,
-        // even though the text on screen did not change.
+        // Live shows the Status the operator typed, not a word of its own; and one typed after that,
+        // off air, is the next Take's.
         w.noacgDispatch(state); settle();
         w.noacgDispatch('live'); settle();
+        const live = look();
         w.stop(); settle();
         w.update({ f0: 'LIVE' });
         w.play(); settle();
         const liveWord = look();
         // An Update while a mode is on air (SPX resends every field) keeps the mode's word, and
         // airs an edited mode word at once; the Status it carried airs on the next Take.
-        const modeWordId = doc.querySelectorAll('.corner-bug-source')[states.indexOf(state) + 1].id;
+        const modeWordId = doc.querySelectorAll('.corner-bug-source')[states.indexOf(state)].id;
         w.noacgDispatch(state); settle();
         w.update({ f0: 'EN VIVO', [modeWordId]: 'REPRISE' });
         const updated = look();
@@ -97,7 +98,7 @@ test('a second Take of every live status design reads like the first, from every
         w.noacgDispatch(state);
         w.noacgDispatch(other); settle();
         const switched = look();
-        out.push({ design: id, state, first, changed, again, edited, liveWord, updated, afterUpdate, snapped, quick, switched });
+        out.push({ design: id, state, first, changed, again, edited, live, liveWord, updated, afterUpdate, snapped, quick, switched });
         frame.remove();
       }
     }
@@ -114,7 +115,9 @@ test('a second Take of every live status design reads like the first, from every
     expect(row.again, `${at}: Out then Take reads like the first Take`).toEqual(row.first);
     expect(row.edited.word, `${at}: a Status edited off air airs on the next Take`).toBe('EN DIRECT');
     expect(row.edited.classes, `${at}: ...with no status tag`).toBe('corner-bug');
-    expect(row.liveWord.word, `${at}: a Status set to the Live word stays the operator's`).toBe('LIVE');
+    expect(row.live.word, `${at}: Live brings the operator's Status back`).toBe('EN DIRECT');
+    expect(row.live.classes, `${at}: ...with the live tag`).toBe('corner-bug is-live');
+    expect(row.liveWord.word, `${at}: a Status edited after Live stays the operator's`).toBe('LIVE');
     expect(row.liveWord.classes, `${at}: ...with no status tag`).toBe('corner-bug');
     expect(row.updated.word, `${at}: an Update on air keeps the mode's own (edited) word`).toBe('REPRISE');
     expect(row.updated.classes, `${at}: ...and its look`).toBe(`corner-bug is-${row.state}`);

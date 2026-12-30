@@ -179,13 +179,22 @@
       "event": "removeMinute",
       "label": "−1 min",
       "order": 3,
-      "section": "Clock"
+      "section": "Clock",
+      "adjust": {
+        "f3": -1
+      },
+      "min": {
+        "f3": 1
+      }
     },
     {
       "event": "addMinute",
       "label": "+1 min",
       "order": 4,
-      "section": "Clock"
+      "section": "Clock",
+      "adjust": {
+        "f3": 1
+      }
     }
   ]
 }

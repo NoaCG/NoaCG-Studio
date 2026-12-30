@@ -221,6 +221,38 @@ test('+1 min and -1 min move a running countdown\'s time left and never restart 
   await expect(clock).toHaveText('0:00');
 });
 
+test('the minute buttons and the minutes box are one value, whichever is used first', async ({ page }) => {
+  await openControlPage(page, 'gt05', 'Control one length');
+  await page.getByTestId('add-entry').click();
+  const clock = page.frameLocator('iframe[title="Graphic preview"]').locator('.game-timer-clock');
+  const box = page.getByTestId('entry-field-f1');
+  const left = async () => (((await clock.textContent()) ?? '').trim().split(':').map(Number) as number[]).reduce((t, n) => t * 60 + n, 0);
+  // What the graphic counts in all is what the box says, less the few seconds already counted.
+  const agree = async (minutes: number) => {
+    await expect(box).toHaveValue(String(minutes));
+    await expect.poll(async () => Math.ceil(await left() / 60)).toBe(minutes);
+    expect(await left()).toBeGreaterThan(minutes * 60 - 40);
+  };
+  const press = (id: string) => page.getByTestId(id).click();
+  await press('control-play');
+  await expect(clock).toHaveText(/^2:5\d$/);
+  await press('control-event-addMinute');
+  await agree(4);
+  await box.fill('7');
+  await press('control-update');
+  await agree(7);
+  await press('control-event-addMinute');
+  await press('control-update');
+  await agree(8);
+  // A length typed and not sent stays off air: the press counts from what the graphic has.
+  await box.fill('3');
+  await press('control-event-removeMinute');
+  await agree(7);
+  await press('control-stop');
+  await press('control-play');
+  await agree(7);
+});
+
 test('presses made before the preview has loaded wait for it, in order (#4416)', async ({ page }) => {
   await openControlPage(page, 'gt05', 'Control other countdown');
   const other = new URL(page.url()).hash;

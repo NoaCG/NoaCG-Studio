@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// What stands on the canvas while an agent works, in the real window: a drawing until the first version is there,
-// which turns into it, and goes on around it until the agent is done. The stand-in agent waits for this test
+// What stands on the canvas while an agent works, in the real window: a drawing until the graphic is done, which
+// turns into it. Around a graphic that is only changed it goes on until the agent is done. The stand-in agent waits for this test
 // before each step. Needs a screen (on Linux: xvfb-run) and a browser for `noacg validate`.
 //   node test/window-building.mjs [folder for pictures]
 import assert from 'node:assert/strict';
@@ -74,30 +74,31 @@ try {
   await project('One', 'Work step by step on a lower third');
   await until(drawing('sketch'), true);
   assert.equal((await view()).building, 'dots');
-  assert.equal(await window.isVisible('#empty:has-text("as soon as it is ready")'), true);
+  assert.equal(await window.isVisible('#empty:has-text("shows here when it is done")'), true);
   await pause(1500);
   assert.equal(await moves('sketch'), true);
   await see('1a plan');
   step(1);
   await pause(2500);
   await see('1b write');
+  // The agent has looked at it once and works on: nobody is given half a graphic.
   step(2);
-  await until(drawing('picture'), true);
-  await see('1c the first version arrives');
-  await until(shows, true, 8);
-  await see('1d the first version');
-  // It goes on around the graphic, and what the agent changes there does not take the graphic away.
-  await until(drawing('picture'), true);
-  await pause(1500);
-  assert.equal(await moves('picture'), true);
-  await see('1e around it');
+  await until(async () => (await view()).show.tiles.map(({ state }) => state).join(), 'making');
+  await until(() => window.innerText('#strip .making'), 'Strap\nBeing made');
+  await pause(700);
+  assert.deepEqual([(await view()).graphics.length, await window.locator('#picture iframe').count(), await drawing('sketch')()], [0, 0, true]);
+  assert.equal(await moves('sketch'), true);
+  await see('1c still being made');
   step(3);
-  await pause(1500);
-  assert.equal(await shows(), true);
+  await pause(700);
+  assert.equal(await window.locator('#picture iframe').count(), 0);
   step(4);
-  await until(async () => (await view()).state, 'idle', 60);
-  await until(nothing, true);
-  await see('1f done');
+  await until(drawing('picture'), true, 60);
+  await see('1d it arrives');
+  await until(shows, true, 8);
+  await until(nothing, true, 12);
+  assert.equal(await window.locator('#strip button b[title=Done]').count(), 1);
+  await see('1e done');
 
   // A change keeps its drawing. A new graphic gets another one. While the agent waits for an answer nothing moves.
   await say('Work step by step on the colors');
@@ -107,9 +108,55 @@ try {
   await see('2 a change');
   step(4);
   await until(async () => (await view()).state, 'idle', 60);
+  await until(() => window.isVisible('#ready:has-text("Done")'), true);
+  await see('2a a change is done');
+
+  // A second graphic, and one more that waits for its turn. Each has a place, and the person goes from one to the other.
+  const place = (name) => window.locator(`#strip button:has-text("${name}")`);
+  const another = async (words) => { await window.click('#another'); await window.waitForSelector('#strip [aria-current]:has-text("New graphic")'); await say(words); };
+  await another('Work step by step on a scoreboard');
+  await until(drawing('sketch'), true);
+  assert.equal(await place('Being made').getAttribute('aria-pressed'), 'true');
+  await see('2b a second one');
+  await place('Strap').first().click();
+  await until(shows, true);
+  await until(() => place('Being made').count(), 1);
+  // The drawing is about the other one, and so is the word above the picture.
+  assert.equal(await nothing(), true);
+  await until(() => window.innerText('#state'), 'Stand-in is making “New graphic”');
+  await see('2c back at the first');
+  await place('Being made').click();
+  await until(drawing('sketch'), true);
+  assert.equal(await moves('sketch'), true);
+  step(2);
+  await until(async () => (await view()).show.tiles.some(({ state }) => state === 'making'), true);
+  assert.equal(await place('Being made').getAttribute('aria-pressed'), 'true');
+  assert.equal(await drawing('sketch')(), true);
+  await window.click('#another');
+  await window.fill('#message', 'Work step by step on a table');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('#strip .waits[aria-pressed=true]');
+  assert.equal(await window.isVisible('#empty:has-text("starts when the one before it is done")'), true);
+  assert.equal(await moves('sketch'), false);
+  await see('2d one that waits');
+  await place('Strap').first().click();
+  await until(shows, true);
+  // Only the one before it ends here, and what is on the picture stays there.
+  step(4);
+  await until(() => window.locator('#strip .waits').count(), 0, 60);
+  await until(() => window.locator('#strip img').count(), 2, 60);
+  assert.equal(await place('Strap').first().getAttribute('aria-pressed'), 'true');
+  await until(async () => (await view()).state, 'idle', 60);
+  await window.waitForSelector('#ready:has-text("is done")');
+  // Both that came meanwhile carry the mark until they are looked at.
+  assert.equal(await window.locator('#strip button b[title=Done]').count(), 2);
+  await see('2e done elsewhere');
+  await window.click('#ready button');
+  assert.equal(await window.isVisible('#ready'), false);
+  assert.equal(await place('Strap').first().getAttribute('aria-pressed'), 'false');
   await project('Two', 'Work step by step on a lower third and ask');
   await until(drawing('sketch'), true);
-  assert.equal((await view()).building, 'blocks');
+  assert.equal((await view()).building, 'dots');
   await pause(1500);
   await see('3a plan');
   step(1);
@@ -121,20 +168,18 @@ try {
   assert.equal(await moves('sketch'), false);
   await see('3c a question');
   await window.click('.question button:has-text("Red")');
-  if (await window.isVisible('.question.open button.first')) await window.click('.question.open button.first');
-  await until(shows, true, 12);
-  await see('3d the first version');
-  await pause(1500);
-  await see('3e around it');
+  await until(async () => (await view()).show.tiles.some(({ state }) => state === 'making'), true);
+  await see('3d it goes on');
   await window.click('#stop');
   await until(async () => (await view()).state, 'idle');
+  // What it left is shown then, and told as not finished.
+  await until(shows, true);
   await until(nothing, true);
-  assert.equal(await shows(), true);
 
   // The third. A stop before there is anything leaves the empty canvas as it was.
   await project('Three', 'Work step by step on a lower third');
   await until(drawing('sketch'), true);
-  assert.equal((await view()).building, 'draft');
+  assert.equal((await view()).building, 'blocks');
   await pause(2500);
   await see('4a plan');
   step(1);
@@ -146,7 +191,7 @@ try {
   assert.equal(await window.isVisible('#empty:has-text("Your graphics appear here.")'), true);
   await see('4c stopped');
   await say('Work step by step on a lower third');
-  await until(async () => (await view()).building, 'dots');
+  await until(async () => (await view()).building, 'draft');
   await window.emulateMedia({ reducedMotion: 'reduce' });
   await until(drawing('sketch'), true);
   await pause(1500);
@@ -159,10 +204,9 @@ try {
   await until(nothing, true);
   await see('6 settings');
   await window.click('#options button:has-text("Close")');
-  step(2);
-  await until(shows, true);
-  assert.equal(await nothing(), true);
   step(4);
+  await until(shows, true, 60);
+  assert.equal(await nothing(), true);
   await until(async () => (await view()).state, 'idle', 60);
   await until(async () => JSON.parse(fs.readFileSync(path.join(root, 'data', 'choices.json'), 'utf8')).building, false);
   assert.deepEqual(wrong, []);

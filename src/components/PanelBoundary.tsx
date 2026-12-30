@@ -21,6 +21,8 @@ interface Props {
   resetKey?: unknown;
   /** The note, when the panel's place needs one other than the default. */
   note?: string;
+  /** Draws nothing on a fault: for an extra nobody misses, over a page that is on air. */
+  silent?: boolean;
   children?: ReactNode;
 }
 
@@ -51,6 +53,7 @@ export class PanelBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.failed) {
+      if (this.props.silent) return null;
       return (
         <div className="panel-fault" role="alert" data-testid={`panel-fault-${this.props.name}`}>
           <span>{this.props.note ?? 'This panel stopped working.'}</span>

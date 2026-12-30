@@ -165,7 +165,7 @@ export const stillOld = (rundown, known, now) => known.filter(({ title, label, t
   && known.findIndex((one) => one.title === title && one.label === label && one.text === old) === at);
 
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
- *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
+ *  name. One that is not as it should be stays as it is, and "Add to Playout" says so. */
 export async function follow(project, change) {
   let next;
   try {
@@ -206,10 +206,11 @@ export function besides(rundown, apart = []) {
  * @param {object | null} rundown null for a project without a running order, or with one that cannot be read
  * @param {{ name: string, title: string }[]} graphics the ones that can be shown, in the order of their folders
  * @param {string[]} [bare] the folders of untouched starting templates
- * @returns {{ title: string, name?: string, state: 'made' | 'bare' | 'planned' }[]} `planned` has no folder yet
+ * @param {string[]} [making] the folders of those that an agent is making now
+ * @returns {{ title: string, name?: string, state: 'made' | 'making' | 'bare' | 'planned' }[]} `planned` has no folder yet
  */
-export function strip(rundown, graphics, bare = []) {
-  const tile = ({ name, title }) => ({ title: text(title), name, state: bare.includes(name) ? 'bare' : 'made' });
+export function strip(rundown, graphics, bare = [], making = []) {
+  const tile = ({ name, title }) => ({ title: text(title), name, state: making.includes(name) ? 'making' : bare.includes(name) ? 'bare' : 'made' });
   const named = unique((rundown?.cues ?? []).map(titleOf).filter(Boolean));
   return [
     ...named.flatMap((title) => {
@@ -433,7 +434,7 @@ const WORDS = {
   },
   http: ({ method, url, body }) => ({ to: url, take: `${method}${body ? `, with the text: ${body}` : ''}` }),
   midi: ({ port, type, channel, data1, data2, show }) => {
-    const to = port || 'MIDI output to choose in Studio';
+    const to = port || 'MIDI output to choose in Playout';
     if (type === 'show') {
       const what = show.cue ? `cue ${show.cue}${show.list ? ` of list ${show.list}` : ''}` : 'the desk\'s next cue';
       return { to, take: `Show Control: ${show.command}, ${show.command !== 'go' && !show.cue ? 'everything that runs' : what}, ${FORMAT[show.format]}, ${Number(show.device) === 127 ? 'every device' : `device ${show.device}`}` };

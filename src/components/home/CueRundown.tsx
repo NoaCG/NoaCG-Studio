@@ -37,7 +37,7 @@ import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } fro
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
 import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
-import { cueWords, wordFieldsOf, type CueWords, type WordField } from '../../control/cueWords';
+import { keptCueWords, wordFieldsOf, type CueWords, type WordField } from '../../control/cueWords';
 import { verbWords } from '../../control/panelFeedback';
 import { adjustedSays } from '../../control/cueAdjust';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
@@ -525,13 +525,14 @@ export default function CueRundown({
   /** The rail, and the list that scrolls inside it. */
   const rail = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const [wordsKept] = useState(keptCueWords);
   /** Every native cue of a graphic with its words, worked out once a render: they depend on each other. */
   const graphicWords = new Map<string, Map<string, CueWords>>();
   const wordsOfGraphic = (poolId: string): Map<string, CueWords> => {
     let words = graphicWords.get(poolId);
     if (!words) {
       const own = cues.filter((c) => c.sourceId === poolId && !isControlCue(c) && typedSummaryOf?.(c) == null);
-      words = cueWords(wordFields.get(poolId) ?? [], own.map((c) => ({ id: c.id, values: takeValues(c, viewOf(typed, c).values) })));
+      words = wordsKept(poolId, wordFields.get(poolId) ?? [], own.map((c) => ({ id: c.id, values: takeValues(c, viewOf(typed, c).values) })));
       graphicWords.set(poolId, words);
     }
     return words;
@@ -1088,7 +1089,7 @@ export default function CueRundown({
 
       {cues.length === 0 && (
         <p className="hint pd-cues-empty" data-testid="no-cues">
-          No cues yet. Add a graphic below, then add cues on it.
+          No cues yet. Add your first graphic below, and it appears here, ready to take on air.
         </p>
       )}
 

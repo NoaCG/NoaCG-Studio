@@ -36,7 +36,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Export" in this window. The noacg command is not signed in here on purpose, so do not try to.
-- The way to air, when the person needs it: "Export" at the top of this window, there "NoaCG Studio", sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated in the same place. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
+- The way to air, when the person needs it: "Export" at the top of this window, there "NoaCG", sign in, name the production, then "Open ... in Playout" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated in the same place. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
 - You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it.
 - A picture goes into a graphic with the "picture" command of the "noacg" tool, one of the person too: a large one gets smaller by it. One from an image model has the shape of the place that it fills, and never holds words, names or numbers: those are fields that stand live on top of it, easy to read also when another picture is behind them. A picture that can change during the show is a field of the type "filelist" with the "assetfolder" "./images/" and the "extension" "", so that the person picks one of the graphic's pictures under "Controls". For several topics make one graphic that holds a picture for each, all in one style, and give each topic a row of its own in "rundown.json" with its texts and its picture, such as "images/economy.webp". A picture that needs a source, such as the name of a photographer, gets a small field for it that shows nothing while it is empty.
 - When you cannot make the picture that is asked for, because your program has no image model or its limit is used up, make the graphic with a background that you draw in it, say plainly that this is a drawing and why, and that the person can add a picture of their own with the plus button beside the message.
@@ -58,7 +58,7 @@ const FIRST_ELSEWHERE = `You work in NoaCG Creator, a window for people who make
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
 - The person tries a graphic with the buttons under its picture: Play, Update, Continue and Stop. Call them that. This window saves a graphic as a ZIP in the format that it came in, with "Export".
-- When the person asks for a new graphic instead of a change, say that the plus button in the corner of the picture opens an empty canvas for it.
+- When the person asks for a new graphic instead of a change, say that the plus button after the last small picture opens an empty canvas for it.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -193,8 +193,9 @@ export class Conversation {
   #questions = [];
   #looks = null;
   /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
-   *  `from` the files, by name, that a graphic began with. */
+   *  `through` what it was done with, `from` the files, by name, that a graphic began with. */
   #newest = null;
+  #formed = [];
   #bare;
   #byHand;
   /** Whether a running order was there at some time in this message. */
@@ -217,6 +218,8 @@ export class Conversation {
   /** The graphics that an agent had changed when Creator was closed in the middle of it. */
   interrupted = [];
   #saving = Promise.resolve();
+  /** The disk did not take the last of what was said. */
+  #unsaved = false;
   #soon = null;
   #running = Promise.resolve();
   /** Ends the wait for an agent that is still starting. */
@@ -245,14 +248,16 @@ export class Conversation {
    * @param {() => { names: string[], elsewhere: Record<string, object> }} [options.known] the graphics by their folders, and those that were made elsewhere
    * @param {(name: string) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now, for the agent
    * @param {() => Promise<{ rules: string[], agreed: boolean }|null>} [options.house] the project's house rules as they are now
+   * @param {object[]} [options.unkept] what was said, when the disk did not take it as the project was closed
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, onChange = () => {} }) {
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
     Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
     this.#bare = new Set(bare);
     this.#byHand = byHand;
     this.#looks = new Looks(project);
-    try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
+    this.#unsaved = Boolean(unkept);
+    try { this.entries = unkept ?? JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
   }
 
@@ -383,6 +388,7 @@ export class Conversation {
     this.#by = agent.id;
     this.#set('starting');
     this.stopped = false;
+    this.#formed = [];
     this.#halt = Promise.withResolvers();
   }
 
@@ -516,6 +522,15 @@ export class Conversation {
    *  it starts from. Nobody needs to see those while it works. */
   isBegun(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
   get begun() { return this.#newest ? this.#graphics().filter((name) => this.isBegun(name)) : []; }
+  /** The new graphics of this message that are still being made: those that `isBegun`, and those that the agent looked at
+   *  and works on. One is through when the message is, or when the agent went on to another new one. While the last of
+   *  them is checked it is not through yet. */
+  get forming() { return this.#newest ? this.#graphics().filter((name) => !this.#newest.known.has(name) && !this.#newest.through.has(name)) : this.#formed; }
+  /** Whether a new graphic was asked for that the agent did not begin yet. */
+  get awaited() {
+    const said = this.state !== 'idle' && this.state !== 'checking' && this.entries.find(({ id }) => id === this.asked);
+    return Boolean(said) && Boolean(said.fresh || !this.#graphics().length) && !this.forming.length && !this.#newest?.through.size;
+  }
   /** The starting templates that nobody touched, also from earlier messages. They are not made yet. */
   get bare() { return this.#graphics().filter((name) => this.#bare.has(name)); }
 
@@ -572,6 +587,14 @@ export class Conversation {
       this.#newest.own.add(name);
       void this.#keepWithout([name]).catch(() => { /* the next change keeps it */ });
     }
+  }
+
+  /** The agent changed these files: the other new graphics that it had looked at are through. */
+  #goesOn(changed) {
+    // A command that was stopped can end after its message did.
+    if (!this.#newest) return;
+    const name = changed.length && this.forming.find((one) => { const folder = placeOf(this.project, one) + path.sep; return changed.some((file) => file.startsWith(folder) && isSource(path.basename(file))); });
+    if (name) for (const one of this.#newest.own) if (one !== name) this.#newest.through.add(one);
   }
 
   async stop() {
@@ -667,7 +690,8 @@ export class Conversation {
     const first = await news();
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
-    this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };
+    this.#newest = { known: new Set(this.#graphics()), own: new Set(), through: new Set(), from: new Map() };
+    this.#formed = [];
     this.#said = 0;
     let end = 'stopped';
     let listed = false;
@@ -705,6 +729,7 @@ export class Conversation {
       }
     }
     if (this.#newest) this.#starts(this.#touched());
+    this.#formed = this.forming;
     this.#newest = null;
     this.#ruled ||= Boolean((await this.#rules())?.rules.length);
     this.#set('checking');
@@ -903,16 +928,20 @@ export class Conversation {
   /** Whether this agent never heard how to work with the NoaCG tools. */
   #untold({ id }) { return !this.sessions[id] || this.sessions[id].untold === true; }
 
+  /** What goes along with the next message, because the window was closed before it was answered. That can have happened
+   *  before the agent got it at all, also twice in a row. Nothing that was taken back or belongs to an earlier conversation. */
+  get unanswered() {
+    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
+    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
+    return this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+  }
+
   /** What the agent cannot know by itself. */
   async #news(agent, first) {
     const known = this.sessions[agent.id];
     const last = this.entries.findLast((entry) => entry.type === 'done');
     const back = this.history.isUndone(last?.kept);
-    // The window can have been closed before the agent got a message at all, also twice in a row. So what was asked is
-    // told once more, but nothing that was taken back or belongs to an earlier conversation.
-    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
-    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
-    const asked = this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+    const asked = this.unanswered;
     const again = asked && `The person had asked for this:\n${asked}`;
     if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first, again && `From Creator: this window was closed before the last message was done. ${again}`].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
@@ -972,6 +1001,7 @@ export class Conversation {
       const own = this.#session?.pictures ?? null;
       this.#looks.hear(event.call, { at, changed, made: madeAt(event.call, this.project, at, own), own, assets: [...now.keys()] });
       this.#grows(event.call, now);
+      this.#goesOn(changed);
       if (!reads && this.#newest) { this.#starts(now); this.#ordered ||= now.has(path.join(this.project, RUNDOWN)); }
       if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
@@ -1077,9 +1107,21 @@ export class Conversation {
   #save() {
     clearTimeout(this.#soon);
     this.#soon = null;
-    const saved = this.#saving.then(() => writeWhole(this.file, JSON.stringify(this.entries)));
+    const saved = this.#saving.then(async () => {
+      this.#unsaved = true;
+      await writeWhole(this.file, JSON.stringify(this.entries));
+      this.#unsaved = false;
+    });
     this.#saving = saved.catch(() => {});
     return saved;
+  }
+
+  /** Tries once more what the disk did not take.
+   *  @returns {Promise<boolean>} whether everything that was said is on it */
+  async keep() {
+    await this.#saving;
+    if (this.#soon || this.#unsaved) await this.#save().catch(() => {});
+    return !this.#unsaved;
   }
 
   #graphics() { return this.known().names; }

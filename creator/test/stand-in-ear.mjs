@@ -13,13 +13,15 @@ export class StandInEar {
     const file = path.join(this.root, 'say.txt');
     if (['end', 'broken'].includes(fs.readFileSync(file, { encoding: 'utf8', flag: 'a+' }))) { fs.writeFileSync(file, ''); return this.then(); }
     const there = (name) => fs.existsSync(path.join(this.root, name));
-    // At the end the last words take a moment.
-    setTimeout(() => {
+    // At the end the last words take a moment, and with `held` as long as that file is there.
+    const answer = () => {
       if (this.over) return;
+      if (end && there('held')) return void setTimeout(answer, 50);
       const words = end || (this.#sounds > 3 && this.#sounds % 10 === 0) ? fs.readFileSync(file, { encoding: 'utf8', flag: 'a+' }) : '';
       if (words) { fs.writeFileSync(file, ''); this.hear({ of, words }); }
       this.hear({ of, heard: true, talking: true, done: end === true });
       if (end) this.#sounds = 0;
-    }, !end || there('fast') ? 0 : there('slow') ? 5000 : 700);
+    };
+    setTimeout(answer, !end || there('fast') ? 0 : 700);
   }
 }

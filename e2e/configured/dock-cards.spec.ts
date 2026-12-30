@@ -332,6 +332,8 @@ test('a dock whose copy is from before the publish takes nothing until it knows,
   await expect.poll(() => plays(air), { timeout: 30_000 }).toBe('1');
   await scoreRow(dock).getByTestId('dock-out').click();
   await expect(goalOf(dock)).toBeDisabled({ timeout: 30_000 });
+  // The dock reads its records again now and then, and a read under way must not fail the test as its page goes.
+  await dock.unrouteAll({ behavior: 'ignoreErrors' });
   await dock.context().close();
 
   // The read fails: open, with the reason; asked again, it finds the show and says what the Take was.
@@ -375,6 +377,7 @@ test('a dock whose copy is from before the publish takes nothing until it knows,
   signNow();
   await expect(cut.getByTestId('dock-unpublished')).toBeVisible({ timeout: 30_000 });
   await expect(scoreRow(cut).getByTestId('dock-take')).toBeEnabled();
+  await cut.unrouteAll({ behavior: 'ignoreErrors' });
   await cut.context().close();
   await air.context().close();
 });

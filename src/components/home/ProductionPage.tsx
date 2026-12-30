@@ -352,6 +352,7 @@ import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
 import { multiviewCards, multiviewMode, outdatedPoses, outMoved, outRows, poseClock } from '../../control/multiview';
 import { composeDocument } from '../../preview/composeDocument';
+import { keptDocuments } from '../../preview/keptDocument';
 import { previewCompanions } from '../../control/previewScene';
 import { isBackendConfigured } from '../../backend/config';
 import { partialWritesOn } from '../../backend/partialWrites';
@@ -432,7 +433,7 @@ import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
-import { pictureMode, pictureTrial, setPictureMode } from '../../model/pictureTrial';
+import { offerPicture, pictureOffered } from '../../model/pictureChoice';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
@@ -940,6 +941,8 @@ interface PoolMachine extends ControlsMachine {
   /** An imported OGraf package's declared step count when it has steps to go to (-1: only it knows). */
   steps: number | null;
 }
+/** The machine of no graphic. */
+const NO_MACHINE: Pick<PoolMachine, 'buttons' | 'legality' | 'resetTo' | 'stateNames'> = { buttons: [], legality: {}, resetTo: null, stateNames: {} };
 
 /** The steps an operator can go to on an imported package, or null: none declared, one held step, or
  *  a graphic of ours, whose steps are its state machine's. */
@@ -1104,7 +1107,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
   const bookAir = useCallback(() => bookAirRef.current(), []);
-  const [picture, setPicture] = useState(pictureMode);
+  const [picture, setPicture] = useState(pictureOffered);
   const [normalizeOpen, setNormalizeOpen] = useState(false);
   const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
@@ -2096,6 +2099,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     expected: expectedOutputs,
     stamp: readyStamp,
     scenes: publishedScenesAt,
+    updating: prepareFlow.phase === 'preparing',
     onForget: forgetOutput,
   });
   /** WHAT THIS PAGE HAS SEEN THE PUBLISHED OUTPUT RUN, for the own-reader gate (C6): the payload's
@@ -3813,21 +3817,54 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     () => (previewGraphic ? templateForSavedGraphic(previewGraphic, library) : null),
     [previewKey, library],
   );
+  const [previewDocument] = useState(() => keptDocuments((template: SpxTemplate) => composeDocument(template, { liveControl: true })));
   const previewDoc = useMemo(
-    () => (previewTemplate ? composeDocument(previewTemplate, { liveControl: true }) : ''),
-    [previewTemplate],
+    () => (previewTemplate ? previewDocument(previewTemplate) : ''),
+    [previewTemplate, previewDocument],
   );
   /* eslint-enable react-hooks/exhaustive-deps */
+  const pool = show?.graphics;
+  // The name too: the machines below are found by it, and a rename keeps `savedAt`.
+  const poolResolutionKey = (pool ?? []).map((g) => `${g.id}:${g.savedAt}:${g.name}`).join('|');
+  /**
+   * EVERY POOL GRAPHIC'S MACHINE, not just the selected one.
+   *
+   * The ⚡ block below reads one graphic — the cue in the editor — because that is what an action
+   * acts on. The activity feed names whichever graphic a row is for, so the whole pool is parsed
+   * here, once per resolution, and a pick reads its graphic from it. Keyed by NAME because that is
+   * the routing key the log, `staged` and `live` use, and a Map because a pool graphic's name is
+   * somebody's typed text.
+   */
+  const poolMachines = useMemo(() => {
+    const out = new Map<string, PoolMachine>();
+    for (const g of pool ?? []) {
+      const tpl = templateForSavedGraphic(g, library);
+      // `js` rides along for the Next verb, which asks the same machine whether a press would
+      // move anything (`canAdvance`). The rest is what a PINNED block of this graphic draws and
+      // greys by (home/LiveControls.tsx), read from the same template the editor reads.
+      const buttons = graphicButtons(eventButtons(tpl.js), tpl);
+      out.set(g.name, {
+        buttons,
+        js: tpl.js,
+        descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
+        path: continueEvents(tpl.js),
+        legality: eventLegality(tpl.js),
+        openers: eventOpeners(tpl.js),
+        foreign: declaredForeign(tpl.ograf),
+        resetTo: resetTarget(tpl.js),
+        stateNames: machineStateNames(tpl.js),
+        steps: packageSteps(tpl),
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poolResolutionKey, library]);
   // The machine's side of the selected graphic (docs/CONTROL_LAYER.md): its ⚡ buttons, the
-  // structural guard they grey by, and the first step ⟲ Reset snaps it to. All parsed
-  // from the same live template the editor's fields come from, so the panel can never describe
-  // a different graphic than the fields do. Empty on a template with no explicit machine.
-  const events = useMemo(() => (editorTemplate ? graphicButtons(eventButtons(editorTemplate.js), editorTemplate) : []), [editorTemplate]);
-  const legality = useMemo(() => (editorTemplate ? eventLegality(editorTemplate.js) : {}), [editorTemplate]);
-  const resetTo = useMemo(() => (editorTemplate ? resetTarget(editorTemplate.js) : null), [editorTemplate]);
-  // The NAMES for the chip come from their own resolver: a machine-less graphic's `enter` still
-  // has to read "Enter" (controlModel.ts says why).
-  const stateNames = useMemo(() => (editorTemplate ? machineStateNames(editorTemplate.js) : {}), [editorTemplate]);
+  // structural guard they grey by, and the first step ⟲ Reset snaps it to. Read from the same copy the
+  // editor's fields come from, so the panel can never describe a different graphic than the fields do.
+  // Empty on a template with no explicit machine. The NAMES for the chip come from their own resolver:
+  // a machine-less graphic's `enter` still has to read "Enter" (controlModel.ts says why).
+  const { buttons: events, legality, resetTo, stateNames } = (poolGraphic && poolMachines.get(poolGraphic.name)) ?? NO_MACHINE;
   /** What a cue's live candidate puts on PREVIEW: its resolved values, or its fields blank while
    *  it is not ready, so a preview never shows another candidate's values, or a stale prepared one. */
   const candidateOverlay = (cue: ShowCue): Record<string, string> => {
@@ -3897,8 +3934,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    * A cue that is not this shape is LETTERBOXED into it below, which is what the /output
    * renderer has always done with the same payload.
    */
-  const pool = show?.graphics;
-  const poolResolutionKey = (pool ?? []).map((g) => `${g.id}:${g.savedAt}`).join('|');
   const stage = useMemo(
     () =>
       productionStage((pool ?? []).map((g) => templateForSavedGraphic(g, library))),
@@ -4136,38 +4171,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, library, stage, measurer, resolved, boxesAhead, phone]);
 
-  /**
-   * EVERY POOL GRAPHIC'S MACHINE, not just the selected one.
-   *
-   * The ⚡ block above reads one graphic — the cue in the editor — because that is what an action
-   * acts on. The activity feed names whichever graphic a row is for, so the whole pool is parsed
-   * here, once per resolution. Keyed by NAME because that is the routing key the log, `staged` and `live` use, and
-   * a Map because a pool graphic's name is somebody's typed text.
-   */
-  const poolMachines = useMemo(() => {
-    const out = new Map<string, PoolMachine>();
-    for (const g of pool ?? []) {
-      const tpl = templateForSavedGraphic(g, library);
-      // `js` rides along for the Next verb, which asks the same machine whether a press would
-      // move anything (`canAdvance`). The rest is what a PINNED block of this graphic draws and
-      // greys by (home/LiveControls.tsx), read from the same template the editor reads.
-      const buttons = graphicButtons(eventButtons(tpl.js), tpl);
-      out.set(g.name, {
-        buttons,
-        js: tpl.js,
-        descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
-        path: continueEvents(tpl.js),
-        legality: eventLegality(tpl.js),
-        openers: eventOpeners(tpl.js),
-        foreign: declaredForeign(tpl.ograf),
-        resetTo: resetTarget(tpl.js),
-        stateNames: machineStateNames(tpl.js),
-        steps: packageSteps(tpl),
-      });
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [poolResolutionKey, library]);
   const selfClearingSpecs = useMemo(() => selfClearing([...poolMachines].map(([key, m]) => ({ key, js: m.js }))), [poolMachines]);
   selfClearingRef.current = selfClearingSpecs;
   poolButtonsRef.current = new Map([...poolMachines].map(([name, m]) => [name, m.buttons]));
@@ -6970,7 +6973,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  outputs they speak for, which leave the generic Outputs list. */
   const scenePresence = sceneWatchJoined ? 'joined' : livePresence.status === 'joined' ? 'joining' : livePresence.status;
   const scenePanel = show.obsScenes
-    ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, publishedScenes: publishedScenesAt, now })
+    ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, publishedScenes: publishedScenesAt, updating: prepareFlow.phase === 'preparing', now })
     : null;
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
@@ -7826,9 +7829,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onPanel={inStudio ? () => setPanelOpen(true) : undefined}
       practice={inStudio && !dock ? { label: hostedSlug ? 'Practise a copy' : 'Practice', start: () => void practise() } : undefined}
       agentBar={<>{practised !== null && <PracticeBand onEnd={() => void endThisPractice()} />}<AgentBar pass={agentPass} /></>}
+      tour={inStudio && !compact && !runsOnly ? {
+        up: airHeldRef.current || graphicsOnAir.size > 0 || unnamedSlots(serverOwnership).size > 0,
+        unknown: !airKnown.current || cues.some((c) => isServerCue(c) && !bridgeOk && !(bridgeAnswers && answersForItself(c, playoutItemFor))),
+        reaches: started || playoutSystemOn || cues.some((c) => !isGraphicCue(c)),
+      } : undefined}
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
-      onView={pictureTrial ? () => setViewOpen(true) : undefined}
+      onView={() => setViewOpen(true)}
       onPlayoutSettings={playoutSystemOn && inStudio ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -8772,9 +8780,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         </PanelBoundary>
       )}
       {viewOpen && (
-        <ViewSettingsDialog picture={picture} onClose={() => setViewOpen(false)} onPicture={(mode) => {
-          setPictureMode(mode);
-          setPicture(mode);
+        <ViewSettingsDialog picture={picture} onClose={() => setViewOpen(false)} onPicture={(offer) => {
+          offerPicture(offer);
+          setPicture(offer);
         }} />
       )}
       {playoutSettingsOpen && inStudio && (

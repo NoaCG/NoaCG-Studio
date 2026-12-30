@@ -33,3 +33,10 @@ test('pictures elsewhere and text under docs/ are not this check\'s business', (
     'docs/tutorials/template-library/lower-third.svg',
   ]) assert.ok(!refused(file), file);
 });
+
+test('two modules that differ only in case are refused, for a Mac or Windows imports the wrong one', () => {
+  const problems = (...files) => treeShapeProblems(files).length;
+  assert.equal(problems('src/home/FirstTour.tsx', 'src/home/firstTour.ts'), 1);
+  assert.equal(problems('src/home/FirstTour.tsx', 'src/home/FirstTour.css', 'src/home/tourNotes.ts', 'src/firstTour.ts'), 0);
+  assert.equal(problems('src/run.ts', 'src/run.test.ts', 'src/run.mjs'), 0);
+});
