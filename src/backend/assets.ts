@@ -224,8 +224,8 @@ export const FILES_AT_ONCE = 6;
  *
  * Each different picture and font is asked for ONCE, and its answer serves every record that uses it:
  * a library is a few files in many places, and asked for one after another, place by place, twelve
- * files took over half a minute on a slow network. A file that failed fails each record that uses it,
- * and no other. Sounds are asked for as each record is filled in, only when this device lacks one, and
+ * files took over half a minute on a slow network. A file that failed twice fails each record that uses
+ * it, and no other. Sounds are asked for as each record is filled in, only when this device lacks one, and
  * count in FILES_AT_ONCE.
  *
  * The request that finds the cloud silent (`stopsRead`) stops the queue: nothing is asked after it, and
@@ -260,7 +260,9 @@ export async function rehydrateMany(
   const keys = new Set(bodies.flatMap((body) => storedNodes(withoutPrevious(body)?.graphic ?? body).map(nodeKey)));
   const files = new Map<string, { data: string | null } | { error: unknown }>();
   await Promise.all([...keys].map(async (key) => {
-    files.set(key, await ask(key).then((data) => ({ data }), (error: unknown) => ({ error })));
+    // One brief failure would hold back every record that uses the file, so it is asked for once more.
+    const answer = ask(key).catch((error: unknown) => (stopsRead(error) ? Promise.reject(error) : ask(key)));
+    files.set(key, await answer.then((data) => ({ data }), (error: unknown) => ({ error })));
   }));
   const filled: ({ body: unknown } | { error: unknown })[] = [];
   for (const body of bodies) {

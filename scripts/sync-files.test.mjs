@@ -10,7 +10,13 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import './lib/tsResolve.mjs';
+import { fakeIndexedDb } from './lib/fakeIndexedDb.mjs';
 
+// The store of sounds this device has.
+globalThis.window = new EventTarget();
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 };
+globalThis.indexedDB = fakeIndexedDb().indexedDB;
+globalThis.BroadcastChannel = undefined;
 const assets = await import('../src/backend/assets.ts');
 const { rehydrateMany, FILES_AT_ONCE, STORAGE_SENTINEL } = assets;
 
@@ -57,7 +63,15 @@ test('a file that failed fails each record that uses it and no other; one that i
   assert.equal(two.body.a.data, bytes('u/ok'));
   assert.equal(three.body.a.data, '');
   assert.match(four.error.message, /503/);
-  assert.equal(b.asked.filter((k) => k === 'u/bad').length, 1);
+  assert.equal(b.asked.filter((k) => k === 'u/bad').length, 2, 'asked for once more, not once for each record');
+});
+
+test('a file that failed only for a moment fails no record', async () => {
+  let first = true;
+  const b = bucket((key) => { if (key === 'u/p1' && first) { first = false; throw new Error('503'); } return bytes(key); });
+  const filled = await rehydrateMany([{ a: file('p1') }, { a: file('p1') }], b.download, stopsRead, noTurn);
+  assert.deepEqual(filled.map((f) => f.body?.a.data), [bytes('u/p1'), bytes('u/p1')]);
+  assert.equal(b.asked.length, 2);
 });
 
 test('a cloud that stops answering is asked nothing more: what waited fails with the same error, what came is kept', async () => {
@@ -102,7 +116,8 @@ function provider({ answer, session, account = 'me' }) {
   const stubs = {
     './supabase': { getSupabase: async () => client, isNotAnswered: stopsRead },
     './storage': { toStoredRecord: (kind, id, body) => ({ kind, id, updatedAt: body.updatedAt, deleted: false, body }) },
-    './assets': assets,
+    // Node has no FileReader.
+    './assets': { ...assets, blobToDataUrl: async (blob) => `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}` },
     './partialWrites': { laterTask: noTurn },
     './unitPatch': {},
     '../model/id': {},
@@ -120,7 +135,7 @@ test('a file that is gone reads as blank for the account that owns it', async ()
   assert.equal(filled.record.updatedAt, 'v1');
 });
 
-test('"not found" blanks nothing when the session lapsed, came back, changed account, or was refreshed meanwhile', async () => {
+test('"not found" blanks nothing when the session was not held throughout; a session that is back gets the file', async () => {
   for (const [before, after] of [
     [null, null],
     [held('t1'), null],
@@ -129,10 +144,16 @@ test('"not found" blanks nothing when the session lapsed, came back, changed acc
     [held('t1'), held('t2')],
     [held('x', 'somebody else'), held('x', 'somebody else')],
   ]) {
-    let answered = false;
-    const p = provider({ answer: () => { answered = true; return NOT_FOUND; }, session: () => (answered ? after : before) });
+    let answered = 0;
+    const signedIn = () => (answered ? after : before)?.user.id === 'me';
+    const p = provider({
+      answer: () => { const found = answered > 0 && signedIn(); answered += 1; return found ? { data: new Blob(['x'], { type: 'image/png' }), error: null } : NOT_FOUND; },
+      session: () => (answered ? after : before),
+    });
     const [filled] = await p.withFiles([record('g', { a: file('x') })]);
-    assert.match(String(filled.error?.message), /session changed/, JSON.stringify([before, after]));
+    const what = JSON.stringify([before, after]);
+    if (after?.user.id === 'me') assert.equal(filled.record?.body.a.data, 'data:image/png;base64,eA==', what);
+    else assert.match(String(filled.error?.message), /session changed/, what);
   }
 });
 
@@ -194,7 +215,7 @@ test('a pass fills its records without reading one twice, and owes only the ones
   assert.deepEqual([...local.all.keys()].sort(), ['a', 'c', 'd']);
   assert.equal(local.all.get('c').body.f.data, bytes('u/ok'));
   assert.deepEqual(e.meta().pendingPull, ['graphic:b']);
-  assert.deepEqual(b.asked.sort(), ['u/bad', 'u/ok']);
+  assert.deepEqual(b.asked.sort(), ['u/bad', 'u/bad', 'u/ok']);
   broken = false;
   const second = await e.runSync(local, remote);
   assert.deepEqual({ pulled: second.pulled, conflicts: second.conflicts }, { pulled: 1, conflicts: 0 });
@@ -204,7 +225,8 @@ test('a pass fills its records without reading one twice, and owes only the ones
 
 test('a conflict whose winner cannot be completed waits whole, beside a plain pull of the same file', async () => {
   const e = engine();
-  const b = bucket(() => { throw new Error('503'); });
+  let broken = true;
+  const b = bucket((key) => { if (broken) throw new Error('503'); return bytes(key); });
   const local = side([graphic('g', at(-60))]);
   const remote = cloud([graphic('g', at(-60))], b);
   await e.runSync(local, remote);
@@ -215,7 +237,40 @@ test('a conflict whose winner cannot be completed waits whole, beside a plain pu
   assert.equal(result.conflicts, 0);
   assert.deepEqual([...local.all.values()].map((r) => r.body.name), ['mine'], 'nothing written, no copy');
   assert.deepEqual([...e.meta().pendingPull].sort(), ['graphic:g', 'graphic:p']);
-  assert.equal(b.asked.length, 1);
+  assert.equal(b.asked.length, 2, 'the file they share, and once more');
+  broken = false;
+  const next = await e.runSync(local, remote);
+  assert.equal(next.conflicts, 1);
+  assert.deepEqual([...local.all.values()].map((r) => [r.body.name, r.body.f?.data]).sort(), [['mine (conflicted copy)', undefined], ['p', bytes('u/bad')], ['theirs', bytes('u/bad')]].sort(), 'both versions kept, once each');
+  assert.deepEqual(e.meta().pendingPull ?? [], []);
+});
+
+test('a record deleted elsewhere after it was fetched is written as fetched, and the next pass takes it away, no copy', async () => {
+  const e = engine();
+  let remote;
+  const b = bucket((key) => { remote.all.set('g', { ...graphic('g', at(5)), deleted: true }); return bytes(key); });
+  const local = side([]);
+  remote = cloud([graphic('g', at(-5), { f: file('x') })], b);
+  await e.runSync(local, remote);
+  assert.equal(local.all.get('g').deleted, false);
+  const next = await e.runSync(local, remote);
+  assert.deepEqual({ deleted: local.all.get('g').deleted, conflicts: next.conflicts, size: local.all.size }, { deleted: true, conflicts: 0, size: 1 });
+});
+
+test('an edit made after a file failed is kept beside the version that is still owed', async () => {
+  const e = engine();
+  let broken = true;
+  const b = bucket((key) => { if (broken) throw new Error('503'); return bytes(key); });
+  const local = side([graphic('g', at(-60))]);
+  const remote = cloud([graphic('g', at(-60))], b);
+  await e.runSync(local, remote);
+  remote.all.set('g', graphic('g', at(1), { f: file('x'), name: 'theirs' }));
+  await e.runSync(local, remote);
+  local.all.set('g', graphic('g', at(2), { name: 'mine' }));
+  broken = false;
+  const next = await e.runSync(local, remote);
+  assert.equal(next.conflicts, 1);
+  assert.deepEqual([...local.all.values()].map((r) => r.body.name).sort(), ['mine (conflicted copy)', 'theirs']);
 });
 
 test('the version that was fetched is written, and a newer one saved meanwhile comes with the next pass, no copy', async () => {
@@ -256,4 +311,13 @@ test('without `withFiles` a record is read whole, and one that is gone by then i
   assert.equal(result.pulled, 0);
   assert.equal(local.all.size, 0);
   assert.deepEqual(e.meta().pendingPull, ['graphic:g']);
+});
+
+test('a sound this device has is not fetched; a missing one is, and one that is gone or refused keeps its reference', async () => {
+  const { rememberSound } = await import('../src/assets/soundAssets.ts');
+  const here = await rememberSound({ path: 'goal.wav', data: new Blob(['goal'], { type: 'audio/wav' }) });
+  const b = bucket((key) => { if (key === 'u/audio-b') throw new Error('403'); return null; });
+  const [{ body }] = await rehydrateMany([{ sounds: [{ ...here, storageKey: 'u/goal' }, sound('a'), sound('b')] }], b.download, stopsRead, noTurn);
+  assert.deepEqual(b.asked.sort(), ['u/audio-a', 'u/audio-b']);
+  assert.deepEqual(body.sounds.map((s) => s.storageKey), ['u/goal', 'u/audio-a', 'u/audio-b']);
 });

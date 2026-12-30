@@ -447,7 +447,7 @@ export class SupabaseProvider implements StorageProvider {
    *  refresh, or another account's than the one whose library is open. */
   private async heldToken(sb: SupabaseClient): Promise<string | null> {
     const session = await sb.auth.getSession().then(({ data }) => data.session, () => null);
-    if (!session || (this.options.onlyInto && this.options.onlyInto() !== session.user.id)) return null;
+    if (!session || (this.options.onlyInto && this.options.onlyInto() !== session.user?.id)) return null;
     return session.access_token;
   }
 
