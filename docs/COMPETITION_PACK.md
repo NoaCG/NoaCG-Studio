@@ -232,8 +232,10 @@ in the list (`litRowJs`, #4753, #4759).
   field changes. The light then follows the competitor who stood there. If that one leaves the list,
   nobody is lit. If its name was corrected, or the whole list replaced, the light stays at the place.
   A number past either end lights the row at that end, and a place without a team lights nobody.
-- **An output loaded while a number is lit** asks the number again, so after an overtake it can light
-  somebody else than the outputs that stayed up. Use the name when the order changes on air.
+- **An output loaded while a number is lit** is told whom the number had found (`lit`, beside the
+  machine's position in the report) and lights the same competitor as the outputs that stayed up
+  (#4760). The PROGRAM picture and PREVIEW are told the same. A graphic added before that repair asks
+  the number again, so after an overtake it can light somebody else; its name does not.
 
 **The box** (`src/control/litNames.ts`) offers the names of the list in Studio, on the exported
 control panel and in the exported show controller. − and + write the name before and after, round at

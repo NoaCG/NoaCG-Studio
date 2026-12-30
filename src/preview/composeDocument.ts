@@ -1097,7 +1097,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       try {
         window.noacgSnap && window.noacgSnap(
           msg.assignments || null,
-          { timers: msg.timers !== false, awards: msg.awards }
+          { timers: msg.timers !== false, awards: msg.awards, lit: msg.lit }
         );
       } catch (e) {}
       /* A countdown goes on from where it was, never from its full length (#4174). */

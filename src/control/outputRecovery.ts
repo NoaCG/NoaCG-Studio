@@ -237,19 +237,24 @@ export function reportedTyped(report: { state?: unknown } | null | undefined): {
   return { typed, steps: wholeSteps(steps) ?? 0, on: on === true };
 }
 
+const plainObject = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
 /** The boot's visual half from a report: its pose, and beside it a score board's latched scoring
  *  rows (`awards`, figure group -> the field that scored, #1908), so the rebuilt output lights the
- *  team the one that stayed up shows, and a countdown's count (`count`, #4174), so it goes on from
- *  where it was. Null when the report has no pose. Only string entries of a
- *  plain object are kept; the graphic's own runtime checks each names a figure. */
-export function reportedSnap(report: { state?: unknown } | null | undefined): { t: 'snap'; snap: Record<string, string>; awards?: Record<string, string>; count?: CountState } | null {
-  const state = report?.state as { groups?: unknown; awards?: unknown; count?: unknown } | null | undefined;
+ *  team the one that stayed up shows, whom a lit row's number found (`lit`, #4760), so the same
+ *  competitor is lit, and a countdown's count (`count`, #4174), so it goes on from where it was. Null
+ *  when the report has no pose. Only string entries of `awards` are kept, and the graphic's own
+ *  runtime checks each names a figure; `lit` is any plain object, whose shape that runtime checks. */
+export function reportedSnap(report: { state?: unknown } | null | undefined): { t: 'snap'; snap: Record<string, string>; awards?: Record<string, string>; lit?: Record<string, unknown>; count?: CountState } | null {
+  const state = report?.state as { groups?: unknown; awards?: unknown; lit?: unknown; count?: unknown } | null | undefined;
   if (typeof state !== 'object' || state === null || typeof state.groups !== 'object' || state.groups === null) return null;
   const snap = state.groups as Record<string, string>;
   const count = countState(state.count);
-  const pose = { t: 'snap' as const, snap, ...(count ? { count } : {}) };
-  const given = state.awards;
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) return pose;
+  const lit = plainObject(state.lit);
+  const pose = { t: 'snap' as const, snap, ...(count ? { count } : {}), ...(lit ? { lit } : {}) };
+  const given = plainObject(state.awards);
+  if (!given) return pose;
   const awards = Object.fromEntries(Object.entries(given).filter(([, field]) => typeof field === 'string')) as Record<string, string>;
   return Object.keys(awards).length > 0 ? { ...pose, awards } : pose;
 }
