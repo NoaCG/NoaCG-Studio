@@ -164,7 +164,8 @@ try {
 
   step('The log tells all that, and nothing of the person’s');
   const said = log();
-  for (const part of ['started  version=', 'agents  stand-in=1.2.3', 'agent begins', 'window died  reason=']) assert.ok(said.includes(part), `${part} in\n${said}`);
+  // The version of an agent that Creator does not know is not written.
+  for (const part of ['started  version=', 'agents  stand-in=?', 'agent begins', 'window died  reason=']) assert.ok(said.includes(part), `${part} in\n${said}`);
   for (const secret of [NAME, 'wedding', 'lower third', 'Not sent', root, os.userInfo().username === 'root' ? NAME : os.userInfo().username]) assert.ok(!said.includes(secret), `${secret} in\n${said}`);
 
   step('A file that nobody can read, and a screen that is gone, give the usual window');
