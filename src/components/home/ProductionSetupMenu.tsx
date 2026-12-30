@@ -38,6 +38,7 @@ export function ProductionSetupMenu({
   onView,
   onNormalize,
   onExport,
+  tour,
 }: {
   showId: string;
   /** The team door for a personal production, signed in; absent offline and on a team's. */
@@ -61,6 +62,8 @@ export function ProductionSetupMenu({
    *  (home/NormalizeAllDialog.tsx). Absent while CasparCG is off for the production. */
   onNormalize?: () => void;
   onExport: () => void;
+  /** The first-time tour again (home/FirstTour.tsx), and why not now. */
+  tour?: { blocked: string | null; start: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -171,6 +174,11 @@ export function ProductionSetupMenu({
         {view('data', 'Data…', 'setup-data', 'Tables and live values your graphics can read')}
         {view('audience', 'Interaction…', 'setup-audience', 'Questions, phones, chat and pasted messages')}
         {view('host', 'Host…', 'setup-host', 'What the presenter\'s tablet shows, and a note to the host')}
+        {tour && (
+          <button role="menuitem" onClick={pick(tour.start)} disabled={!!tour.blocked} data-testid="setup-tour">
+            <IconPlay /> Show me around{tour.blocked && <span className="pd-setup-note">{tour.blocked}</span>}
+          </button>
+        )}
       </LibMenu>
     </span>
   );

@@ -310,6 +310,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/backend/teamProductions.ts': ACCOUNT,
     'src/components/SyncStatus.tsx': ACCOUNT,
     'src/components/home/AgentBar.tsx': 'the passes a person stopped, which must stay stopped after the practice',
+    'src/components/home/FirstTour.tsx': 'that this person had the first-time tour, which a practice never shows',
     'src/components/home/ProductionAudienceWorkspace.tsx': 'YouTube\'s daily limit, shown',
     'src/components/home/ProductionPage.tsx': 'measured boxes, and locks named by pageName',
     'src/components/home/signInBringNote.ts': ACCOUNT,
