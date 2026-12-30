@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter, type Route } from '../../app/router';
 import { loadGraphics, type GraphicDoc } from '../../model/library';
 import { loadLooks } from '../../model/packets';
@@ -123,6 +123,9 @@ export default function HomePage({ route }: { route: Route }) {
   const videos = useMemo(() => listSavedVideoProjects(), [rev]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const personalCount = productions.filter((p) => !p.teamId).length;
+  // The press that opens Home draws the bar and the nav first and the lists right after: building
+  // the cards inside the press kept the old page on screen for the whole of it.
+  const listsDue = useDeferredValue(true, false);
 
   // A BROWSER THAT HAS NONE OF THE ACCOUNT'S LIBRARY YET is not an empty account. The first pass
   // on a new browser can take a minute for a real library, and "Nothing saved yet" through all of
@@ -230,8 +233,9 @@ export default function HomePage({ route }: { route: Route }) {
   /** What the main column shows. The arrival stands in for every view that would otherwise list
    *  the empty library; teams are fetched on their own, and brands are not what anybody signs in
    *  to find. */
-  const view: Section | 'dashboard' | 'arrival' =
-    arriving && section !== 'teams' && section !== 'looks' ? 'arrival' : (section ?? 'dashboard');
+  const view: Section | 'dashboard' | 'arrival' | null = !listsDue
+    ? null
+    : arriving && section !== 'teams' && section !== 'looks' ? 'arrival' : (section ?? 'dashboard');
 
   /** "Open" puts a graphic on its CONTROL page (preview + data + operating), from where "Edit
    *  graphic" reaches the new editor (docs/GOALS_ARCHIVE.md "Student release" step 4). */
