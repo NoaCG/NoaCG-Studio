@@ -657,7 +657,8 @@ function drawPicture() {
     if (brought !== undefined && !added && !place && !together && !held && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
     brought = through?.id ?? null;
   }
-  if (!opening && seen?.length) for (const name of names) if (!seen.includes(name)) unseen.add(name);
+  // What came by a template, a file or an undo is not news.
+  if (!opening && seen) for (const name of names) if (!seen.includes(name) && (view.state !== 'idle' || through?.changed?.includes(name))) unseen.add(name);
   if (!opening) seen = names;
   // The one that was open here before is waited for.
   const making = placesNow();
@@ -715,6 +716,7 @@ function drawPicture() {
       // Without a picture, so that it does not look like one more graphic.
       make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, layered.length === 2 ? 'Both together' : `All ${layered.length} together`),
     ]));
+    if (held) by('another').focus();
   }
   // A long show does not fit, and the one on the picture is seen in it too.
   if (fresh('front', shown, blank, place?.key)) by('strip').querySelector('[aria-pressed=true], [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
