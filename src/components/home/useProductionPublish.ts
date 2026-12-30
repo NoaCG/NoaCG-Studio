@@ -29,6 +29,7 @@ import type { JsonObject } from '../../model/productionData';
 import { keptWrite } from '../../model/keptWrite';
 import { accountCasparDefault, casparDestinationId, destinationUrl, outputSetupForFirstPublish, readOutputSetup, wantsAccountOutputDefault } from '../../model/outputSetup';
 import { readDefaultOutput } from '../../backend/auth';
+import { afterPaint } from '../../app/afterPaint';
 import {
   currentProductionPlayout,
   loadPlayoutSettings,
@@ -111,7 +112,7 @@ export function useProductionPublish({ authStatus, signInOpen, panelOpen = false
   /** Setup › Links… (home/ProductionLinks.tsx). */
   const [linksOpen, setLinksOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  /** A publish is on the wire: the status reads "Publishing…". */
+  /** A publish has been pressed and is not done: the status reads "Publishing…". */
   const [publishing, setPublishing] = useState(false);
   const [copied, setCopied] = useState<CopyKind | null>(null);
   /** The readable audience name being typed, and what the database said about the last claim. */
@@ -454,11 +455,15 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
       publishAfterSignIn.current = true;
       return 'sign-in';
     }
-    await io.beforePublish();
-    await flushDraft(); await history.closeGroup();
     setBusy(true);
     setPublishing(true);
     try {
+      // The press is answered on screen before the work, which holds the page while it compares and
+      // builds the package (docs/PLAYOUT_DASHBOARD.md §1b). The production is read after the wait,
+      // so an edit made in it goes out too.
+      await new Promise<void>((drawn) => { afterPaint(drawn); });
+      await io.beforePublish();
+      await flushDraft(); await history.closeGroup();
       let current = loadShows().find((s) => s.id === show.id);
       let defaultCaspar = accountCaspar ?? null;
       // An unconfigured new production settles its outputs on Publish. Leave legacy records

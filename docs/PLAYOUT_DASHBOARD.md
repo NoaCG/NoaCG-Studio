@@ -59,8 +59,9 @@ picture shows must be true: a busy state may say "Publishing", nothing may say d
   costs a redraw; `useQuietState` in `ProductionPage.tsx` avoids it.
 
 Where it stood on 2026-12-30 (middle press, cloud machine, Chrome): pick a cue 48 ms, Take 40, the
-switches 40 to 80, plus and minus 32, Goal 16 to 24, Publish changes 64 to 136. With 100 cues: pick
-80, Take 56. Most of what is left is the whole page redrawing for a change in one part.
+switches 40 to 80, plus and minus 32, Goal 16 to 24, Publish changes 24 (88 to 104 before its work
+waited for the picture). With 100 cues: pick 80, Take 56. Most of what is left is the whole page
+redrawing for a change in one part.
 
 ## 2. Layout — desktop
 

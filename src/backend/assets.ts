@@ -187,9 +187,8 @@ export async function rehydrateSharedAssets(body: unknown, download: Downloader)
  * True when `body` still holds at least one Storage sentinel — bytes that live in Storage and
  * have not been rehydrated yet.
  *
- * The sync engine uses this to decide whether a record actually needs its per-record `get()`.
- * A cloud `list()` already returns the whole row; the ONLY thing `get()` adds is
- * `rehydrateAssets`, so a body with no sentinel has nothing to gain from the extra round trip.
+ * The sync engine uses this to decide whether a fetched record still needs its files (`withFiles`,
+ * or `get()` where a provider has none): a body with no sentinel is whole as it was fetched.
  *
  * A plain string scan rather than a tree walk: it runs once per pulled record, and on a large body
  * one `JSON.stringify` is still far cheaper than the network request it avoids. It can only
@@ -208,6 +207,75 @@ export function hasStorageSentinel(body: unknown): boolean {
   }
 }
 
+/** The nodes of a body whose bytes live in Storage. Collecting a pass's files and filling a record
+ *  in read a body the same way, so neither knows a file the other does not. */
+function storedNodes(body: unknown): AssetNode[] {
+  const nodes: AssetNode[] = [];
+  collectAssetNodes(body, nodes);
+  return nodes.filter((node) => node.data.startsWith(STORAGE_SENTINEL));
+}
+const nodeKey = (node: AssetNode): string => node.data.slice(STORAGE_SENTINEL.length);
+
+/** How many files a pass asks for at once. */
+export const FILES_AT_ONCE = 6;
+
+/**
+ * `rehydrateAssets` for all the records of one sync pass (#5182): one answer per body, in order.
+ *
+ * Each different picture and font is asked for ONCE, and its answer serves every record that uses it:
+ * a library is a few files in many places, and asked for one after another, place by place, twelve
+ * files took over half a minute on a slow network. A file that failed twice fails each record that uses
+ * it, and no other. Sounds are asked for as each record is filled in, only when this device lacks one, and
+ * count in FILES_AT_ONCE.
+ *
+ * The request that finds the cloud silent (`stopsRead`) stops the queue: nothing is asked after it, and
+ * what was never asked for fails with that same error. `turn` runs between two records, so the page can
+ * answer a press.
+ */
+export async function rehydrateMany(
+  bodies: readonly unknown[],
+  download: Downloader,
+  stopsRead: (error: unknown) => boolean,
+  turn: () => Promise<void>,
+): Promise<({ body: unknown } | { error: unknown })[]> {
+  let asking = 0;
+  let stopped: { error: unknown } | null = null;
+  const queue: (() => void)[] = [];
+  const ask: Downloader = async (key) => {
+    if (asking >= FILES_AT_ONCE) await new Promise<void>((go) => queue.push(go));
+    else asking++;
+    try {
+      if (stopped) throw stopped.error;
+      return await download(key);
+    } catch (error) {
+      if (stopsRead(error)) stopped ??= { error };
+      throw error;
+    } finally {
+      // The place goes to the next in the queue, or is free again.
+      const next = queue.shift();
+      if (next) next();
+      else asking--;
+    }
+  };
+  const keys = new Set(bodies.flatMap((body) => storedNodes(withoutPrevious(body)?.graphic ?? body).map(nodeKey)));
+  const files = new Map<string, { data: string | null } | { error: unknown }>();
+  await Promise.all([...keys].map(async (key) => {
+    // One brief failure would hold back every record that uses the file, so it is asked for once more.
+    const answer = ask(key).catch((error: unknown) => (stopsRead(error) ? Promise.reject(error) : ask(key)));
+    files.set(key, await answer.then((data) => ({ data }), (error: unknown) => ({ error })));
+  }));
+  const filled: ({ body: unknown } | { error: unknown })[] = [];
+  for (const body of bodies) {
+    await turn();
+    filled.push(await rehydrateAssets(body, (key) => {
+      const file = files.get(key);
+      if (!file) return ask(key);
+      return 'error' in file ? Promise.reject(file.error) : Promise.resolve(file.data);
+    }, stopsRead).then((whole) => ({ body: whole }), (error: unknown) => ({ error })));
+  }
+  return filled;
+}
+
 /** Return a deep copy of `body` with every Storage-referenced asset downloaded and restored to its
  *  data-URL. A missing object resolves to '' so the runtime simply hides that image. A sound that
  *  fails keeps its reference for repair, unless `stopsRead` says its failure ends the read: a cloud
@@ -216,20 +284,13 @@ export async function rehydrateAssets(body: unknown, download: Downloader, stops
   const apart = withoutPrevious(body);
   if (apart) return { ...(await rehydrateAssets(apart.graphic, download, stopsRead) as object), previous: apart.previous };
   const clone = JSON.parse(JSON.stringify(body ?? null));
-  const nodes: AssetNode[] = [];
-  collectAssetNodes(clone, nodes);
   const sounds: SoundAssetRef[] = []; soundRefs(clone,sounds);
   const prepared = await Promise.allSettled([...new Map(sounds.map(s=>[s.hash,s])).values()].map(sound => soundBlob(sound,sound.storageKey ? async()=>{
     const data = await download(sound.storageKey!); if (!data) throw new Error(`Sound unavailable: ${sound.name}`); return dataUrlToBlob(data);
   } : undefined)));
   for (const result of prepared) if (result.status === 'rejected' && stopsRead(result.reason)) throw result.reason;
   for (const result of prepared) if (result.status === 'rejected') console.warn('Production sound is unavailable; its visual and reference are retained for repair.',String(result.reason?.message ?? result.reason));
-  for (const node of nodes) {
-    const data = node.data;
-    if (typeof data !== 'string' || !data.startsWith(STORAGE_SENTINEL)) continue;
-    const key = data.slice(STORAGE_SENTINEL.length);
-    node.data = (await download(key)) ?? '';
-  }
+  for (const node of storedNodes(clone)) node.data = (await download(nodeKey(node))) ?? '';
   return clone;
 }
 
