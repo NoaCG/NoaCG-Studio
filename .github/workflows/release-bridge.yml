@@ -26,22 +26,26 @@
 #      main, and when `bridgeVersion` is a version the Releases page does not have yet, it builds
 #      the exe on a Windows runner from that commit, proves it starts and answers /health with that
 #      version, and creates the Release (and its bridge-vX.Y.Z tag) with the exe and its checksum.
-#   Pushing a bridge-v* tag still re-drives a release by hand.
+#
+# WHO MAY DO WHAT. A Bridge gets a newer one from here (docs/BRIDGE.md §6) and uses it only with GitHub's word that THIS
+# file on main made it. So one job builds and may only read, the job `prove` may ask for that word and builds nothing, and
+# another one publishes. NEVER RENAME this file, the branch, the tag form or the exe: every Bridge out there compares them.
+#
+# TO WITHDRAW a version: put "(withdrawn)" into the title of its Release, then delete the files. Keep the Release: Bridges
+# read its title, and do not use that version from their next start on.
 #
 # The Actions tab's "Run workflow" button is a rehearsal by default: everything runs, and the exe
 # is kept as a workflow artifact instead of a Release. Only a rehearsal also builds the Bridge for
 # macOS and Linux, which are not released (docs/BRIDGE.md §6). Unticking dry_run publishes from the
-# chosen commit, creating the tag, for when a tagged run needs re-driving.
+# newest commit of main, creating the tag, when a run needs to be repeated.
 name: Release NoaCG Bridge
 
 on:
   # A new `bridgeVersion` with its notes landing on main is the release request; `decide` lets
-  # every other change pass without releasing. A `bridge-v*` tag still re-drives a release by hand
-  # (path filters do not apply to tag pushes).
+  # every other change pass without releasing.
   push:
     branches: [main]
     paths: ['cli/package.json', 'cli/BRIDGE_CHANGELOG.md']
-    tags: ['bridge-v*']
   workflow_dispatch:
     inputs:
       dry_run:
@@ -60,8 +64,7 @@ permissions:
 
 jobs:
   # A push to main releases the Bridge only for a `bridgeVersion` that is not on the Releases page
-  # yet; otherwise it says so and stays green. A tag push and a manual run
-  # always go on to the release job, which keeps every refusal it had.
+  # yet; otherwise it says so and stays green. A manual run always goes on to the build, which has refusals of its own.
   decide:
     name: Does this push release the Bridge?
     if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
@@ -76,7 +79,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(node -p 'require("./cli/package.json").bridgeVersion')"
-          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -154,44 +157,29 @@ jobs:
             cli/dist-exe/NoaCG-Bridge-*
             cli/dist-exe/ffmpeg/
 
-  release:
-    name: Build and publish the NoaCG Bridge exe
+  build:
+    name: Build the NoaCG Bridge exe
     needs: [decide, ffmpeg]
-    # Never on a fork, never on a fork's tag push, and only when `decide` found a version to release.
+    # Never on a fork, and only when `decide` found a version to release.
     if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && needs.decide.outputs.release == 'true' }}
     # The exe is a copy of the runner's own node.exe with the bundle injected, so it is built
     # where it will run.
     runs-on: windows-latest
     timeout-minutes: 20
-    permissions:
-      # One Release created at the end; everything before it is a read.
-      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     defaults:
       run:
         shell: bash
     steps:
-      # Full history: the ancestor-of-main check needs real refs.
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
       - uses: actions/setup-node@v5
         with:
           node-version: 24
 
-      # The version is cli/package.json's `bridgeVersion`. The tag must agree with it, so a tag
-      # naming a version it does not build is refused before anything is built.
       - name: Read the version being released
         id: version
-        run: |
-          VERSION="$(node -p 'require("./cli/package.json").bridgeVersion')"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          TAG="${GITHUB_REF#refs/tags/}"
-          if [ "$TAG" != "$GITHUB_REF" ] && [ "$TAG" != "bridge-v$VERSION" ]; then
-            echo "::error title=Tag/version mismatch::tag $TAG but cli/package.json's bridgeVersion is $VERSION (expected tag bridge-v$VERSION)."
-            exit 1
-          fi
-          echo "Releasing NoaCG Bridge $VERSION from ${GITHUB_SHA}"
+        run: echo "version=$(node -p 'require("./cli/package.json").bridgeVersion')" >> "$GITHUB_OUTPUT"
 
       # A release says what changed, to the operator deciding whether to download again. The
       # notes are the version's section of cli/BRIDGE_CHANGELOG.md, refused here when missing or
@@ -199,23 +187,12 @@ jobs:
       - name: Refuse a version with no release notes a person can read
         run: node cli/scripts/release-notes.mjs --bridge --check
 
-      # A released Bridge must be a Bridge on main. A DRY RUN of a branch is let through with a
-      # notice, as in release-cli.yml: it publishes nothing, and rehearsing a release change before
-      # it lands is the only way to prove it.
-      - name: Refuse a commit that is not on main
-        env:
-          DRY_RUN: ${{ inputs.dry_run }}
+      # A rehearsal of a branch publishes nothing. A Bridge takes no version that another branch made.
+      - name: Refuse to publish from anywhere but main
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
         run: |
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            if [ "$DRY_RUN" = "true" ]; then
-              echo "::notice title=Not on main::${GITHUB_SHA} is not on main yet. This dry run rehearses it; a real release of it would be refused here."
-              exit 0
-            fi
-            echo "::error title=Not on main::${GITHUB_SHA} is not an ancestor of origin/main. Land the branch first; landing a new bridgeVersion releases it."
-            exit 1
-          fi
-          echo "${GITHUB_SHA} is on main."
+          echo "::error title=Not on main::Land the branch first; landing a new bridgeVersion releases it."
+          exit 1
 
       # GitHub is the authority on what is already released. A real run refuses a taken version;
       # a dry run only says so, so a rehearsal works on any tree.
@@ -265,29 +242,140 @@ jobs:
           NOACG_FFMPEG_DIR: ${{ runner.temp }}/bridge-ffmpeg
         run: npm --prefix cli run build:exe -- --require-ffmpeg
 
-      - name: Rehearse the Release page (dry run)
-        if: ${{ inputs.dry_run }}
+      - name: Windows' own virus scanner looks at the exe and at the audio reader in it
+        run: node creator/test/scan.mjs "cli/dist-exe/NoaCG-Bridge-${{ steps.version.outputs.version }}.exe" "$RUNNER_TEMP/bridge-ffmpeg"
+
+      - name: The text of the Release page
         run: node cli/scripts/release-notes.mjs --bridge
 
-      - name: Keep the exe as an artifact (dry run)
-        if: ${{ inputs.dry_run }}
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: NoaCG-Bridge
+          if-no-files-found: error
           path: |
             cli/dist-exe/NoaCG-Bridge-${{ steps.version.outputs.version }}.exe
             cli/dist-exe/NoaCG-Bridge-${{ steps.version.outputs.version }}.exe.sha256
             cli/dist-ffmpeg/*
 
-      # `--target` matters on a push to main and a manual dispatch, where there is no tag yet: gh
-      # creates `bridge-vX.Y.Z` at the commit that was built. On a tag push the tag already exists.
-      # `--latest` marks this release as the repository's latest explicitly, so GitHub's
-      # `releases/latest` is the newest Bridge by decision rather than by creation date.
-      - name: Create the Release with the exe
-        if: ${{ !inputs.dry_run }}
+  # From one version to the next as operators get it, with everything that can go wrong on the way. It makes exes of its
+  # own, with a list of releases and signing keys of the test in them.
+  update:
+    name: Update itself on Windows
+    needs: decide
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && needs.decide.outputs.release == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci --no-audit --no-fund
+      - run: npm --prefix creator ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix cli run build
+      - run: node cli/test/updates-exe.mjs
+
+  # GitHub's word that this workflow made the exe. It leaves a line in Sigstore's public log. No other job may ask for it.
+  prove:
+    name: Prove that the exe is ours
+    needs: [build, update]
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoaCG-Bridge
+          path: ${{ runner.temp }}/out
+      - name: Refuse packages with a known serious fault, or that are not signed as npm got them
+        run: |
+          for part in creator cli; do (cd "$part" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund && npm audit signatures); done
+          npm --prefix creator audit --omit=dev --audit-level=high
+          # With the packages for building: some of them go into the exe.
+          npm --prefix cli audit --audit-level=high
+      - name: Prove it
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/out/dist-exe"
+          sha256sum -c "NoaCG-Bridge-${VERSION}.exe.sha256"
+          node "$GITHUB_WORKSPACE/creator/scripts/prove.mjs" --workflow=release-bridge.yml "NoaCG-Bridge-${VERSION}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proof
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/dist-exe/*.sigstore.json
+
+  # A version that no Bridge would take, or that the oldest Bridge with updates cannot start, is never published.
+  accepted:
+    name: Bridges out there take it
+    needs: [build, prove]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoaCG-Bridge
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: proof
+          path: ${{ runner.temp }}/out/dist-exe
+      - run: npm --prefix cli ci --no-audit --no-fund
+      - run: npm --prefix cli run build
+      - name: It accepts itself, and the oldest Bridge that updates itself starts it
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          older=()
+          TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate --jq '.[] | select((.tag_name | startswith("bridge-v")) and (.name | test("withdrawn"; "i") | not) and any(.assets[]; .name | endswith(".exe.sigstore.json"))) | .tag_name' | sort -V | head -n 1)"
+          if [ -n "$TAG" ]; then
+            mkdir -p "$RUNNER_TEMP/oldest"
+            gh release download "$TAG" --pattern '*.exe' --dir "$RUNNER_TEMP/oldest"
+            older=("$RUNNER_TEMP/oldest/NoaCG-Bridge-${TAG#bridge-v}.exe")
+          else
+            echo "::notice::No Bridge that updates itself is out yet."
+          fi
+          node cli/test/released.mjs "$RUNNER_TEMP/out/dist-exe/NoaCG-Bridge-${VERSION}.exe" "${older[@]}"
+
+  release:
+    name: Publish the Release
+    needs: [build, accepted]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoaCG-Bridge
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: proof
+          path: ${{ runner.temp }}/out/dist-exe
+      # gh creates the tag at the commit that was built. `--latest` makes GitHub's `releases/latest` the newest Bridge by
+      # decision rather than by creation date.
+      - name: Create the Release with the exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           node cli/scripts/release-notes.mjs --bridge > "$RUNNER_TEMP/release-notes.md"
           gh release create "bridge-v${VERSION}" \
@@ -295,6 +383,5 @@ jobs:
             --title "NoaCG Bridge ${VERSION}" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             --latest \
-            "cli/dist-exe/NoaCG-Bridge-${VERSION}.exe" "cli/dist-exe/NoaCG-Bridge-${VERSION}.exe.sha256" \
-            cli/dist-ffmpeg/*
+            "$RUNNER_TEMP"/out/dist-exe/* "$RUNNER_TEMP"/out/dist-ffmpeg/*
           echo "::notice title=Released::https://github.com/${GITHUB_REPOSITORY}/releases/tag/bridge-v${VERSION}"

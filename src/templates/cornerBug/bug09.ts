@@ -34,10 +34,10 @@ export const bug09: TemplateVariant = defineBugVariant(
     uicolor: '4',
   },
   (o) => {
-    // The three status words are ordinary operator fields held in hidden sources: the machine
+    // The Replay and Standby words are ordinary operator fields held in hidden sources: the machine
     // copies the one for the mode it enters into the visible status element (#f0).
     const base = o.lines.length + o.extraFields.length;
-    const ids = { status: 'f0', live: `f${base}`, replay: `f${base + 1}`, standby: `f${base + 2}` };
+    const ids = { status: 'f0', replay: `f${base}`, standby: `f${base + 1}` };
 
     return {
       html: `    <!-- House Live: the breathing dot, then the status word. -->

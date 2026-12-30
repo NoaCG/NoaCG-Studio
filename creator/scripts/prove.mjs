@@ -2,15 +2,16 @@
 // Writes a proof beside each file of a release: GitHub tells Sigstore which workflow runs, Sigstore signs that together with
 // the name and the checksum of the file, and keeps a line about it in its public log. Then it looks at the proof the
 // way an installed Creator does (src/ours.mjs), so an installer that nobody could update to is never published.
-// Only for the job "publish" of release-creator.yml: elsewhere GitHub gives no such word.
+// Only for the job "publish" of release-creator.yml and "prove" of release-bridge.yml: elsewhere GitHub gives no such word.
 //   node scripts/prove.mjs <NoaCG-Creator-…-Setup.exe> <NoaCG-Creator-…-mac-arm64.zip>
+//   node scripts/prove.mjs --workflow=release-bridge.yml <NoaCG-Bridge-….exe>
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleToJSON } from '@sigstore/bundle';
 import { CIContextProvider, DEFAULT_FULCIO_URL, DEFAULT_REKOR_URL, DSSEBundleBuilder, FulcioSigner, RekorWitness } from '@sigstore/sign';
 import { PROOF } from '../src/newer.mjs';
-import { mustBeOurs, sumOf } from '../src/ours.mjs';
+import { MAKER, mustBeOurs, sumOf } from '../src/ours.mjs';
 
 /** The proof for these files, as text.
  *  @param {{ name: string, sha256: string }[]} files
@@ -47,6 +48,8 @@ export async function proveAll(files, { proves = prove, keys } = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await proveAll(process.argv.slice(2));
-  console.log(`Proven: ${process.argv.slice(2).map((at) => path.basename(at)).join(', ')}`);
+  const files = process.argv.slice(2).filter((one) => !one.startsWith('--workflow='));
+  const workflow = process.argv.slice(2).find((one) => one.startsWith('--workflow='))?.slice(11);
+  await proveAll(files, workflow && { keys: { maker: MAKER.replace('release-creator.yml', workflow) } });
+  console.log(`Proven: ${files.map((at) => path.basename(at)).join(', ')}`);
 }

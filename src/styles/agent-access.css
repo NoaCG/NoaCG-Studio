@@ -45,6 +45,7 @@
 .agent-consent-card .bridge-copy { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .dlg-row > .bridge-copy { grid-column: 2; margin-top: 6px; }
 .bridge-copy .hint { margin: 0; }
+.bridge-copy > .hint + .dlg-check { margin-top: 8px; }
 .bridge-copy-btn { padding: 3px 10px; font-size: 12px; margin-left: 2px; }
 .bridge-copy-link { margin-top: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
 .bridge-copy-link + .hint { margin-top: 6px; }
