@@ -864,3 +864,6 @@ export const MEASURE_PATIENTLY = {
     return 'done' in step && step.done.info ? step : { again: m, tries: first ? tries + 1 : tries };
   },
 };
+/** A page's own measurements and an export's: patience only for a graphic that settled by playing,
+ *  since no picture is held by them. An output keeps `MEASURE_QUALIFY`: a Take waits behind it. */
+export const MEASURE_ON_PAGE = { ...MEASURE_QUALIFY, played: MEASURE_PATIENTLY.step };

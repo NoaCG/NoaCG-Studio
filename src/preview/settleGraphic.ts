@@ -167,10 +167,22 @@ export function reportGraphicBox(win: Window): void {
   }
 }
 
+/** What `measureGraphic` reads: the old box, and the three answers beside it. */
+export interface GraphicMeasurement {
+  type: 'spx-preview-box';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  info: { x: number; y: number; w: number; h: number } | null;
+  paint: { x: number; y: number; w: number; h: number } | null;
+  minText: number | null;
+}
+
 /**
  * MEASURE THIS DOCUMENT'S GRAPHIC for place and size (docs/work-specs/playout-adjustments/spec.md,
- * "What is measured, honestly"), and post it back as an `spx-preview-box` carrying `id` (the
- * request's) and three answers beside the old box:
+ * "What is measured, honestly"), as the `spx-preview-box` its caller posts back with the request's
+ * `id` (./walkToRest.ts `answerBox`), with three answers beside the old box:
  *
  * - `info`: the union of the document's information, its text ranges and its pictures;
  * - `paint`: the union of everything it paints, decoration included (a band, a scrim);
@@ -181,7 +193,7 @@ export function reportGraphicBox(win: Window): void {
  * The caller qualifies them (control/cueAdjust.ts `qualify`: two answers 250 ms apart agreeing).
  * Serialized like `reportGraphicBox`, so it refers to nothing outside itself.
  */
-export function measureGraphic(win: Window, id: number): void {
+export function measureGraphic(win: Window): GraphicMeasurement | null {
   try {
     const doc = win.document;
     const W = win.innerWidth;
@@ -285,21 +297,18 @@ export function measureGraphic(win: Window, id: number): void {
     const rect = (r: R | null) => (r ? { x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t } : null);
     const root = doc.body.querySelector('div');
     const old = root ? root.getBoundingClientRect() : null;
-    win.parent.postMessage(
-      {
-        type: 'spx-preview-box',
-        id,
-        x: old ? old.left : 0,
-        y: old ? old.top : 0,
-        w: old ? old.width : 0,
-        h: old ? old.height : 0,
-        info: rect(info),
-        paint: rect(paint),
-        minText: minText > 0 ? Math.round(minText * 10) / 10 : null,
-      },
-      '*',
-    );
+    return {
+      type: 'spx-preview-box',
+      x: old ? old.left : 0,
+      y: old ? old.top : 0,
+      w: old ? old.width : 0,
+      h: old ? old.height : 0,
+      info: rect(info),
+      paint: rect(paint),
+      minText: minText > 0 ? Math.round(minText * 10) / 10 : null,
+    };
   } catch {
     /* best-effort: a broken template answers nothing, and has no measurement */
+    return null;
   }
 }

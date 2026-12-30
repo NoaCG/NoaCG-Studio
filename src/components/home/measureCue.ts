@@ -6,8 +6,8 @@
 // The frame and its measurement are preview/measureDocument.ts's, shared with an output.
 
 import { composeDocument } from '../../preview/composeDocument';
-import { measureDocument } from '../../preview/measureDocument';
-import { MEASURE_QUALIFY, type Measurement } from '../../control/cueAdjust';
+import { measureDocument, type Qualify } from '../../preview/measureDocument';
+import { MEASURE_ON_PAGE, type Measurement } from '../../control/cueAdjust';
 import type { DocumentStyle } from '../../control/cueStyle';
 import type { SpxTemplate } from '../../model/types';
 
@@ -22,7 +22,7 @@ export interface PreviewStyle extends DocumentStyle {
   id: string;
 }
 
-export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null, qualify = MEASURE_QUALIFY, capMs = MEASURE_CAP_MS): Promise<Measurement | null> {
+export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null, qualify: Qualify<Measurement> = MEASURE_ON_PAGE, capMs = MEASURE_CAP_MS): Promise<Measurement | null> {
   return measureDocument({
     srcdoc: composeDocument(template, { liveControl: true }),
     size: template.resolution,
