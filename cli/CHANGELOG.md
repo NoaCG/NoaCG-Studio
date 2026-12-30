@@ -10,8 +10,13 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.28.0 - 2026-12-31
 
+- **The `noacg` plugin's README names everything it sends and fetches.** New in it: what an agent reads from your account, the
+  short description of your request that a save sends when you have allowed it, sharing to Community packs, fonts from
+  Google and GitHub, Google Sheets you link, the preview page and Bitfocus Companion. What the plugin does is the same.
+- **The check warns when a button and a box change the same text and do not agree,** such as "+1 min" and the minutes box
+  of a countdown. The guide says how to keep both on one value.
 - **Writing over an earlier file no longer puts that file at risk.** `pack --out`, `validate --zip` and `screenshot --out`
   write the new file whole beside the earlier one, which then gives way. When the disk is full or another program holds
   the earlier file open, it stays as it was and the command says what went wrong.

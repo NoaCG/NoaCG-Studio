@@ -53,7 +53,19 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
   const toCome = new Map<string, { graphic: string; n: number; over: boolean }>();
   /** Per graphic, the presses not answered yet, each with its cue: a row settles a press for the marker, not for this. */
   const waiting = new Map<string, Map<number, string | null>>();
-  const landedOn = (graphic: string, n: number) => newestLanded.set(graphic, Math.max(newestLanded.get(graphic) ?? 0, n));
+  /** Per graphic, the newest press of this sender that a heard cue is newer than: another screen's (not its Out), or
+   *  a later press of its own. */
+  const heardAfter = new Map<string, number>();
+  /** Per graphic, the cues whose Take got no answer, by their press, until something newer is known to be there. */
+  const lost = new Map<string, Map<string, number>>();
+  const overtake = (graphic: string, n: number) => {
+    const cues = lost.get(graphic);
+    if (cues) for (const [cue, press] of cues) if (press <= n) cues.delete(cue);
+  };
+  const landedOn = (graphic: string, n: number) => {
+    newestLanded.set(graphic, Math.max(newestLanded.get(graphic) ?? 0, n));
+    overtake(graphic, n);
+  };
 
   /** Settle them with what the send came to, and move the marker where the answers leave it. */
   const answer = (sent: readonly MarkerSent[], landed: (m: MarkerSent) => boolean): void => {
@@ -112,6 +124,10 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
     failed(sent: readonly MarkerSent[], landed: number, skipped: readonly string[], uncertain: boolean): void {
       answer(sent, (m) => m.batch < landed && !skipped.includes(m.graphic));
       if (!uncertain) return;
+      for (const m of sent) {
+        if (m.batch !== landed || !m.cue || m.n <= Math.max(newestLanded.get(m.graphic) ?? 0, heardAfter.get(m.graphic) ?? 0)) continue;
+        lost.set(m.graphic, (lost.get(m.graphic) ?? new Map()).set(m.cue, m.n));
+      }
       // On the numbered log a row already heard has landed it.
       for (const m of sent) if (m.batch === landed && !(deps.ordered() && rowsHeard.has(m.oid))) unanswered.set(m.oid, m);
       // Bounded: the oldest go first, as with every remembered id (commandRoads.ts).
@@ -129,18 +145,20 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         const again = rowsHeard.has(oid);
         rowsHeard.add(oid);
         toCome.delete(oid);
-        const lost = unanswered.delete(oid);
+        const wasLost = unanswered.delete(oid);
+        overtake(m.graphic, m.n);
+        heardAfter.set(m.graphic, Math.max(heardAfter.get(m.graphic) ?? 0, m.n - 1));
         if (deps.ordered()) {
           if (again) continue;
           const stands = [...toCome.values()].some((p) => p.graphic === m.graphic && p.n > m.n && !p.over);
           const step = ownRow(markers, deps.live(), m.graphic, m.n, m.cue, stands);
           markers = step.book;
           if (step.write !== undefined) deps.mark(m.graphic, step.write);
-          if (lost && !stands) late.push(m);
+          if (wasLost && !stands) late.push(m);
           continue;
         }
         markers = ownRowHeard(markers, m.graphic, m.n);
-        if (!lost) continue;
+        if (!wasLost) continue;
         // A newer press of this page landed: it stands over this one, on air and on the marker. A row
         // heard after a newer press's answer says nothing here of which committed last, and the one
         // that got no answer is the likelier first.
@@ -167,6 +185,10 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         if (item.msg.t !== 'cue' || applied?.(item.msg)) continue;
         const cue = (item.msg as { cue?: string | null }).cue ?? null;
         markers = foreignMarker(markers, item.graphic, cue);
+        if (cue) {
+          heardAfter.set(item.graphic, markerPresses);
+          lost.delete(item.graphic);
+        }
         for (const p of toCome.values()) if (p.graphic === item.graphic) p.over = true;
         foreign?.(item.graphic, cue);
       }
@@ -178,6 +200,15 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       const out = markerOut(markers, graphic);
       return out !== undefined ? out : (deps.live()[graphic] ?? null);
     },
+    /** The cue of the last press or row known to have landed there: the live marker moves at a press,
+     *  before any answer. */
+    heardUp(graphic: string): string | null {
+      const track = markers[graphic];
+      return !track ? (deps.live()[graphic] ?? null) : track.landed ? track.landed.cue : track.before;
+    },
+    /** Whether this sender's Take of the cue there got no answer, and nothing newer is known to be there: no later
+     *  press landed, and no other screen's cue was heard since it left. It may be what airs, whatever the marker says. */
+    mayBeUp: (graphic: string, cue: string): boolean => !!lost.get(graphic)?.has(cue),
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],
     /** Those of them where one of the presses is a Take, also with an Out of it out behind. */

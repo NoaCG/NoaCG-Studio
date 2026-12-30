@@ -13,6 +13,7 @@ import type { ValidationIssue } from './validateTemplate';
 import { composeDocument } from '../preview/composeDocument';
 import { benchValues } from './stressValues';
 import { clipBoxFor } from './clipBox';
+import { hiddenFrameCss } from './hiddenFrame';
 import { clipReaches, collectLeaves, dynamicsRoots, ellipsized, isExempt, isVisible, labelFor, numericLike, paintedAncestor } from './runtimeBench';
 
 type Limit = 'cut' | 'shortened' | 'off screen' | 'past its panel' | 'too small' | 'on other text' | 'gone' | 'over its limit';
@@ -200,7 +201,7 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
   const floor = (floorPx * Math.min(width, height)) / 1080;
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;border:0;visibility:visible;`;
+  iframe.style.cssText = hiddenFrameCss(width, height);
   const loaded = new Promise<void>((resolve) => (iframe.onload = () => resolve()));
   iframe.srcdoc = composeDocument(template);
   document.body.appendChild(iframe);

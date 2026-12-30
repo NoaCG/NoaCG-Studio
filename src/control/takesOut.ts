@@ -24,7 +24,11 @@ export interface TakesOut {
   newest: (graphic: string) => string | undefined;
   /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
   follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
-  /** What is on air as the page has it: a Take never answered is over once its cue is up. */
+  /** An Out or All out leaves now. Call what it answers once that landed, with the graphics it took off: their
+   *  Takes pressed before it are over, and none pressed since. */
+  ending: () => (cleared: readonly string[]) => void;
+  /** What is on air as the page has it: a Take never answered is over once its cue is up, or once another
+   *  cue was heard there since. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
   /** Asked as an Out of this graphic is pressed. What it returns is called once that Out landed: the Takes
    *  pressed before it and never answered are over, since the Out is after them in the log. */
@@ -32,7 +36,18 @@ export interface TakesOut {
   dispose: () => void;
 }
 
-export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (timer: unknown) => void }): TakesOut {
+export function createTakesOut(io: {
+  setTimeout: (run: () => void, ms: number) => unknown;
+  clearTimeout: (timer: unknown) => void;
+  /** Whether a cue's Take with no answer may still be what airs (./graphicVerbs.ts `mayBeUp`): something newer that
+   *  landed there, or another screen's cue, ends it. Absent: neither does. */
+  mayBeUp?: (graphic: string, cueId: string) => boolean;
+  /** The cue there once this page's presses still out land (`onLayer`): a marker that a failed Take gave back
+   *  says nothing while an Out before it is on its way. Absent: the marker is believed. */
+  next?: (graphic: string) => string | null;
+  /** This cue's Take with no answer was ended by an Out or by another cue. */
+  ended?: (cueId: string) => void;
+}): TakesOut {
   const part = storePart<ReadonlyMap<string, TakeOut>>(new Map());
   let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown; passed?: true }[] = [];
   const say = () => {
@@ -46,6 +61,12 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
     for (const t of takes) if (which(t) && t.timer !== undefined) io.clearTimeout(t.timer);
     takes = takes.filter((t) => !which(t));
     say();
+  };
+  /** Over by what somebody pressed, not by an answer or the time. */
+  const end = (which: (t: (typeof takes)[number]) => boolean) => {
+    const ended = takes.filter(which);
+    over(which);
+    for (const t of ended) io.ended?.(t.cueId);
   };
   return {
     get: part.get,
@@ -65,8 +86,14 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
         say();
       }, done);
     },
+    ending() {
+      const before = [...takes];
+      return (cleared) => end((t) => before.includes(t) && cleared.includes(t.graphic));
+    },
     reconcile(live) {
-      if (takes.some((t) => t.state === 'unanswered')) over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId);
+      if (!takes.some((t) => t.state === 'unanswered')) return;
+      over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId && (!io.next || io.next(t.graphic) === t.cueId));
+      if (io.mayBeUp) end((t) => t.state === 'unanswered' && !io.mayBeUp!(t.graphic, t.cueId));
     },
     before(graphic) {
       const older = takes.filter((t) => t.graphic === graphic);

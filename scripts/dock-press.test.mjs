@@ -190,6 +190,13 @@ test('a cue gone from the rundown leaves nothing behind; after dispose an answer
   assert.equal(ran, true);
 });
 
+test('an Out that All out ended while it waited leaves its row as the air is, not a refusal with no words', async () => {
+  const c = clock();
+  const presses = createDockPresses(c.io);
+  await presses.press('c1', 'out', { onAir: true, takeRefusal: null }, async () => ({ ok: false, note: '' }));
+  assert.equal(presses.get().get('c1'), undefined);
+});
+
 test('#4878: a press a later one took the place of leaves its row as the air is, with no words', async () => {
   const c = clock();
   const presses = createDockPresses(c.io);

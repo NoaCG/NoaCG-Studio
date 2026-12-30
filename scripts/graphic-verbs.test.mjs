@@ -6822,6 +6822,197 @@ test('#4878: a pressed Take that follows a timed one is the cue an older Out is 
   assert.equal(sentOf(r).filter((what) => what.startsWith('Strap:stop')).length, 0);
 });
 
+// ── A dashboard button on these verbs (docs/work-specs/dashboard-pages/press-rules.md) ──────────
+
+/** The buttons of some cues over the rig's verbs, wired as a page wires them. */
+async function buttonsOn(r, cues) {
+  const { buttonState, createButtonPresses } = await import('../src/control/buttonPress.ts');
+  const { createDockPresses } = await import('../src/control/dockPress.ts');
+  const { createTakesOut } = await import('../src/control/takesOut.ts');
+  let now = 1000;
+  const timers = { now: () => now, setTimeout: () => 0, clearTimeout: () => {} };
+  const { verbs } = r;
+  const dock = createDockPresses(timers);
+  const takes = createTakesOut({ ...timers, mayBeUp: verbs.mayBeUp, next: verbs.onLayer, ended: dock.over });
+  r.page.takeOut = takes.follow;
+  r.page.cueById = (id) => cues.find((c) => c.id === id);
+  const said = [];
+  const facts = (id) => {
+    const cue = cues.find((c) => c.id === id);
+    return { cueId: id, name: cue.label ?? id, graphic: cue.graphic, read: true, known: true, live: r.liveCue()[cue.graphic] ?? null, heardUp: verbs.heardUp(cue.graphic), next: verbs.onLayer(cue.graphic), mayBeUp: verbs.mayBeUp(cue.graphic, id), taking: takes.of(id), refused: null };
+  };
+  const send = async (id, action) => {
+    const cue = cues.find((c) => c.id === id);
+    if (action === 'take') return verbs.pressGraphic(cue, cue.label ?? id, true);
+    const landed = takes.ending();
+    const out = await verbs.press(cue, 'out', takes.of(id) === 'unanswered' ? 'lost' : 'button');
+    if (out.ok) landed([cue.graphic]);
+    return out;
+  };
+  const presses = createButtonPresses({ now: timers.now, facts, dock, send, note: (text) => said.push(text) });
+  const draw = () => { takes.reconcile(r.liveCue()); presses.drew(cues.map((c) => [c.id, buttonState(facts(c.id)).offer])); };
+  draw();
+  return {
+    said, state: (id) => buttonState(facts(id)),
+    /** The 30 seconds of a Take with no answer are over. */
+    late: (graphic) => { takes.before(graphic)(); draw(); }, leftOn: (id) => dock.get().get(id)?.leftOn,
+    async press(id, after = 1000) {
+      now += after;
+      draw();
+      presses.click(id, id, now);
+      await settle();
+      draw();
+    },
+    async answer(i, outcome) {
+      if (outcome) r.sends[i].answer.reject(outcome);
+      else r.sends[i].answer.resolve({ ...noneLeft });
+      await settle();
+      draw();
+    },
+  };
+}
+const BUTTON_CUES = () => [graphicCue('c1', 'Strap'), graphicCue('c2', 'Strap')];
+
+test('a dashboard button: another screen\'s cue ends a Take given up only if it was heard after that Take left the page', async () => {
+  for (const [before, word] of [[true, 'No reply'], [false, 'Off air']]) {
+    const r = slowRig({ fast: true, liveCue: {} });
+    const b = await buttonsOn(r, [slowCue('c1', 'Strap'), graphicCue('x', 'Strap')]);
+    await b.press('c1');
+    if (!before) await release(r);
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'x', oid: 'theirs' } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'x' } } }));
+    if (before) await release(r);
+    assert.equal(plays(r).length, 1);
+    await b.answer(0, Object.assign(new Error('no answer'), { unanswered: true, dropped: true, items: r.sends[0].batches[0] }));
+    assert.equal(b.state('c1').word, word);
+  }
+});
+
+test('a dashboard button: Out during the save of its own Take, and the Take is never sent', async () => {
+  const r = slowRig({ fast: true, liveCue: {} });
+  const cue = slowCue('c1', 'Strap');
+  const b = await buttonsOn(r, [cue]);
+  await b.press('c1');
+  assert.deepEqual([b.state('c1').offer, plays(r).length], ['out', 0]);
+  await b.press('c1', 500);
+  assert.deepEqual(sentOf(r), ['Strap:stop+Strap:cue']);
+  await release(r);
+  await b.answer(0);
+  assert.deepEqual([plays(r).length, b.state('c1').word, b.said], [0, 'Off air', []]);
+});
+
+test('a dashboard button: its Out waits for another cue\'s Take, then leaves that cue up and names it', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'c1' } });
+  const b = await buttonsOn(r, BUTTON_CUES());
+  await b.press('c2');
+  assert.deepEqual([b.state('c1').word, b.state('c1').offer], ['Sending', 'out']);
+  // Long after the turn that the press of c2 made.
+  await b.press('c1', 1000);
+  assert.equal(r.sends.length, 1, 'it waits');
+  await b.answer(0);
+  assert.equal(r.sends.length, 1);
+  assert.deepEqual([b.leftOn('c1'), b.said.length, b.state('c2').word], ['c2', 1, 'On air']);
+  assert.match(b.said[0], /is on Strap now/);
+});
+
+/** c1 is up, and c2's Take over it was given up with no answer. */
+const lostOver = async (cues = BUTTON_CUES()) => {
+  const r = rig({ fast: true, liveCue: { Strap: 'c1' } });
+  const b = await buttonsOn(r, cues);
+  await b.press('c2');
+  await b.answer(0, Object.assign(new Error('no answer'), { unanswered: true, dropped: true, items: r.sends[0].batches[0] }));
+  assert.deepEqual([r.liveCue().Strap, b.state('c2').word, b.state('c2').offer], ['c1', 'No reply', 'out']);
+  return { r, b, outs: () => sentOf(r).filter((what) => what.startsWith('Strap:stop')).length };
+};
+
+test('a dashboard button: Out of a Take that was never answered goes though another cue was up before it, and says so', async () => {
+  const { r, b, outs } = await lostOver();
+  await b.press('c2');
+  assert.equal(outs(), 1);
+  assert.match(r.notes.at(-1), /C2 went.* another cue on Strap may have gone off instead/);
+  await b.answer(1);
+  assert.deepEqual([r.liveCue().Strap ?? null, b.state('c1').word, b.state('c2').word], [null, 'Off air', 'Off air']);
+});
+
+test('a dashboard button: a Take with no answer keeps its Out after 30 seconds, one the server refused does not', async () => {
+  const r = rig({ fast: true, liveCue: {} });
+  const b = await buttonsOn(r, BUTTON_CUES());
+  await b.press('c1');
+  await b.answer(0, Object.assign(new Error('the server did not answer'), { unanswered: true }));
+  b.late('Strap');
+  assert.deepEqual([b.state('c1').offer, b.state('c1').word], ['out', 'No reply'], 'it may be on air');
+  assert.equal(b.state('c2').offer, 'take');
+  await b.press('c1');
+  assert.equal(r.sends.length, 2);
+  assert.match(sentOf(r)[1], /Strap:stop/, 'the press takes it off and never plays it again');
+  await b.answer(1);
+  assert.deepEqual([b.state('c1').offer, b.state('c1').word], ['take', 'Off air']);
+  const no = rig({ fast: true, liveCue: {} });
+  const c = await buttonsOn(no, BUTTON_CUES());
+  await c.press('c1');
+  await c.answer(0, new Error('no'));
+  assert.equal(c.state('c1').offer, 'take');
+});
+
+test('a dashboard button: that Out leaves alone a cue heard or taken there since the Take', async () => {
+  // Another screen's, heard before the page drew it.
+  const theirs = await lostOver([...BUTTON_CUES(), graphicCue('x', 'Strap')]);
+  theirs.r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'x', oid: 'theirs' } }]);
+  theirs.r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'x' } } }));
+  assert.deepEqual([(await theirs.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'lost')).leftOn, theirs.outs()], ['x', 0]);
+  // This page's own, still out when the Out is pressed: answered it stays, refused the Out goes.
+  for (const [refused, went] of [[undefined, 0], [Object.assign(new Error('refused'), { items: [] }), 1]]) {
+    const own = await lostOver([...BUTTON_CUES(), graphicCue('c3', 'Strap')]);
+    await own.b.press('c3');
+    await own.b.press('c2');
+    assert.equal(own.outs(), 0, 'it waits');
+    await own.b.answer(1, refused);
+    assert.equal(own.outs(), went);
+  }
+  // The cue that was up before, taken again: it is newer too, answered before the Out or while it waits.
+  for (const before of [true, false]) {
+    const again = await lostOver();
+    const back = again.r.verbs.pressGraphic(graphicCue('c1', 'Strap'), 'C1', true);
+    await settle();
+    if (before) { await again.b.answer(1); await back; assert.equal(again.b.state('c2').offer, 'take', 'the older Take is over'); }
+    const off = again.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'lost');
+    await settle();
+    if (!before) await again.b.answer(1);
+    assert.deepEqual([(await off).leftOn, again.outs()], ['c1', 0], `answered ${before ? 'before' : 'after'} the Out`);
+  }
+  // Another cue taken here and answered, before the page has looked at what that ends.
+  const quick = await lostOver([...BUTTON_CUES(), graphicCue('c3', 'Strap')]);
+  const third = quick.r.verbs.pressGraphic(graphicCue('c3', 'Strap'), 'C3', true);
+  await settle();
+  quick.r.sends[1].answer.resolve({ ...noneLeft });
+  await third;
+  assert.deepEqual([(await quick.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'lost')).leftOn, quick.outs()], ['c3', 0]);
+  // The dock's own press asks as before.
+  const dock = await lostOver();
+  assert.deepEqual([(await dock.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'button')).leftOn, dock.outs()], ['c1', 0]);
+});
+
+test('a dashboard button: with no answer to the other cue\'s Take in 4 seconds its Out goes', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'c1' } });
+  const b = await buttonsOn(r, BUTTON_CUES());
+  await b.press('c2');
+  await b.press('c1');
+  r.timers.at(-1)();
+  await settle();
+  assert.deepEqual(sentOf(r).at(-1), 'Strap:stop+Strap:cue');
+});
+
+test('a dashboard button: an Out the server refused as out of date says why and goes again', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'c1' } });
+  const b = await buttonsOn(r, BUTTON_CUES());
+  await b.press('c1');
+  await b.answer(0, Object.assign(new Error('Strap was changed from another screen'), { stale: true }));
+  assert.equal(b.state('c1').offer, 'out');
+  assert.equal(b.said.length, 1);
+  await b.press('c1', 500);
+  assert.equal(r.sends.length, 2);
+});
+
 // ── Whether the page still catches up is asked without reading (#5181, evidence/fix-5181.md) ─────
 
 /** A real wire (./sessionWire.ts) booting for this rig, whose page hears rows through the real `heard`
