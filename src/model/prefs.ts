@@ -46,7 +46,7 @@ export interface UserPrefs {
    *  and a production opened on a 1366 laptop and on a 1920 monitor wants two different answers.
    *  The page clamps it to 320px and 60% of the window whatever is stored. */
   rundownWidth: number | null;
-  /** Whether the cue editor offers "Edit on the graphic" (model/pictureTrial.ts). Anything but 'off'
+  /** Whether the cue editor offers "Edit on the graphic" (model/pictureChoice.ts). Anything but 'off'
    *  is on. */
   picture: 'on' | 'off';
 }

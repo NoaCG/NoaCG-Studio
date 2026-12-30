@@ -155,14 +155,13 @@ value, a connected field and a design from elsewhere are not typed on the pictur
 The picture is no wider than a monitor above it and at most 720 px. Where the window leaves the monitors
 under 480 px it is 480 px wide, as smaller rows are hard to press.
 
-While it is on trial it is offered only in a tab opened at `/app?picture`. The tab remembers it, and
-**View settings…** in the production page's Setup menu is offered only there.
+It was on trial behind `/app?picture` until 2026-12-30, when the owner tried it and gave it to everybody. The
+address does nothing special any more.
 
 ## When the picture shows
 
 Decided by the owner on 2026-12-30: nobody gets the picture without asking for it, and NoaCG does not guess
-which graphic needs it. This replaces the setting Auto, On, Off of 27 December. It stays behind the trial
-address until the owner has tried the button.
+which graphic needs it. This replaces the setting Auto, On, Off of 27 December.
 
 Every graphic starts with its boxes. The button **Edit on the graphic** stands in the head above them, and is
 offered while the cue has a field that can be typed on the picture and its fields are not folded. One press
@@ -278,16 +277,16 @@ High risk: what is typed is what the operator's Update puts on air.
 8. **Ctrl+Enter in a picture box is the Update press**, with the same refusals and corrections kept. It does
    nothing while the cue is not on air.
 
-**Unchanged without `?picture`** (with it, "When the picture shows" above applies): every pixel, key and sent value of the cue editor and its tables, except
+**Unchanged while no picture is open**: the button in the head and **View settings…** in the Setup menu are all
+that is new. Every other pixel, key and sent value of the cue editor and its tables is as it was, except
 that a table box whose row can no longer be told keeps the focus and takes no letters, where it was left
-before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with it too (but for
-the choices this browser keeps),
+before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with a picture open
+too (but for the choices this browser keeps),
 and so are the verbs and their keys, the quick buttons and the protection of another page's corrections.
 
 **A show on air when it deploys**: nothing on air changes. An open page keeps its version until it reloads;
-it may reload itself after a deploy once nothing is on air. Outputs do not load the picture code. The
-button is there in a tab opened at the trial address, and in that tab until it is closed. A picture that
-Auto opened there is closed after the next reload.
+it may reload itself after a deploy once nothing is on air. Outputs do not load the picture code. After
+the reload the button is there and every graphic is in its boxes, but for those opened during the trial.
 
 Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless another proof is named:
 

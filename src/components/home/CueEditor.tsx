@@ -24,7 +24,7 @@ import { listClearing, linkedFields } from '../../control/listShapes';
 import { orderRuleOf } from '../../control/listOrder';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
-import { choosePicture, pictureKey, pictureOffered, pictureOpen, pictureStopped, pictureStops, pictureTrial } from '../../model/pictureTrial';
+import { choosePicture, pictureKey, pictureOffered, pictureOpen, pictureStopped, pictureStops } from '../../model/pictureChoice';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
@@ -1934,7 +1934,7 @@ export default function CueEditor({
     editDraft({ values: { [key]: value } });
     if (was !== undefined && list) clearedCues.cleared(editingCue.id, { [key]: was });
   };
-  const onPicture: PictureField[] = !pictureTrial || typedForm?.values || isForeignGraphic(poolGraphic.template) ? [] : descriptors
+  const onPicture: PictureField[] = typedForm?.values || isForeignGraphic(poolGraphic.template) ? [] : descriptors
     .filter((d) => (d.kind === 'text' || d.kind === 'number' || d.kind === 'lines') && !fixed(d.key) && !setsClock(d.key))
     .map((d) => {
       const columns = listColumns(d);
