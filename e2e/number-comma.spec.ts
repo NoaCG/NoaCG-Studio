@@ -10,7 +10,7 @@ async function typeOver(box: Locator, text: string) {
 }
 const note = (page: Page) => page.locator('[data-number-note]');
 
-/** Safari's way: it drops a comma, and a second point, before it says what is typed or pasted. */
+/** Safari's way: it drops a comma, and a second point, before it says what is typed. */
 const SAFARI = `addEventListener('beforeinput', (e) => {
   if (!e.isTrusted || !e.data || !(e.data.includes(',') || (e.data === '.' && e.target.value.includes('.')))) return;
   e.stopImmediatePropagation();

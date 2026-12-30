@@ -29,9 +29,7 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
   let refused = false; // the rest of a refused figure is being typed
   let own = false; // the running event is this listener's
   let landed = false; // and its text arrived
-  // Safari drops a mark it does not want before it says what is typed, so the key and the clipboard tell it.
-  let key = '';
-  let pasted = '';
+  let key = ''; // the key pressed: Safari drops a mark it does not want before it says what is typed
   let note: HTMLElement | null = null;
 
   const numberBox = (e: Event): HTMLInputElement | null => {
@@ -101,11 +99,10 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
     if (!t || own) return;
     const told = e.data === null && e.dataTransfer ? e.dataTransfer.getData('text/plain') : e.data;
     const hidden = told === '' && e.inputType === 'insertText';
-    const data = hidden && (key === ',' || key === '.') ? key
-      : e.inputType === 'insertFromPaste' && told !== null && told.indexOf(',') === -1 && pasted.indexOf(',') !== -1 ? pasted : told;
+    const data = hidden && (key === ',' || key === '.') ? key : told;
     // Something was typed, and neither the text nor the key says what: it may be a mark.
     const unknown = hidden && data === '' && key.length !== 1;
-    key = pasted = '';
+    key = '';
     if (refused && t === box && /^insert/.test(e.inputType)) {
       e.preventDefault();
       return;
@@ -168,9 +165,6 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
     clearNote();
   }, true);
 
-  doc.addEventListener('paste', (e) => {
-    pasted = numberBox(e) && e.clipboardData ? e.clipboardData.getData('text/plain') : '';
-  }, true);
   doc.addEventListener('keydown', (e) => {
     key = numberBox(e) && !e.ctrlKey && !e.metaKey ? e.key : '';
     if (e.key === 'Enter') end();
