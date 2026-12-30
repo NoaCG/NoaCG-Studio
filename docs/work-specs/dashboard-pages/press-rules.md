@@ -33,14 +33,15 @@ The first line that fits:
 | 4 | The cue was heard up, and a press of this page that takes it off has no answer: its Out, All out, a Take of another cue of the graphic or on its layer | `out` | dark, "Sending" |
 | 5 | The marker names the cue, and it was not the one heard up: a timed end or another way of this page has sent it and has no answer | `out` | dark, "Sending" |
 | 6 | The marker names the cue | `out` | red, "On air"; "On air?" when not known; "Not live" when unpublished; blue in a practice run |
-| 7 | Everything else | `take` | "Off air" when known; else "Checking", never drawn as off |
+| 7 | A Take of the cue from this page was never answered, nothing newer is known on the graphic and no cue is marked there (`mayBeUp`) | `out` | dark, "No reply" |
+| 8 | Everything else | `take` | "Off air" when known; else "Checking", never drawn as off |
 
 - "Off air" and the own colour are never shown while a press of this page is out on the graphic and the cue was heard up.
 - Line 2 is the one place where a button offers nothing on a cue that may be up. A toggle cannot tell Take from Out there, and a wrong guess would play an
   entrance again. TAKE's Out and the pins' Out are greyed then too, today; only All out goes. This is a limit of the plan's sentence "Unknown never means no Out",
   and the owner is told. It uses "read since it opened" (`liveRecovered`), not "hears the log now" (`airKnown`). A connection lost later is
-  line 6 or 7, from what was last heard: a Take then goes only if the server is reached in time (#4830) and nobody changed the graphic (`seqSend.ts`).
-- Line 3 covers a Take from anywhere on this page. Pressing A while a Take of B of the same graphic is out is line 7 for A, unless A was heard up.
+  line 6 to 8, from what was last heard: a Take then goes only if the server is reached in time (#4830) and nobody changed the graphic (`seqSend.ts`).
+- Line 3 covers a Take from anywhere on this page. Pressing A while a Take of B of the same graphic is out is line 8 for A, unless A was heard up.
 - The offer comes from these facts, never from the word or colour.
 - `take` with a refusal (`cuePlayRefusal`): greyed, and a press says the reason. Out is never greyed.
 
@@ -83,7 +84,8 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 
 - From the press on the offer is `out` (line 3), and works after R3's 0.4 s.
 - Answered: the state is the air's. Refused, dropped or replaced: the reason for 6 seconds, on the button and the status line.
-- Never answered: "No reply" for up to 30 s (`UNCONFIRMED_MS`), then the air's state, with dockPress's own sentence.
+- Never answered: "No reply", and after 30 s (`UNCONFIRMED_MS`) dockPress's own sentence. With no cue marked on the graphic it stays so until an Out or a later press lands or
+  another cue is heard, since it may be on air: the pin, TAKE's Out and a folder keep their Out as long (#5062, #5078). With another cue marked there, the air's state counts after the 30 s.
 - **It ends sooner, for good,** when an Out of the graphic or an All out from this page lands that was pressed after it, or when another cue is heard on the graphic. The Takes
   an Out ends are noted at the Out's press (`takesOut.off(graphic, press)`, called when it lands), so its answer never ends a Take pressed after it. Another cue heard
   counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard after the Take had left the page (not while it waited for its save), once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
@@ -119,7 +121,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 
 ## R7. Colour
 
-The own colour shows only in line 7 when known. The hue rule of D4 (330 to 60 degrees above 45% saturation is not used) is one function, tested on the six colours.
+The own colour shows only in line 8 when known. The hue rule of D4 (330 to 60 degrees above 45% saturation is not used) is one function, tested on the six colours.
 
 ## R8. What stays unchanged
 

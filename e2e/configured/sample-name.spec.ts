@@ -227,9 +227,23 @@ test('the dock, Operate, the phone page and a dashboard button ask in the place 
     }
     const take = there.getByTestId(press).or(there.getByTestId('phone-play')).first();
     await expect(take).toBeEnabled({ timeout: 60_000 });
+    if (route === 'production') {
+      // A note stands in the board's one line already: the question takes all of it.
+      await there.getByTestId('dashboard-arrange').click();
+      await take.click();
+      await expect(there.getByTestId('production-note')).toContainText('nothing was sent');
+      await there.getByTestId('dashboard-arrange').click();
+    }
     const at = await take.boundingBox();
     await take.click();
     await expect(ask(there)).toBeVisible();
+    if (route === 'production') {
+      const cut = await ask(there).evaluate((box) => {
+        const slot = box.closest('.pd-status-slot')!.getBoundingClientRect();
+        return [...box.children].map((c) => c.getBoundingClientRect()).filter((c) => c.top < slot.top || c.bottom > slot.bottom || c.height < 15).length;
+      });
+      expect(cut, 'nothing of the question is cut off').toBe(0);
+    }
     // It covers no button and moves none.
     expect(await take.boundingBox()).toEqual(at);
     expect(await there.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

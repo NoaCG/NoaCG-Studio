@@ -50,6 +50,8 @@ export interface GraphicFacts extends CommonFacts {
   heardUp: string | null;
   /** The cue there once this page's presses still out land (markerSender.ts `onLayer`). */
   next: string | null;
+  /** A Take of it got no answer, however long ago, and nothing newer is known there (markerSender.ts `mayBeUp`). */
+  mayBeUp?: boolean;
   /** Up and yet not on air (pinChips.ts `PinMember`). */
   held?: PinMember['held'];
 }
@@ -121,6 +123,8 @@ function graphicState(f: GraphicFacts, state: Say): ButtonState {
     const { kind, short } = says({ up: true, known: f.known, held: f.held });
     return state('out', f.practice ? 'practice' : kind === 'off' ? 'last' : kind, short);
   }
+  // Nothing is marked there, so what may be on air is this cue: its Out stays, as the pin's and the verb bar's do.
+  if (f.mayBeUp && !f.live && !f.next) return state('out', 'sending', says({ up: false, known: f.known, taking: 'unanswered' }).short);
   return state('take', f.known ? 'off' : 'checking', says({ up: false, known: f.known }).short);
 }
 

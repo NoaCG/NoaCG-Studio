@@ -104,6 +104,12 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-folded] > :is(.pd-rail, .pd-rail-resizer) { display: none; }
   .pd-body[data-view='dashboard'] .pd-stagehead { padding: 8px 14px 6px; }
   .pd-body[data-view='dashboard'] .pd-status-slot { height: 22px; }
+  /* A question (a delete, our sample name) takes the whole line while it stands: the note comes back after
+     it, and no button of the board moves under a finger. */
+  .pd-body[data-view='dashboard'] .pd-status-msgs:has(.pd-removal-ask) > p { display: none; }
+  .pd-body[data-view='dashboard'] .pd-removal-ask { bottom: 0; }
+  .pd-body[data-view='dashboard'] .pd-removal-ask span { max-height: 16px; line-height: 16px; }
+  .pd-body[data-view='dashboard'] .pd-removal-ask button { padding: 0 10px; line-height: 16px; }
   .pd-body[data-view='dashboard'] .pd-status-slot:not(:hover, :focus-visible) .pd-status-msgs p { -webkit-line-clamp: 1; line-clamp: 1; }
   .pd-body[data-view='dashboard'] :is(.pd-side, .pd-control-area) { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: var(--pd-rail-w, 380px); box-sizing: border-box; background: var(--bg); border-left: 1px solid var(--border); }
   .pd-body[data-view='dashboard'] .pd-control-area { padding-top: 12px; }

@@ -6,7 +6,7 @@ The rules of the third step of [the plan](spec.md). The presses keep [their own 
 
 Nothing on the page changes until a tab is opened with `?dashboard` in the app's address. The tab remembers it. No link, menu or guide names it. The one change for
 everybody is in what holds a live card's Play after an unanswered Take: an Out, an All out or another screen's cue that landed since now ends the hold, instead of the
-30 seconds alone.
+30 seconds alone. The question before a delete, and the warning while a cue on its way to air is edited, read the same and end with it.
 
 ## B2. What stays where it is
 
