@@ -1445,8 +1445,10 @@ export class Own {
       }
     }
     if (next !== rundown) await writeRundown(folder, next);
-    const other = were.flatMap((name, i) => (name === names[i] ? [] : [`“${name}” is “${names[i]}” here, because the name was taken.`]));
-    return [...other.slice(0, 3), other.length > 3 && `${other.length - 3} more graphics got a number too.`, leftBehind(lost)].filter(Boolean).join(' ') || undefined;
+    const other = names.filter((name, i) => name !== were[i]).map((name) => `“${name}”`);
+    const named = other.length === 1 ? `“${were[names.findIndex((name, i) => name !== were[i])]}” is ${other[0]} here, because the name was taken.`
+      : `Names that were taken got a number: ${new Intl.ListFormat('en').format([...other.slice(0, 3), ...(other.length > 3 ? [`${other.length - 3} more`] : [])])}.`;
+    return [other.length > 0 && named, leftBehind(lost)].filter(Boolean).join(' ') || undefined;
   }
 
   /** What each new graphic of a set keeps of its Excel file, for "Refresh".

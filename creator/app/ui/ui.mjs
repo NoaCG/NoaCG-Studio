@@ -659,14 +659,14 @@ function lookAtPlace({ key, text }) {
 /** Above the row: what is chosen there, and what a person can do with it. */
 function drawPicked(chosen, several) {
   const { graphics } = view;
-  const place = by('picked');
+  const place = by('choice');
   place.hidden = graphics.length < 2;
   const no = several && apart(chosen);
-  if (!fresh('picked', graphics.length, chosen.length, no, together) || place.hidden) return;
+  if (!fresh('choice', graphics.length, chosen.length, no, together) || place.hidden) return;
   const { activeElement } = document;
   const held = place.contains(activeElement) ? activeElement.id : null;
   const press = (id, text, onclick, more = {}) => make('button', { type: 'button', id, class: 'quiet', onclick, ...more }, text);
-  const how = `${picks.HOLD}-click pictures to choose several`;
+  const how = `Tick or ${picks.HOLD}-click pictures to choose several`;
   place.replaceChildren(...flat([
     chosen.length ? make('b', {}, `${chosen.length} chosen`) : make('span', {}, how),
     several && press('together', 'Show together', () => { together = !together; select(null); draw(); }, { class: '', ariaPressed: String(together), disabled: Boolean(no), title: no || '' }),

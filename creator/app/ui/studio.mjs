@@ -17,6 +17,7 @@ let here = false; // whether the equipment cues go along though another producti
 let upright = false; // the shape that goes: each shape has a rundown of its own
 let tall = null; // the shape that the person pressed, where both are among the chosen ones
 let picking = false; // whether the list of graphics to choose from is open
+let had = false; // whether some were chosen when the panel opened
 let went = null; // what was chosen when the panel was drawn last
 /** Where the person wants the graphics: { kind: 'last' | 'new' | 'another' | 'library', id?, name? }. The list and the
  *  plan below it speak about this one, and are thrown away with it. */
@@ -526,7 +527,7 @@ async function drawBehind(place) {
   const names = namesOf(going(place));
   const mine = `${place} ${names}`;
   says.dataset.of = mine;
-  const [left = [], about] = names.length ? await Promise.all([act('behind', place === 'spx' ? upright : null, names), place === 'pack' && act('aboutbackup', names)]) : [];
+  const [left = [], about] = names.length ? await Promise.all([act('behind', place === 'spx' ? upright : null, names), place === 'pack' ? act('aboutbackup', names) : null]) : [];
   if (says.dataset.of !== mine) return;
   const cannot = place === 'pack' && !picks.choice() ? view.cannot.map(({ name }) => name) : [];
   says.replaceChildren(...parts([
@@ -568,7 +569,7 @@ function drawWhich() {
         make('button', { type: 'button', id: 'goevery', onclick: () => picks.choose(namesOf(all)) }, 'Select all'), make('button', { type: 'button', id: 'gonone', onclick: () => { picking = true; picks.choose([]); } }, 'Clear')),
       make('ul', {}, all.map(({ name, title, version, thumbnail }) => make('li', {}, make('label', { title }, make('input', { type: 'checkbox', id: `go-${name}`, checked: picks.isChosen(name), onchange: () => { picking = true; picks.toggle(name, true); } }), thumbnail ? make('img', { src: thumbnail, alt: '' }) : make('i'), make('span', {}, version ? `${title}, ${version.number ? `version ${version.number}` : 'original'}` : title))))),
       line(`${picks.HOLD}-click on the pictures above the canvas does the same.`)),
-    byShape && line('Wide and upright graphics go one after the other.'),
+    byShape && line('Wide and upright graphics go separately.'),
     byShape && make('div', { class: 'seg', role: 'group', ariaLabel: 'Shape' }, [false, true].map((is) => press(is ? 'goupright' : 'gowide', `${chosen.filter((one) => shaped(one) === is).length} ${is ? 'upright' : 'wide'}`, upright === is, () => { tall = is; drawStudio(view, graphic); }))),
   ]));
   const [ul] = host.querySelectorAll('ul');
@@ -589,7 +590,7 @@ function drawButtons() {
 
 /** Something else goes than what the panel speaks about: what it said of the other is thrown away, and where it goes stays. */
 function chosenAnew(shape) {
-  const now = JSON.stringify([view.project?.id, upright, namesOf(meant())]);
+  const now = JSON.stringify([view.project?.id, upright, namesOf(meant()).sort()]);
   const same = went === now;
   went = now;
   drawWhich();
@@ -783,10 +784,10 @@ export function startStudio(ask) {
     void opened();
   });
   // The choice is not there from the first moment, only once it is known who is signed in.
-  list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); [asking, picking, tall] = [false, false, null]; openPlace(null); drawStudio(view, graphic); });
+  list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); [asking, picking, tall] = [false, false, null]; had = picks.howMany() > 0; openPlace(null); drawStudio(view, graphic); });
   list.addEventListener('toggle', ({ newState }) => {
     by('signed').textContent = '';
-    if (newState !== 'open') { asked += 1; [picking, tall] = [false, null]; unread = null; picks.settle(namesOf(ours())); drawWhich(); drawProgress(); return; }
+    if (newState !== 'open') { asked += 1; [picking, tall] = [false, null]; unread = null; picks.settle(namesOf(ours()), had); drawWhich(); drawProgress(); return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void drawWayOut(graphic);

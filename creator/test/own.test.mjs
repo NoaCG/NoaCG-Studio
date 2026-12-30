@@ -2109,3 +2109,56 @@ test('a set that cannot be loaded leaves nothing behind', async () => {
   assert.equal(fs.existsSync(path.join(root, 'documents', 'Spreadsheets')), false);
   assert.equal((await bench.view()).busy, null);
 });
+
+const TITLED = PAGE.replace('<head>', '<head><title>Strap</title>');
+/** A backup file, whose graphics the stand-in for NoaCG's maker writes as they are. */
+const backup = (name, more, ...names) => file(name, JSON.stringify({ format: 'noacg-pack', version: 1, name: 'Night', graphics: names.map((one) => ({ name: one, html: TITLED, css: 'a{}', js: '1' })), ...more }));
+
+test('a backup file brings its cues, folders and pins into an empty project, as one step of undo', async () => {
+  const show = { cues: [{ graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' }, note: 'First' }, { graphic: 'Strap', label: 'Ben' }], folders: [{ name: 'Guests', cues: ['Anna', 'Ben'] }], pins: [{ cue: 'Anna' }] };
+  await bench.own.add([backup('night backup.json', show, 'Strap')]);
+  await bench.settled();
+  assert.deepEqual(await readRundown(project), show);
+  assert.equal((await bench.view()).notice ?? null, null, 'nothing was left out');
+  await bench.undo();
+  assert.deepEqual([bench.graphics.length, await readRundown(project)], [0, null]);
+  await bench.redo();
+  assert.deepEqual(await readRundown(project), show);
+});
+
+test('the same backup again comes beside what is there, with names of its own, and touches nothing', async () => {
+  const show = { cues: [{ graphic: 'strap', label: 'Anna' }], data: { a: { b: '1' } } };
+  await bench.own.add([backup('one.json', show, 'strap')]);
+  await bench.settled();
+  const page = path.join(project, 'strap', 'index.html');
+  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('Maya', 'Mine'));
+  const mine = fs.readFileSync(page, 'utf8');
+  await bench.own.add([backup('one.json', show, 'strap')]);
+  await bench.settled();
+  assert.equal(fs.readFileSync(page, 'utf8'), mine);
+  const [first, second] = bench.graphics.map(({ name }) => name);
+  assert.equal(first, 'strap');
+  assert.match(fs.readFileSync(path.join(project, second, 'index.html'), 'utf8'), /<title>strap 2<\/title>/);
+  assert.deepEqual((await readRundown(project)).cues, [{ graphic: 'strap', label: 'Anna' }, { graphic: 'strap 2', label: 'Anna 2' }]);
+  assert.match((await bench.view()).notice, /“strap” is “strap 2” here, because the name was taken\. Not taken from the file: shared data\./);
+});
+
+test('a running order that cannot be read is not written over by a backup', async () => {
+  const at = path.join(project, 'rundown.json');
+  for (const [i, wrong] of ['{ "cues": [', JSON.stringify({ cues: [], pins: [{ cue: 'Nobody' }] })].entries()) {
+    fs.writeFileSync(at, wrong);
+    await bench.own.add([backup(`${i}.json`, { cues: [{ graphic: `Strap ${i}`, label: 'Anna' }] }, `Strap ${i}`)]);
+    await bench.settled();
+    assert.equal(fs.readFileSync(at, 'utf8'), wrong);
+    assert.match((await bench.view()).notice, /Not taken from the file: the running order, because rundown\.json in this project (cannot be read|needs a repair first)/);
+    assert.equal(bench.graphics.length, i + 1);
+  }
+});
+
+test('a file of a newer NoaCG, or with nothing for Creator in it, says so and changes nothing', async () => {
+  for (const [more, says] of [[{ version: 4 }, /newer NoaCG/], [{ graphics: [{ name: 'Poll', recipe: {} }] }, /no graphic in this file that Creator can open/]]) {
+    await bench.own.add([backup('x.json', more, 'Strap')]);
+    assert.match((await bench.view()).notice, says);
+    assert.equal(bench.graphics.length, 0);
+  }
+});

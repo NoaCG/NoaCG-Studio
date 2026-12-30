@@ -1015,3 +1015,89 @@ test('a graphic from elsewhere goes over an earlier file whole, or not at all', 
   assert.equal(fs.readFileSync(file, 'utf8'), 'newer');
   assert.deepEqual(fs.readdirSync(root).filter((name) => name.startsWith('.noacg')), []);
 });
+
+/** The window's side of a ZIP. `zip` stands for src/zips.mjs. */
+function zipping(zip, { checks = {}, place } = {}) {
+  const folder = fs.mkdtempSync(path.join(root, 'zipping-'));
+  for (const name of ['strap', 'clock', 'bug']) { fs.mkdirSync(path.join(folder, name)); fs.writeFileSync(path.join(folder, name, 'index.html'), name); }
+  const it = { folder, asked: [], kept: [], where: null, changes: 0, checks };
+  it.bench = { ...bench, project: { id: 'zips', name: 'Evening', folder }, graphics: [...bench.graphics, { name: 'bug', title: 'Bug' }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'spx' } }], graphic: (name) => ({ folder: path.join(folder, name) }), view: async () => ({ checks: it.checks }), keepChecks: async (all) => { it.kept.push(all); } };
+  const parts = studioActions({ ...rest, bench: it.bench, onChange: () => { it.changes += 1; },
+    studio: { onCopy: (_, names, work) => work(names.map((name) => path.join(folder, name))) },
+    where: async (name) => { it.where = name; return place === undefined ? path.join(folder, name) : place; },
+    zip: async (folders, options) => { it.asked.push(folders.map((one) => path.basename(one))); return zip(folders, options, it); } });
+  return Object.assign(it, { zip: parts.actions.zip, stop: parts.actions.stopzip, also: parts.also });
+}
+const made = async () => ({ bytes: Buffer.from('zip'), faults: [], unreadable: [] });
+
+test('one ZIP for CasparCG or OGraf has the chosen graphics, and a part has a name of its own', async () => {
+  const it = zipping(made);
+  assert.equal(await it.zip('casparcg', ['strap', 'clock', 'bug', 'theirs']), 'Evening for CasparCG.zip');
+  assert.equal(await it.zip('ograf', ['bug', 'strap']), 'Evening (2 graphics) for OGraf.zip');
+  assert.equal(await it.zip('casparcg', ['clock']), 'clock.zip');
+  assert.deepEqual(it.asked, [['strap', 'clock', 'bug'], ['strap', 'bug'], ['clock']]);
+  assert.equal(fs.readFileSync(path.join(it.folder, 'clock.zip'), 'utf8'), 'zip');
+  assert.equal(it.also().making, null);
+  for (const none of [[], ['theirs'], ['../else']]) await assert.rejects(it.zip('ograf', none), /Choose a graphic first/);
+});
+
+test('a graphic with a fault goes only after the person read of it, and only with that very fault', async () => {
+  const zip = async (folders, { anyway }) => { const at = folders.findIndex((one) => one.endsWith('clock')); return at < 0 || await anyway([at]) ? made() : { faults: [at], unreadable: [] }; };
+  const it = zipping(zip);
+  // The check of the file itself found it.
+  const { held } = await it.zip('casparcg', ['strap', 'clock']);
+  assert.deepEqual([held.list, held.others, held.repair], [[{ name: 'clock', title: 'Clock' }], 1, 'The check found something in “Clock”. Repair it.']);
+  assert.deepEqual(it.kept, [[{ graphic: 'clock', ok: false }]], 'the row says it too');
+  assert.equal(fs.existsSync(path.join(it.folder, it.where)), false);
+  // One that is known already needs no check to be said, and has the same name.
+  it.checks = { clock: 'fault' };
+  assert.equal((await it.zip('casparcg', ['strap', 'clock'])).held.key, held.key);
+  assert.equal(it.asked.length, 1);
+  assert.match(await it.zip('casparcg', ['strap', 'clock'], held.key), /CasparCG\.zip$/);
+  // It changed since: the person reads again.
+  fs.writeFileSync(path.join(it.folder, 'clock', 'index.html'), 'other');
+  const again = await it.zip('casparcg', ['strap', 'clock'], held.key);
+  assert.notEqual(again.held.key, held.key);
+  assert.match(await it.zip('casparcg', ['strap']), /strap\.zip$/, 'without it');
+});
+
+test('a graphic whose fields cannot be read has no way to go anyway', async () => {
+  const it = zipping(async () => ({ faults: [0, 1], unreadable: [1] }));
+  const { held } = await it.zip('ograf', ['strap', 'clock', 'bug'], 'any');
+  assert.deepEqual([held.key, held.unreadable, held.others], [undefined, ['Clock'], 1]);
+});
+
+test('one ZIP at a time, which tells how far it is, stops, and leaves the old file when it fails', async () => {
+  const seen = [];
+  const it = zipping((_, { signal, progress }, me) => { progress(1); seen.push(me.also().making); return new Promise((resolve) => { signal.addEventListener('abort', () => resolve({ stopped: true })); }); });
+  const file = path.join(it.folder, 'Evening (2 graphics) for OGraf.zip');
+  fs.writeFileSync(file, 'old');
+  const making = it.zip('ograf', ['strap', 'clock']);
+  while (!seen.length) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(seen, [{ project: 'zips', place: 'ograf', done: 1, all: 2 }]);
+  await assert.rejects(it.zip('casparcg', ['bug']), /Another file is being made/);
+  it.stop();
+  assert.deepEqual([await making, it.also().making, fs.readFileSync(file, 'utf8')], [{ stopped: true }, null, 'old']);
+  const fails = zipping(async () => { throw new Error('The page went away'); });
+  await assert.rejects(fails.zip('ograf', ['strap']), /went away/);
+  assert.equal(fails.also().making, null, 'and the next one can be made');
+  const full = zipping(made, { place: path.join(root, 'not', 'there', 'x.zip') });
+  await assert.rejects(full.zip('ograf', ['strap']));
+  assert.equal(full.also().making, null);
+  const closed = zipping(made, { place: null });
+  assert.deepEqual([await closed.zip('ograf', ['strap']), closed.asked], [false, []], 'the person closed the list of files');
+});
+
+test('SPX says which graphic has a fault, and the backup file takes it and says so', async () => {
+  const run = [];
+  const own = fs.mkdtempSync(path.join(root, 'faults-'));
+  const { actions } = studioActions({ ...rest, bench: { ...bench, project: { id: 'one', name: 'Evening', folder: own }, graphics: [...bench.graphics, { name: 'clock-2', title: 'Clock' }], view: async () => ({ checks: { clock: 'fault' } }) }, studio: { onCopy: async (_, names, work) => work(names, own) }, where: async (name) => path.join(own, name), command: async (args) => { run.push(args); return { ok: true, output: '' }; } });
+  const { held } = await actions.spx(false, ['strap', 'clock']);
+  assert.deepEqual([held.list, held.others, held.key], [[{ name: 'clock', title: 'Clock' }], 1, undefined]);
+  await assert.rejects(actions.spx(false, ['clock-2']), /Two graphics are called “Clock”/);
+  assert.deepEqual(await actions.aboutbackup(['strap', 'clock', 'clock-2']), { faulty: ['Clock'], numbered: ['Clock 2'], broken: false });
+  fs.writeFileSync(path.join(own, 'rundown.json'), '{');
+  assert.equal((await actions.aboutbackup(['strap'])).broken, true);
+  assert.equal(await actions.pack(['strap']), 'Evening (Strap).json');
+  assert.equal(run.at(-1).includes('--rundown'), false, 'the graphics are kept all the same');
+});

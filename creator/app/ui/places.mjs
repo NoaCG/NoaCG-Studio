@@ -5,7 +5,7 @@ const NAMES = {
   studio: ['NoaCG Playout', 'Run your show, in OBS, CasparCG, vMix and more'],
   spx: ['SPX', 'Templates and a rundown'],
   casparcg: ['CasparCG', 'HTML templates'],
-  ograf: ['OGraf', 'For other programs with OGraf'],
+  ograf: ['OGraf', 'For programs with OGraf'],
   asitcame: ['', 'The way it came'],
   still: ['Picture (PNG)', 'Transparent still image'],
   stinger: ['Stinger', 'Transparent transition video'],

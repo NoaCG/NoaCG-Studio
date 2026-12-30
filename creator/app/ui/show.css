@@ -1,7 +1,7 @@
 /* "Export": the places at the side, and for NoaCG Studio its plan and what is said after an adding. */
 #studio:popover-open { display: flex; width: 660px; min-height: 340px; max-height: calc(100vh - 80px); overflow: hidden; font-size: 13px; }
 #places { flex: none; width: 208px; padding: 8px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--ground); }
-#places button { display: block; width: 100%; padding: 7px 10px; border-color: transparent; background: none; text-align: left; font-size: 14px; }
+#places button { display: block; width: 100%; white-space: normal; padding: 7px 10px; border-color: transparent; background: none; text-align: left; font-size: 14px; }
 #places button:hover { background: var(--raised); }
 #places button[aria-selected=true] { background: var(--amber-ground); color: var(--amber); }
 #places small { display: block; color: var(--dim); font-weight: 400; font-size: 12.5px; }
@@ -51,7 +51,7 @@
 #saved:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }
 #places .kind { margin: 12px 10px 3px; font-weight: 500; }
 /* The way that most people want is the largest. */
-#places #to-studio { padding: 10px 11px 11px; border-color: var(--amber-edge); font-size: 16px; font-weight: 600; white-space: normal; }
+#places #to-studio { padding: 10px 11px 11px; border-color: var(--amber-edge); font-size: 16px; font-weight: 600; }
 #places #to-studio small { margin-top: 2px; line-height: 1.35; }
 /* Which graphics go: the same choice as in the row above the picture. */
 #whichones { min-width: 0; padding: 0; margin: 0 0 12px; border: 0; }
@@ -71,6 +71,7 @@
 #whichones label:hover { background: var(--raised); }
 #whichones label img, #whichones label i { flex: none; width: 52px; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 4px; background: #2c3848; }
 #whichones label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#whichones p + .seg { margin-top: 6px; }
 #whichones p, #place section > p.dim { color: var(--dim); }
 #place section > p { margin-bottom: 8px; color: var(--mid); }
 #place section > .first { margin-top: 6px; }

@@ -17,6 +17,7 @@
     "test:stranger": "node test/stranger.mjs",
     "test:window": "node test/window.mjs",
     "test:show": "node test/window-show.mjs",
+    "test:export": "node test/window-export.mjs",
     "test:import": "node test/window-import.mjs",
     "test:speak": "node test/window-speak.mjs",
     "test:building": "node test/window-building.mjs",

@@ -39,10 +39,10 @@ test('a removed graphic leaves the choice, and an emptied choice is not everythi
   assert.equal(choice(), null, 'another project');
 });
 
-test('closing "Export" with none or with all of them means all', () => {
-  for (const [names, left] of [[[], null], [['a', 'b', 'c'], null], [['a'], ['a']]]) {
+test('closing "Export" with none chosen means all, and with everything ticked as it was before', () => {
+  for (const [names, before, left] of [[[], true, null], [['a', 'b', 'c'], false, null], [['a', 'b', 'c'], true, ['a', 'b', 'c']], [['a'], false, ['a']]]) {
     choose(names);
-    settle(['a', 'b', 'c']);
+    settle(['a', 'b', 'c'], before);
     assert.deepEqual(choice(), left);
   }
 });

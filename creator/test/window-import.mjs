@@ -539,7 +539,7 @@ async function mixed() {
   await see('8 Add to Playout');
   await window.fill('#production', 'Tonight');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8')).graphics.length, 1);
 }

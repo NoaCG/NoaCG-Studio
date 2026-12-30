@@ -280,10 +280,10 @@ input.tick:checked, #whichones input:checked { border-color: #3aa0ff; background
 #strip .t:hover .tick, #strip .t .tick:focus-visible, #strip.choosing .tick { opacity: 1; }
 #strip .t:has(.tick:checked) i::after { content: ""; grid-area: 1 / 1; border: 3px solid #3aa0ff; border-radius: 6px; }
 #strip .t:has(.tick:checked) button { color: var(--text); }
-#picked { flex: none; min-height: 28px; color: var(--dim); font-size: 12.5px; }
-#picked b { color: #7cc0ff; font-size: 13px; font-weight: 600; }
-#picked button { padding: 2px 10px; min-height: 26px; }
-#picked [aria-pressed=true] { border-color: var(--amber); color: var(--amber); background: var(--amber-ground); }
+#choice { flex: none; min-height: 28px; color: var(--dim); font-size: 12.5px; }
+#choice b { color: #7cc0ff; font-size: 13px; font-weight: 600; }
+#choice button { padding: 2px 10px; min-height: 26px; }
+#choice [aria-pressed=true] { border-color: var(--amber); color: var(--amber); background: var(--amber-ground); }
 #strip span { overflow: hidden; text-overflow: ellipsis; text-align: left; }
 #strip i { display: grid; aspect-ratio: 16 / 9; border-radius: 7px; border: 1px solid var(--edge); background: center / contain no-repeat; overflow: hidden; }
 #strip .broken i { place-items: center; place-content: center; gap: 6px; background: var(--ground, transparent); border-style: dashed; color: var(--red); font-style: normal; font-size: 12px; }

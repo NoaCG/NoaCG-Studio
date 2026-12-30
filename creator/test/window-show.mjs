@@ -33,7 +33,7 @@ const until = async (what, wanted, seconds = 25) => {
 const idle = () => until(async () => (await view()).state, 'idle', 120);
 const say = async (text) => { await idle(); await window.fill('#message', text); await window.press('#message', 'Enter'); await until(async () => (await view()).state !== 'idle', true); };
 /** The names below the picture, from left to right. An empty place is in brackets. */
-const tiles = () => window.locator('#strip > .planned, #strip > button:not(.all, #another)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim() + (one.matches('.making') ? '…' : ''))).join(' | '));
+const tiles = () => window.locator('#strip > .planned, #strip > .t > button, #strip > button:not(#another)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim() + (one.matches('.making') ? '…' : ''))).join(' | '));
 const talk = () => window.locator('#talk .done').last().innerText();
 /** The last answer has these words. The window is drawn a moment after the program says that it is idle. */
 const answers = (...words) => until(async () => { const all = await talk(); return words.every((one) => (one instanceof RegExp ? one.test(all) : all.includes(one))) || all; }, true);
@@ -186,7 +186,7 @@ async function talkShow() {
   await window.waitForSelector('#studioplan button:has-text("Add without it")');
   await see('6 held back');
   await window.click('#studioplan button:has-text("Add without it")');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   const { production, graphics } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
   assert.deepEqual([production, graphics.length], ['Tonight', SHOWS['talk-show'].graphics.length - 1]);
@@ -236,7 +236,7 @@ async function election() {
   await until(async () => order().slice(0, 2).join(), [two, one].join());
   // What is added is what the list shows, so it is drawn anew first.
   await window.waitForSelector(`#studioplan li:first-child:has(span:text-is("${two}"))`);
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   await see('9 election');
   await app.close();

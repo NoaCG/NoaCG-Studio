@@ -37,9 +37,10 @@ export function follow({ project: now, graphics }) {
   if (names) names = new Set(graphics.map(({ name }) => name).filter((name) => names.has(name)));
 }
 
-/** "Export" was closed: nothing chosen there means all again, and so does everything. */
-export function settle(all) {
-  if (names && (!names.size || all.every((name) => names.has(name)))) choose(null);
+/** "Export" was closed: nothing chosen there means all again, and so does everything that only the list there had ticked.
+ *  @param {string[]} all @param {boolean} before whether some were chosen when it opened */
+export function settle(all, before) {
+  if (names && (!names.size || (!before && all.every((name) => names.has(name))))) choose(null);
 }
 
 /** The key that chooses, as it is called on this computer. */
