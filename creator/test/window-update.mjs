@@ -113,11 +113,42 @@ try {
   assert.equal(await app.evaluate(() => globalThis.asked), 'An agent is not done yet. Restart anyway?');
   assert.equal(await window.isVisible('#work'), true);
   assert.equal(installed().length, 1);
+
+  step('Closing while "Restart now" waits for GitHub asks for itself, and a no stops both');
+  await app.evaluate(() => { globalThis.slow = new Promise((done) => { globalThis.go = done; }); });
+  await answer(0);
+  await window.click('#getnewer');
+  await window.waitForTimeout(500);
+  await answer(1);
+  const press = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:')).close());
+  await press();
+  await app.evaluate(() => { globalThis.asked = null; globalThis.go(); });
+  await window.waitForTimeout(500);
+  await press();
+  await window.waitForTimeout(500);
+  assert.equal(await app.evaluate(() => globalThis.asked), 'An agent is not done yet. Close anyway?', 'the next time it asks again');
+  assert.equal(await window.isVisible('#work'), true);
+  assert.equal(installed().length, 1);
+
   await answer(0);
   const closed = closing();
   await window.click('#getnewer');
   await closed;
   assert.deepEqual(installed().slice(1), [`${NAME} /S /UPDATE /RUN`]);
+
+  step('A computer that shuts down takes the question away, and leaves no time to install');
+  await open();
+  await says(READY, 'Restart now');
+  await window.click('#list li button >> nth=0');
+  await window.fill('#message', 'Work step by step on a lower third');
+  await window.press('#message', 'Enter');
+  while (!await window.evaluate(async () => (await window.creator.do('view')).runs.some(({ work }) => work === 'working'))) await window.waitForTimeout(200);
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = (_window, { signal }) => new Promise((done) => { globalThis.asked = 'now'; signal.addEventListener('abort', () => done({ response: 1 })); }); });
+  const gone = closing();
+  await press();
+  await app.evaluate(({ BrowserWindow }) => { const own = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:')); own.emit('query-session-end'); setTimeout(() => own.isDestroyed() || own.emit('focus'), 0); });
+  await gone;
+  assert.equal(installed().length, 2);
 
   step('Withdrawn since: the button installs nothing, and the line goes');
   await open();

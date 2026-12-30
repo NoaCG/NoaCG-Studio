@@ -80,15 +80,22 @@ fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true
 for (const name of process.argv.includes('--without-claude') ? ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp'] : ['@anthropic-ai/claude-agent-sdk']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
+// Help shows them, and a Mac's program is moved to another folder.
+if (mac) {
+  fs.mkdirSync(path.join(resources, 'licences'));
+  for (const name of ['Licences.txt', 'LICENSE.txt', 'LICENSE.electron.txt', 'LICENSES.chromium.html']) fs.renameSync(path.join(target, name), path.join(resources, 'licences', name));
+}
+const [commit, date] = execFileSync('git', ['show', '-s', '--format=%H %cs', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim().split(' ');
+fs.writeFileSync(path.join(app, 'build.json'), JSON.stringify({ commit, date }));
 // With the program's own code and tools, so that it is a page that they know.
 if (!process.argv.includes('--without-page')) {
   const { getPage } = await import(pathToFileURL(path.join(app, 'src', 'page.mjs')).href);
-  const { commit } = await getPage({ fetch, to: path.join(app, 'page') });
+  const { commit: made } = await getPage({ fetch, to: path.join(app, 'page') });
   // What it adds to the download, where every file is packed by itself.
-  const place = path.join(app, 'page', commit);
+  const place = path.join(app, 'page', made);
   const packed = fs.readdirSync(place, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).reduce((sum, one) => sum + gzipSync(fs.readFileSync(path.join(one.parentPath, one.name))).length, 0);
   if (packed >= 4e6) throw new Error(`The page adds ${(packed / 1e6).toFixed(1)} MB to the download, and it has to stay under 4 MB`);
-  console.log(`The page of noacg.studio: ${commit}, ${(packed / 1e6).toFixed(1)} MB in the download`);
+  console.log(`The page of noacg.studio: ${made}, ${(packed / 1e6).toFixed(1)} MB in the download`);
 }
 // Descriptions of types and maps to sources never run, and they are half of all files.
 for (const file of fs.readdirSync(path.join(app, 'node_modules'), { recursive: true })) if (/\.(d\.[cm]?ts|map)$/.test(file)) fs.rmSync(path.join(app, 'node_modules', file));

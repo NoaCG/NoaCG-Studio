@@ -62,7 +62,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #needed { flex: 1; overflow: auto; width: min(560px, 100%); margin: 0 auto; padding: 56px 20px 32px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 #needed h2 { font-size: 22px; font-weight: 600; line-height: 1.25; }
 #needed p { color: var(--mid); }
-#needed #tip { color: var(--dim); font-size: 13px; }
+#needed #tip, #needed #reaches { color: var(--dim); font-size: 13px; }
 #needed #agents { gap: 10px; margin: 8px 0 2px; }
 #needed #agents .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-height: 68px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; align-content: center; }
 #needed b { align-self: end; color: var(--text); font-size: 15px; font-weight: 600; }
@@ -91,7 +91,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .agent th, .agent td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
 .agent th { color: var(--dim); font-weight: 500; }
 .agent pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--mid); }
-.agent a, #privacy a { color: inherit; text-underline-offset: 2px; }
+.agent a, #privacy a, #who a, #reaches a { color: inherit; text-underline-offset: 2px; }
 .thought { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--dim); font-size: 13px; }
 .thought ul, .thought ol { padding-left: 18px; }
 details .thought { margin-top: 6px; }
@@ -177,10 +177,10 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #house pre { max-height: 130px; margin-bottom: 8px; overflow: auto; white-space: pre-wrap; font: inherit; font-size: 13px; color: var(--mid); }
 .list { margin: 0; padding-left: 22px; }
 #more { display: inline-flex; flex: none; padding: 5px 6px; }
-#add { padding: 6px; }
-#add:popover-open { display: flex; flex-direction: column; }
-#add button { justify-content: flex-start; border-color: transparent; }
-#add button:hover { background: var(--raised); }
+#add, #helps { padding: 6px; }
+#add:popover-open, #helps:popover-open { display: flex; flex-direction: column; }
+#add button, #helps button { justify-content: flex-start; border-color: transparent; }
+#add button:hover, #helps button:hover { background: var(--raised); }
 #given { display: flex; flex-wrap: wrap; gap: 6px; }
 .given { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 9px; border: 1px solid var(--edge); border-radius: 7px; color: var(--mid); font-size: 12.5px; }
 .given small { margin-left: 4px; color: var(--dim); }
@@ -192,7 +192,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #who:popover-open, #about:popover-open { display: flex; flex-direction: column; gap: 12px; }
 #who { width: 260px; }
 #who small { margin-left: auto; color: var(--dim); }
-#who #model + small { display: block; margin: 6px 0 0; max-width: 34ch; }
+#who #model + small, #who .uses { display: block; margin: 6px 0 0; max-width: 34ch; }
 #who button { justify-content: flex-start; }
 #who .rare { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin: 0 -8px -6px; padding-top: 8px; }
 #who select, #about input { width: 100%; }
@@ -356,7 +356,7 @@ details.still { display: block; }
 #earlier h2 { color: var(--dim); font-size: 12.5px; font-weight: 400; padding: 0 14px 4px; }
 h2 { font-size: 14px; font-weight: 600; }
 #kits { margin: auto; width: min(980px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--text); }
-#kits::backdrop, #several::backdrop, #privacy::backdrop, #options::backdrop { background: #000a; }
+#kits::backdrop, #several::backdrop, #privacy::backdrop, #options::backdrop, .small::backdrop { background: #000a; }
 #options { margin: auto; width: min(480px, calc(100vw - 80px)); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); }
 #heard, #meanwhile, #dictating, #newversions { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 #heard h3, #meanwhile h3, #dictating h3, #newversions h3 { font-size: 13px; font-weight: 600; color: var(--text); }
@@ -367,8 +367,15 @@ h2 { font-size: 14px; font-weight: 600; }
 #news small { display: block; color: var(--dim); font-weight: 400; }
 #news .good { color: var(--green); } #news .bad { color: var(--red); } #news .ask { color: var(--amber); }
 #news svg { margin-top: 3px; display: block; }
-#options #toprivacy { margin-left: -13px; }
-#options > .row:last-child { margin-top: 14px; }
+.small { margin: auto; width: min(440px, calc(100vw - 80px)); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); font-size: 13.5px; line-height: 1.5; }
+.small h2 { color: var(--text); }
+.small p { margin: 10px 0 0; }
+.small > .row:last-child { margin-top: 16px; }
+.small .files { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 12px; }
+.small dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 12px 0 0; }
+.small dt { color: var(--text); }
+.small dd { margin: 0; }
+#build { color: var(--dim); }
 #privacy { margin: auto; width: min(560px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); font-size: 13.5px; line-height: 1.5; }
 #privacy h2, #privacy h3 { color: var(--text); }
 #privacy h3 { margin: 14px 0 0; font-size: 13.5px; font-weight: 600; }

@@ -1,13 +1,15 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
+import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
@@ -22,6 +24,8 @@ import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
+import { fitting, LEAST, Place, readPlace, sizeKey } from './place.mjs';
+import { rowsFor } from './right-click.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
 import { closed, listener, outOfSight, Thumbnails } from './thumbnails.mjs';
@@ -64,6 +68,18 @@ function inStartMenu() {
 /** Whether this is the copy that the installer for Windows made. A folder that somebody unpacked stays as it is. */
 const installed = () => process.platform === 'win32' && app.isPackaged && path.dirname(process.execPath).toLowerCase() === path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'NoaCG Creator').toLowerCase();
 
+/** The commit that this copy was made from, and its day. A developer's own has none. */
+function madeFrom() {
+  try { return JSON.parse(readFileSync(path.join(HERE, '..', 'build.json'), 'utf8')); } catch { return null; }
+}
+
+/** The texts of the licences. On a Mac they lie inside the program, which is moved to another folder. */
+const LICENCES = { creator: 'LICENSE.txt', parts: 'Licences.txt', electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html' };
+const licence = (which) => path.join(process.platform === 'darwin' ? path.join(process.resourcesPath, 'licences') : path.dirname(process.resourcesPath), LICENCES[which]);
+
+/** So many times in a minute the page of the window is loaded again without a question. */
+const RELOADS = 3;
+
 /** @param {object} options replaces parts of the workbench, for the tests. With `trial` it only shows that it can
  *  start: out of sight, in the folder `data`, without a look at the computer or the internet. */
 export async function start(options = {}) {
@@ -92,8 +108,11 @@ export async function start(options = {}) {
   const origins = () => bench.graphics.map((one) => one.origin);
   closed(own, origins);
 
+  const data = app.getPath('userData');
+  const placeFile = path.join(data, 'window.json');
+  const { bounds, maximized, zoom } = fitting(options.trial ? null : readPlace(placeFile), [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map(({ workArea }) => workArea));
   const window = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,
+    ...bounds, minWidth: LEAST.width, minHeight: LEAST.height, show: false,
     backgroundColor: '#0d0f13', autoHideMenuBar: true, title: 'NoaCG Creator',
     // The program for Windows has the icon in every size, which is sharper than one picture made smaller.
     ...(!(app.isPackaged && process.platform === 'win32') && { icon: path.join(HERE, 'ui', 'icon.png') }),
@@ -102,7 +121,23 @@ export async function start(options = {}) {
   window.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   const { webContents } = window;
   window.removeMenu();
-  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(webContents)));
+  // Once more: between two screens with another scale, Windows takes the first size for that of the other one.
+  if (bounds.x !== undefined) window.setBounds(bounds);
+  const place = options.trial ? null : new Place({ file: placeFile, window, zoom });
+  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(webContents, (step) => place?.size(step))));
+  // Also while the cursor is in a graphic's own page.
+  webContents.on('before-input-event', (event, input) => {
+    const step = sizeKey(input);
+    if (step === null) return;
+    event.preventDefault();
+    place?.size(step);
+  });
+  webContents.on('zoom-changed', (_event, way) => place?.size(way === 'in' ? 1 : -1));
+  webContents.on('did-finish-load', () => place?.show());
+  webContents.on('context-menu', (_event, on) => {
+    const rows = rowsFor(on, (text) => clipboard.writeText(text));
+    if (rows.length) Menu.buildFromTemplate(rows).popup({ window, frame: on.frame });
+  });
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   webContents.on('will-navigate', (event) => event.preventDefault());
   // A graphic stays on its own address: another program can listen on this computer too.
@@ -111,7 +146,6 @@ export async function start(options = {}) {
     if (from.startsWith('http') && new URL(from).origin !== new URL(event.url, from).origin) event.preventDefault();
   });
 
-  const data = app.getPath('userData');
   keepPartsIn(path.join(data, 'parts'));
   const fetch = (...request) => net.fetch(...request);
   keepPagesIn(path.join(data, 'page'), fetch);
@@ -120,6 +154,18 @@ export async function start(options = {}) {
   if (!options.trial) void freshPage({ ask: true });
   // Not where the copies for Studio lie: that folder is emptied at every start.
   keepSignInIn(path.join(data, 'sign-in'));
+  const version = options.version ?? app.getVersion();
+  const build = options.build ?? madeFrom();
+  const system = { win32: 'Windows', darwin: 'macOS' }[process.platform] ?? 'Linux';
+  const reveal = options.reveal ?? ((file) => shell.showItemInFolder(file));
+  const log = options.trial ? null : new Log({ folder: data, own: [`${ORIGIN}/`, pathToFileURL(path.join(HERE, '..')).href] });
+  if (log) {
+    log.start({ version, build: build?.commit.slice(0, 7), system, release: process.getSystemVersion(), processor: process.arch });
+    process.on('uncaughtExceptionMonitor', (error) => log.fault('program fault', error));
+    process.on('unhandledRejection', (error) => { log.fault('program fault', Object(error)); console.warn(error); });
+    app.on('child-process-gone', (_event, { type, reason }) => log.write('part died', { type: type.replaceAll(' ', '-'), reason }));
+    webContents.on('unresponsive', () => log.write('window hangs'));
+  }
   let planned = null;
   let last = Promise.resolve();
   const tell = () => {
@@ -133,6 +179,8 @@ export async function start(options = {}) {
         templates.follow(bench.graphics);
         const now = await view().catch(() => null);
         if (!now || webContents.isDestroyed()) return;
+        log?.follow(now);
+        log?.change('update', { step: now.release.newer ? now.release.step : 'none', newer: now.release.newer, withdrawn: now.release.withdrawn });
         webContents.send('view', now);
         notices.follow(now, window.isFocused());
       }).catch(() => {});
@@ -182,15 +230,16 @@ export async function start(options = {}) {
     ...options.bench,
     onChange: tell,
   });
-  const version = options.version ?? app.getVersion();
   const updates = new Updates({ version, folder: path.join(data, 'update'), able: installed(), fetch, onChange: tell, ...options.updates });
   /** Closing leads to a new start: the person pressed "Restart now", or opened Creator again while it closed. */
   let again = false;
+  /** From the press of "Restart now" until GitHub has answered. */
+  let restarting = null;
   const view = async () => {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release: updates.release, updates: updates.able ? now.updates : null, ...material.also(now), ...dictation.also(), ...studio.also(), browser: hasBrowser(), choices: CHOICES, grounds: GROUNDS,
+      ...now, version, build, release: updates.release, updates: updates.able ? now.updates : null, ...material.also(now), ...dictation.also(), ...studio.also(), browser: hasBrowser(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
@@ -225,6 +274,21 @@ export async function start(options = {}) {
     window, session: own, origin: ORIGIN, folder: path.join(data, 'speech'), fetch, project: () => bench.project?.id, system: material.also({}).dictation,
     choice: { get: () => bench.dictates, set: (how) => bench.setDictates(how) }, onChange: tell, ...options.dictation,
   });
+  /** A question of a window that is minimized would stay out of sight with it. */
+  const ask = async (question) => {
+    if (window.isMinimized()) window.restore();
+    return (await dialog.showMessageBox(window, { cancelId: 1, noLink: true, ...question })).response === 0;
+  };
+  let asking = null;
+  /** Whether the agents may be cut off: yes, no, or null when the computer shuts down before there is an answer. */
+  const sure = async (button) => {
+    if (!bench.cutsOff) return true;
+    asking = new AbortController();
+    const { signal } = asking;
+    const yes = await ask({ message: `An agent is not done yet. ${button} anyway?`, detail: 'It stops where it is. What it has made so far is kept.', buttons: [button, 'Cancel'], defaultId: 1, signal }).catch(() => true);
+    asking = null;
+    return signal.aborted ? null : yes;
+  };
   const actions = {
     ...material.actions,
     ...dictation.actions,
@@ -262,17 +326,46 @@ export async function start(options = {}) {
       if (step === 'link') return shell.openExternal(await whereTo('get', fetch));
       if (step === 'offered') return updates.get();
       if (step !== 'ready') return;
-      if ((await bench.view()).runs.some(({ work }) => work === 'working' || work === 'waiting')) {
-        const { response } = await dialog.showMessageBox(window, { message: 'An agent is not done yet. Restart anyway?', detail: 'It stops where it is.', buttons: ['Restart', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
-        if (response !== 0) return;
-      }
-      // Asked before the window goes: without an answer there is nothing to restart for.
-      if (!await updates.stillGood()) { if (updates.release.step === 'ready') throw new Error('GitHub did not answer, so the new version was not installed. Creator tries again when you close it.'); return; }
-      again = true;
-      window.close();
+      if (asking || restarting) return;
+      const mine = restarting = {};
+      try {
+        if (!await sure('Restart')) return;
+        // Asked before the window goes: without an answer there is nothing to restart for.
+        if (!await updates.stillGood()) { if (updates.release.step === 'ready') throw new Error('GitHub did not answer, so the new version was not installed. Creator tries again when you close it.'); return; }
+        // Closing was pressed meanwhile, and that has asked for itself.
+        if (restarting !== mine) return;
+        again = true;
+        window.close();
+      } finally { if (restarting === mine) restarting = null; }
     },
     report: async () => shell.openExternal(await whereTo('report', fetch)),
     whatsnew: async () => shell.openExternal(await whereTo('changes', fetch)),
+    guide: async () => shell.openExternal(await whereTo('guide', fetch)),
+    /** What helps with a fault, for the person to paste where they like. */
+    details: async () => {
+      const { agents } = await bench.view();
+      clipboard.writeText([
+        `NoaCG Creator ${version}${build ? ` (${build.commit.slice(0, 7)}, ${build.date})` : ''}`,
+        `${system} ${process.getSystemVersion()}, ${process.arch}`,
+        ...agents.map(({ name, version: has }) => `${name}: ${has ?? 'not found'}`),
+        `Chrome or Edge: ${hasBrowser() ? 'found' : 'not found'}`,
+      ].join('\n'));
+      return true;
+    },
+    showlog: () => reveal(log.file),
+    licence: async (which) => {
+      if (!Object.hasOwn(LICENCES, which)) return;
+      if (!app.isPackaged) throw new Error('Only a finished copy of Creator has this file');
+      const wrong = await shell.openPath(licence(which));
+      if (wrong) throw new Error(wrong);
+    },
+    /** Shown, never opened: on a Mac a folder can be a program. */
+    showfolder: async (id) => {
+      const one = (await bench.projects.list()).find((project) => project.id === String(id));
+      if (one && !one.missing) reveal(one.folder);
+    },
+    /** A fault of the page itself. */
+    fault: (error) => log?.fault('page fault', Object(error)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
@@ -329,13 +422,13 @@ export async function start(options = {}) {
     tune: async (graphic, change, everywhere) => { await bench.tune(String(graphic), Object(change), everywhere === true); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
-  const answer = async (event, work, ...args) => {
+  const answer = async (event, name, work, ...args) => {
     // Only the page itself, never a graphic in one of its frames.
     if (event.senderFrame !== webContents.mainFrame || !work) throw new Error('Refused');
-    try { return { value: await work(...args) ?? null }; } catch (error) { return { error: inWords(error) }; }
+    try { return { value: await work(...args) ?? null }; } catch (error) { log?.fault(`could not ${name}`, error); return { error: inWords(error) }; }
   };
-  ipcMain.handle('do', (event, name, ...args) => answer(event, Object.hasOwn(actions, name) && actions[name], ...args));
-  ipcMain.handle('take', (event, files) => answer(event, material.take, files));
+  ipcMain.handle('do', (event, name, ...args) => answer(event, name, Object.hasOwn(actions, name) && actions[name], ...args));
+  ipcMain.handle('take', (event, files) => answer(event, 'take', material.take, files));
 
   // The graphic loads again whenever its files change, by an edit, an undo or an agent. Its panel then
   // hears which values the files hold now. One look at the files after another: an older answer that
@@ -368,13 +461,24 @@ export async function start(options = {}) {
   let closing = false;
   // The computer shuts down, or the person signs out: no time to install anything.
   let ending = false;
-  for (const what of ['query-session-end', 'session-end']) window.on(what, () => { ending = true; });
+  for (const what of ['query-session-end', 'session-end']) window.on(what, () => { ending = true; asking?.abort(); });
   // Somebody works here again, so the computer did not shut down after all.
-  window.on('focus', () => { ending = false; });
+  window.on('focus', () => { if (!closing) ending = false; });
   window.on('close', (event) => {
     if (closing) return;
     event.preventDefault();
+    void leave();
+  });
+  const leave = async () => {
+    if (asking) return;
+    restarting = null;
+    // "Restart now" has asked already.
+    const yes = again || ending || await sure('Close');
+    if (yes === false || closing) return;
     closing = true;
+    // The question goes, and the window under it gets the focus: that is no person who works here again.
+    if (yes === null) ending = true;
+    place?.keep();
     dictation.close();
     window.hide();
     notices.close();
@@ -389,14 +493,33 @@ export async function start(options = {}) {
       // Only when everything is on the disk. Opened again meanwhile, it opens at once instead.
       const runs = kept && !ending && await updates.install({ again: restart, wanted: () => !ending && again === restart }).catch(() => false);
       if (again && !runs && !ending) app.relaunch();
+      log?.end();
       window.destroy();
     })();
-  });
+  };
   app.on('second-instance', () => { if (closing) { again = true; return; } if (window.isMinimized()) window.restore(); window.focus(); });
   app.on('window-all-closed', () => app.quit());
 
-  await window.loadURL(`${ORIGIN}/`);
+  if (!options.trial) {
+    const died = [];
+    webContents.on('render-process-gone', async (_event, { reason }) => {
+      log.write('window died', { reason });
+      if (closing || reason === 'clean-exit') return;
+      const now = Date.now();
+      died.push(now);
+      if (died.filter((at) => now - at < 60_000).length > RELOADS) {
+        const yes = await ask({ message: 'The window of Creator keeps failing.', detail: 'Your projects are kept.', buttons: ['Try again', 'Close Creator'], defaultId: 0 });
+        if (closing) return;
+        if (!yes) return void window.close();
+        died.length = 0;
+      }
+      await window.loadURL(`${ORIGIN}/`).then(() => webContents.send('news', { kind: 'failed', title: 'The window failed and was opened again', body: 'Your projects are kept' }), (error) => log.fault('window not loaded', error));
+    });
+  }
+  // A page that dies already here is loaded again, and needs its window.
+  await window.loadURL(`${ORIGIN}/`).catch((error) => { if (options.trial) throw error; log.fault('window not loaded', error); });
   if (options.trial) return { window, bench };
+  if (maximized) window.maximize();
   window.show();
   void bench.findAgents();
   // Only a packaged program is a version that was released.

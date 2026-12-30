@@ -10,6 +10,7 @@ export const LIST = [{ tag_name: 'creator-v0.2.0', name: 'NoaCG Creator 0.2.0', 
 export const standInUpdate = (root) => ({
   able: true,
   fetch: async (url) => {
+    await globalThis.slow;
     // Without the file there is no internet.
     if (url.startsWith('https://api.github.com/')) return new Response(fs.readFileSync(path.join(root, 'releases.json')));
     return new Response(url.endsWith('setup') ? 'installer' : 'proof');

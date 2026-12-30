@@ -20,7 +20,8 @@ async function tryStart() {
   rmSync(data, { recursive: true, force: true });
   const { window } = await start({ data, trial: true });
   // The page has drawn what the program told it.
-  await window.webContents.executeJavaScript(`new Promise((done) => { const look = () => (document.getElementById('version').textContent === ${JSON.stringify(`Version ${app.getVersion()}`)} ? done() : setTimeout(look, 100)); look(); })`);
+  const drawn = () => window.webContents.executeJavaScript("document.getElementById('version').textContent");
+  while (await drawn() !== `Version ${app.getVersion()}`) await new Promise((resolve) => { setTimeout(resolve, 100); });
   // Not 0, which an early end without a fault would give too.
   end(10);
 }
