@@ -159,7 +159,7 @@ pass on it. Landing stays continuous; only the step from "built" to "live" waits
 
 ## Alerting (rolling issues - one per failure class, no duplicates)
 
-Eleven self-closing rolling issues, all following the weekly-audit pattern (one open issue,
+Twelve self-closing rolling issues, all following the weekly-audit pattern (one open issue,
 one comment per newly failing commit, the same commit never alerts twice, auto-closed by
 the next healthy state):
 
@@ -175,6 +175,7 @@ the next healthy state):
 | `Catalog gates are not running on their schedule` | nightly-drift: the same belt for the catalog gates |
 | `Production database load is red` | production-load (every 30 minutes): memory, swap, disk or service health is past its limit (`npm run load` reads the same figures) |
 | `Weekly dependency audit is red` | weekly-audit (Mondays): a new high/critical advisory |
+| `Weekly Safari walk is red` | safari (Tuesdays): a step of the walk through Studio in the real Safari went wrong |
 | `E2E durations refresh is red` | e2e-durations-refresh (Mondays): the measured shard table could not be re-recorded |
 
 **They are read back where somebody is already looking.** Filing an alarm and reading it are

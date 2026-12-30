@@ -1,0 +1,93 @@
+# STUDIO IN THE REAL SAFARI, once a week (scripts/safari-walk.mjs). The browser suite runs Chromium,
+# and Safari has gone wrong where Chromium did not: 52,3 typed in a number box aired as 523 (#5230).
+#
+# No landing waits for it. A step that fails files one rolling issue, the same faults again add no
+# comment, and the next good run closes it (docs/DEPLOYMENT.md). macOS machines are free for a public
+# repository. The pictures show surfaces without their text: the machine has no screen of its own.
+name: safari
+
+on:
+  schedule:
+    - cron: '20 3 * * 2' # Tuesdays, away from Monday's weekly jobs
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write # the rolling issue
+
+concurrency:
+  group: safari
+  cancel-in-progress: false
+
+env:
+  ISSUE_TITLE: Weekly Safari walk is red
+
+jobs:
+  walk:
+    name: Walk through Studio in Safari
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:e2e
+      - run: sudo safaridriver --enable
+
+      - name: Walk, in English and in Finnish
+        id: walk
+        run: |
+          npx vite preview --outDir dist-e2e --port 4173 --strictPort --host 127.0.0.1 &
+          for i in $(seq 40); do curl -fs http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          status=0
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/en || status=1
+          # The decimal mark follows the language of the Mac, and Finnish writes a comma.
+          defaults write -g AppleLanguages -array fi-FI
+          defaults write -g AppleLocale fi_FI
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/fi || status=1
+          exit $status
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ always() }}
+        with:
+          name: safari-walk
+          path: safari-pictures
+          retention-days: 14
+
+      - name: File / update the Safari issue
+        if: ${{ failure() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          FAULTS="$(jq -rs 'add // [] | map(select(.ok | not) | .name) | unique | map("- " + .) | join("\n")' safari-pictures/*/results.json 2>/dev/null || true)"
+          MARKER="<!-- safari-faults: $(printf '%s' "$FAULTS" | shasum | cut -c1-12) -->"
+          BODY="$(printf 'These steps went wrong in the real Safari:\n\n%s\n\nWhat each step saw is in the log, and its picture is in the run: %s\n\n%s' "${FAULTS:-- The walk did not finish.}" "$RUN_URL" "$MARKER")"
+          EXISTING="$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number')"
+          if [ -z "$EXISTING" ]; then
+            gh issue create --title "$ISSUE_TITLE" --body "$BODY"
+            exit 0
+          fi
+          LAST="$(gh issue view "$EXISTING" --json comments,body --jq '(.comments | map(.body) | last) // .body')"
+          if printf '%s' "$LAST" | grep -qF "$MARKER"; then
+            echo "::notice title=Same faults already reported::Issue #${EXISTING} already names them."
+            exit 0
+          fi
+          gh issue comment "$EXISTING" --body "$BODY"
+
+      - name: Close the Safari issue
+        if: ${{ success() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          EXISTING="$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Good again: $RUN_URL"
+          fi

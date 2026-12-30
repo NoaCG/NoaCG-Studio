@@ -1,0 +1,142 @@
+// A short walk through Studio in the REAL Safari, through the driver Apple ships with it, with a
+// picture of each stop. Every step says what it should see, and the run fails when it sees
+// something else. .github/workflows/safari.yml runs it once a week; no landing waits for it.
+//
+//   sudo safaridriver --enable && node scripts/safari-walk.mjs <base URL of the e2e build> <pictures folder>
+import { execFileSync, spawn } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [base = 'http://127.0.0.1:4173', out = 'safari-pictures'] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const PORT = 4799;
+const child = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit' });
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function call(method, path, body) {
+  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method, body: body && JSON.stringify(body) });
+  const { value } = await response.json();
+  if (value?.error) throw new Error(`${value.error}: ${value.message}`);
+  return value;
+}
+await wait(1500);
+const session = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } });
+const S = `/session/${session.sessionId}`;
+const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
+const go = (url) => call('POST', `${S}/url`, { url });
+const js = (fn, ...args) => call('POST', `${S}/execute/async`, {
+  script: `const done = arguments[arguments.length - 1]; Promise.resolve((${fn}).apply(null, [].slice.call(arguments, 0, -1))).then((v) => done({ v }), (e) => done({ e: String(e && e.message || e) }))`,
+  args,
+}).then((r) => { if (r?.e) throw new Error(r.e); return r?.v; });
+const picture = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from(await call('GET', `${S}/screenshot`), 'base64'));
+async function find(css, ms = 15_000) {
+  for (const end = Date.now() + ms; ; await wait(200)) {
+    try { return (await call('POST', `${S}/element`, { using: 'css selector', value: css }))[ELEMENT]; }
+    catch (error) { if (Date.now() > end) throw new Error(`${css}: ${error.message}`, { cause: error }); }
+  }
+}
+const click = async (css) => call('POST', `${S}/element/${await find(css)}/click`, {});
+const type = async (css, text) => call('POST', `${S}/element/${await find(css)}/value`, { text });
+const test = (id) => `[data-testid="${id}"]`;
+
+/** Paste `text` over what stands in `css`, with the keys a person uses. */
+async function paste(css, text) {
+  execFileSync('pbcopy', { input: text, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } });
+  await js((box) => { document.querySelector(box).focus(); document.querySelector(box).select(); }, css);
+  const key = (type, value) => ({ type, value });
+  await call('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'keys', actions: [key('keyDown', '\uE03D'), key('keyDown', 'v'), key('keyUp', 'v'), key('keyUp', '\uE03D')] }] });
+  await wait(300);
+}
+const results = [];
+/** Run one step. `expected` is what it must see, or a question asked of it; without one, not failing is enough. */
+async function step(name, run, expected) {
+  const result = { name, ok: false };
+  try {
+    result.saw = await run();
+    result.ok = expected === undefined || (typeof expected === 'function' ? expected(result.saw) : isDeepStrictEqual(result.saw, expected));
+    if (!result.ok && typeof expected !== 'function') result.expected = expected;
+  } catch (error) { result.saw = String(error.message); }
+  results.push(result);
+  await picture(`${results.length}-${name.replaceAll(/\W+/g, '-')}`).catch((error) => { result.picture = error.message; });
+  console.log(JSON.stringify(result));
+}
+
+await call('POST', `${S}/window/rect`, { x: 0, y: 0, width: 1366, height: 900 }).catch(() => undefined);
+await step('versions', () => js(() => [navigator.userAgent, navigator.language]));
+const boot = async () => { await go(`${base}/app#/home`); await find(test('home-page'), 40_000); };
+await step('home', boot);
+// What each figure leaves in a box that held 10 (#4944, #5230). An unclear one is refused.
+const TYPED = { '52,3': '52.3', '52.3': '52.3', '1,234': '10', '1,2.5': '10', '5,,3': '10', '1.234,5': '10' };
+const PASTED = { '39,4': '39.4', '1 234,5': '1234.5', '1,234': '10' };
+await step('a typed or pasted number', async () => {
+  await js(() => { document.body.insertAdjacentHTML('beforeend', '<input id="walk-n" type="number" step="any" style="position:fixed;top:0;left:0;z-index:99999">'); });
+  const over = async (put, text) => {
+    await js(() => { const box = document.querySelector('#walk-n'); box.blur(); box.value = '10'; box.focus(); box.select(); });
+    await put('#walk-n', text);
+    return js(() => document.querySelector('#walk-n').value);
+  };
+  const kept = { typed: {}, pasted: {} };
+  for (const text of Object.keys(TYPED)) kept.typed[text] = await over(type, text);
+  for (const text of Object.keys(PASTED)) kept.pasted[text] = await over(paste, text);
+  await js(() => document.querySelector('#walk-n').remove());
+  return kept;
+}, { typed: TYPED, pasted: PASTED });
+await step('the check of a new graphic finishes', () => js(async () => {
+  const { CATALOG } = await window.__noacgImport('/src/templates/catalog.ts');
+  const { benchTemplateRuntime } = await window.__noacgImport('/src/validation/runtimeBench.ts');
+  const { ok, errors } = await benchTemplateRuntime(CATALOG['lower-third'][0].create({}));
+  return { ok, errors: errors.map((e) => e.message) };
+}), { ok: true, errors: [] });
+await step('names and an upright line have room', () => js(async () => {
+  const { CATALOG } = await window.__noacgImport('/src/templates/catalog.ts');
+  const { composeDocument } = await window.__noacgImport('/src/preview/composeDocument.ts');
+  const room = {};
+  for (const [id, part] of [['lt07', '.lower-third-name'], ['ls10', '.lower-third-name'], ['card83', '.info-card-rail > .info-card-mask']]) {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;opacity:0;pointer-events:none';
+    frame.srcdoc = composeDocument(Object.values(CATALOG).flat().find((v) => v.id === id).create({}));
+    await new Promise((resolve) => { frame.onload = resolve; document.body.append(frame); });
+    await frame.contentDocument.fonts.ready;
+    const { width, height } = frame.contentDocument.querySelector(part).getBoundingClientRect();
+    room[id] = [Math.round(width), Math.round(height)];
+    frame.remove();
+  }
+  return room;
+}), ({ lt07, ls10, card83 }) => lt07[0] > 200 && lt07[1] < 90 && ls10[0] > 200 && ls10[1] < 70 && card83[0] >= 30);
+let show;
+await step('a production with four graphics', async () => {
+  show = await js(async () => {
+    const load = window.__noacgImport;
+    const { CATALOG } = await load('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await load('/src/components/wizard/draft.ts');
+    const { formatTemplate } = await load('/src/format/formatCode.ts');
+    const { createShowNamedChecked, addGraphicToShow } = await load('/src/model/shows.ts');
+    const { commitDurableWrites } = await load('/src/model/durableStore.ts');
+    const { useRouter } = await load('/src/app/router.ts');
+    const { show: made, error } = createShowNamedChecked('Safari walk');
+    if (error) throw new Error(error);
+    const all = Object.values(CATALOG).flat();
+    for (const name of ['Hairline', 'Match Strip', 'Glass Mark', 'Arena Quiz']) {
+      const variant = all.find((v) => v.name === name);
+      const draft = mergeDraft(initialDraft(), { variantId: variant.id, lines: variant.suggestedLines.map((l) => ({ ...l })), zone: null, logoEnabled: null, animation: { presetId: null, outPresetId: null }, paletteId: null, customPalette: null, fontId: null });
+      const added = addGraphicToShow(made.id, await formatTemplate(buildDraftTemplate(variant, draft)));
+      if (added.error) throw new Error(added.error);
+    }
+    await commitDurableWrites();
+    useRouter.getState().navigate({ view: 'production', id: made.id });
+    return made.id;
+  });
+  await find(test('production-page'));
+  await wait(3000);
+  return show;
+});
+await step('take the first cue', async () => { await click('.pd-cue'); await click(test('verb-take')); await wait(2500); return js(() => document.querySelectorAll('.pd-cue.on-air, .pd-cue.up-here').length); }, 1);
+await step('reload keeps the production', async () => { await call('POST', `${S}/refresh`, {}); await find(test('cue-list')); await wait(1500); return js(() => document.querySelectorAll('.pd-cue').length); }, 4);
+await step('editor', async () => { await go(`${base}/app?editor=foundation#/editor-foundation`); await find('.ef-shell'); return true; });
+for (const page of ['', 'tools.html', 'docs.html', 'templates.html', 'whats-new.html']) await step(`website ${page || 'front page'}`, async () => { await go(`${base}/${page}`); await wait(1500); return js(() => document.documentElement.scrollWidth <= innerWidth); }, true);
+
+writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 1));
+await call('DELETE', S).catch(() => undefined);
+child.kill();
+process.exit(results.every((result) => result.ok) ? 0 : 1);
