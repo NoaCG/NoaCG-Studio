@@ -8,13 +8,14 @@ import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
-import { askForNewer, whereTo } from '../src/newer.mjs';
+import { whereTo } from '../src/newer.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
+import { Updates } from '../src/update.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, within } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
@@ -60,7 +61,11 @@ function inStartMenu() {
   if (there?.target !== process.execPath || there.appUserModelId !== ID) shell.writeShortcutLink(link, there ? 'replace' : 'create', { target: process.execPath, cwd: path.dirname(process.execPath), appUserModelId: ID, description: 'NoaCG Creator' });
 }
 
-/** @param {object} options replaces parts of the workbench, for the tests */
+/** Whether this is the copy that the installer for Windows made. A folder that somebody unpacked stays as it is. */
+const installed = () => process.platform === 'win32' && app.isPackaged && path.dirname(process.execPath).toLowerCase() === path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'NoaCG Creator').toLowerCase();
+
+/** @param {object} options replaces parts of the workbench, for the tests. With `trial` it only shows that it can
+ *  start: out of sight, in the folder `data`, without a look at the computer or the internet. */
 export async function start(options = {}) {
   app.setName('NoaCG Creator');
   app.setAppUserModelId(ID);
@@ -73,7 +78,7 @@ export async function start(options = {}) {
   // A graphic could tell a stranger's server something by the names that it has looked up, which no policy holds back.
   app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
   await app.whenReady();
-  inStartMenu();
+  if (!options.trial) inStartMenu();
   // A developer starts it in a terminal, which has them already.
   let finding = null;
   const folders = () => (finding ??= app.isPackaged ? findPath().catch(() => {}).finally(() => { finding = null; }) : null);
@@ -112,7 +117,7 @@ export async function start(options = {}) {
   keepPagesIn(path.join(data, 'page'), fetch);
   // The installer brings the first one, which is in its place before any check begins.
   await readyPages(path.join(HERE, '..', 'page')).catch(() => {});
-  void freshPage({ ask: true });
+  if (!options.trial) void freshPage({ ask: true });
   // Not where the copies for Studio lie: that folder is emptied at every start.
   keepSignInIn(path.join(data, 'sign-in'));
   let planned = null;
@@ -156,7 +161,7 @@ export async function start(options = {}) {
   window.on('focus', () => { notices.seen(); void bench.askAgain().catch(() => {}); });
   const bench = new Workbench({
     data,
-    documents: path.join(app.getPath('documents'), 'NoaCG Creator'),
+    documents: path.join(options.trial ? data : app.getPath('documents'), 'NoaCG Creator'),
     agents: Object.values(AGENTS),
     look: async (agent) => { await ready; return look(agent); },
     connect: async (request) => { await ready; return connect(request); },
@@ -178,12 +183,14 @@ export async function start(options = {}) {
     onChange: tell,
   });
   const version = options.version ?? app.getVersion();
-  let release = { newer: null, withdrawn: false };
+  const updates = new Updates({ version, folder: path.join(data, 'update'), able: installed(), fetch, onChange: tell, ...options.updates });
+  /** Closing leads to a new start: the person pressed "Restart now", or opened Creator again while it closed. */
+  let again = false;
   const view = async () => {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), browser: hasBrowser(), choices: CHOICES, grounds: GROUNDS,
+      ...now, version, release: updates.release, updates: updates.able ? now.updates : null, ...material.also(now), ...dictation.also(), ...studio.also(), browser: hasBrowser(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
@@ -249,8 +256,23 @@ export async function start(options = {}) {
     datafolder: () => shell.openPath(data),
     // Its name goes along, so that the chosen one is also the one that is used.
     getpart: async (id) => { await getPart({ fetch }); await bench.findAgents(); await bench.pickAgent(String(id)); },
-    getnewer: async () => shell.openExternal(await whereTo('get', fetch)),
+    /** What the button in the notice about a newer version says. */
+    getnewer: async () => {
+      const { step } = updates.release;
+      if (step === 'link') return shell.openExternal(await whereTo('get', fetch));
+      if (step === 'offered') return updates.get();
+      if (step !== 'ready') return;
+      if ((await bench.view()).runs.some(({ work }) => work === 'working' || work === 'waiting')) {
+        const { response } = await dialog.showMessageBox(window, { message: 'An agent is not done yet. Restart anyway?', detail: 'It stops where it is.', buttons: ['Restart', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+        if (response !== 0) return;
+      }
+      // Asked before the window goes: without an answer there is nothing to restart for.
+      if (!await updates.stillGood()) { if (updates.release.step === 'ready') throw new Error('GitHub did not answer, so the new version was not installed. Creator tries again when you close it.'); return; }
+      again = true;
+      window.close();
+    },
     report: async () => shell.openExternal(await whereTo('report', fetch)),
+    whatsnew: async () => shell.openExternal(await whereTo('changes', fetch)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
@@ -265,7 +287,7 @@ export async function start(options = {}) {
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
     auto: (on) => bench.setAuto(on === true),
-    news: async (what, on) => { await bench.setNews(String(what), on === true); return true; },
+    news: async (what, on) => { await bench.setNews(String(what), on === true); if (what === 'updates') void updates.setAuto(on === true); return true; },
     place: async (name) => { await bench.setPlace(String(name)); return true; },
     key: (id, on) => bench.setKey(String(id), on === true),
     /** The answers to a question of the agent's own, or null for none. */
@@ -344,6 +366,11 @@ export async function start(options = {}) {
   });
 
   let closing = false;
+  // The computer shuts down, or the person signs out: no time to install anything.
+  let ending = false;
+  for (const what of ['query-session-end', 'session-end']) window.on(what, () => { ending = true; });
+  // Somebody works here again, so the computer did not shut down after all.
+  window.on('focus', () => { ending = false; });
   window.on('close', (event) => {
     if (closing) return;
     event.preventDefault();
@@ -355,16 +382,24 @@ export async function start(options = {}) {
     watch.close();
     studio.end();
     // What an agent changed is still kept, but it cannot hold this up for ever.
-    const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
-    void Promise.race([bench.end().catch(() => {}), patience]).finally(() => window.destroy());
+    const patience = new Promise((resolve) => setTimeout(resolve, 30_000, false));
+    void (async () => {
+      const kept = await Promise.race([bench.end().catch(() => false), patience]);
+      const restart = again;
+      // Only when everything is on the disk. Opened again meanwhile, it opens at once instead.
+      const runs = kept && !ending && await updates.install({ again: restart, wanted: () => !ending && again === restart }).catch(() => false);
+      if (again && !runs && !ending) app.relaunch();
+      window.destroy();
+    })();
   });
-  app.on('second-instance', () => { if (window.isMinimized()) window.restore(); window.focus(); });
+  app.on('second-instance', () => { if (closing) { again = true; return; } if (window.isMinimized()) window.restore(); window.focus(); });
   app.on('window-all-closed', () => app.quit());
 
   await window.loadURL(`${ORIGIN}/`);
+  if (options.trial) return { window, bench };
   window.show();
   void bench.findAgents();
   // Only a packaged program is a version that was released.
-  if (app.isPackaged || options.newer) void (options.newer ?? askForNewer)(version).then((found) => { release = found; tell(); });
+  if (app.isPackaged || options.updates) void bench.choicesRead().then((chosen) => updates.look(chosen.updates)).catch(() => { /* the next start looks again */ });
   return { window, bench };
 }
