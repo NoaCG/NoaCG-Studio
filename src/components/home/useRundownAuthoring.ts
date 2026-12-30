@@ -12,6 +12,7 @@
 // closes over that render's values exactly as the inline code did.
 
 import { useRef, useState } from 'react';
+import { COMMAND } from '../commandKey';
 import {
   addShowCues,
   addEmptyFolder,
@@ -451,7 +452,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         if (!taken || draftOwner.current !== show.id) return null;
         setClip(taken);
         const n = clipSize(taken), what = `${n} cue${n === 1 ? '' : 's'}`;
-        setNote(key === 'copy' ? `✓ ${what} copied. Ctrl+V pastes after the selected row.` : `✓ ${what} ready to move. Still in place until you paste. Select a row, then Ctrl+V to move after it, or select a folder to move into it. Esc cancels the move.`);
+        setNote(key === 'copy' ? `✓ ${what} copied. ${COMMAND}V pastes after the selected row.` : `✓ ${what} ready to move. Still in place until you paste. Select a row, then ${COMMAND}V to move after it, or select a folder to move into it. Esc cancels the move.`);
         return taken;
       })();
       pendingClip.current = copied;

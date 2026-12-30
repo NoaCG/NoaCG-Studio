@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type RefObject } from 'react';
+import { COMMAND } from '../commandKey';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -988,7 +989,7 @@ export default function CueRundown({
             type="search"
             placeholder="Find"
             aria-label="Find a cue"
-            title="Find a cue: / or Ctrl+K"
+            title={`Find a cue: / or ${COMMAND}K`}
             autoComplete="off"
             spellCheck={false}
             value={query}

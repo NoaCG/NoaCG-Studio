@@ -4,6 +4,7 @@
 // person's own Drive (control/googleSheet.ts).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { COMMAND } from '../commandKey';
 import { bookFed, loadBookHandle } from '../../control/cueBookMemory';
 import { canSaveFiles, saveFileHandle, saveNewWorkbook, type LinkedFile } from '../../control/fileHandles';
 import { fileChoice, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';
@@ -277,7 +278,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
       }
       const config: FileShowSource['config'] = { ...fileChoice(handle.name, 'xlsx', TAB), shape: 'values' };
       const remembered = await saveFileHandle({ production: show.id, id: book.id, config }, handle);
-      await connect({ ...book, read: back, handle }, { id: book.id, kind: 'file', label: handle.name, config }, plan, no, `Open it in Excel, press Enable Editing if it shows a yellow bar, turn AutoSave off, and press Ctrl+S after each change.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`);
+      await connect({ ...book, read: back, handle }, { id: book.id, kind: 'file', label: handle.name, config }, plan, no, `Open it in Excel, press Enable Editing if it shows a yellow bar, turn AutoSave off, and press ${COMMAND}S after each change.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`);
     } finally {
       setBusy(null);
     }

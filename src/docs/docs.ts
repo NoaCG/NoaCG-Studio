@@ -3,6 +3,8 @@
 // link shows and plain anchors already work), so everything here is progressive and silently
 // stands down when it has nothing to do.
 
+import { COMMAND } from '../components/commandKey';
+
 const root = document.documentElement;
 const nav = document.querySelector('.doc-nav');
 const body = document.querySelector<HTMLElement>('.doc-body');
@@ -210,7 +212,7 @@ for (const pre of Array.from(document.querySelectorAll<HTMLPreElement>('.doc-bod
   button.addEventListener('click', () => {
     void copyText(pre.innerText).then((ok) => {
       window.clearTimeout(timer);
-      button.textContent = ok ? 'Copied' : 'Press Ctrl+C';
+      button.textContent = ok ? 'Copied' : `Press ${COMMAND}C`;
       button.classList.toggle('is-done', ok);
       timer = window.setTimeout(() => {
         button.textContent = 'Copy';
