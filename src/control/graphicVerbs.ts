@@ -2168,11 +2168,22 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean, reset: Reset | null, writes: (write: Promise<void>) => void): Promise<PressDone | Queued> => {
+    const candidateKeys = () => [...(sel.airCue ? p.candidateFields(sel.airCue) : []), ...p.airedCandidateFields(graphic)];
+    // A countdown's minute counts by itself, so it goes without its length where a live candidate
+    // gives the length, or where this page knows neither the cue on air nor the length. A shared
+    // length that is still empty is not known either: one more than nothing would end the count.
+    const length = button.countLength;
+    const notKnown = (key: string) => (bound[key] ? p.boundReady() && !String(p.boundNow(graphic)[key] ?? '').trim() : !sel.airCue && baseOf(graphic, key, undefined) === undefined);
+    if (length && (candidateKeys().includes(length) || notKnown(length))) {
+      const { [length]: _own, ...adjust } = button.adjust ?? {};
+      button = { ...button, adjust };
+      movedList = movedList.filter((key) => key !== length);
+    }
     // An event may READ a live candidate's fields, never move one: that figure would be in no
     // revision (E7.1).
     // Asked after the wait for the press before it, which a Take may have moved.
     const candidate = (): string | null => {
-      const fixed = [...(sel.airCue ? p.candidateFields(sel.airCue) : []), ...p.airedCandidateFields(graphic)];
+      const fixed = candidateKeys();
       const moving = movedList.filter((key) => fixed.includes(key));
       if (moving.length === 0) return null;
       const why = `${moving.map((key) => key.toUpperCase()).join(', ')} shows a live candidate, so it comes from its source.`;

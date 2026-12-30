@@ -103,6 +103,8 @@ function movesItself(js: string): boolean {
   // …and where it wraps the runtime's play and stop.
   const wrap = /if \(typeof noacgMachinePlay === 'function'\) \{\s*var matchClockMachine/.exec(own);
   if (wrap) cut(wrap.index);
+  // …and where a countdown's minute presses run at once (templates/shared/clock.ts).
+  cut(own.search(/if \(typeof noacgDispatch === 'function'\) \{\s*var clockDispatch\b/));
   if ((own.match(/(?<![\w$])noacg\w+/g) ?? []).some((word) => !HARMLESS.test(word))) return true;
   // The graphic's own verbs, called, handed on as a value or named on the window. A local variable
   // of the same name (the text fitting has a `next`) is not one.
