@@ -149,7 +149,7 @@ ${guides.map((g) => `- [${g.title}](${ORIGIN}/docs/${g.id}.md)${g.summary ? `: $
 - [Products](${ORIGIN}/tools): NoaCG Bridge for CasparCG, the Companion module and the command line tool
 - [Graphics templates](${ORIGIN}/templates)
 - [SVG templates to edit and import](${ORIGIN}/svg-templates)
-- [What's new](${ORIGIN}/whats-new)
+- [What's new](${ORIGIN}/whats-new), and [every version of the tools](${ORIGIN}/changelog)
 - [Status](https://status.noacg.studio)
 - [Source and issues](https://github.com/NoaCG/NoaCG-Studio)
 `;

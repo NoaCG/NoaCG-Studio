@@ -62,7 +62,7 @@ const whole = (what, value) => {
 /** What a cue that is no graphic's will send, or what is still to choose for it. */
 const equipment = ({ needs, note, to, take, out, file }) => [
   note && make('small', {}, note),
-  needs === 'file' ? make('small', { class: 'locked' }, `Choose the file in Studio: ${file}`) : make('small', { class: 'locked' }, 'Locked until you test it in Studio'),
+  needs === 'file' ? make('small', { class: 'locked' }, `Choose the file in Playout: ${file}`) : make('small', { class: 'locked' }, 'Locked until you test it in Playout'),
   to && whole('To: ', to), take && whole(out ? 'On Take: ' : 'Sends: ', take), out && whole('On Out: ', out),
 ];
 
@@ -96,10 +96,10 @@ function drawUnconfirmed({ production, library, asks, error }) {
     drawResult(result, false);
   };
   say(
-    line(`Studio has not confirmed the last adding, to ${library ? 'your graphics' : `“${production}”`}.`, { class: 'bad' }),
+    line(`NoaCG has not confirmed the last adding, to ${library ? 'your graphics' : `“${production}”`}.`, { class: 'bad' }),
     error && line(error, { class: 'dim' }),
-    asks && line('Creator cannot find out. Look in Studio whether the graphics are there.'),
-    asks ? row(action('Open Studio', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false), error && action('Check again', () => settled('settle'), false), error && action('Sign in again', signIn, false))
+    asks && line('Creator cannot find out. Look in NoaCG whether the graphics are there.'),
+    asks ? row(action('Open NoaCG', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false), error && action('Check again', () => settled('settle'), false), error && action('Sign in again', signIn, false))
       : row(action('Check again', () => settled('settle')), error && action('Sign in again', signIn, false)),
   );
 }
@@ -117,14 +117,14 @@ function drawAgainst(against, ask) {
   const more = gone.length > 1 || ['pins', 'data'].includes(gone[0]?.what);
   return [
     before.length > 0 && line(`Added before: ${list(before)}`, { class: 'dim' }),
-    changed.length > 0 && line(`Changed since, change it in Studio: ${list(changed)}`),
-    gone.length > 0 && line(`Added before, but not in the running order any more: ${list(gone.map((one) => (one.what === 'pins' ? 'the pins' : word(one))))}. Remove ${more ? 'them' : 'it'} in Studio if ${more ? 'they are' : 'it is'} still there`),
+    changed.length > 0 && line(`Changed since, change it in Playout: ${list(changed)}`),
+    gone.length > 0 && line(`Added before, but not in the running order any more: ${list(gone.map((one) => (one.what === 'pins' ? 'the pins' : word(one))))}. Remove ${more ? 'them' : 'it'} in Playout if ${more ? 'they are' : 'it is'} still there`),
     fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
     fresh.length > 0 && row(action('Make a new rundown with the whole show', () => {
       by('production').value = '';
       choose('new');
       here = true;
-      say(line('The cues that are in Studio already come along again.', { class: 'dim' }));
+      say(line('The cues that are in Playout already come along again.', { class: 'dim' }));
       by('production').focus();
     }, false)),
   ];
@@ -149,7 +149,7 @@ function drawShow({ rows, torn = [], idle = [], waits = [], equipment: gear }, m
       moves && rows.length > 1 && [move(one.label, UP, '↑', i, -1, 0), move(one.label, DOWN, '↓', i, 1, rows.length - 1)]))),
     torn.map(({ name, without: parts }) => line(`The folder “${name}” is without ${named(parts)}`, { class: 'bad' })),
     waits.map((one) => line(`${named(one.graphics)} can go on air after you settled ${named(one.for)}, since “${one.folder}” is taken all together`)),
-    gear && !gear.goes && line(gear.where ? `The equipment cues are in “${gear.where}”` : 'The equipment cues are not in Studio yet', { class: 'dim' }),
+    gear && !gear.goes && line(gear.where ? `The equipment cues are in “${gear.where}”` : 'The equipment cues are not in Playout yet', { class: 'dim' }),
     gear?.offer && row(action('Add them here too', () => { here = true; void again(); }, false)),
     idle.length > 0 && line(`${named(idle)} ${idle.length > 1 ? 'are' : 'is'} not added, because no graphic follows ${idle.length > 1 ? 'them' : 'it'}`, { class: 'dim' }),
   ];
@@ -176,7 +176,7 @@ async function drawBefore() {
   const known = asks.where.kind !== 'new';
   const { show, key, short, stays = [], without: gone = [] } = told;
   // The name can be typed on while the list stands: the key is of what is read here, and the name goes as it is at the press.
-  const add = action('Add to Studio', () => look(undefined, undefined, known ? undefined : key));
+  const add = action('Add to Playout', () => look(undefined, undefined, known ? undefined : key));
   add.classList.toggle('named', !known);
   say(
     drawShort(short),
@@ -186,7 +186,7 @@ async function drawBefore() {
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
     drawStays(stays, drawBefore),
-    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
+    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Playout.', { class: 'dim' }),
     row(add),
   );
 }
@@ -206,10 +206,10 @@ function drawLibrary({ id, library, typed = [], short, without: gone = [] }, cha
     typed.length > 0 && drawTyped(typed),
     id && line(`This sends ${more ? 'these graphics' : 'this graphic'} to NoaCG Studio. The rundown, with its texts, values and notes, stays on this computer.`, { class: 'dim' }),
     !id && line('Nothing new to add.'),
-    row(id && action('Add to Studio', () => add(id, false))),
+    row(id && action('Add to my graphics', () => add(id, false))),
   );
 }
-const drawTyped = (typed) => line(`What you typed under the picture of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in Studio`);
+const drawTyped = (typed) => line(`What you typed under the picture of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in NoaCG`);
 
 /** The name of a new rundown is taken. */
 function drawThere({ id, name, team, published }) {
@@ -219,7 +219,7 @@ function drawThere({ id, name, team, published }) {
   );
 }
 function drawSeveral({ name, rundowns }) {
-  if (!rundowns.length) return say(line(`Several rundowns are called “${name}”. Rename one of them in NoaCG Studio.`));
+  if (!rundowns.length) return say(line(`Several rundowns are called “${name}”. Rename one of them in NoaCG Playout.`));
   choose('another');
   by('rundowns').hidden = false;
   listing += 1;
@@ -242,7 +242,7 @@ function drawPlan(told, changed = told.changed) {
   if (library) return drawLibrary(told, changed);
   if (held) return drawHeld(held, changed);
   const mend = repair && view.agent && row(action('Ask for the repair', () => write(repair)));
-  if (!plan) return say(changed && line(changed, { class: 'bad' }), line(error || 'NoaCG Studio did not answer.', { class: 'bad' }), mend);
+  if (!plan) return say(changed && line(changed, { class: 'bad' }), line(error || 'NoaCG did not answer.', { class: 'bad' }), mend);
   const { production, graphics, storage } = plan;
   const { against, known } = show ?? {};
   const place = plan.position?.beside ? `${plan.position.place === 'first' ? 'Before' : 'After'} “${plan.position.beside}”` : null;
@@ -276,16 +276,16 @@ function drawPlan(told, changed = told.changed) {
     against && drawAgainst(against, ask),
     nearlyFull(storage) && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
     typed.length > 0 && drawTyped(typed),
-    follow.length > 0 && line(`What you typed under the picture of ${named(follow)} does not show where it follows shared data. Change that data in Studio`),
+    follow.length > 0 && line(`What you typed under the picture of ${named(follow)} does not show where it follows shared data. Change that data in Playout`),
     still.slice(0, 3).map(({ label, text }) => line(`The cue “${label}” still says “${text}”, which was replaced in its graphic`, { class: 'bad' })),
     still.length > 3 && line(`${still.length - 3} more cues still say old texts`, { class: 'bad' }),
-    only && line('This rundown is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
+    only && line('This rundown is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Playout first and then add them here.'),
     stop && line(error, { class: 'bad' }),
     stop && mend,
     stop && ['published', 'unknown'].includes(reason) && row(again, reason === 'unknown' && action('Sign in again', signIn, false)),
     !stop && row(ask
       ? [!only && action('Update', () => look('update')), again]
-      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', () => add(id, production.isNew))),
+      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Playout', () => add(id, production.isNew))),
   );
 }
 
@@ -333,9 +333,9 @@ function drawResult(result, isNew) {
   if (result?.done) return say(line(`Updated: ${list(result.done)}`), (result.notes ?? []).map((note) => line(note)), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => (where ? look() : opened()), false));
   say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
-    result.leftToDo?.length > 0 && line('Left to do in Studio:'),
+    result.leftToDo?.length > 0 && line('Left to do in Playout:'),
     result.leftToDo?.length > 0 && make('ul', { class: 'todo' }, result.leftToDo.map((one) => make('li', {}, one))),
-    isNew && line('For OBS: open it in Studio and press “Publish”. The link for OBS and the steps stand there.', { class: 'dim' }));
+    isNew && line('For OBS: open it in Playout and press “Publish”. The link for OBS and the steps stand there.', { class: 'dim' }));
 }
 
 /** Does the rest of an update that stopped half way. The person saw its plan already, so another look is
@@ -356,7 +356,7 @@ async function signIn(change = false) {
   const mine = asked += 1;
   by('signed').textContent = '';
   forget();
-  say(line('Go on in your browser…', { class: 'now' }), change === true && line('To use another account, sign out of NoaCG Studio in your browser first.'), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
+  say(line('Go on in your browser…', { class: 'now' }), change === true && line('To use another account, sign out of NoaCG in your browser first.'), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
   const result = await act('signinstudio', change === true);
   if (mine !== asked) return;
   by('signed').textContent = result?.signedIn ? '' : 'The sign-in was not finished.';
@@ -369,7 +369,7 @@ async function signOut() {
   say(line('One moment…', { class: 'now' }));
   const result = await act('signoutstudio');
   if (mine !== asked) return;
-  by('signed').textContent = !result ? '' : !result.ok ? 'You could not be signed out.' : result.confirmed ? 'Signed out' : 'Signed out here. NoaCG Studio did not confirm it, so look there in Settings, Account, Agent access.';
+  by('signed').textContent = !result ? '' : !result.ok ? 'You could not be signed out.' : result.confirmed ? 'Signed out' : 'Signed out here. NoaCG did not confirm it, so look there in Settings, Account, Agent access.';
   await opened();
 }
 
@@ -400,13 +400,13 @@ function forget() {
 async function drawWhere(account, went, mine) {
   if (mine !== asked) return;
   if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
-  if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  if (!account?.signedIn) return say(line('NoaCG Playout plays these graphics on air, for example through OBS. Sign in to NoaCG to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   const whose = by('account');
   whose.hidden = false;
   whose.querySelector('span').textContent = account.address ? `Signed in as ${account.address}` : 'Signed in';
   whose.querySelector('span').title = account.address ?? '';
   for (const button of whose.querySelectorAll('button')) button.disabled = Boolean(account.waits);
-  whose.querySelector('small').textContent = account.waits ? `Studio has not confirmed an adding from “${account.waits}” yet` : '';
+  whose.querySelector('small').textContent = account.waits ? `NoaCG has not confirmed an adding from “${account.waits}” yet` : '';
   last = went;
   by('studiowhere').hidden = false;
   by('wentlast').hidden = !last;
@@ -440,7 +440,7 @@ async function fetchRundowns() {
   by('rundowns').replaceChildren(line('One moment…'));
   const told = await act('rundowns', upright);
   if (mine !== listing) return;
-  drawRundowns(told ?? { problem: 'NoaCG Studio did not answer.' });
+  drawRundowns(told ?? { problem: 'NoaCG did not answer.' });
 }
 function drawRundowns({ rundowns, more, problem }) {
   if (problem) return by('rundowns').replaceChildren(line(problem), row(action('Try again', fetchRundowns, false), action('Sign in again', signIn, false)));
@@ -471,7 +471,7 @@ async function drawBehind(place) {
   const says = by(`${place}behind`);
   says.textContent = '';
   const names = await act('behind', place === 'spx' ? upright : null);
-  if (names?.length && opens() === place) says.textContent = `Not in this file: ${list(names)}.${place === 'pack' ? ' “Add to Studio” takes them along to a new rundown.' : ''}`;
+  if (names?.length && opens() === place) says.textContent = `Not in this file: ${list(names)}.${place === 'pack' ? ' “Add to Playout” takes them along to a new rundown.' : ''}`;
 }
 
 // ── A stinger ──
@@ -675,7 +675,7 @@ export function drawStudio(next, current) {
   for (const name of by('place').querySelectorAll('.which')) name.textContent = chosen() ? `“${chosen().title}”` : '';
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
-  by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
+  by('openstudio').textContent = there ? `Open “${there.production}” in Playout` : '';
   drawSide();
   const draws = JSON.stringify([view.drawing, which()]);
   if (draws !== drew) { drawSting(); drawProgress(); }

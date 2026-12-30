@@ -98,7 +98,7 @@ test('no surface has a sum of its own', () => {
   for (const file of ['src/control/controlPanelHtml.ts', 'src/control/productionControllerHtml.ts']) {
     const page = readFileSync(join(root, file), 'utf8');
     assert.equal(page.split('${ADJUSTED_VALUE_PAGE_JS}').length, 2, `${file} carries the function once`);
-    assert.match(page, /adjustedValue\((state\[ak\]|baseOf\(ak\)), adjust\[ak\], \(e\.min \|\| \{\}\)\[ak\]\)/, `${file}: an event's adjust`);
+    assert.match(page, /adjustedValue\((state\[ak\]|baseOf\(ak\)|from), adjust\[ak\], \(e\.min \|\| \{\}\)\[ak\]\)/, `${file}: an event's adjust`);
     assert.doesNotMatch(page, /\+ (adjust\[|dir \* )/, `${file}: a sum outside adjustedValue`);
   }
 });

@@ -8,7 +8,8 @@
 // walks the real roads).
 //
 // The last test is landing c's ping (R9, AC-12): a `{t: 'ping'}` row in the log, answered in the
-// Presence entry and never handed to the stage.
+// Presence entry and never handed to the stage. Since #5183 it also starts the preparation it
+// belongs to, and one found in the boot's history is not answered.
 // covers: src/output/prepare.ts, src/output/swap.ts, src/output/swapPlan.ts, src/output/main.ts, src/output/stage.ts, src/control/cueAdjust.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
@@ -76,6 +77,7 @@ async function standInBackend(page: Page, current: () => unknown, tail: unknown[
       body = [current()];
     }
     if (path.endsWith('/rpc/control_output_tail')) body = tail;
+    if (path.endsWith('/rpc/control_output_version')) body = { ver: current().output.ver, rev: null };
     if (/\/rpc\/control_output_report(_seq)?$/.test(path)) seen.reported.push(req.postDataJSON().p_state ?? {});
     return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   });
@@ -88,7 +90,7 @@ type ReadyWindow = {
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; chg?: { s: string; n: number; of: number; air?: number; w?: string[]; is?: { k: string; g?: string }[] } };
     prepare: (prep: { id: string; n: number; h: string }) => void;
     command: (graphic: string, msg: Msg) => void;
-    ack: () => { id: string; ms: number | null };
+    ack: () => { id: string; late?: true };
   };
 };
 const readyOf = (page: Page) => page.evaluate(() => (window as ReadyWindow).__noacgLive?.ready() ?? null);
@@ -428,22 +430,40 @@ test('asked to prepare the version it already holds, the output only checks agai
   expect(documents).toHaveLength(1);
 });
 
-test('a ping in the log is answered in the Presence entry and never reaches the stage', async ({ page }) => {
+test('a ping that reaches a running output is answered, prepares the published version under its own id, and never reaches the stage', async ({ page }) => {
+  // The output is on the id log with no topic here, so a live row comes with its 30 s read.
+  test.setTimeout(120_000);
   const live = { Strap: { data: { f0: 'x' }, state: { groups: { main: 'in' } }, event: 0 } };
-  const v1 = production(1, [graphic('Strap')], { Strap: 'b1' }, live);
-  const at = Date.now();
-  // The row an old output receives too, here in the boot's tail read: an empty graphic, no command.
-  await standInBackend(page, () => v1, [{ id: 7, graphic: '', msg: { t: 'ping', id: 'pingoffline01', at }, created_at: new Date(at).toISOString() }]);
+  let published = production(1, [graphic('Strap')], { Strap: 'b1' }, live);
+  const ping = (id: number, name: string, age = 0) => ({ id, graphic: '', msg: { t: 'ping', id: name, at: Date.now() - age }, created_at: new Date(Date.now() - age).toISOString() });
+  // One in the history the boot reads: it says nothing about this page's own command path.
+  const tail: unknown[] = [ping(7, 'pinghistory1')];
+  await standInBackend(page, () => published, tail);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const documents = await boot(page, 1);
-  await expect.poll(() => page.evaluate(() => (window as ReadyWindow).__noacgLive!.ack().id), { timeout: 15_000 }).toBe('pingoffline01');
-  const ack = await page.evaluate(() => (window as ReadyWindow).__noacgLive!.ack());
-  expect(ack.ms === null || (ack.ms >= 0 && ack.ms < 60_000)).toBe(true);
-  // Nothing built for it and nothing broken by it: the graphic on air keeps its one frame, its
-  // version and its readiness, and the page did not reload.
+  const ack = () => page.evaluate(() => (window as ReadyWindow).__noacgLive!.ack());
+  const handled = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('noacg-ready-prep') ?? '[]') as string[]);
+
+  published = production(2, [graphic('Strap')], { Strap: 'b1' }, live);
+  // A hand-over's check beside it: not this output's to answer or to prepare for.
+  tail.push(ping(8, 'pingoffline01', 20_000), ping(9, 'handover-0000001'));
+  await expect.poll(async () => (await ack()).id, { timeout: 45_000 }).toBe('pingoffline01');
+  // Read well after it was sent, as a Take would be: the answer says so.
+  expect((await ack()).late).toBe(true);
+  expect(await handled()).not.toContain('pinghistory1');
+  // The same 30 s may have brought the version by the output's own check: then this is a check of
+  // the version it holds, which waits for its 15 s spacing.
+  await expect.poll(handled, { timeout: 25_000 }).toContain('pingoffline01');
+  expect((await handled()).filter((id) => id.startsWith('handover'))).toEqual([]);
+  await expect.poll(async () => (await readyOf(page))?.v?.n, { timeout: 10_000 }).toBe(2);
+  // The same request over Presence later is the one already done.
+  await prepare(page, 'pingoffline01', 2);
+  expect((await handled()).filter((id) => id === 'pingoffline01')).toHaveLength(1);
+  // Nothing built for it and nothing broken by it: the graphic on air keeps its one frame, and the
+  // page did not reload.
   await expect(page.locator('iframe')).toHaveCount(1);
-  expect(await readyOf(page)).toMatchObject({ n: 1, of: 1, v: { n: 1, h: 'h1' } });
+  expect(await readyOf(page)).toMatchObject({ n: 1, of: 1, v: { n: 2, h: 'h2' } });
   expect(errors).toEqual([]);
   expect(documents).toHaveLength(1);
 });

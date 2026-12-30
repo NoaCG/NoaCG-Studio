@@ -447,7 +447,7 @@ const SCORE_FIELDS = [
 const scoreBehaviour = { kind: 'score', rows: [{ name: 0, score: 2, flash: 's1' }, { name: 1, score: 3, flash: 's2' }] };
 const clockExtra = (mode, field = 't4') => ({ kind: 'clock', name: 'Clock', field, mode });
 const design = (over) => ({ markup: '<svg/>', width: 1920, height: 1080, fields: SCORE_FIELDS, images: [], outlines: [], fonts: [], ...over });
-const spx = (fields) => fields.map((f, i) => ({ field: `f${i}`, ftype: f.numeric ? 'number' : 'textfield', title: f.title, value: f.sample }));
+const spx = (fields) => fields.map((f, i) => ({ field: `f${i}`, ftype: f.numeric || f.countdown ? 'number' : 'textfield', title: f.title, value: f.sample }));
 const compile = (over) => {
   const svg = design(over);
   return { svg, bound: boundBehaviour(svg, spx(svg.fields)) };
@@ -559,6 +559,8 @@ test('a saved countdown compiles exactly as before: its recipe, engine, field, p
   assert.ok(!machine.groups.flatMap((g) => g.states.flatMap((s) => (s.timeline?.calls ?? []).map((c) => c.call))).some((c) => /MatchClock$/.test(c)));
   // #3443: the catalog clocks' +1 min / -1 min, as their own one-state groups beside the clock.
   assert.deepEqual(type.controls.map((c) => c.event), ['start', 'pause', 'reset', 'removeMinute', 'addMinute']);
+  // Each moves the length with the count, so the box and the graphic agree.
+  assert.deepEqual(machine.controls.filter((c) => /Minute$/.test(c.event)).map((c) => [c.event, c.adjust, c.min]), [['removeMinute', { f4: -1 }, { f4: 1 }], ['addMinute', { f4: 1 }, undefined]]);
   for (const [id, call] of [['addTime', 'addClockMinute'], ['removeTime', 'removeClockMinute']]) {
     const minute = machine.groups.find((g) => g.id === id);
     assert.deepEqual(minute.states.map((s) => s.id), [id]);

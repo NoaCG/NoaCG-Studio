@@ -44,6 +44,25 @@ the surface serves it.
   border, so it stacks with the red. Keyboard focus on a row follows the selection, so Enter and
   SPACE never mean two rows, and the rows are one stop for Tab.
 
+## 1b. A click answers in under 40 ms (long-term goal, Mirko 2026-12-30)
+
+**Everything on the playout page answers a click in under 40 ms**, from the release of the button to
+the next picture, on an ordinary computer. It is reached in small steps, each measured before and
+after, and never at the cost of the order or reliability of Take, Out, Update and Next. What the
+picture shows must be true: a busy state may say "Publishing", nothing may say done before it is.
+
+- **Measure:** `e2e/configured/measure/clicks.measure.ts` (its header has the command), on a production
+  build with nothing else running. Compare with the build before the change on the same machine.
+- **Long work after a press:** draw the answer first, then start the work (`src/app/afterPaint.ts`).
+  State set before a chain of awaits that never leaves the page is not drawn until all of it is done.
+- **Redraws:** a click should draw the page once. An updater that returns the value it was given still
+  costs a redraw; `useQuietState` in `ProductionPage.tsx` avoids it.
+
+Where it stood on 2026-12-30 (middle press, cloud machine, Chrome): pick a cue 48 ms, Take 40, the
+switches 40 to 80, plus and minus 32, Goal 16 to 24, Publish changes 24 (88 to 104 before its work
+waited for the picture). With 100 cues: pick 80, Take 56. Most of what is left is the whole page
+redrawing for a change in one part.
+
 ## 2. Layout — desktop
 
 Two columns in a fixed shell. **The CONTROL AREA under the monitors is the only scroller; every
@@ -847,6 +866,11 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
 - **An empty rundown's line sits where the first row would** (2026-09-28): "No cues yet" is in
   from the rail edge by the list's own inset, not flush against it. The wizard's New production
   lands a first-time user on exactly this page, so it is their first look at Playout.
+- **A first-time user gets a short tour** (#5178, `home/firstTour.ts`, `home/FirstTour.tsx`): six cards beside
+  the real controls, once per browser, when the first production has its first cue. It must never matter to a
+  show on air: it takes no focus, covers nothing that sends to air, ends when something is on air that others
+  see, hides while the page cannot read what is on air, and draws nothing if it fails. Setup, Show me around
+  starts it again. Test runs write no first-visit note; `e2e/first-tour.spec.ts` writes its own.
 
 ## 5. Layers — an explicit number, not an ordering game
 

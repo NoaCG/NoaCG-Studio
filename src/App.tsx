@@ -15,6 +15,7 @@ import GraphicControlPage from './components/home/GraphicControlPage';
 import { PanelBoundary } from './components/PanelBoundary';
 import PracticePage from './components/home/PracticePage';
 import ProductionPage from './components/home/ProductionPage';
+import { useFirstNote } from './components/home/FirstTour';
 import MultiviewPage from './components/home/MultiviewPage';
 import DockHome from './components/home/DockHome';
 import PasswordRecoveryPage from './components/auth/PasswordRecoveryPage';
@@ -194,6 +195,8 @@ export default function App() {
   // "Sign in and bring this production" (home/bringOnSignIn.ts): read once per page load on every
   // route, and forgotten when the dialog it opened closes with no session.
   useBringNoteLifetime(useAuthUi((s) => s.signInOpen));
+
+  useFirstNote();
 
   // THE ONE BOOT DECISION STILL MADE FROM AN EFFECT: a first-ever visit, which lands on the
   // wizard. Everything else is settled at module load by decideBootRoute, which explains why
@@ -423,10 +426,11 @@ export default function App() {
   // (the acceptance round's "flash"). Freshness after a wizard create comes from Home's own
   // 'spx-data-changed' listener instead. Under the full-screen wizard (`#/new`) only the WARM
   // path has a Home worth preserving (see `bootedOnWizard` above).
-  const home = <HomePage key="home" route={{ view: 'home', section: null }} />;
+  // The boot itself draws Home whole.
+  const home = <HomePage key="home" route={{ view: 'home', section: null }} frameFirst={booted.current} />;
   const surface =
     route.view === 'editor-foundation' ? (new URLSearchParams(window.location.search).get('editor') === 'foundation' ? <AccountAuthoringGate><EditorFoundation /></AccountAuthoringGate> : home)
-    : route.view === 'home' ? <HomePage key="home" route={route} />
+    : route.view === 'home' ? <HomePage key="home" route={route} frameFirst={booted.current} />
     : route.view === 'control' || route.view === 'graphic' ? <GraphicControlPage id={route.id} />
     // ONE PAGE PER PRODUCTION. What is up, the aired values, timed cues and clocks are page state
     // keyed by graphic name, which collides between productions, so a page reused for the next

@@ -148,11 +148,15 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
 
 `ControlMessage` = `update | play | stop | next | event | snap | hello`; replies
 (`ControlReply`) = `state` (after every handled message, and on timer advances via a 1 s
-watcher) and `graphic-online` (once at boot). Four receivers forward commands to the
+watcher) and `graphic-online` (once at boot, when the page
+is read and its own code can take the answer). Four receivers forward commands to the
 template globals (`update/play/stop/next` + `noacgDispatch`/`noacgSnap`) and must stay in
 agreement: `receiverScript.ts` (BroadcastChannel), `realtimeControl.ts` (Realtime Broadcast,
 send-only panel path), `hostedReceiver.ts` (the durable log path), and `localReceiver.ts`
-(the local relay — the production controller's wire, above). An event's payload is
+(the local relay — the production controller's wire, above). A snap that puts a reported state
+back also carries what the graphic said beside its pose: `awards` (a score board's scoring team)
+and `lit` (whom a lit row's number found). Every receiver hands both to `noacgSnap`, where the
+graphic checks them; a snap without them leaves what the page holds. An event's payload is
 applied only if the machine accepts the event — that is the atomic multi-part change.
 
 ## The operator verbs (the one glossary)
@@ -186,7 +190,7 @@ nothing reaches air because it was typed.
 - The standalone panel keeps a per-channel EVENT LOG in localStorage (`noacg-log-<channel>`):
   a capped timestamped history of sent commands + the merged latest data + the last reported
   state. Recovery is both halves of reset, in order: the data half (update), then the visual
-  half (snap — timers arm). A rebooted graphic announces `graphic-online` and is rebuilt; a
+  half (snap — timers arm, with the state's `awards` and `lit` beside the pose). A rebooted graphic announces `graphic-online` and is rebuilt; a
   reloaded panel seeds fields/chip/legality from the log.
 - An accepted event's payload merges into the log's latest data — recovery must replay it.
 - **A MATCH CLOCK is written into that log by the panel itself**, because it is the one value
@@ -284,6 +288,10 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
 - **A countdown is replayed in its own time** (#4156). Each relay row carries `at`, when it was
   sent, and a graphic with a countdown replays with `Date` and GSAP's timeline moved from row to
   row up to now, so its count, holds and added minutes land where they had got to.
+- **So is a row lit by number** (#5172): the number means the list that stood there at the press, so
+  the replay starts from the values at the play and the light is on before the next list comes.
+- **And so is an imported score board with no button that adds to a figure** (#5175): it lights the
+  figure that rose last, so each has to rise again in its turn.
 - **A log has an identity, and a new show starts a new one** (#4157, #4158). `log` in every relay
   answer is the time of the log's first row. A baseline from another log is ignored, and an open
   page that sees it change recovers from the new log, keeping its picture until that log plays or

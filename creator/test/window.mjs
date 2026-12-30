@@ -65,7 +65,7 @@ async function ranking() {
   await exportTo('studio');
   await window.fill('#production', 'Points night');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
   assert.equal(cues.find(({ graphic }) => graphic === 'Table').values.f1.replaceAll(' ', ''), 'Ash|5|15\nElm|4|12');
@@ -326,7 +326,7 @@ async function upright() {
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   await see('7b upright to studio');
   // Somebody new learns how it gets on air.
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   await see('7c upright added');
   // The wide ones cannot go to the same rundown.
@@ -456,7 +456,7 @@ async function pressInTheMiddle() {
   await until(() => window.locator('#picture iframe').getAttribute('title'), 'Strap');
 }
 
-/** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
+/** "Add to Playout" shows what will happen before it does it. Studio's answers are made up. */
 async function studio() {
   const added = path.join(root, 'studio.json');
   // With one graphic in the picture the others have no controls on the screen, and they still go along.
@@ -467,7 +467,7 @@ async function studio() {
   const whose = '#account:has-text("Signed in as anna@example.org")';
   await window.waitForSelector(whose);
   await window.click('#signout');
-  await window.waitForSelector('#signed:has-text("Signed out here. NoaCG Studio did not confirm it")');
+  await window.waitForSelector('#signed:has-text("Signed out here. NoaCG did not confirm it")');
   assert.equal(await window.locator('#account').isVisible(), false);
   await see('5a0 signed out');
   await window.click('#studioplan button:has-text("Sign in")');
@@ -520,13 +520,13 @@ async function studio() {
   await window.click('#studiowhere label:has-text("Only my graphics")');
   await window.waitForSelector('#openstudio:has-text("Quiz night")');
   await window.waitForSelector('#studioplan li:has-text("Reporter") button:has-text("Add again")');
-  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  assert.equal(await window.locator('#studioplan button:has-text("Add to my graphics")').count(), 0);
   assert.equal(await window.isVisible('#studioname'), false);
   await see('5b2 only the graphics');
   await window.click('#studioplan li:has-text("Reporter") button:has-text("Add again")');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to my graphics")');
   assert.equal(await window.locator('#studioplan li').count(), 1);
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to my graphics")');
   await window.waitForSelector('#studioplan:has-text("Added to your graphics in NoaCG Studio.")');
   assert.deepEqual(((one) => [one.production, one.graphics.length])(JSON.parse(fs.readFileSync(added, 'utf8'))), [null, 1]);
   fs.rmSync(added);
@@ -534,7 +534,7 @@ async function studio() {
   await window.keyboard.press('Escape');
   await window.click('#tostudio');
   await window.waitForSelector('#wentlast:has-text("Quiz night") input:checked');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
   await see('5b3 the last rundown');
   // Another one comes from the list, and nothing of the project is told for it.
   fs.rmSync(path.join(root, 'planned.txt'));
@@ -543,7 +543,7 @@ async function studio() {
   await see('5b4 another rundown');
   await window.click('#rundowns button:has-text("Morning show")');
   await window.waitForSelector('#studiowhere label:has-text("Morning show") input:checked');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
   assert.equal(await window.isVisible('#rundowns'), false);
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   // An answer that comes during a press is shown after it.
@@ -557,22 +557,22 @@ async function studio() {
   // What came into the project after the list was drawn is shown first, and not added with the press.
   await window.fill('#production', 'Quiz two');
   await window.press('#production', 'Enter');
-  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
   await window.evaluate(() => window.creator.do('cue', 1, -1));
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("Something changed since you looked")');
   assert.equal(fs.existsSync(added), false);
   await window.evaluate(() => window.creator.do('undo'));
   // A new one never becomes one that is there without a word.
   await window.fill('#production', THERE.toLowerCase());
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("A rundown called “Late show” is there already.")');
   await see('5b5 the name is taken');
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan button:has-text("Add again")');
-  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  assert.equal(await window.locator('#studioplan button:has-text("Add to Playout")').count(), 0);
   await see('5c there already');
   await window.click('#studioplan button:has-text("Update")');
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
@@ -584,14 +584,14 @@ async function studio() {
   assert.equal(fs.existsSync(added), false);
   // It stops half way, says how far it came, and does the rest.
   fs.writeFileSync(path.join(root, 'half.txt'), '');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("Not updated yet: lower-third")');
   await see('5c3 half way');
   await window.click('#studioplan button:has-text("Finish")');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("Added.")');
   await window.waitForSelector('#studioplan:has-text("lower-third no longer has Company.")');
-  await until(() => window.innerText('#openstudio'), 'Open “Late show” in Studio');
+  await until(() => window.innerText('#openstudio'), 'Open “Late show” in Playout');
   const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
   assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
   await see('5d added');
@@ -599,7 +599,7 @@ async function studio() {
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', LIVE);
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("“Live show” is there already, and it is published.")');
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan:has-text("not changed from here")');
@@ -678,7 +678,7 @@ async function studio() {
   await until(() => strength('Update'), '1');
   // Such words cannot go to a graphic that is there already, and the summary says so.
   await exportTo('studio');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
   await see('5f1 only typed');
   // They go along to a new production, also from a graphic that is not on the screen any more.
@@ -691,7 +691,7 @@ async function studio() {
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', 'Quiz three');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.click('#studioplan button:has-text("Add to Playout")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).cues.map(({ graphic, values }) => [graphic, values?.f0]), [['Strap', 'Typed last'], ['Reporter', undefined]]);
   await window.keyboard.press('Escape');
@@ -927,14 +927,14 @@ async function own() {
   }, between);
   await window.waitForTimeout(500);
   assert.equal(await window.evaluate(() => { clearInterval(window.looking); return window.wentOff; }), 0);
+  await window.keyboard.press('Escape');
+  await window.click('#help');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
-  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
+  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'help.openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
-  await window.keyboard.press('Escape');
-  await until(() => window.isVisible('#options'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
   await see('6b back');
   await window.keyboard.press('Escape');

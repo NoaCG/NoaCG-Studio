@@ -82,7 +82,7 @@ export function RendererRows({
   waiting?: boolean;
   /** "Checked 14:02": when the last check finished. */
   checked?: string;
-  /** Each output's command path from the last check ("110 ms", "Commands late"), by output id. */
+  /** Each output's command path from the last check ("Commands reach it", "Commands late"), by output id. */
   paths?: Record<string, { text: string; tone: ReadyTone }>;
   /** Outputs present that the remembered list has no room for (obs-scenes OS3 M9). */
   unwatched?: number;
@@ -311,9 +311,11 @@ function BridgeSwitch({ label, testId, on, locked, onToggle }: {
   );
 }
 
-export function BridgeSection({ vmixOn, casparOn, obsScenesOn, obsScenesLoaded = 0, locked, onVmix, onCaspar, onObsScenes, onSettings, children }: {
+export function BridgeSection({ vmixOn, casparOn, obsOutput, obsScenesOn, obsScenesLoaded = 0, locked, onVmix, onCaspar, onObsScenes, onSettings, children }: {
   vmixOn: boolean;
   casparOn: boolean;
+  /** The production output's OBS row; absent until OBS is set up. `busy`: a press of it is on the wire. */
+  obsOutput?: { on: boolean; busy: boolean; onToggle: (on: boolean) => void };
   /** The OBS scenes switch (docs/work-specs/obs-scenes/spec.md D1): folders may be OBS scenes. */
   obsScenesOn: boolean;
   /** How many OBS scenes have a link loaded now; null when this page cannot know (OS3 M8). */
@@ -341,6 +343,7 @@ export function BridgeSection({ vmixOn, casparOn, obsScenesOn, obsScenesLoaded =
       <div className="pd-pp-switches">
         <BridgeSwitch label="vMix via Bridge" testId="vmix-switch" on={vmixOn} locked={locked} onToggle={onVmix} />
         <BridgeSwitch label="CasparCG via Bridge" testId="caspar-switch" on={casparOn} locked={locked} onToggle={onCaspar} />
+        {obsOutput && <BridgeSwitch label="OBS via Bridge" testId="obs-output-switch" on={obsOutput.on} locked={obsOutput.busy} onToggle={obsOutput.onToggle} />}
         <BridgeSwitch label="OBS scenes" testId="obs-scenes-switch" on={obsScenesOn && !askOff} locked={locked} onToggle={toggleObsScenes} />
       </div>
       {obsScenesOn && askOff && (
@@ -556,25 +559,29 @@ export function VmixRows({
 }
 
 const IDLE_OBS = storePart<ObsOutputState>({ busy: false });
+/** The outputs this page may have shown in OBS, across panels opened and closed. */
+const HELD_IN_OBS = new Set<string>();
 
 /**
  * THE PRODUCTION OUTPUT IN OBS (docs/work-specs/bridge-obs-adapter, Setup step 4), beside the vMix
  * and CasparCG rows: one row for the browser source in the scene Playout settings names, with Put
- * on air and Take off. Shown once OBS is set up (`settings.obs`). What it reads and sends, and when,
+ * on air and Take off. Shown once OBS is set up (`settings.obs`), unless its switch is off. What it reads and sends, and when,
  * is control/obsOutput.ts; this draws it.
  */
-export function ObsRows({ settings, url, outputSlug, outputs }: {
+export function ObsRows({ settings, url, outputSlug, outputs, onBusy }: {
   settings: PlayoutSettings; url: string | null; outputSlug: string | null;
   /** What the page hears from the production's outputs: whether OBS has loaded this one. */
   outputs: OutputsHeard;
+  /** A press is on the wire: its answer is said here, so the row must stay until it comes. */
+  onBusy: (busy: boolean) => void;
 }) {
   const seen = useEffectEvent(() => obsOutputsSeen(outputs, Date.now()));
-  const scene = settings.obs?.scene;
+  const scene = settings.obsOutputOff ? undefined : settings.obs?.scene;
   const source = scene && outputSlug ? obsSourceName(settings, outputSlug) : null;
   const paired = bridgePaired(settings);
   const key = JSON.stringify([settings.agentUrl, settings.agentToken, scene, source, url]);
   const [output, setOutput] = useState<{ key: string; row: ObsOutput } | null>(null);
-  const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ scene, source, url }, { ...obsOutputIo(settings), outputs: seen }) : null));
+  const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ id: JSON.stringify([outputSlug, scene, source]), scene, source, url }, { ...obsOutputIo(settings), outputs: seen, held: HELD_IN_OBS }) : null));
   useEffect(() => {
     const made = start();
     setOutput(made && { key, row: made });
@@ -583,6 +590,13 @@ export function ObsRows({ settings, url, outputSlug, outputs }: {
   // Until the row for this target exists, nothing read for another one is drawn or pressed.
   const live = output?.key === key ? output.row : null;
   const held = useStorePart(live?.part ?? IDLE_OBS);
+  const { busy } = held;
+  const tellBusy = useEffectEvent(onBusy);
+  useEffect(() => {
+    if (!busy) return;
+    tellBusy(true);
+    return () => tellBusy(false);
+  }, [busy]);
   if (!paired || !scene) return null;
   const view = obsOutputView(held, url);
   return (

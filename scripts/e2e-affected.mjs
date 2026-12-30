@@ -439,6 +439,7 @@ export const DEV_SERVER_OUTSIDE_CATALOG = new Set([
   'scripts/svg-files.mjs', // /svg-templates and /downloads/
   'scripts/whats-new.mjs',
   'scripts/roadmap.mjs',
+  'scripts/changelog.mjs',
   'scripts/agent-prompt.mjs',
   'src/docs/agentRoutes.ts', // the agent steps on /tools and /docs
 ]);

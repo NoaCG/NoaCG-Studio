@@ -6,10 +6,10 @@ import test from 'node:test';
 import './lib/tsResolve.mjs';
 
 const { createObsOutput, obsOutputsSeen, obsOutputView, OBS_LOAD_MS, OBS_READ_MS } = await import('../src/control/obsOutput.ts');
-const { rememberObs, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
+const { readObsScene, rememberObs, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 
 const URL_ = 'https://noacg.studio/output?production=demo';
-const target = { scene: 'Game', source: 'NoaCG demo', url: URL_ };
+const target = { id: 'demo', scene: 'Game', source: 'NoaCG demo', url: URL_ };
 const ok = { state: 'ok', detail: 'Connected.' };
 const reading = (slot, onProgram = true) => ({ result: ok, reading: { onProgram, ...(slot ? { slot } : {}) } });
 const ours = (shown) => ({ source: 'NoaCG demo', shown, producer: 'html', page: URL_, generation: 1 });
@@ -23,6 +23,7 @@ function harness() {
   /** Not known unless a test says what the page hears. */
   const heard = { seen: null, now: 1_000_000 };
   const io = {
+    held: new Set(),
     outputs: () => heard.seen,
     now: () => heard.now,
     read: (scene, source) => new Promise((resolve) => reads.push({ scene, source, resolve })),
@@ -123,7 +124,7 @@ test('a refused press stays said; one with no clear answer is not sent again and
 
 test('another page in the source is never this production on air', () => {
   const other = { ...ours(true), page: 'https://example.com/other' };
-  assert.deepEqual(obsOutputView({ busy: false, read: { at: 1, ...reading(other) } }, URL_), { state: 'Another page', tone: 'warn', shown: false });
+  assert.deepEqual(obsOutputView({ busy: false, read: reading(other) }, URL_), { state: 'Another page', tone: 'warn', shown: false });
   assert.equal(obsOutputView({ busy: false }, null).state, 'Available after publishing');
 });
 
@@ -152,7 +153,7 @@ test('a press or a reading that throws leaves the row working', async () => {
   await settle();
   await row.press('take');
   assert.equal(row.part.get().busy, false);
-  assert.equal(row.part.get().sent.result.uncertain, true);
+  assert.equal(row.part.get().sent.uncertain, true);
   h.reads[1].resolve(reading(undefined));
   await settle();
   h.io.read = () => Promise.reject(new Error('gone'));
@@ -161,6 +162,138 @@ test('a press or a reading that throws leaves the row working', async () => {
   assert.equal(obsOutputView(row.part.get(), URL_).state, 'Not answering');
   assert.equal(h.timers.size, 1, 'reading goes on after a reading that threw');
   row.stop();
+});
+
+// ── A Bridge that is not running (#5170) ────────────────────────────────────────────────────────
+
+const gone = { result: { state: 'bridge', detail: 'NoaCG Bridge stopped answering: Failed to fetch' }, noBridge: true };
+const quiet = { state: 'Bridge not running', tone: 'idle', shown: false };
+const lost = { state: 'Not answering', tone: 'bad', problem: gone.result.detail, shown: false };
+
+test('a Bridge that is not running is said quietly while this output is not in OBS', async () => {
+  const { row, step } = await followed();
+  assert.deepEqual(await step(null, gone), quiet);
+  assert.equal((await step(null, reading(ours(false)))).state, 'Off', 'the row recovers by itself');
+  assert.deepEqual(await step(null, gone), quiet);
+  // A Bridge that runs and refuses is a fault as before.
+  assert.equal((await step(null, { result: gone.result })).tone, 'bad');
+  assert.equal(obsOutputView(row.part.get(), null).state, 'Available after publishing');
+  row.stop();
+});
+
+test('a Bridge that stops while the output is shown stays a fault, also for a row made later', async () => {
+  const { h, row, step } = await followed();
+  await step(null);
+  assert.deepEqual(await step(null, gone), lost);
+  row.stop();
+  const later = createObsOutput(target, h.io);
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.deepEqual(obsOutputView(later.part.get(), URL_), lost);
+  later.stop();
+  const other = createObsOutput({ ...target, id: 'other' }, h.io);
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.deepEqual(obsOutputView(other.part.get(), URL_), quiet, 'another output holds nothing');
+  other.stop();
+});
+
+test('a Bridge that stops right after a press stays a fault until OBS is read again', async () => {
+  for (const answer of [ok, { state: 'bridge', detail: 'Look at OBS.', uncertain: true }, { state: 'server', detail: 'OBS refused.' }]) {
+    const { h, row, step } = await followed();
+    await step(null, gone);
+    const pressed = row.press('take');
+    h.acts[0].resolve(answer);
+    await pressed;
+    h.reads[1].resolve(gone);
+    await settle();
+    const view = obsOutputView(row.part.get(), URL_);
+    assert.deepEqual([view.state, view.tone, view.problem], ['Not answering', 'bad', answer === ok ? gone.result.detail : answer.detail]);
+    h.fire();
+    h.reads[2].resolve(reading(undefined));
+    await settle();
+    h.fire();
+    h.reads[3].resolve(gone);
+    await settle();
+    // The good reading ends it, but a refusal stays said until the next press.
+    if (answer.state === 'server') assert.equal(obsOutputView(row.part.get(), URL_).problem, 'OBS refused.');
+    else assert.deepEqual(obsOutputView(row.part.get(), URL_), quiet);
+    row.stop();
+  }
+});
+
+test('a panel opened again while a press is on the wire does not forget what the press may have shown', async () => {
+  const h = harness();
+  const first = createObsOutput(target, h.io);
+  const pressed = first.press('take');
+  first.stop();
+  const second = createObsOutput(target, h.io);
+  h.reads.at(-1).resolve(reading(undefined));
+  await settle();
+  h.acts[0].resolve(ok);
+  await pressed;
+  h.fire();
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.deepEqual(obsOutputView(second.part.get(), URL_), lost);
+  second.stop();
+});
+
+test('an output still shown under the address it had before is not forgotten', async () => {
+  const { h, row, step } = await followed();
+  await step(null);
+  row.stop();
+  const moved = `${URL_}&destination=browser`;
+  const later = createObsOutput({ ...target, url: moved }, h.io);
+  h.reads.at(-1).resolve(reading(ours(true)));
+  await settle();
+  assert.equal(obsOutputView(later.part.get(), moved).state, 'Another page');
+  h.fire();
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.equal(obsOutputView(later.part.get(), moved).tone, 'bad');
+  later.stop();
+});
+
+test('only a Bridge neither /state nor /health can connect to is not running', async (t) => {
+  const stub = (name, value) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => (prior ? Object.defineProperty(globalThis, name, prior) : delete globalThis[name]));
+  };
+  let permission = 'granted';
+  stub('window', { location: { origin: 'https://noacg.studio', host: 'noacg.studio' } });
+  stub('navigator', { userAgent: 'Chrome/150', permissions: { query: async () => ({ state: permission }) } });
+  const asked = [];
+  const refused = () => Promise.reject(new TypeError('Failed to fetch'));
+  const silent = (init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  const health = () => Promise.resolve(new Response(JSON.stringify({ ok: true, agent: 'noacg-bridge', v: 2, adapters: ['obs'] })));
+  const answers = {};
+  stub('fetch', (url, init) => {
+    const path = new globalThis.URL(url).pathname;
+    asked.push(path);
+    return answers[path](init);
+  });
+  const read = () => readObsScene({ ...PLAYOUT_DEFAULTS, agentToken: 'tok' }, 'Game', 'NoaCG demo');
+
+  Object.assign(answers, { '/state': refused, '/health': refused });
+  assert.equal((await read()).noBridge, true);
+  answers['/health'] = health;
+  const site = await read();
+  assert.equal(site.noBridge, undefined);
+  assert.match(site.result.detail, /stopped answering/);
+  answers['/health'] = refused;
+  permission = 'denied';
+  const blocked = await read();
+  assert.deepEqual([blocked.noBridge, blocked.result.state], [undefined, 'permission']);
+
+  // One that connects and says nothing is a fault at once, with no second question to wait for.
+  asked.length = 0;
+  answers['/state'] = silent;
+  const hung = await read();
+  assert.equal(hung.noBridge, undefined);
+  assert.notEqual(hung.result.state, 'ok');
+  assert.deepEqual(asked, ['/state']);
 });
 
 // ── Has OBS loaded the page? (#4618) ──────────────────────────────────────────────────────────

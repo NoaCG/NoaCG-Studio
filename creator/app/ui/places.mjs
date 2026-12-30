@@ -2,7 +2,7 @@
 import { by, fresh, make } from './dom.mjs';
 
 const NAMES = {
-  studio: ['NoaCG Studio', 'On air, OBS, vMix'],
+  studio: ['NoaCG', 'On air, OBS, vMix'],
   asitcame: ['', 'This graphic'],
   spx: ['SPX', 'The whole show'],
   casparcg: ['CasparCG', 'This graphic'],

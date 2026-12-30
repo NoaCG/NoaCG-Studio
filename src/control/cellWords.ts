@@ -71,7 +71,8 @@ export function tabNamesOf(names: readonly string[], taken: readonly string[]): 
   return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
 }
 
-/** The fields a graphic's own buttons change: the score, a clock, a penalty. */
+/** The fields a graphic's own buttons change: the score, a clock, a penalty. Not a countdown's length:
+ *  it is written before the show, and +1 min only keeps it true (`countLength`). */
 export function pressedFields(js: string): Set<string> {
-  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
+  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}).filter((key) => key !== b.countLength))));
 }
