@@ -22,7 +22,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
-- In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Studio.
+- In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Playout.
 - Before a whole show is made you normally see the list of its graphics first, and are asked once whether it is right.
 - Say a house rule once, such as "team names always in capitals", and every agent follows it in this project. The rules stand under Style, where you can change or remove them.
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
@@ -37,10 +37,10 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Where you choose an agent, Creator says which company gets your messages, with a link to how it uses them.
 - When a new version is out, Creator says so and shows what is new in it. On Windows you press Update, and it installs when you close Creator. Settings has a switch that does this by itself. On a Mac the button opens the download page.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
-- Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
+- Add a finished set to NoaCG Playout: to the rundown you used last, to another one or to a new one. Or add only the graphics to your own in NoaCG. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
 - Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
-  adding to NoaCG Studio need the internet.
+  adding to NoaCG need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.
 - It is not signed yet. Windows warns that it does not know the publisher, and Apple has not checked the Mac version. The guide says what to press.
 
