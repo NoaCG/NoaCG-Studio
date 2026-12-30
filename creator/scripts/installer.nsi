@@ -1,9 +1,19 @@
 ; The installer of NoaCG Creator for one person, without administrator rights. Running a newer one over an
 ; older one is the update. Made by scripts/package-installer.mjs, which gives FROM, OUT, VERSION, NUMBERS, ICON.
+;
+; The new program is unpacked beside the old one, and at the very end the two folders change places. Whatever goes
+; wrong before that, the old one is still there, whole. Creator starts this file by itself (src/update.mjs) with
+;   /S /UPDATE  nobody is asked anything: it waits a minute for Creator to end, and has the new version start once
+;               out of sight before it takes the old one's place
+;   /RUN        opens Creator at the end, the old one if the update did not work
+; Windows starts it with /REPAIR when the computer went off while the folders changed places.
 Unicode true
 !include MUI2.nsh
+!include FileFunc.nsh
+!include LogicLib.nsh
 !define NAME "NoaCG Creator"
 !define EXE "${NAME}.exe"
+!define ONCE "Software\Microsoft\Windows\CurrentVersion\RunOnce"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NoaCG Creator"
 
 Name "${NAME}"
@@ -50,23 +60,147 @@ FunctionEnd
 !insertmacro closed ""
 !insertmacro closed "un."
 
+; One at a time: two of them would empty the same folder. Windows forgets this name when the program ends.
+!macro alone un
+Function ${un}alone
+  System::Call 'kernel32::CreateMutex(p 0, i 0, t "NoaCG Creator Setup") p .r0 ?e'
+  Pop $0
+  ${If} $0 = 183 ; ERROR_ALREADY_EXISTS
+    MessageBox MB_OK|MB_ICONEXCLAMATION "NoaCG Creator is being updated right now. Try again in a minute." /SD IDOK
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro alone ""
+!insertmacro alone "un."
+
+; The computer went off between the two renames: the old program is there under its other name.
+Function putBack
+  ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
+  ${AndIf} ${FileExists} "$INSTDIR.old\${EXE}"
+    RMDir /r "$INSTDIR"
+    Rename "$INSTDIR.old" "$INSTDIR"
+  ${EndIf}
+FunctionEnd
+
+Var update
+Var run
+
 ; Whatever folder is named on the command line, or the uninstaller is started from: only ours is ever emptied.
 Function .onInit
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+  StrCpy $update 0
+  StrCpy $run 0
+  ${GetParameters} $1
+  ClearErrors
+  ${GetOptions} $1 "/UPDATE" $2
+  ${IfNot} ${Errors}
+    StrCpy $update 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $1 "/RUN" $2
+  ${IfNot} ${Errors}
+    StrCpy $run 1
+  ${EndIf}
+  Call alone
+  Call putBack
+  ClearErrors
+  ${GetOptions} $1 "/REPAIR" $2
+  ${IfNot} ${Errors}
+    Quit
+  ${EndIf}
 FunctionEnd
 Function un.onInit
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+  Call un.alone
+FunctionEnd
+
+; Everything that did not work ends here, with the old program in its place.
+Function .onInstFailed
+  SetOutPath "$TEMP"
+  DeleteRegValue HKCU "${ONCE}" "${NAME}"
+  RMDir /r "$INSTDIR.new"
+  ${If} $run = 1
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
 FunctionEnd
 
 Section
-  Call closed
-  ; Whole, so that no file of an older version stays between the new ones.
-  RMDir /r "$INSTDIR"
-  SetOutPath "$INSTDIR"
+  ${If} $update = 0
+    Call closed
+  ${EndIf}
+  RMDir /r "$INSTDIR.new"
+  SetOutPath "$INSTDIR.new"
   ; Its words are for the folder that needs no installing. This copy is removed in Windows' own list.
   ; "try" is for a round with a signed-in agent, not for the people who install it.
+  ; A file that cannot be written ends the installation. Skipped, it would be missing in the new program.
+  AllowSkipFiles off
+  ClearErrors
   File /r /x "Read me first.txt" /x "try" "${FROM}/*"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteUninstaller "$INSTDIR.new\Uninstall.exe"
+  ${If} ${Errors}
+    DetailPrint "Not every file could be written."
+    Abort
+  ${EndIf}
+  ; A folder that a program stands in cannot be renamed.
+  SetOutPath "$TEMP"
+  ${If} $update = 1
+    nsExec::Exec /TIMEOUT=120000 '"$INSTDIR.new\${EXE}" --trial-start'
+    Pop $0
+    ; Text is compared: it can also be "error" or "timeout". 10 is the yes of app/main.mjs.
+    ${If} $0 S!= "10"
+      DetailPrint "The new version does not start on this computer ($0)."
+      Abort
+    ${EndIf}
+  ${EndIf}
+
+  ; The folders change places. The first rename works only when nothing in the old one is in use, also not by an agent.
+  RMDir /r "$INSTDIR.old"
+  WriteRegStr HKCU "${ONCE}" "${NAME}" '"$EXEPATH" /S /REPAIR'
+  ${If} ${FileExists} "$INSTDIR\*.*"
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      Rename "$INSTDIR" "$INSTDIR.old"
+      ${IfNot} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      ${If} $1 > 120
+      ${OrIf} $update = 0
+      ${AndIf} $1 > 10
+        ; Creator reads this: it was open again, which is no fault of the new version.
+        ${If} $update = 1
+          FileOpen $0 "$EXEDIR\busy" w
+          FileClose $0
+        ${EndIf}
+        MessageBox MB_OK|MB_ICONSTOP "The files of NoaCG Creator are in use, so nothing was changed. Close it, and any window that shows its folder, and try again." /SD IDOK
+        Abort
+      ${EndIf}
+      Sleep 500
+    ${Loop}
+  ${EndIf}
+  ; A scanner can still hold one of the new files for a moment.
+  StrCpy $1 0
+  ${Do}
+    ClearErrors
+    Rename "$INSTDIR.new" "$INSTDIR"
+    ${IfNot} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    ${If} $1 > 20
+      Rename "$INSTDIR.old" "$INSTDIR"
+      MessageBox MB_OK|MB_ICONSTOP "The new files could not be put in place. The version that you had is still there." /SD IDOK
+      Abort
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+  DeleteRegValue HKCU "${ONCE}" "${NAME}"
+  RMDir /r "$INSTDIR.old"
+  SetOutPath "$INSTDIR"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   ; Windows keeps the pictures of programs. This tells it to look again (SHCNE_ASSOCCHANGED).
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -81,6 +215,9 @@ Section
   WriteRegDWORD HKCU "${KEY}" NoRepair 1
   SectionGetSize 0 $0
   WriteRegDWORD HKCU "${KEY}" EstimatedSize $0
+  ${If} $run = 1
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
 SectionEnd
 
 Section Uninstall
@@ -96,6 +233,10 @@ Section Uninstall
   noSpeech:
   ; Without the program nobody needs its sign-in to NoaCG Studio.
   RMDir /r "$APPDATA\NoaCG Creator\sign-in"
+  RMDir /r "$APPDATA\NoaCG Creator\update"
+  RMDir /r "$INSTDIR.new"
+  RMDir /r "$INSTDIR.old"
+  DeleteRegValue HKCU "${ONCE}" "${NAME}"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"
