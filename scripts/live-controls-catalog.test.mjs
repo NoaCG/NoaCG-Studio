@@ -21,6 +21,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { wizardBrowserScript } from './wizard-load.mjs';
+import { withBundledPage } from './catalog-emit.mjs';
+import { installDrivenPage } from './driven-clock.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = (relative) => path.join(projectRoot, 'src', relative).replaceAll('\\', '/');
@@ -176,4 +178,31 @@ test('the live card holds every control and figure once, and a row per team only
   each(['full-court/Score and clock'], 'f0: f1 f6 f8 one1 two1 three1 less1 foul1 time1 | f2: f3 f7 f9 one2 two2 three2 less2 foul2 time2');
   each(['baseline-basketball/Baseline Scorebug'], 'f0: f1 f11 f13 home1 home2 home3 homeUndo | f2: f3 f12 f14 away1 away2 away3 awayUndo');
   assert.deepEqual(teams, expected);
+});
+
+test('every minute press and a typed length count when an output that starts again gets them all in one frame (#5185)', async () => {
+  const pack = JSON.parse(readFileSync(path.join(projectRoot, 'public/packs/election-night.noacgpack.json'), 'utf8')).graphics.find((g) => g.js.includes('function addClockTime('));
+  const specs = [['templates/catalog.ts', 'NOACG_CATALOG'], ['preview/composeDocument.ts', 'NOACG_COMPOSE']].map(([rel, globalName]) => ({ entry: src(rel), globalName }));
+  const seen = await withBundledPage(specs, async (page) => {
+    await installDrivenPage(page);
+    return page.evaluate(async (pack) => {
+      const out = [];
+      const all = Object.values(window.NOACG_CATALOG.CATALOG).flat();
+      const designs = [['ss01', 'f2'], ['gt05', 'f1']].map(([id, field]) => [all.find((v) => v.id === id).create({}), field]);
+      for (const [template, field] of [...designs, [{ fields: [], ...pack, html: `<head></head>${pack.html}` }, 'f3']]) {
+        const w = await window.__mountDesign(template);
+        const left = () => w.eval('clockSecondsLeft');
+        w.update(JSON.stringify({ [field]: '5', ...(field === 'f3' ? { f2: '' } : {}) }));
+        w.play();
+        w.__advance(3000);
+        const before = left();
+        for (const [event, length] of [['addMinute', '6'], ['addMinute', '7'], ['removeMinute', '6'], ['addMinute', '7'], ['addMinute', '8']]) w.noacgDispatch(event, { [field]: length });
+        w.update(JSON.stringify({ [field]: '9' })); // typed right behind them
+        w.__advance(1000);
+        out.push([Math.round((left() - before) / 60), w.document.getElementById(field).textContent]);
+      }
+      return out;
+    }, pack);
+  });
+  assert.deepEqual(seen, [[4, '9'], [4, '9'], [4, '9']]);
 });

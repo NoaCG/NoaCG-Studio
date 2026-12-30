@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { airAtRequest, programAndRemember, programItems, seedFromResolve, seedOffAirClocks } from '../src/control/airState.ts';
 import { atRest, followCommand, machineToFollow } from '../src/control/machineFollow.ts';
 import { NO_AIR } from '../src/control/playoutSession.ts';
+import { clockRuntimeJs } from '../src/templates/shared/clock.ts';
 import { withBundledPage } from './catalog-emit.mjs';
 import { installDrivenPage } from './driven-clock.mjs';
 
@@ -254,6 +255,9 @@ test('where nothing is known, and for code that moves its own machine, a press c
     assert.ok(edited('var x = 1;'), name);
     for (const line of ["noacgDispatch('clockStop');", 'window.stop();']) assert.equal(edited(line), null, `${name}: ${line}`);
   }
+  // A countdown runs its minute presses at once and moves nothing else.
+  assert.ok(code(clockRuntimeJs('clock', 'f2')));
+  assert.equal(code(`${clockRuntimeJs('clock', 'f2')}\nnoacgDispatch('clockStop');`), null);
   assert.equal(machineToFollow('function play() {}'), null);
   assert.deepEqual(followCommand(null, undefined, { t: 'event', event: 'x' }, null, T).msg, { t: 'event', event: 'x' });
 });

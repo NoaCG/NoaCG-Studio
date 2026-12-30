@@ -364,6 +364,21 @@ function resumeClock() {
   clockTimer = setInterval(tickClock, 250);
 }
 
+// The machine runs a press's call a frame after the press lands. What comes in the same frame, as
+// everything does when an output starts again, cut the minute off or gave it another press's length.
+// So +1 / -1 count at the press, before whatever comes next.
+if (typeof noacgDispatch === 'function') {
+  var clockDispatch = noacgDispatch;
+  noacgDispatch = function (event, payload) {
+    var played = clockDispatch(event, payload);
+    noacgMachine.groups.forEach(function (group) {
+      var press = noacgGroupTl[group.id];
+      if ((group.id === 'addTime' || group.id === 'removeTime') && press && press.time() === 0) press.progress(1);
+    });
+    return played;
+  };
+}
+
 // Show the full length on load (before the first play()), so previews look right.
 // This file loads in <head>, before the clock elements exist — wait for the DOM.
 function paintIdleClock() {
