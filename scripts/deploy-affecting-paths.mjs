@@ -40,10 +40,10 @@ export const NEVER_DEPLOYED_DIRS = [
   '.github/', // CI - it gates main, it is not served from it
   '.vscode/',
   'benchmarks/', // measurement harnesses, never imported by src/
-  'cli/', // the NoaCG CLI, released by release-cli.yml on its own, but for DEPLOYED_BRIDGE_FILES
-  'companion-module/', // the Bitfocus Companion module, released by its own workflow
+  'cli/', // the NoaCG CLI, released by release-cli.yml on its own, but for DEPLOYED_BRIDGE_FILES and DEPLOYED_VERSIONS
+  'companion-module/', // the Bitfocus Companion module, released by its own workflow, but for DEPLOYED_VERSIONS
   'contracts/', // the rule store; compiled into .claude/rules, not into the bundle
-  'creator/', // NoaCG Creator, the desktop app: it reads src/, and nothing in the site reads it
+  'creator/', // NoaCG Creator, the desktop app: it reads src/, and the site reads only its change list (DEPLOYED_VERSIONS)
   'docs/',
   'e2e/', // Playwright specs
   'supabase/', // migrations and config; generated types land in src/ and are caught there
@@ -62,6 +62,12 @@ export const DEPLOYED_DOCS = ['docs/tutorials/template-library/', 'docs/template
 /** The notes /whats-new and the landing show (scripts/whats-new.mjs); README.md and next.md beside
  *  them reach no page. */
 const DEPLOYED_NOTE = /^docs\/whats-new\/\d{4}-\d{2}-\d{2}\.md$/;
+
+/**
+ * A new version of a tool: /changelog shows its section (scripts/changelog.mjs). The version stands in the
+ * package.json, so notes that still wait for a release build nothing.
+ */
+export const DEPLOYED_VERSIONS = new Set(['cli/package.json', 'creator/package.json', 'companion-module/package.json']);
 
 /**
  * NoaCG Bridge's own rules, which a practice page runs too, so the bundle holds them
@@ -127,6 +133,7 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   'scripts/measured.mjs',
   'scripts/panelBackendPlugin.mjs',
   'scripts/roadmap.mjs',
+  'scripts/changelog.mjs',
   'scripts/site-nav.mjs',
   'scripts/skewProtectionPlugin.mjs',
   'scripts/svg-files.mjs',
@@ -168,7 +175,7 @@ export function affectsDeployment(file) {
   const p = String(file).trim().replace(/\\/g, '/').replace(/^\.\//, '');
   if (p === '') return false;
   if (DEPLOYED_DOCS.some((prefix) => p === prefix || (prefix.endsWith('/') && p.startsWith(prefix)))) return true;
-  if (DEPLOYED_NOTE.test(p) || DEPLOYED_BRIDGE_FILES.has(p)) return true;
+  if (DEPLOYED_NOTE.test(p) || DEPLOYED_BRIDGE_FILES.has(p) || DEPLOYED_VERSIONS.has(p)) return true;
   if (isMarkdown(p)) return false;
   if (NEVER_DEPLOYED_FILES.includes(p)) return false;
   if (NEVER_DEPLOYED_DIRS.some((dir) => p.startsWith(dir))) return false;
