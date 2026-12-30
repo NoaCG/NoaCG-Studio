@@ -80,7 +80,7 @@ export const COUNT_RECOVERY_JS = `function noacgCountNow() {
       noacgCountEnded();
       if (typeof clockHeldOut !== 'undefined') clockHeldOut = c.h === true;
     } else return;
-    if (typeof clockAdded !== 'undefined' && c.s !== 'out') clockAdded = typeof c.a === 'number' ? c.a : 0;
+    if (typeof clockAdded !== 'undefined') clockAdded = typeof c.a === 'number' ? c.a : 0;
     if (typeof clockArmedFrom !== 'undefined' && typeof c.f === 'string') clockArmedFrom = c.f;
     if (typeof clockOwed !== 'undefined') clockOwed = c.o ? c.o.slice() : [];
     // The time it ran on while nothing painted it is counted here, a count that has ended included.

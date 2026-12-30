@@ -399,6 +399,9 @@ test('a shared length through a rebuild between the presses and their rows: the 
   const back = rebuilt(out, 5000, { minutes: '3' });
   for (const length of ['2', '1']) back.update('f1', length);
   assert.equal(back.shows, '0:00');
+  back.update('f1', '3'); // typed: what the clock without a rebuild counts
+  for (const length of ['2', '1', '3']) out.update('f1', length);
+  assert.deepEqual([back.shows, out.shows], ['3:00', '3:00']);
 });
 
 test('+1 min while held moves the held time; on a count that ran out it counts the minute', () => {
