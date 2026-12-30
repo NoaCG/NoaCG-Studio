@@ -24,7 +24,7 @@ const results = []; let at = '';
 const good = (text) => { results.push(`OK    ${text}`); console.log(`OK    ${text}`); };
 const note = (text) => { results.push(`      ${text}`); console.log(`      ${text}`); };
 const until = async (what, is, seconds = 30) => { let now; for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(150)) { now = await Promise.resolve().then(is).catch((error) => { now = error.message; return false; }); if (now) return now; } throw new Error(`Not within ${seconds} s: ${what}`); };
-let app; let window; let pageFaults = [];
+let app; let child; let window; let pageFaults = [];
 const see = (name) => window.screenshot({ path: path.join(out, `${name}.png`) }).catch((error) => note(`no picture ${name}: ${error.message.split('\n')[0]}`));
 const view = () => window.evaluate(() => window.creator.do('view'));
 const shell = (script) => { const file = path.join(base, 'one.ps1'); fs.writeFileSync(file, `\ufeff${script}`); return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', timeout: 90_000 }).trim(); };
@@ -43,6 +43,7 @@ $bitmap.Save('${file}')`);
 };
 async function open(env = {}) {
   app = await _electron.launch({ executablePath: program, args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${data}`], env: { ...process.env, ...env } });
+  child = app.process();
   window = await app.firstWindow();
   window.setDefaultTimeout(30_000);
   window.on('pageerror', (error) => pageFaults.push(`${at}: ${error.message}`));
@@ -53,7 +54,7 @@ const failed = [];
 async function step(name, work) {
   if (process.env.ONLY && !process.env.ONLY.includes(name[0])) return;
   at = name; console.log(`\n${name}`); results.push('', name);
-  try { await work(); } catch (error) { failed.push(name); results.push(`FAULT ${error.message}`); console.log(`FAULT ${error.stack}`); if (window) await see(`FAULT ${name.replace(/[^\w ]/g, '')}`); screen(`FAULT ${name.replace(/[^\w ]/g, '')} screen`); if (windows && process.env.ONLY) { spawnSync('taskkill', ['/PID', String(app.process().pid), '/T', '/F']); await wait(2000); } }
+  try { await work(); } catch (error) { failed.push(name); results.push(`FAULT ${error.message}`); console.log(`FAULT ${error.stack}`); if (window) await see(`FAULT ${name.replace(/[^\w ]/g, '')}`); screen(`FAULT ${name.replace(/[^\w ]/g, '')} screen`); if (windows && process.env.ONLY) { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); await wait(2000); } }
 }
 const frames = (origin, panel) => window.frames().find((one) => one.url().startsWith(origin) && one.url().includes('controlpanel.html') === panel);
 const parts = async (title) => { const { origin } = (await view()).graphics.find((one) => one.title === title); return { picture: () => frames(origin, false), panel: () => frames(origin, true) }; };
@@ -207,12 +208,14 @@ const again = async () => { await open({ STAND_IN_MEMORY: path.join(base, 'memor
 const into = async (name) => { if (await window.isVisible('#without')) await window.click('#without'); if (!await window.isVisible('#list')) await window.click('#home'); await window.click(`#list li button:has-text("${name}")`); await window.waitForSelector('#message:visible'); };
 const works = async () => (await view()).runs.some(({ work }) => work === 'working');
 const send = async (text) => { await window.fill('#message', text); await window.press('#message', 'Enter'); await until('the agent works', works, 90); await wait(1500); };
-const pid = () => app.process().pid;
-const gone = async (seconds = 45) => { const child = app.process(); await until('Creator has ended', () => child.exitCode !== null || child.signalCode !== null, seconds); };
+const pid = () => child.pid;
+const gone = async (seconds = 45) => {  await until('Creator has ended', () => child.exitCode !== null || child.signalCode !== null, seconds); };
 const script = (text) => execFileSync('osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
 /** The way a person closes it: the cross on Windows, Cmd+Q on a Mac. */
 const close = async () => {
-  if (windows) return shell(`(Get-Process -Id ${pid()}).CloseMainWindow()`);
+  // The cross of the window itself: the program has other windows that nobody sees.
+  if (windows) { const handle = await own((win) => win.getNativeWindowHandle().readUInt32LE(0)); note(shell(`Add-Type -Name Cross -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint what, IntPtr a, IntPtr b);'
+'pressed the cross: ' + [Test.Cross]::PostMessage([IntPtr]${handle}, 0x112, [IntPtr]0xF060, [IntPtr]::Zero) + ', main window by Windows ' + (Get-Process -Id ${pid()}).MainWindowHandle + ', by Creator ${handle}'`)); return; }
   if (!mac) return own((win) => { win.close(); });
   try { script(`tell application "System Events" to set frontmost of (first process whose unix id is ${pid()}) to true`); await wait(700); script('tell application "System Events" to keystroke "q" using command down'); note('pressed Cmd+Q on the keyboard'); } catch (error) { note(`no key press: ${error.message.split('\n')[1] ?? error.message}. Asked it to quit instead, as the Dock does`); script('tell application "NoaCG Creator" to quit'); }
 };
@@ -235,7 +238,7 @@ if (windows || mac) await step('6 Closing while an agent works', async () => {
   good('an agent works');
   await close(); await wait(2500); screen('6a the question');
   press('Cancel'); await wait(1500);
-  assert.equal(app.process().exitCode, null); assert.equal(await own((win) => win.isVisible()), true); assert.equal(await works(), true);
+  assert.equal(child.exitCode, null); assert.equal(await own((win) => win.isVisible()), true); assert.equal(await works(), true);
   good('Cancel: the window stays, and the agent still works');
   await close(); await wait(2500); press('Close'); await gone();
   good('Close: it ends');
@@ -265,8 +268,8 @@ $second = [IntPtr]::Zero
   await send('Explain in about twelve words what a stinger is');
   const other = signOut(await own((win) => win.getNativeWindowHandle().readUInt32LE(0))); note(`without the question on the screen: ${other.replaceAll('\r\n', ', ')}`);
   assert.match(other, /may it end: 1 /);
-  await wait(8000); note(`Creator ${app.process().exitCode === null ? 'still runs, and Windows would end it' : 'has ended'}`);
-  if (app.process().exitCode === null) { spawnSync('taskkill', ['/PID', String(pid()), '/T', '/F']); await gone(); }
+  await wait(8000); note(`Creator ${child.exitCode === null ? 'still runs, and Windows would end it' : 'has ended'}`);
+  if (child.exitCode === null) { spawnSync('taskkill', ['/PID', String(pid()), '/T', '/F']); await gone(); }
   await again(); await into('My first show'); await window.waitForSelector('#talk:has-text("twelve words")'); good('the conversation is still there'); await see('7b after it');
 });
 
