@@ -286,6 +286,9 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
   });
 });
 
+/** The code in a block of one script. */
+const inside = (block) => block.slice(block.indexOf('>') + 1, block.lastIndexOf('<'));
+
 test('every receiver hands on what the snap carries, and nothing more', () => {
   const lit = { text: '1' };
   const awards = { score: 'f3' };
@@ -294,7 +297,7 @@ test('every receiver hands on what the snap carries, and nothing more', () => {
     'the browser channel': (page) => {
       const channel = { postMessage: () => {} };
       Object.assign(page, { BroadcastChannel: function () { return channel; }, setInterval: () => 0 });
-      vm.runInNewContext(controlReceiverScript('G', 'c').replace(/^[^]*?<script[^>]*>|<\/script>[^]*$/g, ''), page);
+      vm.runInNewContext(inside(controlReceiverScript('G', 'c')), page);
       return (m) => channel.onmessage({ data: m });
     },
     'the realtime block': (page) => {
