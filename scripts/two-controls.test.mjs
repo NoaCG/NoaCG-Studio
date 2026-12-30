@@ -32,9 +32,9 @@ before(() => new Promise((ready, failed) => {
 after(() => done?.());
 
 /** A library design, or a set's graphic, its code changed by `edits` ([from, to] pairs that must match). */
-async function check({ id, pack, name, edits = [], options = { budgetMs: 60_000 } }) {
+async function check({ id, pack, name, box, add, edits = [], options = { budgetMs: 60_000 } }) {
   const given = pack && JSON.parse(readFileSync(root(`public/packs/${pack}.noacgpack.json`), 'utf8')).graphics.find((g) => g.name === name);
-  return page.evaluate(async ({ id, given, edits, options }) => {
+  return page.evaluate(async ({ id, given, box, add, edits, options }) => {
     const template = given ? { assets: [], settings: {}, layers: [], ...given } : window.NOACG_CATALOG.variantById(id).create({});
     if (given && !template.fields) {
       const definition = /SPXGCTemplateDefinition\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/.exec(template.html)[1];
@@ -45,8 +45,10 @@ async function check({ id, pack, name, edits = [], options = { budgetMs: 60_000 
       if (next === template.js) throw new Error(`nothing in ${id ?? given.name} matches ${from}`);
       template.js = next;
     }
+    if (box) Object.assign(template.fields.find((f) => f.field === 'f0'), box);
+    if (add) template.js += `\n;(function () { var plain = update; var el = function () { return document.getElementById('f0'); };\n${add}\n})();`;
     return window.NOACG_CONTROLS.twoControlFindings(template, options);
-  }, { id, given, edits, options });
+  }, { id, given, box, add, edits, options });
 }
 
 const QUIET = { warnings: [], notChecked: null };
@@ -86,7 +88,34 @@ test('a text picked at random says nothing about its box', async () => {
   assert.deepEqual(warnings, []);
 });
 
+/** A graphic of its own kind: a Live bug whose Status box holds `value`, and whose Replay button does `press`. */
+const own = (value, press, ftype = 'number') => check({ id: 'bug09', box: { value, ftype }, add: press });
+const COUNTS = "bugStatusReplay = function () { el().textContent = String(+el().textContent + 1); };";
+const DRAWN = (start, digit) => `var v = ${start}; var p = function () { el().innerHTML = String(v).split('').map(function (c) { return ${digit}; }).join(''); };
+  update = function (d) { plain(d); var o = JSON.parse(d); if (o.f0 !== undefined) v = +o.f0; p(); }; bugStatusReplay = function () { v++; p(); };`;
+
+test('a button with a count of its own is found however the graphic draws it', async () => {
+  const cases = {
+    plain: own('5', COUNTS),
+    'an element put in before it': own('5', COUNTS.replace('};', "document.body.insertBefore(document.createElement('div'), document.body.firstChild); };")),
+    'from one digit to two': own('9', DRAWN(9, "'<span>' + c + '</span>'")),
+    'a score written like a time': own('24:21', "bugStatusReplay = function () { var m = el().textContent.split(':'); el().textContent = m[0] + ':' + (+m[1] + 1); };", 'textfield'),
+    'a box of several lines': own('5', COUNTS, 'textarea'),
+    'code that waits in a loop': own('5', COUNTS.replace('{ ', '{ var t = Date.now(); while (Date.now() - t < 5) {} ')),
+  };
+  for (const [name, checked] of Object.entries(cases)) assert.match((await checked).warnings[0]?.message ?? '', /"Replay".* and the box "Status" change the same text/, name);
+});
+
+test('a clock that runs in any writing is no finding', async () => {
+  const run = (step) => `var t; bugStatusReplay = function () { clearInterval(t); t = setInterval(function () { ${step} }, 1000); };`;
+  assert.deepEqual(await own('24', run('el().textContent = String(Math.max(0, el().textContent - 1));')), QUIET, 'seconds alone');
+  const step = String.raw`var m = /(\d+):(\d\d)/.exec(el().textContent); if (!m) return; var s = m[1] * 60 + +m[2] - 1; el().textContent = 'Back in ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);`;
+  assert.deepEqual(await own('Back in 4:59', run(step), 'textfield'), QUIET, 'words before the time');
+});
+
 test('what was not checked is said', async () => {
   assert.match((await check({ id: 'ss01', options: { budgetMs: 0 } })).notChecked, /did not finish in/);
-  assert.match((await check({ id: 'ss01', edits: [['$(?![\\s\\S])', '\nplay = function () {};']] })).notChecked, /its first Take showed no text/);
+  assert.match((await check({ id: 'ss01', edits: [['$(?![\\s\\S])', '\nplay = function () {};']] })).notChecked, /no box changed a text/);
+  const strip = `'<span style="display:inline-block;height:1em;overflow:hidden"><b style="display:block;transform:translateY(-' + c + 'em)">0<br>1<br>2<br>3</b></span>'`;
+  assert.match((await own('12', DRAWN(12, strip))).notChecked, /no box changed a text/, 'digits that roll on a strip');
 });

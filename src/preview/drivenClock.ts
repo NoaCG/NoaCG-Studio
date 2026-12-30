@@ -10,9 +10,11 @@
 
 export const DRIVEN_CLOCK = `<script id="test-clock">
 (function () {
-  var origin = 1700000000000, now = origin, seq = 0, timers = [], frames = [];
-  Date.now = function () { return now; };
-  performance.now = function () { return now - origin; };
+  var origin = 1700000000000, now = origin, seq = 0, timers = [], frames = [], reads = 0;
+  // With '__creeps' set, code that waits in a loop for the time to pass gets out of it.
+  function read() { if (window.__creeps && ++reads > 1000) now += 1; return now; }
+  Date.now = read;
+  performance.now = function () { return read() - origin; };
   window.requestAnimationFrame = function (cb) { frames.push({ id: ++seq, cb: cb }); return seq; };
   window.cancelAnimationFrame = function (id) { frames = frames.filter(function (f) { return f.id !== id; }); };
   function add(cb, ms, args, repeat) {
@@ -30,6 +32,7 @@ export const DRIVEN_CLOCK = `<script id="test-clock">
     var end = now + ms;
     while (now < end) {
       now = Math.min(end, now + 40);
+      reads = 0;
       // Capped, so a zero-delay timer that re-arms itself cannot hold one step for ever.
       for (var fired = 0; fired < 1000; fired++) {
         var due = null;
