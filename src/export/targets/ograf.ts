@@ -227,6 +227,10 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
   // schema (`fieldProperty`) — a number field described as a string would have the host's
   // generated form send text where the graphic expects a number.
   const byId = new Map(template.fields.map((f) => [f.field, f]));
+  // A countdown's +1 min moves its count by itself, and its length (`countLength`) only follows. A generic
+  // host's form would send the field's sample for it and move the count to that, so the length is
+  // not a parameter; a NoaCG host reads it from `v_noacg.adjust`.
+  const figures = (button: ControlButton) => Object.keys(button.adjust ?? {}).filter((key) => key !== button.countLength);
   return eventButtons(template.js).map((button: ControlButton) => ({
     id: button.event,
     name: button.label,
@@ -261,14 +265,14 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
     // author forgot to describe it — so a generated operator form has to guess whether to draw
     // anything. Our own reader (control/ografContract.ts) treats both the same way, but a
     // stranger's does not have to.
-    ...(button.payload?.length || button.adjust || button.set || button.add || button.remove
+    ...(button.payload?.length || figures(button).length || button.set || button.add || button.remove
       ? {
           schema: {
             type: 'object',
             properties: Object.fromEntries(
               [
                 ...(button.payload ?? []),
-                ...Object.keys(button.adjust ?? {}),
+                ...figures(button),
                 ...Object.keys(button.set ?? {}),
                 ...Object.keys(button.add ?? {}),
                 ...Object.keys(button.remove ?? {}),

@@ -937,6 +937,7 @@ test('a countdown on air comes back at the time it has reached, not at its full 
   running(await reads('House Hold', '.starting-soon-clock', [[71, update({ f2: '5' })], [70, play]]), 231, 'a holding screen');
   running(await reads('Clean Clock', GT, [[201, update({ f1: '4' })], [200, play], [180, press('pause')], [60, press('resume')]]), 160, 'held for two minutes');
   running(await reads('Clean Clock', GT, [[101, update({ f1: '3' })], [100, play], [40, press('addMinute')], [20, update({ f0: 'New label' })]]), 140, 'a minute added');
+  running(await reads('Clean Clock', GT, [[101, update({ f1: '3' })], [100, play], [40, { ...press('addMinute'), payload: { f1: '4' } }], [20, update({ f0: 'New label', f1: '4' })]]), 140, 'a minute added, its new length with it');
   running(await reads('Clean Clock', GT, [[101, update({ f1: '3' })], [100, play], [40, update({ f1: '4' })]]), 140, 'a new length on air');
   // Ran out before the minute was added, so it counts from the press.
   running(await reads('Clean Clock', GT, [[301, update({ f1: '1' })], [300, play], [20, press('addMinute')]]), 40, 'a minute added after it ran out');

@@ -22,6 +22,7 @@ import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/produ
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { adjustedValue } from './adjustedValue.ts';
+import { countdownField } from './countdownField.ts';
 import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
@@ -95,7 +96,9 @@ export type { ControlButton } from '../blocks/animMachine';
  *  A graphic saved on an older control declaration gets today's buttons (controlUpgrades.ts). */
 export function eventButtons(js: string): ControlButton[] {
   const machine = parseAnimData(js)?.machine;
-  return machine ? machineControls(upgradeControls(machine, js)) : [];
+  if (!machine) return [];
+  const length = countdownField(js);
+  return machineControls(upgradeControls(machine, js)).map((b) => (length && b.adjust && length in b.adjust ? { ...b, countLength: length } : b));
 }
 
 export { adjustedValue };

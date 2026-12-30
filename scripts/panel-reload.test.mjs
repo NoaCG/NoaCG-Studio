@@ -58,6 +58,7 @@ const EXPORTS = async (markup) => {
     .map(([name, score], i) => ({ name: field(name), score: field(score), flash: svg.groups.find((g) => g.label === `object${20 + i}`).id }));
   const made = {
     tower: window.NOACG_CATALOG.variantById('tt01').create({}),
+    timer: window.NOACG_CATALOG.variantById('gt05').create({}),
     scores: I.IMPORTED_SVG.create({ designSvg: D.svgDesignOptions({ ...draft, svgBehaviour: { kind: 'score', rows, final: '' } }) }),
   };
   // The lap after an overtake, and the lap before it, as saved content the operator loads. An edit in the
@@ -178,7 +179,7 @@ const browserRuns = async (run) => {
 };
 
 test('an exported graphic reloaded beside its panel keeps its lit row and its scoring team', { concurrency: 3 }, async (t) => {
-  await browserRuns(async (browser, { tower, scores }) => {
+  await browserRuns(async (browser, { tower, scores, timer }) => {
     const runs = [];
     runs.push(t.test('a number that was overtaken, and a second page that stayed up', () => show(browser, tower, async ({ open }) => {
       const { graphic, panel } = await overtaken({ open });
@@ -259,6 +260,40 @@ test('an exported graphic reloaded beside its panel keeps its lit row and its sc
       await until(() => flash(graphic), [3], `the third team scored (${plus.join(', ')})`);
       await reload(graphic);
       await until(() => flash(graphic), [3], 'after the reload');
+    })));
+
+    // A countdown's +1 min on this page (#5185): the box and the graphic say the same, a length typed and
+    // not sent stays off air, and before the graphic is up the press counts from what is typed.
+    runs.push(t.test('the minute buttons and the length box', () => show(browser, timer, async ({ open }) => {
+      const graphic = await open('graphic');
+      const panel = await open('panel');
+      const box = panel.locator('input[type="number"]').first();
+      const says = async (minutes, what) => {
+        assert.equal(await box.inputValue(), String(minutes), what);
+        await until(() => graphic.evaluate(() => {
+          const [m, s] = document.querySelector('.game-timer-clock').textContent.split(':').map(Number);
+          return Math.ceil((m * 60 + s) / 60);
+        }), minutes, what);
+      };
+      const type = async (value) => { await box.fill(value); await settle(panel); };
+      await type('6');
+      await press(panel, '+1 min');
+      await says(7, 'before the Take');
+      await press(panel, /^▶ Play$/);
+      await press(panel, '+1 min');
+      await says(8, 'on air');
+      await type('12');
+      await press(panel, '−1 min');
+      await says(11, 'Live on: the length went out when its box was left');
+      await panel.locator('#live').uncheck();
+      await type('20');
+      await press(panel, '−1 min');
+      await says(10, 'Live off: typed and not sent, then a press');
+      await type('4');
+      await panel.locator('button', { hasText: 'Update' }).first().click();
+      await settle(panel);
+      await press(panel, '+1 min');
+      await says(5, 'typed and sent, then a press');
     })));
 
     // The graphic's own code comes after its receiver, so an answer can be there first (#5173).
