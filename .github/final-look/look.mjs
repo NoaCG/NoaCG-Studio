@@ -24,7 +24,7 @@ const results = []; let at = '';
 const good = (text) => { results.push(`OK    ${text}`); console.log(`OK    ${text}`); };
 const note = (text) => { results.push(`      ${text}`); console.log(`      ${text}`); };
 const until = async (what, is, seconds = 30) => { let now; for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(150)) { now = await Promise.resolve().then(is).catch((error) => { now = error.message; return false; }); if (now) return now; } throw new Error(`Not within ${seconds} s: ${what}`); };
-let app; let child; let window; let pageFaults = [];
+let app; let child; let real; let window; let pageFaults = [];
 const see = (name) => window.screenshot({ path: path.join(out, `${name}.png`) }).catch((error) => note(`no picture ${name}: ${error.message.split('\n')[0]}`));
 const view = () => window.evaluate(() => window.creator.do('view'));
 const shell = (script) => { const file = path.join(base, 'one.ps1'); fs.writeFileSync(file, `\ufeff${script}`); return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', timeout: 90_000 }).trim(); };
@@ -44,6 +44,8 @@ $bitmap.Save('${file}')`);
 async function open(env = {}) {
   app = await _electron.launch({ executablePath: program, args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${data}`], env: { ...process.env, ...env } });
   child = app.process();
+  // On Windows the process that was started is the shell around it.
+  real = await app.evaluate(() => process.pid);
   window = await app.firstWindow();
   window.setDefaultTimeout(30_000);
   window.on('pageerror', (error) => pageFaults.push(`${at}: ${error.message}`));
@@ -54,7 +56,7 @@ const failed = [];
 async function step(name, work) {
   if (process.env.ONLY && !process.env.ONLY.includes(name[0])) return;
   at = name; console.log(`\n${name}`); results.push('', name);
-  try { await work(); } catch (error) { failed.push(name); results.push(`FAULT ${error.message}`); console.log(`FAULT ${error.stack}`); if (window) await see(`FAULT ${name.replace(/[^\w ]/g, '')}`); screen(`FAULT ${name.replace(/[^\w ]/g, '')} screen`); if (windows && process.env.ONLY) { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); await wait(2000); } }
+  try { await work(); } catch (error) { failed.push(name); results.push(`FAULT ${error.message}`); console.log(`FAULT ${error.stack}`); if (window) await see(`FAULT ${name.replace(/[^\w ]/g, '')}`); screen(`FAULT ${name.replace(/[^\w ]/g, '')} screen`); if (windows && process.env.ONLY) { spawnSync('taskkill', ['/PID', String(real), '/T', '/F']); await wait(2000); } }
 }
 const frames = (origin, panel) => window.frames().find((one) => one.url().startsWith(origin) && one.url().includes('controlpanel.html') === panel);
 const parts = async (title) => { const { origin } = (await view()).graphics.find((one) => one.title === title); return { picture: () => frames(origin, false), panel: () => frames(origin, true) }; };
@@ -208,7 +210,7 @@ const again = async () => { await open({ STAND_IN_MEMORY: path.join(base, 'memor
 const into = async (name) => { if (await window.isVisible('#without')) await window.click('#without'); if (!await window.isVisible('#list')) await window.click('#home'); await window.click(`#list li button:has-text("${name}")`); await window.waitForSelector('#message:visible'); };
 const works = async () => (await view()).runs.some(({ work }) => work === 'working');
 const send = async (text) => { await window.fill('#message', text); await window.press('#message', 'Enter'); await until('the agent works', works, 90); await wait(1500); };
-const pid = () => child.pid;
+const pid = () => real;
 const gone = async (seconds = 45) => {  await until('Creator has ended', () => child.exitCode !== null || child.signalCode !== null, seconds); };
 const script = (text) => execFileSync('osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
 /** The way a person closes it: the cross on Windows, Cmd+Q on a Mac. */
@@ -257,6 +259,7 @@ $came = [Test.End]::SendMessageTimeout($window, 0x11, [IntPtr]::Zero, $logoff, 2
 $second = [IntPtr]::Zero
 [void][Test.End]::SendMessageTimeout($window, 0x16, [IntPtr]::new(1), $logoff, 2, 5000, [ref]$second)
 'ended after ' + $watch.ElapsedMilliseconds + ' ms'`);
+  if (child.exitCode !== null) { await again(); await into('My first show'); }
   await send('Explain in about eleven words what a bug is');
   const handle = await own((win) => win.getNativeWindowHandle().readUInt32LE(0));
   note(`the window ${handle}`);
@@ -300,7 +303,7 @@ if (['whoami', 'login', 'logout', 'productions', 'save'].includes(args[0])) { co
   await wait(4000);
   const { release } = await view(); assert.equal(release.newer, null); assert.equal(await window.isHidden('#release'), true);
   good('with its own version as the newest one on the list, no Update button comes');
-  for (const [i, [project, many]] of [['My first show', 8], ['Look at a set', null]].entries()) {
+  for (const [i, [project, many]] of (process.env.ONLY ? [['My first show', 8]] : [['My first show', 8], ['Look at a set', null]]).entries()) {
     await into(project);
     if (await works()) { const stop = window.locator('button:visible:has-text("Stop")').first(); if (await stop.count()) await stop.click(); }
     await window.click('#tostudio'); await window.click('#to-studio');
