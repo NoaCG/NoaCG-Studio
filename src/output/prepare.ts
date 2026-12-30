@@ -63,6 +63,10 @@ export interface Preparer {
   tick(): void;
   /** A request seen on the live topic (or handed in by a spec): acted on once, in its turn. */
   request(prep: PrepRequest): void;
+  /** Whether this request was acted on, waits or runs: a second arrival of it changes nothing. */
+  knows(id: string): boolean;
+  /** Whether a preparation runs now (one that only waits for its turn does not). */
+  running(): boolean;
   /** Something the swapper reports has changed: say where the version stands again. */
   refresh(): void;
   /** The version asked for, being taken, or held: what a check compares the published one with
@@ -118,6 +122,8 @@ export function createPreparer(opts: {
   /** Take `payload` as the version this page holds: cue metadata, its label and sounds. Its
    *  graphics may be left out: what a frame needs, the swapper already has. */
   adopt: (payload: OutputPayload) => boolean;
+  /** A preparation ended, whatever came of it. */
+  ended?: () => void;
   now?: () => number;
 }): Preparer {
   const now = opts.now ?? (() => Date.now());
@@ -234,6 +240,7 @@ export function createPreparer(opts: {
       current = null;
       refresh();
       pump();
+      opts.ended?.();
     }
   };
 
@@ -260,7 +267,11 @@ export function createPreparer(opts: {
     void run(prep);
   };
 
+  const knows = (id: string) => (!!queued && queued.id === id) || handledIds().indexOf(id) >= 0;
+
   return {
+    knows,
+    running: () => running,
     tick() {
       opts.swapper.tick();
       if (waiting && !running && !queued && opts.onAir() === 0) {
@@ -275,8 +286,7 @@ export function createPreparer(opts: {
       }
     },
     request(prep) {
-      if (handledIds().indexOf(prep.id) >= 0) return;
-      if (queued && queued.id === prep.id) return;
+      if (knows(prep.id)) return;
       // Only the newest request matters: pressing again replaces one still waiting.
       queued = prep;
       pump();

@@ -626,8 +626,14 @@ function stampCoversScenes(stamp: ReadyStamp, published: HeldVersion, scenes: Pu
   return stamp.s === scenesDigest(scenes.list);
 }
 
-/** One present output's line: the panel's, and an OBS scene row's (control/obsSceneRows.ts). */
-export function presentLine(entry: LiveEntry, name: string, published: HeldVersion | null, scenes?: PublishedScenes | null): OutputLine {
+/** An output that has been asked for the published version and has not said yet that it holds it. */
+const GETTING_IT = 'Getting the change';
+
+/** One present output's line: the panel's, and an OBS scene row's (control/obsSceneRows.ts).
+ *  `updating`: this page has asked for the published version and waits for the output's word. */
+export function presentLine(entry: LiveEntry, name: string, published: HeldVersion | null, scenes?: PublishedScenes | null, updating = false): OutputLine {
+  /** The header's words while the published version is on its way: the publish itself is done. */
+  const onItsWay = updating ? 'Published, updating outputs' : 'Updating outputs';
   const ready = entry.ready;
   const engine = `${entry.engine}${entry.build ? `, build ${entry.build}` : ''}`;
   const detail: string[] = [];
@@ -693,8 +699,8 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
   if (pubChg && pubChg.s === 'preparing' && published) {
     const building = pubChg.b && pubChg.b.length > 0 ? pubChg.b : [];
     problems.push({
-      line: building.length > 0 ? `Updating outputs: ${graphicNames(building)} loading` : 'Updating outputs',
-      short: 'Updating outputs',
+      line: building.length > 0 ? `Updating outputs: ${graphicNames(building)} loading` : updating ? GETTING_IT : 'Updating outputs',
+      short: onItsWay,
       advice: [
         `Preparing v${published.n}: ${pubChg.n} of ${pubChg.of} done.${building.length > 0 ? ` ${listWords(building)} ${building.length === 1 ? 'plays its' : 'play their'} previous design if taken before ${building.length === 1 ? 'it loads' : 'they load'}.` : ''}`,
       ],
@@ -730,13 +736,13 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
     const waits = pubChg?.s === 'waiting' ? pubChg : undefined;
     const unreachable = waits?.why === 'unreachable';
     degraded.push({
-      line: ready.v ? `Behind: showing v${ready.v.n}` : 'Behind: showing an older version',
-      short: unreachable ? 'Page not reachable' : waits ? 'Waiting for clear' : 'Updating outputs',
+      line: updating && !waits ? GETTING_IT : ready.v ? `Behind: showing v${ready.v.n}` : 'Behind: showing an older version',
+      short: unreachable ? 'Page not reachable' : waits ? 'Waiting for clear' : onItsWay,
       advice: unreachable
         ? `v${published.n} is prepared, but this output could not reach its own page to reload onto it. It retries automatically. Check this playout computer's network.`
         : waits
           ? `v${published.n} is prepared, but ${plural(waits.air ?? 1, 'graphic')} ${waits.air === 1 ? 'is' : 'are'} on air here. Preparation resumes automatically after all graphics are off air. Keep running the current prepared cues while output and connection checks stay green.`
-          : `v${published.n} is published. A deferred preparation retries automatically. Check now asks again.`,
+          : `v${published.n} is published${updating && ready.v ? `; this output still shows v${ready.v.n}` : ''}. A deferred preparation retries automatically. Check now asks again.`,
     });
   }
   for (const d of degraded) problems.push({ line: d.line, short: d.short, advice: [d.advice] });
@@ -773,6 +779,9 @@ export function describeReadiness(input: {
   stamp?: ReadyStamp | null;
   /** The published OBS scenes this page knows, with their version (`sceneScopeBehind`). */
   scenes?: PublishedScenes | null;
+  /** This page has asked the outputs for the published version and waits for their word: one that
+   *  has not said it yet is getting it, not behind. */
+  updating?: boolean;
   /** Step 1's line, for when READY has nothing to say. */
   fallback: OutputHealth;
   now: number;
@@ -788,7 +797,7 @@ export function describeReadiness(input: {
   const gone = input.expected.filter((e) => !presentIds.has(e.id));
   if (present.length === 0 && gone.length === 0) return fallbackView();
   if (gone.length === 0 && present.every((o) => !o.ready)) {
-    return { summary: { ...input.fallback, ready: 0 }, outputs: present.map((o) => presentLine(o, outputName(o), published, input.scenes)) };
+    return { summary: { ...input.fallback, ready: 0 }, outputs: present.map((o) => presentLine(o, outputName(o), published, input.scenes, input.updating)) };
   }
 
   // Names, told apart when two outputs share one ("OBS · Chromium 127", "OBS · Chromium 127 #2").
@@ -798,7 +807,7 @@ export function describeReadiness(input: {
     return at < 0 ? order.length : at;
   };
   const lines: OutputLine[] = [
-    ...present.map((o) => presentLine(o, outputName(o), published, input.scenes)),
+    ...present.map((o) => presentLine(o, outputName(o), published, input.scenes, input.updating)),
     ...gone.map((e): OutputLine => {
       // `seen` 0: announced while it was present, and this page never saw it leave.
       const age = e.seen > 0 ? input.now - e.seen : NOT_ANSWERING_MS;

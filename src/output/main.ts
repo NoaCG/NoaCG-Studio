@@ -84,8 +84,9 @@ import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
 import { catchUpTimes, createLateness, NOW } from './lateness';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
-import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
+import { answersPing, PING_LATE_MS, type PingAck, type PrepRequest } from '../control/prepareLive';
 import { createPreparer } from './prepare';
+import { createPrepHold } from './prepHold';
 import { createCheckin, createCheckinPace, keptActivity, keptInstances, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
 import { readPublishedViaWorker } from './payloadReader';
@@ -428,7 +429,7 @@ async function boot(): Promise<void> {
   let chg: ChangePrep | undefined;
   /** The answer to the last command path ping this page received (migration 0072, R9). Always in
    *  the entry, empty until a ping arrives: an entry without it is an output that cannot answer. */
-  let ack: PingAck = { id: '', ms: null };
+  let ack: PingAck = { id: '' };
   let markRecovered: () => void = () => {};
   const recovered = new Promise<void>((resolve) => {
     markRecovered = resolve;
@@ -470,7 +471,7 @@ async function boot(): Promise<void> {
   const readyChanged = () => {
     // Worded only where it is shown: a playout box's main thread is the one that must not miss frames.
     if (debugEl) dbg('ready', outputStateWords(readiness()));
-    presence.touch();
+    prepHold.say();
   };
   stage.onSound(graphic => {
     const previous = checks.get(graphic);
@@ -579,7 +580,7 @@ async function boot(): Promise<void> {
     // turn, and only ever onto what the server holds (./prepare.ts).
     onPeers: (peers) => {
       deafOperator = peers.some((peer) => peer.kind === 'operator' && !peer.pos);
-      for (const peer of peers) if (peer.kind === 'operator' && peer.surface === 'production' && peer.prep) preparer.request(peer.prep);
+      for (const peer of peers) if (peer.kind === 'operator' && peer.surface === 'production' && peer.prep) prepareFor(peer.prep);
     },
     onStatus: (status) => {
       presenceStatus = status;
@@ -592,6 +593,15 @@ async function boot(): Promise<void> {
             : status,
       );
     },
+  });
+  // ── ONE CALL FOR A WHOLE PREPARATION (#5183; ./prepHold.ts). ──
+  let readingForCheck = false;
+  const prepHold = createPrepHold({
+    // A graphic the swapper still builds is part of the preparation that asked for it.
+    busy: () => readingForCheck || preparer.running() || chg?.s === 'preparing',
+    touch: () => presence.touch(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   });
   // OBS'S OWN EVENTS (R8; docs/OBS_ON_A_REAL_HOST.md §3): where the browser source is, reported
   // only. Nothing here changes what airs: a scene graphic is drawn settled whether or not it shows.
@@ -625,7 +635,7 @@ async function boot(): Promise<void> {
     presence: () => presenceStatus,
     ready: readiness,
     // The same door the production page's request comes through, for specs.
-    prepare: (prep: { id: string; n: number; h: string }) => preparer.request(prep),
+    prepare: (prep: PrepRequest) => prepareFor(prep),
     // …and, in a development build only, the one a command comes through on the fast road, for
     // offline specs with no topic. A playout box's console must not write state the log never saw.
     command: import.meta.env.DEV || (typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__) ? (graphic: string, msg: ControlEventRow['msg']) => applyCommand(graphic, msg, undefined) : undefined,
@@ -802,7 +812,7 @@ async function boot(): Promise<void> {
       programAudioVersion = next.ver.h;
       heldVersion = { n: next.ver.n, h: next.ver.h };
       learnCues(next.cues);
-      presence.touch();
+      prepHold.say();
       return true;
     },
     resolve: async (prep) => {
@@ -848,13 +858,45 @@ async function boot(): Promise<void> {
     report: (next) => {
       chg = next;
       readyChanged();
+      prepHold.settle();
     },
+    ended: () => prepHold.settle(),
     // A Take can land while the probe is out: air is read again after it (./reload.ts).
     reload: () => reloadWhenClear({ probe: pageServed, onAir: airCount, reload: reloadPage }),
   });
   // ── THE OUTPUT'S OWN CHECK OF THE PUBLISHED VERSION (live-publishing G3 section 6): after the boot
   // recovery, every 30 s, on a rejoin and when the browser is back online, with no page needed. ──
   let versionCheck: VersionCheck | null = null;
+  const publishedVersion = async (): Promise<{ ver: { n: number; h: string } | null } | 'absent' | null> => {
+    const answer = await controlOutputVersion(outputSlug);
+    if (answer === 'absent') return 'absent';
+    if (!answer.ok) return null;
+    const ver = answer.value ? answer.value.ver : null;
+    return { ver: ver ? { n: ver.n, h: ver.h } : null };
+  };
+  /** Every request to prepare a version comes through here, whoever asks. */
+  const prepareFor = (prep: PrepRequest) => {
+    if (preparer.knows(prep.id)) return;
+    prepHold.start(ack.id !== prep.id);
+    preparer.request(prep);
+    // One that waits for its turn keeps nothing back.
+    prepHold.settle();
+  };
+  /** A production page's command path check starts the preparation it belongs to, under the same id:
+   *  the check arrives like a Take, the page's Presence entry up to 10 s later. The version comes
+   *  from the server, never from the check. */
+  const prepareForCheck = (id: string) => {
+    if (OLD_BUILD_FOR_SPECS || readingForCheck || preparer.knows(id)) return;
+    readingForCheck = true;
+    prepHold.start();
+    void publishedVersion()
+      .catch(() => null)
+      .then((answer) => {
+        readingForCheck = false;
+        if (answer && answer !== 'absent' && answer.ver) prepareFor({ id, ...answer.ver });
+        prepHold.settle();
+      });
+  };
   /** The check-in's pace (./checkin.ts): set once the beats start, at the end of the boot. */
   let pace: CheckinPace | null = null;
   /** A command the live follow delivered before the pace existed: it starts from then. */
@@ -875,15 +917,9 @@ async function boot(): Promise<void> {
         const t = setTimeout(run, ms);
         return () => clearTimeout(t);
       },
-      probe: async () => {
-        const answer = await controlOutputVersion(outputSlug);
-        if (answer === 'absent') return 'absent';
-        if (!answer.ok) return null;
-        const ver = answer.value ? answer.value.ver : null;
-        return { ver: ver ? { n: ver.n, h: ver.h } : null };
-      },
+      probe: publishedVersion,
       current: () => preparer.version(),
-      request: (ver) => preparer.request({ id: `v${ver.n}-${ver.h}-${Date.now()}`, n: ver.n, h: ver.h }),
+      request: (ver) => prepareFor({ id: `v${ver.n}-${ver.h}-${Date.now()}`, n: ver.n, h: ver.h }),
     });
   });
   window.addEventListener('online', () => {
@@ -1378,6 +1414,8 @@ async function boot(): Promise<void> {
   // history, replayed hidden as it always was. ──
   /** True once the live follow has started: before it, rows are the boot's catch-up. */
   let following = false;
+  /** The same on either log (`following` is the numbered one's). */
+  let followsLog = false;
   /** When the row being applied was sent, if it is late (./lateness.ts `catchUpTimes`). */
   let lateFrom: number | null = null;
   /** `from`: the position of the hold's first command, kept when making room drops it. */
@@ -1891,15 +1929,23 @@ async function boot(): Promise<void> {
         }
       }
     }
-    // PREPARE FOR LIVE's check of the command path (R9): answered in the Presence entry with how
-    // long the row took from the server's commit, and never handed to the stage. Its graphic is
+    // PREPARE FOR LIVE's check of the command path (R9): answered in the Presence entry, and
+    // never handed to the stage. Its graphic is
     // empty, so it names nothing here to air or to report.
     if (row.msg.t === 'ping') {
       // A production page's hand-over ping (#1797) has done its work by moving the number.
       if (!answersPing(row.msg.id)) return;
-      ack = { id: row.msg.id, ms: pingDelay(row.msg.at, Date.now()) };
-      dbg('ping', ack.ms === null ? ack.id : ack.id + ' in ' + ack.ms + ' ms');
-      presence.touch();
+      // Read in the boot's history: it says nothing about how commands reach this page now, and the
+      // production page asks an output that has loaded again once more.
+      if (!followsLog) return;
+      // Read by the catch-up, and older than one refill takes: a Take would come as late, though
+      // the live channel may still say it is joined. With no live row seen yet the two clocks are
+      // compared as they are (./lateness.ts), so one far wrong can still tip this either way.
+      const sent = road === 'tail' ? lateness.sent(row.created_at, false) : null;
+      ack = { id: row.msg.id, ...(sent !== null && Date.now() - sent > PING_LATE_MS ? { late: true as const } : {}) };
+      dbg('ping', ack.id);
+      prepareForCheck(ack.id);
+      prepHold.answered();
       return;
     }
     // A row for a graphic outside a scene link's scope is read past (R6): the position above has
@@ -1930,7 +1976,9 @@ async function boot(): Promise<void> {
     // section 1): a status row carries none, and a boot's history for a graphic it does not host
     // (removed by a republish, never published, fed by a data road) is read past, never failed.
     applyCommand(row.graphic, row.msg, row.created_at, road, animate, seqMode && command && (following || hosts(row.graphic)) ? row.seq : undefined);
-    presence.touch();
+    // A row that is no command here only moves the position (./prepHold.ts).
+    if (command) presence.touch();
+    else prepHold.soon();
     // Status rows ('cue'/'staged'/'live') are for the operator pages; the stage ignored them
     // and so does the report path.
     const t = row.msg.t;
@@ -2329,6 +2377,7 @@ async function boot(): Promise<void> {
         `Following the control log by polling every ${poll} — commands can be that late on air.`,
     );
   };
+  followsLog = true;
   if (seqMode) {
     // THE NUMBERED LOG (hostedControl.ts followSeqLog, seqFollow.ts): in seq order, a gap is a
     // row in flight and never another production, and a refill applies every row it brings but
