@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from '../control/spaceMode';
 import { loadPrefs, savePrefs } from '../model/prefs';
 import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
@@ -294,7 +294,8 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
   useEffect(() => (enabled ? holdKeysOfClosedBox() : undefined), [enabled]);
   // A moment held after an Unpin ends with the surface: it never reaches the next one.
   useEffect(() => (enabled ? releasePlaces : undefined), [enabled]);
-  useEffect(() => {
+  // With the page's own redraw, never after it: a key between the two would act on the row drawn before (#5014).
+  useLayoutEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph') || document.querySelector('[aria-modal="true"]')) return;
@@ -317,7 +318,7 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
         const find = !e.altKey && (e.ctrlKey || e.metaKey ? k && !e.shiftKey : e.key === FIND_KEY);
         const ids = e.metaKey ? [] : pressIdentities({ code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
         const cue = ids.filter((id) => id.includes('@') || !cueShortcutReserved(id)).map((id) => shortcuts[id]).find(Boolean);
-        if (cue) { e.preventDefault(); if (!e.repeat) onKey('trigger-cue', { repeat: false, cue }); }
+        if (cue) { e.preventDefault(); if (!e.repeat) onKey('trigger-cue', { repeat: false, cue, at: e.timeStamp }); }
         else if (find) { e.preventDefault(); if (!e.repeat) onKey('find', { repeat: false }); }
         return;
       }

@@ -60,9 +60,10 @@ async function begin(name, way = '', more = {}) {
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
 }
-/** Opens "Add to Studio" for a new production, and waits for what it says. */
+/** Opens "Export" at NoaCG Studio for a new production, and waits for what it says. */
 async function studio(production) {
   await window.click('#tostudio');
+  await window.click('#to-studio');
   await window.click('#studioplan button:has-text("Sign in")');
   await window.waitForSelector('#production:visible');
   await window.fill('#production', production);
@@ -114,6 +115,10 @@ async function hockey() {
   await window.click('#undo');
   await until(async () => fs.readFileSync(file, 'utf8') === before, true);
   await until(tiles, titles.join(' | '));
+  // A folder that is taken all together waits for its equipment cue, and the person is told so before it is added.
+  await studio('Final');
+  await until(async () => (await window.locator('#studioplan p').allInnerTexts()).filter((one) => one.includes('all together')).join(), '“Goal” can go on air after you settled “Goal light”, since “Goal moment” is taken all together');
+  await see('5a a folder that waits');
   await app.close();
 }
 
@@ -122,6 +127,60 @@ async function talkShow() {
   await say(SHOWS['talk-show'].request);
   await idle();
   await answers(/^Needs attention/);
+  // The cues of a graphic stand below its picture, and one that is pressed is on it with its own words.
+  await window.click('#strip button:has(span:text-is("Topic"))');
+  const cues = () => window.locator('#cues button').evaluateAll((all) => all.map((one) => (one.ariaPressed === 'true' ? `[${one.innerText}]` : one.innerText)).join(' | '));
+  await until(cues, 'Topic 1 | Topic 2 | Topic 3');
+  const { origin } = (await view()).graphics.find(({ title }) => title === 'Topic');
+  const page = (panel) => window.frames().find((one) => one.url().startsWith(origin) && one.url().includes('controlpanel.html') === panel);
+  const [picture, box] = [() => page(false).evaluate(() => document.body.innerText.replace(/\s+/g, ' ')), () => page(true).locator('.field[data-key="f1"] input, .field[data-key="f1"] textarea')];
+  const shows = (name) => until(async () => { const now = (await picture()).toLowerCase(); return now.includes(name.toLowerCase()) || now; }, true);
+  await until(async () => Boolean(page(true) && page(false) && await box().count()), true);
+  await shows('Why can\'t we sleep?');
+  await box().fill('Typed here');
+  await shows('Typed here');
+  await window.click('#cues button:has-text("Topic 2")');
+  await shows('Bread at four in the morning');
+  await until(cues, 'Topic 1 | [Topic 2] | Topic 3');
+  assert.equal(await box().inputValue(), 'Typed here');
+  await new Promise((resolve) => { setTimeout(resolve, 1500); });
+  await see('5b a cue');
+  await window.click('#cues button:has-text("Topic 1")');
+  await shows('Why can\'t we sleep?');
+  await window.click('#cues button:has-text("Topic 2")');
+  // Pressed once more, and with Play and a new word, the boxes are on the picture again.
+  const none = 'Topic 1 | Topic 2 | Topic 3';
+  for (const back of [() => window.click('#cues button:has-text("Topic 1")'), () => page(true).click('.actions button:has-text("Play")'), () => box().fill('Typed here!')]) {
+    await window.click('#cues button:has-text("Topic 1")');
+    await until(cues, none.replace('Topic 1', '[Topic 1]'));
+    await back();
+    await until(cues, none);
+    await shows('Typed here');
+  }
+  // The panel loads by itself, and the cue gets another name: the mark, the boxes and the picture still agree.
+  const order = path.join(root, 'documents', 'talk-show', 'rundown.json');
+  const asked = fs.readFileSync(order, 'utf8');
+  // The window looks at the show again with the next thing that a person does.
+  const redrawn = async () => { for (const id of ['ask', 'auto']) await window.click(`#${id}`); };
+  for (const [change, names] of [
+    [() => page(true).evaluate(() => { setTimeout(() => location.reload(), 50); }), none],
+    [async () => { fs.writeFileSync(order, asked.replace('"Topic 1"', '"Topic one"')); await redrawn(); }, none.replace('Topic 1', 'Topic one')],
+  ]) {
+    await window.click('#cues button:has-text("Topic 1")');
+    await until(cues, none.replace('Topic 1', '[Topic 1]'));
+    await shows('Why can\'t we sleep?');
+    await change();
+    await until(cues, names);
+    await shows('Typed here');
+  }
+  fs.writeFileSync(order, asked);
+  await redrawn();
+  await until(cues, none);
+  await box().fill('Why can\'t we sleep?');
+  await shows('Why can\'t we sleep?');
+  // One cue needs no list.
+  await window.click('#strip button:has(span:text-is("Sponsor"))');
+  await until(() => window.isVisible('#cues'), false);
   // One graphic with a fault holds back only itself, and only after the person said so.
   await studio('Tonight');
   await window.waitForSelector('#studioplan button:has-text("Add without it")');
@@ -170,6 +229,13 @@ async function election() {
   await idle();
   await until(() => window.textContent('#state'), 'Done');
   await studio('Vaalit');
+  // The arrows change the running order itself.
+  const order = () => JSON.parse(fs.readFileSync(path.join(root, 'documents', 'election', 'rundown.json'), 'utf8')).cues.map(({ label }) => label);
+  const [one, two] = order();
+  await window.click(`#studioplan button[aria-label="Move down: ${one}"]`);
+  await until(async () => order().slice(0, 2).join(), [two, one].join());
+  // What is added is what the list shows, so it is drawn anew first.
+  await window.waitForSelector(`#studioplan li:first-child:has(span:text-is("${two}"))`);
   await window.click('#studioplan button:has-text("Add to Studio")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   await see('9 election');

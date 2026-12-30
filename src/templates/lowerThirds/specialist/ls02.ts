@@ -10,7 +10,7 @@
 // Glass family: blur 18, soft radius, a small accent edge leading each card (lt15's motif).
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { duoSplitBalanced, personColumn } from './shared';
 
 export const ls02: TemplateVariant = defineVariant(
@@ -118,7 +118,9 @@ ${personColumn(o, right, classes)}
   text-transform: uppercase;        /* the label voice */
   color: var(--label-color);        /* the family's label color */
   margin-top: calc(7px * var(--scale));  /* tied to the name above it */
-}`,
+}
+
+${emptiedLinesCss(['.lower-third-person'])}`,
       // No .lower-third-accent element: each card paints its own edge, and a single node
       // could only ever belong to one of the two. The presets fall back to fading the box,
       // which is the right gesture for a pair that must arrive together anyway.

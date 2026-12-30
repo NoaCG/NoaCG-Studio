@@ -86,6 +86,8 @@ here and not in §6 are wrong - fix the code, not the table.
   validation (`productionGate` only - a production export is a door a library draft leaves
   through, and the builder itself refuses an invalid graphic so the promise holds for every
   caller, not only the dialog that shows the verdict; docs/AGENT_SAVE.md);
+  `export/showExport.ts` -> `styles/live-card.css` only (the exported control page draws the
+  production page's card and carries its look as text, not a copy of it, #4685);
   `export/targets/ograf.ts` -> `render/runtimeScript.ts` (the shared deterministic virtual clock)
 - `control` -> blocks, backend, audience (`audienceBrand` only - publishing carries the production's
   look into the audience plane's own state, and the audience domain owns that shape; a copy of the
@@ -389,6 +391,7 @@ public/fonts/  the 17 bundled woff2 fonts (served at /fonts, copied into exports
                template.assets like an upload - never referenced by the emitted code
 src/assets/    bundled gsap.min.js, lottie.min.js, OFL.txt (the ONE licence source) + asset helpers;
                hiddenTime.ts - a graphic's clock while its page is hidden (#4619)
+               settleMotion.ts - what has an end drawn at rest, with a wait kept a wait (#5019)
 src/docs/ *    the PUBLIC docs page's stylesheet and its one progressive module (the page itself
                is docs.html at the root; the AGENTS.md here is the contract for both)
 scripts/       admin.mjs (roles), agent-review.mjs (agent graphics users let us review),

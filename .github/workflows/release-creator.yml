@@ -36,6 +36,10 @@ on:
         description: 'Leave Claude Code out of this version'
         type: boolean
         default: false
+      first_starts:
+        description: 'Also time the very first start on ten fresh Windows computers'
+        type: boolean
+        default: false
 
 concurrency:
   group: release-creator-${{ github.ref }}
@@ -152,6 +156,51 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: installed
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # How long a new person waits for the first show. A browser that never ran on the computer makes it, so each
+  # needs a computer of its own. Half of them cannot reach noacg.studio.
+  first-starts:
+    name: First start ${{ matrix.computer }} on a fresh Windows
+    needs: build
+    if: ${{ inputs.first_starts }}
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - name: The agent programs, the way a person installs them
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - name: Install it
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath "$env:RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" -ArgumentList '/S'
+          if (${{ matrix.computer }} % 2 -eq 0) { Add-Content "$env:SystemRoot/System32/drivers/etc/hosts" "`r`n127.0.0.1 noacg.studio" }
+      - name: Start it for the first time
+        env:
+          GET_PART: ${{ !inputs.without_claude && '1' || '' }}
+        run: node test/first-starts.mjs "$LOCALAPPDATA/Programs/NoaCG Creator/NoaCG Creator.exe" 3 "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: first-start-${{ matrix.computer }}
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 7

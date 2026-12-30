@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import type { CountState } from '../../model/countRecovery';
+import type { reportedSnap } from '../../control/outputRecovery';
 import type { GraphicDoc } from '../../model/library';
 import type { PlayoutItem, Show, ShowCue } from '../../model/shows';
 import type { Resolution, SpxTemplate } from '../../model/types';
 import type { ServerLayer } from '../../control/serverPlayout';
 import { slotAddress } from '../../control/playoutLink';
 import type { CueDraft } from '../../control/cueDraft';
+import type { AirUnread } from '../../control/airReading';
 import { staleWords, type AirState, type LostHop } from '../../control/playoutStatus';
 import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE, PREVIEW_STATE_TYPE, snapCommand, type PreviewStateMessage } from '../../preview/previewProtocol';
 import { frameCss, isIdentity, qualifyStep, readMeasurement, safeInsets, QUALIFY_GAP_MS, type AppliedAppearance, type Measurement } from '../../control/cueAdjust';
@@ -13,6 +14,7 @@ import { overlapNames } from '../../control/previewScene';
 import type { PreviewStyle } from './measureCue';
 import { geometryOf, NO_GEOMETRY, type createMeasurer, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import ProgramStage, { type ProgramStageHandle } from './ProgramStage';
+import { TimeOfDay } from './AirClock';
 import { isOgrafItem, ografGraphicName } from '../../model/ografItem';
 import { lengthText } from './clipLength';
 import { useServerThumbnail } from './serverThumbnail';
@@ -49,12 +51,9 @@ export interface PreviewCompanionFrame {
   style: PreviewStyle | null;
 }
 
-/** Where a graphic on air stands, as it last reported it: its state, and the count of a countdown
- *  under way, which its values do not say (#4414). */
-export interface PreviewSnap {
-  snap: Record<string, string>;
-  count?: CountState;
-}
+/** Where a graphic on air stands, as it last reported it: its state, and beside it what its values do
+ *  not say, such as the count of a countdown under way (#4414). */
+export type PreviewSnap = NonNullable<ReturnType<typeof reportedSnap>>;
 
 /** One companion: its own document, told its style, settled with its values and parked in its state.
  *  Never measured or asked about overflow: only the cue being typed is. */
@@ -197,6 +196,7 @@ export default function PlayoutMonitors({
   otherDesign = [],
   programChip = null,
   air = null,
+  unread = null,
   onStopSending,
   serverLost = null,
   previewLook = null,
@@ -271,6 +271,8 @@ export default function PlayoutMonitors({
   programChip?: ReactNode;
   /** What is known of the last graphic command (control/playoutStatus.ts `programAir`, C6). */
   air?: { state: AirState; text: string; title: string; stoppable?: true } | null;
+  /** Said in place of "nothing on air" until the page has read it (control/airReading.ts). */
+  unread?: AirUnread | null;
   /** Ends every press this page is still sending (#2655 R6): offered beside "still sending". */
   onStopSending?: () => void;
   /** The hop that stopped answering while server cues are up (NoaCG Bridge, or CasparCG behind
@@ -287,7 +289,8 @@ export default function PlayoutMonitors({
   measure?: {
     keyOf: (settleData: string) => string;
     onMeasured: (key: string, m: Measurement) => void;
-    /** Measures these values in a document of their own: this one counts, and its box moves with it. */
+    /** Measures these values in a document of their own: this one counts or plays its entrance, and
+     *  its box moves with it. */
     apart: (settleData: string) => void;
   } | null;
   /** THE OVERLAP LINE's boxes (issue #3626 AC-2): a part of their own and the measurer that fills
@@ -318,7 +321,7 @@ export default function PlayoutMonitors({
    */
   const measureRef = useRef(measure);
   measureRef.current = measure;
-  const asked = useRef(new Map<number, { key: string; first: Measurement | null; tries: number; done: (key: string, m: Measurement) => void }>());
+  const asked = useRef(new Map<number, { key: string; first: Measurement | null; tries: number; done: (key: string, m: Measurement) => void; apart: () => void }>());
   const serial = useRef(0);
   /** The 250 ms asks still waiting: a new settle cancels them, so an older identity is never
    *  measured over the newer values. */
@@ -352,19 +355,22 @@ export default function PlayoutMonitors({
       return;
     }
     const id = ++serial.current;
-    asked.current.set(id, { key: want.keyOf(data), first: null, tries: 0, done: want.onMeasured });
+    asked.current.set(id, { key: want.keyOf(data), first: null, tries: 0, done: want.onMeasured, apart: () => want.apart(data) });
     postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'settle', data, id });
   }, [postUp]);
   useEffect(() => {
     const timers = retries.current;
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== previewIframe.current?.contentWindow) return;
-      const msg = ev.data as { type?: string; id?: number } | undefined;
+      const msg = ev.data as { type?: string; id?: number; played?: boolean } | undefined;
       if (!msg || msg.type !== PREVIEW_BOX_TYPE || typeof msg.id !== 'number') return;
       const job = asked.current.get(msg.id);
       asked.current.delete(msg.id);
       const m = readMeasurement(msg);
       if (!job || !m) return;
+      // It is playing its entrance here, for the operator to see: a frame of its own finds where it
+      // comes to rest (#4818).
+      if (msg.played) return job.apart();
       const step = qualifyStep(job.first, m, job.tries);
       if ('done' in step) {
         job.done(job.key, step.done);
@@ -554,7 +560,7 @@ export default function PlayoutMonitors({
   const serverUp = [...serverNames('On the server', false), ...serverNames(said('May be on air'), true)].join('. ') || undefined;
   const serverBadge = serverLayers.length > 0 && (
     <span
-      className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}
+      className="pd-layer-badge pd-server-badge"
       title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
       data-testid="playout-on-air"
       data-stale={serverLost ? true : undefined}
@@ -737,7 +743,7 @@ export default function PlayoutMonitors({
             <span className="pd-what" title={liveLayers.map((l) => `${l.label} (layer ${l.layer})`).join(', ')}>
               {liveLayers.length > 0
                 ? `${live && !graphicsAir ? 'up here: ' : ''}${liveLayers.map((l) => l.label).join(' · ')}`
-                : serverLayers.length > 0 ? '' : said('nothing on air')}
+                : serverLayers.length > 0 ? '' : unread ?? said('nothing on air')}
             </span>
             {liveLayers.length > 0 && (
               <span className="pd-layer-badge">{liveLayers.map((l) => `L${l.layer}`).join(' · ')}</span>
@@ -746,6 +752,7 @@ export default function PlayoutMonitors({
                 graphics - never its moving video. */}
             {serverBadge}
             {programChip}
+            <TimeOfDay />
           </h2>
           <div className="pd-screen">
             {/* A lost connection leaves no apparently fresh picture: the last one is dimmed and says so. */}
@@ -770,7 +777,7 @@ export default function PlayoutMonitors({
                 library={library}
                 logos={logos}
                 empty={liveLayers.length === 0 && !(programClip && programThumb)}
-                emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp}
+                emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp ?? (unread ? unread[0].toUpperCase() + unread.slice(1) : undefined)}
                 onState={onState}
                 onWaits={onWaits}
                 onReady={onReady}

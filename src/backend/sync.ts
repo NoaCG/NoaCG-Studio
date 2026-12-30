@@ -564,11 +564,16 @@ export async function runSync(
     // so it moves to the copy. What the local side rewrites for that is this pass's own write,
     // not an edit made meanwhile, so it does not hold back a pull of the same record, and a push
     // of it shares the rewritten version rather than the one listed, linked to the winner.
+    // One edited here before that holds the edit too (#4823): it stays an edit, so its pull waits
+    // and the next pass settles the two.
     try {
-      for (const rewritten of local.lostConflict?.(loser, copy) ?? []) {
+      for (const { found, rewritten } of local.lostConflict?.(loser, copy) ?? []) {
         const key = recordKey(rewritten);
-        original.set(key, JSON.stringify(rewritten));
-        leftHere.set(key, rewritten.updatedAt);
+        const edited = found.updatedAt !== leftHere.get(key) || (original.has(key) && JSON.stringify(found) !== original.get(key));
+        if (!edited) {
+          if (original.has(key)) original.set(key, JSON.stringify(rewritten));
+          leftHere.set(key, rewritten.updatedAt);
+        }
         const listed = plan.toRemote.findIndex((r) => recordKey(r) === key);
         if (listed >= 0) plan.toRemote[listed] = rewritten;
       }
@@ -695,7 +700,9 @@ export async function runSync(
   for (const r of after) {
     const key = recordKey(r);
     const left = leftHere.get(key);
-    if (left === undefined || left === r.updatedAt) continue;
+    // One made here during the pass, where the cloud holds one too: a draft, which has one place
+    // whatever its id (#4823). Any other new record is simply pushed by the next pass.
+    if (left === r.updatedAt || (left === undefined && !leftInCloud.has(key))) continue;
     pendingLocal[key] ??= [leftInCloud.get(key) ?? '', ...(sentByNow.get(key)?.includes(r.updatedAt) ? [r.updatedAt] : [])];
   }
   sameWorkspace();

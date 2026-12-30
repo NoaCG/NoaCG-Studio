@@ -55,6 +55,14 @@ async function celebrate(page: Page, pins: string[], goal: string) {
   const moment = page.frameLocator('[data-testid="program-stage"] iframe[title="Goal celebration"]');
   await expect(moment.locator('#moment')).toBeVisible();
   await expect(moment.locator('#card')).toBeHidden();
+  // It leaves by itself and says so, which is what takes its ON AIR mark off (control/selfClear.ts, #4860).
+  const shown = () => moment.locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => unknown }).noacgMachineState());
+  expect(await shown()).toEqual({ shown: true });
+  await expect.poll(shown).toEqual({ shown: false });
+  await expect(moment.locator('#moment')).toBeHidden();
+  // The card with the scorer is the same code and stays until its Out: it must never say it has left.
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Goal"]').locator('body');
+  expect(await card.evaluate(() => typeof (window as unknown as { noacgMachineState?: unknown }).noacgMachineState)).toBe('undefined');
   await page.getByTestId('live-stack').getByRole('button', { name: goal }).click();
   await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Score and clock"]').locator('#much2')).toHaveText('1');
 }
@@ -111,6 +119,32 @@ test('Home Ice is found and created, its table keeps itself in order, and its bu
   await page.getByRole('button', { name: 'TIM 2:00' }).first().click();
   await expect(air.locator('#tab2')).toContainText('2:00');
   await celebrate(page, ['Goal', 'Penalty'], 'Goal TIM');
+
+  // PROGRAM drawn again with no press (a cue is removed and its graphic goes) shows the goal card as it
+  // stands: a second "GOAL!" reads as a new goal (#5019).
+  const inProgram = (title: string) => page.locator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+  const goal = inProgram('Goal').contentFrame();
+  await page.getByTestId('pin-chip').filter({ has: page.getByText('Goal', { exact: true }) }).getByTestId('pin-play').click();
+  await expect(goal.locator('#moment')).toBeVisible();
+  await expect(goal.locator('#moment')).toBeHidden();
+  await page.addInitScript(() => {
+    const w = window as unknown as { shouted?: number };
+    w.shouted = 0;
+    const look = () => {
+      const moment = document.getElementById('moment');
+      if (moment && Number(getComputedStyle(moment).opacity) > 0 && getComputedStyle(moment).visibility === 'visible') w.shouted! += 1;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.getByText('Three stars', { exact: true }) });
+  await row.getByTestId('cue-menu').click();
+  await page.getByTestId('delete-cue').click();
+  await expect(inProgram('Three stars')).toHaveCount(0);
+  await expect(goal.locator('#name')).toBeVisible();
+  await expect.poll(() => goal.locator('#name').evaluate((el) => getComputedStyle(el.closest('#who')!).clipPath)).toMatch(/^inset\(0(%|px)/);
+  await page.waitForTimeout(1_500);
+  expect(await goal.locator('body').evaluate(() => (window as unknown as { shouted?: number }).shouted)).toBe(0);
 });
 
 test('Home Ground is found and created, its sheet fills the match, and its buttons run the clock over the break', async ({ page }, testInfo) => {

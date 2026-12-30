@@ -50,7 +50,8 @@ import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
 import { holdFastRoad, oidOf, resolveOut } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
-import { rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped, type SelfClearSpecs } from './selfClear.ts';
+import { serverClock, sinceForgotten, sinceHeard, sinceRead, sinceUnknown } from './airSince.ts';
+import { leavesCleared, rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped, type SelfClearSpecs } from './selfClear.ts';
 import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
 import { SEQ_TAIL_PAGE } from './seqFollow.ts';
 
@@ -199,6 +200,10 @@ export interface SessionWireIo {
   /** Null when the read failed: not known, never "no rows" (#1698). */
   hostedControlTail: (slug: string, after: number) => Promise<ControlEventRow[] | null>;
   hostedControlHistory: (slug: string, lastEventId: number, rows: number) => Promise<ControlEventRow[]>;
+  /** One graphic's newest Take or Out still on the numbered log, null when none can be read (./airSince.ts). */
+  newestMarkerRow?: (showId: string, graphic: string) => Promise<ControlEventRow | null>;
+  /** The server's clock (./airSince.ts `serverClock` unless a test brings its own). */
+  serverClock?: { heard: (at: number) => void };
   followControlLog: typeof followControlLog;
   controlOutputSeenAt: typeof controlOutputSeenAt;
   controlPingSeq: typeof controlPingSeq;
@@ -500,6 +505,22 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     let releaseRejoin = () => {};
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
+    // SINCE WHEN EACH GRAPHIC IS ON AIR (./airSince.ts): from the rows just read, and one read more for a
+    // graphic that has been up longer than they reach. Only the numbered log's stamps are in its order.
+    let epochs = 0;
+    if (resolved.seq) {
+      const specs = page().selfClearing();
+      const read = (rows: ControlEventRow[]) => session.apply((parts) => ({ ...parts, air: sinceRead(parts.air, rows, specs) }));
+      read([...history].sort((a, b) => a.id - b.id));
+      // One after the other, and never for a graphic that takes itself off: its reports are not read.
+      void (async () => {
+        for (const graphic of watchOnly ? [] : sinceUnknown(session.air.get()).filter((g) => !specs.has(g))) {
+          const row = await io.newestMarkerRow?.(showId, graphic).catch(() => null);
+          if (!live() || epochs > 0) return;
+          if (row) read([row]);
+        }
+      })();
+    }
     const off = await io.followControlLog({
       showId,
       from: resolved.lastEventId,
@@ -509,7 +530,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         handed.clear();
         arm?.reset();
         if (!live()) return;
-        session.apply((parts) => ({ ...parts, air: selfClearEpochReset(parts.air) }));
+        session.apply((parts) => ({ ...parts, air: sinceForgotten(selfClearEpochReset(parts.air)) }));
+        epochs += 1;
         page().epochReset?.();
       },
       onReplay: (now) => (replaying = now),
@@ -558,6 +580,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onRow: (row) => {
         if (!live()) return;
         const msg = row.msg;
+        if (typeof row.seq === 'number' && row.created_at && !replaying) (io.serverClock ?? serverClock).heard(Date.parse(row.created_at));
         if (msg.t === 'ping' && msg.id === awaiting && !replaying) awaiting = null;
         // What says a graphic took itself off (./selfClear.ts): on both sides of the door, which may
         // move the marker by this very row.
@@ -565,10 +588,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         seen();
         // The same door the broadcast comes through; the second copy is dropped there. A row the
         // boot's catch-up already handed over is not handed again.
-        if (!handed.delete(row.id)) {
+        if (!handed.delete(row.id) && !leavesCleared(session.air.get(), row)) {
           page().hear([{ graphic: row.graphic, msg, id: row.id }]);
           if (msg.t === 'cue') seen();
         }
+        if (typeof row.seq === 'number') session.apply((parts) => ({ ...parts, air: sinceHeard(parts.air, row) }));
         arm?.row(row);
         const t = msg.t;
         // A command PRESSED is owed (E1): a data road's row (`src`, a feed or the data API) is not a
@@ -618,7 +642,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     caughtUp();
     unregister();
     page().resolveWaiting(false);
-    session.apply((parts) => ({ ...parts, air: selfClearStopped(parts.air) }));
+    session.apply((parts) => ({ ...parts, air: sinceForgotten(selfClearStopped(parts.air)) }));
     unsubscribe?.();
     unsubscribe = null;
     io.clearInterval(seen);

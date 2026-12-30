@@ -272,6 +272,19 @@ export function readTracedMap({ file = process.env.NOACG_E2E_TRACED_MAP || path.
   return tracedFrom(map, now);
 }
 
+/** The browser tests, the config that loads the recorder, and the recorder itself. */
+const RECORDER_INPUTS = [/^e2e\/(?!configured\/|catalog\/).*\.ts$/, /^e2e\/tsconfig\.trace\.json$/, /^playwright\.config\.ts$/, /^scripts\/e2e-(trace-reporter|traced|build-sources)\.mjs$/];
+
+/**
+ * Whether a pull request's browser tests run with the recorder on. Main always records, so a test
+ * the recorder cannot follow passed every check before landing and turned main red after it
+ * (e2e/draw-on-picture.spec.ts crashes a page on purpose, 2026-12-28). A diff nobody could read
+ * (`null`) records.
+ * @param {string[] | null} changedFiles
+ */
+export const recordsBeforeLanding = (changedFiles) =>
+  changedFiles === null || changedFiles.some((file) => RECORDER_INPUTS.some((input) => input.test(file)));
+
 /** A map the planner may not trust: it lends no specs, and its `problem` escalates. */
 function untrusted(problem, tracedAt = null) {
   return { files: new Map(), broad: new Set(), broadEscalates: BROAD_ESCALATES, problem, tracedAt };

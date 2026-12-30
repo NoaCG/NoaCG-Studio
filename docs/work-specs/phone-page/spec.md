@@ -36,7 +36,7 @@ notifications, an app, opening without an account. "Fix a name, then Play" is th
 Derived choices, all reversible.
 
 - D1. One more drawing of the production page, as `#/dock/<id>` and `#/operate/<id>` are: route
-  `#/phone/<id>`, props only, the page's own verbs. No second control system, no database change.
+  `#/phone/<id>`, props only, the page's own verbs. No second control system, no database change (two functions came with #5086, D11c).
 - D2. The page never publishes and never takes the hardware panel, as Operate. Unlike Operate it also
   starts no source readers and never sends a timed cue's end, vote figures or live-candidate updates; each
   needs a new exclusion in ProductionPage.tsx (3001-3126, 3315, 3978-4015, 4085-4094). So with only the
@@ -77,6 +77,10 @@ Derived choices, all reversible.
   return the page says "Out not confirmed" until the air is known. A copy already on its way can still land.
 - D11. Offline: every button is off. Online but the air not heard yet: Play and card buttons are off, Out
   (last heard on air) and All out stay. One line in a place of fixed size says why. Nothing is queued.
+- D11b. An output that is not on the live channel gets presses up to 30 seconds late: the same line says
+  "Commands slow" in amber, after anything that went wrong and before a press that went well (#4981).
+- D11c. A graphic that keeps its old values because a cell of its sheet is broken is named above that line, with a
+  hold that shows the new values (#5086; docs/work-specs/type-on-graphic/spec.md Part 6, rules 13 to 17).
 - D12. Way in: on the computer, Setup > Links gets "Phone" with a link to copy (no QR code yet). The
   phone asks for the usual NoaCG sign-in. The link gives nobody access; rights are the production's own.
 - D13. Not published: the page says "Publish the show on the computer first."
@@ -85,7 +89,7 @@ Derived choices, all reversible.
 
 The production page (also on a phone), Operate, the Live dock, the presenter page, output pages, what a
 Take, Out, Update and score press does, sending rules for all other pages, pins and their order,
-exports, saved productions, the database. A show already on air is not touched by the deploy.
+exports, saved productions, the database (but see D11c). A show already on air is not touched by the deploy.
 
 ## Risks
 
@@ -111,7 +115,7 @@ exports, saved productions, the database. A show already on air is not touched b
 
 ### AC-6: a goal from the phone shows on the computer and the output, and the other way round; both pressing at once: both count, or the refused one says so on its own screen.
 
-### AC-7: opening the phone page publishes nothing, takes no panel and starts no data reading.
+### AC-7: opening the phone page publishes nothing, takes no panel and starts no data reading. It may ask the server which graphics wait for a cell, which writes nothing.
 
 ### AC-8: a signed-out person with the link, and an account outside the team, can do nothing.
 
@@ -163,3 +167,6 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   it or a reload.
 - The production record keeps the figure a press leaves on air, from the phone as from any other page.
 - Pinned graphics without live controls and without a pinned cue are not drawn.
+- Opening the page sends nothing to air. Like every page, it may save upkeep to the record, such as noting a publication
+  its record does not show yet. An unsaved edit elsewhere is merged with that, or kept as a conflicted copy when that
+  browser has no merge base.

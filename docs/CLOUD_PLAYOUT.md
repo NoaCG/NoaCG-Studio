@@ -471,12 +471,22 @@ The page:
   (`run`) on its update, always, so the page remembers nothing, and the clock's value keeps the cue
   beside what it was last sent, `0:11@/0:00/0:00~<cue>`, through a reload, a report and a replay. For another cue
   a held clock takes the time as typed (`clockValueAfterUpdate`). A running clock runs on. One that
-  ended by itself holds an origin and counts as running: Reset. A run stopped before its own cue is
+  ended by itself has stopped (#4872): from its end on, the Take is a time typed after the end, so the
+  graphic gets `clockStop` with it (left out, as for a typed time, where a declared clock listens to it), and within 10 seconds of that end it takes the slow road
+  (`clockValueAfterRow`, `needsServerInstant`). The clocks that stop with the match clock are held at its
+  end first. A Take just before the end runs out under the next cue. A run stopped before its own cue is
   taken is lost, and so is a stopped time from before the attribute was published. Only the cue taken last is remembered:
   going back to an earlier one starts that one over too. The page reads the attribute from the library copy, so a
   change of it needs publishing again. A Take that never lands leaves this page's monitor on the next cue's time
-  until a Reset, a Take of another cue that lands, or a reload; air is right. Exported pages take a
-  cue's own time as typed already (#4406) and send no `run`.
+  until a Reset, a Take of another cue that lands, or a reload; air is right. The exported
+  production controller keeps the cue in the value the same way and starts the clock over by the same rule, from
+  its own press's instant (#5123, `clockTakenBy`, `clockOwnTime`): its rows carry no `run`, a value that names no cue moves as it did
+  until the next Take, and while it still reads the log a Take goes as an Update does. A stopped clock there takes any
+  cue's own time as typed (#4406). "Own time" is what the cue's box shows: a clock
+  stopped at 0:18 and started again comes back at 0:18. The single-graphic panel does not follow these clocks: a press
+  there sends a value with no cue, so the controller's next Take moves as before, and Reset puts it right. PREVIEW stops the graphic's
+  match clock before it shows another cue's own time: a declared clock that listens to that Stop can stand still
+  there while it runs on air, and one that carries the attribute beside a match clock without it can count on there.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from
@@ -628,6 +638,9 @@ The production page presents:
     so. Each page then clears its marker from the outputs' reports, only once an output that has
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
+    A hand-written graphic with no state machine that leaves by itself says so with its own
+    `noacgMachineState()`, answering `{ shown: true | false }` (#4860), for a graphic with one step; one that says nothing is moved
+    by Takes and Outs alone.
     An output on the older row-id road says nothing of what it has run, so there the marker stays.
     With several screens (or a timed cue) on one graphic, the last cue row in the log is what each
     page marks, its own rows included: an answer that comes later never marks over it. The rules
@@ -642,9 +655,12 @@ The production page presents:
     eight items and Out costs two). With per-layer Out no single verb clears the frame any
     more, and "get everything off" is the one an operator reaches for under pressure. Published,
     it clears what the server's heads say is on as well as what this page has up
-    (`control/allOut.ts`; playout-workflow-simplification D11), and every graphic of the
-    production when neither knows of any. It reads Clearing… until the heads say each is off,
-    and names one that is not.
+    (`control/allOut.ts`; playout-workflow-simplification D11), every graphic a Take of this page may
+    have put on air without an answer, on its way or owed (#5089), and every graphic of the
+    production when neither the page nor the heads know of any. It reads Clearing… until the heads say each is off,
+    and names one that is not. Sent late, more than 4 s after the press because no answer came, it
+    first reads the log from the press on, for at most 1.5 s: what another page put on air since
+    stays up and is named (`control/lateAllOut.ts`, #5092).
   - **A folder that still has members to send** (All together, with delays) is ended on every page by
     its Out and by All out (#4862). Their rows carry `ends`, which a page still holding members stops
     on, and the graphics still to come get the same `stop`, so a page that did not hear it is refused.
@@ -730,6 +746,48 @@ monitor.
 - **The monitor renders the LOCAL show, not what was published**, because the authoring cockpit's
   job is to show what it is about to publish. Checking a change before publishing it is therefore
   the ordinary case rather than a mode.
+
+### PROGRAM drawn again shows the graphics at rest
+
+The page builds PROGRAM anew when it loads and when a graphic joins or leaves the production, from the
+reports and what it aired (`control/airState.ts` `restoreItems`). A graphic with a state machine is set to
+its position. One without is played in, and that Take and the steps after it are drawn settled, as a scene
+link's Take is: no press was made, and a second "GOAL!" reads as a new goal (#5019). An imported OGraf
+package is asked to skip its animation. A press plays as always.
+
+- An event or a step newer than the report runs in sight. Settling it would set the graphic to its state
+  again, and a countdown would start from its full length.
+- A card whose whole life is one move, such as a celebration of two seconds or a fade that waits and
+  runs back by itself, is gone after a rebuild.
+
+### A dropped press leaves PROGRAM
+
+A published press moves this page's PROGRAM at once, before the server answers. When a late press is
+dropped (fix-4830) and no copy of it can have reached the server, PROGRAM goes back to what it showed
+before the press, together with the ON AIR mark and the page's record of what is aired (#5062,
+`control/ownPicture.ts`). It goes back at the drop, about four seconds after the press, not when the
+connection returns, and the status does not say "not confirmed" for it.
+
+- Several presses of one graphic are kept in order. A dropped one is left out, and the picture is
+  rebuilt from what stood before it with what landed or was heard from other screens since. When a later
+  Take or Out of this page is still there, nothing is drawn again. When an earlier Take landed while the
+  dropped one was still out, its entrance runs once more on this monitor.
+- A press whose outcome is unknown takes nothing back: the picture and "not confirmed" stay. That
+  includes a computer with Wi-Fi up and no internet behind it, where a copy may have left. When the row of
+  such a press is heard, it has landed, and a later dropped press is taken back as usual.
+- Known limit: a Take whose place on screen is still being measured when another Take of the graphic is
+  pressed and dropped goes back to its place before the measurement, on this monitor only.
+- While a Take is owed, Out goes on its graphic though no mark says that it is up (`failedSends.ts`
+  `owedTakes`): it may be on air, and pressed without a connection the Out is sent when it returns. That
+  holds for every failed Take PROGRAM still shows, one the server refused too, where Out clears this
+  monitor. It ends with the Take's own row, or a Take or Out of the graphic from this page that lands.
+- A folder's Out, on the verb bar, its keys and its pinned chip, follows it for each member whose cue is
+  the newest owed Take of its graphic (#5078, `folderPlayout.ts` `takesInDoubt`). Those Outs leave at the
+  press, each as a send of its own and never tried again: refused, because another screen took the graphic
+  since, it leaves that Take on air and holds back nothing else. Known limit: where a cue from outside the
+  folder is marked on the graphic, the folder's Out leaves it alone and says so. A pinned cue's Out
+  follows it too; the Out on a graphic's live card does not. All out is always there.
+- A graphic held for typed data this build cannot read is left as it is.
 
 ## 4b. The action log
 
@@ -1066,8 +1124,9 @@ changes close it:
 - **The studio unpublishes on delete** (`ProductionsSection.tsx`): a published production's delete
   confirm reads "Delete and unpublish?", and the publication goes before the tombstone. The delete is
   refused only while an output is open: one that reported in the last 7.5 minutes, by the server's
-  clock, read at the press (`unpublishForDelete`, #4405). Nobody unpublishes first, and a graphic
-  left on with no output open does not hold it, unlike "Stop publishing" below. Deleting a team takes
+  clock, read at the press (`unpublishForDelete`, #4405). The refusal points to "Stop publishing" below,
+  which takes the graphics off first. Nobody unpublishes first, and a graphic left on with no output
+  open does not hold it. Deleting a team takes
   its productions with it, so it is refused while an output of any of them is open; their publications are left to the sweep. In a
   browser that is offline, or signed out, a personal production goes with nothing asked, and its
   publication is left to the sweep too.
@@ -1094,29 +1153,48 @@ so the productions list now helps without taking anything down by itself:
   slug back, so a synced record cannot tell a stop on one device from a republish on another.
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
   reminder, no prompt.
-- **Stop publishing**, in the card's menu wherever Delete is offered, removes the publication and
-  keeps the addresses, so the next publish gets the same four links. In a team, only its owner may
-  (0054). Everything it judges is read from the server at the press (#4387):
+- **Stop publishing**, in the card's menu wherever Delete is offered and in the ⋯ beside Publish on the
+  production page (#5031), removes the publication and keeps the addresses, so the next publish gets the
+  same four links. The audience's questions and votes and the live data go with the row, and the data
+  address changes. In a team, only its owner may (0054).
 
-  | The server says | The press |
-  | --- | --- |
-  | No output has reported for a day, and nothing is on air | Stops at once |
-  | An output reported in the last 7.5 minutes | Refused: possible once every output has been closed for 8 minutes |
-  | The last report is minutes to a day old, and a graphic is on air | Refused: possible once every graphic is off, or a day after the last report |
-  | The last report is minutes to a day old, and the server gives no time | Refused: minutes are never judged by the browser's clock |
-  | Anything else: nothing on air, no way to tell, no report since the publish, or a graphic still on after a day | Asks, with "Stop anyway" |
+  **It always asks, and then does what was chosen** (#5041). No output and no graphic on air refuses it.
+  `src/control/stopFlow.ts` is the order of steps, `publishedUse.ts` the words and rules, and
+  `publishedTidy.ts` the server:
 
-  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
-  `control_show_resolve`. It cannot be told when that read fails, or when an output's report (`live`)
-  names a graphic the heads say nothing about: a republish starts the heads empty while an output can
-  keep its picture. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
-  stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
-  the last report and says that an output that lost its connection can still show a graphic: it does
-  not report, and nothing here can know. "Stop anyway" reads everything again, and puts the new
-  question if the answer now reads differently. The delete names the heartbeat it was decided on, so an output that reports in
-  between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
-  reports only every 5 minutes (`src/output/checkin.ts`).
-  (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
+  1. *The question* says what is on air by name, that it leaves the air, whether an output is open and when
+     it last reported, and what stops working. With something on air, "Keep published" stands out. What an
+     output alone reports, with no word of it from the heads (a republish starts them empty), is said as "may
+     still show". The production page also names what keeps playing on a playout server.
+  2. *Off air.* A yes sends an ordinary Out for each graphic, scene graphics included, under a sender of its
+     own, with the message that ends other pages' folders. They are tried for 10 s and never after it, and
+     name the log they belong to (`epoch` with `held`), so the server refuses them on a later publication,
+     which has the same address. Nothing goes to a CasparCG, vMix, OBS or OGraf server. The production page first ends what it may still send.
+  3. *The output's time.* With an output open, at least 3 s, and until one reports that it has run each Out
+     (`state.run`), at most 35 s: one whose live connection is blocked reads the log every 30 s. After that
+     the stop goes on, and the page says that no output confirmed. With several outputs open, the first
+     answers for all: one beside it with its live connection blocked can keep its picture.
+  4. *The stop.* `control_show_stop` (migration 0207) locks the show and its head, and in one step answers
+     that a graphic is on air or removes the publication, so no Take gets in between. It is given the
+     `created_at` that the page read, so it never stops a later publication.
+
+  A yes covers the graphics it named. One of them back on air is taken off once more; any other is a new
+  question. When the Outs do not land, or a graphic keeps coming back, the person may stop without taking
+  it off, so nothing blocks the stop for good. A tab closed between the steps leaves the production off
+  air and still published. An answer that was lost is looked up. On a server without 0207 the page reads
+  the heads again and deletes the row with the heartbeat it read; a Take in that moment is not seen.
+
+  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from `control_show_resolve`.
+  An output that is offline during the stop keeps its picture, and nothing here can know: the question says
+  to publish again and press All out. Back after a publish, such an output reports what it holds and
+  never that it is on air, until the new log takes the graphic on or off, so no other output puts it up
+  (#4859, `carriedState` in `control/outputRecovery.ts`); a reload empties it. An output is open when it reported in the last 7.5 minutes by the
+  server's clock (`at` from `control_cue_arms_for`); not 5, because one with no command for a day reports
+  only every 5 minutes (`src/output/checkin.ts`).
+
+  A page clears its marks, PROGRAM and timed cues once it knows: here at once, on another device when that
+  page next looks at the cloud. A publish that was on its way on another page normally does not bring the
+  production back.
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic
 DORMANCY rule: unpublish after a long stretch with no renderer heartbeat and no operator command,
@@ -1140,6 +1218,20 @@ against it for now, because it would cost more in broken presets than it saves i
   An exported HTML page carries the same clock (`src/control/hiddenPage.ts`), and its relay block
   runs late rows the same way; a file exported before 27 December 2026 needs a new export. OBS may
   show the last picture it drew until the page's first new frame.
+- **An output that lost its connection plays no old event** (#5017). On a page that stayed visible,
+  an event (a goal, a reveal) that it gets more than five seconds after the press runs at the time
+  it was sent, whether a read of the log brings it or a connection that stood still lets the old
+  frame go: its values are there at once and its animation is over (`catchUpTimes` in
+  `src/output/lateness.ts`). Everything of that graphic in the same read goes with it, so a missed
+  Take before the event stands there without its entrance. A missed Take, step or Out otherwise
+  animates, because it brings the picture to what is on air now. So an output without its live
+  channel, which reads every 30 seconds, shows most scores without the goal's animation. Left as
+  they are: value changes without an event, OGraf packages, a graphic that animates with CSS or its
+  own timers and productions without the numbered log. With a
+  clock more than five seconds wrong and no live row seen yet, or none since the clock was set or
+  the computer slept, an event can be judged wrongly; what is up at the end is right either way. An
+  exported HTML page that could not reach its relay does the same (`src/control/localReceiver.ts`);
+  a file exported before 30 December 2026 needs a new export.
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's
   log via PostgREST. Followers now receive rows as `row` broadcasts on the private

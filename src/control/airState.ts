@@ -24,7 +24,7 @@
 
 import type { ClockReplay, ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
 import type { AppliedOnce } from './commandRoads';
-import { countState, type CountState } from '../model/countRecovery.ts';
+import type { CountState } from '../model/countRecovery.ts';
 import type { LogEntry } from './eventLog';
 import type { AirPart, LogPart } from './playoutSession';
 import { withLiveCue, type LiveCueMap } from './liveCue.ts';
@@ -33,8 +33,7 @@ import {
   clockHeldBeforeRow,
   clockRowEffect,
   clockSpecFromHtml,
-  clockValueAfterUpdate,
-  runOf,
+  clockValueAfterRow,
   countdownField,
   declaredClocksEffect,
   declaredClocksFromHtml,
@@ -337,7 +336,7 @@ export function programItems(
     const first = clockHeldBeforeRow(clock, clocks[item.graphic], !!air.liveCue[item.graphic]);
     if (first !== undefined && first !== clocks[item.graphic]) clocks = { ...clocks, [item.graphic]: first };
     const value = carried?.[clock.field];
-    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value, clock.stopsAt, runOf(clock, msg)) : value };
+    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterRow(clock, clocks[item.graphic], value, item, now) : value };
     // Every match clock keeps its value through an Out, as the renderer does (#1889): an imported
     // one's says it is off air and what its next Take counts, and a native one's what its cue last
     // sent, so the next Take's resend moves nothing (control/matchClockWire.ts).
@@ -396,8 +395,8 @@ export function programItems(
     const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
     const folded: Record<string, string> = {};
     for (const own of declared) {
-      const { field, stopsAt } = own;
-      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field], stopsAt, runOf(own, msg)) : carried[field];
+      const { field } = own;
+      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterRow(own, speaking[item.graphic]?.[field], carried[field], item, now) : carried[field];
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
@@ -736,6 +735,16 @@ export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<N
   return poses;
 }
 
+/** A REBUILD IS NO PRESS, so what it plays in is drawn settled (#5019): the entrance of a graphic with no
+ *  pose, and the steps it took since. Played in sight, "GOAL!" read as a new goal. Of the rows after a
+ *  report only a Take is: settling an event or a step sets the graphic to its state again, and a
+ *  countdown would start from its full length. */
+const atRest = <M extends ControlSendItem['msg']>(msg: M): M =>
+  msg.t === 'play' || msg.t === 'next' ? { ...msg, settled: true }
+    : msg.t === 'step' ? { ...msg, step: { ...msg.step, skipAnimation: true } }
+      : msg;
+const takenAtRest = (item: ReplayItem): ReplayItem => (item.msg.t === 'play' ? { ...item, msg: atRest(item.msg) } : item);
+
 /**
  * WHAT REBUILDS A FRESH PROGRAM STAGE: each live layer replayed with the full recipe - data, snap
  * to the state, data again - never a bare play(), which left the monitor at the entrance while air
@@ -749,7 +758,7 @@ export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<N
  */
 export function restoreItems(
   air: AirPart,
-  machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
+  machineStates: Readonly<Record<string, { groups?: Record<string, string>; awards?: Record<string, string>; lit?: Record<string, unknown>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
   specs: ClockSpecs,
   only?: LiveCueMap,
   steps?: ReadonlyMap<string, readonly ReplayItem[]>,
@@ -768,10 +777,9 @@ export function restoreItems(
     }
     const data = heldClockData(replaying ? report?.data : (air.aired[graphic] ?? report?.data), graphic, { clocks, speaking }, specs);
     const poseOf = replaying ? report?.state : machineStates[graphic];
-    const groups = poseOf?.groups;
-    // A countdown goes on from its count, as the output's own rebuild does (#4174).
-    const count = countState(poseOf?.count);
-    const pose = groups ? { t: 'snap' as const, snap: groups, ...(count ? { count } : {}) } : null;
+    // As the output's own rebuild: a countdown goes on from its count (#4174), a lit row stays with
+    // its competitor (#4760).
+    const pose = reportedSnap({ state: poseOf });
     // Its place and size go with the first data write (rule 4: what was applied, never what is
     // prepared): the report's while its rows replay, else what this page aired.
     // (`looks` was seeded from the reports, so an entry cleared since is cleared, not the report's.)
@@ -789,7 +797,7 @@ export function restoreItems(
     if (air.bootReplay !== null && reportedTypedAir(report)?.envelope === null) {
       const held = reportedLook(report);
       if (held) all.push({ graphic, msg: { t: 'update', data: {}, appearance: held } });
-      all.push(...rowsPastHold(rows));
+      all.push(...rowsPastHold(rows).map(takenAtRest));
       continue;
     }
     const reported = replaying ? reportedTypedAir(report) : null;
@@ -805,11 +813,11 @@ export function restoreItems(
         // A replayed entrance starts it again, so nothing before it is needed.
         const taken: readonly ControlSendItem['msg'][] = reported ? reported.steps : (air.typedSteps?.[graphic] ?? []);
         if (!rows.some((item) => item.msg.t === 'play')) {
-          if (!taken.some((msg) => msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
-          items.push(...taken.map((msg) => ({ graphic, msg })));
+          if (!taken.some((msg) => msg.t === 'play')) items.push({ graphic, msg: atRest({ t: 'play' }) });
+          items.push(...taken.map((msg) => ({ graphic, msg: atRest(msg) })));
         }
       }
-      all.push(...items, ...(replaying ? rows : []));
+      all.push(...items, ...(replaying ? rows.map(takenAtRest) : []));
       continue;
     }
     // A credits list held on air goes in first, so the take replayed below takes it and the newest
@@ -820,13 +828,13 @@ export function restoreItems(
     if (data || look) items.push({ graphic, msg: { t: 'update', data: first ?? {}, ...(look ? { appearance: look } : {}) } });
     if (pose) items.push({ graphic, msg: pose });
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
-    else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
+    else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: atRest({ t: 'play' }) });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
     // Played in, it steps to where air stands: a graphic with no state machine reports its steps and
     // no pose. The rows after a report carry their own; otherwise this page counted every step,
     // those no stage took among them.
     const taken = rows.some((item) => item.msg.t === 'play') ? 0 : ((replaying ? reportedSteps(report) : Math.max(air.steps?.[graphic] ?? 0, missed.length)) ?? 0);
-    all.push(...items, ...(pose ? missed : stepsBack(taken).map((msg): ReplayItem => ({ graphic, msg }))), ...rows);
+    all.push(...items, ...(pose ? missed : stepsBack(taken).map((msg): ReplayItem => ({ graphic, msg: atRest(msg) }))), ...rows.map(takenAtRest));
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, items: all };
 }

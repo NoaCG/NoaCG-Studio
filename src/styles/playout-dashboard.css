@@ -748,6 +748,54 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs p { display: block; }
+/* A graphic that keeps its old values whole (home/SourcesLine.tsx OldValuesNote): on Operate its whole
+   sentence. In the slot one line with its press, above a note of a Take or an Out, which then has the other:
+   hover or focus opens it, the first source stands for the others, and a delete's question comes first. */
+.pd-old-values > div { display: flex; align-items: center; gap: 8px; min-height: 18px; }
+.pd-old-values strong { min-width: 0; color: var(--warn); font-weight: 600; }
+.pd-old-values button { flex: none; padding: 0 10px; font-size: 12px; line-height: 16px; }
+.operate-body .pd-old-values-more { display: none; }
+.pd-status-slot .pd-old-values :is(strong, button) { pointer-events: auto; }
+.pd-status-slot:not(:hover, :focus-visible, :focus-within) .pd-old-values strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-status-slot:not(:hover, :focus-visible, :focus-within) .pd-old-values > div + div { display: none; }
+.pd-status-slot:is(:hover, :focus-visible, :focus-within) .pd-old-values-more { display: none; }
+.pd-status-slot:is(:hover, :focus-visible, :focus-within) .pd-status-msgs:has(> .pd-old-values) { max-height: none; background: var(--bg-2, #14161c); }
+.pd-status-msgs:has(> .pd-old-values) > p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-status-msgs:has(.pd-removal-ask) .pd-old-values { display: none; }
+/* THE QUESTION BEFORE A DELETE THAT TAKES SOMETHING OFF AIR (home/RemovalQuestion.tsx): it takes the whole
+   slot while it stands and moves nothing. With a note of a Take or an Out it leaves that a line. */
+.pd-removal-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  background: var(--bg-2, #14161c);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 16px;
+  pointer-events: auto;
+}
+.pd-status-slot .pd-status-msgs:has(.pd-removal-ask) { inset: 0; max-height: none; margin: 0; padding: 0; }
+@media (min-width: 700px) {
+  .pd-status-msgs:has(> p) .pd-removal-ask { bottom: 16px; padding-right: 2px; }
+  .pd-status-msgs:has(> p) .pd-removal-ask span { max-height: 16px; }
+  .pd-status-msgs:has(> p) .pd-removal-ask button { padding: 0 10px; line-height: 16px; }
+  .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) > p { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; padding-top: 24px; font-size: 12px; line-height: 16px; }
+}
+/* The question before our own sample name airs (home/SampleNameQuestion.tsx): the same place, not a danger. */
+.pd-sample-ask { border-color: var(--warn); }
+.pd-removal-ask span { flex: 1; min-width: 0; max-height: 32px; overflow-y: auto; }
+.pd-removal-ask button { flex: none; padding: 4px 10px; font-size: 12px; }
+/* A phone's column is narrow: the question grows down over the rundown's heading, so all of it is read. */
+@media (max-width: 699px) {
+  .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) { overflow: visible; }
+  .pd-removal-ask { inset: 0 0 auto; min-height: 100%; padding-block: 3px; }
+  .pd-removal-ask span { max-height: 96px; }
+}
 
 /* ── THE VERB COLUMN, and THE CLIP CLOCK under it (docs/CLIP_PLAYBACK_PLAN.md §6.4) ───────────
    The column holds the verbs and, only while a server clip is on air, the clock. The clock takes
@@ -914,6 +962,13 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   overflow: hidden;
 }
 .pd-monitor-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The time of day at the end of PROGRAM's heading, in digits that do not move it as they change. */
+.pd-time { flex: none; margin-left: auto; font-family: var(--mono); font-size: 11px; line-height: 1; font-weight: 400; letter-spacing: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pd-layer-badge ~ .pd-time { margin-left: 0; }
+/* It gives way where the heading has no room for it beside the monitor's own words: on a phone, or with
+   the rundown dragged wide. */
+.pd-pgm h2 { container: pd-pgm-head / inline-size; }
+@container pd-pgm-head (max-width: 290px) { .pd-time { display: none; } }
 .pd-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 /* The cue name only fills what the label and the badge leave (a zero basis never adds to the
    overflow), so the label is not handed a fraction of a shrink and an ellipsis while the name
@@ -1385,6 +1440,13 @@ span.pd-mv-name { cursor: default; }
   box-shadow: 0 0 8px rgba(246, 166, 35, 0.55);
 }
 .pd-editor-switch { font-size: 12px; padding: 4px 9px; }
+/* Stop publishing's question (home/StopPublishing.tsx). */
+.lib-menu.pd-stop-ask { width: min(380px, calc(100vw - 32px)); padding: 10px 12px; gap: 8px; }
+.pd-stop-ask p { margin: 0; font-size: 13px; line-height: 1.4; white-space: pre-line; }
+.pd-stop-ask .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pd-stop-ask .row button:not(.primary) { border: 1px solid var(--border); }
+.pd-stop-ask .row button { width: auto; }
+.pd-stop-ask .row .destructive { border-color: #5a2224; background: #1e1113; color: var(--rec); }
 /* Connect data… (#2185): room to read the options, the link on its own line with Connect under
    it, so a pasted Sheet address is visible and its one button is never squeezed beside it. */
 .pd-connect-host > .lib-menu { width: min(440px, calc(100vw - 32px)); padding: 10px; gap: 8px; }
@@ -1400,8 +1462,8 @@ span.pd-mv-name { cursor: default; }
 .pd-connect-columns { display: flex; flex-wrap: wrap; gap: 4px; }
 .pd-connect-columns select { width: auto; max-width: 100%; }
 /* The menu's verbs are flat (.lib-menu button); its one primary keeps the app's primary fill. */
-.pd-connect-host .lib-menu button.primary { background: var(--accent); border-color: var(--accent); color: var(--void); }
-.pd-connect-host .lib-menu button.primary:disabled { opacity: 0.45; }
+.pd-connect-host .lib-menu button.primary, .lib-menu.pd-stop-ask button.primary { background: var(--accent); border-color: var(--accent); color: var(--void); }
+.pd-connect-host .lib-menu button.primary:disabled, .lib-menu.pd-stop-ask button.primary:disabled { opacity: 0.45; }
 /* The graphic's connected state, read beside Change…: what it follows, when, and Disconnect. */
 .pd-connected-line { margin-right: 8px; font-size: 12px; }
 /* Update, where the line naming it already is. It exists for the PHONE, whose bottom bar
@@ -2492,6 +2554,8 @@ span.pd-mv-name { cursor: default; }
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* A graphic's time on air reaches hours, and takes no more of the name than it needs. */
+.pd-cue-air { width: auto; }
 .pd-rundown .pd-cue-layer {
   flex: none;
   min-width: 34px;
@@ -2782,6 +2846,8 @@ span.pd-mv-name { cursor: default; }
   .pd-main,
   .pd-control-area { display: contents; }
   .pd-status-slot { order: 1; margin: 8px 12px 0; }
+  /* The question stays in view however far the page is scrolled. */
+  .pd-status-slot:has(.pd-removal-ask) { position: sticky; top: 8px; z-index: 6; }
   /* The stage head stands down HERE TOO, for the same reason .pd-main does: this breakpoint
      orders the monitors, the rail, the editor and the verb bar as siblings of one scrolling
      column, and a wrapper around two of them would take them out of that ordering - the verbs
@@ -2899,6 +2965,12 @@ span.pd-mv-name { cursor: default; }
      lost - only the control for changing it. */
   .pd-verb-aside { display: none; }
   .pd-editor-update { display: inline-flex; }
+}
+@media (max-width: 480px) {
+  /* One of the two fits beside All out: the ⋯ (StopPublishing.tsx) gives way to a due action, and the
+     action to an open menu, so that a question is never taken away while it is read. */
+  .pd-action-slot:not(:empty) + .lib-menu-host:not(:has([aria-expanded='true'])),
+  .pd-action-slot:has(+ .lib-menu-host [aria-expanded='true']) { display: none; }
 }
 /* The narrowest phones: the bar's words need the room its padding took, or Next is drawn into Out. */
 @media (max-width: 380px) {
@@ -3235,9 +3307,9 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-add-field input { flex: 1; min-width: 0; }
 /* On the PROGRAM header, what is up on the server - a badge beside the layer badge, dimmer:
    it names a fact the monitor cannot show. */
-.pd-server-badge { opacity: 0.8; }
-/* It gives way before PROGRAM's own words do: a place on an OGraf server is a long name. */
-.pd-server-badge--named { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* It gives way before PROGRAM's own words and the time of day do: a clip's name can be long. The factor
+   leaves the words less than the 1/64 pixel that would end them in an ellipsis. */
+.pd-server-badge { opacity: 0.8; flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── TIMED CUES (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, §2.1) ───────────────────────────────────
    A timed row wears its length and end in the same mono figures as a clip's length; on air the

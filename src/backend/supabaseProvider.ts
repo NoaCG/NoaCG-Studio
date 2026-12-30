@@ -23,7 +23,7 @@ import { NOT_ANSWERED, getSupabase, isNotAnswered } from './supabase';
 import { bodyUpdatedAt, isSingleton, markPutDeferred, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
-import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, StoredKeys } from './assets';
+import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, AssetRefused, StoredKeys } from './assets';
 import { deterministicUuid } from '../model/id';
 
 const TABLE = 'documents';
@@ -145,6 +145,8 @@ export class SupabaseProvider implements StorageProvider {
       if (held && from) query = query.gte('updated_at', from);
       if (after !== null) query = query.gt('id', after);
       const { data, error } = await query.order('id').limit(LISTING_PAGE);
+      // Nobody answered: a listing per kind would wait out the same limit again before the page says so.
+      if (error && isNotAnswered(new Error(error.message))) throw new Error(`Cloud list failed: ${error.message}`);
       if (error) return null;
       const page = (data ?? []) as unknown as Row[];
       read.push(...page);
@@ -217,6 +219,17 @@ export class SupabaseProvider implements StorageProvider {
     if (!row) return null;
     const body = await rehydrateAssets(row.body, (key) => this.download(sb, key), isNotAnswered);
     return toStoredRecord(kind, row.id, body);
+  }
+
+  /** `value` with every stored file it names fetched. Throws when one cannot be read, a file that is
+   *  gone included: what comes back is whole. */
+  async withStoredFiles<T>(value: T): Promise<T> {
+    const sb = await this.client();
+    return await rehydrateAssets(value, async (key) => {
+      const data = await this.download(sb, key);
+      if (data === null) throw new Error('Cloud get(asset) failed: the file is gone');
+      return data;
+    }, () => true) as T;
   }
 
   /** Per production record: the unit map and revision of the body last written or read as stored
@@ -401,7 +414,7 @@ export class SupabaseProvider implements StorageProvider {
     // A file the cloud has already refused for its SIZE is refused for the same reason every pass,
     // and the key is a content hash - so the same bytes are never sent up the wire twice.
     const known = this.refused.get(key);
-    if (known) throw new Error(`${known} - it stays on this device`);
+    if (known) throw new AssetRefused(`${known} - it stays on this device`);
     // EACH IMAGE ONCE (live-publishing G4 section 3, R7): the key names the content, so an object
     // Storage already holds is never sent again, whichever page load stored it.
     if (key.includes('/s256-') || this.uploaded.seen(key)) {
@@ -417,7 +430,7 @@ export class SupabaseProvider implements StorageProvider {
       const refusal = classifyAssetRefusal(error);
       if (refusal) {
         if (refusal.permanent) this.refused.set(key, refusal.reason);
-        throw new Error(`${refusal.reason} - it stays on this device`);
+        throw new AssetRefused(`${refusal.reason} - it stays on this device`);
       }
       throw new Error(`asset upload failed: ${error.message}`);
     }

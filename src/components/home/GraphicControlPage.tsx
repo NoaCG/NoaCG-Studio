@@ -5,6 +5,7 @@ import { saveAs } from 'file-saver';
 import { useRouter } from '../../app/router';
 import { usePageTitle } from '../../app/pageTitle';
 import { graphicById, newEntry, updateGraphic, type ControlEntry, type GraphicDoc } from '../../model/library';
+import type { SpxTemplate } from '../../model/types';
 import { keptWrite } from '../../model/keptWrite';
 import {
   adjustWords as adjustWordsFor,
@@ -14,6 +15,8 @@ import {
   withPressMins,
   eventButtons,
   eventLegality,
+  eventOpeners,
+  openerOf,
   eventPayload,
   formatMachineState,
   illegalEventTitle,
@@ -54,6 +57,7 @@ import {
   easingsForMotions,
   motionPresetById,
   motionTargets,
+  type MotionPhaseName,
   type MotionPick,
   type MotionPresetId,
 } from '../../blocks/motionPresets';
@@ -66,6 +70,8 @@ import { clockSettingFields } from '../../control/airState';
 import { writeAnimData } from '../../templates/shared/animRuntime';
 import type { AnimPhase } from '../../blocks/presetRegistry';
 import MotionPresetPicker from '../MotionPresetPicker';
+import MotionTrialFrame from '../MotionTrialFrame';
+import type { MotionTrial } from '../motionTrial';
 import { FieldRow } from '../fields/FieldControl';
 import BrandLogo from '../BrandLogo';
 import StudioNav from '../StudioNav';
@@ -83,6 +89,9 @@ const MOTION_SPEEDS: { label: string; value: number }[] = [
   { label: 'Normal', value: 1 },
   { label: 'Faster', value: 1.8 },
 ];
+/** One motion on every phase a card applies it to. */
+const motionPickOf = (id: MotionPresetId, phases: MotionPhaseName[]): MotionPick =>
+  Object.fromEntries(phases.map((ph) => [ph, id]));
 const motionName = (id: MotionPresetId | null) => (id ? motionPresetById(id).name : 'its own');
 const speedName = (speed: number) => MOTION_SPEEDS.find((s) => s.value === speed)?.label ?? `${speed}×`;
 
@@ -265,6 +274,8 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const easeSettable = motionIn !== null || motionOut !== null;
   const [motionDirection, setMotionDirection] = useState<AnimPhase>('both');
   const [motionOpen, setMotionOpen] = useState(false);
+  /** The motion being pointed at, played over the preview. Never part of the graphic. */
+  const [motionTrial, setMotionTrial] = useState<MotionTrial | null>(null);
   /** Armed by a motion pick: the REBUILT document plays its new entrance once (then the exit,
    *  then parks on air again) instead of loading parked, so the operator sees what they chose.
    *  A plain reload — opening the page, switching entries — still lands parked. */
@@ -341,6 +352,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   // over the command channel: a 'state' request/reply round trip in place of a direct
   // noacgMachineState() read, since the iframe carries no allow-same-origin.
   const legality = useMemo(() => (doc ? eventLegality(doc.template.js) : {}), [doc]);
+  const openers = useMemo(() => (doc ? eventOpeners(doc.template.js) : {}), [doc]);
   const [machineState, setMachineState] = useState<PreviewMachineState | null>(null);
   /** The field ids the graphic reported as too long to fit (`noacgTextOverflow()`). */
   const [overflow, setOverflow] = useState<string[]>([]);
@@ -588,30 +600,36 @@ export default function GraphicControlPage({ id }: { id: string }) {
     setNote(`✓ "${entry.label}" is now the graphic's default data. Exports start with it.`);
   };
 
-  /** Rewrite the entrance and/or exit with a universal motion — ONE deterministic data edit,
-   *  saved through the same patch every entry edit takes; the rebuilt preview then plays it. */
+  /** A template with its entrance and/or exit rewritten as a universal motion: ONE deterministic
+   *  data edit, which a pick saves and a trial only shows. Null when it takes none. */
+  const withMotion = (from: SpxTemplate, pick: MotionPick): SpxTemplate | null => {
+    const data = parseAnimData(from.js);
+    if (!data) return null;
+    // The pair the graphic will hold once this pick lands — which is what decides whether the
+    // curve beside it still means anything.
+    const ids = { in: pick.in ?? motionIn, out: pick.out ?? motionOut };
+    const legal = easingLegalForMotions([ids.in, ids.out], motionEasing);
+    // A curve the new motion cannot show drops to Auto rather than staying set and doing
+    // nothing (the wizard's Animation step does exactly this). The phase that was NOT picked
+    // is rewritten with it too — otherwise the data would keep a curve on the exit that this
+    // control no longer offers, which is the invisible setting the fallback exists to end.
+    const full: MotionPick = { ...pick };
+    if (!legal) {
+      for (const ph of ['in', 'out'] as const) if (full[ph] === undefined && ids[ph]) full[ph] = ids[ph]!;
+    }
+    const next = applyMotionPreset(from, data, full, easesForChoice(legal ? motionEasing : 'auto'));
+    const js = next && writeAnimData(from.js, next);
+    return js ? { ...from, js } : null;
+  };
+
+  /** Saved through the same patch every entry edit takes; the rebuilt preview then plays it. */
   const pickMotion = (pick: MotionPick) => {
     let written = false;
     patch((cur) => {
-      const data = parseAnimData(cur.template.js);
-      if (!data) return {};
-      // The pair the graphic will hold once this pick lands — which is what decides whether the
-      // curve beside it still means anything.
-      const ids = { in: pick.in ?? motionIn, out: pick.out ?? motionOut };
-      const legal = easingLegalForMotions([ids.in, ids.out], motionEasing);
-      // A curve the new motion cannot show drops to Auto rather than staying set and doing
-      // nothing (the wizard's Animation step does exactly this). The phase that was NOT picked
-      // is rewritten with it too — otherwise the data would keep a curve on the exit that this
-      // control no longer offers, which is the invisible setting the fallback exists to end.
-      const full: MotionPick = { ...pick };
-      if (!legal) {
-        for (const ph of ['in', 'out'] as const) if (full[ph] === undefined && ids[ph]) full[ph] = ids[ph]!;
-      }
-      const next = applyMotionPreset(cur.template, data, full, easesForChoice(legal ? motionEasing : 'auto'));
-      const js = next && writeAnimData(cur.template.js, next);
-      if (!js) return {};
+      const next = withMotion(cur.template, pick);
+      if (!next) return {};
       written = true;
-      return { template: { ...cur.template, js } };
+      return { template: next };
     });
     if (written) demoAfterLoad.current = true;
   };
@@ -769,6 +787,13 @@ export default function GraphicControlPage({ id }: { id: string }) {
                 transform: `translate(-50%, -50%) scale(${fit})`,
               }}
             />
+            {motionTrial?.of === doc.template && (
+              <MotionTrialFrame
+                trial={motionTrial}
+                data={activeData}
+                transform={`translate(-50%, -50%) scale(${fit})`}
+              />
+            )}
             {/* WHERE THE FRAME ENDS. The graphic is transparent over black here, so without an
                 edge the operator is judging headroom against a void — they cannot see whether a
                 lower third sits in safe area or is about to hang off the bottom. Sized to the
@@ -848,7 +873,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                           onClick={() => fireEvent(b)}
                           title={
                             !legal
-                              ? illegalEventTitle(b.label)
+                              ? illegalEventTitle(b.label, eventSections.flatMap(([, own]) => own).find((o) => o.event === openerOf(openers, b.event, machineState))?.label)
                               : moved
                                 ? `Fires ${name} on the live graphic and moves ${moved} with it.`
                                 : b.payload?.length
@@ -896,11 +921,12 @@ export default function GraphicControlPage({ id }: { id: string }) {
                   outId={motionOut}
                   direction={motionDirection}
                   onDirection={setMotionDirection}
-                  onPick={(id, phases) => {
-                    const pick: MotionPick = {};
-                    for (const ph of phases) pick[ph] = id;
-                    pickMotion(pick);
+                  onPick={(id, phases) => pickMotion(motionPickOf(id, phases))}
+                  onTrial={(id, phases) => {
+                    const next = withMotion(doc.template, motionPickOf(id, phases));
+                    setMotionTrial(next && { of: doc.template, template: next, phase: motionDirection });
                   }}
+                  onTrialEnd={() => setMotionTrial(null)}
                   onReplay={playMotionDemo}
                   disabledReason={
                     motionUnits === 0

@@ -73,6 +73,8 @@ export interface VerbSent {
   /** Graphics this page pressed again while the send was on its way: the batch landed, and the
    *  later press, applied after it, is what stands (seqSend.ts `createPressBook`). */
   pressedAgain: string[];
+  /** Graphics a late All out left up because another page put them on air after it; `skipped` too (#5092). */
+  newer?: string[];
 }
 
 /** Every graphic a send left alone, for a caller about to write what the send changed. */

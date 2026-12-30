@@ -140,7 +140,7 @@ test('Add Step at every frame inside a cue plays as before on the ruler, and Del
     assert.equal(text(joinCues(added, at - 1)), source, `Add Step at frame ${frame}, then Delete`);
   }
   // Every refusal names what could not be split; none of the positions the browser spec plays.
-  for (const [frame, reason] of refused) assert.match(reason, /preserved/, `frame ${frame}`);
+  for (const [frame, reason] of refused) assert.match(reason, /stays as it is/, `frame ${frame}`);
   assert.deepEqual(refused.map(([frame]) => frame).filter(f => [4, 8, 10, 14, 18, 28].includes(f)), []);
 });
 
@@ -239,11 +239,11 @@ test('Add Step refuses on a flag, within a frame of one, and where a split is no
   refuses(() => splitCue(data, 0, 0.03, FRAME), data, /frame/);
   refuses(() => splitCue(data, 1, 0.58, FRAME), data, /frame/);
   const stepped = fixture(); stepped.steps[0].layers['#box'].x[1].ease = 'steps(4)';
-  refuses(() => splitCue(stepped, 0, 0.5, FRAME), stepped, /#box x.*steps\(4\).*preserved/);
+  refuses(() => splitCue(stepped, 0, 0.5, FRAME), stepped, /#box x.*steps\(4\).*stays as it is/);
   const past = fixture(); past.steps[0].layers['#box'].x.push({ time: 1.5, value: 50 });
-  refuses(() => splitCue(past, 0, 0.5, FRAME), past, /#box x.*after the end of its cue.*preserved/);
+  refuses(() => splitCue(past, 0, 0.5, FRAME), past, /#box x.*after the end of its cue.*stays as it is/);
   const text = fixture(); text.steps[0].layers['#box'].filter = [{ time: 0, value: 'blur(4px)' }, { time: 1, value: 'blur(0px)' }];
-  refuses(() => splitCue(text, 0, 0.5, FRAME), text, /#box filter.*numeric.*preserved/);
+  refuses(() => splitCue(text, 0, 0.5, FRAME), text, /#box filter.*numeric.*stays as it is/);
   // A string track the flag does not cut through moves without a split.
   const whole = fixture(); whole.steps[0].layers['#box'].filter = [{ time: 0, value: 'blur(4px)' }, { time: 0.5, value: 'blur(0px)' }, { time: 1, value: 'blur(2px)' }];
   samePlayback(whole, splitCue(whole, 0, 0.5, FRAME), 'a string track split on its key');
@@ -287,17 +287,17 @@ test('Delete next to a cue with another default ease writes explicit eases and p
 
 test('Delete refuses a jump at the flag, a legacy hide before it, and keys past a cue end', () => {
   const jump = fixture(); jump.steps[1].layers['#box'].x[0].value = 40;
-  refuses(() => joinCues(jump, 0), jump, /#box x.*jumps.*preserved/);
+  refuses(() => joinCues(jump, 0), jump, /#box x.*jumps.*stays as it is/);
   // A layer hidden through the cue before may start from any value: nothing shows it.
   const hidden = fixture(); hidden.steps[1].layers['#tag'].x[0].value = -500;
   samePlayback(hidden, joinCues(hidden, 0), 'a hidden layer');
   // A layer on screen before the flag without keys there would take its Step value early.
   const early = fixture(); early.steps[1].layers['#title'] = { rotation: [{ time: 0, value: 10 }, { time: 0.6, value: 0 }] };
-  refuses(() => joinCues(early, 0), early, /#title rotation.*jumps.*preserved/);
+  refuses(() => joinCues(early, 0), early, /#title rotation.*jumps.*stays as it is/);
   const hide = fixture(); hide.steps[0].hides = ['#title'];
-  refuses(() => joinCues(hide, 0), hide, /#title.*leaves.*preserved/);
+  refuses(() => joinCues(hide, 0), hide, /#title.*leaves.*stays as it is/);
   const past = fixture(); past.steps[1].layers['#box'].rotation.push({ time: 0.9, value: 120 });
-  refuses(() => joinCues(past, 0), past, /#box rotation.*after the end of its cue.*preserved/);
+  refuses(() => joinCues(past, 0), past, /#box rotation.*after the end of its cue.*stays as it is/);
 });
 
 test('a layer keyed again after a legacy hide keeps its playback through Add Step, and Delete refuses to guess', () => {
@@ -316,16 +316,16 @@ test('a layer keyed again after a legacy hide keeps its playback through Add Ste
   assert.deepEqual(opacity(data).map(v => Math.round(v * 1e6) / 1e6), opacity(added).map(v => Math.round(v * 1e6) / 1e6));
   const late = clone(data); late.steps.splice(3, 0, { name: 'Step 4', duration: 0.8, ease: 'none', layers: { '#tag': { opacity: [{ time: 0, value: 1 }, { time: 0.8, value: 0.5 }] } } });
   late.steps[2] = { name: 'Step 3', duration: 0.4, ease: 'none', layers: {} };
-  refuses(() => joinCues(late, 2), late, /#tag opacity.*jumps.*preserved/);
+  refuses(() => joinCues(late, 2), late, /#tag opacity.*jumps.*stays as it is/);
 });
 
 test('Delete refuses legacy visibility it cannot keep: a hide beside bars, a reveal of a layer that also leaves', () => {
   const mixed = fixture(); delete mixed.steps[1].spans['#badge']; mixed.steps[1].hides = ['#badge'];
-  refuses(() => joinCues(mixed, 0), mixed, /#badge leaves at the end of Step 2 through older source but has bars before it.*preserved/);
+  refuses(() => joinCues(mixed, 0), mixed, /#badge leaves at the end of Step 2 through older source but has bars before it.*stays as it is/);
   const both = fixture();
   both.steps.splice(1, 0, { name: 'Step 2', duration: 0.4, ease: 'none', reveals: ['#note'], layers: { '#note': { opacity: [{ time: 0, value: 0 }, { time: 0.4, value: 1 }] } } });
   both.steps[2].name = 'Step 3'; both.steps[2].hides = ['#note'];
-  refuses(() => joinCues(both, 0, inRoot), both, /#note appears and leaves through older source.*preserved/);
+  refuses(() => joinCues(both, 0, inRoot), both, /#note appears and leaves through older source.*stays as it is/);
 });
 
 test('Delete converts a legacy reveal to bars so the layer appears where its step began', () => {
@@ -345,10 +345,10 @@ test('Delete converts a legacy reveal to bars so the layer appears where its ste
   assert.equal(first.steps.some(s => s.reveals?.length), false);
   samePlayback(data, first, 'a legacy reveal joined into In');
   const into = joinCues(data, 1);
-  refuses(() => joinCues(into, 0), into, /#note.*root.*preserved/);
-  refuses(() => joinCues(into, 0, () => false), into, /#note.*root.*preserved/);
+  refuses(() => joinCues(into, 0), into, /#note.*root.*stays as it is/);
+  refuses(() => joinCues(into, 0, () => false), into, /#note.*root.*stays as it is/);
   const keyless = clone(data); delete keyless.steps[2].layers['#note'];
-  refuses(() => joinCues(keyless, 1), keyless, /#note.*own keys.*preserved/);
+  refuses(() => joinCues(keyless, 1), keyless, /#note.*own keys.*stays as it is/);
 });
 
 // ---- Flag drags ----
@@ -364,7 +364,7 @@ test('a Step flag drag to any legal frame plays as before, and so does its rever
     const b = round(frame * FRAME);
     if (frame === 24) { assert.equal(moveStepFlag(data, 1, b, FRAME), data, 'no move, no change'); continue; }
     let moved;
-    try { moved = moveStepFlag(data, 1, b, FRAME); } catch (error) { assert.match(error.message, /preserved/, `frame ${frame}`); continue; }
+    try { moved = moveStepFlag(data, 1, b, FRAME); } catch (error) { assert.match(error.message, /stays as it is/, `frame ${frame}`); continue; }
     samePlayback(data, moved, `Step 2 flag at frame ${frame}`);
     assert.deepEqual([moved.steps[1].name, moved.steps[1].ease], ['Step 2', 'none']);
     // Back again it plays the same; In may keep a key holding a first value at the old flag, since a
@@ -415,9 +415,9 @@ test('applyStep snaps the playhead, keeps the step count and the SPX definition,
 });
 
 test('a legacy one-step graphic gains its Out first; machines, loops, calls, dynamics and custom bodies refuse', () => {
-  for (const [name, change] of [['calls', d => { d.steps[1].calls = [{ time: 0, call: 'startClock' }]; }], ['dynamics', d => { d.steps[0].dynamics = [{ build: 'tickerMarquee', target: '#box' }]; }]]) {
+  for (const [, change] of [['calls', d => { d.steps[1].calls = [{ time: 0, call: 'startClock' }]; }], ['dynamics', d => { d.steps[0].dynamics = [{ build: 'tickerMarquee', target: '#box' }]; }]]) {
     const d = fixture(); change(d); const t = templateOf(d);
-    refuses(() => applyStep(t, { kind: 'step.add', time: 0.4 }), t, new RegExp(name === 'calls' ? 'calls' : 'measured motion'));
+    refuses(() => applyStep(t, { kind: 'step.add', time: 0.4 }), t, /own logic/);
     refuses(() => joinCues(d, 0), d, /calls, measured motion or loops/);
   }
   const single = fixture(); single.steps = [single.steps[0]];
@@ -425,12 +425,12 @@ test('a legacy one-step graphic gains its Out first; machines, loops, calls, dyn
   assert.deepEqual(added.steps.map(s => [s.name, s.duration]), [['In', 0.5], ['Step 2', 0.7], ['Out', 0]]);
   const machine = fixture(); machine.machine = deriveMachine(machine);
   const machined = templateOf(machine);
-  refuses(() => applyStep(machined, { kind: 'step.add', time: 0.4 }), machined, /state-machine/);
+  refuses(() => applyStep(machined, { kind: 'step.add', time: 0.4 }), machined, /own logic/);
   const looped = fixture(); looped.steps[0].loops = { '#box': { x: { repeat: -1 } } };
   const looping = templateOf(looped);
-  refuses(() => applyStep(looping, { kind: 'step.delete', step: 1 }), looping, /loops/);
+  refuses(() => applyStep(looping, { kind: 'step.delete', step: 1 }), looping, /loop/);
   const t = templateOf(fixture()), custom = { ...t, js: t.js.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;') };
-  refuses(() => applyStep(custom, { kind: 'step.add', time: 0.4 }), custom, /custom/);
+  refuses(() => applyStep(custom, { kind: 'step.add', time: 0.4 }), custom, /changed by hand/);
 });
 
 // ---- The one-key Out hold, in the emitted interpreter ----

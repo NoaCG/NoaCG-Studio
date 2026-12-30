@@ -1,21 +1,28 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { overlayCues, sceneCueMap } from '../../model/obsScenes';
+import { pageLocal } from '../../model/practicePage';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
-import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
+import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, lateFirst, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
 import { useOperatorHere } from './useOperatorHere';
+import LiveCard from './LiveCard';
+import type { LiveBlockView } from './LiveControls';
+import type { DockUpdateOffer } from '../../control/dockUpdate';
 import { liveArm, readyPress, type ReadyArm, type ReadyView } from '../../control/sceneReady';
 import { instanceWords, seenWords } from '../../control/multiview';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
+import { SAMPLE_ANSWER_MS, sampleMark } from '../../control/sampleName';
 import { clockText } from '../../control/serverState';
 import { NO_LINKS, type DockChoice } from '../../control/dockPick';
 import { OwnReaderLine, SourceLine, type CurrentMatchControl, type OwnSheetReader } from './SourcesLine';
 import './LiveDock.css';
+
+const NO_CARDS: readonly LiveBlockView[] = [];
 
 /**
  * THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6): the production page drawn as a 300 px
@@ -31,9 +38,11 @@ export default function LiveDock({
   ownReaders,
   panel,
   published,
+  checking,
   owner,
   selected,
   note,
+  question,
   stillSending = false,
   onStopSending,
   now,
@@ -48,7 +57,13 @@ export default function LiveDock({
   deadlineValue,
   writeDeadline,
   noLinks = false,
+  late = null,
   switcher,
+  cards = NO_CARDS,
+  cardLine = null,
+  update = null,
+  noUpdate = '',
+  onUpdate,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
@@ -59,11 +74,15 @@ export default function LiveDock({
   panel: PanelAnswerState;
   /** Not published, the production has no panel lease (K1). */
   published: boolean;
+  /** Not known yet whether it is published (#4989): what the line says instead, or null. */
+  checking?: string | null;
   /** Whose production it is (obs-scene-operations AC-1): its team's name, or "Personal". */
   owner: string;
   /** What the page's own selection holds, which Companion's selection keys act on (K2). */
   selected: string | null;
   note: string | null;
+  /** The question before a Take airs our sample name, beside the note (SampleNameQuestion.tsx). */
+  question?: ReactNode;
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   stillSending?: boolean;
   /** Ends every press this page is still sending (hostedControl.ts `stopSending`). */
@@ -91,8 +110,19 @@ export default function LiveDock({
   /** No link of the production reports (obs-scene-operations AC-9): the dock says so, and nothing
    *  about what OBS shows. */
   noLinks?: boolean;
+  /** Presses reach an output late: the production page's words for it (AC-13). */
+  late?: { words: string; why: string } | null;
   /** The permanent dock link's switch (AC-9), only on bare `#/dock`. */
   switcher?: DockSwitcher;
+  /** The live controls pinned on the production page, a card each (AC-11). */
+  cards?: readonly LiveBlockView[];
+  /** What the cards' last press came to, when there is something to say. */
+  cardLine?: string | null;
+  /** A saved text to send to the cue on air (AC-12), and the press that sends it. */
+  update?: DockUpdateOffer | null;
+  /** What Update's place says while there is none. */
+  noUpdate?: string;
+  onUpdate?: (offer: DockUpdateOffer) => void;
 }) {
   // AC-1, #3367: OBS's browser dock shows no `title` tooltip, so a shortened name is drawn whole by
   // the dock itself, over what is below it, on hover and keyboard focus.
@@ -177,7 +207,7 @@ export default function LiveDock({
           )}
           <span className="live-dock-owner" data-testid="dock-owner" title={owner}>
             {owner}
-            {!published && (
+            {!published && !checking && (
               <>
                 {' · '}
                 <span data-testid="dock-unpublished">Not published</span>
@@ -213,26 +243,39 @@ export default function LiveDock({
       <div className="live-dock-dim live-dock-selected" title="What Companion's Select, Take and Next keys act on" data-testid="dock-selected">
         Selected: {selected ?? 'nothing'}
       </div>
-      {noLinks ? (
-        <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
-          {NO_LINKS}
-        </div>
-      ) : health && (
-        <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
-          <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
-        </div>
-      )}
-      {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} />}
+      {/* It keeps its room while empty, so no button moves as a line comes and goes (AC-13). */}
+      <div className="live-dock-line">
+        {checking ? (
+          <div className="live-dock-health live-dock-tone--idle" data-testid="dock-checking">
+            {checking}
+          </div>
+        ) : published && late && (noLinks || lateFirst(rows ?? [])) ? (
+          <div className="live-dock-health live-dock-tone--warn" title={late.why} data-testid="dock-late">
+            <span className="live-dock-late-dot" aria-hidden="true">{TONE_DOT.warn}</span> {late.words}
+          </div>
+        ) : noLinks ? (
+          <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
+            {NO_LINKS}
+          </div>
+        ) : health && (
+          <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
+            <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
+          </div>
+        )}
+      </div>
+      {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} off={!!checking} />}
       {sources.length + ownReaders.length > 0 && (
         <section className="live-dock-section" data-testid="dock-sources">
           {sources.map((source) => (
-            <SourceLine key={source.id} show={show} setShows={setShows} source={source} store={store} currentMatch={currentMatch} />
+            <SourceLine key={source.id} show={show} setShows={setShows} source={source} store={store} currentMatch={currentMatch} matchOff={!!checking} />
           ))}
           {ownReaders.map((reader) => (
             <OwnReaderLine key={reader.graphic} reader={reader} />
           ))}
         </section>
       )}
+      <Cards key={show.id} cards={cards} here={here} />
+      {onUpdate && <UpdatePlace offer={update} none={noUpdate} onUpdate={onUpdate} line={cardLine} />}
       {overlay && <OverlayBlock cues={overlay} cueOnAir={cueOnAir} takeRefusal={takeRefusal} marks={marks} now={now} onPress={onPress} />}
       {layout && (
         <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
@@ -284,7 +327,7 @@ export default function LiveDock({
                     </span>
                     {on > 0 && <span className="live-dock-scene-on">{on} on</span>}
                   </button>
-                  {view && <ReadyLine view={view} armed={!!liveArm(arm, scene.id, view.key)} sending={readying.has(scene.id)} onPress={() => pressReady(scene.id, view)} />}
+                  {view && <ReadyLine view={view} off={!!checking} armed={!!liveArm(arm, scene.id, view.key)} sending={readying.has(scene.id)} onPress={() => pressReady(scene.id, view)} />}
                   {scene.shared && <SharedLines seen={row?.seen ?? []} instances={row?.loaded ?? 0} />}
                   {!block.folded &&
                     cues.map((cue) => {
@@ -308,6 +351,7 @@ export default function LiveDock({
           </button>
         </p>
       )}
+      {question}
       {note && (
         <p className={`live-dock-note ${note.startsWith('✓') ? 'status-ok' : 'status-bad'}`} data-testid="production-note">
           {note}
@@ -317,11 +361,91 @@ export default function LiveDock({
   );
 }
 
+/** Whether this dock's cards are folded, kept in its browser profile. */
+const FOLDED_KEY = 'spx-gfx-dock-cards-folded';
+const readFolded = (): boolean => {
+  try {
+    return pageLocal().getItem(FOLDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const keepFolded = (folded: boolean) => {
+  try {
+    if (folded) pageLocal().setItem(FOLDED_KEY, '1');
+    else pageLocal().removeItem(FOLDED_KEY);
+  } catch {
+    // A profile that refuses storage keeps the choice for this load only.
+  }
+};
+const noPin = { pinned: true, disabled: true, toggle: () => {} };
+
+/**
+ * THE PINNED LIVE CONTROLS (AC-11), the production page's own card for each. The cue rows are under
+ * them, so nothing here changes height by itself (K5): a pin that arrives or goes while the operator is
+ * at the dock shows once both the pointer and the focus have left.
+ */
+function Cards({ cards, here }: { cards: readonly LiveBlockView[]; here: boolean }) {
+  const [folded, setFolded] = useState(readFolded);
+  /** The cards as last drawn. */
+  const drawn = useRef(cards);
+  const shown = here ? drawn.current.map((was) => cards.find((b) => b.graphic === was.graphic) ?? was) : cards;
+  useEffect(() => {
+    drawn.current = shown;
+  });
+  if (shown.length === 0) return null;
+  return (
+    <section className="live-dock-section" data-testid="dock-cards">
+      <button
+        type="button"
+        className="live-dock-scene-head"
+        aria-expanded={!folded}
+        onClick={() => {
+          keepFolded(!folded);
+          setFolded(!folded);
+        }}
+        data-testid="dock-cards-fold"
+      >
+        <span className="live-dock-fold" aria-hidden="true">{folded ? '▸' : '▾'}</span>
+        <span className="live-dock-scene-name">Live controls</span>
+      </button>
+      {!folded && (
+        <div className="pd-card-stack">
+          {shown.map((b) => b.card && (
+            // One unpinned while the operator is at the dock keeps its room, and nothing of it can be pressed.
+            <div key={b.graphic} className="live-dock-card" inert={!cards.some((c) => c.graphic === b.graphic)}>
+              <LiveCard block={b} card={b.card} pin={noPin} />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * UPDATE (AC-12): one place of one height above the cue rows. First what the last press of a card or of
+ * Update came to; then which saved text waits to be sent, and to which cue.
+ */
+function UpdatePlace({ offer, none, onUpdate, line }: { offer: DockUpdateOffer | null; none: string; onUpdate: (offer: DockUpdateOffer) => void; line: string | null }) {
+  const says = offer ? `${offer.label}${offer.more > 0 ? ` (and ${offer.more} more)` : ''}. ${offer.says}` : none;
+  return (
+    <section className="live-dock-section live-dock-update" data-testid="dock-update">
+      <p className="status-warn" role="status" data-testid="dock-card-line">{line}</p>
+      <p className={offer ? undefined : 'hint'} title={says} data-testid="dock-update-says">{says}</p>
+      <button type="button" disabled={!offer?.can} onClick={() => offer && onUpdate(offer)} data-testid="dock-update-press" data-sends-first>
+        Update
+      </button>
+    </section>
+  );
+}
+
 /** The scenes' Ready buttons as an operator presses them: the one waiting for its confirm, and those
  *  being sent. The dock and Operate press through it. */
 export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefined, onReady: ((sceneId: string, key: string) => Promise<void>) | undefined) {
   /** A Ready waiting for its confirm (AC-8, D3): void as soon as its key is not the scene's. */
   const [arm, setArm] = useState<ReadyArm | null>(null);
+  const armedAt = useRef(0);
   // A void confirm stays void (D3): dropped as soon as its scene's key moves, so a scene that comes
   // back to the same list, position and air (cut away and back) asks again rather than sending.
   useEffect(() => {
@@ -332,7 +456,10 @@ export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefine
   const pressReady = (sceneId: string, view: ReadyView) => {
     const step = readyPress(arm, sceneId, view.key, view.steps, view.confirm);
     if (step === 'none' || !onReady) return;
+    // A double click is no answer to a confirm that names our sample name.
+    if (step === 'send' && view.samples && performance.now() - armedAt.current < SAMPLE_ANSWER_MS) return;
     if (step === 'arm') {
+      armedAt.current = performance.now();
       setArm({ scene: sceneId, key: view.key });
       return;
     }
@@ -454,12 +581,17 @@ function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId:
   );
 }
 
+/** Enter held on a button presses it again and again: that is no answer to a confirm. */
+const noRepeat = (e: KeyboardEvent) => {
+  if (e.repeat && e.key === 'Enter') e.preventDefault();
+};
+
 /**
  * A scene's Ready (obs-scene-operations AC-8): "Ready" with no difference and no button; otherwise
  * "Not ready" and one button that states its list. A scene on Program or at an unknown position asks
  * for a second press, which confirms exactly that list; any change voids it and the new list shows.
  */
-export function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; armed: boolean; sending: boolean; onPress: () => void }) {
+export function ReadyLine({ view, armed, sending, off = false, onPress }: { view: ReadyView; armed: boolean; off?: boolean; sending: boolean; onPress: () => void }) {
   if (view.steps.length === 0 && !sending) {
     return (
       <div className="live-dock-ready live-dock-dim" data-testid="dock-ready" data-ready="true">
@@ -472,9 +604,12 @@ export function ReadyLine({ view, armed, sending, onPress }: { view: ReadyView; 
       <span className="live-dock-not-ready status-warn" data-testid="dock-not-ready">
         Not ready
       </span>
-      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending} data-testid="dock-ready-press">
+      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} onKeyDown={noRepeat} disabled={sending || off} data-testid="dock-ready-press">
         {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
       </button>
+      {armed && view.samples && (
+        <span className="status-warn" data-testid="dock-ready-sample">{sampleMark(view.samples[0].name)}</span>
+      )}
       {view.others && (
         <span className="live-dock-dim" data-testid="dock-ready-others">
           also {view.others.join(', ')}
@@ -588,7 +723,7 @@ export function DockCue({ cue, home, onAir, takeRefusal, row, onPress, selected 
 }
 
 /** The break deadline (K7): In 2 min, In 5 min and Set, each a whole time written to the path. */
-function DeadlineSection({ paths, value, write, now }: { paths: readonly DeadlinePath[]; value: (path: string) => unknown; write: (path: string, value: string) => void; now: number }) {
+function DeadlineSection({ paths, value, write, now, off }: { paths: readonly DeadlinePath[]; value: (path: string) => unknown; write: (path: string, value: string) => void; now: number; /** Nothing is taken yet (#4989). */ off: boolean }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   /** A refused Set: the time typed, and the value the path held then. The warning shows only while
@@ -640,17 +775,17 @@ function DeadlineSection({ paths, value, write, now }: { paths: readonly Deadlin
         ) : held === null ? 'No deadline set' : `Until ${hms(held)} · ${left === 0 ? 'reached' : `${clockText(left!)} left`}`}
       </div>
       <div className="live-dock-row">
-        <button type="button" onClick={() => put(deadlineIn(Date.now(), 2))} data-testid="dock-deadline-2">
+        <button type="button" onClick={() => put(deadlineIn(Date.now(), 2))} disabled={off} data-testid="dock-deadline-2">
           In 2 min
         </button>
-        <button type="button" onClick={() => put(deadlineIn(Date.now(), 5))} data-testid="dock-deadline-5">
+        <button type="button" onClick={() => put(deadlineIn(Date.now(), 5))} disabled={off} data-testid="dock-deadline-5">
           In 5 min
         </button>
         <input type="time" value={typed} onChange={(e) => {
             setTyped(e.target.value);
             setSkipped(null);
           }} aria-label="Deadline time" data-testid="dock-deadline-time" />
-        <button type="button" onClick={set} disabled={!/^\d{1,2}:\d{2}$/.test(typed)} data-testid="dock-deadline-set">
+        <button type="button" onClick={set} disabled={off || !/^\d{1,2}:\d{2}$/.test(typed)} data-testid="dock-deadline-set">
           Set
         </button>
       </div>

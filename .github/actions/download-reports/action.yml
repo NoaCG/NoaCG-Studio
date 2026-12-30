@@ -1,0 +1,50 @@
+name: Download this run's reports
+description: >
+  Fetch the reports that this run's shards uploaded, with `gh run download`. The library inside
+  actions/download-artifact, up to v8.0.2, stops at some zip files that are whole (unzip-stream
+  before 0.4.0): one report then failed on every try and turned a passed suite red (#5106). A shard
+  that sent no report is the caller's to notice, so finding none is not a failure here. The job
+  needs `actions: read`.
+
+inputs:
+  pattern:
+    description: Which artifacts, as a glob on their names.
+    required: true
+  path:
+    description: Where they go. Each one gets a folder with its name.
+    required: true
+  flat:
+    description: "'true' puts the files of all of them into `path` itself."
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PATTERN: ${{ inputs.pattern }}
+        TO: ${{ inputs.path }}
+        FLAT: ${{ inputs.flat }}
+      run: |
+        mkdir -p "$TO"
+        fetched="$RUNNER_TEMP/reports-$RANDOM"
+        # Three tries with a limit each, for a download that stands still. gh does not write over a
+        # file, so each try starts empty.
+        for try in 1 2 3; do
+          rm -rf "$fetched"
+          if said="$(timeout 120 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "$PATTERN" --dir "$fetched" 2>&1)"; then break; fi
+          if [[ "$said" == *"no artifact matches"* || "$said" == *"no valid artifacts found"* ]]; then
+            echo "::notice title=No reports::This run has no artifact named ${PATTERN}."
+            exit 0
+          fi
+          echo "$said"
+          if [ "$try" = 3 ]; then
+            echo "::error title=Reports not fetched::${PATTERN} could not be downloaded in three tries, so there is no verdict on the tests."
+            exit 1
+          fi
+          sleep 5
+        done
+        if [ "$FLAT" = "true" ]; then mv "$fetched"/*/* "$TO"/; else mv "$fetched"/* "$TO"/; fi
+        ls "$TO"

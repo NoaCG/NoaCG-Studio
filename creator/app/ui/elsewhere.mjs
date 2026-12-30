@@ -86,24 +86,22 @@ function drawChoice(choosing) {
   if (!choosing) return dialog.close();
   dialog.replaceChildren(
     make('div', { class: 'row' }, make('h2', {}, choosing.name), make('span', { class: 'space' }), make('button', { type: 'button', class: 'quiet', onclick: () => act('choose', null) }, 'Close')),
-    make('ul', {}, choosing.templates.map(({ at, title }) => make('li', {}, make('button', { type: 'button', onclick: () => act('choose', at) }, make('span', {}, title), make('small', {}, at))))),
+    make('ul', {}, choosing.templates.map(({ at, title }) => make('li', {}, make('button', { type: 'button', onclick: () => act('choose', at) }, make('span', {}, title), !choosing.plain && make('small', {}, at))))),
   );
   if (!dialog.open) dialog.showModal();
 }
 
-/** The way out, below "Other ways" in "Add to Studio". */
+export const kindOf = (graphic) => NAMES[graphic.elsewhere.format];
+
+/** The way out, in "Export": what is different from the way it came. */
 export async function drawWayOut(graphic) {
-  const button = by('asitcame');
-  button.hidden = !graphic?.elsewhere;
-  if (button.hidden) return;
-  const { format } = graphic.elsewhere;
-  button.querySelector('span').firstChild.textContent = `Export this ${NAMES[format]}`;
-  const small = button.querySelector('small');
-  small.textContent = '';
+  if (!graphic?.elsewhere) return;
+  by('asitcame').parentElement.querySelector('h3').textContent = kindOf(graphic);
+  by('asitwas').textContent = '';
   const how = await act('changes', graphic.name);
   if (shown !== graphic.name || !how) return;
   const { same, changed, added, removed } = how;
-  small.textContent = same ? 'As it came' : [['Changed', changed], ['New', added], ['Removed', removed]].filter(([, names]) => names.length).map(([what, names]) => `${what}: ${list(names)}`).join('. ');
+  by('asitwas').textContent = same ? 'As it came' : [['Changed', changed], ['New', added], ['Removed', removed]].filter(([, names]) => names.length).map(([what, names]) => `${what}: ${list(names)}`).join('. ');
 }
 
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */

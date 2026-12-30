@@ -7,9 +7,12 @@
  *  went missing. When neither knows of any in a published production, every graphic the heads have
  *  no word on: a renderer can keep graphics across a republish that no head remembers, and the
  *  panic control must never skip them. One a head says is off was stopped in this log already, so
- *  clearing it again would only spend the burst allowance the operator's next Takes need. */
+ *  clearing it again would only spend the burst allowance the operator's next Takes need.
+ *  `doubt`: beside all of that, the graphics a Take of this page may have put on air with no word of
+ *  it yet (#5089). They never count as known to be on, so they turn no rule above off. */
 export function allOutTargets(input: {
   local: readonly string[];
+  doubt?: readonly string[];
   /** Per graphic, whether the heads say it is on; null where the page follows no head. */
   heads: ReadonlyMap<string, boolean> | null;
   all: readonly string[];
@@ -20,8 +23,8 @@ export function allOutTargets(input: {
 }): string[] {
   const onServer = [...(input.heads ?? [])].filter(([, on]) => on).map(([graphic]) => graphic);
   const named = [...new Set([...input.local, ...onServer])];
-  const targets = named.length || !input.published ? named : [...new Set(input.all)].filter((graphic) => !input.heads?.has(graphic));
-  return targets.filter((graphic) => !input.keep?.has(graphic));
+  const unknown = named.length || !input.published ? [] : input.all.filter((graphic) => !input.heads?.has(graphic));
+  return [...new Set([...named, ...(input.doubt ?? []), ...unknown])].filter((graphic) => !input.keep?.has(graphic));
 }
 
 /** The button's words on hover: with scene graphics in the production, what the press leaves on. */

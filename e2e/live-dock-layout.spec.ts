@@ -317,6 +317,13 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await expect(press('desk')).toHaveText('Ready: Take 1');
   await agrees('0 of 3 ready · Desk: Not ready');
 
+  // Not known yet whether the show is published: Ready takes no press (#4989).
+  const know = (checking: string | null) => page.evaluate((c) => (window as unknown as { __dock: { publication: (n: unknown) => void } }).__dock.publication({ published: true, checking: c }), checking);
+  await know('Checking show');
+  await expect(press('desk')).toBeDisabled();
+  await know(null);
+  await expect(press('desk')).toBeEnabled();
+
   // Two instances of the shared link report, with their history: said, and labelled as history.
   await dockCall(page, (d) => d.report({ sh: { loaded: 2, seen: ['Desk', 'Gameplay'] } }));
   await expect(block('sh').getByTestId('dock-shared')).toContainText('Shared collection · 2 instances reporting');
@@ -557,6 +564,104 @@ test('a dock as narrow as OBS first makes it keeps every cue name, Take and Out 
   await page.setViewportSize({ width: 240, height: 800 });
   const line = await cues.first().evaluate((el) => [...el.children].map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)));
   expect(Math.max(...line) - Math.min(...line)).toBeLessThanOrEqual(2);
+});
+
+test('Update stands in one place, names its cue, and nothing it says moves a row, at any width (AC-12)', async ({ page }) => {
+  await mount(page);
+  await cut(page, { s0: 'program', s1: 'preview' });
+  const place = page.getByTestId('dock-update');
+  const press = page.getByTestId('dock-update-press');
+  const offer = (next: unknown) => page.evaluate((n) => (window as unknown as { __dock: { offerUpdate: (n: unknown) => void } }).__dock.offerUpdate(n), next);
+  const tops = () => page.getByTestId('dock-cue').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().top + scrollY));
+  const one = { graphic: 'g', cueId: 'c-s0-0', label: name40('Lower third for the guest'), says: `Name: ${'Long name '.repeat(6).trim()}`, can: true, more: 2 };
+  for (const width of [80, 120, 150, 200, 239, 240, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    await offer({ offer: null, line: null });
+    await expect(place).toContainText('No changed text to send');
+    await expect(press).toBeDisabled();
+    const before = await tops();
+    for (const next of [
+      { offer: null, none: 'A changed text waits', line: null },
+      { offer: null, none: 'Cannot see what is on air', line: null },
+      { offer: one, line: null },
+      { offer: { ...one, can: false, says: 'Place or size differs. Use the production page.' }, line: 'Not confirmed: Update, Score and clock. Look at the output.' },
+    ]) {
+      await offer(next);
+      if ('none' in next) await expect(place).toContainText(next.none!);
+      expect(await tops(), `rows at ${width} px`).toEqual(before);
+      const r = (await press.boundingBox())!;
+      expect(r.x >= 0 && r.x + r.width <= width && r.height >= 24, `Update at ${width} px`).toBe(true);
+    }
+    // The line of the last press is whole: it says where to look.
+    expect(await page.getByTestId('dock-card-line').evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `the line at ${width} px`).toBe(true);
+    await expect(press).toBeDisabled();
+  }
+  await offer({ offer: one, line: null });
+  await press.click();
+  expect(await page.evaluate(() => (window as unknown as { __dock: { updated: () => string[] } }).__dock.updated())).toEqual(['c-s0-0']);
+});
+
+test('the line about the outputs says that presses are slow unless a scene has something worse to say, and moves no button as it comes and goes, at any width (AC-13)', async ({ page }) => {
+  await mount(page);
+  await cut(page, { s0: 'program', s1: 'preview' });
+  const dock = page.getByTestId('live-dock');
+  const say = (next: unknown) => page.evaluate((n) => (window as unknown as { __dock: { outputs: (n: unknown) => void } }).__dock.outputs(n), next);
+  const tops = () => dock.locator('button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top * 10) / 10));
+  const READY = { tone: 'ok', state: 'Ready' };
+  const line = dock.locator('.live-dock-line');
+  for (const width of [80, 120, 150, 200, 240, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    await say({ late: false, noLinks: false, health: READY });
+    const rows = await tops();
+    for (const [next, shows, words] of [
+      [{ late: true, noLinks: false, health: READY }, 'dock-late', 'Commands slow'],
+      [{ late: true, noLinks: true, health: READY }, 'dock-late', 'Commands slow'],
+      [{ late: false, noLinks: true, health: READY }, 'dock-no-links', 'No links reporting for this production'],
+      [{ late: true, noLinks: false, health: { tone: 'warn', state: 'Not ready: Scorebug' } }, 'dock-health', 'Not ready: Scorebug'],
+      [{ late: true, noLinks: false, health: { tone: 'bad', state: 'Not answering' } }, 'dock-health', 'Not answering'],
+    ] as const) {
+      await say(next);
+      await expect(line.locator('[data-testid]')).toHaveCount(1);
+      await expect(line.getByTestId(shows)).toContainText(words);
+      expect(await tops(), `${words} at ${width} px`).toEqual(rows);
+      if (shows !== 'dock-late') continue;
+      // Whole, inside its place and the column, at the width OBS first makes a dock too.
+      const cutOff = await line.getByTestId(shows).evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.parentElement!.clientHeight || el.getBoundingClientRect().right > innerWidth);
+      expect(cutOff, `${width} px`).toBe(false);
+    }
+  }
+  // Without scene rows there is no line, and its place is kept.
+  await say({ late: false, noLinks: false, health: null });
+  await expect(line).toBeEmpty();
+  const bare = await tops();
+  await say({ late: true, noLinks: false, health: null });
+  await expect(line).toContainText('Commands slow');
+  expect(await tops()).toEqual(bare);
+});
+
+test('while it is not known whether the show is published, the dock says so in the line, takes nothing, can still be switched, and moves no button (#4989)', async ({ page }) => {
+  await mount(page);
+  await cut(page, { s0: 'program', s1: 'preview' });
+  const dock = page.getByTestId('live-dock');
+  const line = dock.locator('.live-dock-line');
+  const know = (next: { published: boolean; checking: string | null }) => page.evaluate((n) => (window as unknown as { __dock: { publication: (n: unknown) => void } }).__dock.publication(n), next);
+  const tops = () => dock.locator('button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top * 10) / 10));
+  for (const width of [80, 120, 150, 200, 240, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    await know({ published: false, checking: null });
+    const at = await tops();
+    await expect(dock.getByTestId('dock-unpublished')).toHaveText('Not published');
+    for (const words of ['Checking show', 'Opening show']) {
+      await know({ published: false, checking: words });
+      await expect(line.getByTestId('dock-checking')).toHaveText(words);
+      await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
+      await expect(dock.getByTestId('dock-take').first()).toBeDisabled();
+      await expect(dock.getByTestId('dock-switch-open')).toBeEnabled();
+      expect(await tops(), `${words} at ${width} px`).toEqual(at);
+      const cutOff = await line.getByTestId('dock-checking').evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.parentElement!.clientHeight);
+      expect(cutOff, `${words} at ${width} px`).toBe(false);
+    }
+  }
 });
 
 test('obs-overlay-default AC-8: without scenes the dock shows the rundown as one Overlay block, each graphic cue with its own Take and Out, inside 300 px', async ({ page }) => {

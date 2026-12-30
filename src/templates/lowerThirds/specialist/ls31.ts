@@ -13,7 +13,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 import { sampleName } from '../../shared/sampleNames';
 
@@ -140,7 +140,9 @@ ${slot(o, 1, 'lower-third-title')}${handleRow}
                                                 takes the outline with the text */
   opacity: 0.92;                    /* the outline reads as a hairline, not a border */
   white-space: nowrap;              /* an address never breaks mid-word */
-}`,
+}
+
+${emptiedLinesCss(['.lower-third-handles'])}`,
       hasAccent: true,
     };
   },

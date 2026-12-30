@@ -85,7 +85,7 @@ export function nativeValue(pose: RenderedPart['appearance'], owner: string, key
   const unit = pose?.unit ?? 1;
   if (channel === 'xPercent' || channel === 'yPercent') {
     const size = pose?.size?.[channel === 'xPercent' ? 0 : 1] ?? 0;
-    if (!(size > 0)) throw new Error(`${owner} has no ${channel === 'xPercent' ? 'width' : 'height'} to measure its ${channel} offset against. Its source is preserved.`);
+    if (!(size > 0)) throw new Error(`${owner} has no ${channel === 'xPercent' ? 'width' : 'height'} to measure its ${channel} offset against. The graphic stays as it is.`);
     return current + (value - before) * unit * 100 / size;
   }
   return key === 'x' || key === 'y' ? current + (value - before) * unit : key === 'rotation' ? current + value - before : before === 0 ? value : current * value / before;
@@ -121,7 +121,7 @@ export function transformOperations(data: AnimData | null, selector: string, own
   }
   const shared = operations.filter(operation => operation.property === 'scale');
   if (shared.length && (shared.length < 2 || Math.abs(shared[0].value - shared[1].value) > 1e-6 * Math.max(1, Math.abs(shared[0].value)))) {
-    throw new Error(`Scale X and Y share one scale track on ${owner}. Keep them linked to key it. Its source is preserved.`);
+    throw new Error(`Scale X and Y share one scale track on ${owner}. Keep them linked to key it. The graphic stays as it is.`);
   }
   const keyed: EditorOperation[] = operations.filter(operation => operation !== shared[1]);
   return Object.keys(unarmed).length ? [...keyed, { kind: 'base.set', selector, values: unarmed }] : keyed;
@@ -189,7 +189,7 @@ export function arrangementTargets(template: SpxTemplate, parts: RenderedPart[],
     if (matches.length !== 1 || !part) throw new Error(selector + ' has no uniquely measured artwork. Inspect it again.');
     requireCurrentPose(part.appearance, time, revision, cue);
     // Validate every target, including a distribution endpoint which will stay still.
-    try { baseValues(template, selector); invert(part.parent ?? [1, 0, 0, 1], 'This parent transform is singular. Restore a nonzero parent scale first.'); }
+    try { baseValues(template, selector); invert(part.parent ?? [1, 0, 0, 1], 'The artwork around this is scaled to nothing. Give it a scale above 0 first.'); }
     catch (cause) { throw Object.assign(new Error(selector + ': ' + (cause instanceof Error ? cause.message : String(cause))), { cause }); }
     return part;
   });

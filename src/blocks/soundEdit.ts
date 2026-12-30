@@ -51,7 +51,7 @@ export function soundTargets(template: SpxTemplate): SoundTarget[] {
 /** One bounded edit, including an optional imported asset, is one undo transaction. */
 export function applySound(template: SpxTemplate, operation: SoundOperation): SpxTemplate {
   const data = editableData(template.js);
-  if (!data) throw new Error('Sounds need editable animation data. This graphic’s source is preserved.');
+  if (!data) throw new Error('Sounds cannot be added here, because the editor does not know all of this graphic’s animation.');
   const binding = bindings(data).find(target => target.key === operation.target);
   if (!binding) throw new Error('This move changed. Choose it again.');
   let next = template;
@@ -81,6 +81,6 @@ export function applySound(template: SpxTemplate, operation: SoundOperation): Sp
     if (edge.sound && step?.sound?.mode === 'loop') throw new Error('Remove the incoming transition sound before attaching a state loop.');
   }
   const js = writeAnimData(next.js, data);
-  if (!js) throw new Error('This graphic has custom animation code. Its source is preserved.');
+  if (!js) throw new Error('This graphic moves with its own code, so this cannot be edited here. The graphic stays as it is.');
   return { ...next, js };
 }

@@ -37,8 +37,8 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { findHeld, heldReader, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
-import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
+import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedAsRead, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
+import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
@@ -808,6 +808,8 @@ const nowIso = () => new Date().toISOString();
 const BACKFILL_TS = '1970-01-01T00:00:00.000Z';
 
 function notifyDataChanged(teamOnly = false): void {
+  // A production being built is nobody's to see yet (`buildShow`).
+  if (isBuildingApart()) return;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: { teamOnly } } : undefined));
   }
@@ -826,10 +828,13 @@ function notifyDataChanged(teamOnly = false): void {
 function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText }): string | null {
   if (!canAuthorAccount()) return 'Account editing is paused. Sign in again; pending work is preserved.';
   const personal: Show[] = [];
+  const stored = storedAsRead(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]', readShow);
   for (const show of list) {
-    // W11 (interaction phase 6): no write leaves a hidden word on a cue carrying its question's
-    // words, whichever writer put it there (a press, a paste of an earlier copy, a duplicate, an
-    // edit). A no-op for a production with no hidden words.
+    const untouched = show.teamId ? undefined : stored(show);
+    if (untouched) { personal.push(untouched); continue; }
+    // W11 (interaction phase 6): no production a save changes or adds keeps a hidden word on a cue
+    // carrying its question's words, whichever writer put it there (a press, a paste of an earlier
+    // copy, a duplicate, an edit). A no-op for a production with no hidden words.
     if (!show.deleted) scrubAudienceCues(show);
     if (show.teamId) writeTeamShow(show, draft?.showId === show.id ? draft.text : undefined);
     else personal.push(show);
@@ -838,7 +843,7 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
   if (shadowed.size > 0) {
     const present = new Set(personal.map((s) => s.id));
     for (const hidden of loadAllShows()) {
-      if (shadowed.has(hidden.id) && !present.has(hidden.id)) personal.push(hidden);
+      if (shadowed.has(hidden.id) && !present.has(hidden.id)) personal.push(stored(hidden) ?? hidden);
     }
   }
   return storePersonal(() => writeHeld(SHOWS_KEY, personal));
@@ -887,7 +892,15 @@ function storePersonal(write: () => DurableValue): string | null {
 
 /** The read shape every stored list takes: the format stamp, and a stable sync timestamp. */
 export function readShape(list: Show[]): Show[] {
-  return list.map((s) => ({ ...s, version: 2 as const, updatedAt: s.updatedAt || BACKFILL_TS }));
+  return list.map(readShow);
+}
+const readShow = (s: Show): Show => ({ ...s, version: 2 as const, updatedAt: s.updatedAt || BACKFILL_TS });
+
+/** The first production of a stored `list` that `wanted` accepts, put into the read shape in its place, to
+ *  be edited there. The others stay as they are stored: this save does not change them. */
+function shapeOne(list: Show[], wanted: (show: Show) => boolean): Show | undefined {
+  const at = list.findIndex((show) => !!show && wanted(show));
+  return at < 0 ? undefined : (list[at] = readShow(list[at]));
 }
 
 /** All PERSONAL shows INCLUDING tombstones — for the sync engine, which must never see a team
@@ -1042,9 +1055,41 @@ export function createShowNamedChecked(name: string): { show: Show; error: strin
     outputSetup: { v: 1, destinations: [] },
     updatedAt: nowIso(),
   };
-  const all = loadAllShows();
-  all.push(show);
-  return { show, error: saveAll(all) };
+  if (!canAuthorAccount()) return { show, error: 'Account editing is paused. Sign in again; pending work is preserved.' };
+  // The others as they are stored, not in the shape they are read in: a save counts a record that
+  // differs as edited, and would put this tab's copy of it over another tab's edit (#5012).
+  const all = readRecords(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]');
+  return { show, error: storePersonal(() => writeHeld(SHOWS_KEY, [...all, show])) };
+}
+
+/**
+ * A new production made in many edits (a kit, a pack), finished before it is stored: `fill` is given
+ * its id and edits it with the ordinary functions of this module, synchronously. Store the answer with
+ * `addBuiltShow`. What `fill` throws comes through, and nothing was stored.
+ */
+export function buildShow(name: string, fill: (showId: string) => void): Show {
+  return buildApart(SHOWS_KEY, () => {
+    const { show, error } = createShowNamedChecked(name);
+    if (error) throw new Error(error);
+    fill(show.id);
+    const built = editable(show.id);
+    if (!built) throw new Error('The production could not be read back.');
+    return built;
+  });
+}
+
+/** Store a production `buildShow` made, in one write onto the list as the database holds it then. Run
+ *  it inside `keptWrite` to learn whether the storage took it. */
+export function addBuiltShow(show: Show): { error: string | null } {
+  const stored = heldReader(SHOWS_KEY);
+  const withShow = (current: DurableValue | null) => writeHeld(SHOWS_KEY, [...stored<Show[]>(current ?? '[]'), show]);
+  try {
+    rebasedDurableSet(SHOWS_KEY, withShow(durable.getItem(SHOWS_KEY)), (current) => ({ value: withShow(current) }));
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  notifyDataChanged();
+  return { error: null };
 }
 
 /** A copy of a production as a record of its own: a new id, unpublished and in no team. Internal
@@ -1639,13 +1684,15 @@ function patchShowChecked(
   }
   const mutateOptimistic = mutate;
   // Taken before the write below is held, so it still knows the list this edit was made from.
-  const stored = heldReader(SHOWS_KEY);
+  const stored = heldReader(SHOWS_KEY), edited = storedCopy(show);
   rebasedDurableSet(SHOWS_KEY, withPersonal(show), (current, previousCommit) => {
     const raw = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
-    const list = readShape(raw);
-    const fresh = list.find((s) => s.id === showId && !s.deleted);
+    const fresh = shapeOne(raw, (s) => s.id === showId && !s.deleted);
     if (!fresh) return { refused: 'This production was removed in another tab.' };
+    // Another tab stored this very edit from this page's closing note (./closingSaves.ts), and the page
+    // went on after all: made again, a cue it adds would be there twice (#5032).
+    if (!draft && sameStored(fresh, edited)) return { value: current! };
     const confirmed = draftOptions?.expectedPredecessor;
     const expected = confirmed !== undefined
       ? previousCommit?.revision === confirmed ? cueFieldsKey(previousCommit.text) : null
@@ -1656,7 +1703,7 @@ function patchShowChecked(
       : mutateOptimistic;
     const refusal = storedPatch(mutate, write, typedWrite, controlWrite)(fresh, at, from);
     if (refusal) return { refused: refusal };
-    return { value: writeHeld(SHOWS_KEY, list) };
+    return { value: writeHeld(SHOWS_KEY, raw) };
   }, {
     validateStored: !!draftOptions?.committedPredecessor,
     cueCommit: draft && draftOptions?.commit && draftText ? {
@@ -1745,6 +1792,9 @@ function seedPlayoutValues(item: PlayoutItem): Record<string, string> {
   return values;
 }
 
+/** What a new cue starts with, over its source's defaults. */
+interface CueSeed { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; accentColor?: string; stagedFrom?: MessageReceipt }
+
 /** Append a cue for a pool graphic - or for a playout item, which the same id space names.
  *  `seed` prefills label/values (e.g. from a ControlEntry - a starting point only; the cue owns
  *  its values from here on). An append never lands in a folder. `after` puts it right after that
@@ -1753,7 +1803,7 @@ function seedPlayoutValues(item: PlayoutItem): Record<string, string> {
 export function addShowCue(
   showId: string,
   sourceId: string,
-  seed?: { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; accentColor?: string; stagedFrom?: MessageReceipt },
+  seed?: CueSeed,
   after?: string,
   into?: string,
 ): { shows: Show[]; cueId: string | null; error: string | null } {
@@ -1761,35 +1811,58 @@ export function addShowCue(
   const id = uuid();
   // A prepared message checks the binding rule against the stored record too (rebased).
   const { shows, error } = patchShowChecked(showId, (show) => {
-    const source = show.graphics.find((g) => g.id === sourceId);
-    const item = source ? null : (show.playoutItems?.find((i) => i.id === sourceId) ?? null);
-    // A prepare whose graphic went in another tab is refused, so nothing is marked used.
-    if (!source && !item) return seed?.stagedFrom ? 'This graphic was removed.' : false;
-    const refused = source && boundMessageField(show, source, seed?.stagedFrom);
-    if (refused) return refused;
-    const cue: ShowCue = {
-      id,
-      sourceId,
-      ...(item ? { source: cueSourceOf(item) } : {}),
-      label: seed?.label?.trim() || (source ? source.name : item!.name),
-      values: { ...(source ? seedValues(source.template.fields) : seedPlayoutValues(item!)), ...(seed?.values ?? {}) },
-      ...(seed?.note ? { note: seed.note } : {}),
-      ...(accentColor(seed?.accentColor) ? { accentColor: accentColor(seed?.accentColor) } : {}),
-      // A duplicated server cue plays its clip the same way: the copy is of the cue, settings too.
-      ...(item && seed?.playback && Object.keys(seed.playback).length ? { playback: { ...seed.playback } } : {}),
-      // A duplicated timed graphic cue keeps its timing, as a copied one does (model/cueClipboard.ts).
-      ...(!item && seed?.auto ? { auto: { ...seed.auto } } : {}),
-      ...(!item && seed?.stagedFrom ? { stagedFrom: { ...seed.stagedFrom, fields: [...seed.stagedFrom.fields] } } : {}),
-    };
-    const intoRefused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
-    if (intoRefused) return intoRefused;
-    // After `after`, in its folder, so the folder's run goes on through the copy; else at the end.
-    show.cues = after === undefined || into !== undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
-    if (into !== undefined) landNewCueInto(show, [id], into);
-    cueId = cue.id;
-    return true;
+    const added = putNewCue(show, id, sourceId, seed, after, into);
+    if (added === true) cueId = id;
+    return added;
   }, Boolean(seed?.stagedFrom));
   return { shows, cueId, error };
+}
+
+/** addShowCue for several cues of one source, all in one save or none. With a save per cue, a library
+ *  stored as text was held in memory whole once per cue until the last one was made (#5011). */
+export function addShowCues(showId: string, sourceId: string, seeds: Pick<CueSeed, 'label' | 'values'>[], into?: string): { shows: Show[]; error: string | null } {
+  const ids = seeds.map(() => uuid());
+  return patchShowChecked(showId, (show) => {
+    let changed = false;
+    for (const [i, seed] of seeds.entries()) {
+      const added = putNewCue(show, ids[i], sourceId, seed, undefined, into);
+      if (typeof added === 'string') return added;
+      changed ||= added;
+    }
+    return changed;
+  });
+}
+
+/** Put one new cue in `show`: whether it did, or why it may not. */
+function putNewCue(show: Show, id: string, sourceId: string, seed: CueSeed | undefined, after: string | undefined, into: string | undefined): boolean | string {
+  // There already: another tab stored it from this page's closing note, with later edits too (#5032).
+  if (show.cues?.some((cue) => cue.id === id)) return false;
+  const source = show.graphics.find((g) => g.id === sourceId);
+  const item = source ? null : (show.playoutItems?.find((i) => i.id === sourceId) ?? null);
+  // A prepare whose graphic went in another tab is refused, so nothing is marked used.
+  if (!source && !item) return seed?.stagedFrom ? 'This graphic was removed.' : false;
+  const refused = source && boundMessageField(show, source, seed?.stagedFrom);
+  if (refused) return refused;
+  const cue: ShowCue = {
+    id,
+    sourceId,
+    ...(item ? { source: cueSourceOf(item) } : {}),
+    label: seed?.label?.trim() || (source ? source.name : item!.name),
+    values: { ...(source ? seedValues(source.template.fields) : seedPlayoutValues(item!)), ...(seed?.values ?? {}) },
+    ...(seed?.note ? { note: seed.note } : {}),
+    ...(accentColor(seed?.accentColor) ? { accentColor: accentColor(seed?.accentColor) } : {}),
+    // A duplicated server cue plays its clip the same way: the copy is of the cue, settings too.
+    ...(item && seed?.playback && Object.keys(seed.playback).length ? { playback: { ...seed.playback } } : {}),
+    // A duplicated timed graphic cue keeps its timing, as a copied one does (model/cueClipboard.ts).
+    ...(!item && seed?.auto ? { auto: { ...seed.auto } } : {}),
+    ...(!item && seed?.stagedFrom ? { stagedFrom: { ...seed.stagedFrom, fields: [...seed.stagedFrom.fields] } } : {}),
+  };
+  const intoRefused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
+  if (intoRefused) return intoRefused;
+  // After `after`, in its folder, so the folder's run goes on through the copy; else at the end.
+  show.cues = after === undefined || into !== undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
+  if (into !== undefined) landNewCueInto(show, [id], into);
+  return true;
 }
 
 /** Append a control cue holding `control`: no graphic and no server item. `after` puts it right
@@ -2427,6 +2500,8 @@ export async function recoverPersonalCueDraft(
   showId: string,
   edit: OwedCueEdit & { commit: DraftCommitId },
   stillOwed: () => boolean,
+  /** Told inside the transaction, before it commits, what this write moves the cue's text from and to. */
+  writing?: (from: CueFields, to: CueFields) => void,
 ): Promise<{ settled: boolean; change?: { before: RundownSlice; after: RundownSlice }; error?: string }> {
   let change: { before: RundownSlice; after: RundownSlice } | undefined;
   const stored = heldReader(SHOWS_KEY);
@@ -2435,13 +2510,13 @@ export async function recoverPersonalCueDraft(
     if (prior && prior.revision >= edit.commit.revision) return { unchanged: true };
     const raw = stored<Show[]>(bytes ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
-    const list = readShape(raw);
-    const current = list.find(show => show.id === showId && !show.deleted && !show.teamId);
+    const current = shapeOne(raw, show => show.id === showId && !show.deleted && !show.teamId);
     const cue = current?.cues?.find(candidate => candidate.id === edit.cueId);
     if (!current || !cue) return { unchanged: true };
     const fields = recoveredCueFields(edit, prior, cueFieldsKey(cue), cueFieldsKey);
     if (!fields) return { unchanged: true };
     const before = rundownSlice(current);
+    const from: CueFields = { label: cue.label, note: cue.note ?? null, values: { ...cue.values } };
     const refused = storedPatch(show => {
       const target = show.cues?.find(candidate => candidate.id === edit.cueId);
       return target ? patchCueFields(show, target, fields) : 'This cue was removed.';
@@ -2450,10 +2525,10 @@ export async function recoverPersonalCueDraft(
     const saved = current.cues?.find(candidate => candidate.id === edit.cueId);
     if (!saved) return { refused: 'This cue was removed.' };
     change = { before, after: rundownSlice(current) };
-    return { value: writeHeld(SHOWS_KEY, list), receipt: {
-      cueId: saved.id, revision: edit.commit.revision, submitted: fields,
-      text: { label: saved.label, note: saved.note ?? null, values: saved.values },
-    } };
+    const text: CueFields = { label: saved.label, note: saved.note ?? null, values: saved.values };
+    const value = writeHeld(SHOWS_KEY, raw);
+    writing?.(from, text);
+    return { value, receipt: { cueId: saved.id, revision: edit.commit.revision, submitted: fields, text } };
   }, stillOwed, { showId, stream: edit.commit.stream });
   if (result.status === 'saved') return { settled: true, change };
   return { settled: false, error: result.error ?? undefined };
@@ -3520,12 +3595,12 @@ export function connectMoreGraphics(showId: string, sourceId: string, entries: B
 
 /** Connect every graphic of a list to a new source, or none ("Make my sheet"). `agrees` makes the list
  *  again from the production as it is stored at the write, and refuses another one. */
-export function connectNewSheet(showId: string, source: FileShowSource, entries: BindingEntry[], agrees: (show: Show) => boolean): { shows: Show[]; error: string | null } {
+export function connectNewSheet(showId: string, source: FileShowSource | SheetShowSource, entries: BindingEntry[], agrees: (show: Show) => boolean): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     if (!agrees(show)) return 'The production has changed.';
     show.sources = [...(show.sources ?? []), source];
     const { changed, refused } = applyBindings(show, entries);
-    return refused.length > 0 ? 'Some fields cannot follow a file.' : changed;
+    return refused.length > 0 ? 'Some fields cannot be connected.' : changed;
   }, true);
 }
 
@@ -4372,6 +4447,13 @@ export function moveShowGraphic(showId: string, graphicId: string, dir: -1 | 1):
   return all.filter((s) => !s.deleted);
 }
 
+/** The production is not published any more. The audience pair stays: the join and presenter links are the
+ *  same ones the next publish reads back. */
+export function clearShowPublication(showId: string): Show[] {
+  setShowHostedSlug(showId, undefined);
+  return setShowOutputSlug(showId, undefined);
+}
+
 /** Record (or clear, with undefined) a show's hosted control slug after (un)publishing. */
 export function setShowHostedSlug(showId: string, slug: string | undefined): Show[] {
   const all = readEditable();
@@ -4404,7 +4486,7 @@ export function deleteShow(showId: string): Show[] {
 }
 
 /** Make a stored production the tombstone `deleteShow` leaves. */
-export function buryShow(show: Show): void {
+function buryShow(show: Show): void {
   show.deleted = true;
   show.graphics = [];
   show.updatedAt = nowIso();

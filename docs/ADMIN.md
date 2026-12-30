@@ -404,6 +404,18 @@ Opted-out/self-hosted users and local preview/export activity are incomplete. Ex
 successful downloads; export failure rates are not tracked. Do not sum Lite and gateway costs
 without reconciling their accounting boundaries. Missing data or a query failure is not zero.
 
+Downloads per version are kept per day in `release_downloads` (migration 0209) by the hourly
+`/api/render/downloads`. They count downloads, not people or use.
+- **NoaCG Creator and NoaCG Bridge:** GitHub's total per file. What one day added is the difference
+  between two days; the first day a file is counted holds everything before it, a total lower than
+  the day before means the file was replaced, and a withdrawn file keeps its last row.
+- **The command line tool:** npm's count of the last seven days per version, and of each day for all
+  versions. It includes automatic installs, mirrors that copy each new version and our own runs.
+  The weekly rows overlap: do not add them up or subtract them.
+- **The Claude Code and Codex plugins:** nobody counts their installs. They are fetched straight
+  from the repository, whose clone count is mostly automated. Part of their use shows in the
+  command line tool's count, because they fetch it from npm when it is not installed.
+
 ## 7. Migrations
 
 Keep the deployed schema and its history: 0017 admin roles/audit, 0018 entitlements, 0019 system

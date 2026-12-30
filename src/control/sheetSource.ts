@@ -21,7 +21,8 @@
 // operator's ± on a connected value holds until that cell changes (sheet D4), and Resume after a
 // Pause writes only cells that changed while paused. A failed read writes nothing; a valid list
 // read with no rows writes "" (it clears the field on air); a missing keyed row writes nothing
-// and says so.
+// and says so. A graphic whose name changes while a cell of it is broken takes nothing of the read
+// (./wholeGraphic.ts).
 //
 // One active reader per source: a lease in this browser's storage, renewed with every read. A
 // second tab shows the owner's status and does not read. An answer that arrives after the lease
@@ -36,6 +37,7 @@
 import { fillList, STARTER_HEADERS, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
 import { isTableSheet, tableCells, type TableCell } from './sheetTable.js';
 import { parseDelimited } from '../model/csv.js';
+import { namesNote, shownKey, waitingGraphics, waitingWords, type FollowedGraphic, type Waiting } from './wholeGraphic.js';
 import { isSourcePath, mergePatch, patchForPath, sourcePrefix, type JsonObject, type OfferedValue } from '../model/productionData.js';
 
 export { isSourcePath, sourceIdOf, sourcePaths, sourcePrefix } from '../model/productionData.js';
@@ -267,6 +269,8 @@ export interface SheetContent {
   /** Leaves the tab names but gives no one value (on two rows, or a cell without a value): said once
    *  in `problems`, never again as missing. */
   held?: string[];
+  /** Why a held leaf has no value, for the line that names the cell a graphic waits for. */
+  why?: Record<string, string>;
   /** A valid read with no rows. */
   empty: boolean;
   /** Keyed by the data template's Field ID, so each key names a field of the graphic. */
@@ -499,12 +503,14 @@ function tableValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   const leaves: Record<string, string> = {};
   const labels: Record<string, string> = {};
   const held: string[] = [];
+  const why: Record<string, string> = {};
   const problems: string[] = [];
   const unread: FailedCell[] = [];
   for (const [key, [cell, again]] of at) {
     const by = lost.get(`${cell.row}:${cell.col}`);
     if (again || by) {
       held.push(`values.${key}`);
+      why[`values.${key}`] = again ? `${cell.label} (twice)` : `${cellName(cell)} (${by!.why})`;
       if (again) problems.push(`${cell.label} is in ${cellName(cell)} and ${cellName(again)}, so it keeps its value`);
       else unread.push({ row: cell.row, col: cell.col, by: by! });
       continue;
@@ -516,7 +522,7 @@ function tableValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   for (const c of noValue) if (c.col === 0 || !cells.some((o) => o.row === c.row)) unread.push({ row: c.row, col: c.col, by: c });
   if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? 'its field keeps what it has' : 'their fields keep what they have'}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, held, byFieldId: false };
+  return { leaves, labels, preview, problems, held, why, byFieldId: false };
 }
 
 /**
@@ -571,14 +577,17 @@ function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   const leaves: Record<string, string> = {};
   const labels: Record<string, string> = {};
   const held: string[] = [];
+  const why: Record<string, string> = {};
   for (const [key, { rows: at, value, label, lost: cell }] of seen) {
     if (at.length > 1) {
       problems.push(`${key} is on rows ${at.join(' and ')}, so it keeps its value`);
+      why[`values.${key}`] = `${key} (twice)`;
       held.push(`values.${key}`);
       continue;
     }
     if (cell) {
       unread.push({ row: at[0] - 1, col: valueAt, by: cell });
+      why[`values.${key}`] = `${cellName({ row: at[0] - 1, col: valueAt })} (${cell.why})`;
       held.push(`values.${key}`);
       continue;
     }
@@ -587,7 +596,7 @@ function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   }
   if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? 'its field keeps what it has' : 'their fields keep what they have'}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, held, byFieldId: template };
+  return { leaves, labels, preview, problems, held, why, byFieldId: template };
 }
 
 /** The followed values a tab cannot give (`missing`, by name) or gives empty (`blank`), and how many are
@@ -672,6 +681,9 @@ export interface SheetStatus {
   /** What the operator can pick from the last good read (obs-scenes OS5b: a bracket's matches),
    *  shared with every tab through the lease. Absent for every other source. */
   choices?: { id: string; label: string }[];
+  /** The graphics that keep their old values whole at the last good read (./wholeGraphic.ts), and
+   *  what waits for them. Absent when none does. */
+  waiting?: Waiting;
   /** Published only: whether the server reads this source once every page is closed. Absent
    *  when unpublished, where nothing reads with the page closed. */
   closedPage?: boolean;
@@ -766,6 +778,12 @@ export interface SheetReaderOptions {
   /** The text in the form the fields connected to a path take it, or null when one cannot hold
    *  it; absent, every text is written as it is. */
   accept?: (path: string, text: string) => string | null;
+  /** The graphics that follow this source, so that one with a broken cell can wait whole. */
+  graphics?: () => FollowedGraphic[];
+  /** What the production's data shows now, by path; null while this page has not read it. */
+  shown?: () => ((path: string) => string | undefined) | null;
+  /** Read that data anew: asked while a graphic waits, since another page may have let it go. */
+  readShown?: () => Promise<unknown>;
   paused: () => boolean;
   /** The writer behind this browser's own lease (productionDataSession.applySourcePatch): true when
    *  the write landed, false when nothing did, or the paths it left out while the rest landed. */
@@ -818,6 +836,21 @@ export function missedStatus(before: SheetStatus, read: { error: string; fix: st
   };
 }
 
+/** The first cell of the hidden tab in the file with a show's cues (./cueBook.ts). */
+export const CUES_MARK = 'NoaCG cues';
+
+/**
+ * The values a read did not bring, in words, `missing` by name: a line each, or one for a linked file without
+ * most of them (#4829), which is another file or one whose names were changed. Only the words differ.
+ */
+function missingWords(missing: readonly string[], source: { sourceId: string; shape: SheetShape; connected: ReadonlySet<string> }): string[] {
+  const of = source.shape === 'values' ? [...source.connected].filter((p) => p.startsWith(`${sourcePrefix(source.sourceId, 'file')}.`)).length : 0;
+  if (of > 0 && missing.length >= 3 && missing.length * 2 > of) {
+    return [`${missing.length} of the ${of} values the graphics follow are not in this file, such as “${missing[0]}”, so they keep what they have. If it is another file, save the right one here again. If names were changed in it, change them back`];
+  }
+  return missing.map((name) => `${name} is missing from the tab, so it keeps its value`);
+}
+
 /** A good read: checked now, changed now only when the tab's content moved, and what it could
  *  not use said plainly. Clears stale, even when nothing changed. */
 export function readStatus(
@@ -826,12 +859,16 @@ export function readStatus(
   writes: Pick<ReturnType<typeof sheetWrites>, 'missing' | 'unfit'>,
   now: number,
   reader: SheetStatus['reader'],
+  source: Parameters<typeof missingWords>[1],
 ): { status: SheetStatus; fingerprint: string } {
   const fingerprint = JSON.stringify(content.leaves);
+  const missing = missingWords(writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => leaf.replace(/^values\./, '')), source);
+  // The page shows the first few, so what says the most comes first.
   const problems = [
-    ...content.problems,
-    ...writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => `${leaf.replace(/^values\./, '')} is missing from the tab, so it keeps its value`),
+    ...(missing.length === 1 ? missing : []),
     ...writes.unfit.map((leaf) => `${leaf.replace(/^values\./, '')} holds “${content.leaves[leaf]}”, which not every field connected to it can show, so it keeps its value`),
+    ...content.problems,
+    ...(missing.length === 1 ? [] : missing),
   ];
   const status: SheetStatus = {
     ...initialStatus(reader),
@@ -845,11 +882,26 @@ export function readStatus(
 }
 
 /**
+ * What waited is all on screen (the operator pressed "Show the new values"): it counts as written, so a
+ * value the operator changes afterwards holds until its cell changes, through a pause as well. A reader that did not know
+ * the screen may have held what was there already: that is no press, and nothing is remembered of it.
+ */
+function letThrough(held: SheetReadState, shown: ((path: string) => string | undefined) | undefined): SheetReadState {
+  const { waiting, ...status } = held.status;
+  if (!waiting || !shown || Object.keys(waiting.writes).length === 0 || Object.entries(waiting.writes).some(([path, text]) => shown(path) !== text)) return held;
+  const said = new Set(waitingWords(waiting));
+  const quiet = { ...status, problems: status.problems.filter((p) => !said.has(p)) };
+  if (waiting.blind) return { ...held, status: quiet };
+  const notes = Object.fromEntries(waiting.graphics.filter((w) => w.lost).map((w) => [shownKey(w.graphic), namesNote(w)]));
+  return { ...held, snapshot: { ...held.snapshot, ...waiting.writes, ...notes }, status: quiet };
+}
+
+/**
  * What one read comes to, for the browser reader and the server tick alike: the state to keep and
  * the changed paths as text by path. A failed read keeps the snapshot and counts a miss.
  */
 export function nextReadState(
-  held: SheetReadState,
+  before: SheetReadState,
   result: SourceRead,
   source: {
     sourceId: string;
@@ -857,10 +909,13 @@ export function nextReadState(
     connected: ReadonlySet<string>;
     accept?: (path: string, text: string) => string | null;
     project?: SourceProject;
+    graphics?: readonly FollowedGraphic[];
+    shown?: (path: string) => string | undefined;
   },
   now: number,
   reader: SheetStatus['reader'],
 ): { next: SheetReadState; writes: Record<string, string> } {
+  const held = letThrough(before, source.shown);
   if (!result.ok) return { next: { ...held, status: missedStatus(held.status, result, now, reader) }, writes: {} };
   if ('payload' in result) {
     if (!source.project) return { next: { ...held, status: missedStatus(held.status, { error: 'this source is not read here', fix: 'Connect it again.' }, now, reader) }, writes: {} };
@@ -868,10 +923,51 @@ export function nextReadState(
   }
   const content = sheetContent(source.shape, result.rows, result.noValue, result.blanks);
   const written = sheetWrites(source.sourceId, content, source.connected, held.snapshot, source.accept);
-  const { status, fingerprint } = readStatus(held, content, written, now, reader);
+  const whole = source.shape === 'values' && source.graphics ? wholeGraphics(held, content, written, source.graphics, source) : null;
+  const { status, fingerprint } = readStatus(held, content, written, now, reader, source);
+  // The cues file has a hidden tab of the live file's name, so it is read here: what it holds is no value.
+  if (source.shape === 'values' && result.rows[0]?.[0] === CUES_MARK && [...source.connected].some((p) => p.startsWith(`${sourcePrefix(source.sourceId, 'file')}.`))) {
+    status.problems = ['This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values'];
+  }
+  if (whole?.waiting) {
+    status.waiting = whole.waiting;
+    status.problems = [...waitingWords(whole.waiting), ...status.problems];
+  }
+  const snapshot = whole ? whole.snapshot : written.snapshot;
   const writes: Record<string, string> = {};
-  for (const [path, text] of Object.entries(written.snapshot)) if (held.snapshot[path] !== text) writes[path] = text;
-  return { next: { snapshot: written.snapshot, content: fingerprint, status }, writes };
+  for (const [path, text] of Object.entries(snapshot)) if (!isMemoryKey(path) && held.snapshot[path] !== text) writes[path] = text;
+  return { next: { snapshot, content: fingerprint, status }, writes };
+}
+
+/** What a read of named values keeps back for the graphics that wait (./wholeGraphic.ts), and the
+ *  snapshot without it. */
+function wholeGraphics(
+  held: SheetReadState,
+  content: SheetContent,
+  written: ReturnType<typeof sheetWrites>,
+  graphics: readonly FollowedGraphic[],
+  source: { sourceId: string; connected: ReadonlySet<string>; shown?: (path: string) => string | undefined },
+): { waiting: Waiting | null; snapshot: Record<string, string> } {
+  const leafOf = (path: string) => path.split('.').slice(2).join('.');
+  const none = new Set([...written.missing, ...written.unfit]);
+  const read: Record<string, string> = {};
+  for (const [path, text] of Object.entries(written.snapshot)) if (!none.has(leafOf(path))) read[path] = text;
+  const nameOf = (path: string) => leafOf(path).replace(/^values\./, '');
+  const { waiting, keep, memory } = waitingGraphics({
+    graphics,
+    read,
+    cause: (path) => content.why?.[leafOf(path)] ?? `${nameOf(path)} (${content.leaves[leafOf(path)] === undefined ? 'missing' : `“${content.leaves[leafOf(path)].slice(0, 20)}”`})`,
+    nameOf,
+    snapshot: held.snapshot,
+    shown: source.shown,
+    before: held.status.waiting,
+  });
+  const snapshot: Record<string, string> = { ...memory };
+  for (const [path, text] of Object.entries(written.snapshot)) {
+    const kept = keep.has(path) ? held.snapshot[path] : text;
+    if (kept !== undefined) snapshot[path] = kept;
+  }
+  return { waiting, snapshot };
 }
 
 /**
@@ -919,7 +1015,7 @@ function projectedState(
 }
 
 /** Text by path as one merge patch. */
-function patchOf(writes: Record<string, string>): JsonObject {
+export function patchOf(writes: Record<string, string>): JsonObject {
   let patch: JsonObject = {};
   for (const [path, text] of Object.entries(writes)) {
     const one = patchForPath(path, text);
@@ -1001,6 +1097,9 @@ function localLeaseDoor(o: SheetReaderOptions, alive: () => boolean): SheetLease
     },
   };
 }
+
+/** How long a read waits for `readShown` before it goes with what the page holds. */
+const SHOWN_WAIT_MS = 3000;
 
 export function createSheetReader(o: SheetReaderOptions): SheetReader {
   const { io } = o;
@@ -1126,7 +1225,14 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
       return;
     }
     claimId = answer.claim;
-    const held = answer.state;
+    if (answer.state.status.waiting && o.readShown) {
+      let late: unknown;
+      const waited = new Promise<void>((resolve) => (late = io.setTimer(resolve, SHOWN_WAIT_MS)));
+      await Promise.race([o.readShown().catch(() => undefined), waited]);
+      io.clearTimer(late);
+      if (stopped) return;
+    }
+    const held = letThrough(answer.state, o.shown?.() ?? undefined);
     // Paused here, or on the published row by another page.
     if (o.paused() || answer.paused) {
       // Paused keeps the snapshot as it was, so Resume writes only what changed meanwhile.
@@ -1163,7 +1269,7 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
     }
     let turned: ReturnType<typeof nextReadState>;
     try {
-      turned = nextReadState(held, result, { ...o, connected: o.connected() }, io.now(), 'this');
+      turned = nextReadState(held, result, { ...o, connected: o.connected(), graphics: o.graphics?.(), shown: o.shown?.() ?? undefined }, io.now(), 'this');
     } catch (error) {
       // Kept with the lease like any missed read, so the next reader goes on counting from it.
       io.reportError(error);

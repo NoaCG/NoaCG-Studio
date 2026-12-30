@@ -71,6 +71,12 @@ test('take, retake, update, next and out reach the graphic verbs, direct, and sa
   assert.deepEqual(calls, [['take', 'c1', 'Take', true], ['take', 'c1', 'Re-take', true], ['update', 'c1'], ['next', 'c1'], ['out', 'Name']]);
 });
 
+test('a Take of our own sample name is not held, and its answer says what aired (#5073)', async () => {
+  const { press, calls } = rig({ sampleOf: (cue) => (cue.id === 'c1' ? 'Alexandra Riva' : null) });
+  assert.deepEqual(await press('take', 'c1', { rev: cueRevision(anna) }), { n: 1, outcome: 'ran', note: 'On air with our sample name, “Alexandra Riva”.', label: 'Anna' });
+  assert.equal(calls.length, 1);
+});
+
 test('AC-4: every server and device cue is refused by name, and a published production altogether', async () => {
   const { page, press, calls } = rig();
   for (const cue of [clip, place, device]) {
@@ -120,6 +126,26 @@ test('a label, a note or a folder is not an edit; what the cue would air is', ()
   for (const edit of [{ values: { f0: 'B' } }, { adjust: { x: 1 } }, { typed: { v: 1 } }, { selection: { v: 1 } }, { auto: { after: 1 } }, { sourceId: 'g2' }]) {
     assert.notEqual(cueRevision({ ...anna, ...edit }), rev);
   }
+});
+
+test('a button that ran names the fields it sent and the empty ones first, never a value (#4894)', async () => {
+  const { page, press } = rig();
+  page.liveCue = { Name: 'c1' };
+  const sending = async (done) => {
+    page.offer = { ...page.offer, act: async () => done };
+    const { rev } = agentState(page).controls.find((c) => c.id === 'event:goal');
+    return press('action', 'Name', { control: 'event:goal', cue: 'c1', rev });
+  };
+  const said = async (sent) => (await sending({ outcome: 'accepted', sent })).note;
+  assert.deepEqual(await sending({ outcome: 'accepted', sent: { f0: ' ' } }), { n: 1, outcome: 'ran', note: 'It sent f0 Full name (empty).', label: 'Name: Goal' });
+  assert.equal(await said({ f1: 'Secret', f0: '' }), 'It sent f0 Full name (empty), f1.');
+  assert.equal(await said({}), '');
+  assert.equal(await said(undefined), '');
+  assert.equal(await said({ a: '1', b: '1', c: '1', d: '1', e: '1', f: '' }), 'It sent f (empty), a, b, c and 2 more.');
+  page.fieldsOf = () => Array.from({ length: 6 }, (_, i) => ({ key: `f${i}`, label: 'Very long '.repeat(40) }));
+  assert.ok((await said(Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`f${i}`, ''])))).length <= 300, 'inside what the record keeps');
+  // One that did not go says why, and names nothing as sent.
+  assert.equal((await sending({ outcome: 'refused', note: 'A later press replaced it.', sent: { f0: '' } })).note, 'A later press replaced it.');
 });
 
 test('a control runs for the cue it was read on, with the arguments it declares, and as it was declared', async () => {

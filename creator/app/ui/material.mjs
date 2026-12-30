@@ -29,9 +29,9 @@ function drawGiven() {
   // What the person opened to read stays open when something else in the message changes.
   const open = by('given').querySelector('details')?.open ?? false;
   by('given').replaceChildren(
-    ...given.map(({ name, label, use, uses }) => {
+    ...given.map(({ name, label, use, uses, reading }) => {
       const choice = use && make('select', { ariaLabel: `What ${label} is for`, onchange: () => act('use', name, choice.value) }, Object.entries(uses).map(([id, title]) => make('option', { value: id, selected: id === use }, title)));
-      return make('span', { class: 'given' }, make('span', { title: label }, label), choice, away(label, () => act('drop', name)));
+      return make('span', { class: 'given' }, make('span', { title: label }, label), reading && make('small', {}, 'Reading…'), choice, away(label, () => act('drop', name)));
     }),
     ...(ask ? [make('span', { class: 'given' }, make('span', {}, 'Ask me questions first'), away('this', () => act('ask', false)))] : []),
     ...(dropped ? [make('span', { class: 'still' }, `${dropped.label} stays in the project.`, make('button', { type: 'button', class: 'quiet', onclick: () => act('erase', dropped.name) }, 'Delete it'))] : []),

@@ -70,8 +70,9 @@ export function usePrepareForLive({
    *  right now? It catches a library edit made a moment before, which the page's own reading has not
    *  caught up with yet (components/home/usePublishDrift.ts). */
   recheckChanges: () => Promise<boolean>;
-  /** Publish now; the version written, or null when it did not publish (the reason is on the page). */
-  publish: () => Promise<HeldVersion | null>;
+  /** Publish now; the version written, null when it did not publish (the reason is on the page), or
+   *  'sign-in' when it only asked for a sign-in: nothing was tried, so nothing failed. */
+  publish: () => Promise<HeldVersion | 'sign-in' | null>;
   /** Put a prepare request in this page's Presence entry, or take out the one with id `endOf`: a
    *  publish may have put a newer request there since, and that one stays. */
   onPrep: (prep: PrepRequest | null, endOf?: string) => void;
@@ -205,6 +206,9 @@ export function usePrepareForLive({
       if (mayPublish && (changed || !published)) {
         const written = await publish();
         if (!stillCurrent()) return;
+        // The dialog says why it asks, and signing in there publishes. Closed, the production stands
+        // as it did before the press.
+        if (written === 'sign-in') { busyRun.current = false; runScope.current = null; setPhase('idle'); return; }
         if (!written) {
           const failed: CheckLine = { key: 'publish', tone: 'bad', label: 'The production did not publish', advice: 'The note under the monitors says why. Nothing was sent to the outputs.' };
           const facts = await factsPending;

@@ -24,6 +24,7 @@ import {
   type MotionPresetId,
 } from '../blocks/motionPresets';
 import type { AnimPhase } from '../blocks/presetRegistry';
+import { useTrialCards, useTrialWay } from './motionTrial';
 
 export const MOTION_DIRECTIONS: { id: AnimPhase; label: string; hint: string }[] = [
   { id: 'both', label: 'In and out', hint: 'One matched style animates the graphic on and off air.' },
@@ -44,6 +45,9 @@ interface Props {
   onDirection: (d: AnimPhase) => void;
   /** A card click: the motion and the phases the direction says it applies to. */
   onPick: (id: MotionPresetId, phases: MotionPhaseName[]) => void;
+  /** A card is being pointed at (motionTrial.ts): show that motion, choose nothing. */
+  onTrial: (id: MotionPresetId, phases: MotionPhaseName[]) => void;
+  onTrialEnd: () => void;
   /** Clicking the card a phase already holds replays the preview instead. */
   onReplay?: () => void;
   /** Why nothing can be picked (no unit to move) — renders the reason instead of the cards. */
@@ -62,6 +66,8 @@ export default function MotionPresetPicker({
   direction,
   onDirection,
   onPick,
+  onTrial,
+  onTrialEnd,
   onReplay,
   disabledReason = null,
   children,
@@ -69,6 +75,8 @@ export default function MotionPresetPicker({
   hideDirection = false,
 }: Props) {
   const mixed = inId !== outId;
+  const trialCard = useTrialCards(onTrialEnd);
+  const way = useTrialWay();
   const name = (id: MotionPresetId | null) => MOTION_PRESETS.find((p) => p.id === id)?.name ?? 'its own motion';
   const activeDirection = MOTION_DIRECTIONS.find((d) => d.id === direction)!;
 
@@ -103,6 +111,8 @@ export default function MotionPresetPicker({
           </span>
         </div>
       )}
+      {/* A mouse finds it by itself; a hold has to be told. The wizard says it in its section head. */}
+      {way === 'hold' && !hideDirection && !disabledReason && <p className="hint">Hold a motion to watch it.</p>}
       {disabledReason ? (
         <p className="hint" data-testid="motion-picker-disabled">{disabledReason}</p>
       ) : (
@@ -126,6 +136,7 @@ export default function MotionPresetPicker({
             return (
               <div className="motion-cell" key={family.id}>
                 <button
+                  {...trialCard(() => onTrial(current, phasesFor(direction)))}
                   className={`wz-anim motion-card ${selected ? 'selected' : ''}`}
                   onClick={() => pick(current)}
                   title={motionPresetById(current).description}
@@ -150,6 +161,7 @@ export default function MotionPresetPicker({
                     {family.directions.map((d) => (
                       <button
                         key={d.id}
+                        {...trialCard(() => onTrial(d.id, phasesFor(direction)))}
                         className={selected && current === d.id ? 'active' : ''}
                         onClick={() => pick(d.id)}
                         title={d.hint}

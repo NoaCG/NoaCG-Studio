@@ -5,75 +5,21 @@
 // phone and what the output shows.
 // covers: src/components/home/Phone.tsx, src/components/home/HoldButton.tsx, src/components/home/LiveCard.tsx
 // covers: src/components/home/ProductionPage.tsx, src/control/phonePresses.ts, src/control/beforeAttempt.ts
+// covers: src/components/home/PhoneWaiting.tsx, src/control/waitingLook.ts, supabase/migrations/0208_source_waiting.sql
 
 import { createClient } from '@supabase/supabase-js';
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
-import { publishProduction } from '../_publish';
-import { clearPublishedShows, deleteAccountByEmail, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, readyOf, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
-import { shutStatusPanel } from './_panel';
+import { deleteAccountByEmail, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { dataRead, hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
-const SCORE = 'Score and clock';
 const PHONE = devices['iPhone 13'];
 /** Whatever can change air or the show: a press, a figure, a publish, a save, the panel, a source.
- *  Also the end of a timed cue. The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
-const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|control_cue_arm\b|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
-
-const SHEETS = 'https://docs.google.com/**';
-
-/** Home Ice published from the computer. Its score card and four cues are pinned as it comes. The second
- *  celebration ends by itself and a graphic follows a Google Sheet, so a phone that ended or read anything
- *  would show it. A cue that is not pinned is made smaller, so a page that measures ahead loads its graphic,
- *  and a pinned one has a place of its own.
- *  `bound` connects the first team's score to the production's data. */
-async function publishHomeIce(page: Page, bound = false) {
-  await signIn(page);
-  await page.keyboard.press('Escape');
-  await clearPublishedShows(page);
-  // By its address: an account that already holds graphics opens on Home.
-  await page.goto('/app#/new');
-  await page.reload();
-  await page.locator('[data-entry="template"]').click();
-  await page.locator('[data-build-mode="kit"]').click();
-  await page.locator('.wz-browse-search').fill('ice hockey');
-  await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
-  await page.getByTestId('create-home-ice-go').click();
-  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
-  await page.route(SHEETS, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\n' }));
-  const sheetRead = page.waitForRequest(SHEETS, { timeout: 60_000 });
-  await page.evaluate(async ({ graphic, bound }) => {
-    const m = await __noacgImport('/src/model/shows.ts');
-    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-    if (bound) m.setFieldBindings(id, [{ graphic, fieldId: 'f1', path: 'match.home.score' }]);
-    const show = m.loadShows().find((s) => s.id === id)!;
-    const source = { id: 's1', kind: 'sheet' as const, label: 'Guests', config: { sheetId: 'sheet-1', gid: null, shape: 'values' as const } };
-    const { error, refused } = m.connectShowSource(id, source, [{ graphic: 'Player', fieldId: 'f0', path: 'sheet.s1.values.Name' }]);
-    if (error || refused.length) throw new Error(error ?? 'the sheet was refused');
-    m.setCueAuto(id, show.cues!.find((c) => c.label === 'Goal! Team 2')!.id, { after: 2, then: 'out' });
-    m.setCueAdjust(id, show.cues!.find((c) => c.sourceId === show.graphics.find((g) => g.name === 'Player')!.id)!.id, { scale: 0.9 });
-    m.setCueAdjust(id, show.cues!.find((c) => c.label === 'Penalty')!.id, { place: 'tr' });
-    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
-    if (failure) throw new Error(failure);
-  }, { graphic: SCORE, bound });
-  await publishProduction(page);
-  await sheetRead;
-  await shutStatusPanel(page);
-  return page.evaluate(async () => {
-    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-    const { loadShows } = await __noacgImport('/src/model/shows.ts');
-    return { id, output: loadShows().find((s) => s.id === id)!.outputSlug as string };
-  });
-}
-
-async function openOutput(browser: Browser, slug: string): Promise<Page> {
-  const air = await (await browser.newContext()).newPage();
-  await air.goto(`/output?production=${encodeURIComponent(slug)}`);
-  await expect.poll(async () => { const r = await readyOf(air); return !!r && r.of > 0 && r.n === r.of; }, { timeout: 60_000 }).toBe(true);
-  return air;
-}
+ *  Also the end of a timed cue. Asking what waits for a cell reads only. The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
+const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source(?!_waiting)|control_panel|control_cue_arm\b|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
 
 /** A phone that opened the link, still signed out. `sent` is what it has written so far. */
 async function openLink(browser: Browser, id: string) {
@@ -100,14 +46,6 @@ async function signInThere(phone: Page, email = E2E_EMAIL, password = E2E_PASSWO
   await phone.locator('.auth-card').getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
-async function hold(phone: Page, testId: string, ms = 1_300) {
-  const box = (await phone.getByTestId(testId).boundingBox())!;
-  await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await phone.mouse.down();
-  await phone.waitForTimeout(ms);
-  await phone.mouse.up();
-}
-
 /** As a phone hides a page: another app, or the screen off. */
 const hide = (phone: Page, hidden: boolean) =>
   phone.evaluate((h) => {
@@ -125,13 +63,6 @@ const unlock = async (phone: Page) => {
   await hold(phone, 'phone-unlock');
   await expect(phone.getByTestId('phone-lock')).toBeVisible();
 };
-
-/** The first team's score as the output shows it, and how often each graphic entered. */
-const scoreOn = async (air: Page) => {
-  for (const f of air.frames()) if (await f.locator('#much1').count().catch(() => 0)) return f.locator('#much1').textContent();
-  return null;
-};
-const plays = (air: Page) => air.evaluate(() => document.body.getAttribute('data-plays'));
 
 /** Controls under 44 px or outside the page's width, in words. */
 const misplaced = (phone: Page) =>
@@ -290,13 +221,85 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await air.context().close();
 });
 
+test('the phone says that a graphic waits for a broken cell, and a hold shows the new values (#5086)', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const sheet = { csv: 'Name,Value\nName,Ann Lee\nLine,Goalkeeper\n' };
+  const { id, output } = await publishHomeIce(page, false, sheet);
+  const air = await openOutput(browser, output);
+  /** The player's words as the output shows them. */
+  const shown = async () => {
+    for (const f of air.frames()) if (await f.getByText('Ann Lee').or(f.getByText('Bo Chen')).count().catch(() => 0)) return f.evaluate(() => document.body.textContent ?? '');
+    return '';
+  };
+  const { phone, sent } = await openLink(browser, id);
+  await signInThere(phone);
+  await unlock(phone);
+  await page.getByTestId('select-cue').filter({ has: page.getByText('Player', { exact: true }) }).click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(shown).toContain('Goalkeeper');
+  const waits = phone.getByTestId('old-values-note');
+  await expect(waits).toHaveCount(0);
+
+  // The computer reads a new name with a broken cell; the phone reads no sheet and says so all the same.
+  await phone.setViewportSize({ width: 360, height: 664 });
+  await phone.locator('.phone-body').evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  const places = () => phone.locator('.phone button:not([data-testid=show-new-values])').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
+  const before = await places();
+  sheet.csv = 'Name,Value\nName,Bo Chen\nLine,#N/A\n';
+  await expect(waits).toContainText('On air: Player keeps its old values until B3 (#N/A) is fixed.', { timeout: 40_000 });
+  expect(await places(), 'its coming moves no button').toEqual(before);
+  expect(await misplaced(phone)).toEqual([]);
+  expect(await shown()).toContain('Ann Lee');
+  // A failed save stands above it.
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+  const failed = (await phone.getByTestId('storage-alert').boundingBox())!;
+  expect(failed.y + failed.height, 'the notice ends above what waits').toBeLessThanOrEqual((await waits.boundingBox())!.y);
+  await phone.getByTestId('storage-alert-close').click();
+
+  // Locked it still says so, and its button is off. A tap is no answer, and other presses work beside it.
+  await phone.getByTestId('phone-lock').click();
+  await expect(waits.getByTestId('show-new-values')).toBeDisabled();
+  await unlock(phone);
+  expect(sent).toEqual([]);
+  await waits.getByTestId('show-new-values').click();
+  await card(phone).getByTestId('live-block-play').click();
+  await expect(card(phone).getByTestId('live-card-state')).toHaveText(/^On air/);
+  await expect(waits).toContainText('Player keeps its old values');
+
+  // The hold: the new name is on the output, the broken cell keeps its text, and the line goes on both screens.
+  await hold(phone, 'show-new-values');
+  await expect(waits).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(shown).toContain('Bo Chen');
+  expect(await shown()).toContain('Goalkeeper');
+  await expect(page.getByTestId('old-values-note')).toHaveCount(0, { timeout: 20_000 });
+  expect(sent.filter((url) => !url.startsWith('rpc/control_send'))).toEqual(['rpc/control_source_let_go']);
+  // The computer's reads go on from there: nothing waits again, and the repair arrives.
+  sheet.csv = 'Name,Value\nName,Bo Chen\nLine,Forward\n';
+  await expect.poll(shown, { timeout: 40_000 }).toContain('Forward');
+  await expect(waits).toHaveCount(0);
+
+  // A press that is not answered in ten seconds is over, and says that nobody knows.
+  sheet.csv = 'Name,Value\nName,Ann Lee\nLine,#REF!\n';
+  await expect(waits).toContainText('until B3 (#REF!) is fixed.', { timeout: 40_000 });
+  await phone.route('**/rpc/control_source_*', () => {});
+  await hold(phone, 'show-new-values');
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Show the new values. Look at the output.', { timeout: 15_000 });
+  await expect(waits).toContainText('Last heard: ', { timeout: 15_000 });
+  await phone.unrouteAll({ behavior: 'ignoreErrors' });
+  expect(await shown()).toContain('Bo Chen');
+  await phone.context().close();
+  await air.context().close();
+});
+
 test('a press cut off never comes late, an Out beside it still lands, and a stranger gets nothing', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const { id, output } = await publishHomeIce(page, true);
   const air = await openOutput(browser, output);
   const { phone } = await openLink(browser, id);
+  const read = dataRead(phone);
   await signInThere(phone);
   await unlock(phone);
+  await read;
   await card(phone).getByTestId('live-block-play').click();
   await expect(card(phone).getByTestId('live-card-state')).toHaveText(/^On air/);
   await row(phone, 'Penalty').getByTestId('phone-play').click();

@@ -51,8 +51,8 @@ import { fakeBridge as fakeRunner } from './_fakeBridge';
 //   - FOLDERS: a Play-through folder on its second clip of three, held, so its panel is open; and a
 //     collapsed All-together folder of a lower third and an audio file, on air.
 //
-// What moves with the wall clock is masked: the header's session timer and the activity log's
-// times. So are the graphics INSIDE the two monitors: how far an entrance has got is timing, and
+// What moves with the wall clock is masked: the header's session timer, the time of day beside PROGRAM
+// and the activity log's times. So are the graphics INSIDE the two monitors: how far an entrance has got is timing, and
 // how a catalog design draws is the catalog's business, not this page's. The mask is drawn over
 // each frame's scaled box, so where the preview sits and how large it is scaled stay pinned.
 // Everything else on screen is a function of the seeded record.
@@ -161,6 +161,7 @@ async function expectPage(page: Page, name: string, alsoMask: string[] = []): Pr
   await expect(page).toHaveScreenshot(name, {
     mask: [
       page.locator('.pd-clock'),
+      page.getByTestId('time-of-day'),
       page.locator('[data-testid="action-log"] summary .muted'),
       page.locator('.prod-log-time'),
       page.locator('.pd-monitors iframe'),

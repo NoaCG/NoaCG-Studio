@@ -109,6 +109,8 @@ async function answer(sessionId, prompt) {
     const note = prompt.find((part) => /the person wants three versions/.test(part.text)).text;
     const mine = /Make only versions? ([\d and]+)\./.exec(note)?.[1].split(' and ').map(Number) ?? [1, 2, 3];
     const base = /<name> is "([^"]+)"/.exec(note)?.[1] ?? 'clock';
+    const asks = () => act(sessionId, { kind: 'execute', title: 'one', rawInput: { command: 'one' } }, true, () => []);
+    if (/ask before/.test(text)) await asks();
     for (const [i, color] of ['#c81e4a', '#1e78c8', '#1ea05a'].entries()) {
       if (!mine.includes(i + 1)) continue;
       const name = `${base}-version-${i + 1}`;
@@ -121,6 +123,7 @@ async function answer(sessionId, prompt) {
       });
       if (graphic) await new Promise((resolve) => { setTimeout(resolve, 700); });
     }
+    if (/ask after/.test(text)) await asks();
     talk(mine.length === 3 ? 'Three versions.' : `Version ${mine.join(' and ')}, by ${model}.`);
   } else if (prompt.some((part) => /the person opened an empty canvas/.test(part.text))) {
     // Time for the window to show the empty canvas with a message under way.
@@ -318,6 +321,9 @@ async function answer(sessionId, prompt) {
     await act(sessionId, noacg('scaffold'), false, write('second/index.html', '<b>SECOND</b>'));
     update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `call-${nextCall++}`, status: 'in_progress', title: 'a tool', ...noacg('validate') });
     return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else if (/^Change it and ask/.test(text)) {
+    write('lower-third/late.css', 'b { color: blue }')();
+    for (const command of ['one', 'two']) await act(sessionId, { kind: 'execute', title: command, rawInput: { command } }, true, () => []);
   } else if (/^Look beside the check/.test(text)) {
     // The check runs beside other calls, and tells at its end only that it ended.
     await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');

@@ -19,7 +19,7 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import { notConfirmed, playoutTrouble, type ServerVerbOutcome } from './serverPlayout.ts';
-import { applyClearedSlot } from './serverState.ts';
+import { answeredSince, applyClearedSlot } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { storePart, type StorePart } from './storePart.ts';
 import { workerTimeout } from './workerTicker.ts';
@@ -209,12 +209,11 @@ export function cutTakes(
     await Promise.all(takes.map((take) => take.settled));
     io.wake();
     if (result.state !== 'ok') return `All out: ${notConfirmed(`the cut on ${address}`, result, playoutTrouble(result, slot))}`;
-    const { generation, session } = result;
-    const now = store.ownership.get().generations[address];
+    const { generation, session, sent } = result;
     // Something taken there since has answered already: it stays.
-    if (now && generation !== undefined && now.session === session && now.generation > generation) return null;
-    store.apply((parts) => applyClearedSlot(parts, { slot, generation, session }));
-    io.cleared(slot);
+    const late = answeredSince(store.ownership.get(), slot, result);
+    store.apply((parts) => applyClearedSlot(parts, { slot, generation, session, sent }));
+    if (!late) io.cleared(slot);
     return null;
   });
   const { onAir, obsHidden } = store.ownership.get();

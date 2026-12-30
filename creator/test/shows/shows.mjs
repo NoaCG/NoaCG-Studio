@@ -37,6 +37,7 @@ const hockey = {
     folders: [{ name: 'Goal moment', mode: 'together', cues: ['Goal', 'Goal light'] }],
     pins: [{ cue: 'Score and clock' }, { folder: 'Goal moment' }],
     devices: [{ name: 'Lighting desk', host: '192.168.1.50', port: 53000 }],
+    stays: { 'Score and clock': true },
   },
   second: {
     request: 'Show the league table in the first break instead of before the game, and the goal light must go off again with /cue/goal/stop.',
@@ -83,6 +84,7 @@ const talkShow = {
       row('End credits'),
     ],
     pins: [{ graphic: 'Viewer message' }, { cue: 'Sponsor' }],
+    stays: { Sponsor: true },
   },
   second: {
     request: 'Tapio is ill. Take Tapio and the bread topic out, and add a graphic that says the band\'s next concert.',
@@ -118,6 +120,7 @@ const election = {
       row('Tulos varmistunut', 'Tulos varmistunut', { note: 'Only when the result is final.' }),
     ],
     pins: [{ graphic: 'Laskennan tilanne' }],
+    stays: { 'Laskennan tilanne': true, Vieras: true },
   },
   second: {
     request: 'Show the seats before the shares, and add Eevi Lo, Torikahviliitto, as a second guest.',

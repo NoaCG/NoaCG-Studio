@@ -18,5 +18,6 @@ export { midiDataNames } from '../../src/model/controlCue';
 export { deliveredDuration, DURATION_RULE } from '../../src/model/cueLength';
 export { readDevices, readShowRow, SHOW_ROW_KINDS, STUDIO_KEYS } from '../../src/model/deliveredCues';
 export { readDeliveredData } from '../../src/model/deliveredData';
+export { resolveBindings } from '../../src/model/productionData';
 export { deliveredProduction } from '../../src/model/productionDelivery';
 export { handoverRows, readHandover, resolveHandover } from '../../src/model/productionHandover';

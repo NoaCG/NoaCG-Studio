@@ -18,6 +18,7 @@
 // `.ts` runtime imports, so a Node test drives it as it is.
 
 import type { SelfClearPart } from './selfClear';
+import type { AirSince } from './airSince';
 import type { ObsScenesLook } from './obsSceneSend';
 import type { TypedValues } from '../model/ografTyped.ts';
 import type { AppliedOnce } from './commandRoads';
@@ -159,6 +160,9 @@ export interface AirPart {
   /** What says a graphic took itself off, by its timer or a Continue (./selfClear.ts, whose folds
    *  write it). ADDITIVE OPTIONAL: absent is none. */
   selfClear?: SelfClearPart;
+  /** Since when each graphic is on air (./airSince.ts, whose folds write it). ADDITIVE OPTIONAL: absent is
+   *  not known. */
+  since?: AirSince;
 }
 
 export const NO_AIR: AirPart = { liveCue: {}, moves: 0, aired: {}, clocks: {}, speaking: {}, commands: 0, reports: null, bootReplay: null, bootLive: null };

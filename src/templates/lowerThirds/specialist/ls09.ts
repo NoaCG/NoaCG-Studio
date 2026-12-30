@@ -12,7 +12,7 @@
 // becomes 10.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { TABULAR_FIGURES, hasLine, slot } from './shared';
 
 export const ls09: TemplateVariant = defineVariant(
@@ -143,9 +143,11 @@ ${slot(o, 1, 'lower-third-title', '        ')}
 .lower-third-stats > .lower-third-mask {
   padding: calc(12px * var(--scale)) calc(19px * var(--scale)) calc(14px * var(--scale));
 }
-.lower-third-stats > .lower-third-mask + .lower-third-mask {
-  border-left: 1px solid rgba(255, 255, 255, 0.12);  /* the cell divider — drawn, and only between */
-}`,
+.lower-third-stats > .lower-third-mask:not(:has(> :empty)) ~ .lower-third-mask {
+  border-left: 1px solid rgba(255, 255, 255, 0.12);  /* the cell divider — drawn, and only between figures */
+}
+
+${emptiedLinesCss(['.lower-third-stats'])}`,
       hasAccent: true,
       tokens: { labelColor: 'var(--text-dim)' },
     };

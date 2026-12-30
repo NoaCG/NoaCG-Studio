@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { holding, isStackProcess, pinImages, readClaims, parseRanges, projectIdOf, REALTIME_VERSION, realtimeImageProblem, reservedValue, setTomlKey, slotConfig, slotPorts, socketsOn, SLOTS } from './configured-stack.mjs';
+import { holding, imageProblems, isStackProcess, pinImages, readClaims, parseRanges, projectIdOf, REALTIME_VERSION, REST_VERSION, reservedValue, setTomlKey, slotConfig, slotPorts, socketsOn, SLOTS } from './configured-stack.mjs';
 import { splitStatements } from './db-push.mjs';
 import { copyWithLedgerRoom, SESSION_TIMEOUTS_RESET, startArgs } from './local-stack.mjs';
 
@@ -167,17 +167,21 @@ test('db:start takes the services to leave out as the CLI does, comma lists incl
   assert.deepEqual(startArgs([]), []);
 });
 
-test('the stack runs a Realtime that does not lock the partition a broadcast writes to (#2204)', () => {
+test('the stack runs a Realtime that does not lock the partition a broadcast writes to (#2204) and a PostgREST with a right clock (#5087)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'stack-pin-'));
   try {
     pinImages(dir);
     assert.equal(readFileSync(join(dir, '.temp', 'realtime-version'), 'utf8'), REALTIME_VERSION);
+    assert.equal(readFileSync(join(dir, '.temp', 'rest-version'), 'utf8'), REST_VERSION);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // The readiness check refuses a stack whose Realtime is not that image.
-  const row = (image) => `supabase_realtime_noacg-s1|running||${image}`;
-  assert.equal(realtimeImageProblem([row(`public.ecr.aws/supabase/realtime:${REALTIME_VERSION}`), 'supabase_db_noacg-s1|running||x']), null);
-  assert.match(realtimeImageProblem([row('public.ecr.aws/supabase/realtime:v2.120.3')]), /runs .*v2\.120\.3, not Realtime/);
-  assert.match(realtimeImageProblem(['supabase_db_noacg-s1|running||x']), /no Realtime container/);
+  // The readiness check refuses a stack that runs another image of either.
+  const row = (service, image) => `supabase_${service}_noacg-s1|running||public.ecr.aws/supabase/${image}`;
+  const realtime = row('realtime', `realtime:${REALTIME_VERSION}`);
+  const rest = row('rest', `postgrest:${REST_VERSION}`);
+  assert.deepEqual(imageProblems([realtime, rest, 'supabase_db_noacg-s1|running||x']), []);
+  assert.match(imageProblems([row('realtime', 'realtime:v2.120.3'), rest]).join(), /^supabase_realtime_noacg-s1 runs .*v2\.120\.3, not Realtime/);
+  assert.match(imageProblems([realtime, row('rest', 'postgrest:v14.15')]).join(), /^supabase_rest_noacg-s1 runs .*v14\.15, not PostgREST/);
+  assert.deepEqual(imageProblems(['supabase_db_noacg-s1|running||x']), ['no Realtime container is running', 'no PostgREST container is running']);
 });

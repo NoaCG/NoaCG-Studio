@@ -23,7 +23,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { z } from 'zod';
 import { resolveKey } from './auth.js';
-import { BridgeClient } from './bridgeClient.js';
+import { BridgeClient, COMPONENT_EDITED } from './bridgeClient.js';
 import { closeBrowser } from './browser.js';
 import { cliVersion, keptPageFolder, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
@@ -38,6 +38,7 @@ import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, mustBePackageFolder, notRegenerated, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { motionHint } from './motionHint.js';
 import { insideRoot, picturesFrom, stayInside } from './folderGuard.js';
+import { convertPsd, describePsd, describeStructure, listPsd, PSD_PATIENCE_MS } from './commands/psd.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, flagList, parseArgs, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
 import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, missingPictures, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, stillData, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
@@ -46,7 +47,7 @@ import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspa
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
  *  them. `caspar` and `bridge` are deliberately absent: they drive live playout hardware, which is an operator's
  *  decision and not an authoring agent's (pinned by cli/test/mcp.test.mjs). */
-export const MCP_COMMANDS = ['types', 'scaffold', 'picture', 'fonts', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
+export const MCP_COMMANDS = ['types', 'scaffold', 'psd', 'picture', 'fonts', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
 export type McpCommand = (typeof MCP_COMMANDS)[number];
 
 /** Text by name. Not `z.record`, whose JSON Schema also says that a key is a string, 37 characters
@@ -66,6 +67,7 @@ const ARGUMENTS = {
   design: arg(z.string(), 'design id or neutral'),
   fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; Label:select=a|b|c; comma in a value: \\,'),
   svg: arg(z.string(), 'artwork .svg to import'),
+  artboard: arg(z.string()),
   as: arg(z.string(), "with svg: what it is, e.g. quiz|score|vote|none"),
   fill: arg(z.boolean(), 'with svg: fill empty boxes from layer positions'),
   name: arg(z.string()),
@@ -101,6 +103,7 @@ type ArgName = keyof typeof ARGUMENTS;
 const READS: Record<McpCommand, readonly ArgName[]> = {
   types: ['type', 'screenshots'],
   scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone', 'resolution'],
+  psd: ['file', 'out', 'artboard'],
   picture: ['file', 'path'],
   fonts: ['font', 'path'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
@@ -114,6 +117,7 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
 const VERB_ABOUT: Record<McpCommand, string> = {
   types: 'graphic types',
   scaffold: 'write a package',
+  psd: 'Photoshop file to a layered SVG; without "out" its artboards',
   picture: 'file into images/',
   fonts: 'list, or add Google family "font" to "path"',
   validate: 'check, regenerate',
@@ -127,8 +131,8 @@ const VERB_ABOUT: Record<McpCommand, string> = {
 /** Read a file the agent names into a graphic, so only a server held to a folder (`--root`) offers
  *  them; the schema other sessions pay for stays as it was. */
 const HELD_ONLY: readonly ArgName[] = ['svg', 'as', 'fill'];
-/** Likewise: such a server's agent may have no terminal to run `noacg fonts` in. */
-const HELD_ONLY_VERBS: readonly McpCommand[] = ['fonts'];
+/** Likewise: such a server's agent may have no terminal to run `noacg fonts` or `noacg psd` in. */
+const HELD_ONLY_VERBS: readonly McpCommand[] = ['psd', 'fonts'];
 
 /** What one server offers: all of it, less what needs `--root` when there is none, and less what
  *  sends to the user's account with `--no-save`. */
@@ -357,6 +361,16 @@ async function scaffold(input: Input): Promise<Result> {
   return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\n${mapped && `${mapped}\n`}Files:\n${files.map((f) => `  ${f}`).join('\n')}`) };
 }
 
+/** On a page of its own, never the session's: a file from anywhere may break it. */
+async function psd(input: Input): Promise<Result> {
+  const file = need(input, 'file');
+  if (input.out === undefined) {
+    if (input.artboard !== undefined) throw new UsageError('noacg psd takes "artboard" only with "out".');
+    return { content: text(describeStructure(file, await listPsd(file, PSD_PATIENCE_MS.agent))) };
+  }
+  return { content: text(describePsd(await convertPsd(file, need(input, 'out'), { artboard: input.artboard, patienceMs: PSD_PATIENCE_MS.agent }), 'scaffold with "svg"')) };
+}
+
 async function picture(input: Input): Promise<Result> {
   const file = need(input, 'file');
   return { content: text(describePicture(await addPicture(file, need(input, 'path')))) };
@@ -384,7 +398,7 @@ async function validate(input: Input): Promise<Result> {
     const read = pkg.ograf!;
     const result = await ografBench(b, read, await packageEntries(bytes), { screenshot: !!input.screenshots, background, backgroundArg: MCP_ARGS.background });
     const errors = [...read.errors.map((e) => `ograf-manifest: ${e}`), ...result.errors];
-    const content: Content = text(`${errors.length ? 'FAIL' : 'OK'} - third-party OGraf Graphic ${String(read.manifest.id ?? '')}\n${errors.map((e) => `- ERROR ${e}`).join('\n')}\nHost: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}\n${describeInspection({ ...read.contract, stateGroups: [] })}`);
+    const content: Content = text(`${errors.length ? 'FAIL' : 'OK'} - third-party OGraf Graphic ${String(read.manifest.id ?? '')}\n${[...errors.map((e) => `- ERROR ${e}`), ...(pkg.componentEdited ? [`- WARN ${COMPONENT_EDITED}`] : [])].join('\n')}\nHost: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}\n${describeInspection({ ...read.contract, stateGroups: [] })}`);
     if (result.screenshot) content.push(image(result.screenshot));
     return { content, isError: errors.length > 0 };
   }
@@ -534,12 +548,14 @@ export async function pack(input: Input, connect: (siteOnly: boolean) => Promise
   return { content: text(describePack(outcome)), isError: !outcome.ok };
 }
 
-const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, picture, fonts, validate, inspect, screenshot, docs, save, pack };
+const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, psd, picture, fonts, validate, inspect, screenshot, docs, save, pack };
 
 /** The input with every path in it absolute and inside `--root`, or the refusal. Before the verb
  *  runs, so nothing is read and no browser starts for a path outside. */
 async function pathsInsideRoot(input: Input): Promise<Input> {
   const placed = { ...input };
+  // `picture` has a rule of its own for "file" (--pictures-from).
+  if (input.file && input.command === 'psd') placed.file = await insideRoot(input.file);
   if (input.path) placed.path = await insideRoot(input.path);
   if (input.out) placed.out = await insideRoot(input.out);
   if (input.svg) placed.svg = await insideRoot(input.svg);

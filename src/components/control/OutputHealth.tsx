@@ -295,7 +295,7 @@ export function useReadinessView({ presence, seenAt, heartbeatLive, seenReadAt, 
     fallback,
     now,
   });
-  return { ...view, knownVersion, newestStamp };
+  return { ...view, knownVersion, newestStamp, late: fallback.late ? { words: fallback.leadShort ?? fallback.short, why: fallback.lead ?? fallback.why } : null };
 }
 
 /** One card per output, with Forget on a gone one where the page keeps the list. */

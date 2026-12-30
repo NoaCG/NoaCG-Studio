@@ -8,6 +8,7 @@ npm ci --omit=optional   # without the copies of the agents that the adapters br
 npm run window           # opens it
 npm test                 # against a stand-in agent, no account and no browser
 npm run test:window      # the whole window with a stand-in agent
+npm run test:whole       # whole shows into NoaCG Studio, the package and SPX, compared and played cue by cue
 npm run test:stranger    # what a folder from somebody else may start, with the real programs
 npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
 ```
@@ -77,13 +78,16 @@ The agent is told about both with its next message.
 
 ## What a person brings
 
+A Photoshop file stays where it is: its layers, its finished picture and a report come into `material` as a folder.
 Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
 agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
 table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
 too. Where a table came from is only in Creator's own notes: a project folder names no Google Sheet.
 
-A refresh changes the fields whose cells changed. A row is found by a column that tells the rows apart.
-When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
+A refresh changes the fields whose cells changed. A row that a person chose is found by the name in it, so the
+graphic stays with the same player when the ranks change. A number beside the name tells two of one name apart,
+and finds a name that was corrected. A connection that an agent wrote to a rank alone stays with the rank, and
+the window says when another name has it. When the row is gone or there twice, the graphic stays as it was and the window says so. A text that a person
 changed by hand stays.
 
 What counts for the whole project, such as "team names always in capitals", stands in `material/rules.md`,
@@ -166,6 +170,7 @@ no account names, but look at it before you pass it on.
 | `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
 | `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
 | `src/policy.mjs` | What an agent may do without a question |
+| `src/photoshop.mjs` | Has `noacg psd` read a Photoshop file, puts its layers into `material`, and says what is not as it was |
 | `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
 | `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
 | `src/trial.mjs` | The steps and what must be true after each |

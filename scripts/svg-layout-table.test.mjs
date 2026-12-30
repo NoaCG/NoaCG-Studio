@@ -171,6 +171,12 @@ test('a reimport merges what was said about a line, setting by setting, and carr
   assert.deepEqual(linesOf(withLayoutLines(aligned, [{ el: 'f0', h: 'middle', v: 'top', nudge: true, max: 12 }], title)),
     [{ el: 'f0', h: 'end', v: 'bottom', max: 12 }]);
   assert.equal(withLayoutLines(typed, [{ el: 'f0', max: 12 }], title), typed, 'nothing to add is nothing rewritten');
+  // A place the artwork states gives way to the reader's own, and the earlier artwork's is not carried.
+  const drawn = built([field('c0', 'Name', { align: { h: 'start', v: 'top' }, nudge: 'file' })]);
+  assert.deepEqual(linesOf(drawn), [{ el: 'f0', h: 'start', v: 'top', nudge: 'file' }]);
+  assert.deepEqual(linesOf(withLayoutLines(drawn, [{ el: 'f0', h: 'middle', v: 'bottom' }], title)), [{ el: 'f0', h: 'middle', v: 'bottom' }]);
+  assert.equal(withLayoutLines(drawn, [{ el: 'f0', h: 'end', v: 'top', nudge: 'file' }], title), drawn);
+  assert.deepEqual(linesOf(withLayoutLines(typed, [{ el: 'f0', h: 'end', v: 'top', nudge: 'file', wrap: false }], title)), [{ el: 'f0', wrap: false, max: 30 }]);
 
   const hd = { width: 1920, height: 1080 };
   const at = (px, set = true) => `var a;\nSVG_FIT_SMALLEST = ${px}${set ? ' /* set by the author */' : ''};\n`;

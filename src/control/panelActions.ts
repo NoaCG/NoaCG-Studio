@@ -424,6 +424,8 @@ export interface PanelOffer {
 export interface PressDone {
   outcome: 'accepted' | 'refused' | 'failed' | 'unknown';
   note?: string;
+  /** The values an event button carried, by field id, once it was accepted. */
+  sent?: Readonly<Record<string, string>>;
 }
 
 const sameDeclaration = (a: PanelCapability, b: PanelCapability) => a.kind === b.kind && JSON.stringify(a.args) === JSON.stringify(b.args);

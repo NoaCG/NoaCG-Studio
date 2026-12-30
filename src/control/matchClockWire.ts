@@ -428,14 +428,15 @@ function durationValue(time: string, origin: number | string | null, length: str
  * ANOTHER COMPETITOR (#4861). `run` is the cue a Take names on a clock that starts over with each
  * (`runOf`), kept beside what it sent: `"0:11@/0:00/0:00~<cue>"`. For another cue than the one there, a
  * HELD clock takes the time as typed, though it is the one last sent; or the next competitor would air
- * with the last one's time. One that runs, or ended by itself, does as it always did, and is that cue's
- * from then on, so taking it again after its Stop is a resend.
+ * with the last one's time. One that runs does as it always did, and is that cue's from then on, so
+ * taking it again after its Stop is a resend. One that ended by itself still reads as running here:
+ * `clockValueAfterRow` knows the instant.
  */
 export function clockValueAfterUpdate(held: string | undefined, incoming: string, stopsAt?: number, run?: string): string {
   if (clockOriginOf(incoming) !== null) return incoming;         // a stamped value always wins
   if (durationOf(incoming)) return incoming;                     // …and so does any wire value
   const read = durationOf(held);
-  if (run !== undefined && clockOriginOf(held) === null && read?.sent.split('~')[1] !== run) {
+  if (clockOriginOf(held) === null && anotherRun(held, run)) {
     const time = plainClockValue(incoming);
     return durationValue(time, '', read?.length ?? time, `${time}~${run}`);
   }
@@ -459,6 +460,42 @@ export function clockValueAfterUpdate(held: string | undefined, incoming: string
   }
   if (held === undefined || clockOriginOf(held) === null) return incoming;
   return plainClockValue(held) === plainClockValue(incoming) ? held : incoming;
+}
+
+/**
+ * What an `update` row writes to a clock's field (`clockValueAfterUpdate`), judged at the row's instant.
+ *
+ * A CLOCK THAT ENDED BY ITSELF HAS STOPPED (#4872): 0:00, or its `data-stop-at`, is no row in the log, so
+ * its value still says it runs, and the next competitor's equal time read as a resend. A Take of another
+ * cue from then on is marked as a time typed after the end is (`correctedSlot`), so the row's effect holds
+ * it at the cue's time and sends the graphic its Stop.
+ */
+export function clockValueAfterRow(
+  clock: ClockSpec,
+  held: string | undefined,
+  incoming: string,
+  row: Pick<ControlEventRow, 'msg' | 'created_at'>,
+  now: number,
+): string {
+  const run = runOf(clock, row.msg);
+  const end = anotherRun(held, run) ? endOf(clock, held) : null;
+  if (end === null || rowInstant(row.created_at, now) < end || durationOf(incoming) || clockOriginOf(incoming) !== null) {
+    return clockValueAfterUpdate(held, incoming, clock.stopsAt, run);
+  }
+  const time = plainClockValue(incoming);
+  return durationValue(time, `${CORRECTED_ORIGIN}z${end}`, durationOf(held)?.length ?? clock.resetTo, `${time}~${run}`);
+}
+
+/** Does this Take name another cue than the one the clock belongs to? */
+const anotherRun = (held: string | undefined, run: string | undefined): boolean =>
+  run !== undefined && durationOf(held)?.sent.split('~')[1] !== run;
+
+/** The instant a running clock ends by itself, or null for one that is held or never does. One started
+ *  with nothing left ended at its start. */
+function endOf(clock: ClockEnd, held: string | undefined): number | null {
+  const origin = clockOriginOf(held);
+  const left = runsFor(clockSeconds(held), clock);
+  return origin === null || left === Infinity ? null : origin + left * 1000;
 }
 
 /** What a clock reads at `now`: the held value, or the origin value plus the seconds since, no further
@@ -608,10 +645,11 @@ function zeroOf(match: ClockEnd, held: string | undefined): number | null {
   return origin === null || left === 0 || left === Infinity ? null : origin + left * 1000;
 }
 
-/** Does this message type a new time for the clock, rather than resend what it was last sent? */
+/** Does this message type a new time for the clock, rather than resend what it was last sent? A Take of
+ *  another cue does on a clock that starts over with each (#4872). */
 const typesTime = (msg: ControlEventRow['msg'], clock: ClockSpec, held: string | undefined): boolean => {
   const incoming = msg.t === 'update' ? msg.data?.[clock.field] : undefined;
-  return incoming !== undefined && clockValueAfterUpdate(held, incoming, clock.stopsAt) !== held;
+  return incoming !== undefined && clockValueAfterUpdate(held, incoming, clock.stopsAt, runOf(clock, msg)) !== held;
 };
 
 /**
@@ -1161,7 +1199,8 @@ export function fastEventGraphics(graphics: { key: string; html: string; js: str
  * A NATIVE CLOCK'S CORRECTION STAYS FAST, but for one within ten seconds of where the clock ends by
  * itself: there the instant decides whether the time typed runs on or waits for Start (#4175), and two
  * outputs must not decide it apart. So does a time typed at or past a clock's stop, or 0:00 in a countdown, whose instant is
- * the one the clocks beside it stop at (#4737). Ten seconds covers the sender's own clock being a little off.
+ * the one the clocks beside it stop at (#4737), and a Take of another cue near the end of a clock that starts
+ * over with each (#4872). Ten seconds covers the sender's own clock being a little off.
  *
  * AN OUT STAYS FAST, a known and safe limit: it banks a running duration off air at each output's
  * arrival, so two outputs can bank it up to a second apart, but nothing shows that time on air (the
@@ -1172,6 +1211,8 @@ export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEve
   if (!clock || clock.fixedInstant) return false;
   if (!clock.events) {
     if (msg.t !== 'update' || !endsItself(clock) || msg.data?.[clock.field] === undefined) return false;
+    const end = anotherRun(held, runOf(clock, msg)) ? endOf(clock, held) : null;
+    if (end !== null && Math.abs(now - end) <= NEAR_ZERO_MS) return true;
     const slot = durationOf(clockValueAfterUpdate(held, msg.data[clock.field], clock.stopsAt))?.slot;
     return isCorrected(slot) && (standsAtEnd(msg.data[clock.field], clock) || Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS);
   }

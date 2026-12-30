@@ -38,11 +38,8 @@ import { ONLY_DESIGNS, SCOPE_NOTE } from '../_catalogScope';
 // is that the number does not move. `scripts/footprint-stability-sweep.mjs` is the diagnostic that
 // says by how much and on which element; this is the gate that says whether it may happen at all.
 //
-// WIDTH ONLY, and that is a deliberate half. Height is the other half of the contract and is not
-// built yet: nine scoreboards still grow taller when a name wraps to a second row, and alert,
-// public-info, quiz and results-board move ONLY vertically. Asserting height today would fail on
-// designs no mechanism can yet hold. When reserved rows and `fitPlacedText` land, the height axis
-// belongs in this same test - not in a second one.
+// WIDTH ONLY: the height follows the words, up to the rows of the design's own example text
+// (docs/FOOTPRINT_STABILITY.md). e2e/stage-fit-determinism.spec.ts holds what that promises.
 //
 // NO play(), deliberately, for the same reason mark-height.spec.ts gives: a preset sets its
 // from-values when play() runs, so an unplayed graphic is already at its final LAYOUT, and
@@ -162,6 +159,6 @@ test(`a staged graphic keeps its width whatever the operator types${SCOPE_NOTE}`
       + 'the room the design was drawn for; something inside it is pushing the panel wider instead '
       + 'of fitting. Run `node scripts/footprint-stability-sweep.mjs <category>` to see which '
       + 'element carries the move, then give that element the room rather than taking it from the '
-      + 'panel (see `templates/declare-fixed-footprints-through-emit-them`).',
+      + 'panel (see `templates/declare-fixed-width-through-emit-through`).',
   ).toEqual([]);
 });

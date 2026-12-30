@@ -60,6 +60,10 @@ Everything below is a derived choice.
   Take, Re-take or Update carries the revision of the cue the agent read: a hash the page makes of what
   the cue holds. A cue edited since is refused `stale`. A control carries the cue it was offered for and
   its declared arguments, and is refused as the Stream Deck protocol refuses one (`judgeAction`).
+  The command reads by itself in one case only, never on air: the first `action` on a graphic after this agent's own take
+  or retake of it ran. The controls it knew are of an earlier cue, or of none (#5095). It keeps the controls of that one
+  graphic and nothing else, so a cue edited since the agent read it is still refused, and it presses only
+  while the cue it took is the one that is up.
   What the agent reads (`noacg operate`) therefore holds each cue's texts, and what each graphic that is up
   was last sent, short and at most 60 KB in all; typed data is named, not shown. Its key may read the cues'
   texts anyway (`productions:read`). What is up can also hold texts from the production's data, which that
@@ -71,7 +75,8 @@ Everything below is a derived choice.
   pace. The command waits its turn on `slow-down`, since that press was not taken. A press the page never confirmed having is settled `unknown` after 10
   seconds, one that never reported an outcome after 30.
 - **R10, an honest answer.** `ran`, `refused` with a reason, `failed`, or `unknown`. The command never
-  sends an `unknown` press again.
+  sends an `unknown` press again. A button that ran names the fields it sent and says which were empty, never a value
+  (R13): an empty one may be meant, so it stays `ran` (#4894).
 - **R11, one page answers.** The tab where Allow was pressed answers, through a reload too, signed in as
   the person it was allowed by or another who may edit the production. If it is gone for 15 seconds,
   another open page of that production takes over. With none, a press is refused `no-page` and never kept

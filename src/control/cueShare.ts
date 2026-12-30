@@ -20,6 +20,20 @@
  * whoever wrote it and however it arrived, and a write made during a pull is announced all the
  * same. At most one announcement a second, so typing costs little of the command budget.
  *
+ * A READ OR AN ANNOUNCEMENT THAT FAILS IS TRIED AGAIN (#5059, whose rules these are): one failed
+ * request otherwise left this page on the old text with nothing said. Three tries each, `TRY_MS`
+ * apart, and only where nothing else tries: a read the cloud did not answer is sync's own to repeat,
+ * and a team read is its poll's (`PullOutcome` 'away').
+ *
+ * A LOG ENDS WITH ITS PUBLICATION (#5070, whose rules these are). Stop publishing deletes it, and the
+ * next Publish starts an empty one at the same address. So a page forgets what an ended log held, and
+ * cues count as announced only once they were sent: the page that publishes announces what it holds
+ * when the save of the publication confirms. A page that followed all along, having never noticed the
+ * stop, may miss a save made in between. When it learns that its log is a new one it waits for that
+ * announcement, a press with it, and reads by itself if none comes (the publisher may be closed).
+ * Not before: the record names no address until that save, so the page would take itself for not
+ * published in the middle of the press.
+ *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
 import { canonicalJson } from '../model/ografTyped.ts';
@@ -38,11 +52,33 @@ export const PRESS_WAIT_MS = 2000;
  *  press for the full wait; an announcement heard after it pulls afresh. */
 export const PULL_GIVE_UP_MS = 15_000;
 
+/** The waits before the tries that follow a failed read or announcement, each counted from the
+ *  failure before it and spread by a quarter either way. */
+export const TRY_MS = [1000, 4000, 15_000] as const;
+
+/** The wait before the one more read after an answered read that did not bring the announced cues. */
+export const LOOK_AGAIN_MS = 4000;
+
+/** The wait before a page reads by itself for a new log on which nothing was announced: well over the
+ *  few seconds in which the publisher's record is saved (its answer, the debounce and a sync pass). */
+export const NEW_LOG_WAIT_MS = 10_000;
+
+/** What a read came to: it brought this production in; it failed, and nothing else brings the save;
+ *  or it failed or is still out, and something else does (sync's own retry, the team poll). */
+export type PullOutcome = 'read' | 'refused' | 'away';
+
 export interface CueShareIo {
   /** Write the announcement to the live log. Unpublished, nothing to write to: return null. */
   stage: (data: Record<string, string>) => Promise<unknown> | null;
   /** Pull the production's saved copy (account or team sync). */
-  pull: () => Promise<unknown>;
+  pull: () => Promise<PullOutcome>;
+  /** Whether a read that started at `at` or later brought this production in, whoever asked for it. */
+  readSince: (at: number) => boolean;
+  /** Whether this page may look again after an answered read: a personal production, with no edit
+   *  of its own unsaved (its cues then differ from the announced ones by right). */
+  mayLookAgain: () => boolean;
+  /** An announcement failed for good: other open pages may not have this page's last save. */
+  unsaid: () => void;
   /** Resolves once the page has rendered what the pull brought, so a verb reads it. */
   rendered: () => Promise<void>;
   /** `cuesHash` of the production's cues as this page holds them now. */
@@ -51,6 +87,7 @@ export interface CueShareIo {
   clearTimeout: (handle: unknown) => void;
   /** The clock; `Date.now` when not given. */
   now?: () => number;
+  random?: () => number;
 }
 
 export interface CueShare {
@@ -58,11 +95,16 @@ export interface CueShare {
   saved: () => void;
   /** A row from the live log. */
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
-  /** Resolves when no pull is owed (true), or after `PRESS_WAIT_MS` (false), whichever comes
-   *  first: a pull that takes longer lets the press go with what the page holds rather than hold
-   *  the show, and the page says so. */
+  /** True when no announced save is missing here. A press while a read is out, or while a failed
+   *  one waits for its next try (which then starts now), waits for it, at most `PRESS_WAIT_MS`.
+   *  False when the press goes without the save: the page says so, and never holds the show. Once a
+   *  read has failed, one press that waited in full is enough: the next ones go at once. */
   settled: () => Promise<boolean>;
-  /** Drop an announcement still waiting for its gap (the page is going). */
+  /** This production is not published any more: what its log held is gone with it. */
+  logEnded: () => void;
+  /** The log this page follows was replaced by a new one: what was saved meanwhile may be missing. */
+  logReplaced: () => void;
+  /** Drop every announcement and read still waiting for its time (the page is going). */
   dispose: () => void;
 }
 
@@ -89,21 +131,70 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     looked = hash;
     return hash;
   };
-  /** The owed pull, then the render of what it brought; null when none is owed. */
-  let pulling: Promise<void> | null = null;
-  let pullAgain = false;
+  const spread = (ms: number) => Math.round(ms * (0.75 + (io.random ?? Math.random)() * 0.5));
 
-  const announce = () => {
-    announceTimer = null;
-    const hash = look();
-    if (hash === lastLog || hash === ownAnnounced) return;
-    lastLog = hash;
-    ownAnnounced = hash;
-    lastAnnounced = now();
-    rev += 1;
-    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${rev}`, '@hash': hash });
-    // An announcement that fails is a pull the other page makes later on its own; nothing to report.
-    if (sent) void Promise.resolve(sent).catch(() => {});
+  /** The announced save this page does not hold yet; null when it holds what it heard of. */
+  interface Owed {
+    hash: string | null;
+    /** When it was announced, by this page's clock. */
+    at: number;
+    /** The last read of it failed, or none was made: one that anybody makes after it settles it. */
+    failed: boolean;
+    /** A read brought this production in after it: a press waits for it no more, and says nothing. */
+    read: boolean;
+    tries: number;
+    lookedAgain: boolean;
+    /** A press has waited in full for it. */
+    waited: boolean;
+    /** Nothing was announced yet: the log is new, and what was saved before it is not known. */
+    unheard: boolean;
+  }
+  const owing = (hash: string | null, unheard = false): Owed =>
+    ({ hash, at: now(), failed: unheard, read: false, tries: 0, lookedAgain: false, waited: false, unheard });
+  let owed: Owed | null = null;
+  let tryTimer: unknown = null;
+  const dropTry = () => {
+    if (tryTimer !== null) io.clearTimeout(tryTimer);
+    tryTimer = null;
+  };
+  /** Nothing is missing: these are the announced cues, or a read made after a failed one has them
+   *  (while one is out it answers itself, once the page has rendered what it brought). */
+  const holds = (): boolean => {
+    if (owed && ((owed.hash !== null && owed.hash === look()) || (owed.failed && !pulling && io.readSince(owed.at)))) {
+      owed = null;
+      dropTry();
+    }
+    return owed === null;
+  };
+
+  /** The read that is out, then the render of what it brought; null when none is. */
+  let pulling: Promise<void> | null = null;
+  /** Presses waiting for a read to end, or for the announcement on a new log. */
+  const presses: (() => void)[] = [];
+  const answerPresses = () => {
+    for (const answer of presses.splice(0)) answer();
+  };
+  let pullAgain = false;
+  let reads = 0;
+
+  const tryLater = (ms: number, may = () => true) => {
+    dropTry();
+    tryTimer = io.setTimeout(() => {
+      tryTimer = null;
+      if (!holds() && may()) pull();
+    }, spread(ms));
+  };
+  /** What the last read came to, for the save still owed. */
+  const conclude = (outcome: PullOutcome) => {
+    if (holds() || !owed) return;
+    owed.unheard = false;
+    owed.failed = outcome !== 'read';
+    owed.read ||= outcome === 'read';
+    if (outcome === 'refused' && owed.tries < TRY_MS.length) tryLater(TRY_MS[owed.tries++]);
+    else if (outcome === 'read' && !owed.lookedAgain && owed.hash !== null && io.mayLookAgain()) {
+      owed.lookedAgain = true;
+      tryLater(LOOK_AGAIN_MS, io.mayLookAgain);
+    } else if (outcome === 'read') owed = null;
   };
 
   const pull = () => {
@@ -112,23 +203,100 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       return;
     }
     const run = async () => {
+      let outcome: PullOutcome;
+      let mine: number;
       do {
         pullAgain = false;
+        const read = (mine = ++reads);
         let giveUp: unknown;
-        await Promise.race([
-          io.pull().catch(() => {}),
-          new Promise<void>((resolve) => (giveUp = io.setTimeout(resolve, PULL_GIVE_UP_MS))),
+        let givenUp = false;
+        const answer = io.pull().catch((): PullOutcome => 'refused');
+        outcome = await Promise.race([
+          answer,
+          new Promise<PullOutcome>((resolve) => (giveUp = io.setTimeout(() => {
+            givenUp = true;
+            resolve('away');
+          }, PULL_GIVE_UP_MS))),
         ]);
         io.clearTimeout(giveUp);
+        // Given up, it still ends one day: what it came to then counts, unless a newer read is out.
+        if (givenUp) void answer.then(async (late) => {
+          await io.rendered();
+          if (read === reads) conclude(late);
+        });
         await io.rendered();
       } while (pullAgain);
+      if (mine === reads) conclude(outcome);
     };
     pulling = run().finally(() => {
       pulling = null;
+      if (!owed?.unheard) answerPresses();
     });
   };
 
+  /** This page's newest announcement. Only its failure and its echo count. */
+  interface Said {
+    rev: number;
+    hash: string;
+    tries: number;
+    /** Heard on the log: it arrived, whatever its answer says. */
+    arrived: boolean;
+  }
+  let said: Said | null = null;
+  let sayTimer: unknown = null;
+  const dropSay = () => {
+    if (sayTimer !== null) io.clearTimeout(sayTimer);
+    sayTimer = null;
+  };
+  const say = (mine: Said) => {
+    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
+    if (!sent) return;
+    lastAnnounced = now();
+    lastLog = mine.hash;
+    ownAnnounced = mine.hash;
+    void Promise.resolve(sent).catch(() => {
+      if (said !== mine || mine.arrived) return;
+      // Whether it arrived is not known, so neither is what the log holds.
+      if (lastLog === mine.hash) lastLog = null;
+      if (ownAnnounced === mine.hash) ownAnnounced = null;
+      if (mine.tries < TRY_MS.length) sayTimer = io.setTimeout(() => sayAgain(mine), spread(TRY_MS[mine.tries++]));
+      else io.unsaid();
+    });
+  };
+  const sayAgain = (mine: Said) => {
+    sayTimer = null;
+    if (said !== mine || mine.arrived) return;
+    // Another page's save is being read: what this page holds after it decides.
+    if (pulling) return void pulling.then(() => sayAgain(mine));
+    if (look() === mine.hash && lastLog !== mine.hash) say(mine);
+  };
+
+  const announce = () => {
+    announceTimer = null;
+    const hash = look();
+    if (hash === lastLog || hash === ownAnnounced) return;
+    rev += 1;
+    dropSay();
+    said = { rev, hash, tries: 0, arrived: false };
+    say(said);
+  };
+
+  /** An announcement still being tried keeps its tries, for the log that is there by then. */
+  const forget = () => {
+    lastLog = null;
+    ownAnnounced = null;
+  };
+
   return {
+    logEnded: forget,
+    logReplaced: () => {
+      forget();
+      owed = owing(null, true);
+      // One that is out started too early to count, and one queued behind it would.
+      reads += 1;
+      pullAgain = false;
+      tryLater(NEW_LOG_WAIT_MS);
+    },
     saved: () => {
       if (announceTimer !== null) return;
       const wait = lastAnnounced + ANNOUNCE_GAP_MS - now();
@@ -139,29 +307,59 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       if (graphic !== SHARE_GRAPHIC || msg.t !== 'staged') return;
       const by = msg.data?.['@by'];
       const at = msg.data?.['@rev'];
-      // This page's own echo, a row heard on both roads, or a replay after a reconnect.
       const n = Number(at?.slice(at.lastIndexOf(':') + 1));
-      if (!by || !Number.isFinite(n) || by === pageId || n <= (heardRevs.get(by) ?? 0)) return;
+      if (!by || !Number.isFinite(n)) return;
+      if (by === pageId) {
+        // This page's own echo: it arrived.
+        if (said?.rev === n && !said.arrived) {
+          said.arrived = true;
+          dropSay();
+          lastLog ??= said.hash;
+          if (look() === said.hash) ownAnnounced = said.hash;
+        }
+        return;
+      }
+      // A row heard on both roads, or a replay after a reconnect.
+      if (n <= (heardRevs.get(by) ?? 0)) return;
       heardRevs.set(by, n);
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
+      dropTry();
+      owed = owing(hash);
       // Already what this page holds: nothing to pull.
-      if (hash !== null && hash === look()) return;
-      pull();
+      if (!holds()) pull();
+      else if (!pulling) answerPresses();
     },
     settled: () => {
-      if (!pulling) return Promise.resolve(true);
+      if (holds() || !owed || owed.read) return Promise.resolve(true);
+      if (owed.failed && owed.waited) return Promise.resolve(false);
+      if (!pulling && !owed.unheard) {
+        if (tryTimer === null) return Promise.resolve(false);
+        dropTry();
+        pull();
+      }
+      const waitingFor = owed;
       return new Promise<boolean>((resolve) => {
-        const timer = io.setTimeout(() => resolve(false), PRESS_WAIT_MS);
-        void pulling!.then(() => {
+        const timer = io.setTimeout(() => {
+          waitingFor.waited = true;
+          resolve(holds());
+        }, PRESS_WAIT_MS);
+        presses.push(() => {
           io.clearTimeout(timer);
-          resolve(true);
+          resolve(!owed?.failed || holds());
         });
       });
     },
     dispose: () => {
       if (announceTimer !== null) io.clearTimeout(announceTimer);
       announceTimer = null;
+      dropTry();
+      dropSay();
+      // What is still out finds nothing waiting for it. The page may come back to this one (React's
+      // development remount), so nothing here is for good.
+      owed = null;
+      said = null;
+      pullAgain = false;
     },
   };
 }

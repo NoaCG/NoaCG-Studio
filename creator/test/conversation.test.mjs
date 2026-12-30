@@ -11,6 +11,7 @@ import { looked } from '../src/looks.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { until as waitUntil } from './until.mjs';
 
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', auto: 'review', adapter: 'stand-in', pictures: () => root };
 const MAKE = 'Make a lower third';
@@ -56,12 +57,8 @@ async function talk(wrong = '', { onChange, connect, ...more } = {}) {
   return conversation;
 }
 const last = (conversation, type) => conversation.entries.findLast((entry) => entry.type === type);
-async function until(what) {
-  for (let left = 200; !what(); left -= 1) {
-    assert.ok(left, 'it did not happen');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
+/** How far each conversation got is told with a wait that ends without what it waited for. */
+const until = (what) => waitUntil(what, () => open.map(({ state, doing, waiting, entries }) => ({ state, doing, waiting, last: entries.slice(-3) })));
 const outside = () => `Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`;
 
 test('a question mark in the bold beginning of a line in a list is no question to the person', () => {
@@ -277,14 +274,91 @@ test('leaving in the middle of a turn keeps what was changed and lets the projec
   assert.ok(sessions[agent.id].id);
 });
 
-test('an agent that is still starting is stopped, and does not stay behind', async () => {
+test('a message that ends because the window closes says so, and the agent hears it with the next one', async () => {
+  const first = await talk();
+  const sent = first.send(agent, outside());
+  await until(() => first.waiting.length);
+  await first.close();
+  await first.close();
+  await sent;
+  assert.equal(last(first, 'done').end, 'interrupted');
+  const second = await talk();
+  await second.send(agent, 'Go on with it.');
+  // Nothing was changed, and it is told all the same, with what it was asked.
+  const heard = memory().join('\n');
+  assert.match(heard, /closed in the middle of your last answer/);
+  assert.ok(heard.slice(heard.indexOf('closed in the middle')).includes(outside()));
+});
+
+test('a message that never reached its agent is told to it after the window was closed', async () => {
+  let started = false;
+  const first = await talk('', { connect: () => { started = true; return new Promise(() => {}); } });
+  const sent = first.send(agent, 'A blue strap, please');
+  await until(() => started);
+  await first.close();
+  await sent;
+  const second = await talk();
+  await second.send(agent, 'Go on with it.');
+  assert.match(memory().join('\n'), /this window was closed before the last message was done\. The person had asked for this:\nA blue strap, please/);
+});
+
+test('what was asked before the window closed is told again only while it still counts', async () => {
+  const heard = () => memory().join('\n');
+  const cut = async (text) => {
+    const conversation = await talk('', { connect: () => new Promise(() => {}) });
+    const sent = conversation.send(agent, text);
+    await until(() => conversation.entries.some((entry) => entry.text === text));
+    await conversation.close();
+    await sent;
+  };
+  // Closed twice, and the second message alone would say nothing.
+  await cut('A blue strap, please');
+  await cut('Go on with it.');
+  let next = await talk();
+  await next.send(agent, 'Hello');
+  assert.match(heard(), /asked for this:\nA blue strap, please\n\nGo on with it\./);
+  await next.close();
+  // A new conversation knows nothing of the old one.
+  await cut('A red clock, please');
+  next = await talk();
+  await next.renew(agent);
+  await next.send(agent, 'Hello again');
+  assert.doesNotMatch(heard(), /A red clock, please/);
+});
+
+test('what was taken back after the window closed is not asked for again', async () => {
+  const first = await talk();
+  const sent = first.send(agent, outside());
+  await until(() => first.waiting.length);
+  fs.writeFileSync(path.join(project, 'opening', 'index.html'), 'changed in the turn');
+  await first.close();
+  await sent;
+  const second = await talk();
+  await second.history.undo();
+  await second.send(agent, 'Hello');
+  const note = memory().at(-2);
+  assert.match(note, /window was closed in the middle of your last answer, and then the person took back everything/);
+  assert.ok(!note.includes('had asked for this'));
+});
+
+test('a message that the person stopped stays stopped, also when the window closes right after', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, outside());
+  await until(() => conversation.waiting.length);
+  const stops = conversation.stop();
+  await conversation.close();
+  await Promise.all([sent, stops]);
+  assert.equal(last(conversation, 'done').end, 'stopped');
+});
+
+test('an agent that is still starting ends with the window, and does not stay behind', async () => {
   let started; let closed = false;
   const conversation = await talk('', { connect: () => new Promise((resolve) => { started = resolve; }) });
   const sent = conversation.send(agent, MAKE);
   await until(() => started);
   await conversation.close();
   await sent;
-  assert.equal(last(conversation, 'done').end, 'stopped');
+  assert.equal(last(conversation, 'done').end, 'interrupted');
   started({ close: async () => { closed = true; } });
   await until(() => closed);
 });

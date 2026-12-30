@@ -27,6 +27,7 @@ import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
 import { runPicture } from './commands/picture.js';
+import { runPsd } from './commands/psd.js';
 import { runDocs } from './commands/docs.js';
 import { runSkill } from './commands/skill.js';
 import { runLogin } from './commands/login.js';
@@ -69,6 +70,13 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
+  psd <file.psd> --out <dir> [--artboard "<name>"]
+                                 A Photoshop file (PSD or PSB) as artwork.svg with the same layers, for
+                                 scaffold --svg: text in one style stays text, a shape in one colour
+                                 stays a shape, the rest are pictures. Beside it go picture.png, as
+                                 Photoshop saved it, and report.json: what each layer became and
+                                 whether the graphic looks the same. Nothing leaves this computer.
+  psd <file.psd> --list          Its size, colours, layers and artboards.
   picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
                                  path to use. PNG, JPEG, WebP or GIF; never replaces a file. A PNG or
                                  JPEG over 500 kB is written as WebP, a tenth of the size.
@@ -250,6 +258,7 @@ const COMMANDS: Record<string, Command> = {
   fonts: (args, out) => runFonts(args, out),
   scaffold: runScaffold,
   picture: runPicture,
+  psd: runPsd,
   validate: runValidate,
   inspect: runInspect,
   sheet: runSheet,

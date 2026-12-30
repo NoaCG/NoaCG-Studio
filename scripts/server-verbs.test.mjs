@@ -20,7 +20,7 @@ const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
-const { applyReading, applyVmixReading, NO_OWNERSHIP, vmixWithoutCue } = await import('../src/control/serverState.ts');
+const { applyReading, applyVmixReading, NO_OWNERSHIP, vmixCueUnsure, vmixWithoutCue } = await import('../src/control/serverState.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
 const SETTINGS = { channel: 1, layer: 20, clipChannel: 2 };
@@ -1132,7 +1132,7 @@ test('a Play-through folder on vMix taken again, then Out or All out: one Out is
     const folders = createFolderPlayout(createPlayoutSession('show'), { now: () => 1000 }, () => ({
       cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
       folderSteps: {}, stepMembers: () => [], folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
-      ownership: () => h.store.ownership.get(), openTakes: () => [], unmarked: () => [], airsAt: () => null, liveCueOf: () => ({}), setLiveCue: () => {},
+      ownership: () => h.store.ownership.get(), openTakes: () => [], unmarked: () => [], airsAt: () => null, liveCueOf: () => ({}), owedTakes: () => ({}), onLayer: () => null, setLiveCue: () => {},
       serverVerb, flush: async () => {}, note: text => notes.push(text), noteOver: () => {},
     }));
     await folders.take(T);
@@ -1185,7 +1185,7 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, seco
   const folders = createFolderPlayout(createPlayoutSession('show'), { now: () => 1000 }, () => ({
     cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
     folderSteps: step ? { T: cues[step - 1].id } : {}, stepMembers: () => cues.map(c => ({ id: c.id, graphic: false, replaces: 'item:' + c.sourceId })), folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
-    ownership: () => h.store.ownership.get(), openTakes: () => [], unmarked: () => [], airsAt: () => null, liveCueOf: () => ({}), setLiveCue: () => {},
+    ownership: () => h.store.ownership.get(), openTakes: () => [], unmarked: () => [], airsAt: () => null, liveCueOf: () => ({}), owedTakes: () => ({}), onLayer: () => null, setLiveCue: () => {},
     serverVerb, stepOuts: () => async () => ({ ok: true, skipped: [], superseded: [], pressedAgain: [] }), isUp: () => false, takeCue: async c => { const said = await serverVerb(c, 'take', 'Take'); if (said.ok) folders.noteStep(c); else notes.push(said.note); },
     flush: async () => {}, note: text => notes.push(text), noteOver: (shown, text) => { if (notes.at(-1) === shown) notes.push(text); },
   }));
@@ -1266,6 +1266,8 @@ test('a Take vMix did not confirm is remembered on its player, so Out of its fol
     const r = await vmixFolderStopped({ up: null, take: lost, second: lost });
     await event(r);
     assert.match(await again(r), MAY, String(event));
+    // So a delete of that cue asks first (#4924).
+    assert.equal(vmixCueUnsure(r.h.store.ownership.get(), 'one'), true, String(event));
   }
   const settled = [
     r => r.serverVerb(r.cues[1], 'take', 'Take'),
@@ -1276,6 +1278,7 @@ test('a Take vMix did not confirm is remembered on its player, so Out of its fol
     const r = await vmixFolderStopped({ up: null, take: lost });
     await event(r);
     assert.equal(await again(r), OFF, String(event));
+    assert.equal(vmixCueUnsure(r.h.store.ownership.get(), 'one'), false, String(event));
     assert.deepEqual([r.h.store.ownership.get().vmixUnsure, r.h.store.ownership.get().onAir], [undefined, {}]);
   }
   // A failed Take of a cue outside the folder hides nothing.

@@ -85,6 +85,8 @@ const REFUSED = /the only folder this server works in/;
 const CALLS = {
   'scaffold out': (p) => ({ command: 'scaffold', type: 'scoreboard', out: p }),
   'scaffold svg': (p) => ({ command: 'scaffold', svg: p, out: 'fresh' }),
+  'psd file': (p) => ({ command: 'psd', file: p }),
+  'psd out': (p) => ({ command: 'psd', file: 'gone.psd', out: p }),
   'fonts path': (p) => ({ command: 'fonts', font: '?', path: p }), // no family name, so nothing is asked of the network
   'picture path': (p) => ({ command: 'picture', file: 'gone.png', path: p }),
   'validate path': (p) => ({ command: 'validate', path: p }),
@@ -334,10 +336,31 @@ test('only a server held to a folder offers to import an SVG', async () => {
   const properties = async (...flags) => withServer(flags, async (_call, client) => Object.keys((await client.listTools()).tools[0].inputSchema.properties));
   const free = await properties();
   const held = await properties('--root', project);
-  assert.deepEqual(held.filter((a) => !free.includes(a)), ['svg', 'as', 'fill']);
+  assert.deepEqual(held.filter((a) => !free.includes(a)), ['svg', 'artboard', 'as', 'fill']);
   await withServer([], async (call) => {
     assert.match(said(await call({ command: 'scaffold', svg: path.join(project, 'board.svg'), out: path.join(project, 'fresh') })), /Unrecognized key: "svg"/);
   });
+});
+
+test('psd is refused before a browser starts when the file or the folder will not do, and nothing is written', async () => {
+  const made = path.join(project, 'made');
+  await fs.mkdir(path.join(project, 'full'));
+  await fs.writeFile(path.join(project, 'full', 'mine.txt'), 'mine');
+  await fs.writeFile(path.join(project, 'board.psd'), '8BPS and then nothing');
+  await fs.writeFile(path.join(project, 'photo.psd'), 'GIF89a');
+  await withServer(['--root', project], async (call) => {
+    const ask = async (args) => { const result = await call({ command: 'psd', ...args }); assert.equal(result.isError, true); return said(result); };
+    assert.match(await ask({}), /needs "file"/);
+    assert.match(await ask({ file: 'gone.psd', out: 'made' }), /no such file/);
+    assert.match(await ask({ file: 'photo.psd', out: 'made' }), /is not a Photoshop file/);
+    assert.match(await ask({ file: 'board.psd', out: 'full' }), /is not empty/);
+    assert.match(await ask({ file: 'board.psd', artboard: 'Bug' }), /takes "artboard" only with "out"/);
+    // `picture` keeps its own rule about "file", and its own words.
+    assert.doesNotMatch(said(await call({ command: 'picture', file: path.join(outside, 'photo.png'), path: 'pkg' })), /psd/);
+  });
+  assert.deepEqual(await fs.readdir(path.join(project, 'full')), ['mine.txt']);
+  await assert.rejects(fs.stat(made));
+  await withServer([], async (call) => assert.equal((await call({ command: 'psd', file: path.join(project, 'board.psd') })).isError, true));
 });
 
 test('the tool says which folder it is held to', async () => {

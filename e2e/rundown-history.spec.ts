@@ -1169,8 +1169,8 @@ test('team inverse retries a failed save and refuses a conflicting teammate rund
 
 test('a teammate’s save that crosses the press of cues in a spreadsheet stands and is named (#4636)', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page);
-  await makeFile(page, 'History.xlsx');
-  await typeInFile(page, 'History.xlsx', 'Guests', { Alpha: { Title: 'From the file' }, Beta: { Title: 'From the file' } });
+  await makeFile(page, 'History cues.xlsx');
+  await typeInFile(page, 'History cues.xlsx', 'Guests', { Alpha: { Title: 'From the file' }, Beta: { Title: 'From the file' } });
   await page.getByTestId('cue-book-read').click();
   await expect(page.getByTestId('cue-book-change')).toHaveText('Change 2 cues');
   let release!: () => void;
@@ -1181,7 +1181,7 @@ test('a teammate’s save that crosses the press of cues in a spreadsheet stands
     await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
     teammateValues(state, ids.cues[0], { f1: 'Theirs' }); advance();
   } finally { release(); }
-  await expect(page.getByTestId('rundown-note')).toContainText('1 cue changed from History.xlsx. Changed by somebody else at the same time, so left as they are: Alpha.');
+  await expect(page.getByTestId('rundown-note')).toContainText('1 cue changed from History cues.xlsx. Changed by somebody else at the same time, so left as they are: Alpha.');
   expect([serverValues(state, ids.cues[0])?.f1, serverValues(state, ids.cues[1])?.f1]).toEqual(['Theirs', 'From the file']);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -1380,8 +1380,8 @@ async function owedRecoveryInterrupted(page: Page, trigger: 'switch' | 'flush', 
   }, { id: ids.show, cueId: ids.cues[0], account, trigger });
   return ids;
 }
-/** The signed-out library's stored label for the cue, read from IndexedDB itself. */
-const storedSignedOutLabel = (page: Page, ids: { show: string; cues: string[] }) => page.evaluate(async ({ id, cueId }) => {
+/** What the signed-out library holds for the cue, read from IndexedDB itself. */
+const storedText = (page: Page, ids: { show: string; cues: string[] }) => page.evaluate(async ({ id, cueId }) => {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('noacg-studio');
     request.onsuccess = () => resolve(request.result);
@@ -1393,9 +1393,11 @@ const storedSignedOutLabel = (page: Page, ids: { show: string; cues: string[] })
       request.onsuccess = () => resolve(JSON.parse(request.result));
       request.onerror = () => reject(request.error);
     });
-    return records.find(show => show.id === id)?.cues?.find(cue => cue.id === cueId)?.label;
+    const cue = records.find(show => show.id === id)!.cues!.find(cue => cue.id === cueId)!;
+    return { label: cue.label, note: cue.note ?? null };
   } finally { db.close(); }
 }, { id: ids.show, cueId: ids.cues[0] });
+const storedSignedOutLabel = async (page: Page, ids: { show: string; cues: string[] }) => (await storedText(page, ids)).label;
 const owedLabel = (page: Page, id: string) => page.evaluate(id => JSON.parse(localStorage.getItem('spx-gfx-owed-cue-edits') ?? '{}').shows?.[id]?.fields.label ?? null, id);
 
 test('a cue recovery waiting on storage when an account switch starts leaves the old library alone (#2573)', async ({ page }) => {
@@ -1411,6 +1413,45 @@ test('an ordinary save request during a cue recovery lets the recovery land (#25
   const ids = await owedRecoveryInterrupted(page, 'flush', '');
   await page.goto('/app#/production/' + ids.show);
   await expect.poll(() => storedSignedOutLabel(page, ids)).toBe('Owed at switch');
+  await expect.poll(() => owedLabel(page, ids.show)).toBe(null);
+});
+
+// The recovery's write is on its way to the disk and can no longer be stopped when a key is pressed
+// and the page goes. The page that goes gets nothing more done: no storage, no answer (#2933).
+test('text typed as a recovery commits and the page reloads is kept with the recovered text (#2933)', async ({ page }) => {
+  const ids = await seed(page);
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
+  await page.evaluate(async ({ id, cueId }) => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    const records = JSON.parse(durable.getItem('spx-gfx-shows')!) as Show[];
+    const cue = records.find(record => record.id === id)!.cues!.find(cue => cue.id === cueId)!;
+    const before = { label: cue.label, note: cue.note ?? null, values: cue.values };
+    localStorage.setItem('spx-gfx-owed-cue-edits', JSON.stringify({ v: 1, shows: {
+      [id]: { cueId, bases: [before], fields: { ...before, note: 'Recovered note' },
+        commit: { stream: '00000000-0000-4000-8000-000000000006', revision: 1 }, retired: true },
+    } }));
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value, key) {
+      const request = put.call(this, value, key);
+      if (typeof key !== 'string' || !key.startsWith('__cue-draft-v1:')) return request;
+      this.transaction.commit();
+      IDBObjectStore.prototype.put = function() { throw new DOMException('The page is gone.', 'AbortError'); };
+      const input = document.querySelector<HTMLInputElement>('[data-testid="cue-label"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Typed at the reload');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+      Storage.prototype.setItem = Storage.prototype.removeItem = () => {};
+      document.documentElement.dataset.typedAtReload = '1';
+      return request;
+    };
+  }, { id: ids.show, cueId: ids.cues[0] });
+  await page.goto('/app#/production/' + ids.show);
+  await expect(page.locator('html[data-typed-at-reload]')).toBeAttached();
+  await expect.poll(() => storedText(page, ids)).toEqual({ label: 'Alpha', note: 'Recovered note' });
+  await page.reload();
+  await expect(row(page, 'Typed at the reload')).toBeVisible();
+  await expect.poll(() => storedText(page, ids)).toEqual({ label: 'Typed at the reload', note: 'Recovered note' });
   await expect.poll(() => owedLabel(page, ids.show)).toBe(null);
 });
 
@@ -1897,4 +1938,47 @@ test('a team production\'s text typed just before the page changes is there too,
   await expect.poll(server).toBe('Newest text');
   expect(await notices.evaluate(seen => [...seen])).toEqual([]);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a delete that waited for a slow team save asks when it would now take the clip off air (#4924)', async ({ page }) => {
+  await seedSettings(page); const fake = await fakeBridge(page);
+  const { state } = await teamBackend(page, true); await expect(row(page, 'GAMMA')).toBeVisible();
+  await duplicate(page, 'Alpha');
+  let release = () => {}; state.hold = new Promise<void>(resolve => { release = resolve; });
+  // The first delete is being saved, and the second waits behind it with its clip off air.
+  await select(page, 'Alpha copy'); await key(page, 'Delete');
+  await select(page, 'GAMMA'); await key(page, 'Delete');
+  await expect(row(page, 'GAMMA')).toHaveCount(1);
+  await page.keyboard.press('Space'); await shownOn(page, 'GAMMA');
+  release(); state.hold = null;
+  await expect(page.getByTestId('removal-ask')).toContainText('“GAMMA” is on air.');
+  await expect(row(page, 'GAMMA')).toHaveCount(1);
+  await page.getByTestId('removal-yes').click(); await expect(row(page, 'GAMMA')).toHaveCount(0);
+  expect(fake.actions.map(a => a.verb)).toEqual(['take', 'out']);
+});
+
+test('a delete that waited for a slow team save never takes the place of a newer question (#4924)', async ({ page }) => {
+  await seedSettings(page); const fake = await fakeBridge(page);
+  const { state } = await teamBackend(page, true, async page => {
+    const ids = await seed(page, true);
+    await page.evaluate(async id => { (await __noacgImport('/src/model/shows.ts')).addPlayoutItem(id, { adapter: 'casparcg', kind: 'media', name: 'DELTA', mediaKind: 'movie', channel: 2, layer: 11, frames: 250, fps: 25 }); }, ids.show);
+    await settleDurableWrites(page); return ids;
+  });
+  await select(page, 'DELTA'); await key(page, 'Space'); await shownOn(page, 'DELTA');
+  await duplicate(page, 'Alpha');
+  let release = () => {}; state.hold = new Promise<void>(resolve => { release = resolve; });
+  await select(page, 'Alpha copy'); await key(page, 'Delete');
+  await select(page, 'GAMMA'); await key(page, 'Delete');
+  await page.keyboard.press('Space'); await shownOn(page, 'GAMMA');
+  await select(page, 'DELTA'); await key(page, 'Delete');
+  await expect(page.getByTestId('removal-ask')).toContainText('“DELTA” is on air.');
+  const calls = state.calls;
+  release(); state.hold = null;
+  // GAMMA's own delete comes round now, finds it on air, and leaves both the question and its cue alone.
+  await settleDurableWrites(page); await page.waitForTimeout(1_000);
+  expect(state.calls).toBe(calls);
+  await expect(page.getByTestId('removal-ask')).toContainText('“DELTA” is on air.');
+  await page.getByTestId('removal-yes').click(); await expect(row(page, 'DELTA')).toHaveCount(0);
+  await expect(row(page, 'GAMMA')).toHaveClass(ON_AIR);
+  expect(fake.actions.map(a => a.verb)).toEqual(['take', 'take', 'out']);
 });

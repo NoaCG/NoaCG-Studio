@@ -5,11 +5,12 @@
 // (AC-2, AC-8, AC-10), and the /output renderer booting from a report that carries an appearance
 // (AC-9's renderer half), with only the backend stood in for as in output-ready.spec.ts. The arithmetic
 // is scripts/cue-adjust.test.mjs; the operator's flow is e2e/production-controls.spec.ts.
-// covers: src/preview/settleGraphic.ts, src/components/home/measureCue.ts, src/preview/measureDocument.ts, src/output/placeOnOutput.ts, src/output/stage.ts, src/output/main.ts, src/control/cueAdjust.ts, src/control/cueStyle.ts, src/preview/composeDocument.ts
+// covers: src/preview/settleGraphic.ts, src/preview/walkToRest.ts, src/components/home/measureCue.ts, src/preview/measureDocument.ts, src/output/placeOnOutput.ts, src/output/stage.ts, src/output/main.ts, src/control/cueAdjust.ts, src/control/cueStyle.ts, src/preview/composeDocument.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { installDoor } from './_door';
+import { HIDEABLE } from './_hidden';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -861,4 +862,188 @@ test('a graphic is measured with the look\'s logo as with the same logo built in
   });
   expect(m.look).toEqual(m.built);
   expect(m.look, 'the picture takes its own room').not.toEqual(m.none);
+});
+
+/** Graphics that can only play, for a measuring frame (#4818): their words, and how they come in. */
+const PLAYS: Record<string, { html: string; css?: string; js: string }> = {
+  // The words slide for over a second inside a card that is there at once.
+  words: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
+    js: "function play() { gsap.timeline().fromTo('#w', { x: -400 }, { x: 0, duration: 1.2, ease: 'none' }, 0.1); }",
+  },
+  // The same with an endless pulse beside it.
+  pulse: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div><i id="dot"></i>',
+    js: "function play() { var t = gsap.timeline(); t.fromTo('#w', { x: -300, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 1.2 }); t.to('#dot', { opacity: 0.4, duration: 0.5, repeat: -1, yoyo: true }, 0); }",
+  },
+  keyframes: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
+    css: '@keyframes in { from { transform: translateX(-300px); opacity: 0 } } .on #w { animation: in 1.2s linear both }',
+    js: "function play() { document.body.className = 'on'; }",
+  },
+  // A crawl on GSAP's ticker starts outside its window, beside a label that comes in first.
+  crawl: {
+    html: '<div id="card"><b id="l">NEWS</b><div id="win"><b id="w">WORDS THAT RUN ON AND ON AND ON</b></div></div>',
+    css: '#win { position: absolute; left: 200px; top: 0; width: 500px; height: 80px; overflow: hidden } #win b { left: 0; padding-left: 90px }',
+    js: "var x = 500; function play() { gsap.fromTo('#card', { y: 90 }, { y: 0, duration: 0.5 }); gsap.ticker.add(function (t, d) { x = Math.max(-1e4, x - 0.12 * d); gsap.set('#w', { x: Math.max(0, x) }); }); }",
+  },
+  // A full-width word stands first, then a strap.
+  goal: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div><div id="band"><b>GOAL</b></div>',
+    css: '#band { position: absolute; left: 0; top: 600px; width: 1920px; height: 300px; background: #c00 }',
+    js: "function play() { gsap.timeline().set('#card', { autoAlpha: 0 }).fromTo('#band', { y: 500 }, { y: 0, duration: 0.3 }).to('#band', { autoAlpha: 0, duration: 0.2 }, 1.4).to('#card', { autoAlpha: 1, duration: 0.3 }, 1.5); }",
+  },
+  // Two phases, neither of them full width.
+  twice: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div><div id="first"><b>GOAL</b></div>',
+    css: '#first { position: absolute; left: 700px; top: 200px; width: 500px; height: 100px; background: #c00 }',
+    js: "function play() { gsap.timeline().set('#card', { autoAlpha: 0 }).from('#first', { y: 90, duration: 0.3 }).to('#first', { autoAlpha: 0, duration: 0.2 }, 1.4).to('#card', { autoAlpha: 1, duration: 0.3 }, 1.5); }",
+  },
+  // A second part that waits on a call.
+  called: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div><div id="first"><b>GOAL</b></div>',
+    css: '#first { position: absolute; left: 700px; top: 200px; width: 500px; height: 100px; background: #c00 }',
+    js: "function play() { gsap.set('#card', { autoAlpha: 0 }); gsap.from('#first', { y: 90, duration: 0.3 }); gsap.delayedCall(1, function () { gsap.to('#first', { autoAlpha: 0, duration: 0.2 }); gsap.to('#card', { autoAlpha: 1, duration: 0.3 }); }); }",
+  },
+  // Two phases at opposite sides: together they reach both edges, neither does by itself.
+  sides: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div><div id="first"><b>GOAL</b></div>',
+    css: '#card { left: 110px; width: 1810px } #first { position: absolute; left: 0; top: 200px; width: 700px; height: 100px; background: #c00 }',
+    js: "function play() { gsap.timeline().set('#card', { autoAlpha: 0 }).from('#first', { y: 90, duration: 0.3 }).to('#first', { autoAlpha: 0, duration: 0.2 }, 1.4).to('#card', { autoAlpha: 1, duration: 0.3 }, 1.5); }",
+  },
+  // A word stands first, then a strap whose lettering is a drawing: no words at the end.
+  drawn: {
+    html: '<div id="card"></div><div id="first"><b>GOAL</b></div>',
+    css: '#first { position: absolute; left: 700px; top: 200px; width: 500px; height: 100px }',
+    js: "function play() { gsap.timeline().set('#card', { autoAlpha: 0 }).from('#first', { y: 90, duration: 0.3 }).to('#first', { autoAlpha: 0, duration: 0.2 }, 1.4).to('#card', { autoAlpha: 1, duration: 0.3 }, 1.5); }",
+  },
+  // A crawl that is an endless CSS animation.
+  marquee: {
+    html: '<div id="card"><b id="l">NEWS</b><div id="win"><b id="w">WORDS THAT RUN ON AND ON AND ON AND ON AND ON AND ON</b></div></div>',
+    css: '#win { position: absolute; left: 200px; top: 0; width: 500px; height: 80px; overflow: hidden } #win b { left: 0; transform: translateX(590px) } @keyframes run { from { transform: translateX(590px) } to { transform: translateX(-610px) } } .on #w { animation: run 10s linear infinite }',
+    js: "function play() { document.body.className = 'on'; gsap.fromTo('#card', { y: 90 }, { y: 0, duration: 0.5 }); }",
+  },
+  // A clock says the real time while its graphic is moved on.
+  clock: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
+    js: "var at = Date.now(); function play() { gsap.timeline({ onComplete: function () { if (Math.abs(Date.now() - at) > 1500) document.getElementById('w').textContent = 'LATE'; } }).from('#w', { x: -400, duration: 3 }); }",
+  },
+  // Full width, with words that never rest.
+  bobs: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
+    css: '#card { left: 0; width: 1920px }',
+    js: "function play() { gsap.from('#card', { y: 90, duration: 0.3 }); gsap.to('#w', { x: 300, duration: 0.9, repeat: -1, yoyo: true, ease: 'none' }); }",
+  },
+  // Gone by itself after two seconds.
+  clears: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
+    js: "function play() { gsap.timeline().from('#card', { y: 200, duration: 0.6 }).to('#card', { autoAlpha: 0, duration: 0.3 }, 2); }",
+  },
+  // Moved by a timer: nothing here can move it on, so the readings in real time decide.
+  timer: {
+    html: '<div id="card"><b id="w">TWO MINUTES</b></div>',
+    js: "function play() { var x = -400; var t = setInterval(function () { x = Math.min(0, x + 40); document.getElementById('w').style.transform = 'translateX(' + x + 'px)'; if (!x) clearInterval(t); }, 100); }",
+  },
+  throws: { html: '<div id="card"><b id="w">TWO MINUTES</b></div>', js: "function play() { gsap.to('#w', { x: 10, duration: 0.5 }); throw new Error('no'); }" },
+  empty: { html: '<div id="card" style="visibility:hidden"></div>', js: "function play() { gsap.to('#card', { x: 10, duration: 0.5 }); }" },
+};
+const PLAYS_CSS = 'body { margin: 0; font: 700 50px/80px Arial } #card { position: absolute; left: 110px; top: 740px; width: 900px; height: 80px; background: #123 } b { position: absolute; left: 30px; white-space: nowrap } #dot { position: absolute; left: 1000px; top: 700px; width: 20px; height: 20px; background: red }';
+const STRAP_AT = { x: 140, y: 740 };
+
+/** Measure each of `PLAYS`, as a page does and as an output does. */
+const measurePlays = (page: Page, names = Object.keys(PLAYS)) =>
+  page.evaluate(async ({ plays, base }) => {
+    const { measureCue } = await __noacgImport('/src/components/home/measureCue.ts');
+    const { DEFAULT_SETTINGS } = await __noacgImport('/src/model/types.ts');
+    const A = await __noacgImport('/src/control/cueAdjust.ts');
+    const RES = { width: 1920, height: 1080, label: '1080p' };
+    return Object.fromEntries(await Promise.all(plays.map(async ([name, p]) => {
+      const template = { name, type: 'blank' as const, resolution: RES, fps: 50, html: p.html, css: `${base}${p.css ?? ''}`, js: `window.update = function () {};\n${p.js}`, fields: [], settings: DEFAULT_SETTINGS, assets: [], layers: [] };
+      const output = await measureCue(template, {}, null, A.MEASURE_QUALIFY);
+      return [name, { output, page: await measureCue(template, {}), short: name === 'bobs' ? await measureCue(template, {}, null, A.MEASURE_ON_PAGE, 1_500) : null, limit: A.geometryLimit(output, RES) }];
+    })));
+  }, { plays: Object.entries(PLAYS).filter(([name]) => names.includes(name)), base: PLAYS_CSS }) as Promise<Record<string, { output: Measured; page: Measured; short: Measured; limit: string | null }>>;
+
+test('#4818: a graphic that can only play is measured where its words come to rest', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  const m = await measurePlays(page);
+  for (const name of ['words', 'pulse', 'keyframes', 'twice', 'called', 'clears', 'goal', 'sides', 'clock']) {
+    expect(m[name].output?.info, name).toMatchObject({ x: STRAP_AT.x });
+    expect(m[name].output!.info!.y, name).toBeGreaterThanOrEqual(STRAP_AT.y);
+    expect(m[name].output!.info!.w, name).toBeCloseTo(m.words.output!.info!.w, 0);
+    expect(m[name].page, `${name}: a page finds the same box`).toEqual(m[name].output);
+    expect(m[name].limit, name).toBe(name === 'goal' ? 'spans' : null);
+  }
+  // The crawl is in its window, up to the far edge, not only the label beside it.
+  for (const name of ['crawl', 'marquee']) expect(m[name].output!.info!.x + m[name].output!.info!.w, name).toBeCloseTo(110 + 200 + 500, 0);
+  // Nothing to place it by at the end, and never by the word before.
+  expect(m.drawn).toMatchObject({ output: { info: null, paint: { x: 110, y: 740 } }, limit: 'no-presets' });
+  // Full width all the same, also when the time runs out before its words rest.
+  expect(m.bobs).toMatchObject({ output: { info: null }, page: { info: null }, short: { info: null }, limit: 'spans' });
+  // A page asks until a timer's words rest; an output gives up sooner, and never takes them on their way.
+  expect(m.timer.page?.info?.x).toBe(STRAP_AT.x);
+  expect([undefined, STRAP_AT.x]).toContain(m.timer.output?.info?.x);
+  expect(m.throws.output?.info?.x).toBe(STRAP_AT.x + 10);
+  expect(m.empty).toMatchObject({ output: null, page: null });
+});
+
+test('#4818: a page that is not shown (an OBS source) measures the same box', async ({ page }) => {
+  await page.addInitScript('window.__startHidden = true;');
+  await page.addInitScript(HIDEABLE);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  const m = await measurePlays(page, ['words', 'keyframes']);
+  for (const name of ['words', 'keyframes']) expect(m[name].output?.info, name).toMatchObject({ x: STRAP_AT.x });
+});
+
+test('#4818: a Take of a graphic whose words move goes to its cue\'s own place on an output', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app#/home');
+  const result = await page.evaluate(async ({ words, base }) => {
+    const { createOutputStage } = await __noacgImport('/src/output/stage.ts');
+    const A = await __noacgImport('/src/control/cueAdjust.ts');
+    const RES = { width: 1920, height: 1080, label: '1080p' };
+    document.body.innerHTML = '';
+    const root = document.createElement('div');
+    root.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+    document.body.appendChild(root);
+    const spec = { key: 'Strap', html: words.html, css: base, js: `window.update = function () {};\n${words.js}`, assets: [], resolution: RES, fps: 50, layer: 20 };
+    const stage = createOutputStage(root, { v: 1, resolution: RES, graphics: [spec], cues: [] }, { fit: () => ({ width: 1920, height: 1080 }) });
+    const iframe = root.querySelector('iframe[title="Strap"]') as HTMLIFrameElement;
+    for (let i = 0; i < 100 && iframe.style.visibility !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
+    const place = A.placeHintOf(A.effectiveAdjust({ v: 1, place: 'tr' }, undefined), RES, RES);
+    stage.apply('Strap', { t: 'update', data: {}, appearance: A.IDENTITY, place });
+    stage.apply('Strap', { t: 'play' });
+    const atOnce = iframe.dataset.appearance ?? null;
+    for (let i = 0; i < 60 && !iframe.dataset.appearance; i++) await new Promise((r) => setTimeout(r, 50));
+    return { atOnce, frame: iframe.dataset.appearance ? JSON.parse(iframe.dataset.appearance).frame : null };
+  }, { words: PLAYS.words, base: PLAYS_CSS });
+  expect(result.atOnce).toBeNull();
+  // Up from the foot of the picture and across to the right.
+  expect(result.frame?.dy).toBeLessThan(-500);
+  expect(result.frame?.dx).toBeGreaterThan(800);
+});
+
+test('#4818: PREVIEW plays such a graphic and never keeps a box read on the way', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  const id = await page.evaluate(async ({ twice, base }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { DEFAULT_SETTINGS } = await __noacgImport('/src/model/types.ts');
+    const fields = [{ field: 'f0', ftype: 'textfield' as const, title: 'Name', value: 'x' }];
+    const template = { name: 'Two phases', type: 'blank' as const, resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: fields })};</script>${twice.html}`, css: `${base}${twice.css ?? ''}`, js: `window.update = function () {};\n${twice.js}`, fields, settings: DEFAULT_SETTINGS, assets: [], layers: [] };
+    const show = m.createShowNamed('Moving words');
+    const { cueId } = m.addGraphicToShow(show.id, template);
+    m.setCueAdjust(show.id, cueId!, { place: 'tr' });
+    return show.id;
+  }, { twice: PLAYS.twice, base: PLAYS_CSS });
+  await page.goto(`/app#/production/${encodeURIComponent(id)}`);
+  await page.locator('.pd-cue').first().click();
+  const frame = page.locator('[data-testid="production-preview"] iframe[title="Cue preview"]');
+  const place = async () => JSON.parse((await frame.getAttribute('data-appearance')) ?? '{"frame":null}').frame as { dx: number; dy: number } | null;
+  // By the strap it ends as, never by the word that stands first (which would go up by 80 px).
+  await expect.poll(async () => (await place())?.dy ?? 0).toBeLessThan(-500);
+  await page.waitForTimeout(2_500);
+  expect((await place())!.dy).toBeLessThan(-500);
 });
