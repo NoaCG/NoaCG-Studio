@@ -1102,10 +1102,18 @@ async function firstShow(kept, site) {
   assert.equal(await window.inputValue('#kits .look select'), 'Sora');
   await window.waitForTimeout(300);
   await see('9d Basics');
-  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"])').all()) await box.uncheck();
-  await window.click('#kits .first:has-text("Add 2")');
-  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Name,Title', 60);
+  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"], [value="basics/start"])').all()) await box.uncheck();
+  await window.click('#kits .first:has-text("Add 3")');
+  await until(async () => (await view()).graphics.map(({ title }) => title).toSorted().join(), 'Name,Starting soon,Title', 60);
   assert.equal(await window.isVisible('#basics'), false);
+  // A running clock is not a text to type into. The title beside it is.
+  await window.click('#strip button:has-text("Starting soon")');
+  await press('#f1');
+  await until(() => window.isVisible('#text'), true);
+  assert.equal(await window.inputValue('#text'), 'The Harbour Hour');
+  await press('.starting-soon-clock');
+  await until(async () => [await window.isVisible('#typeface'), await window.isVisible('#text')].join(), 'true,false');
+  await see('9e the clock');
   assert.deepEqual(colors(path.join(fresh, 'documents', 'Harbour')), ['#ffd21f']);
   await app.close();
   return fs.readdirSync(show, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => path.join(show, one.name));
