@@ -22,6 +22,7 @@ import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/produ
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { adjustedValue } from './adjustedValue.ts';
+import { countdownField } from './countdownField.ts';
 import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
@@ -95,7 +96,9 @@ export type { ControlButton } from '../blocks/animMachine';
  *  A graphic saved on an older control declaration gets today's buttons (controlUpgrades.ts). */
 export function eventButtons(js: string): ControlButton[] {
   const machine = parseAnimData(js)?.machine;
-  return machine ? machineControls(upgradeControls(machine, js)) : [];
+  if (!machine) return [];
+  const length = countdownField(js);
+  return machineControls(upgradeControls(machine, js)).map((b) => (length && b.adjust && length in b.adjust ? { ...b, rides: [length] } : b));
 }
 
 export { adjustedValue };
@@ -206,7 +209,8 @@ export function pressVerb(button: MovingButton, key: string): PressVerb {
 /** Everything one press of an event button produces, once the production's BINDINGS are applied. */
 export interface PressSend {
   /** What rides the event. `undefined` fires it bare, which is what a press whose every moved
-   *  field is bound does: those figures arrive as the tree's own update rows instead. */
+   *  field is bound does: those figures arrive as the tree's own update rows instead. A field the
+   *  button `rides` goes with the event even so. */
   payload: Record<string, string> | undefined;
   /** The UNBOUND fields the press moved - what the surface writes back into its own state (the
    *  in-app cue, the hosted staging buffer) so the next press does not count from a stale one. */
@@ -246,7 +250,7 @@ export function pressSend(
       .map((key) => [key, payload![key]]),
   );
   const { fields, tree } = splitBoundWrites(moved, bound, (key) => pressVerb(button, key));
-  const rides = Object.fromEntries(Object.entries(payload ?? {}).filter(([key]) => !isBound(key)));
+  const rides = Object.fromEntries(Object.entries(payload ?? {}).filter(([key]) => !isBound(key) || button.rides?.includes(key)));
   return { payload: Object.keys(rides).length > 0 ? rides : undefined, fields, tree };
 }
 

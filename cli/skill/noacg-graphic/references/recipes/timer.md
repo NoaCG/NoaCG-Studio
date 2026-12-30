@@ -40,8 +40,9 @@ a length in minutes, Pause, Resume and ±1 min. Add what is below on top of its 
 - **Pause** and **Resume**: keep the remaining time exactly.
 - **Reset**: back to the full length, stopped, ready for the next Start. Pressable in every
   state while on air.
-- **+1 min** and **−1 min**: keep the countdown type's; they move the remaining time (with Ends
-  at set they move the target).
+- **+1 min** and **−1 min**: keep the countdown type's; they move the remaining time and
+  the Length with it, so the box says what the graphic counts and the next Take counts that
+  (with Ends at set they move the target).
 - Out stops the count, so nothing ticks off air. A recovery snap into the running state resumes
   from the saved start or target time, it does not restart the length (§5e).
 

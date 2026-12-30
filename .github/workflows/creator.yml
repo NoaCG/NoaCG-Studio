@@ -55,6 +55,7 @@ on:
       - 'src/control/controlModel.ts'
       - 'src/control/controlUpgrades.ts'
       - 'src/control/controlWords.ts'
+      - 'src/control/countdownField.ts'
       - 'src/control/cueAuto.ts'
       - 'src/control/cuePlayback.ts'
       - 'src/control/cueSheet.ts'

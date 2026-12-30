@@ -1388,6 +1388,9 @@ function adjustedValue(current, delta, min) {
 }
 var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
 
+// src/control/countdownField.ts
+var countdownField = (js) => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
 // src/control/takeTurned.ts
 var TURN_HOLD_MS = 700;
 var OWN_TURN_MS = 1e3;
@@ -1398,6 +1401,8 @@ function takeTurned(now, times = TURN_TIMES) {
   let turnedAt = null;
   let own = null;
   let editing = null;
+  let jumpTo = null;
+  let jumped = false;
   const lessToTakeOff = (was, is) => {
     if (was.charAt(0) !== "{" || is.charAt(0) !== "{") return false;
     const a = JSON.parse(was);
@@ -1413,12 +1418,17 @@ function takeTurned(now, times = TURN_TIMES) {
       const edit = same2 && was.list !== list && list !== null && editing === list;
       if (!same2 || was.list !== list) editing = null;
       if (same2 && was.meaning === meaning) return;
-      if (!same2) own = null;
+      const jump = !same2 && target !== null && jumpTo === target;
+      if (!same2) {
+        own = null;
+        jumpTo = null;
+      }
       if (same2 && lessToTakeOff(was.meaning, meaning)) return;
       const stepped = meaning !== "on" && meaning !== "off";
       const mine = edit || own !== null && now() - own.at < (stepped ? times.own : own.ms) && (stepped || own.to === meaning);
       if (mine && !stepped) own = null;
-      turnedAt = same2 && !mine ? now() : null;
+      jumped = jump;
+      turnedAt = jump || same2 && !mine ? now() : null;
     },
     asked: (to) => {
       own = { at: now(), to, ms: times.own };
@@ -1429,8 +1439,22 @@ function takeTurned(now, times = TURN_TIMES) {
     edited: (list) => {
       editing = drawn !== null && drawn.list === list ? null : list;
     },
+    moved: (target) => {
+      if (drawn === null || drawn.target !== target) {
+        jumpTo = target;
+        return;
+      }
+      turnedAt = now();
+      jumped = true;
+    },
+    picked: () => {
+      if (jumped) turnedAt = null;
+      jumped = false;
+      jumpTo = null;
+    },
     held: (target, at) => {
       if (turnedAt === null || drawn === null || drawn.target !== target || at >= turnedAt + times.hold) return null;
+      if (jumped) return "moved";
       return drawn.meaning === "on" || drawn.meaning === "off" ? drawn.meaning : "step";
     }
   };
@@ -1447,6 +1471,7 @@ function endsCard(main, cur, event) {
   });
 }
 function turnedNote(name, now) {
+  if (now === "moved") return `The selection had just moved to ${name} by itself, so that press did nothing. Press again to use it.`;
   if (now === "on") return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   if (now === "off") return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;
   return `${name} had just moved on, so that press did nothing. Press again for its next step.`;
@@ -1500,7 +1525,9 @@ function fieldDescriptors(fields, { includeHidden = false } = {}) {
 }
 function eventButtons(js) {
   const machine = parseAnimData(js)?.machine;
-  return machine ? machineControls(upgradeControls(machine, js)) : [];
+  if (!machine) return [];
+  const length = countdownField(js);
+  return machineControls(upgradeControls(machine, js)).map((b) => length && b.adjust && length in b.adjust ? { ...b, rides: [length] } : b);
 }
 var adjustWords = actionButtons.adjustWords;
 var showingTitle = actionButtons.showingTitle;
@@ -1953,12 +1980,14 @@ function tableValues(rows, noValue, blanks) {
   const leaves = {};
   const labels = {};
   const held = [];
+  const why = {};
   const problems = [];
   const unread = [];
   for (const [key, [cell, again]] of at) {
     const by = lost.get(`${cell.row}:${cell.col}`);
     if (again || by) {
       held.push(`values.${key}`);
+      why[`values.${key}`] = again ? `${cell.label} (twice)` : `${cellName(cell)} (${by.why})`;
       if (again) problems.push(`${cell.label} is in ${cellName(cell)} and ${cellName(again)}, so it keeps its value`);
       else unread.push({ row: cell.row, col: cell.col, by });
       continue;
@@ -1969,7 +1998,7 @@ function tableValues(rows, noValue, blanks) {
   for (const c of noValue) if (c.col === 0 || !cells.some((o) => o.row === c.row)) unread.push({ row: c.row, col: c.col, by: c });
   if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? "its field keeps what it has" : "their fields keep what they have"}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, held, byFieldId: false };
+  return { leaves, labels, preview, problems, held, why, byFieldId: false };
 }
 function keyedValues(rows, noValue, blanks) {
   if (isTableSheet(rows)) return tableValues(rows, noValue, blanks);
@@ -2012,14 +2041,17 @@ function keyedValues(rows, noValue, blanks) {
   const leaves = {};
   const labels = {};
   const held = [];
+  const why = {};
   for (const [key, { rows: at2, value, label, lost: cell }] of seen) {
     if (at2.length > 1) {
       problems.push(`${key} is on rows ${at2.join(" and ")}, so it keeps its value`);
+      why[`values.${key}`] = `${key} (twice)`;
       held.push(`values.${key}`);
       continue;
     }
     if (cell) {
       unread.push({ row: at2[0] - 1, col: valueAt, by: cell });
+      why[`values.${key}`] = `${cellName({ row: at2[0] - 1, col: valueAt })} (${cell.why})`;
       held.push(`values.${key}`);
       continue;
     }
@@ -2028,7 +2060,7 @@ function keyedValues(rows, noValue, blanks) {
   }
   if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? "its field keeps what it has" : "their fields keep what they have"}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, held, byFieldId: template };
+  return { leaves, labels, preview, problems, held, why, byFieldId: template };
 }
 var fieldValue = valueFor;
 

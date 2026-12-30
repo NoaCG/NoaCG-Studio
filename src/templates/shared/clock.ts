@@ -130,8 +130,10 @@ function clockFieldSignature() {
 
 // How many seconds the operator asked for.
 function clockDurationSeconds() {
-  var source = document.getElementById('${minutesFieldId}');
-  var minutes = source ? parseFloat(source.textContent) : NaN;
+  return clockLengthSeconds(clockFieldText('${minutesFieldId}'));
+}
+function clockLengthSeconds(text) {
+  var minutes = parseFloat(text);
   if (!(minutes > 0)) minutes = 5;            // blank or nonsense — a sane five minutes
   return Math.max(1, Math.round(minutes * 60));
 }
@@ -311,23 +313,42 @@ function clockAddToHeld(seconds) {
   renderClock();
 }
 
+// The seconds the length changed by in a press's own payload: a panel sends +1 min with the new
+// length beside it, so the box and the count agree. Taken in here, the length is not a change any
+// more when the next Update carries it, and the minute is counted once.
+function clockCarriedSeconds() {
+  var before = String(clockArmedFrom);
+  var now = clockFieldSignature();
+  if (clockArmedFrom === null || now === before || !clockCountsLength(before) || !clockCountsLength(now)) return 0;
+  clockArmedFrom = now;
+  return clockLengthSeconds(now.split('|')[0]) - clockLengthSeconds(before.split('|')[0]);
+}
+
 // addClockTime(seconds): +1 min / -1 min (#786). It changes the time left of the count under way
-// and never restarts it, and it leaves the length field alone, so the next Take counts the length
-// the operator set. Running, the deadline moves (never before now, so -1 min at 0:40 runs out);
+// and never restarts it. It never writes the length field: a panel that moves the length sends it
+// with the press (clockCarriedSeconds), and a bare press moves the count alone. A length typed in
+// the box and not sent yet comes along with the press, so the count moves by the whole change.
+// Running, the deadline moves (never before now, so -1 min at 0:40 runs out);
 // held, the held time moves; a count that ran out and holds 0:00 counts again from what is added,
 // through resumeClock() so whatever wraps the clock (sound) hears it start - unless it ran out
 // while paused, when it comes back paused, as the pause group still says. On a start-time count
 // the end moves by the same minute, until the start time is edited or the clock is taken again.
-// Before the count has started (or after Out) there is nothing to move: the press does nothing,
-// and the Take counts the length.
+// Before the count has started (or after Out) there is no count to move: the clock shows the
+// length, a new one that came with the press included, and the Take counts it.
 function addClockTime(seconds) {
-  if (!clockTimer && !clockPaused && !clockFinished) return;
+  if (!clockTimer && !clockPaused && !clockFinished) {
+    if (clockArmedFrom !== null && clockFieldSignature() !== clockArmedFrom) clockDataUpdated();
+    return;
+  }
+  var counted = parseFloat(clockArmedFrom) > 0;     // else a blank length: five minutes, not a figure
+  var carried = clockCarriedSeconds();
+  if (carried && counted) seconds = carried;
   if (clockFinished) {
     if (seconds <= 0) return;
     var held = clockHeldOut;
     clockFinished = false;
     clockHeldOut = false;
-    clockAdded = seconds;
+    clockAdded = seconds - carried;
     var root = document.querySelector('.${prefix}');
     if (root) root.classList.remove('${prefix}-done');
     clockSecondsLeft = seconds;
@@ -336,7 +357,7 @@ function addClockTime(seconds) {
     else resumeClock();
     return;
   }
-  clockAdded += seconds;
+  clockAdded += seconds - carried;
   if (!clockTimer) { clockAddToHeld(seconds); return; }
   clockDeadline = Math.max(Date.now(), clockDeadline + seconds * 1000);
   tickClock();

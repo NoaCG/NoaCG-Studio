@@ -1638,13 +1638,19 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
       }, { timeout: 3000 })
       .toBe('matches');
   };
+  // The length box moves with each press, so it and the graphic say the same, and ✎ Update, which
+  // sends that box, moves nothing more.
+  const length = page.getByTestId('cue-field-f1');
   await moved('addMinute', 60);
+  await expect(length).toHaveValue('6');
   await barMeasures(360);
   await moved('removeMinute', -60);
+  await expect(length).toHaveValue('5');
   await barMeasures(300);
   for (let i = 0; i < 5; i += 1) await page.getByTestId('cue-action-removeMinute').click();
   await expect(readout).toHaveText('0:00');
   await lit('expired');
+  await expect(length, 'the length stops at one minute: 0 would read as no length').toHaveValue('1');
 
   // ── RESET PUTS IT BACK TO THE TOP, AND STOPS IT THERE ───────────────────────────────────────
   //
@@ -1652,7 +1658,11 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   // event's effect is the destination state's calls, so Start and Reset landing in one state would
   // necessarily do the same thing. Held for a second and re-read, because "back at 5:00" would
   // also be true for one frame of a clock that had restarted and was counting down again.
+  // The top is the length the box says: one minute after those presses, and five once it is typed.
   await page.getByTestId('cue-action-reset').click();
+  await expect(readout).toHaveText('1:00');
+  await length.fill('5');
+  await page.getByTestId('verb-update').click();
   await expect(readout).toHaveText('5:00');
   await page.waitForTimeout(1500);
   await expect(readout).toHaveText('5:00');
@@ -1663,9 +1673,10 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   // board that ever ran down could never fill again.
   await expect.poll(barWidth).toBe(520);
   await shot(page, '23-timer-armed');
-  // ARMED, a minute press does nothing: no count is under way to move, and Start counts the length
-  // the field says, so the field stays the one place that sets it (countdown.ts).
+  // ARMED, a minute press moves the length, and the board shows what Start will count.
   await page.getByTestId('cue-action-addMinute').click();
+  await expect(readout).toHaveText('6:00');
+  await expect(length).toHaveValue('6');
   await page.getByTestId('cue-action-removeMinute').click();
   await page.waitForTimeout(600);
   await expect(readout).toHaveText('5:00');
