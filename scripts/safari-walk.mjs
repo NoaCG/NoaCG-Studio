@@ -4,7 +4,7 @@
 // Safari's engine is playwright.webkit.config.ts; this is for what only Safari itself can show.
 //
 //   sudo safaridriver --enable && node scripts/safari-walk.mjs <base URL of the e2e build> <pictures folder> [only the steps with this in their name]
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,17 +44,13 @@ const click = async (css) => call('POST', `${S}/element/${await find(css)}/click
 const type = async (css, text) => call('POST', `${S}/element/${await find(css)}/value`, { text });
 const test = (id) => `[data-testid="${id}"]`;
 
-/** Copy `text` from a plain box and paste it over what stands in `css`, with the keys a person uses. */
+/** Paste `text` over what stands in `css`, with the keys a person uses. */
 async function paste(css, text) {
-  await js((words) => {
-    document.querySelector('#walk-from')?.remove();
-    document.body.insertAdjacentHTML('beforeend', '<input id="walk-from" style="position:fixed;top:40px;left:0;z-index:99999">');
-    document.querySelector('#walk-from').value = words;
-  }, text);
-  await type('#walk-from', '\uE03Dac');
+  execFileSync('pbcopy', { input: text, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } });
   await js((box) => { document.querySelector(box).focus(); document.querySelector(box).select(); }, css);
-  await type(css, '\uE03Dav');
-  await js(() => document.querySelector('#walk-from').remove());
+  const key = (type, value) => ({ type, value });
+  await call('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'keys', actions: [key('keyDown', '\uE03D'), key('keyDown', 'v'), key('keyUp', 'v'), key('keyUp', '\uE03D')] }] });
+  await wait(300);
 }
 const PASTED = ['39,4', '39.4', '1 234,5', '1,234'];
 
@@ -134,6 +130,7 @@ await step('a number box alone', async () => {
 const boot = async () => { await go(`${base}/app#/home`); await find(test('home-page'), 40_000); };
 await step('home', boot);
 await step('the number boxes of Studio', async () => {
+  if (only) await boot();
   await js(() => { document.body.insertAdjacentHTML('beforeend', '<input id="walk-n" type="number" step="any" style="position:fixed;top:0;left:0;z-index:99999">'); });
   const kept = {};
   for (const typed of ['52,3', '52.3', '1,234', '1,2.5', '5,,3', '5,.3', '1.234,5', '1.2.3']) {
