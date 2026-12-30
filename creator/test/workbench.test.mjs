@@ -652,6 +652,26 @@ test('a message that is on its way when its project is closed for good starts no
   }
 });
 
+test('the end tells when a message on its way could not be kept', async () => {
+  await open();
+  const reached = Promise.withResolvers();
+  const go = Promise.withResolvers();
+  const { brand, take } = bench.own;
+  let taken = false;
+  bench.own.take = async (project) => { const material = await take.call(bench.own, project); taken = true; return material; };
+  bench.own.brand = async (project) => { if (taken) { reached.resolve(); await go.promise; } return brand.call(bench.own, project); };
+  const sent = bench.send('Hello').catch(() => {});
+  await reached.promise;
+  const ended = bench.end();
+  await wait(20);
+  const update = bench.projects.update.bind(bench.projects);
+  bench.projects.update = async (id, change) => { if (change.later) throw new Error('ENOSPC'); return update(id, change); };
+  go.resolve();
+  assert.equal(await ended, false);
+  await sent;
+  assert.equal(await bench.end(), true);
+});
+
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
   const id = await open();
   assert.equal((await bench.view()).models, null);

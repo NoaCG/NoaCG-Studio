@@ -70,7 +70,7 @@ import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withEnds, type Ending } from './folderEnds.ts';
 import { stillUpNote, withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
-import { bootOnAir, bootRead } from './sessionWire.ts';
+import { bootCatchingUp, bootOnAir, bootRead } from './sessionWire.ts';
 import type { OgrafStepOp } from './ografSteps.ts';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isDropped, isMaybeLanded, isNeverSent, isUncertain, stoppedError } from './failedSends.ts';
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
@@ -898,7 +898,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     countMoves(foreign);
     // Rows a reloaded page still catches up on may be older than its presses. A stop that only ends a
     // waiting folder took nothing off (T6).
-    if (!bootOnAir(session)) for (const { graphic, msg } of foreign) if (msg.t === 'stop' && !(msg as { ends?: { idle?: boolean } }).ends?.idle) outs.heard.set(graphic, pressed());
+    if (!bootCatchingUp(session)) for (const { graphic, msg } of foreign) if (msg.t === 'stop' && !(msg as { ends?: { idle?: boolean } }).ends?.idle) outs.heard.set(graphic, pressed());
     for (const { graphic, msg } of items) {
       const mark = msg.t === 'update' ? readVoteMark((msg as { vote?: unknown }).vote) : null;
       if (mark) heardVote(graphic, mark);

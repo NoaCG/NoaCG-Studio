@@ -154,14 +154,14 @@ jobs:
       # the step most likely to be red for a reason nobody needs to act on this week. Anything
       # that can block the signal must therefore come after it.
       #
-      # All three lockfiles, each audited even when an earlier one is red, so one package's
-      # advisory never hides another's. `render-worker/` and `player-host/` are not installed:
+      # Every npm lockfile, each audited even when an earlier one is red, so one package's
+      # advisory never hides another's. All but the root are not installed:
       # `npm audit` reads the lockfile. Until 2026-10-09 only the root was audited, and on
       # 2026-10-08 both siblings carried high advisories nothing had reported (#819).
       - name: Dependency audit
         run: |
           status=0
-          for pkg in . render-worker player-host; do
+          for pkg in . render-worker player-host cli creator; do
             echo "::group::npm audit $pkg"
             npm --prefix "$pkg" audit --audit-level=high || { status=1; echo "::error::high or critical advisory in $pkg"; }
             echo "::endgroup::"
