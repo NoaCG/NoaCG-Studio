@@ -53,8 +53,8 @@ picture shows must be true: a busy state may say "Publishing", nothing may say d
 
 - **Measure:** `e2e/configured/measure/clicks.measure.ts` (its header has the command), on a production
   build with nothing else running. Compare with the build before the change on the same machine.
-- **Long work after a press:** draw the answer first, then start the work. State set before a chain
-  of awaits that never leaves the page is not drawn until the whole chain is done.
+- **Long work after a press:** draw the answer first, then start the work (`src/app/afterPaint.ts`).
+  State set before a chain of awaits that never leaves the page is not drawn until all of it is done.
 - **Redraws:** a click should draw the page once. An updater that returns the value it was given still
   costs a redraw; `useQuietState` in `ProductionPage.tsx` avoids it.
 
