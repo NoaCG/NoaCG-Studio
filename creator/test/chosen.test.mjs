@@ -1,7 +1,7 @@
 // The one choice of graphics that the row of pictures and "Export" share.
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { also, choice, choose, follow, howMany, isChosen, onChoice, settle, toggle } from '../app/ui/chosen.mjs';
+import { also, choice, choose, follow, hidden, howMany, isChosen, onChoice, settle, toggle } from '../app/ui/chosen.mjs';
 
 const view = (id, ...names) => ({ project: { id }, graphics: names.map((name) => ({ name })) });
 beforeEach(() => { onChoice(() => {}); follow(view('none')); follow(view('one', 'a', 'b', 'c')); });
@@ -37,6 +37,26 @@ test('a removed graphic leaves the choice, and an emptied choice is not everythi
   assert.deepEqual(choice(), [], 'still to choose');
   follow(view('two', 'c'));
   assert.equal(choice(), null, 'another project');
+});
+
+test('one that cannot be shown for a moment is still chosen when it is back, and is named until then', () => {
+  choose(['a', 'b']);
+  follow({ ...view('one', 'b', 'c'), cannot: [{ name: 'a' }, { name: 'x' }] });
+  assert.deepEqual([choice(), howMany(), hidden()], [['b'], 1, ['a']]);
+  toggle('c');
+  assert.deepEqual([choice(), hidden()], [['b', 'c'], ['a']]);
+  follow(view('one', 'a', 'b', 'c'));
+  assert.deepEqual([choice(), hidden()], [['a', 'b', 'c'], []]);
+});
+
+test('a choice that was emptied by a removal stays empty also when "Export" is closed', () => {
+  choose(['a']);
+  follow(view('one', 'b', 'c'));
+  settle(['b', 'c'], true);
+  assert.deepEqual(choice(), []);
+  toggle('b');
+  toggle('b');
+  assert.equal(choice(), null);
 });
 
 test('closing "Export" with none chosen means all, and with everything ticked as it was before', () => {

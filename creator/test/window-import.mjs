@@ -118,7 +118,7 @@ async function goesOut(button, how, name = 'out.zip') {
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, file);
   await window.click('#tostudio');
   await window.click('#to-asitcame');
-  await until(async () => [await window.innerText('[data-place=asitcame] h3'), await window.innerText('#asitwas')].join('\n'), `${button}\n${how}`);
+  await until(async () => [await window.innerText('#placename'), await window.innerText('#asitwas')].join('\n'), `${button}\n${how}`);
   assert.deepEqual(await Promise.all(['#to-still', '#to-ograf', '#to-casparcg', '#to-spx'].map((one) => window.isVisible(one))), [false, false, false, false]);
   typedWasSaid = await window.isVisible('#asittyped');
   await see(`out ${button}, ${how.slice(0, 7)}`);

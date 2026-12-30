@@ -2162,3 +2162,33 @@ test('a file of a newer NoaCG, or with nothing for Creator in it, says so and ch
     assert.equal(bench.graphics.length, 0);
   }
 });
+
+test('what came in a backup without a word about air stays up also where the project names what does', async () => {
+  await bench.own.add([backup('one.json', { cues: [{ graphic: 'strap', label: 'Anna' }] }, 'strap')]);
+  await bench.settled();
+  const at = path.join(project, 'rundown.json');
+  fs.writeFileSync(at, JSON.stringify({ ...JSON.parse(fs.readFileSync(at, 'utf8')), stays: { strap: false } }));
+  await bench.own.add([backup('two.json', { cues: [{ graphic: 'logo', label: 'Logo' }] }, 'logo', 'clock')]);
+  await bench.settled();
+  assert.deepEqual((await readRundown(project)).stays, { strap: false, logo: true, clock: true });
+});
+
+test('a backup in a ZIP brings its cues, and of several files it says that the cues stay', async () => {
+  const of = (name) => JSON.stringify({ format: 'noacg-pack', name, graphics: [{ name, html: TITLED, css: 'a{}', js: '1' }], cues: [{ graphic: name, label: 'Anna' }] });
+  for (const [i, names] of [['one'], ['two', 'three']].entries()) {
+    const zip = new JSZip();
+    for (const name of names) zip.file(`${name}/${name}.json`, of(name));
+    await bench.own.add([file(`${i}.zip`, await zip.generateAsync({ type: 'nodebuffer' }))]);
+    await bench.settled();
+  }
+  assert.deepEqual((await readRundown(project)).cues, [{ graphic: 'one', label: 'Anna' }]);
+  assert.match((await bench.view()).notice, /several files in this ZIP, so the cues were not taken/);
+  assert.equal(bench.graphics.length, 3);
+});
+
+test('a graphic in a backup whose list of fields has a mistake keeps its page, for a repair', async () => {
+  const wrong = TITLED.replace('"DataFields":', '"DataFields"::');
+  await bench.own.add([file('broken.json', JSON.stringify({ format: 'noacg-pack', name: 'N', graphics: [{ name: 'Strap', html: wrong, css: 'a{}' }] }))]);
+  await bench.settled();
+  assert.equal(fs.readFileSync(path.join(project, 'strap', 'index.html'), 'utf8'), wrong);
+});

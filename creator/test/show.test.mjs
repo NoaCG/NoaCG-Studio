@@ -397,6 +397,10 @@ test('what a package leaves behind is named, and only what the show really has',
   const whole = { cues: [{ graphic: 'Strap', label: 'Anna' }, { graphic: 'Clock', label: 'Clock' }, { label: 'Camera', osc: { device: 'Lights', address: '/a' } }], folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], data: { a: { b: '1' } }, bindings: { Strap: { f0: 'a.b' } } };
   // The backup takes the folders and the pins, and SPX has no place for them.
   assert.deepEqual([says(whole), behind(whole, { titles: all, all, spx: true })], [['device cues', 'shared values'], ['folders', 'pins', 'device cues', 'shared values']]);
+  // The words of one that is not made yet, or was made elsewhere, are in no file.
+  assert.deepEqual(says({ cues: [{ graphic: 'Strap' }, { graphic: 'Later' }, { graphic: 'Later', label: 'Two' }] }), ['the cues of “Later”']);
+  assert.deepEqual(behind({ cues: [{ graphic: 'Strap' }, { graphic: 'Clock' }] }, { titles: ['Strap'], all, elsewhere: ['Clock'] }), ['the cues of “Clock”']);
+  assert.deepEqual(behind({ cues: [{ graphic: 'Strap' }, { graphic: 'Clock' }] }, { titles: ['Strap'], all }), [], 'the other shape has a file of its own');
   // Of some graphics only what is theirs.
   assert.deepEqual([['Strap'], ['Clock']].map((titles) => behind(whole, { titles, all, part: true })), [['shared values'], []]);
   assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }, ['Clock']), [], 'of graphics that do not go');

@@ -9,7 +9,7 @@ import { setName } from '../src/handedit.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { replaceWhole } from '../src/history.mjs';
 import { folderName } from '../src/projects.mjs';
-import { behind, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
+import { behind, doubles, fault, isOnly, makeTheRest, labelsOf, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { aboutLayers, layersFor, staying, stayingNow } from '../src/layers.mjs';
@@ -441,7 +441,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   const calledFor = (own, upright) => {
     const { name } = bench.project;
     if (!isPart(own.map((one) => one.name), upright)) return name;
-    return own.length > 1 ? `${name} (${own.length} graphics)` : `${name} (${own[0].title.trim()})`;
+    return own.length > 1 ? `${name} (${own.length} graphics)` : `${name} (${folderName(own[0].title)})`;
   };
   /** Names a fault in these files. */
   const faultKey = async (folders) => createHash('sha256').update(JSON.stringify(await Promise.all(folders.map((folder) => sourcesOf(folder, ['.']))))).digest('hex');
@@ -506,8 +506,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return ['--rundown', file];
   };
   /** The names of the graphics in the backup file, where each one is needed once: versions have one together. The first keeps it. */
-  const namesInFile = (own) => {
-    const taken = new Set(own.map(({ title }) => title.trim()));
+  const namesInFile = async (own) => {
+    // A name stands for the cue of its graphic too, so it is none that a cue has.
+    const rundown = await readRundown(bench.project.folder).catch(() => null);
+    const taken = new Set([...own.map(({ title }) => title.trim()), ...labelsOf(rundown)]);
     const had = new Set();
     return own.map(({ title }) => {
       const name = title.trim();
@@ -763,7 +765,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         // In one with a fault it can be unknown what belongs to what. "Add to Playout" says the fault.
         try {
           const file = await readRundown(bench.project.folder);
-          return file ? behind(file, { titles: own.map(({ title }) => title), all: bench.graphics.map(({ title }) => title), part, spx: upright !== null }) : [];
+          return file ? behind(file, { titles: own.map(({ title }) => title), all: bench.graphics.map(({ title }) => title), part, spx: upright !== null, elsewhere: bench.graphics.filter((one) => one.elsewhere && !ours(bench.graphics).some(({ title }) => title.trim() === one.title.trim())).map(({ title }) => title) }) : [];
         } catch { return []; }
       },
       /** What the person has to know before a backup: it is written whatever there is.
@@ -773,13 +775,13 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const { checks = {} } = await bench.view();
         const all = bench.graphics.map(({ title }) => title);
         const broken = await readRundown(bench.project.folder).then((file) => Boolean(file && fault(file, [...all, ...nameless(file, all)])), () => true);
-        return { faulty: own.filter(({ name }) => checks[name] === 'fault').map(({ title }) => seen(title)), numbered: namesInFile(own).filter((name, i) => name !== own[i].title.trim()).map(seen), broken };
+        return { faulty: own.filter(({ name }) => checks[name] === 'fault').map(({ title }) => seen(title)), numbered: (await namesInFile(own)).filter((name, i) => name !== own[i].title.trim()).map(seen), broken };
       },
       /** Graphics in one file to keep, or for NoaCG Studio, with their cues, folders and pins. */
       pack: async (names) => {
         const own = goInto(names);
         const name = calledFor(own);
-        const called = namesInFile(own);
+        const called = await namesInFile(own);
         const typed = await typedOf(bench.project, own);
         return write(`${name}${isPart(own.map((one) => one.name)) ? '' : ' backup'}.json`, own.map((one) => one.name), async (file, folders, beside) => {
           const layers = await layered(folders, own);

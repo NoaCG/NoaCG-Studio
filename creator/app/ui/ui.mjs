@@ -686,12 +686,12 @@ function drawPicture() {
   // Until the person chose one while the agent works. Then it stays until all is done and another message comes.
   if (stays === true && view.state === 'idle' && !view.later.some((one) => !one.held)) stays = lastMessage();
   const held = stays === true || (stays !== null && stays === lastMessage());
-  if (added && !together && (place || blank === 'sent' ? !here() : !held)) { if (place || blank) came = added; place = blank = null; shown = added; select(null); }
+  if (added && !(together && picks.isChosen(added)) && (place || blank === 'sent' ? !here() : !held)) { if (place || blank) came = added; place = blank = null; shown = added; together = false; select(null); }
   // So does one that a message changed, once, when the message is through.
   const through = view.entries.findLast((one) => one.type === 'done');
   if (!opening && view.state === 'idle' && (through?.id ?? null) !== brought) {
     const changed = (through?.changed ?? []).filter((name) => names.includes(name));
-    if (brought !== undefined && !added && !place && !together && !held && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
+    if (brought !== undefined && !added && !place && !held && changed.length && !(together ? changed.some(picks.isChosen) : changed.includes(shown))) { shown = changed[0]; together = false; select(null); }
     brought = through?.id ?? null;
   }
   // What came by a template, a file or an undo is not news.

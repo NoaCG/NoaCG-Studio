@@ -3,18 +3,26 @@
 let project = null;
 /** The folders of the chosen ones, or null for all. An empty one stands where a choice is still to be made. */
 let names = null;
+/** Those of them that cannot be shown now, as in the middle of a change. They are chosen again when they are back. */
+let away = [];
+/** Whether the last chosen one was removed: nobody meant all by that. */
+let lost = false;
 let changed = () => {};
 
 export const onChoice = (then) => { changed = then; };
 /** The chosen ones as the program has them, or null for all. */
-export const choice = () => names && [...names];
-export const isChosen = (name) => names?.has(name) === true;
+export const choice = () => names && [...names].filter((name) => !away.includes(name));
+export const isChosen = (name) => choice()?.includes(name) === true;
 /** How many are chosen: 0 for all. */
-export const howMany = () => names?.size ?? 0;
+export const howMany = () => choice()?.length ?? 0;
+/** The chosen ones that cannot go, because they cannot be shown now. */
+export const hidden = () => away;
 
 /** @param {string[] | null} to null for all */
 export function choose(to) {
   names = to && new Set(to);
+  away = away.filter((name) => names?.has(name));
+  lost = false;
   changed();
 }
 
@@ -32,15 +40,19 @@ export function also(name, shown) {
 }
 
 /** Follows the project. A choice whose graphics are all gone does not turn into all of them. */
-export function follow({ project: now, graphics }) {
-  if (project !== (now?.id ?? null)) { project = now?.id ?? null; names = null; }
-  if (names) names = new Set(graphics.map(({ name }) => name).filter((name) => names.has(name)));
+export function follow({ project: now, graphics, cannot = [] }) {
+  if (project !== (now?.id ?? null)) { project = now?.id ?? null; names = null; away = []; lost = false; }
+  if (!names) return;
+  const had = names.size;
+  away = cannot.map(({ name }) => name).filter((name) => names.has(name));
+  names = new Set([...graphics.map(({ name }) => name).filter((name) => names.has(name)), ...away]);
+  if (had && !names.size) lost = true;
 }
 
 /** "Export" was closed: nothing chosen there means all again, and so does everything that only the list there had ticked.
  *  @param {string[]} all @param {boolean} before whether some were chosen when it opened */
 export function settle(all, before) {
-  if (names && (!names.size || (!before && all.every((name) => names.has(name))))) choose(null);
+  if (names && ((!names.size && !lost) || (names.size && !before && all.every((name) => names.has(name))))) choose(null);
 }
 
 /** The key that chooses, as it is called on this computer. */

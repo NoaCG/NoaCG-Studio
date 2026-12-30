@@ -139,6 +139,8 @@ function drawAgainst(against, ask) {
     fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
     fresh.length > 0 && row(action('Make a new rundown with the whole show', () => {
       by('production').value = '';
+      // The shape stays: this is about the rundown that was looked at.
+      tall = upright;
       if (picks.choice()) picks.choose(null);
       choose('new');
       here = true;
@@ -496,7 +498,8 @@ const exported = async (place, ...what) => {
     if (opens() === place) drawFaulty(); else drawProgress();
     return;
   }
-  if (!told) return;
+  // The window says why, and nothing is on its way any more.
+  if (!told) return void tell();
   if (opens() === place) tell(told.stopped ? 'Stopped. No file was written.' : `Saved as ${told}`);
   if (typeof told === 'string' && LAST.includes(place)) used(place);
 };
@@ -553,7 +556,7 @@ function drawWhich() {
   const shows = by('studio').matches(':popover-open') && [...BY_SHAPE, 'casparcg', 'ograf', 'pack'].includes(place) && all.length > 1;
   const own = graphic && !graphic.elsewhere ? graphic : null;
   const only = Boolean(own) && !picking && picks.howMany() === 1 && picks.isChosen(own.name);
-  if (!fresh('whichones', shows, place, all.map(({ name, title, thumbnail }) => [name, title, thumbnail]), picks.choice(), picking, own?.name, byShape, upright)) return;
+  if (!fresh('whichones', shows, place, all.map(({ name, title, thumbnail }) => [name, title, thumbnail]), picks.choice(), picks.hidden(), picking, own?.name, byShape, upright)) return;
   const { activeElement } = document;
   const held = host.contains(activeElement) ? activeElement.id : null;
   const rolledTo = host.querySelector('ul')?.scrollTop ?? 0;
@@ -568,6 +571,7 @@ function drawWhich() {
       make('div', { class: 'row' }, make('span', {}, `${chosen.length} of ${all.length}`), make('span', { class: 'space' }),
         make('button', { type: 'button', id: 'goevery', onclick: () => picks.choose(namesOf(all)) }, 'Select all'), make('button', { type: 'button', id: 'gonone', onclick: () => { picking = true; picks.choose([]); } }, 'Clear')),
       make('ul', {}, all.map(({ name, title, version, thumbnail }) => make('li', {}, make('label', { title }, make('input', { type: 'checkbox', id: `go-${name}`, checked: picks.isChosen(name), onchange: () => { picking = true; picks.toggle(name, true); } }), thumbnail ? make('img', { src: thumbnail, alt: '' }) : make('i'), make('span', {}, version ? `${title}, ${version.number ? `version ${version.number}` : 'original'}` : title))))),
+      picks.hidden().length > 0 && line(`Chosen, but cannot be shown now, so ${picks.hidden().length > 1 ? 'they do' : 'it does'} not go: ${named(picks.hidden())}`, { class: 'bad' }),
       line(`${picks.HOLD}-click on the pictures above the canvas does the same.`)),
     byShape && line('Wide and upright graphics go separately.'),
     byShape && make('div', { class: 'seg', role: 'group', ariaLabel: 'Shape' }, [false, true].map((is) => press(is ? 'goupright' : 'gowide', `${chosen.filter((one) => shaped(one) === is).length} ${is ? 'upright' : 'wide'}`, upright === is, () => { tall = is; drawStudio(view, graphic); }))),
@@ -828,7 +832,9 @@ export function drawStudio(next, current) {
   const shape = on(true) !== on(false) ? on(true)
     : tall ?? (graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false));
   const other = project !== view.project?.id || upright !== shape;
-  if (other) { if (project !== view.project?.id) unread = null; project = view.project?.id; upright = shape; by('production').value = ''; forget(); }
+  // The person's own graphics take both shapes, so that place stays.
+  const keeps = project === view.project?.id && where?.kind === 'library';
+  if (other) { if (project !== view.project?.id) unread = null; project = view.project?.id; upright = shape; by('production').value = ''; if (!keeps) forget(); }
   for (const name of by('place').querySelectorAll('.which')) name.textContent = chosen() ? `“${chosen().title}”` : '';
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
@@ -842,6 +848,6 @@ export function drawStudio(next, current) {
   by('tostudio').disabled = view.state !== 'idle';
   by('tostudio').textContent = picks.howMany() ? `Export (${picks.howMany()})` : 'Export';
   if ((!ready || by('tostudio').disabled) && by('studio').matches(':popover-open')) by('studio').hidePopover();
-  chosenAnew(other);
+  chosenAnew(other && !keeps);
   drawMaking();
 }

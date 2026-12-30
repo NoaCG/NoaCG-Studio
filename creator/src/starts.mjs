@@ -8,7 +8,7 @@ import { BASICS, basics } from './basics.mjs';
 import { showIn } from './backup.mjs';
 import { openBridge } from './bridge.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
-import { fieldsOf, withDefault } from './handedit.mjs';
+import { fieldsOf, hasBrokenList, withDefault } from './handedit.mjs';
 import { marked } from './layers.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
 import { toCsv } from './tables.mjs';
@@ -190,7 +190,10 @@ export async function readPackage(file) {
     const found = fromJson(files.get(one).toString('utf8'));
     if (found) saved.set(one.split('/').slice(0, -1).join('/') || one, found);
   }
-  if (saved.size) return { title: [...saved.values()][0].title, graphics: [...saved.values()].flatMap((one) => one.graphics), tables: [...saved.values()].length === 1 ? [...saved.values()][0].tables : [] };
+  const [first, ...more] = saved.values();
+  if (first && !more.length) return first;
+  // Of several nobody can tell which order comes first.
+  if (first) return { title: first.title, graphics: [first, ...more].flatMap((one) => one.graphics), tables: [], ...([first, ...more].some(({ backup }) => backup?.show) && { note: 'There are several files in this ZIP, so the cues were not taken. Open one file at a time to get them.' }) };
   throw new Error(names.some((one) => /\.ograf\.json$/i.test(one))
     ? BROKEN
     : 'There is no graphic in this ZIP.');
@@ -255,6 +258,8 @@ export async function write(project, graphics, { make = maker, progress = () => 
       const folder = await freeName(project, one.name, used);
       const template = one.place ? { ...one.template, html: marked(one.template.html, one.place, folder) } : one.template;
       const files = one.files ?? await open.files(template ?? await open.scaffold(one));
+      // Its page as it came: the mistake is found by the check, and can be repaired there.
+      if (template?.html && hasBrokenList(template.html)) for (const at of files.keys()) if (/^[^/]+\.html$/i.test(at) && at !== 'controlpanel.html') files.set(at, Buffer.from(template.html));
       made.push(folder);
       await put(path.join(project, folder), files);
     }

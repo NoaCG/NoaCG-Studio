@@ -65,6 +65,8 @@ export async function makeZip(folders, { anyway = () => false, progress = () => 
   const [{ readPackageInput }, { mustBePackageFolder, notRegenerated }] = await Promise.all([import('@noacg/cli/dist/workspace.js'), import('@noacg/cli/dist/commands/validate.js')]);
   if (signal?.aborted) return { stopped: true, faults: [], unreadable: [] };
   const { bridge, close } = await open();
+  // Stop can be pressed while it opened.
+  if (signal?.aborted) { await close(); return { stopped: true, faults: [], unreadable: [] }; }
   // The browser goes at once: what is under way fails, and says so below.
   const stop = () => { void close(); };
   signal?.addEventListener('abort', stop);

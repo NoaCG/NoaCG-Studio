@@ -471,7 +471,7 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);
   // Its pin is of the other shape.
-  assert.deepEqual([await actions.behind(false, all), await actions.behind(true, all), await actions.behind(null, all), await actions.behind(null, ['clock'])], [['pins', 'device cues'], ['device cues'], ['device cues'], []]);
+  assert.deepEqual([await actions.behind(false, all), await actions.behind(true, all), await actions.behind(null, all), await actions.behind(null, ['clock'])], [['the cues of “Table”', 'pins', 'device cues'], ['the cues of “Table”', 'device cues'], ['the cues of “Table”', 'device cues'], []]);
   // The layers of a template set go into both files.
   const { marked } = await import('../src/layers.mjs');
   for (const name of ['strap', 'clock']) { fs.mkdirSync(path.join(root, 'copies', name), { recursive: true }); fs.writeFileSync(path.join(root, 'copies', name, 'index.html'), marked('<head></head>', { set: 'basics', layer: 20, shared: true }, name)); }
@@ -1091,13 +1091,18 @@ test('one ZIP at a time, which tells how far it is, stops, and leaves the old fi
 test('SPX says which graphic has a fault, and the backup file takes it and says so', async () => {
   const run = [];
   const own = fs.mkdtempSync(path.join(root, 'faults-'));
-  const { actions } = studioActions({ ...rest, bench: { ...bench, project: { id: 'one', name: 'Evening', folder: own }, graphics: [...bench.graphics, { name: 'clock-2', title: 'Clock' }], view: async () => ({ checks: { clock: 'fault' } }) }, studio: { onCopy: async (_, names, work) => work(names, own) }, where: async (name) => path.join(own, name), command: async (args) => { run.push(args); return { ok: true, output: '' }; } });
+  const { actions } = studioActions({ ...rest, bench: { ...bench, project: { id: 'one', name: 'Evening', folder: own }, graphics: [...bench.graphics, { name: 'clock-2', title: 'Clock' }, { name: 'home', title: 'Home/Away: 1' }], view: async () => ({ checks: { clock: 'fault' } }) }, studio: { onCopy: async (_, names, work) => work(names, own) }, where: async (name) => path.join(own, name), command: async (args) => { run.push(args); return { ok: true, output: '' }; } });
+  assert.equal(await actions.pack(['home']), 'Evening (Home Away 1).json', 'a name that every computer takes');
   const { held } = await actions.spx(false, ['strap', 'clock']);
   assert.deepEqual([held.list, held.others, held.key], [[{ name: 'clock', title: 'Clock' }], 1, undefined]);
   await assert.rejects(actions.spx(false, ['clock-2']), /Two graphics are called “Clock”/);
   assert.deepEqual(await actions.aboutbackup(['strap', 'clock', 'clock-2']), { faulty: ['Clock'], numbered: ['Clock 2'], broken: false });
   fs.writeFileSync(path.join(own, 'rundown.json'), '{');
   assert.equal((await actions.aboutbackup(['strap'])).broken, true);
+  // A number is none that a cue has for its name.
+  fs.writeFileSync(path.join(own, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Strap', label: 'Clock 2' }], pins: [{ cue: 'Clock 2' }] }));
+  assert.deepEqual((await actions.aboutbackup(['strap', 'clock', 'clock-2'])).numbered, ['Clock 3']);
+  fs.writeFileSync(path.join(own, 'rundown.json'), '{');
   assert.equal(await actions.pack(['strap']), 'Evening (Strap).json');
   assert.equal(run.at(-1).includes('--rundown'), false, 'the graphics are kept all the same');
 });

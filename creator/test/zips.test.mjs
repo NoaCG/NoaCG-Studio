@@ -80,6 +80,11 @@ test('Stop ends it at once and closes the page', async () => {
   assert.equal(told.stopped, true);
   assert.equal(told.bytes, undefined);
   assert.ok(it.closed);
+  // Also while the page is still opening, which is the longest wait.
+  const slow = page({ a: 'fault' });
+  const early = new AbortController();
+  const told2 = await makeZip(folders('a'), { signal: early.signal, open: async () => { early.abort(); return slow.open(); } });
+  assert.deepEqual([told2.stopped, slow.checked, slow.closed], [true, [], 1]);
   assert.equal((await makeZip(folders('a'), { open: () => assert.fail('not opened'), signal: stop.signal })).stopped, true);
 });
 

@@ -126,6 +126,12 @@ export function fieldsOf(html) {
   try { return JSON.parse(LIST.exec(html)[2]).DataFields ?? []; } catch { return []; }
 }
 
+/** Whether a page has such a list with a mistake in it. NoaCG would write an empty one over it. */
+export function hasBrokenList(html) {
+  if (!/SPXGCTemplateDefinition\s*=\s*\{/.test(html)) return false;
+  try { JSON.parse(LIST.exec(html)[2]); return false; } catch { return true; }
+}
+
 /** The fields of a graphic, or null when its page does not hold them in a form that Creator reads. */
 export async function fieldsIn(folder) {
   const pages = (await fs.readdir(folder)).filter((name) => /\.html$/i.test(name) && name !== 'controlpanel.html');

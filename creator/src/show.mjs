@@ -388,13 +388,15 @@ export function partFor(rundown, { titles, all, equipment = false, existing = fa
 }
 
 /** What a file of these graphics leaves behind of the running order, in the person's words.
- *  @param {{ titles: string[], all: string[], part?: boolean, spx?: boolean }} which as for `partFor`. The file for SPX takes only
+ *  @param {{ titles: string[], all: string[], part?: boolean, spx?: boolean, elsewhere?: string[] }} which as for `partFor`. The file for SPX takes only
  *    the cues, without the notes, and every cue in it stays until it is taken out. The backup file takes folders and pins too */
-export function behind(rundown, { spx, ...which }) {
+export function behind(rundown, { spx, elsewhere = [], ...which }) {
+  // Cues of what is not made yet, cannot be shown or was made elsewhere. Of a part nobody expects them.
+  const others = which.part ? [] : unique(rundown.cues.filter((row) => !kindOf(row)).map(titleOf).filter((title) => title && (!which.all.map(text).includes(title) || elsewhere.map(text).includes(title))));
   // Nobody who chose some graphics expects the equipment in the file.
   const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: !which.part }).rundown;
   const [clips, devices] = [cues.some((one) => kindOf(one) === 'clip'), cues.some((one) => kindOf(one) && kindOf(one) !== 'clip')];
-  return [spx && folders && 'folders', spx && pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values', spx && cues.some(({ note }) => note) && 'notes', spx && cues.some(({ duration }) => duration) && 'how long cues stay'].filter(Boolean);
+  return [...others.map((title) => `the cues of “${title}”`), spx && folders && 'folders', spx && pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values', spx && cues.some(({ note }) => note) && 'notes', spx && cues.some(({ duration }) => duration) && 'how long cues stay'].filter(Boolean);
 }
 
 /** The graphics that come into a production as new ones, by the command's plan. */

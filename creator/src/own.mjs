@@ -1405,7 +1405,7 @@ export class Own {
         const file = workbook && await this.#newFile(`${project.name} ${workbook.name}`, workbook.bytes);
         const there = backup && { graphics: [...this.bench.graphics], ...await readRundown(project.folder).then((rundown) => ({ rundown }), () => ({ rundown: null, broken: true })) };
         const names = backup && namesFor(all.map(({ name }) => name), there.graphics.map(({ title }) => title), there.rundown);
-        const graphics = backup ? all.map((one, i) => ({ ...one, name: names[i], template: { ...one.template, name: names[i], html: calledIn(one.template.html, names[i]) } })) : all;
+        const graphics = backup ? all.map((one, i) => ({ ...one, name: names[i], template: { ...one.template, name: names[i], settings: { ...one.template.settings, description: names[i] }, html: calledIn(one.template.html, names[i]) } })) : all;
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
@@ -1420,8 +1420,10 @@ export class Own {
 
   /** The running order of a backup file comes to the project's. Called inside a step, with the graphics there already.
    *  @returns {Promise<string | undefined>} what the person has to know of it */
-  async #showCame(folder, { show, left, stays }, { graphics, rundown, broken }, were, names, made) {
+  async #showCame(folder, { show, left, stays: said }, { graphics, rundown, broken }, were, names, made) {
     const lost = [...left];
+    // Without a word in the file each of them stays up. Where the project names those that stay, they have to be named too.
+    const stays = said ?? (rundown?.stays ? Object.fromEntries(were.map((name) => [name, true])) : null);
     let next = rundown;
     if (broken && show) lost.push(`the running order, because ${RUNDOWN} in this project cannot be read`);
     else if (show) {
