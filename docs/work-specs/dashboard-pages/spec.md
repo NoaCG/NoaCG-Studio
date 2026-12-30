@@ -364,7 +364,13 @@ Phase 5. The trial's bar above, with times and what people got wrong written dow
 
 Phase 6. The example takes and clears cues of a published show with only what is written in the contract.
 
-Environments: AC-1, 3, 4, 6, 7 and 8 on a cloud machine; AC-2 on the local server stack in the cloud; AC-5 and AC-10 people; AC-9 real phones
+### AC-12: Nobody meets it who did not ask
+
+Phase 3. A production with no dashboard has the same Playout view, Setup menu aside, as before the phase (pictures compared), at the plain address. *Add a dashboard* makes the
+switch appear there and on a second computer, both still on the rundown. Turning it off with a graphic on air sends nothing, brings both back to the rundown, and
+turning it on again shows the same pages.
+
+Environments: AC-1, 3, 4, 6, 7, 8 and 12 on a cloud machine; AC-2 on the local server stack in the cloud; AC-5 and AC-10 people; AC-9 real phones
 and a real or emulated Companion; AC-11 a cloud machine.
 
 ## Failure cases tested before phase 1 lands
