@@ -200,6 +200,7 @@ Section
   ; The folders change places. The first rename works only when nothing in the old one is in use, also not by an agent.
   ; What putBack could not move is the only program there is. It stays until the new one is in place.
   ${If} ${FileExists} "$INSTDIR\${EXE}"
+  ${OrIfNot} ${FileExists} "$INSTDIR.old\${EXE}"
     RMDir /r "$INSTDIR.old"
   ${EndIf}
   Call atNextStart
