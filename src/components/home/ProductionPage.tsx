@@ -7059,6 +7059,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       live: graphic ? (session.air.get().liveCue[graphic] ?? null) : null,
       heardUp: graphic ? verbs.heardUp(graphic) : null,
       next: graphic ? verbs.onLayer(graphic) : null,
+      mayBeUp: !!graphic && practised === null && verbs.mayBeUp(graphic, cueId),
       taking: takesOut.of(cueId),
       held: started ? undefined : 'local',
       practice: practised !== null,
