@@ -19,7 +19,7 @@ const SAFARI = `addEventListener('beforeinput', (e) => {
   if (e.target.dispatchEvent(new InputEvent('beforeinput', { inputType: e.inputType, data, bubbles: true, cancelable: true })) && data) document.execCommand('insertText', false, data);
 }, true);`;
 
-for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['en-US', SAFARI]]) {
+for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', SAFARI]]) {
   test(`a comma typed in a number box is a decimal point in a ${lang} browser${safari && ' that drops it, as Safari does'}, and an unclear figure is refused (#4944)`, async ({ page }) => {
     await page.goto('/app');
     const js = await page.evaluate(async () => (await __noacgImport('/src/control/numberComma.ts')).NUMBER_COMMA_PAGE_JS);
