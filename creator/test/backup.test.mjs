@@ -36,6 +36,13 @@ test('which graphics stay up is read from the layers, where Creator can say it',
   const on = (...layers) => showIn({ format: 'noacg-pack', graphics: layers.map((layer, i) => ({ name: `G${i}`, ...(layer && { layer }) })) }).stays;
   assert.deepEqual(on(20, 20, 21, 19), { G0: false, G1: false, G2: true, G3: 'behind' });
   assert.deepEqual([on(), on(null, null), on(20, 21), on(20, 20, 21, 21)], [null, null, null, 'other']);
+  // What lies behind the others does so also where none gives way.
+  assert.deepEqual(on(10, 20, 21), { G0: 'behind', G1: true, G2: true });
+  // By the order of the cues, and where that is another one it is said.
+  const by = (...cues) => (({ stays, left }) => [stays, left])(showIn({ format: 'noacg-pack', graphics: [{ name: 'A', layer: 21 }, { name: 'B', layer: 20 }], cues: cues.map((one) => cue(one)) }));
+  assert.deepEqual(by('B', 'A'), [{ A: true, B: true }, []]);
+  assert.deepEqual(by('A', 'B'), [{ A: true, B: false }, []], 'the lowest one gives way, to nobody');
+  assert.deepEqual(showIn({ format: 'noacg-pack', graphics: [22, 21, 20].map((layer) => ({ name: `G${layer}`, layer })) }).left, ['which graphic lies over which']);
 });
 
 test('a name that is taken gets a number, also one that is only planned', () => {

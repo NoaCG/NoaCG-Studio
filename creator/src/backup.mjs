@@ -2,6 +2,7 @@
 // (src/packs/graphicsPack.ts of NoaCG Studio), and it can come from anybody: only what is known here is read, and
 // what stays behind has a name.
 import { deliveredDuration, readHandover } from './shared/studio.mjs';
+import { FIRST, isMarked } from './layers.mjs';
 import { fault, labelsOf, RUNDOWN } from './show.mjs';
 
 /** More rows than this are no show. */
@@ -67,9 +68,11 @@ export function showIn(raw, others = []) {
   const lost = rows.length - cues.filter(Boolean).length;
   const [folders, pins] = ['folders', 'pins'].map((key) => partIn(raw, key));
   const { show, left } = usable({ cues: cues.filter(Boolean), folders: folders ?? [], pins: pins ?? [] }, titles);
+  const { stays, over } = staysBy(all, show?.cues ?? []);
   return {
-    show, stays: staysBy(all),
+    show, stays,
     left: [
+      !over && 'which graphic lies over which',
       ...others.map((name) => `“${name}”, which opens only in NoaCG Playout`),
       ...left, folders === null && 'folders', pins === null && 'pins', lost > 0 && show && (lost > 1 ? `${lost} cues` : 'one cue'),
       (raw.data !== undefined || raw.bindings !== undefined || raw.collections !== undefined) && 'shared data',
@@ -81,13 +84,29 @@ export function showIn(raw, others = []) {
   };
 }
 
-/** Which graphics stay up, by the layers of the file: a Take replaces what is on the same one. */
-function staysBy(all) {
-  const by = Map.groupBy(all.filter(({ layer }) => Number.isFinite(layer)), ({ layer }) => layer);
-  const shared = [...by].filter(([, on]) => on.length > 1).map(([layer]) => layer);
+/** Which graphics stay up, by the layers of the file: a Take replaces what is on the same one.
+ *  @param {object[]} all the graphics of the file @param {object[]} cues
+ *  @returns {{ stays: object | 'other' | null, over: boolean }} `over`: whether they lie over each other here as in the file */
+function staysBy(all, cues) {
+  const on = all.filter(({ layer }) => Number.isFinite(layer)).map(({ name, layer, html, type }) => ({ name: String(name).trim(), layer, free: type !== 'transition' && !isMarked(html) }));
+  const shared = [...Map.groupBy(on, ({ layer }) => layer)].filter(([, those]) => those.length > 1).map(([layer]) => layer);
   // Creator knows one layer whose graphics replace each other. With two of them nobody can say it here.
-  if (shared.length !== 1) return shared.length ? 'other' : null;
-  return Object.fromEntries([...by].flatMap(([layer, on]) => on.map(({ name }) => [String(name).trim(), layer === shared[0] ? false : layer > shared[0] || 'behind'])));
+  if (shared.length > 1) return { stays: 'other', over: true };
+  const [middle = FIRST] = shared;
+  const at = ({ name }) => cues.findIndex(({ graphic }) => graphic === name) >>> 0;
+  // Those that stay lie over each other as they are first used, and without a word about any as they are in the project.
+  const rises = (those) => those.every(({ layer }, i) => !i || layer > those[i - 1].layer);
+  const by = (gives) => {
+    const stays = Object.fromEntries(on.map(({ name, layer }) => [name, gives(layer) ? false : layer >= middle || 'behind']));
+    const free = on.filter((one) => one.free && stays[one.name] !== false).sort((a, b) => at(a) - at(b));
+    return { stays, over: [true, 'behind'].every((how) => rises(free.filter(({ name }) => stays[name] === how))) };
+  };
+  if (shared.length) return by((layer) => layer === middle);
+  const free = on.filter((one) => one.free);
+  if (!free.some(({ layer }) => layer < FIRST) && rises(free)) return { stays: null, over: true };
+  // The only one that gives way lies below those that stay, whenever it is used.
+  const [every, but] = [by(() => false), by((layer) => layer === middle)];
+  return every.over || !but.over ? every : but;
 }
 
 const numbered = (name, taken) => {

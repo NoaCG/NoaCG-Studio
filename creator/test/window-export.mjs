@@ -131,6 +131,24 @@ async function spx() {
   await window.keyboard.press('Escape');
 }
 
+/** The person's own graphics take both shapes, so that place stays when only the other shape is chosen. */
+async function mine() {
+  await exportTo('studio');
+  await window.click('#studioplan button:has-text("Sign in")');
+  await window.click('#studiowhere label:has-text("My graphics, no rundown")');
+  await window.waitForSelector('#studioplan button:text-is("Add 4 to my graphics")');
+  await window.click('#gosome');
+  await window.click('#gonone');
+  await window.check('#go-phone');
+  await window.waitForSelector('#studioplan button:text-is("Add to my graphics")');
+  assert.equal(await window.isChecked('#studiowhere input[value=library]'), true);
+  await see('8b only mine');
+  await window.click('#studiowhere label:has-text("New rundown")');
+  await until(async () => /upright/.test(await window.inputValue('#production')), true);
+  await window.keyboard.press('Escape');
+  await window.click('#picknone');
+}
+
 /** One with a fault: the check finds it, and the person says what becomes of it. */
 async function faulty() {
   const page = path.join(project, 'score', 'js', 'template.js');
@@ -220,7 +238,7 @@ try {
   await window.waitForSelector('#newproject');
   await openFolder(project);
   await until(async () => (await view()).graphics.length, 4);
-  for (const journey of [row, zips, spx, faulty, backup]) await journey();
+  for (const journey of [row, zips, spx, mine, faulty, backup]) await journey();
   console.log('Export went through the window.');
 } catch (error) {
   console.error(`After "${step}":`, error);

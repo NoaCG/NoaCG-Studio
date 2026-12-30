@@ -187,6 +187,8 @@ function lost(before, after) {
   const other = {
     templates: () => after.templates && Object.entries(before.templates).some(([name, one]) => LOOK.some((key) => !alike({ [key]: one[key] }, { [key]: after.templates[name]?.[key] }))),
     order: () => !alike(before.order.filter((label) => after.order.includes(label)), after.order),
+    // Without the rows that are no graphic's: those have a name of their own in what is said.
+    folders: () => !alike(before.folders.map((one) => ({ ...one, cues: one.cues.filter((label) => after.order.includes(label)) })).filter(({ cues }) => cues.length), after.folders ?? []),
   };
   return Object.keys(before).filter((part) => (other[part] ?? (() => before[part]?.length !== 0 && !alike(before[part], after[part] ?? nothing(before[part]))))());
 }
@@ -346,7 +348,7 @@ try {
       const { show, stays, left } = found.backup;
       const order = joined(null, show, new Map(folders.map((_, i) => [found.graphics[i].name, found.graphics[i].name])), []);
       assert.deepEqual([left, order.left], [[], []], name);
-      fs.writeFileSync(path.join(into, 'rundown.json'), JSON.stringify({ ...order.rundown, stays: stays ?? {} }));
+      fs.writeFileSync(path.join(into, 'rundown.json'), JSON.stringify({ ...order.rundown, stays: stays ?? Object.fromEntries(graphics.map((one) => [one.name, true])) }));
       const again = await held(into, graphics.map((one) => ({ ...one, folder: folders[found.graphics.findIndex((it) => it.name === one.name)] })));
       assert.deepEqual(lost(before, again).toSorted(), (await actions.behind(null, titles)).toSorted(), `${name}: the running order of the backup`);
     }

@@ -17,6 +17,7 @@ let here = false; // whether the equipment cues go along though another producti
 let upright = false; // the shape that goes: each shape has a rundown of its own
 let tall = null; // the shape that the person pressed, where both are among the chosen ones
 let picking = false; // whether the list of graphics to choose from is open
+let turned = false; // whether the shape changed while "My graphics" was chosen, which takes both
 let had = false; // whether some were chosen when the panel opened
 let went = null; // what was chosen when the panel was drawn last
 /** Where the person wants the graphics: { kind: 'last' | 'new' | 'another' | 'library', id?, name? }. The list and the
@@ -412,7 +413,7 @@ async function opened() {
 
 /** What a person chose, the list and the plan do not outlive the project, the shape or the account. */
 function forget() {
-  [where, last, without, here] = [null, null, null, false];
+  [where, last, without, here, turned] = [null, null, null, false, false];
   listing += 1;
   by('account').hidden = by('studiowhere').hidden = by('studioname').hidden = by('rundowns').hidden = true;
   by('rundowns').replaceChildren();
@@ -553,16 +554,20 @@ function drawWhich() {
   const chosen = meant();
   const mixed = BY_SHAPE.includes(place) && new Set(chosen.map(shaped)).size > 1;
   const byShape = mixed && !(place === 'studio' && where?.kind === 'library');
-  const shows = by('studio').matches(':popover-open') && [...BY_SHAPE, 'casparcg', 'ograf', 'pack'].includes(place) && all.length > 1;
+  const takes = by('studio').matches(':popover-open') && [...BY_SHAPE, 'casparcg', 'ograf', 'pack'].includes(place);
+  const shows = takes && all.length > 1;
   const own = graphic && !graphic.elsewhere ? graphic : null;
   const only = Boolean(own) && !picking && picks.howMany() === 1 && picks.isChosen(own.name);
-  if (!fresh('whichones', shows, place, all.map(({ name, title, thumbnail }) => [name, title, thumbnail]), picks.choice(), picks.hidden(), picking, own?.name, byShape, upright)) return;
+  if (!fresh('whichones', shows, takes, place, all.map(({ name, title, thumbnail }) => [name, title, thumbnail]), picks.choice(), picks.hidden(), picking, own?.name, byShape, upright)) return;
   const { activeElement } = document;
   const held = host.contains(activeElement) ? activeElement.id : null;
   const rolledTo = host.querySelector('ul')?.scrollTop ?? 0;
   const press = (id, text, on, onclick) => make('button', { type: 'button', id, ariaPressed: String(on), title: text, onclick }, text);
   const some = Boolean(picks.choice()) && !only;
-  host.replaceChildren(...parts(!shows ? [] : [
+  const gone = takes ? picks.hidden() : [];
+  const away = gone.length > 0 && line(`Chosen, but cannot be shown now, so ${gone.length > 1 ? 'they do' : 'it does'} not go: ${named(gone)}`, { class: 'bad' });
+  host.replaceChildren(...parts(!shows ? [away] : [
+    away,
     make('div', { class: 'seg', role: 'group', ariaLabel: 'Which graphics' },
       press('goall', all.length === 2 ? 'Both' : `All ${all.length}`, !picks.choice(), () => { picking = false; picks.choose(null); }),
       own && press('goonly', `Only “${own.title}”`, only, () => { picking = false; picks.choose([own.name]); }),
@@ -571,7 +576,6 @@ function drawWhich() {
       make('div', { class: 'row' }, make('span', {}, `${chosen.length} of ${all.length}`), make('span', { class: 'space' }),
         make('button', { type: 'button', id: 'goevery', onclick: () => picks.choose(namesOf(all)) }, 'Select all'), make('button', { type: 'button', id: 'gonone', onclick: () => { picking = true; picks.choose([]); } }, 'Clear')),
       make('ul', {}, all.map(({ name, title, version, thumbnail }) => make('li', {}, make('label', { title }, make('input', { type: 'checkbox', id: `go-${name}`, checked: picks.isChosen(name), onchange: () => { picking = true; picks.toggle(name, true); } }), thumbnail ? make('img', { src: thumbnail, alt: '' }) : make('i'), make('span', {}, version ? `${title}, ${version.number ? `version ${version.number}` : 'original'}` : title))))),
-      picks.hidden().length > 0 && line(`Chosen, but cannot be shown now, so ${picks.hidden().length > 1 ? 'they do' : 'it does'} not go: ${named(picks.hidden())}`, { class: 'bad' }),
       line(`${picks.HOLD}-click on the pictures above the canvas does the same.`)),
     byShape && line('Wide and upright graphics go separately.'),
     byShape && make('div', { class: 'seg', role: 'group', ariaLabel: 'Shape' }, [false, true].map((is) => press(is ? 'goupright' : 'gowide', `${chosen.filter((one) => shaped(one) === is).length} ${is ? 'upright' : 'wide'}`, upright === is, () => { tall = is; drawStudio(view, graphic); }))),
@@ -798,7 +802,9 @@ export function startStudio(ask) {
     void openFirst();
   });
   for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.addEventListener('click', () => {
-    if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
+    // The rundowns that stand here are the ones of the other shape.
+    if (turned) void opened();
+    else if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
   });
   by('otheraccount').addEventListener('click', () => signIn(true));
   by('signout').addEventListener('click', signOut);
@@ -834,7 +840,7 @@ export function drawStudio(next, current) {
   const other = project !== view.project?.id || upright !== shape;
   // The person's own graphics take both shapes, so that place stays.
   const keeps = project === view.project?.id && where?.kind === 'library';
-  if (other) { if (project !== view.project?.id) unread = null; project = view.project?.id; upright = shape; by('production').value = ''; if (!keeps) forget(); }
+  if (other) { if (project !== view.project?.id) unread = null; project = view.project?.id; upright = shape; by('production').value = ''; if (keeps) turned = true; else forget(); }
   for (const name of by('place').querySelectorAll('.which')) name.textContent = chosen() ? `“${chosen().title}”` : '';
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
