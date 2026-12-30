@@ -31,34 +31,30 @@ export const offerPicture = (offer: boolean): void => {
 const VERSION = 1;
 const MOST = 500;
 
-/** The graphics chosen to open with their picture, the last pressed at the end. Null: a newer build's
- *  record, which is left as it is. */
-function readOpen(): string[] | null {
+/** The graphics in a record. Null: a newer build's, which is left as it is. */
+function read(storage: 'localStorage' | 'sessionStorage', name: string): string[] | null {
   try {
-    const kept = JSON.parse(localStorage.getItem(OPEN) ?? 'null');
+    const kept = JSON.parse(globalThis[storage].getItem(name) ?? 'null');
     if (typeof kept?.v === 'number' && kept.v > VERSION) return null;
     return Array.isArray(kept?.graphics) ? kept.graphics.filter((one: unknown) => typeof one === 'string') : [];
   } catch {
     return [];
   }
 }
-const open = new Set(readOpen() ?? []);
-
-/** The pictures that stopped answering in this tab: they stay closed here until the button tries again. */
-const stopped = new Set<string>((() => {
+function keep(storage: 'localStorage' | 'sessionStorage', name: string, graphics: string[]): void {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(STOPPED) ?? '[]');
-    return Array.isArray(kept) ? kept : [];
-  } catch {
-    return [];
-  }
-})());
-const keepStopped = () => {
-  try {
-    sessionStorage.setItem(STOPPED, JSON.stringify([...stopped]));
+    globalThis[storage].setItem(name, JSON.stringify({ v: VERSION, graphics }));
   } catch {
     // This page keeps it.
   }
+}
+
+/** The graphics chosen to open with their picture, the last pressed at the end. */
+const open = new Set(read('localStorage', OPEN) ?? []);
+/** The pictures that stopped answering in this tab: they stay closed here until the button tries again. */
+const stopped = new Set(read('sessionStorage', STOPPED) ?? []);
+const keepStopped = () => {
+  if (read('sessionStorage', STOPPED)) keep('sessionStorage', STOPPED, [...stopped]);
 };
 
 /** One choice for a library graphic, in every production that has it. */
@@ -72,14 +68,8 @@ export function choosePicture(key: string, show: boolean): void {
   else open.delete(key);
   if (stopped.delete(key)) keepStopped();
   // Read again, so that what another tab chose for other graphics stays.
-  const stored = readOpen();
-  if (!stored) return;
-  const graphics = [...stored.filter((one) => one !== key), ...(show ? [key] : [])].slice(-MOST);
-  try {
-    localStorage.setItem(OPEN, JSON.stringify({ v: VERSION, graphics }));
-  } catch {
-    // This page keeps it.
-  }
+  const stored = read('localStorage', OPEN);
+  if (stored) keep('localStorage', OPEN, [...stored.filter((one) => one !== key), ...(show ? [key] : [])].slice(-MOST));
 }
 
 export function pictureStops(key: string): void {

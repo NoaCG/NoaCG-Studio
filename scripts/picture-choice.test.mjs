@@ -91,6 +91,14 @@ test('a newer record is left alone, a broken one is empty, and without storage t
   assert.equal(old.pictureOpen('score'), true);
   assert.equal(browser.getItem(OPEN), newer);
 
+  const session = store();
+  session.setItem('noacg-picture-stopped', newer);
+  const after = await tab(store(), session);
+  after.choosePicture('score', true);
+  after.pictureStops('score');
+  assert.equal(after.pictureOpen('score'), false);
+  assert.equal(session.getItem('noacg-picture-stopped'), newer);
+
   browser.setItem(OPEN, '{"v":1,');
   const page = await tab(browser);
   assert.equal(page.pictureOpen('score'), false);
