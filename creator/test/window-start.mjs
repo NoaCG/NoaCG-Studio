@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { app } from 'electron';
 import { start } from '../app/start.mjs';
 import { AS_NODE, ownSignIn } from '../src/agents.mjs';
-import { noacg } from '../src/check.mjs';
+import { noacg, SAID } from '../src/check.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { maker } from '../src/starts.mjs';
 import { StandInEar } from './stand-in-ear.mjs';
 import { studioAnswers } from './studio-answers.mjs';
 
@@ -47,7 +48,9 @@ void start({
       return how ? { ok: how === 'passed', output: 'The text is too small', ...(!['passed', 'fault'].includes(how) && { away: how }), ...(kept && { kept }) } : noacg(['validate', folder], { signal });
     },
     againAfter: 1000,
-    own: { old: path.join(root, 'old'), first: process.env.CREATOR_FIRST === 'show' },
+    own: { old: path.join(root, 'old'), first: process.env.CREATOR_FIRST === 'show',
+      // A computer on which the browser that makes the graphics does not start.
+      make: async () => { if (fs.existsSync(path.join(root, 'no-browser.txt'))) throw new Error(SAID.blocked); return maker(); } },
     documents: path.join(root, 'documents'),
     home: root,
     agents: [{ id: 'stand-in', name: 'Stand-in', needs: 'Needs a test', ways: [{ name: 'Sign in', is: true }], mode: 'default', auto: 'review', adapter: 'stand-in', asks: 'makes graphics without asking. It asks before every command.', unprotected: 'Nothing holds back a command that you allow.' }],

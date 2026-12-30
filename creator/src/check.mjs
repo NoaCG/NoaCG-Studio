@@ -8,6 +8,8 @@ import { freshPage } from './page.mjs';
 
 /** The line in which the command names the page that it worked with (cli/src/bridgeClient.ts). */
 const PAGE = /^Page: (site|kept), .*made (\S+)\r?\n?/gm;
+/** The line that says that the browser had to be started once more. */
+const SLOW_START = /^Browser: .* started once more\r?\n?/gm;
 
 /** Whether Google Chrome or Microsoft Edge is where they install themselves, which is where the command looks for them
  *  (cli/src/browser.ts). Every check needs one of the two. */
@@ -23,7 +25,7 @@ export function hasBrowser(env = process.env, platform = process.platform) {
 export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
     const kept = [...stderr.matchAll(PAGE)].find(([, from]) => from === 'kept')?.[2];
-    const output = `${stdout}${stderr.replace(PAGE, '')}`.trim();
+    const output = `${stdout}${stderr.replace(PAGE, '').replace(SLOW_START, '')}`.trim();
     const away = error && missing(output, error);
     void freshPage();
     resolve({ ok: !error, output, said: stdout, ...(away ? { away } : kept && { kept }) });
@@ -43,7 +45,7 @@ function missing(output, error) {
 export const SAID = {
   studio: 'noacg.studio could not be reached. Check the internet connection, then try again.',
   browser: 'Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.',
-  blocked: 'Google Chrome or Microsoft Edge could not start. Restart the computer, then try again.',
+  blocked: 'Google Chrome or Microsoft Edge did not start. Try again. If that does not help, restart the computer.',
   old: 'noacg.studio needs a newer version of Creator. Get that one, then try again.',
   slow: 'The check took too long. Close other programs, then try again.',
 };

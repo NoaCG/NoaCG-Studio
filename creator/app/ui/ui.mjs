@@ -950,6 +950,12 @@ let first = null;
 let late = false; // the agents' programs took too long to say anything
 let began = false; // the first show was asked for
 let making = false; // and is not there yet
+let unmade = null; // why it did not come
+function makeFirst() {
+  began = making = true;
+  unmade = null;
+  void act('begin').finally(() => { making = false; unmade = own; draw(); if (unmade) by('notice').querySelector('button')?.focus(); });
+}
 function goTo(where) {
   first = where;
   draw();
@@ -1018,7 +1024,7 @@ function draw() {
   first = chooseFirst(view, first, late);
   const needed = first === 'agents';
   // The very first start: a finished show opens by itself.
-  if (first === 'projects' && view.begins && !began) { began = true; making = true; void act('begin').finally(() => { making = false; draw(); }); }
+  if (first === 'projects' && view.begins && !began) makeFirst();
   by('wait').hidden = Boolean(project) || (Boolean(first) && !making);
   by('needed').hidden = !needed;
   by('projects').hidden = Boolean(project) || first !== 'projects' || making;
@@ -1043,9 +1049,12 @@ function draw() {
     if (pressed[what]?.taken && pressed[what].on === Boolean(view[what])) pressed[what] = null;
     if (!pressed[what]) by(what).checked = Boolean(view[what]);
   }
-  const notice = own ?? view.busy ?? view.notice;
+  // It stays until it is tried again or there is a project, also while the agents are looked for once more.
+  const missed = view.begins && !making ? unmade : null;
+  const notice = own ?? view.busy ?? view.notice ?? missed;
   by('notice').hidden = !notice;
-  by('notice').textContent = notice ?? '';
+  const failed = Boolean(missed) && notice === missed;
+  if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
   by('version').textContent = `Version ${view.version}`;
   const { newer, withdrawn } = view.release;
   by('release').hidden = !newer && !withdrawn;
