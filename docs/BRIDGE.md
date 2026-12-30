@@ -327,8 +327,8 @@ In the production's Playout panel the OBS row reads that source every three seco
   after 45 seconds **Not loaded**. While the production page is off the live channel this cannot be
   known, and the row goes by OBS's word alone. Nothing is taken off or sent again because of it.
 - With NoaCG Bridge not running it says **Bridge not running**, quietly, while the page knows of
-  nothing of this output in OBS. If the output was shown or a button was pressed before the Bridge
-  stopped, it is an error: **Not answering**.
+  nothing of this output in OBS. If the output was shown when the Bridge stopped, or a button was
+  pressed since OBS was last read, it is an error: **Not answering**.
 - The **OBS via Bridge** switch hides the row and stops its readings, for every production in this
   browser. Nothing is sent: OBS keeps showing what it shows, and OBS cues in the rundown work as before.
 

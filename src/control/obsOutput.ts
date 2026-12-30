@@ -14,8 +14,8 @@
 //   source whose page it never opens. Until the output reports in from OBS the row says Loading…, then
 //   Not loaded. It only changes what is said: nothing is sent, held back or taken off because of it.
 // - A Bridge that is not running is no fault while nothing of ours is in OBS (#5170): the row says so
-//   quietly. It is one from a press, or a reading that shows this output, until a good reading that
-//   does not (`held`, which outlives the row, so a closed panel forgets nothing).
+//   quietly. It is one from a press, or a reading that shows this output, until a good reading with
+//   the source hidden or gone (`held`, which outlives the row, so a closed panel forgets nothing).
 // - A refused press stays said until the next press. A press with no clear answer (`uncertain`)
 //   is never sent again here, and it is said only until a reading taken after it shows OBS.
 
@@ -200,7 +200,8 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
     const loadedNow = page.read(reply);
     const slot = reply.reading?.slot;
     const good = reply.result.state === 'ok';
-    const held = good ? hold(!!slot?.shown && slot.page === target.url) : io.held.has(target.id);
+    // A source shown with another page may still be this output, under the address it had before.
+    const held = good ? hold(!!slot?.shown && (slot.page === target.url || io.held.has(target.id))) : io.held.has(target.id);
     part.set(prev => ({ ...prev, read: reply, page: loadedNow, held, sent: good && prev.sent?.uncertain ? undefined : prev.sent }));
     schedule();
   };

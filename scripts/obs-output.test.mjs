@@ -239,6 +239,22 @@ test('a panel opened again while a press is on the wire does not forget what the
   second.stop();
 });
 
+test('an output still shown under the address it had before is not forgotten', async () => {
+  const { h, row, step } = await followed();
+  await step(null);
+  row.stop();
+  const moved = `${URL_}&destination=browser`;
+  const later = createObsOutput({ ...target, url: moved }, h.io);
+  h.reads.at(-1).resolve(reading(ours(true)));
+  await settle();
+  assert.equal(obsOutputView(later.part.get(), moved).state, 'Another page');
+  h.fire();
+  h.reads.at(-1).resolve(gone);
+  await settle();
+  assert.equal(obsOutputView(later.part.get(), moved).tone, 'bad');
+  later.stop();
+});
+
 test('only a Bridge neither /state nor /health can connect to is not running', async (t) => {
   const stub = (name, value) => {
     const prior = Object.getOwnPropertyDescriptor(globalThis, name);
