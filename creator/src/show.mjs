@@ -165,7 +165,7 @@ export const stillOld = (rundown, known, now) => known.filter(({ title, label, t
   && known.findIndex((one) => one.title === title && one.label === label && one.text === old) === at);
 
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
- *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
+ *  name. One that is not as it should be stays as it is, and "Add to Playout" says so. */
 export async function follow(project, change) {
   let next;
   try {
@@ -433,7 +433,7 @@ const WORDS = {
   },
   http: ({ method, url, body }) => ({ to: url, take: `${method}${body ? `, with the text: ${body}` : ''}` }),
   midi: ({ port, type, channel, data1, data2, show }) => {
-    const to = port || 'MIDI output to choose in Studio';
+    const to = port || 'MIDI output to choose in Playout';
     if (type === 'show') {
       const what = show.cue ? `cue ${show.cue}${show.list ? ` of list ${show.list}` : ''}` : 'the desk\'s next cue';
       return { to, take: `Show Control: ${show.command}, ${show.command !== 'go' && !show.cue ? 'everything that runs' : what}, ${FORMAT[show.format]}, ${Number(show.device) === 127 ? 'every device' : `device ${show.device}`}` };
