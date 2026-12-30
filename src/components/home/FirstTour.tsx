@@ -121,7 +121,6 @@ export default function FirstTour({ onEnd }: { onEnd: () => void }) {
         <p id="first-tour-text">{text}</p>
         <div className="first-tour-foot">
           {!last && <button type="button" className="first-tour-skip" onClick={onEnd} data-testid="first-tour-skip">Skip</button>}
-          <div className="spacer" />
           {stepFrom(step - 1, -1) >= 0 && <button type="button" onClick={() => setStep(stepFrom(step - 1, -1))} data-testid="first-tour-back">Back</button>}
           <button ref={go} type="button" className="primary" onClick={() => (last ? onEnd() : setStep(stepFrom(step + 1, 1)))} data-testid="first-tour-next">{last ? 'Done' : 'Next'}</button>
         </div>

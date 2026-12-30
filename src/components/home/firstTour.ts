@@ -24,7 +24,7 @@ const byTest = (id: string) => `[data-testid="${id}"]`;
 export const TOUR_STEPS: readonly TourStep[] = [
   { id: 'rundown', targets: ['.pd-rundown'], title: 'Your rundown', text: 'Everything you can put on air: press a row to see it in Preview, and + Add for more.' },
   { id: 'take', targets: [byTest('production-verbs')], title: 'On air and off', text: 'TAKE puts the selected graphic on air, and Out removes it.' },
-  { id: 'publish', targets: [byTest('production-publish')], title: 'Go online', text: 'Publish gives your show its link, with a free account.' },
+  { id: 'publish', targets: [byTest('production-publish')], title: 'Go online', text: 'Publish puts your show online, with a free account.' },
   { id: 'link', targets: [byTest('production-status')], title: 'Into OBS, vMix or CasparCG', text: 'After publishing, the link for OBS and the switches for vMix and CasparCG are here.' },
   { id: 'setup', targets: [byTest('production-setup')], title: 'Everything else', text: 'Practice, data and export are in Setup, and so is this tour.' },
 ];
@@ -73,8 +73,8 @@ export function placeCard(target: Box, card: { width: number; height: number }, 
   const inX = (x: number) => Math.max(EDGE, Math.min(maxX, x));
   const inY = (y: number) => Math.max(EDGE, Math.min(maxY, y));
   const places = [
-    { left: inX(midX), top: target.bottom + GAP },
-    { left: target.left - card.width - GAP, top: inY(target.top) },
+    ...[midX, target.right - card.width, target.left].map((x) => ({ left: inX(x), top: target.bottom + GAP })),
+    ...[target.top, (target.top + target.bottom - card.height) / 2].map((y) => ({ left: target.left - card.width - GAP, top: inY(y) })),
     { left: target.right + GAP, top: inY(target.top) },
     { left: inX(midX), top: target.top - card.height - GAP },
   ];
