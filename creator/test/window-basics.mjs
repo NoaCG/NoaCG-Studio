@@ -30,8 +30,8 @@ const inside = (work, given) => app.evaluate(({ BrowserWindow }, [code, one]) =>
 const answer = (response) => app.evaluate(({ dialog }, said) => { globalThis.asked = []; dialog.showMessageBox = async (_window, { message }) => { globalThis.asked.push(message); return { response: said }; }; }, response);
 const asked = () => app.evaluate(() => globalThis.asked);
 
-async function open() {
-  app = await _electron.launch({ executablePath: electron, args: ['--no-sandbox', fileURLToPath(new URL('window-start.mjs', import.meta.url))], env: { ...process.env, CREATOR_TEST: root } });
+async function open(more = {}) {
+  app = await _electron.launch({ executablePath: electron, args: ['--no-sandbox', fileURLToPath(new URL('window-start.mjs', import.meta.url))], env: { ...process.env, CREATOR_TEST: root, ...more } });
   program = app.process();
   window = await app.firstWindow();
   await window.waitForSelector('#needed:not([hidden]), #projects:not([hidden]), #work:not([hidden])');
@@ -176,6 +176,34 @@ try {
   fs.writeFileSync(place, JSON.stringify({ x: 90_000, y: 0, width: 1000, height: 700 }));
   await open();
   assert.ok(await inside((own) => own.getNormalBounds().x < 10_000));
+  await close();
+
+  step('A project that worked with an agent of an earlier build opens whole and asks who goes on');
+  const kept = path.join(root, 'data', 'projects');
+  const [id] = fs.readdirSync(kept).filter((one) => fs.existsSync(path.join(kept, one, 'project.json')));
+  const told = (name, change) => { const file = path.join(kept, id, name); fs.writeFileSync(file, JSON.stringify(change(JSON.parse(fs.readFileSync(file, 'utf8'))))); };
+  told('project.json', (all) => ({ ...all, agent: 'claude', sessions: { claude: { id: 'x-1', tree: 't' } } }));
+  told('conversation.json', () => [{ id: 'a', at: '2026-12-28T12:00:00.000Z', type: 'person', text: 'Make a name strap' }, { id: 'b', at: '2026-12-28T12:01:00.000Z', type: 'agent', agent: 'claude', text: 'Here it is.' }]);
+  await open({ CREATOR_TWO: '1' });
+  await project();
+  await window.waitForSelector('#choose:not([hidden])');
+  await window.waitForSelector('#talk:has-text("Here it is.")');
+  await until(async () => await window.locator('#choose .ways button:enabled').count() === 2);
+  assert.deepEqual((await window.innerText('#choose')).split(/\n+/), ['This project was made with Claude, which Creator does not work with. Who goes on?', 'It sees the graphics, but not the chat with Claude. What was not answered goes along with your next message.', 'Stand-in', 'Messages go to Example', 'Other', 'Messages go to Another']);
+  assert.equal(await window.isVisible('#agent'), false);
+  await window.fill('#message', 'Make it blue');
+  await see('choose');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('text=Choose an agent first.');
+  assert.equal(await window.inputValue('#message'), 'Make it blue', 'the words stay');
+  assert.equal(await window.locator('#talk:has-text("Make it blue")').count(), 0);
+  await window.click('#choose button:has-text("Other")');
+  await until(async () => !await window.isVisible('#choose'));
+  assert.equal(await window.inputValue('#message'), 'Make it blue', 'choosing sends nothing');
+  assert.match(await window.innerText('#agent'), /Other/);
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('#talk:has-text("Make it blue")');
+  await until(async () => (await window.evaluate(() => creator.do('view'))).runs.every((one) => one.work !== 'working'));
   await close();
   console.log('Everything as it should be');
 } catch (error) {

@@ -888,11 +888,12 @@ function drawChoose() {
   by('choose').hidden = !choose;
   if (!fresh('choose', choose, agents) || !choose) return;
   const held = by('choose').contains(document.activeElement);
-  by('choose').replaceChildren(
+  by('choose').replaceChildren(...[
     make('p', {}, choose.name ? `This project was made with ${choose.name}, which Creator does not work with. Who goes on?` : 'Choose an agent for this project.'),
     choose.name && make('small', {}, `It sees the graphics, but not the chat with ${choose.name}.${choose.cut ? ' What was not answered goes along with your next message.' : ''}`),
     make('div', { class: 'ways' }, agents.map(({ id, name, company, problem, starting }) => make('button', { type: 'button', disabled: Boolean(problem), onclick: () => act('agent', id) }, make('span', {}, name), make('small', {}, starting ? 'Starting…' : problem ? 'Not ready' : isBilled(id) ? 'Billed by use' : `Messages go to ${company}`)))),
-    agents.some(({ problem, starting }) => problem && !starting) && make('button', { type: 'button', class: 'quiet', onclick: () => by('options').showModal() }, 'Set up an agent'));
+    agents.some(({ problem, starting }) => problem && !starting) && make('button', { type: 'button', class: 'quiet', onclick: () => by('options').showModal() }, 'Set up an agent'),
+  ].filter(Boolean));
   if (held) by('choose').querySelector('button:enabled')?.focus();
 }
 const isBilled = (id) => { const one = view.agents.find((agent) => agent.id === id); return Boolean(one) && (one.signedIn === 'key' || !['account', undefined].includes(one.pays)); };
@@ -916,7 +917,7 @@ function drawAgent() {
   by('agent').textContent = chosen?.name ?? one.name;
   by('agent').title = [one.name, chosen?.name].filter(Boolean).join(' · ');
   by('who').replaceChildren(
-    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note, part }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, part ? make('button', { type: 'button', class: 'quiet', onclick: () => { by('who').hidePopover(); by('settings').click(); } }, 'Get it ready') : (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
+    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
       // Away from "New conversation", and only for one that may need it.
       one.pays !== 'key' && !one.asking && signInButtons(agent),
       make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one]))),
@@ -993,12 +994,11 @@ let installing = null; // the agent whose steps are open
 const stepsOf = (one) => make('div', { class: 'steps' }, make('ol', {},
   make('li', {}, /Win/.test(navigator.platform) ? 'Press the Windows key, type PowerShell and press Enter.' : /Mac/.test(navigator.platform) ? 'Press Command and the space bar, type Terminal and press Enter.' : 'Open a terminal.'),
   make('li', {}, 'Paste this line there and press Enter.', make('div', { class: 'line' }, make('code', {}, one.get), make('button', { type: 'button', class: 'copy', onclick: async ({ target }) => { await act('copy', one.get); if (!own) target.textContent = 'Copied'; } }, 'Copy'))),
-  make('li', {}, `When it is done, come back here to sign in.${one.id === 'claude' ? ' Creator then asks to get one more small part, about 1 MB.' : ''}`)),
+  make('li', {}, 'When it is done, come back here to sign in.')),
 make('button', { type: 'button', class: 'quiet', onclick: () => act('help', one.id) }, 'More about installing it'));
 const wayOf = (one) => {
   if (one.get) return make('button', { ariaExpanded: String(installing === one.id), onclick: () => { installing = installing === one.id ? null : one.id; draw(); by('agents').querySelector('.copy')?.focus(); } }, 'Install');
   if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
-  if (one.part) return make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; if (document.activeElement === document.body) target.focus(); target.closest('.row').querySelector('small').textContent = own; }); } }, 'Get it');
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
 };
 function stateOf(one, needed) {
@@ -1018,16 +1018,14 @@ function drawAgents(needed) {
   const { activeElement } = document;
   const held = list.contains(activeElement);
   if (held && activeElement.closest('.row')) at = { id: activeElement.closest('.row').dataset.id, text: activeElement.textContent };
-  for (const about of document.querySelectorAll('.claude')) about.hidden = view.agents.some(({ id, missing }) => id === 'claude' && missing);
   if (needed !== by('needed').contains(list)) { if (needed) by('tip').before(list); else by('heard').before(list); }
   const tip = !needed ? '' : !view.agents.length ? 'Looking for them on this computer…' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help && !one.get) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
   if (fresh('tip', tip)) { by('tip').textContent = tip; by('tip').hidden = !tip; }
   // It may turn out that one is signed in after all.
   by('without').textContent = perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
   by('browser').hidden = view.browser !== false;
-  const there = view.agents.filter(({ missing }) => !missing);
-  by('reaches').hidden = !there.length;
-  if (fresh('reaches', there.map(({ id, pays, signedIn }) => [id, pays, signedIn]))) by('reaches').replaceChildren('Your messages and pictures go to the company of the agent you use. ', ...usesOf(there));
+  by('reaches').hidden = !view.agents.length;
+  if (fresh('reaches', view.agents.map(({ id, pays, signedIn }) => [id, pays, signedIn]))) by('reaches').replaceChildren('Your messages and pictures go to the company of the agent you use. ', ...usesOf(view.agents));
   if (!fresh('settings', view.agents, needed, signing, installing)) return;
   list.replaceChildren(
     ...view.agents.map((one) => {

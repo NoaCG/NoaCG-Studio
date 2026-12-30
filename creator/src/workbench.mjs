@@ -281,19 +281,19 @@ export class Workbench {
     await this.choicesRead();
     // Two looks can run at the same time, as after a return to the window. For each agent the newest look counts.
     const look = this.#looks += 1;
-    const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true }); };
+    const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', starting: true }); };
     // One program that is slow to start does not keep the person from the others: after a while each one shows as
     // soon as it is found.
     let late = false;
     const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
     await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, get = '', version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, get = '', version, file = null, note = null, hasKey = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, part, missing, starting } });
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, starting } });
       if (late) { show(); this.#takeFound(); }
     })).finally(() => clearTimeout(soon));
     show();
@@ -838,7 +838,7 @@ export class Workbench {
   #mustKnow(agent, versions) {
     if (this.#left && !this.#about(agent)) throw new Error('Choose an agent first.');
     const gone = Array.isArray(versions) && versions.find((one) => !this.#about(one.agent));
-    if (gone) throw new Error(`One version was for ${FORMER[gone.agent] ?? 'another agent'}, which Creator does not work with. Take the message back and choose again.`);
+    if (gone) throw new Error(FORMER[gone.agent] ? `One version was for ${FORMER[gone.agent]}, which Creator does not work with. Take the message back and choose again.` : 'One of the agents cannot be used yet.');
   }
 
   #mustWork({ agent }, versions) {

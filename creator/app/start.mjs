@@ -13,7 +13,6 @@ import { connect, look, signIn } from '../src/connect.mjs';
 import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
-import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
@@ -147,7 +146,6 @@ export async function start(options = {}) {
     if (from.startsWith('http') && new URL(from).origin !== new URL(event.url, from).origin) event.preventDefault();
   });
 
-  keepPartsIn(path.join(data, 'parts'));
   const fetch = (...request) => net.fetch(...request);
   keepPagesIn(path.join(data, 'page'), fetch);
   // The installer brings the first one, which is in its place before any check begins.
@@ -319,8 +317,6 @@ export async function start(options = {}) {
     remove: (graphic) => bench.removeGraphic(String(graphic)),
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
-    // Its name goes along, so that the chosen one is also the one that is used.
-    getpart: async (id) => { await getPart({ fetch }); await bench.findAgents(); await bench.pickAgent(String(id)); },
     /** What the button in the notice about a newer version says. */
     getnewer: async () => {
       const { step } = updates.release;

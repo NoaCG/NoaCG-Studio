@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Creator's own window with a real, signed-in agent, as a person uses it. Not for the automatic checks:
 // it uses the plan of whoever is signed in. It never opens "Sign in", and adds nothing to NoaCG Studio.
-//   node test/window-agents.mjs <program> <new folder for the report> <claude|codex|antigravity> [short]
+//   node test/window-agents.mjs <program> <new folder for the report> <codex|antigravity> [short]
 // "short" leaves out what was tried often and takes about 20 minutes. A question of the agent waits for a file answer-<n>.txt in that folder, with "allow" or "refuse" in it.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,8 +9,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const [program, given, id, length] = process.argv.slice(2);
-if (!program || !given || !['claude', 'codex', 'antigravity'].includes(id) || fs.existsSync(given)) {
-  console.error('Usage: node window-agents.mjs <program> <new folder for the report> <claude|codex|antigravity> [short]');
+if (!program || !given || !['codex', 'antigravity'].includes(id) || fs.existsSync(given)) {
+  console.error('Usage: node window-agents.mjs <program> <new folder for the report> <codex|antigravity> [short]');
   process.exit(2);
 }
 const out = path.resolve(given);
@@ -26,7 +26,7 @@ const wait = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds
 const running = () => {
   const windows = process.platform === 'win32';
   const all = windows ? execFileSync('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8' }).split('\n').map((one) => one.split('","').map((part) => part.replaceAll('"', ''))) : execFileSync('ps', ['-eo', 'pid=,comm='], { encoding: 'utf8' }).split('\n').map((one) => one.trim().match(/^(\d+)\s+(.+)$/)).filter(Boolean).map(([, pid, file]) => [path.basename(file), pid]);
-  return new Map(all.filter(([name]) => /^(claude|codex|agy|node)/i.test(name)).map(([name, pid]) => [pid, name]));
+  return new Map(all.filter(([name]) => /^(codex|agy|node)/i.test(name)).map(([name, pid]) => [pid, name]));
 };
 
 const before = running();
@@ -266,27 +266,10 @@ async function newest() {
 
 try {
   note(`# Creator's window with ${id}, ${new Date().toISOString()}, ${process.platform}`);
-  await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
+  await window.waitForSelector('#agents .row >> nth=1', { state: 'attached' });
   await wait(15);
   await window.click('#settings');
   note(`- The first screen: ${(await window.innerText('#agents')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('first screen')})`);
-  // Claude Code needs a part that does not come with Creator. A person gets it with this button.
-  const part = window.locator('#agents .row:has-text("Claude") button:has-text("Get it")');
-  if (id === 'claude' && await part.count()) {
-    // Without another agent the list stands on the first screen, behind the settings.
-    if (await window.locator('#needed #agents').count()) await window.keyboard.press('Escape');
-    const pressed = Date.now();
-    await part.click();
-    // Its row names what went wrong, so only the program knows whether the part is there.
-    const there = async () => !(await view()).agents.find((one) => one.id === id).part;
-    let gone = await there();
-    for (let left = 150; left && !gone && !await window.locator('#agents button:has-text("Try again")').count(); left -= 1) { await wait(1); gone = await there(); }
-    const row = async () => (await window.locator('#agents .row:has-text("Claude")').innerText()).replace(/\s*\n\s*/g, ' | ');
-    const atOnce = await row();
-    // Its program tells whether the person is signed in, and that takes a moment.
-    for (let left = 45; left && (await view()).agents.find((one) => one.id === id).asking; left -= 1) await wait(1);
-    note(`- "Get it" beside Claude Code: ${gone ? `ready after ${Math.round((Date.now() - pressed) / 1000)} s` : 'NOT READY'}. The row says at once: ${atOnce}, and after ${Math.round((Date.now() - pressed) / 1000)} s: ${await row()} (picture: ${await see('the part for Claude Code')})`);
-  }
   if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
   await act('agent', id);
   if (await window.isVisible('#without')) await window.click('#without');

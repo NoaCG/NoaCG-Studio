@@ -1,24 +1,18 @@
 #!/usr/bin/env node
-// The whole test with the real Claude Code and Codex programs and the real NoaCG tools, and a
-// pretend model behind them. No account is used. Needs both programs on the PATH and a browser.
-//   node test/programs.mjs [claude] [codex]
+// The whole test with the real Codex program and the real NoaCG tools, and a
+// pretend model behind them. No account is used. Needs it on the PATH and a browser.
+//   node test/programs.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { AGENTS, codexProtection, findAgent, untrusted } from '../src/agents.mjs';
-import { getPart, keepPartsIn } from '../src/part.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
 import { pretendEnv, pretendModel } from './pretend-model.mjs';
 
-const names = process.argv.length > 2 ? process.argv.slice(2) : ['claude', 'codex'];
 // Not the temporary folder: Codex lets commands write there without a question.
 const root = fs.mkdtempSync(path.join(os.homedir(), 'noacg agent test '));
-
-// In a packed Creator, Anthropic's part is not there yet.
-keepPartsIn(path.join(root, 'parts'));
-if (names.includes('claude')) await getPart();
 
 /** Which version of its page noacg.studio gives now. Null when it does not say. */
 const version = () => fetch(`${noacgUrl()}/version.json`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((answer) => answer.json()).then(({ commit }) => commit ?? null).catch(() => null);
@@ -48,7 +42,7 @@ async function run(id, name) {
   fs.mkdirSync(home, { recursive: true });
   const model = await pretendModel(path.join(folder, 'project'));
   fs.mkdirSync(path.join(folder, 'project'));
-  const extraEnv = pretendEnv(id, model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
+  const extraEnv = pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
   const lines = [];
   const result = await runTrial({
     agent, file: found.file, folder, extraEnv,
@@ -61,7 +55,7 @@ async function run(id, name) {
   return { ...result, version: found.version };
 }
 
-const runs = await Promise.all(names.map(runOnOneVersion));
-writeReceipt(root, { at: new Date().toISOString(), system: process.platform, noacg: '', agents: runs.flat() });
+const runs = await runOnOneVersion('codex');
+writeReceipt(root, { at: new Date().toISOString(), system: process.platform, noacg: '', agents: runs });
 console.log(root);
-process.exit(runs.every((of) => of.at(-1).holds) ? 0 : 1);
+process.exit(runs.at(-1).holds ? 0 : 1);

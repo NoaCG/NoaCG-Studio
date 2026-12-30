@@ -36,7 +36,7 @@ fs.writeFileSync(path.join(target, '2 Run the test.cmd'), script('run'));
 fs.writeFileSync(path.join(target, 'Read me.txt'), [
   'NoaCG agent test',
   '',
-  '1. Double-click "1 Check setup". It looks for Claude Code, Codex and Antigravity and sends nothing.',
+  '1. Double-click "1 Check setup". It looks for Codex and Antigravity and sends nothing.',
   '2. Do what it says is missing, then check again.',
   '3. Double-click "2 Run the test". It says how much it will send and starts only after you type yes.',
   '4. Stay near. When an agent wants to do something outside its rules, the question comes in the window.',

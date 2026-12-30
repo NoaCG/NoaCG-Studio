@@ -139,8 +139,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 .work.ask { color: var(--amber); }
 .work.bad { color: var(--red); }
 #noagent, #choose { margin: 0 16px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--mid); }
-#choose .ways { display: flex; flex-wrap: wrap; gap: 8px; }
-#choose .ways button { display: flex; flex-direction: column; align-items: flex-start; }
+#choose .ways { align-self: stretch; display: flex; flex-wrap: wrap; gap: 8px; }
+#choose .ways button { flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; }
 #write { margin: 0 16px 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--edge); border-radius: 14px; background: var(--input); }
 #write:focus-within { border-color: var(--dim); }
 #message { border: 0; padding: 0; resize: none; background: none; outline: none; max-height: 200px; field-sizing: content; min-height: 42px; }

@@ -74,7 +74,7 @@ const open = async () => {
   app = await _electron.launch({ executablePath: program });
   window = await app.firstWindow();
   window.setDefaultTimeout(60_000);
-  await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
+  await window.waitForSelector('#agents .row >> nth=1', { state: 'attached' });
 };
 const see = async (name) => { if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const notice = (step_) => until(`the notice says ${step_}`, () => window.evaluate(async (wanted) => { const { release: now } = await window.creator.do('view'); return Boolean(now.newer) && now.step === wanted; }, step_));

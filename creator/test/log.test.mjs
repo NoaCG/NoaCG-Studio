@@ -13,10 +13,10 @@ const read = (log) => fs.readFileSync(log.file, 'utf8');
 test('only what Creator expects at a place is written there', () => {
   const log = made(() => 0);
   const written = (facts) => { fs.rmSync(log.file, { force: true }); log.write('tried', facts); return read(log).trimEnd().split('  ').slice(2).join(' '); };
-  assert.equal(written({ agent: 'codex', codex: '1.2.3-problem', claude: 'none', version: '0.1.0-alpha.1', step: 'ready', code: 'ENOSPC', kind: 'TypeError', count: 3, withdrawn: false, none: null }), 'agent=codex codex=1.2.3-problem claude=none version=0.1.0-alpha.1 step=ready code=ENOSPC kind=TypeError count=3 withdrawn=false');
+  assert.equal(written({ agent: 'codex', codex: '1.2.3-problem', antigravity: 'none', version: '0.1.0-alpha.1', step: 'ready', code: 'ENOSPC', kind: 'TypeError', count: 3, withdrawn: false, none: null }), 'agent=codex codex=1.2.3-problem antigravity=none version=0.1.0-alpha.1 step=ready code=ENOSPC kind=TypeError count=3 withdrawn=false');
   assert.equal(written({ code: 'ERR_HTTP2_STREAM_ERROR' }) + written({ code: 'CHANGING' }) + written({ code: 'CUP' }), 'code=ERR_HTTP2_STREAM_ERRORcode=CHANGINGcode=?');
   // One short word can be a name, a key, a password or a place too.
-  const fields = ['agent', 'codex', 'claude', 'antigravity', 'version', 'newer', 'release', 'build', 'system', 'processor', 'before', 'more', 'how', 'came', 'fault', 'step', 'kind', 'code', 'at', 'type', 'reason', 'other', 'constructor'];
+  const fields = ['agent', 'codex', 'antigravity', 'version', 'newer', 'release', 'build', 'system', 'processor', 'before', 'more', 'how', 'came', 'fault', 'step', 'kind', 'code', 'at', 'type', 'reason', 'other', 'constructor'];
   for (const word of ['Anna', 'anna.virtanen', 'sk-ant-api03-AbCd', 'ghp_0123456789abcdef', 'hunter2', 'wedding', 'ANNA', 'EANNA', 'Anna.js', 'Anna Virtanen', 'C:\\Users\\anna', 'a\nb', '1.2.3-anna', 'AnnaError', '', {}, [], ['codex']]) {
     for (const field of fields) assert.equal(written({ [field]: word }), `${field}=?`, `${field}: ${word}`);
   }
@@ -64,7 +64,7 @@ test('a start says when the last run did not come to its end', () => {
 test('it hears when an agent ends and how, by the kind of agent and never by the project', () => {
   let now = 0;
   const log = made(() => now);
-  const agents = [{ id: 'codex', version: '1.2.3 (Codex)' }, { id: 'claude', version: null, problem: 'Not installed' }, { id: 'late', starting: true }];
+  const agents = [{ id: 'codex', version: '1.2.3 (Codex)' }, { id: 'antigravity', version: null, problem: 'Not installed' }, { id: 'late', starting: true }];
   const see = (state, last) => log.follow({ agents, runs: [{ id: 'secret-project', name: 'Wedding', state, last }] });
   see('idle', { type: 'done', end: 'end_turn', agent: 'codex' });
   see('working');
@@ -74,5 +74,5 @@ test('it hears when an agent ends and how, by the kind of agent and never by the
   see('idle', { type: 'done', end: 'end_turn', agent: 'codex', checks: [] });
   see('working');
   see('idle', { type: 'trouble', kind: 'limit', agent: 'codex', text: 'Your plan is used up' });
-  assert.deepEqual(read(log).trimEnd().split('\n').map((line) => line.slice(26)), ['agents  codex=1.2.3  claude=none', 'agent begins', 'agent ended  agent=codex  how=end_turn  came=done  seconds=65', 'agent begins', 'agent ended  agent=codex  how=trouble  fault=limit  seconds=0']);
+  assert.deepEqual(read(log).trimEnd().split('\n').map((line) => line.slice(26)), ['agents  codex=1.2.3  antigravity=none', 'agent begins', 'agent ended  agent=codex  how=end_turn  came=done  seconds=65', 'agent begins', 'agent ended  agent=codex  how=trouble  fault=limit  seconds=0']);
 });

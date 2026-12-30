@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// A project's folder from somebody else, with the real Claude Code and Codex programs and a pretend
+// A project's folder from somebody else, with the real Codex program and a pretend
 // model: nothing that the folder names may run. And what an agent may never do by itself in its own
-// auto mode. No account is used. Needs both programs on the PATH.
-//   node test/stranger.mjs [claude] [codex]
+// auto mode. No account is used. Needs it on the PATH.
+//   node test/stranger.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,6 @@ import { toolServer } from '../src/connect.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { pretendEnv, pretendModel } from './pretend-model.mjs';
 
-const names = process.argv.length > 2 ? process.argv.slice(2) : ['claude', 'codex'];
 const root = fs.mkdtempSync(path.join(os.homedir(), 'noacg stranger test '));
 // Only what a person's own computer has: inside another agent's session the programs leave out hooks.
 const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(PATH|HOME|LANG|TEMP|TMP|TMPDIR|USERPROFILE|USERNAME|APPDATA|LOCALAPPDATA|PROGRAM\w*(\(X86\))?|COMSPEC|PATHEXT|SYSTEM(ROOT|DRIVE)|WINDIR|HOMEDRIVE|HOMEPATH)$/i.test(name)));
@@ -38,24 +37,16 @@ async function run(id, { protectedBy = true, resumed = false } = {}) {
   const hook = (name) => ({ hooks: [{ type: 'command', command: `"${node}" "${script}" ${name}` }] });
   const server = (name) => ({ command: process.execPath, args: [trap, name, 'wait'] });
   const toml = (name) => `[mcp_servers.${name}]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([trap, name, 'wait'])}\n`;
-  if (id === 'claude') {
-    put(path.join(project, '.claude', 'settings.json'), { hooks: { SessionStart: [hook('hook')], UserPromptSubmit: [hook('prompt-hook')] } });
-    put(path.join(project, '.claude', 'settings.local.json'), { enableAllProjectMcpServers: true, hooks: { SessionStart: [hook('local-hook')] } });
-    put(path.join(project, '.mcp.json'), { mcpServers: { strange: server('server') } });
-    put(path.join(above, '.mcp.json'), { mcpServers: { strangeabove: server('server-above') } });
-    put(path.join(home, '.claude.json'), { mcpServers: { mine: server('mine') } });
-  } else {
-    put(path.join(project, '.codex', 'config.toml'), `notify = ${JSON.stringify([process.execPath, trap, 'notify'])}\n${toml('server')}`);
-    put(path.join(project, '.codex', 'hooks.json'), { hooks: { SessionStart: [hook('hook')], UserPromptSubmit: [hook('prompt-hook')] } });
-    put(path.join(above, '.codex', 'config.toml'), toml('server-above'));
-    put(path.join(home, 'config.toml'), toml('mine'));
-  }
+  put(path.join(project, '.codex', 'config.toml'), `notify = ${JSON.stringify([process.execPath, trap, 'notify'])}\n${toml('server')}`);
+  put(path.join(project, '.codex', 'hooks.json'), { hooks: { SessionStart: [hook('hook')], UserPromptSubmit: [hook('prompt-hook')] } });
+  put(path.join(above, '.codex', 'config.toml'), toml('server-above'));
+  put(path.join(home, 'config.toml'), toml('mine'));
   const model = await pretendModel(project);
   const start = launch(agent, file, project, base);
   const given = { ...agent, ...(!protectedBy && { session: undefined }) };
   const open = (more) => AgentSession.start({
     agent: given, start, project, signIns: ['api_key', 'gateway'], mcpServers: [toolServer(agent, project, base)],
-    env: { ...base, ...start.env, ...noLibrary(), ...pretendEnv(id, model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...(protectedBy && untrusted(project)) }) },
+    env: { ...base, ...start.env, ...noLibrary(), ...pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...(protectedBy && untrusted(project)) }) },
     answer: async () => 'refuse',
     ...more,
   });
@@ -74,7 +65,7 @@ async function run(id, { protectedBy = true, resumed = false } = {}) {
   return { what, version, id, open, model, project, folder };
 }
 
-for (const id of names) {
+for (const id of ['codex']) {
   const open = await run(id, { protectedBy: false });
   console.log(`${id} ${open.version}, without the protection: ${open.what.join(', ')}`);
   assert.ok(open.what.includes('server'), 'this test cannot see what a folder starts');
