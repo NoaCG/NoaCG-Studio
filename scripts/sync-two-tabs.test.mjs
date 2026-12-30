@@ -23,7 +23,7 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/backend/sync.ts
 function tab(storage, seen = () => storage) {
   const exports = {};
   const stubs = {
-    './assets': { hasStorageSentinel: () => false },
+    './assets': { hasStorageSentinel: (body) => body.stored === true },
     './storage': { isPutDenied: () => false, isPutStale: (e) => e?.putStale === true, isSingleton: () => false },
     '../model/id': { uuid: () => crypto.randomUUID() },
     '../model/accountScope': { accountKey: (key) => `${key}@owner` },
@@ -412,4 +412,140 @@ test('the notes of a tab that pushed nothing for a day are dropped, and another 
   await tab(storage).runSync(access(library), access(cloud, { cloud: true }));
   assert.equal(storage.has('spx-gfx-sync-sent-gone@owner'), false);
   assert.equal(storage.has('spx-gfx-sync-sent-gone@other'), true);
+});
+
+// ANOTHER TAB BROUGHT THE SAME VERSION (#5159). Two tabs fetch one version saved elsewhere at once; the
+// second to store it finds it there. Taken for an edit made here, that owed a clash, and the next real
+// edit went into a conflicted copy.
+
+/** `cloud` holds a version of `s` this browser does not have yet. Tab B stands before it writes, having
+ *  fetched it, while tab A runs a whole pass and `meanwhile` happens; then B ends. `known`: the browser
+ *  held an older version before. `batch`: B writes its pulls in one go. `also`: a second record there. */
+async function bothFetch({ known = false, batch = true, meanwhile = () => {}, mine, setUpB = () => {}, deleted = false, also } = {}) {
+  const storage = new Map();
+  const library = new Map();
+  const cloud = new Map();
+  if (known) library.set('s', graphic('s', 'First', await now()));
+  const A = tab(storage);
+  const B = tab(storage);
+  await A.runSync(access(library), access(cloud, { cloud: true }));
+  if (mine) library.set('s', graphic('s', mine, await now()));
+  cloud.set('s', { ...graphic('s', 'Saved elsewhere', await now()), deleted });
+  if (also) cloud.set(also, graphic(also, 'Saved elsewhere too', await now()));
+  const here = access(library);
+  if (!batch) here.putMany = undefined;
+  const there = access(cloud, { cloud: true });
+  const wrote = [];
+  for (const put of ['put', 'putMany'].filter((name) => here[name])) {
+    const write = here[put].bind(here);
+    here[put] = async (records) => { wrote.push(...[records].flat().map((r) => r.body.name)); return write(records); };
+  }
+  setUpB(here, there);
+  const getMany = there.getMany;
+  there.getMany = async (kind, ids) => {
+    const rows = await getMany(kind, ids);
+    if (kind !== 'graphic') return rows;
+    await A.runSync(access(library), access(cloud, { cloud: true }));
+    await meanwhile({ library, cloud });
+    return rows;
+  };
+  const result = await B.runSync(here, there);
+  const sync = () => B.runSync(access(library), access(cloud, { cloud: true }));
+  return { storage, library, cloud, result, wrote, sync, meta: () => JSON.parse(storage.get('spx-gfx-sync@owner')) };
+}
+
+for (const known of [false, true]) {
+  for (const batch of [true, false]) {
+    test(`two tabs fetch one version at once, the record ${known ? 'known' : 'new'} here, pulls written ${batch ? 'in one go' : 'one by one'}: the next edit goes up (#5159)`, async () => {
+      const { library, cloud, result, wrote, sync, meta } = await bothFetch({ known, batch });
+      assert.equal(result.failures.length, 0, 'the version another tab brought is no failed pull');
+      assert.deepEqual([meta().pendingConflict, meta().pendingPull, meta().pendingLocal, meta().pullsOwed], [[], [], {}, false]);
+      assert.deepEqual(wrote, [], 'and it is not written again');
+      library.set('s', graphic('s', 'The next edit', await now()));
+      await sync();
+      assert.deepEqual(names(cloud), ['The next edit']);
+      assert.deepEqual(names(library), ['The next edit']);
+    });
+  }
+}
+
+test('an edit another tab made of the version both fetched, before this pass writes, is kept (#5159)', async () => {
+  const { library, sync, cloud } = await bothFetch({ meanwhile: async ({ library }) => library.set('s', graphic('s', 'Edited at once', await now())) });
+  assert.equal(library.get('s').body.name, 'Edited at once', 'not written over');
+  await sync();
+  assert.ok(names(cloud).some((name) => name.startsWith('Edited at once')), `it reaches the cloud: ${names(cloud)}`);
+});
+
+test('an edit another tab stored that this one has not read yet is not written over by the version both fetched (#5159)', async () => {
+  let fetched;
+  const { library, result } = await bothFetch({
+    meanwhile: async ({ library }) => {
+      fetched = library.get('s');
+      library.set('s', graphic('s', 'Edited in the other tab', await now()));
+    },
+    // This tab's own copy of the library still holds the version both fetched.
+    setUpB: (here) => (here.get = async () => fetched),
+  });
+  assert.equal(result.failures.length, 0);
+  assert.equal(library.get('s').body.name, 'Edited in the other tab');
+});
+
+test('a save made on another device after both tabs fetched is still a clash with the next edit here (#5159)', async () => {
+  const { library, cloud, sync } = await bothFetch();
+  library.set('s', graphic('s', 'Edit here', await now()));
+  cloud.set('s', graphic('s', 'Later save elsewhere', await now()));
+  await sync();
+  assert.deepEqual(names(cloud), ['Edit here (conflicted copy)', 'Later save elsewhere']);
+});
+
+test('two tabs that both meet a clash keep the losing edit and owe nothing after (#5159)', async () => {
+  const { library, cloud, sync, meta } = await bothFetch({ known: true, mine: 'Edit here' });
+  assert.equal(library.get('s').body.name, 'Saved elsewhere');
+  assert.ok(names(library).includes('Edit here (conflicted copy)'));
+  assert.deepEqual([meta().pendingConflict, meta().pendingPull], [[], []]);
+  library.set('s', graphic('s', 'The next edit', await now()));
+  await sync();
+  assert.equal(cloud.get('s').body.name, 'The next edit');
+});
+
+test('another version than the one this tab fetched is still owed, and so is only that record (#5159)', async () => {
+  const { result, meta } = await bothFetch({ meanwhile: async ({ library }) => library.set('s', graphic('s', 'Another version', await now())) });
+  assert.deepEqual(Array.from(result.failures, (f) => f.op), ['pull']);
+  assert.deepEqual([meta().pendingConflict, meta().pendingPull], [['graphic:s'], ['graphic:s']]);
+});
+
+test('a delete both tabs fetched is no clash (#5159)', async () => {
+  const { library, result, meta } = await bothFetch({ known: true, deleted: true });
+  assert.equal(library.get('s').deleted, true);
+  assert.equal(result.failures.length, 0);
+  assert.deepEqual(meta().pendingConflict, []);
+});
+
+test('the version with its stored files fetched again is the one compared (#5159)', async () => {
+  let later;
+  const { result, meta, cloud } = await bothFetch({
+    setUpB: (_here, there) => {
+      const getMany = there.getMany;
+      // Its files are fetched again, and by then the cloud and the other tab hold a later version.
+      there.getMany = async (kind, ids) => (await getMany(kind, ids)).map((r) => ({ ...r, body: { ...r.body, stored: true } }));
+    },
+    meanwhile: async ({ library, cloud }) => {
+      later = graphic('s', 'Later version', await now());
+      library.set('s', later);
+      cloud.set('s', later);
+    },
+  });
+  assert.equal(result.failures.length, 0);
+  assert.equal(meta().cloud['graphic:s'], later.updatedAt);
+  assert.deepEqual(names(cloud), ['Later version']);
+});
+
+test('a library that refuses this tab\'s writes owes only what no other tab brought (#5159)', async () => {
+  const { result, meta } = await bothFetch({
+    also: 't',
+    setUpB: (here) => (here.refusePutMany = true),
+    meanwhile: ({ library }) => library.delete('t'),
+  });
+  assert.deepEqual(Array.from(result.failures, (f) => f.id), ['t']);
+  assert.deepEqual([meta().pendingPull, meta().pendingConflict], [['graphic:t'], []]);
 });
