@@ -424,6 +424,7 @@ import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createDockUpdates, noOfferWords, type WaitingCue } from '../../control/dockUpdate';
+import { PINS, phonePage as drawnPage, phonePages, phonePins, readPhonePick, writePhonePick } from '../../control/phonePage';
 import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf, valuesOf } from '../../control/phonePresses';
 import { createAirWait } from '../../control/airWait';
 import { airQuestion, createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type AirAsk, type PhonePage } from '../../control/phoneVerbs';
@@ -1000,7 +1001,7 @@ type ReaderPlan = [
  * what was pinned. Like Operate it publishes nothing and answers no panel; besides, it reads no source,
  * ends no timed cue and sends nothing on its own, because a phone comes and goes.
  */
-export default function ProductionPage({ id, sub, obs = false, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; obs?: boolean; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
+export default function ProductionPage({ id, sub, obs = false, dock = false, operate = false, phone = false, phonePage: addressed, dockSwitch }: { id: string; sub?: ProductionSub | null; obs?: boolean; dock?: boolean; operate?: boolean; phone?: boolean; phonePage?: string; dockSwitch?: DockSwitchHost }) {
   /** Preparing the production and answering panels are the production page's (and the dock's). */
   const runsOnly = operate || phone;
   /** The cards' presses run under the phone page's limit and are drawn without tools (obs-scene-operations AC-11). */
@@ -1866,6 +1867,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const phonePresses = useMemo(() => createPhonePresses({ ...DOCK_PRESS_IO, stopSending: () => { stopSending(); wokeUp.current(); } }, dock ? DOCK_CARDS : ON_PHONE), [id, dock]);
   const phoneState = useSyncExternalStore(phonePresses.subscribe, phonePresses.get);
+  /** What this phone draws, the pins or a page of the dashboard (control/phonePage.ts). The address comes first. */
+  const [phonePick, setPhonePick] = useState(() => (phone ? readPhonePick(id) : null));
+  const picked = addressed ?? phonePick;
+  const drawnPins = (record: Show) => phonePins(record, phone ? drawnPage(record, picked) : null);
   useEffect(() => {
     if (!phone) return;
     // Hidden comes before the phone stops the page, so what was started ends while it still can.
@@ -4213,9 +4218,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const cue = record.cues?.find((c) => c.id === cueId);
     const g = cue && record.graphics.find((x) => x.id === cue.sourceId);
     if (!g || !preparedCue(cue) || !needsBox(g.adjust, cue.adjust)) return false;
-    const pins = pinnedItemsOf(record.profile);
+    const pins = drawnPins(record);
     const own = (record.cues ?? []).filter((c) => isGraphicCue(c) && c.sourceId === g.id);
-    return pins.some((p) => p.kind === 'cue' && p.id === cueId) || (pinnedGraphicsOf(record.profile).includes(g.name) && playedCues(own, pins).includes(cue));
+    return pins.items.some((p) => p.kind === 'cue' && p.id === cueId) || (pins.graphics.includes(g.name) && playedCues(own, pins.items).includes(cue));
   };
   // With saves and publishes in parts (live-publishing G4), every graphic as Publish asks, measured
   // in the background from the moment the page opens, so the first publish after a reload has each
@@ -4228,7 +4233,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     adoptKeptBoxes(show);
     measurer.want(phone ? measureJobs(show).filter((job) => playsPlaced(show, job.cueId)) : measureJobs(show, library, boxesAhead));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, library, stage, measurer, resolved, boxesAhead, phone]);
+  }, [show, library, stage, measurer, resolved, boxesAhead, phone, picked]);
 
   const selfClearingSpecs = useMemo(() => selfClearing([...poolMachines].map(([key, m]) => ({ key, js: m.js }))), [poolMachines]);
   selfClearingRef.current = selfClearingSpecs;
@@ -5198,7 +5203,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       }),
     },
     empty: Object.fromEntries(
-      pinnedItemsOf(show?.profile).flatMap((p) => {
+      (show ? drawnPins(show).items : []).flatMap((p) => {
         const cue = p.kind === 'cue' ? cues.find((c) => c.id === p.id) : undefined;
         const said = cue && emptyOf(cue, cueDraft.view(cue).values);
         return said ? [[cue.id, said]] : [];
@@ -6873,7 +6878,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** PINNED LIVE CONTROLS (docs/work-specs/pinned-live-controls/spec.md): one block per pinned pool
    *  graphic, then the selected cue's graphic. A pinned block presses with a selection built for
    *  its own graphic's on-air cue (control/liveControls.ts `liveSelection`), never the page's. */
-  const pinned = pinnedGraphicsOf(show.profile);
+  const { graphics: pinned, items: pinnedItems, more: moreOnPage } = drawnPins(show);
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
   // By what its card is drawn for (`cardFacts` below): a figure its live candidate supplies counts too.
@@ -6961,7 +6966,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const m = poolMachines.get(b.graphic);
     if (!m) return null;
     const own = cuesOf(b.graphic);
-    const played = playedCues(own, pinnedItemsOf(show.profile));
+    const played = playedCues(own, pinnedItems);
     const meant = !b.pinned ? selectedCue : played.length === 1 ? played[0] : null;
     const liveId = liveCue[b.graphic];
     const shown = liveId ? cues.find((c) => c.id === liveId) : meant;
@@ -7035,7 +7040,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = b.pinned && !dock && poolMachines.has(b.graphic)
       ? {
-          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeldFor(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
+          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItems), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeldFor(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
           press: (playId: string) => {
             if (phone) return phonePlay(playId);
             if (takesOut.get().has(b.graphic) || session.air.get().liveCue[b.graphic] === playId) return;
@@ -7234,7 +7239,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   /** A pinned cue played from its graphic's card is not a chip as well (#4685). */
   const onCard = new Set(blockViews.flatMap((b) => b.plays?.list.map((p) => p.cueId) ?? []));
-  const chips = pinChips(pinnedItemsOf(show.profile).filter((p) => p.kind !== 'cue' || !onCard.has(p.id)), {
+  const chips = pinChips(pinnedItems.filter((p) => p.kind !== 'cue' || !onCard.has(p.id)), {
     cues,
     folders,
     isGraphic: (c) => isGraphicCue(c),
@@ -7911,7 +7916,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const airing = airKnown.current;
     const row = (id: string, name: string, graphic: string, live: boolean, play: PhoneRow['play']): PhoneRow => {
       const stop = phoneStopOf(phoneState.marks, [graphic]);
-      const mark = stop && (id === graphic || stop.up![graphic] === id) ? stop : phoneState.marks.find((m) => m.kind === 'play' && m.cueId === id);
+      const mark = stop && (id === graphic || stop.up![graphic] === id) ? stop : phoneState.marks.find((m) => m.kind === 'play' && (id === graphic ? m.graphic === id : m.cueId === id));
       return { id, name, live, play, outOff: compactCard.outOff || !(live || mark?.kind === 'play' || mark?.state === 'unconfirmed'), says: mark ? (mark.state === 'sending' ? 'Sending' : 'Not confirmed') : null };
     };
     const own = chips.flatMap((c) => {
@@ -7924,7 +7929,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     /** What an Out from here is taking off, still drawn until that is answered. */
     const stopping: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => m.up));
     const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live || stopping[r.graphic] === r.row.id).map((r) => r.graphic)]);
-    const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
+    // A Play with no answer, of what another page has: its Out stays in reach.
+    const out = phoneState.marks.flatMap((m) => (m.kind === 'play' && m.graphic && !own.some((r) => r.row.id === m.cueId) ? [m.graphic] : []));
+    const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping), ...out])].filter((g) => !shown.has(g));
     const unsure = phonePressLine(phoneState.marks, (g) => takesNow.has(g));
     // What went wrong last comes before an older press that was not confirmed: each press clears the note.
     const wrong = note && !note.startsWith('✓') ? note : null;
@@ -7934,6 +7941,16 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return (
       <Phone
         name={show.name}
+        page={drawnPage(show, picked)?.id ?? PINS}
+        pages={phonePages(show)}
+        onPage={(next) => {
+          endFirst();
+          setSampleAsk(null);
+          setAirAsk(null);
+          writePhonePick(id, next);
+          setPhonePick(next);
+          replaceRoute({ view: 'phone', id, page: next });
+        }}
         instead={!hostedSlug ? 'Publish the show on the computer first.' : null}
         locked={phoneState.locked}
         onUnlock={phonePresses.unlock}
@@ -7941,7 +7958,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         unlockOff={!!phoneAway}
         cards={blockViews}
         rows={own.map((r) => r.row)}
-        more={chips.some((c) => !c.gone && (c.kind === 'folder' || !own.some((r) => r.row.id === c.id)))}
+        more={moreOnPage || chips.some((c) => !c.gone && (c.kind === 'folder' || !own.some((r) => r.row.id === c.id)))}
         also={others.map((g) => row(g, g, g, !!liveCue[g], null))}
         airWords={airing ? { on: 'On air', off: 'Off air' } : liveRecovered ? { on: 'Last heard on air', off: 'Last heard off air' } : { on: 'Checking', off: 'Checking' }}
         onPlay={phonePlay}
@@ -9152,7 +9169,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         offlineItems={offlineItems}
         pinnedGraphics={pinned}
         onPin={onePin}
-        pinnedItems={pinnedItemsOf(show.profile)}
+        pinnedItems={pinnedItems}
         onPinItem={writePinItem}
         takeValues={takeValuesOf}
         emptyOf={emptyOf}

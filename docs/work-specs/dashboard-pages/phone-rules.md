@@ -8,7 +8,7 @@ The phone page (`docs/work-specs/phone-page/spec.md`) draws what was pinned on t
 
 ## Rules
 
-**T1. The choice.** When the show has a dashboard with a page that has buttons, the head has one list: *Pinned*, and the pages by name. It works while the phone is locked, since it sends nothing. A show with nothing pinned starts on its first page. The choice stays on this phone, for this show. An address can name the page (`#/phone/<show>?page=<page>`), and that comes before what was chosen here before.
+**T1. The choice.** When the show has a dashboard with a page that has buttons, the head has one list: *Pinned*, and the pages by name. It works while the phone is locked, since it sends nothing. A show with nothing pinned starts on its first page. The choice stays on this phone, for this show. An address can name the page (`#/phone/<show>/<page>`), and that comes before what was chosen here before.
 
 **T2. What a page draws, in the page's order:**
 

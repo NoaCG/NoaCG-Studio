@@ -4,6 +4,7 @@ import BrandLogo from '../BrandLogo';
 import HoldButton from './HoldButton';
 import LiveCard from './LiveCard';
 import type { LiveBlockView } from './LiveControls';
+import { PINS } from '../../control/phonePage';
 import './Phone.css';
 
 /** One pinned cue without a card, or a graphic that is up and was not pinned. */
@@ -22,12 +23,16 @@ const noPin = { pinned: true, disabled: true, toggle: () => {} };
 
 /**
  * THE PHONE PAGE, `#/phone/<id>` (docs/work-specs/phone-page/spec.md): the production page drawn for a
- * phone, with what was pinned on the computer and nothing else. Props only, as ./Operate.tsx: the page
+ * phone, with what was pinned on the computer, or one page of the dashboard, and nothing else. Props only, as ./Operate.tsx: the page
  * hands it what it shows and its own verbs. Nothing moves with the air: a row keeps its place, and Play
  * and Out are two buttons that stay where they are.
  */
-export default function Phone({ name, instead, locked, onUnlock, onLock, unlockOff, cards, rows, more, also, airWords, onPlay, onOut, onAllOut, allOutOff, clearing, line, question, waiting }: {
+export default function Phone({ name, page, pages, onPage, instead, locked, onUnlock, onLock, unlockOff, cards, rows, more, also, airWords, onPlay, onOut, onAllOut, allOutOff, clearing, line, question, waiting }: {
   name: string;
+  /** The dashboard page that is drawn, or `PINS`, and those that can be. */
+  page: string;
+  pages: readonly { id: string; name: string }[];
+  onPage: (page: string) => void;
   /** Said in place of everything, while the page can run nothing. */
   instead: string | null;
   locked: boolean;
@@ -85,7 +90,12 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
     <div className="phone" data-testid="phone-page" data-locked={locked || undefined}>
       <header className="phone-head">
         <BrandLogo size={22} />
-        <strong title={name}>{name}</strong>
+        {instead || pages.length === 0 ? <strong title={name}>{name}</strong> : (
+          <select value={page} onChange={(e) => onPage(e.target.value)} aria-label={`${name}, what to show`} data-testid="phone-page-pick">
+            <option value={PINS}>Pinned</option>
+            {pages.map((p) => <option key={p.id} value={p.id}>{p.name || 'Untitled page'}</option>)}
+          </select>
+        )}
         {!instead && !locked && <button type="button" onClick={onLock} data-testid="phone-lock">Lock</button>}
         {!instead && <HoldButton className="phone-allout" label={clearing ? 'Clearing…' : 'All out'} prefix={clearing ? '' : undefined} disabled={allOutOff} onHold={onAllOut} testId="verb-out-all" />}
       </header>

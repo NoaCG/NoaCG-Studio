@@ -455,7 +455,7 @@ export default function App() {
     // OPERATE is the production page drawn for running the show from its scenes, with its own key.
     : route.view === 'operate' ? productionPage(`operate:${route.id}`, <ProductionPage id={route.id} operate />)
     // THE PHONE PAGE is the production page drawn for a phone, with its own key.
-    : route.view === 'phone' ? productionPage(`phone:${route.id}`, <ProductionPage id={route.id} phone />)
+    : route.view === 'phone' ? productionPage(`phone:${route.id}`, <ProductionPage id={route.id} phone phonePage={route.page} />)
     // THE MULTIVIEW TAB is a watcher, not the production page (obs-scene-operations AC-6).
     : route.view === 'multiview' ? <MultiviewPage key={`multiview:${route.id}`} id={route.id} />
     // A join link's SURFACE is Home - the dialog itself mounts below, with the app-level

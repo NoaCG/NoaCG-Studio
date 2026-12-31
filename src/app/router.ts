@@ -36,7 +36,8 @@
 //                          productions list
 //   #/operate/<id>         the production page drawn for operating from its scenes: every scene's
 //                          graphics with their Out, and the shown scene's cues beside PREVIEW
-//   #/phone/<id>           the production page drawn for a phone: the pinned controls and nothing else
+//   #/phone/<id>[/<page>]  the production page drawn for a phone: the pinned controls, or one page of the dashboard,
+//                          and nothing else
 //                          (docs/work-specs/phone-page/spec.md). Linked from nowhere yet
 //   #/draw                 draw on a frozen picture (docs/work-specs/draw-on-picture/spec.md). Linked
 //                          from nowhere yet
@@ -84,7 +85,8 @@ export type Route =
   | { view: 'dock'; id: string | null }
   | { view: 'multiview'; id: string }
   | { view: 'operate'; id: string }
-  | { view: 'phone'; id: string }
+  /** `page`: the dashboard page it draws, or `pinned` (control/phonePage.ts). */
+  | { view: 'phone'; id: string; page?: string }
   | { view: 'draw'; picture: boolean }
   | { view: 'join-team'; code: string }
   | { view: 'video' }
@@ -117,7 +119,7 @@ export function parseRoute(hash: string): Route {
     case 'operate':
       return parts[1] ? { view: 'operate', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'phone':
-      return parts[1] ? { view: 'phone', id: parts[1] } : { view: 'home', section: 'productions' };
+      return parts[1] ? { view: 'phone', id: parts[1], ...(parts[2] && { page: parts[2] }) } : { view: 'home', section: 'productions' };
     case 'draw':
       return { view: 'draw', picture: parts[1] === 'picture' };
     case 'multiview':
@@ -163,7 +165,7 @@ export function routeHash(route: Route): string {
     case 'operate':
       return `#/operate/${encodeURIComponent(route.id)}`;
     case 'phone':
-      return `#/phone/${encodeURIComponent(route.id)}`;
+      return `#/phone/${encodeURIComponent(route.id)}${route.page ? `/${encodeURIComponent(route.page)}` : ''}`;
     case 'draw':
       return route.picture ? '#/draw/picture' : '#/draw';
     case 'multiview':
