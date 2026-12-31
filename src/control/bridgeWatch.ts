@@ -579,8 +579,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     const off = io.subscribeTargetStatus(settings, (result) => {
       if (!live || (vmix && vmixPairing(io.loadSettings()) !== target)) return;
       if (!vmix) {
-        if (result.state !== 'ok') sawOutage();
-        else answered = true;
+        if (result.state === 'ok') answered = true;
+        else if (!result.noWindow && !io.cutOff?.()) sawOutage();
       }
       writeBridge(session, { status: result });
       follow();
@@ -667,7 +667,9 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   /** What any reading of the slot says about owning it, the watch's own and the one right before a
    *  reload alike: true when the layer is vacant and a reload may be weighed. */
   const observe = (reading: SlotReading, vacant: boolean, before: Before, link: string | undefined): boolean => {
-    if (reading.holds === 'failed') sawOutage();
+    // A tab that reaches no Bridge has seen nothing of the server. Noted as an outage, the next CLEAR
+    // would read as a restart, in every tab (#5250).
+    if (reading.holds === 'failed' && !io.cutOff?.()) sawOutage();
     // Emptied on another link: the server restarted, whether or not a poll saw it gone.
     if (reading.holds === 'empty' && vacant && restarted(before, link)) sawOutage();
     if (reading.holds === 'ours') {

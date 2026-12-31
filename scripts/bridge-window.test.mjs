@@ -19,17 +19,19 @@ const open = new Set();
 after(() => { for (const pane of open) pane.end(); });
 
 /** One small window: the Bridge's own script, with `page` as its opener. */
-function pane(page, { origins = [PAGE], bridge, origin }) {
+function pane(page, { origins = [PAGE], bridge, origin, alone = false }) {
   const listeners = [];
+  const leaving = [];
   const ports = [];
   const said = { textContent: '' };
-  const state = { frozen: false, held: [], elsewhere: false, tick: () => {}, asked: [], said, talked: 0 };
+  const state = { frozen: false, held: [], elsewhere: false, tick: () => {}, asked: [], said, talked: 0, alone };
   const handle = {
     closed: false,
     close: () => { handle.closed = true; state.end(); },
     // As a browser: only a window that shows the address named hears it.
     postMessage: (data, target, transfer = []) => {
-      if (handle.closed || state.elsewhere || (target !== origin && target !== '*')) return;
+      if (handle.closed || (target !== '*' && (state.elsewhere || target !== origin))) return;
+      if (state.elsewhere) return void (state.leaked = true);
       state.hear(data, page.origin, opener, transfer);
     },
   };
@@ -51,7 +53,7 @@ function pane(page, { origins = [PAGE], bridge, origin }) {
   };
   const context = {
     document: { body: { dataset: { origins: JSON.stringify(origins) } }, getElementById: () => said },
-    addEventListener: (_, run) => listeners.push(run),
+    addEventListener: (type, run) => (type === 'message' ? listeners : leaving).push(run),
     Worker: class { set onmessage(run) { state.tick = run; } },
     Blob: class {}, URL: Object.assign(function (u) { return new URL(u); }, { createObjectURL: () => 'blob:' }),
     fetch: (route, init) => { state.asked.push({ route, ...init }); return bridge(route, init); },
@@ -66,7 +68,12 @@ function pane(page, { origins = [PAGE], bridge, origin }) {
   state.wake = () => { state.frozen = false; for (const run of state.held.splice(0)) run(); };
   state.end = () => { for (const port of ports) port.close(); clearInterval(clock); open.delete(state); };
   const clock = setInterval(() => state.frozen || handle.closed || state.elsewhere || state.tick(), 100);
-  state.reload = () => {
+  /** As a browser: the page goes away, its running requests fail, and then the rest of it goes. */
+  state.reload = async (cancel = () => {}) => {
+    state.tick = () => {};
+    for (const run of leaving.splice(0)) run();
+    cancel();
+    await wait(5);
     for (const port of ports.splice(0)) port.close();
     listeners.length = 0;
     vm.runInNewContext(script, { ...context });
@@ -146,6 +153,13 @@ test('the window answers only its opener, and only on an origin the Bridge was s
   assert.deepEqual((await ask(p, PAGE)).map((m) => m.ready ?? m.started ?? m.status), [true, true, 200]);
 });
 
+test('opened by nobody, the window says so and does nothing', async () => {
+  const p = pane({ origin: PAGE, hear: () => {} }, { bridge: never, origin: 'http://127.0.0.1:8899', alone: true });
+  assert.match(p.said.textContent, /You can close it/);
+  p.hear({ noacg: 'bridge-window', v: 1 }, PAGE, null, [new MessageChannel().port2]);
+  assert.equal(p.talked, 0);
+});
+
 test('the greeting goes to the allowed origins alone, and a window with no page says so', async () => {
   const told = [];
   const page = { origin: 'https://evil.example', hear: (e) => told.push(e) };
@@ -193,6 +207,8 @@ test('the page takes a greeting only from its Bridge\'s own address, and no othe
   await s.window.request(`${s.at}/health`, { method: 'GET', headers: {} });
   assert.equal(second.asked.length, 0);
   assert.equal(s.pane.asked.length, 1);
+  assert.equal(second.handle.closed, true, 'one of ours from before a reload is not left behind');
+  assert.equal(s.pane.handle.closed, false);
   second.end();
 });
 
@@ -278,7 +294,7 @@ test('a window that was reloaded is joined again, and what it held is unknown', 
   s.routes['/act'] = never;
   const held = link.act(s.settings, act);
   await wait(600);
-  s.pane.reload();
+  await s.pane.reload();
   assert.ok(uncertain(await held));
   s.routes['/act'] = () => answer({ ok: true });
   assert.equal(s.window.state(), 'ready');
@@ -337,6 +353,50 @@ for (const [name, [send, unknown, unsent]] of Object.entries(callers)) {
     assert.equal(s.acts().length, 0);
   });
 }
+
+for (const name of ['a CasparCG action', 'All out', 'an OBS cue', 'an OGraf graphic', 'the OBS output']) {
+  test(`${name}: failed under way in a window that then went is "may have happened", whatever /health says`, async (t) => {
+    const s = safari(t);
+    await s.window.open();
+    await link.reachBridge(s.at);
+    let fail;
+    s.routes['/act'] = () => new Promise((_, reject) => { fail = reject; });
+    const sent = callers[name][0](s);
+    await wait(40);
+    // The page hears of the failure, and finds no window when it asks what became of the Bridge.
+    s.routes['/health'] = () => { s.pane.handle.close(); return never(); };
+    fail(new TypeError('Load failed'));
+    const said = await sent;
+    assert.ok(uncertain(said), JSON.stringify(said));
+    assert.equal(s.acts().length, 1);
+  });
+}
+
+test('a window that is reloaded says nothing more of what was running in it', async (t) => {
+  const s = safari(t);
+  await s.window.open();
+  let fail;
+  s.routes['/act'] = () => new Promise((_, reject) => { fail = reject; });
+  const held = assert.rejects(s.window.request(`${s.at}/act`, { method: 'POST', headers: {}, body: '{}' }), WindowSilent);
+  await wait(600);
+  await s.pane.reload(() => fail(new TypeError('Load failed')));
+  await held;
+});
+
+test('a missing window is told apart from a Bridge or a server that does not answer', async (t) => {
+  const s = safari(t);
+  assert.equal((await link.reachBridge(s.at)).noWindow, true);
+  await s.window.open();
+  assert.equal(await link.reachBridge(s.at), null);
+  s.routes['/health'] = () => Promise.reject(new TypeError('Load failed'));
+  assert.equal((await link.reachBridge(s.at)).noWindow, undefined);
+  s.routes['/health'] = () => answer(HEALTH);
+  s.routes['/state'] = never;
+  const asked = link.readState(s.settings, 1);
+  await wait(30);
+  s.pane.handle.close();
+  assert.equal((await asked).result.noWindow, true);
+});
 
 test('a frozen window sends nothing once it wakes, and the page does not claim that it knew', async (t) => {
   const s = safari(t);
@@ -424,6 +484,9 @@ test('a window on another site hears nothing, and a press replaces it', async (t
   lost.elsewhere = true;
   lost.frozen = true;
   assert.ok(uncertain(await link.act(s.settings, act)));
+  // The page asks for a channel once more, and only the Bridge's own address may hear that.
+  s.page.hear({ data: { noacg: 'bridge-window', v: 1, page: true }, origin: s.at, source: lost.handle, ports: [] });
+  assert.equal(lost.leaked, undefined);
   assert.equal(await s.window.open(), 'ready');
   assert.equal(lost.handle.closed, true);
   s.routes['/act'] = () => answer({ ok: true });

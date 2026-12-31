@@ -64,6 +64,8 @@ const SCRIPT = `(() => {
     port.postMessage({ ready: true });
     say('Connected to ' + new URL(event.origin).host + '. Leave this window open. You can minimise it.');
   });
+  // Going away: what is running says nothing more, so the page never takes it for an answer.
+  addEventListener('pagehide', letGo);
   let alone = 0;
   const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000)'], { type: 'text/javascript' })));
   const greet = () => {

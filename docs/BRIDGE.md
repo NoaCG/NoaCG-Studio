@@ -207,7 +207,8 @@ does a Safari page on a local address or one that learns the permission.
 - **What a person sees.** Pairing opens the window. It can be minimised and has to stay open. After a reload
   the page finds it again by itself. Closed, it is asked for in the Playout settings and on the production page,
   where one press brings it back. A page without it leaves the automatic reload of an output to a tab that has
-  one. The window closes itself about three seconds after its page has gone.
+  one. It has seen nothing of the server either, so it notes no outage: an output cleared meanwhile stays
+  cleared. The window closes itself about three seconds after its page has gone.
 - **Measured in Safari 27.2 on macOS:** 5 ms there and back in the middle, 8 ms for 95 of 100, also minimised
   and after two quiet minutes. Safari slows a minimised window's own timers to one in 40 seconds but neither
   its messages nor a worker's timer, so the once-a-second greeting comes from a worker.

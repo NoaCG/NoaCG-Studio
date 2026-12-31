@@ -1671,6 +1671,59 @@ test('a Safari tab without its small window leaves the reload to a tab that has 
   assert.equal(a.aparts.length, 0);
 });
 
+test('a closed Safari window is no outage: a CLEAR meanwhile stays cleared, in this tab and in every other (#5250)', async () => {
+  const gone = { state: 'permission', detail: 'Safari needs the small NoaCG Bridge window.', noWindow: true };
+  const browser = newBrowser();
+  const server = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  const b = await reopened(browser, server);
+  a.cutOff(true);
+  a.answer(gone);
+  await b.readSlot();
+  a.answer(gone);
+  // Another client clears the output while A has no window.
+  server.layer = EMPTY;
+  for (let i = 0; i < 3; i += 1) { a.answer(gone); await b.readSlot(); }
+  // And A's window opens again: its last answer from before may still come in.
+  a.cutOff(false);
+  a.answer(gone);
+  a.answer(OK);
+  await settle();
+  for (let i = 0; i < 3; i += 1) await a.readSlot();
+  for (const t of [a, b]) assert.equal(t.calls.filter((c) => c === 'reload').length, 0);
+
+  // One tab alone, whose last answer without a window comes in after the window is back.
+  const alone = newBrowser();
+  const s2 = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser: alone, server: s2 })).watch.stop();
+  const c = await reopened(alone, s2);
+  c.cutOff(true);
+  s2.layer = EMPTY;
+  c.cutOff(false);
+  c.answer(gone);
+  c.answer(OK);
+  await settle();
+  for (let i = 0; i < 3; i += 1) await c.readSlot();
+  assert.equal(c.calls.filter((x) => x === 'reload').length, 0);
+});
+
+test('a server restarted while the Safari window was closed is still seen once it is open again (#5250)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  await a.readSlot();
+  a.cutOff(true);
+  a.answer({ state: 'permission', detail: '', noWindow: true });
+  Object.assign(server, { layer: EMPTY, link: 'l2' });
+  a.cutOff(false);
+  a.answer(OK);
+  await settle();
+  for (let i = 0; i < 2; i += 1) await a.readSlot();
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 1);
+});
+
 test('a Safari window that closes while a reload is out hands the lead over once that reload has ended (#5250)', async () => {
   const browser = newBrowser();
   const server = { layer: ourPage };

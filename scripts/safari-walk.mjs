@@ -152,7 +152,7 @@ if (site) {
     answer.end(Buffer.from(await page.arrayBuffer()));
   }).listen(Number(new URL(site).port), '127.0.0.1');
   const pairings = new PairingCodes();
-  const caspar = await fakeCasparServer({});
+  const caspar = await fakeCasparServer({ media: { WALK: { kind: 'movie', seconds: 60, fps: 25 } } });
   createBridgeServer({ token: 'safari-walk', origins: [new URL(site).origin], adapters: [casparcgAdapter], version: 'walk', pairings }, console.log).listen(8899, '127.0.0.1');
   const reads = (css, ms) => find(css, ms).then((element) => call('GET', `${S}/element/${element}/text`));
   const windows = () => call('GET', `${S}/window/handles`);
@@ -193,6 +193,15 @@ if (site) {
     await wait(5000);
     return asks();
   }, 'ok');
+  await step('an action reaches the server once', async () => {
+    const before = caspar.seen.length;
+    const said = await js(async () => {
+      const { act, loadPlayoutSettings } = await window.__noacgImport('/src/control/playoutLink.ts');
+      const { state } = await act(loadPlayoutSettings(), { verb: 'take', slot: { adapter: 'casparcg', channel: 1, layer: 30 }, item: { kind: 'media', name: 'WALK' } });
+      return state;
+    });
+    return [said, caspar.seen.slice(before).filter((line) => /WALK/.test(line)).length];
+  }, ['ok', 1]);
   await step('closed, it is offered, and one press brings it back', async () => {
     await call('POST', `${S}/window`, { handle: small });
     await call('DELETE', `${S}/window`);

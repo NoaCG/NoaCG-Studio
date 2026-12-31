@@ -417,6 +417,9 @@ export interface PlayoutResult {
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
+  /** In Safari: its small window is what did not answer (./bridgeWindow.ts), so this says nothing of the
+   *  Bridge or of any server. */
+  noWindow?: true;
   /** A named CasparCG Out was not sent: something else plays on the slot now. */
   replaced?: true;
   /** When a CasparCG or OBS action left this page, for the order of late answers (./answerOrder.ts). */
@@ -582,9 +585,12 @@ const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practi
   : (url, init) => pretendBridge(url, init);
 const throughWindow = async (url: string, init: RequestInit) => ((await bridgeWindowNeeded(url)) ? bridgeWindowAt(url).request(url, init) : fetch(url, init));
 
+/** The window failed, whatever its state is by the time that is asked. */
+const windowFailed = (call: Call) => ('networkError' in call && call.unsent) || ('timedOut' in call && call.unknown);
+
 /** An action that never left this page: said as that, whatever `/health` says a moment later. */
 const notSent = (bridgeUrl: string, call: Call): PlayoutResult | null =>
-  ('networkError' in call && call.unsent ? { state: 'permission', detail: `Not sent. ${windowProblem(bridgeUrl) ?? 'The NoaCG Bridge window was too slow. Try again.'}` } : null);
+  ('networkError' in call && call.unsent ? { state: 'permission', noWindow: true, detail: `Not sent. ${windowProblem(bridgeUrl) ?? 'The NoaCG Bridge window was too slow. Try again.'}` } : null);
 
 async function callBridge(
   bridgeUrl: string,
@@ -738,7 +744,7 @@ async function unreachableBridge(bridgeUrl: string, health: Call): Promise<Playo
   }
   // Safari's way in is the small window. With that open, the Bridge itself is what does not answer.
   const window_ = gated && permission === 'unknown' && mayNeedBridgeWindow(bridgeUrl) ? windowProblem(bridgeUrl) : null;
-  if (window_) return { state: 'permission', detail: window_ };
+  if (window_ || windowFailed(health)) return { state: 'permission', noWindow: true, detail: window_ ?? 'Connecting to the NoaCG Bridge window…' };
   // Past the permission check, so a hang here is the Bridge's silence and not a waiting prompt.
   if ('timedOut' in health) return noBridge(`No answer from ${bridgeUrl}.`);
   return noBridge(`Could not reach ${bridgeUrl}.`);
@@ -763,10 +769,10 @@ type PlayoutReply = { result: PlayoutResult; body?: BridgeReply; refused?: strin
 /** A Bridge reply, whichever hop it names, as one sentence with a state. */
 function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}:${settings.amcpPort}`): PlayoutReply {
   if ('timedOut' in call) {
-    return { result: { state: 'server', detail: `${at} did not answer in time.` } };
+    return { result: { state: 'server', detail: `${at} did not answer in time.`, ...(call.unknown ? { noWindow: true as const } : {}) } };
   }
   if ('networkError' in call) {
-    return { result: { state: 'bridge', detail: `NoaCG Bridge stopped answering: ${call.networkError}` } };
+    return { result: notSent(settings.agentUrl, call) ?? { state: 'bridge', detail: `NoaCG Bridge stopped answering: ${call.networkError}` } };
   }
   const { http, body } = call;
   if (http === 401) return { result: { state: 'token', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again from the link the Bridge prints.' } };
@@ -873,17 +879,18 @@ async function throughBridge(
   if (stayed) return { result: stayed };
   // The Bridge had the action and did not answer within the page's wait: it is still working on
   // it, so it may happen yet. Said so, as the Bridge says it of a server that did not answer.
+  const unclear: PlayoutResult = { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.', uncertain: true };
   if (path === '/act' && 'timedOut' in call) {
     // Unless it no longer answers at all, which is said as before. Safari's window can be what is gone,
     // and the Bridge at work.
     const now = known && !call.unknown ? await probeBridge(settings.agentUrl) : null;
-    if (now?.unreachable) return { result: now.unreachable };
-    return { result: { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.', uncertain: true } };
+    if (now?.unreachable && !now.unreachable.noWindow) return { result: now.unreachable };
+    return { result: unclear };
   }
   if (known && !('http' in call)) {
     // Not reached: say why in the words the health request has, as when it went first.
     const now = await probeBridge(settings.agentUrl);
-    if (now.unreachable) return { result: now.unreachable };
+    if (now.unreachable) return { result: path === '/act' && now.unreachable.noWindow ? unclear : now.unreachable };
   }
   const reply = readReply(settings, call);
   return reply.result.state === 'ok' ? { ...reply, result: { ...reply.result, features } } : reply;
@@ -963,7 +970,7 @@ async function ownRoute(settings: PlayoutSettings, path: '/servers' | '/studio' 
   // Past `/health`, so no permission prompt can be holding it open: a file read, answered at once.
   const call = await callBridge(settings.agentUrl, path, body, STATE_TIMEOUT_MS, settings.agentToken);
   if (!('http' in call)) {
-    return { failed: { state: 'bridge', detail: 'timedOut' in call ? `NoaCG Bridge did not answer on ${settings.agentUrl}.` : `NoaCG Bridge stopped answering: ${call.networkError}` } };
+    return { failed: notSent(settings.agentUrl, call) ?? { state: 'bridge', detail: 'timedOut' in call ? `NoaCG Bridge did not answer on ${settings.agentUrl}.` : `NoaCG Bridge stopped answering: ${call.networkError}` } };
   }
   const reply = readReply(settings, call);
   return reply.result.state === 'ok' && reply.body ? { body: reply.body } : { failed: reply.result };
@@ -2383,9 +2390,9 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
     // then it is said as not reached, as a CasparCG action is (`throughBridge`).
     const stayed = notSent(settings.agentUrl, call);
     if (stayed) return { ...stayed, sent };
-    if (!('http' in call) && !('timedOut' in call && call.unknown)) {
+    if (!('http' in call) && !windowFailed(call)) {
       const { unreachable } = await probeHealth(settings.agentUrl);
-      if (unreachable) return { ...unreachable, sent };
+      if (unreachable && !unreachable.noWindow) return { ...unreachable, sent };
     }
     return { ...readObsReply(settings, call, '/act').result, sent };
   } finally {

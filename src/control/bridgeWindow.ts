@@ -128,7 +128,12 @@ export function createBridgeWindow(address: string, io: BridgeWindowIo) {
   io.listen((event) => {
     const greeting = event.data as { noacg?: unknown; v?: unknown; page?: unknown } | null;
     if (event.origin !== origin || !event.source || greeting?.noacg !== TALK.noacg || greeting.v !== TALK.v) return;
-    if (win && !win.closed && event.source !== win) return;
+    if (win && !win.closed && event.source !== win) {
+      // One left from before a reload, when a press was quicker than its greeting. It greets only the page
+      // that opened it, so nobody else uses it.
+      (event.source as Window).close();
+      return;
+    }
     // Connected, unless the window says that it has no page: it was reloaded.
     if (event.source === win && port && (greeting.page === true || Date.now() - connectedAt < SETTLE_MS)) return;
     win = event.source as Window;
@@ -264,10 +269,23 @@ const browserIo: BridgeWindowIo = {
 
 /** One for each Bridge address this page has used: in practice one. */
 const windows = new Map<string, BridgeWindow>();
+const anyWindow = new Set<() => void>();
+/** Run `changed` when any of them opens or goes: the page may be paired to another address meanwhile. */
+export function watchBridgeWindows(changed: () => void): () => void {
+  anyWindow.add(changed);
+  return () => {
+    anyWindow.delete(changed);
+  };
+}
 export function bridgeWindowAt(address: string): BridgeWindow {
   const { origin } = new URL(address);
   let held = windows.get(origin);
-  if (!held) windows.set(origin, (held = createBridgeWindow(origin, browserIo)));
+  if (!held) {
+    windows.set(origin, (held = createBridgeWindow(origin, browserIo)));
+    held.subscribe(() => {
+      for (const listener of [...anyWindow]) listener();
+    });
+  }
   return held;
 }
 
