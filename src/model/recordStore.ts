@@ -329,6 +329,9 @@ export function writeBack(store: IDBObjectStore, list: string, held: HeldList): 
   return text;
 }
 
+/** Whether nothing is stored under the list's own name. */
+export const isGone = async (store: IDBObjectStore, list: string): Promise<boolean> => await asked(store.getKey(list)) === undefined;
+
 /** Whether `text` is the one last taken in: nothing in it waits to be merged. */
 export async function tookIn(store: IDBObjectStore, list: string, text: string): Promise<boolean> {
   const raw = await asked(store.get(fromName(list)));

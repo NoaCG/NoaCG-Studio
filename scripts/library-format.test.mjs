@@ -64,7 +64,8 @@ function transaction() {
     },
     delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
     openCursor() {
-      const names = [...values.keys()].sort(), request = ask(() => next());
+      let names;
+      const request = ask(() => { names = [...values.keys()].sort(); return next(); });
       const next = () => {
         const key = names.shift();
         return key === undefined ? null : { key, value: values.get(key), delete: () => values.delete(key), continue: () => { requests.push([request, next]); } };
@@ -565,6 +566,63 @@ test('what an older build wrote is merged as the library is written back', async
   assert.deepEqual(await stored(), a.shows());
 });
 
+for (const added of [false, true]) test(`what a write back merged is still there when a tab closes after it: ${added ? 'a new record' : 'an edit'}`, async () => {
+  const [a, b] = await twoOnRecords();
+  const old = JSON.parse(data.get(SHOWS));
+  if (added) old.push({ id: 'n', name: 'Theirs', graphics: [] });
+  else old.find((show) => show.id === 'y').name = 'Theirs';
+  data.set(SHOWS, JSON.stringify(old));
+  assert.equal(await back(a), true);
+  b.close();
+  b.edit('x', to('X as B closed'));
+  await settled(b, a);
+  const all = { x: 'X as B closed', y: added ? 'Y' : 'Theirs', z: 'Z', ...(added ? { n: 'Theirs' } : {}) };
+  assert.deepEqual(await stored(), all);
+  assert.equal(await back(a), true);
+  assert.deepEqual(await stored(), all);
+});
+
+test('two tabs that close one after the other, each after a write back, cost nothing', async () => {
+  const [a, b] = await twoOnRecords(), c = await tab();
+  await quietly(c);
+  c.deafen();
+  await back(a);
+  a.edit('y', to('Y in the text'));
+  await settled(a);
+  b.close();
+  b.edit('x', to('X as B closed'));
+  await settled(b, a);
+  await back(a);
+  c.close();
+  c.edit('z', to('Z as C closed'));
+  await settled(c, a);
+  const all = { x: 'X as B closed', y: 'Y in the text', z: 'Z as C closed' };
+  assert.deepEqual(await stored(), all);
+  assert.equal(await back(a), true);
+  assert.deepEqual(await stored(), all);
+});
+
+for (const how of ['edit', 'guarded', 'undo']) test(`an edit made in the text is on screen again once its tab finds records: ${how}`, async () => {
+  const [a, b] = await twoOnRecords();
+  await back(a);
+  a.edit('y', to('Y in the text'));
+  await settled(a);
+  settings.clear();
+  b.close();
+  const note = settings.get('spx-gfx-closing-saves');
+  b.edit('x', to('X as B closed'));
+  settings.delete('spx-gfx-closing-saves');
+  await settled(b);
+  assert.equal(note, undefined);
+  if (how === 'undo') await a.store.conditionalDurableWrite(SHOWS, (current) => ({ value: current }), () => true);
+  else a[how]('z', to('Z after'));
+  await settled(a);
+  assert.deepEqual(a.shows(), { x: 'X as B closed', y: 'Y in the text', z: how === 'undo' ? 'Z' : 'Z after' });
+  a.edit('y', add(', again'));
+  await settled(a);
+  assert.deepEqual(await stored(), { ...a.shows(), y: 'Y in the text, again' });
+});
+
 test('a text that cannot be merged is not written over', async () => {
   const [a] = await twoOnRecords();
   data.set(SHOWS, '[{"id":"x","na');
@@ -620,6 +678,19 @@ for (let wait = 0; wait < 40; wait += 3) test(`a workspace taken over ${wait} st
   assert.deepEqual(a.shows(), { x: 'Afterwards', y: 'Y' });
   settings.set('spx-gfx-account', 'someone');
   assert.deepEqual(await stored(), { x: 'Afterwards', y: 'Y' });
+});
+
+for (let wait = 0; wait < 40; wait += 3) test(`a workspace taken over by one tab ${wait} steps into another's conversion leaves nothing under its old name`, async () => {
+  const a = await tab(), c = await tab();
+  await quietly(a);
+  const converting = c.store.storeLibraryByRecord();
+  for (let i = 0; i < wait; i++) await tick();
+  assert.equal(await a.store.adoptSignedOutLibrary('someone'), true);
+  await converting;
+  await settled(a, c);
+  assert.deepEqual([...data.keys()].filter((key) => key === SHOWS || key.startsWith(`${SHOWS}/`)), []);
+  settings.set('spx-gfx-account', 'someone');
+  assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
 });
 
 // ── A set of graphics saved as one production (#5006) ─────────────────────────

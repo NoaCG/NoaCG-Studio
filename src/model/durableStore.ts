@@ -788,10 +788,12 @@ function holdAsRecords(key: RecordKey, loaded: byRecord.LoadedRecords): void {
   unreadable.set(key, loaded.unreadable);
   mirror.set(key, loaded.list);
 }
-/** The same, in a tab that held the text and found records: what else the text says may wait to be merged. */
+/** The same. A tab that held the text and found records merges what else the text says, at once: until then
+ *  an edit made before is not on screen. */
 function followRecords(key: RecordKey, loaded: byRecord.LoadedRecords): void {
+  const told = indexes.has(key);
   holdAsRecords(key, loaded);
-  void idle().then(() => mergeOlderBuild(key));
+  if (!told) void mergeOlderBuild(key);
 }
 /** From here on this tab reads and writes `key` as one text again. */
 function holdAsText(key: RecordKey, text: string | null): void {
@@ -1231,7 +1233,7 @@ function putList(store: IDBObjectStore, key: string, storedKey: string, read: Re
 /** The mirror after a guarded write landed, following the form the database has. */
 function holdStored(key: string, { value, index, unreadable }: Put): void {
   if (!isRecordKey(key)) mirror.set(key, value);
-  else if (index && value instanceof HeldList) holdAsRecords(key, { list: value, index, unreadable: unreadable ?? [] });
+  else if (index && value instanceof HeldList) followRecords(key, { list: value, index, unreadable: unreadable ?? [] });
   else holdAsText(key, value as string);
 }
 /** `now`, with the records that differ between `base` and `next` as `next` has them. */
@@ -1617,9 +1619,7 @@ async function adoptWrite(key: string, syncedElsewhere: boolean, onlyNews = fals
       return;
     }
     if (read.value === null) mirror.delete(key);
-    else if (isRecordKey(key) && read.index && read.value instanceof HeldList && !(held instanceof HeldList)) {
-      followRecords(key, { list: read.value, index: read.index, unreadable: read.unreadable ?? [] });
-    } else holdStored(key, { ...read, value: read.value });
+    else holdStored(key, { ...read, value: read.value });
     if (typeof window !== 'undefined' && !(onlyNews && read.value === held)) {
       // Another tab's team outbox is a team save, which library sync does not carry.
       const teamOnly = key === 'spx-gfx-team-outbox';
@@ -1860,8 +1860,10 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
       await idle();
       if (namespace !== account) return false;
       index = await inTransaction(target, 'readwrite', async (store) => {
-        // Another tab may have done it since: its records are the library.
+        // Another tab may have done it since: its records are the library. Or an account took the
+        // workspace over: nothing of it is left under this name.
         if (await byRecord.readIndex(store, storedKey)) throw new StoredByRecord();
+        if (await byRecord.isGone(store, storedKey)) throw new Error('The list is gone.');
         let size = 0, to = at;
         while (to < records.length && (to === at || size < COPY_AT_ONCE)) size += JSON.stringify(records[to++]).length;
         const batch = records.slice(at, to);
@@ -1922,7 +1924,9 @@ export async function storeLibraryAsText(quiet = () => true): Promise<boolean> {
           if (typeof old === 'string' && !await byRecord.tookIn(store, storedKey, old)) {
             const merge = conflictCopy && await byRecord.mergeOlderText(store, storedKey, old, list, conflictCopy);
             if (!merge) throw new Error('The text holds edits that cannot be merged.');
+            // Into the records too: they stay, and must say what the text says.
             list = merge.next;
+            byRecord.putChanges(store, key, storedKey, loaded.list, list, loaded.index, loaded.unreadable);
           }
           return byRecord.writeBack(store, storedKey, list);
         });
