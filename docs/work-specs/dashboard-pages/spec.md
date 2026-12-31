@@ -177,7 +177,7 @@ page draws it. The wait is kept per button's cue, not only for the last one pres
 - after it, Out works even while the Take is unanswered. TAKE's own Out and All out beside the monitors are never delayed.
 
 *Keys.* A click leaves no focus on the button, so Space does exactly what it does in the rundown, to what is selected there. Its
-name stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter) follows the same rules, and a held key counts once.
+name stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter or Space) follows the same rules, and a held key counts once.
 
 *What is left:* another computer's change that has not reached this page. For graphics of a published show the server refuses a press
 made on an older state (`src/control/seqSend.ts`). Unpublished shows, and clips with a Bridge from before the repair of fault 3, have no such check.

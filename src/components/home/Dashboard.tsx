@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
 import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
@@ -258,7 +258,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
         className="pd-board-page"
         data-testid="dashboard-buttons"
         onPointerDown={arranging ? undefined : presses.onPointerDown}
-        onKeyDown={arranging ? undefined : presses.onKeyDown}
+        onKeyDown={arranging ? chooseBySpace : presses.onKeyDown}
         onClick={arranging ? undefined : presses.onClick}
       >
         {page?.groups.map((group, g) => {
@@ -321,6 +321,14 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
       )}
     </section>
   );
+}
+
+/** In Arrange, Space on a button chooses it as Enter does, and is not TAKE. */
+function chooseBySpace(e: ReactKeyboardEvent) {
+  const button = e.key === ' ' && (e.target as Element).closest<HTMLElement>('[data-board-button]');
+  if (!button) return;
+  e.preventDefault();
+  if (!e.repeat) button.click();
 }
 
 /** One button. It is never disabled: a press that can do nothing says why. */
