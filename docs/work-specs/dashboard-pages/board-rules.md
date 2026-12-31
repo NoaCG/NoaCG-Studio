@@ -34,7 +34,7 @@ they would change cues nobody sees.
 - One finger, one press: `pointerId`, or the key's name. The end of it is heard on the window, and what it ended on is asked of the place under it. A lost press (the window
   loses the focus, the tab is hidden, the pointer is cancelled) sends nothing.
 - A click that no finger, mouse or key made is a press of a screen reader.
-- After a press by mouse or touch the button has no focus, so Space is TAKE's. On a button reached by Tab, Space presses it as Enter does. A held key counts once.
+- After a press by mouse or touch the button has no focus, so Space is TAKE's. On a button reached by Tab, Space presses it as Enter does, and in Arrange chooses it. A held key counts once.
 - After sleep or a hidden tab the page says "not known" until it has read the log again.
 
 ## B5. Arrange

@@ -483,6 +483,21 @@ test('a show runs from pages of buttons: each press sends what its button said, 
     expect(await rowsNow(), 'one command, and what the graphic did').toBe(before + 2);
   }
 
+  // Both keys at once are at most one press, and the mouse still works after them.
+  for (const [first, second] of [['Enter', 'Space'], ['Space', 'Enter']] as const) {
+    const was = await quiz.getAttribute('data-look');
+    await quiz.focus();
+    await page.keyboard.down(first);
+    await page.keyboard.down(second);
+    await page.keyboard.up(first);
+    await page.keyboard.up(second);
+    await expect(quiz).toHaveAttribute('data-look', was === 'up' ? 'off' : 'up');
+    await settle();
+    await quiz.click();
+    await expect(quiz).toHaveAttribute('data-look', was!);
+    await settle();
+  }
+
   // ── Pages: turned under a finger, and by the keys ──
   let sent = await rowsNow();
   await page.getByTestId('dashboard-add-page').click();
@@ -526,6 +541,11 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await settle();
   await score1.click();
   await expect(note).toHaveText('Arranging: nothing was sent.');
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  await page.getByTestId('arrange-back').click();
+  await expect(page.getByTestId('arrange-button')).toHaveCount(0);
+  await score1.focus();
+  await page.keyboard.press('Space');
   await expect(page.getByTestId('arrange-button')).toBeVisible();
   await page.getByTestId('arrange-color-teal').click();
   await page.getByRole('button', { name: 'Large' }).click();

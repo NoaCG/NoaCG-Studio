@@ -3,6 +3,7 @@ import type { Show } from '../../model/shows';
 import type { DashboardColor, DashboardPage, DashboardSize } from '../../model/dashboardPages';
 import { buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { isGraphicCue } from '../../model/controlCue';
+import { canAuthorAccount } from '../../model/durableStore';
 import { uuid } from '../../model/id';
 import { useDeferredEdits } from './useDeferredEdits';
 import { BUTTON_COLORS } from '../../control/buttonPress';
@@ -149,7 +150,8 @@ export function NameBox({ value, label, testid, onCommit }: { value: string; lab
         value={edits.text('name', value)}
         data-dirty={edits.dirty('name') || undefined}
         maxLength={40}
-        onChange={(e) => edits.type('name', e.target.value)}
+        // While editing is paused nothing is typed, and the page says why.
+        onChange={(e) => (canAuthorAccount() ? edits.type('name', e.target.value) : onCommit(e.target.value))}
         onBlur={edits.flush}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();

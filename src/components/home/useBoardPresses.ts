@@ -70,8 +70,8 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf }: {
   /** When the last finger, mouse button or key of a press went down or up, and the fingers still down. */
   const last = useRef(-Infinity);
   const fingers = useRef(new Set<number>());
-  /** Enter or Space, down on a button of the board. */
-  const heldKey = useRef<string | null>(null);
+  /** Enter and Space, while down on a button of the board. */
+  const heldKeys = useRef(new Set<string>());
   useEffect(() => {
     const up = (e: globalThis.PointerEvent) => {
       last.current = performance.now();
@@ -87,15 +87,14 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf }: {
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       last.current = performance.now();
-      if (e.type !== 'keyup' || heldKey.current !== e.key) return;
-      heldKey.current = null;
+      if (e.type !== 'keyup' || !heldKeys.current.delete(e.key)) return;
       // The browser's own click of Space comes as the key is up.
       e.preventDefault();
       presses.up(buttonOf(document.activeElement), e.key);
     };
     const away = () => {
       fingers.current.clear();
-      heldKey.current = null;
+      heldKeys.current.clear();
       presses.cancel();
     };
     const hidden = () => document.visibilityState === 'hidden' && away();
@@ -142,7 +141,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf }: {
         // Its click would come at once, before the key is up.
         e.preventDefault();
         if (e.repeat) return;
-        heldKey.current = e.key;
+        heldKeys.current.add(e.key);
         presses.down(button, cueId, e.timeStamp, e.key);
       });
     },
