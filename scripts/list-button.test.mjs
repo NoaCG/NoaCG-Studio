@@ -77,6 +77,8 @@ test('without a column that names it, only a whole match is a choice', () => {
 test('what waits is only the list’s own fields that differ, of the cues on air', () => {
   const s = state([up('x', { ...south, f9: 'typed' }, { ...north, f9: 'old' }), up('y', south, south), cue('z', south)]);
   assert.deepEqual(s.waits, [{ graphic: 'G-x', cueId: 'x', label: 'X', texts: { f0: 'South', f1: '90' }, same: [] }]);
+  const even = state([up('x', { f0: 'South', f1: '40' }, north), up('y', { f1: '40' }, { f1: '40' }, { fields: [VOTES] }), cue('z', north)]);
+  assert.deepEqual([even.waits.map((w) => [w.texts, w.same]), even.beside.map((w) => [w.graphic, w.texts, w.same])], [[[{ f0: 'South' }, ['f1']]], [['G-y', {}, ['f1']]]]);
   assert.deepEqual([s.count, s.refused, s.question, [...s.air]], [1, null, null, ['a', 'b']]);
 });
 

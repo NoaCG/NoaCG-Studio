@@ -75,6 +75,8 @@ export interface ListState {
   /** The rows that are on air, by their names. */
   air: ReadonlySet<string>;
   waits: readonly ListWait[];
+  /** Its other cues on air: nothing of them is sent, but a press that is still out can change them. */
+  beside: readonly ListWait[];
   /** Null: nobody hears what is on air. */
   count: number | null;
   /** What a first press says instead of sending, or null. */
@@ -226,7 +228,7 @@ function doubt(r: Read, waiting: readonly Fill[], live: readonly Fill[], differe
 
 /** What a list shows, and what a press of its Update would do. `known`: the page hears what is on air. */
 export function listState(table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined, known: boolean, choice: Choice | undefined): ListState {
-  const nothing = { chosen: { rows: new Set<string>(), name: '', word: '' }, air: new Set<string>(), waits: [], count: 0, question: null, one: cues.length === 1 };
+  const nothing = { chosen: { rows: new Set<string>(), name: '', word: '' }, air: new Set<string>(), waits: [], beside: [], count: 0, question: null, one: cues.length === 1 };
   if (!table) return { ...nothing, name: TABLE_GONE, gone: true, refused: TABLE_GONE };
   const r = read(table, cues, side);
   if (r.fills.length === 0) return { ...nothing, name: table.name, gone: true, chosen: { ...nothing.chosen, name: CUES_GONE }, refused: CUES_GONE };
@@ -248,16 +250,18 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
   const says = live.filter((f) => f.cue.aired && nameIn(r, f, f.cue.aired) !== null);
   const air = new Set((says.length ? says : live).flatMap((f) => (f.cue.aired ? rowsOf(r, f, f.cue.aired)[says.length ? 'named' : 'whole'] : []).map((row) => row.id)));
   const waiting = live.filter((f) => !f.cue.aired || differing(f).length > 0);
-  const waits = waiting.map((f): ListWait => {
+  const sends = (f: Fill): ListWait => {
     const keys = f.cue.aired ? differing(f) : Object.keys(f.fill);
     return { graphic: f.cue.graphic, cueId: f.cue.id, label: f.cue.label, texts: Object.fromEntries(keys.map((key) => [key, cell(f.cue.values, key)])), same: Object.keys(f.fill).filter((key) => !keys.includes(key)) };
-  });
+  };
+  const waits = waiting.map(sends);
   return {
     name: table.name,
     gone: false,
     chosen,
     air,
     waits,
+    beside: live.filter((f) => !waiting.includes(f)).map(sends),
     count: known ? waits.length : null,
     question: doubt(r, waiting, live, different, rows, choice),
     refused: !known ? 'Cannot see what is on air.' : live.length === 0 ? 'None of these is on air.' : waits.length === 0 ? 'Nothing waits to be sent.' : null,
