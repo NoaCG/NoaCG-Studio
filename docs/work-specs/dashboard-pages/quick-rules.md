@@ -103,8 +103,8 @@ A figure lives in one of two places, and the place decides.
 - The list has two parts: *Cues*, with the folders, and *Quick buttons*. *Find* looks in both. Quick buttons stand under their graphic, with *Add all*, which makes one group with the graphic's name. *Add all* leaves out an action that a plus or
   minus already is (Q2), so a goal is not there twice; it can be added alone.
 - *Put on the dashboard* on a live card, where the show has a dashboard and none of the graphic's controls is on it, does the same as *Add all*, onto the page that was open last, and says where it went.
-- *Fill from the rundown* adds such a group after the folders, for each graphic that a cue plays and that has an action or a choice, or two whole figures or more, as a score has. The percentage of a results
-  board is added by hand.
+- *Fill from the rundown* adds such a group after the folders, for each graphic that a cue plays and that has an action or a choice, or two whole figures or more, as a score has. A results
+  board with only a percentage is added by hand.
 - Undo takes any of these back in one step.
 
 ## Q8. Who meets it, and in which order
