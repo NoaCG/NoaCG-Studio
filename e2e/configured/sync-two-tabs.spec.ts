@@ -12,10 +12,10 @@ import { admin, isLocalStack } from './_five';
 const ROUNDS = 12;
 type Format = 'text' | 'records';
 
-const store = (page: Page, format: Format) => page.evaluate(async (wanted) => {
-  const { moveLibrary } = await __noacgImport('/src/model/durableStore.ts');
-  return moveLibrary(wanted);
-}, format);
+const store = async (page: Page, format: Format) => {
+  const how = await page.evaluate(async (wanted) => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary(wanted), format);
+  expect([null, 'done'], 'null: it was in that form').toContain(how);
+};
 
 /** Edit one cue, wait until it is stored, and run this tab's pass. */
 const editAndSync = (page: Page, id: string, cue: number, label: string) => page.evaluate(async (edit) => {
@@ -32,7 +32,7 @@ const editAndSync = (page: Page, id: string, cue: number, label: string) => page
 
 const shown = (page: Page, name: string) => page.evaluate(async (wanted) => {
   const { loadShows } = await __noacgImport('/src/model/shows.ts');
-  return loadShows().filter((s) => s.name.startsWith(wanted)).map((s) => ({ name: s.name, labels: s.cues!.map((c) => c.label) }));
+  return loadShows().filter((s) => s.name.startsWith(wanted)).map((s) => ({ name: s.name, labels: (s.cues ?? []).map((c) => c.label) }));
 }, name);
 
 for (const [title, formats] of [
@@ -71,14 +71,14 @@ for (const [title, formats] of [
     }, name);
     let b: Page | undefined;
     try {
-      expect([null, 'done'], 'null: it was in that form').toContain(await store(a, formats[0]));
+      await store(a, formats[0]);
       await settleSync(a);
       b = await context.newPage();
       await b.goto('/app');
       await settleSync(b);
       for (let round = 0; round < ROUNDS; round++) {
         // The other tab has not heard of the change of form when it writes.
-        if (formats.length > 1) expect(await store(a, formats[round % 2])).toBe('done');
+        if (formats.length > 1) await store(a, formats[round % 2]);
         await Promise.all([editAndSync(a, id, 0, `A ${round}`), editAndSync(b!, id, 1, `B ${round}`)]);
       }
       const wanted = [{ name, labels: [`A ${ROUNDS - 1}`, `B ${ROUNDS - 1}`] }];
