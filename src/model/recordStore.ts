@@ -19,6 +19,10 @@
 // stored value and in the index. Two tabs compare revisions, never text. A record's own value is the
 // last word on it: the index is corrected from it when the library is opened.
 //
+// A DESIGN TAKEN OUT OF A PRODUCTION STAYS STORED until a page next starts (`sweep`). A tab that closes as it
+// saves, before it has heard of that, stores the production with the design still named, and without the
+// design's value the whole production would not read.
+//
 // WRITTEN BACK AS TEXT, THE RECORDS STAY AND ONLY THE INDEX GOES. A tab that closes as it saves commits
 // before it can read that the index is gone, and its save puts the index back. The library is then one of
 // records again, whole, and the text is merged into it from `//from`. With the other records deleted, that
@@ -141,7 +145,6 @@ export function putChanges(store: IDBObjectStore, key: RecordKey, list: string, 
       const partRev = named.get(part.id)!;
       if (old?.parts.get(part.id) !== partRev) store.put(JSON.stringify({ r: partRev, v: part }), partName(list, record.id, part.id));
     }
-    for (const id of old?.parts.keys() ?? []) if (!named.has(id)) store.delete(partName(list, record.id, id));
     store.put(JSON.stringify(parts ? { r: rev, g: [...named], v: { ...record, graphics: 0 } } : { r: rev, v: record }), recordName(list, record.id));
     entries.set(record.id, { rev, parts: named });
   }
@@ -317,6 +320,11 @@ export async function finishConversion(store: IDBObjectStore, key: RecordKey, li
 /** The text says `records` and they are in the store: a later write of it is merged from here. */
 export function noteText(store: IDBObjectStore, list: string, text: string, records: readonly unknown[]): void {
   store.put(JSON.stringify(convertedFrom(text, records as Rec[])), fromName(list));
+}
+
+/** `dropOthers`, where nobody has stored anything since `known`: a value it does not name may otherwise be new. */
+export async function sweep(store: IDBObjectStore, list: string, known: RecordIndex): Promise<void> {
+  if (await readIndexUnless(store, list, known) === null) await dropOthers(store, list, known);
 }
 
 /** Write a list back as one text. Its records stay (above), and what the text says is noted, so that they

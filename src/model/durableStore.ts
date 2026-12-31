@@ -1969,6 +1969,14 @@ async function mergeOlderBuild(key: RecordKey): Promise<void> {
   } catch { /* The text stays as it is, and the next start tries again. */ }
 }
 
+/** Remove the designs that were taken out of their productions before this page started. */
+async function sweepRecords(key: RecordKey): Promise<void> {
+  const known = indexes.get(key), storedKey = physical(key);
+  // What does not read may name designs that nobody can tell.
+  if (!db || !known || unreadable.get(key)?.length) return;
+  await inTransaction(db, 'readwrite', (store) => byRecord.sweep(store, storedKey, known)).catch(() => undefined);
+}
+
 /**
  * Once the app is open: take in what an older build wrote, and convert the library if this browser
  * was asked to. `quiet` says nothing on this page can be on air, asked before each list is converted. What
@@ -1977,7 +1985,7 @@ async function mergeOlderBuild(key: RecordKey): Promise<void> {
 export async function settleLibraryFormat(quiet: () => boolean, copyOf: (record: Record<string, unknown>) => unknown): Promise<void> {
   conflictCopy = copyOf;
   await hydrateDurableStore();
-  for (const key of [...indexes.keys()]) { await idle(); await mergeOlderBuild(key); }
+  for (const key of [...indexes.keys()]) { await idle(); await mergeOlderBuild(key); await sweepRecords(key); }
   const wanted = libraryFormat();
   if (!wanted || !quiet()) return;
   if (wanted === 'records') await storeLibraryByRecord(quiet);

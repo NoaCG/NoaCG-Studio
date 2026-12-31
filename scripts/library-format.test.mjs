@@ -445,7 +445,6 @@ test('a conversion stops between two lists once something may be on air', async 
   assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
 });
 
-// ── The way back to one text ─────────────────────────────────────────────────
 const quietly = async (tab) => { await tab.store.settleLibraryFormat(() => false, copyOf); await settled(tab); };
 /** Three productions with a design each, stored by record, open in `a` and in `b`, which hears nothing. */
 async function twoOnRecords() {
@@ -462,6 +461,76 @@ const back = async (tab) => { const all = await tab.store.storeLibraryAsText(); 
 const designs = async () => Object.fromEntries((await tab()).list().map((show) => [show.id, show.graphics.map((g) => g.html)]));
 const DESIGNS = { x: ['<b>x</b>'], y: ['<b>y</b>'], z: ['<b>z</b>'] };
 
+// ── A design taken out of a production (#5265) ───────────────────────────────
+/** Change a production as an ordinary edit does. */
+const change = (tab, id, edit) => {
+  const records = tab.list();
+  edit(records.find((show) => show.id === id));
+  tab.store.durable.setItem(SHOWS, tab.store.writeHeld(SHOWS, records));
+};
+const takeOut = (tab) => change(tab, 'x', (show) => { show.graphics = show.graphics.filter((g) => g.id !== 'x-2'); });
+const partKeys = () => [...data.keys()].filter((key) => key.startsWith(`${SHOWS}/x/`)).sort();
+async function withTwoDesigns() {
+  const [a, b] = await twoOnRecords();
+  change(a, 'x', (show) => { show.graphics.push({ id: 'x-2', html: '<b>two</b>' }); });
+  await settled(a);
+  const c = await tab();
+  await quietly(c);
+  c.deafen();
+  return [a, c, b];
+}
+
+test('a tab that saves as it closes keeps the design another tab has just taken out', async () => {
+  const [a, c] = await withTwoDesigns();
+  takeOut(a);
+  await settled(a);
+  c.close();
+  c.edit('x', to('X as C closed'));
+  await settled(c, a);
+  const next = await tab();
+  await quietly(next);
+  assert.equal(next.store.durableStoreHealth().unreadable, 0);
+  assert.deepEqual(next.shows(), { x: 'X as C closed', y: 'Y', z: 'Z' });
+  assert.deepEqual(next.list()[0].graphics.map((g) => g.id), ['x-g', 'x-2'], 'as in a library of text: the later save is the production');
+  assert.deepEqual(await designs(), { ...DESIGNS, x: ['<b>x</b>', '<b>two</b>'] });
+});
+
+test('a design taken out is gone from the disk once a page starts, and nothing else is', async () => {
+  const [a] = await withTwoDesigns();
+  takeOut(a);
+  await settled(a);
+  const left = await designs(), before = new Set(data.keys());
+  assert.deepEqual(partKeys(), [`${SHOWS}/x/x-2`, `${SHOWS}/x/x-g`]);
+  await quietly(await tab());
+  assert.deepEqual(partKeys(), [`${SHOWS}/x/x-g`]);
+  assert.deepEqual([...before].filter((key) => !data.has(key)), [`${SHOWS}/x/x-2`]);
+  assert.deepEqual(await designs(), left);
+});
+
+test('a starting page removes no design that another tab stores meanwhile', async () => {
+  for (let wait = 0; wait < 30; wait += 2) {
+    const [a] = await withTwoDesigns();
+    const next = await tab(), sweeping = next.store.settleLibraryFormat(() => false, copyOf);
+    for (let i = 0; i < wait; i++) await tick();
+    change(a, 'x', (show) => { show.graphics.push({ id: 'x-3', html: '<b>three</b>' }); });
+    await sweeping;
+    await settled(a, next);
+    assert.deepEqual((await designs()).x, ['<b>x</b>', '<b>two</b>', '<b>three</b>'], `${wait} steps`);
+    data.clear(); settings.clear(); channels.length = 0;
+    data.set('__migrated-from-localstorage', 'done');
+  }
+});
+
+test('while a production does not read, no design is removed', async () => {
+  const [a] = await withTwoDesigns();
+  takeOut(a);
+  await settled(a);
+  data.set(`${SHOWS}/y`, '{not a record');
+  await quietly(await tab());
+  assert.deepEqual(partKeys(), [`${SHOWS}/x/x-2`, `${SHOWS}/x/x-g`]);
+});
+
+// ── The way back to one text ─────────────────────────────────────────────────
 for (const how of ['edit', 'guarded']) {
   test(`a tab that saves as it closes, after another wrote the library back, costs nothing: ${how}`, async () => {
     const [a, b] = await twoOnRecords();

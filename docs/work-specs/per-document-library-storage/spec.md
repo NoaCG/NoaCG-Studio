@@ -306,6 +306,8 @@ browser opts in with `noacg-library-format` in localStorage. For step 3:
 - **Writing back to text had a gap**, worse than first noted here: a tab that still read records and saved in the moment
   it closed could make its one record the whole library. Closed in #5263: the records now stay when a list goes back to
   text and only the index goes, so such a save leaves a whole library, and the text is merged into it.
+- **A design taken out of a production stays stored until a page next starts** (#5265). A tab that closed as it saved, before
+  it had heard of that, stored the production with a design that was no longer there, and the production did not read.
 - **The two tabs test found a loss that `main` had too.** When the cloud refused a tab's push because the other tab
   had saved first, the next push was not noted as this browser's own, and the other tab took it for a save from
   another device. Fixed on its own in [#3888](https://github.com/NoaCG/NoaCG-Studio/pull/3888).
