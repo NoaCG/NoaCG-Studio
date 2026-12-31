@@ -756,6 +756,15 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await page.getByTestId('production-look').getByRole('button', { name: 'Close' }).click();
   await page.getByTestId('dashboard-edit-cue').click();
   await expect(page.getByTestId('control-area')).toBeHidden();
+  // Opened from Arrange, it leaves Arrange on: a press on a button still sends nothing.
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await expect(page.getByTestId('production-look')).toBeVisible();
+  await quiz.click();
+  await expect(page.getByTestId('dashboard-arrange')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('dashboard-arrange').click();
+  expect(await rowsNow(), 'choosing a button beside the look sends nothing').toBe(sent);
   await page.getByTestId('dashboard-fold').click();
   await expect(page.getByTestId('select-cue').first()).toBeHidden();
   await shot(page, 'board-3-folded');

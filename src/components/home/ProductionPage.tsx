@@ -8008,7 +8008,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={(backendConfigured || hostedSlug) && inStudio ? () => setLinksOpen(true) : undefined}
-      onLook={() => { setLookOpen(true); if (boardOpen) dashboard.setSide('cue'); }}
+      onLook={() => { setLookOpen(true); if (boardOpen) dashboard.setSide(dashboard.side?.startsWith('arrange') ? 'arrange-cue' : 'cue'); }}
       onDashboard={inStudio && authoringAllowed ? switchDashboard : undefined}
       views={views}
       onExport={() => setExportOpen(true)}
