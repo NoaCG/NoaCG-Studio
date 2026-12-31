@@ -293,6 +293,8 @@ test('only callBridge reaches the Bridge, and only an ordinary page\'s door is f
   assert.equal(fetches.length, 1, 'playoutLink.ts makes one request, in the door');
   assert.match(fetches[0], /^const bridgeDoor.* = practised === null \? \(url, init\) => fetch\(url, init\) : \(url, init\) => pretendBridge\(url, init\);$/);
   assert.equal(link.filter((line) => /\bbridgeDoor\(/.test(line)).length, 1, 'and goes through it in one place');
+  const byWindow = page.filter((file) => file !== 'src/control/bridgeWindow.ts').flatMap((file) => code(file).filter((line) => /\bbridgeWindowAt\([^)]*\)\.request\(/.test(line)).map((line) => `${file}: ${line.trim()}`));
+  assert.deepEqual(byWindow, ['src/control/playoutLink.ts: const response = await (byWindow ? bridgeWindowAt(url).request(url, init) : bridgeDoor(url, init));'], 'Safari\'s window carries requests from the same place alone');
   const both = page.filter((file) => file !== 'src/control/playoutLink.ts' && /\bagentToken\b/.test(code(file).join('\n')) && /\bfetch\b/.test(code(file).join('\n')));
   assert.deepEqual(both, ['src/components/home/ProductionPage.tsx'], 'a module that holds the pairing makes no request of its own');
   assert.deepEqual(code(both[0]).filter((line) => /\bfetch\(/.test(line)).map((line) => line.trim()), ['fetch: (url, init) => fetch(url, init),'], 'but the page\'s one, for the reader of data sources');
