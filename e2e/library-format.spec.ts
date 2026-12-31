@@ -378,6 +378,40 @@ test('the library goes back to one text per list with every later edit, and a ta
   expect((await labels(await fresh(context), 'Saturday'))[0]).toBe('Did not know');
 });
 
+test('a tab still on records that saves as it closes, after the library went back, costs no record', async ({ page, context }) => {
+  await deafen(context);
+  await open(page);
+  await seed(page);
+  await convert(page);
+  const b = await fresh(context), before = JSON.parse(await library(page)) as { graphics: unknown; shows: { name: string; graphics: unknown }[] };
+  const back = () => page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryAsText());
+  expect(await back()).toBe(true);
+  await label(page, 'Saturday', 0, 'In the text');
+  await settleDurableWrites(page);
+  await b.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const own = loadShows().find((s) => s.name === 'Friday')!;
+    window.addEventListener('pagehide', () => { updateShowCue(own.id, own.cues![0].id, { label: 'As it closed' }); });
+  });
+  await b.goto('about:blank');
+  const after = async (tab: Page) => {
+    await expect.poll(async () => [(await labels(tab, 'Friday'))[0], (await labels(tab, 'Saturday'))[0]]).toEqual(['As it closed', 'In the text']);
+    const all = JSON.parse(await library(tab)) as typeof before;
+    expect(all.graphics).toEqual(before.graphics);
+    expect(all.shows.map((s) => [s.name, s.graphics])).toEqual(before.shows.map((s) => [s.name, s.graphics]));
+  };
+  await after(await fresh(context));
+  // The open tab follows, and writes everything back at the next visit.
+  await label(page, 'Friday', 1, 'Later', true);
+  await settleDurableWrites(page);
+  await after(page);
+  await expect.poll(back).toBe(true);
+  const c = await fresh(context);
+  expect(await byRecord(c)).toBe(false);
+  await after(c);
+  expect((await labels(c, 'Friday'))[1]).toBe('Later');
+});
+
 test('an account that takes the signed-out workspace over takes its records', async ({ page }) => {
   await open(page);
   await seed(page);

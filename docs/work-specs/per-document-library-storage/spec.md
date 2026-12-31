@@ -303,9 +303,15 @@ browser opts in with `noacg-library-format` in localStorage. For step 3:
   own. The limit in step 5 still decides about an index.
 - A conversion starts on Home only, because a production's own pages can have a graphic on air. What an older
   build wrote is taken in on any page, as another tab's write is.
-- **Writing back to text has one gap.** A tab that still reads records and saves in the moment it closes leaves an
-  index beside the text. Nothing is lost, but the library opens with only that record until the merge at the start has
-  run, and that record can get a "(conflicted copy)". Close it before a rollback asks browsers to write back.
+- **Writing back to text had a gap**, worse than first noted here: a tab that still read records and saved in the moment
+  it closed could make its one record the whole library. Closed in #5263: the records now stay when a list goes back to
+  text and only the index goes, so such a save leaves a whole library, and the text is merged into it.
+- **A design taken out of a production stays stored until a page next starts** (#5265). A tab that closed as it saved, before
+  it had heard of that, stored the production with a design that was no longer there, and the production did not read.
+  The stored productions decide what is removed, never the index, which such a tab may leave incomplete, and no production is
+  removed. A tab that closes after another page has started, still without having heard, can do the old harm.
+- **An edit made while a merge runs can replace what the merge brings to the same record**, without a copy. It takes an edit
+  within a fraction of a second after another tab closed as it saved.
 - **The two tabs test found a loss that `main` had too.** When the cloud refused a tab's push because the other tab
   had saved first, the next push was not noted as this browser's own, and the other tab took it for a save from
   another device. Fixed on its own in [#3888](https://github.com/NoaCG/NoaCG-Studio/pull/3888).
