@@ -187,3 +187,24 @@ test('a board that is mounted again after it was put away shows its marks', asyn
   await b.answer(0, { outcome: 'refused', note: 'no' });
   assert.equal(b.mark('send').note, 'no');
 });
+
+test('preview-rules.md V5: a Take while a finger is still on a cue sends nothing, and after it goes', () => {
+  const b = board({ anna: { picks: true, counts: true }, take: { takes: true, about: 'ben' } });
+  b.presses.down('anna', b.now, 1);
+  b.click('take', 2);
+  assert.deepEqual(b.sent, []);
+  assert.match(b.notes[0], /still down/);
+  b.presses.up('anna', 1);
+  b.parts.take = { ...b.parts.take, about: 'anna' };
+  b.click('take', 2);
+  assert.deepEqual(b.sent, ['anna', 'take']);
+});
+
+test('preview-rules.md V5: what Take is about moves under the finger: nothing is sent', () => {
+  const b = board({ take: { takes: true, about: 'ben' } });
+  b.presses.down('take', b.now);
+  b.parts.take = { ...b.parts.take, about: 'anna' };
+  b.presses.up('take');
+  assert.deepEqual(b.sent, []);
+  assert.match(b.notes[0], /changed while you pressed/);
+});

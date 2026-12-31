@@ -56,7 +56,7 @@ import {
 } from '../../model/shows';
 import { dataChangeCount } from '../../model/dataChanges';
 import { BUTTONS_FOLDER, folderMode } from '../../model/showFolders';
-import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
+import { cursorRowId, folderName, folderRowId, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { answerFromAir } from '../../model/teamShowMerge';
@@ -394,7 +394,7 @@ import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
-import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists } from './Dashboard';
+import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists, type BoardPreview } from './Dashboard';
 import { useDashboard } from './useDashboard';
 import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
@@ -7576,6 +7576,22 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const color = accentColor(cue.accentColor) ?? accentColor(show.graphicColors?.[cue.sourceId]);
     return color ? ownColor(color) : null;
   };
+  /** PREVIEW and the verbs for the board (docs/work-specs/dashboard-pages/preview-rules.md). */
+  const boardPreview: BoardPreview = {
+    on: previewFolder ? { kind: 'folder', target: previewFolder.id } : previewCue ? { kind: 'cue', target: previewCue.id } : null,
+    put: ({ kind, target }) => {
+      // Drawn at once: the next press may be the Take of it.
+      flushSync(() => {
+        if (kind === 'folder') selectFolder(target, folderRowId(target));
+        else selectCue(target);
+        setStaged({ kind, id: target });
+      });
+      const row = rundown.rows.find((r) => r.id === (kind === 'folder' ? folderRowId(target) : (rundown.rowOf.get(target) ?? target)));
+      if (row) revealCue(rowTestId(row));
+    },
+    facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
+    run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
+  };
   const board = dashboard?.view === 'dashboard' && (
     <PanelBoundary name="dashboard">
       <Dashboard
@@ -7585,6 +7601,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         facts={boardFacts}
         ask={askBoard}
         send={pressBoard}
+        preview={boardPreview}
         quick={quickGraphic}
         runQuick={runQuick}
         lists={lists}
