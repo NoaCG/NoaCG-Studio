@@ -112,6 +112,8 @@ export const AGENTS = {
     needs: 'Needs a paid Grok plan',
     company: 'xAI',
     uses: 'https://x.ai/legal/privacy-policy',
+    // https://x.ai/legal/brand-guidelines, of 14 February 2025. It does not say if graphics made of code count.
+    credit: 'xAI asks for a visible “Created with Grok” where its text or images are published. Check its terms before you go on air.',
     install: 'https://docs.grok.com/build/overview',
     get: { win32: 'irm https://x.ai/cli/install.ps1 | iex', other: 'curl -fsSL https://x.ai/cli/install.sh | bash' },
     update: 'grok update',
@@ -131,7 +133,7 @@ export const FORMER = { claude: 'Claude' };
 export const rules = (agent, auto = false) => ({
   brief: auto ? 'Works by itself.' : agent.brief ?? 'Asks before some steps.',
   rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,
-  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.`.trim(),
+  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.${agent.credit ? ` ${agent.credit}` : ''}`.trim(),
 });
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
