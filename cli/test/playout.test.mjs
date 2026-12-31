@@ -509,7 +509,7 @@ test('the small window for Safari is one fixed page that no other page can read,
     assert.equal(res.headers.get('cache-control'), 'no-store');
     // Either would part the window from the page that opened it.
     assert.equal(res.headers.get('cross-origin-opener-policy'), null);
-    assert.equal(html.match(/<script>/g).length, 1);
+    assert.equal(html.match(/<script>/gi).length, 1);
     assert.doesNotMatch(html, /secret-token|0\.0\.0-test|x=/);
     const csp = res.headers.get('content-security-policy');
     for (const rule of ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]) assert.ok(csp.includes(rule), rule);

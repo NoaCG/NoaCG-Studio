@@ -14,7 +14,7 @@ const { createBridgeWindow, bridgeWindowAt, bridgeWindowMissing, WindowNotSent, 
 const PAGE = 'https://noacg.studio';
 const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const script = windowPage([PAGE]).match(/<script>([^]*)<\/script>/)[1];
+const script = windowPage([PAGE]).match(/<script>([^]*)<\/script>/i)[1];
 const open = new Set();
 after(() => { for (const pane of open) pane.end(); });
 
@@ -66,7 +66,8 @@ function pane(page, { origins = [PAGE], bridge, origin, alone = false }) {
     for (const run of listeners) run({ data, origin: from, source, ports: transfer.map(held) });
   };
   state.wake = () => { state.frozen = false; for (const run of state.held.splice(0)) run(); };
-  state.end = () => { for (const port of ports) port.close(); clearInterval(clock); open.delete(state); };
+  // Closed too: the page looks at an open window twice a second, which would keep the process alive.
+  state.end = () => { for (const port of ports) port.close(); clearInterval(clock); handle.closed = true; open.delete(state); };
   const clock = setInterval(() => state.frozen || handle.closed || state.elsewhere || state.tick(), 100);
   /** As a browser: the page goes away, its running requests fail, and then the rest of it goes. */
   state.reload = async (cancel = () => {}) => {
