@@ -388,6 +388,17 @@ test('round-trip: the exported control panel drives the exported graphic over th
   await expect(box).toHaveValue('1');
   await expect(graphic.locator('#f1')).toHaveText('1');
 
+  // Enter held on + is one press, and the next press counts (#4988).
+  await scoreA.getByRole('button', { name: '+' }).focus();
+  for (const score of ['2', '3']) {
+    await panel.keyboard.down('Enter');
+    for (let n = 0; n < 3; n++) await panel.keyboard.down('Enter');
+    await panel.keyboard.up('Enter');
+    await panel.waitForTimeout(200);
+    await expect(box).toHaveValue(score);
+    await expect(graphic.locator('#f1')).toHaveText(score);
+  }
+
   // Type a score, then Play.
   await box.fill('7');
   await panel.getByRole('button', { name: '▶ Play' }).click();

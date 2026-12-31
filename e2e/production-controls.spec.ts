@@ -137,6 +137,55 @@ test('a double-click on Take airs the cue once and leaves it up; a click a momen
   await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
 });
 
+test('Enter held on TAKE is one press, and each new press of Enter counts (#4988)', async ({ page }) => {
+  // The browser clicks a focused button again at every repeat of a held Enter, and past the double
+  // click's 0.4 s each of those took the cue off and on.
+  await bootstrapGraphic(page, { name: 'Arena Quiz' });
+  await productionFor(page, 'Quiz Night');
+  const state = page.getByTestId('live-card-state');
+  const take = page.getByTestId('verb-take');
+  const stage = page.getByTestId('program-stage');
+  await expect(state).toHaveText('Off air');
+
+  await take.focus();
+  for (const [words, plays] of [['Question', '1'], ['Off air', '1'], ['Question', '2']]) {
+    await page.keyboard.down('Enter');
+    await expect(words === 'Off air' ? state : page.getByTestId('machine-state-chip')).toHaveText(words);
+    await page.waitForTimeout(500);
+    // An odd number: a repeat that counted would leave it the other way round.
+    for (let n = 0; n < 3; n++) {
+      await page.keyboard.down('Enter');
+      await page.waitForTimeout(100);
+    }
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(1_000);
+    await expect(words === 'Off air' ? state : page.getByTestId('machine-state-chip')).toHaveText(words);
+    await expect(stage).toHaveAttribute('data-plays', plays);
+    await expect(take, 'the button keeps the focus').toBeFocused();
+  }
+
+  // Held before the button had the focus, it presses nothing there.
+  const card = page.getByTestId('machine-state-chip');
+  await take.evaluate((el) => (el as HTMLElement).blur());
+  await page.keyboard.down('Enter');
+  await take.focus();
+  for (let n = 0; n < 3; n++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(1_000);
+  await expect(card).toHaveText('Question');
+
+  // Every button of the page: one hold of Re-take plays the entrance once more.
+  await page.getByTestId('verb-retake').focus();
+  await page.keyboard.down('Enter');
+  await expect(stage).toHaveAttribute('data-plays', '3');
+  await page.waitForTimeout(500);
+  for (let n = 0; n < 3; n++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(1_000);
+  await expect(stage).toHaveAttribute('data-plays', '3');
+  await expect(card).toHaveText('Question');
+});
+
 // ── WHAT IS KNOWN OF A COMMAND (data-sources C6, AC-16) ───────────────────────────────────────
 // Selection, PREVIEW, staged edits, a pending command and the last confirmed output answer
 // different questions. PROGRAM's chip says only what this page observes: before Publish, that the

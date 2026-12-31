@@ -57,6 +57,8 @@ export default function OgrafSteps({ steps }: { steps: OgrafStepsView }) {
         >
           <input
             className="pd-step-input"
+            // Enter held here would send the step again and again (control/heldEnter.ts).
+            onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
             type="number"
             min={1}
             max={last}

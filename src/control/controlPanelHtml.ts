@@ -46,6 +46,7 @@ import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type C
 import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { NUMBER_COMMA_PAGE_JS } from './numberComma';
+import { HELD_ENTER_PAGE_JS } from './heldEnter';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { machineToFollow, type FollowedMachine } from './machineFollow';
 import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
@@ -414,6 +415,8 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}</style>
 <main id="cards"></main>
 <script>
 var GRAPHICS = ${jsonForScript(graphics)};  // one card per graphic: fields, event buttons, legality, channel
+// Enter held on a button is one press (#4988).
+${HELD_ENTER_PAGE_JS}
 // Honesty about connectivity: a BroadcastChannel EXISTING proves nothing — over file:// the
 // pages sit in private origins and every post lands nowhere. The only proof of a listener is
 // a state reply to our hello, so until one arrives the footer says "waiting" and after a
