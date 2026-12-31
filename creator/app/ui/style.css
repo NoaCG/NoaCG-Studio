@@ -174,11 +174,14 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #presses { align-items: flex-end; }
 .chips { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .chips .chip { max-width: 100%; }
+/* The name gives way before a line does, so that the box keeps its height when Stop comes. */
+.chips #agent { flex: 1 1 62px; max-width: max-content; }
 #write { container-type: inline-size; }
 @container (max-width: 300px) {
   #presses { gap: 4px; }
   .chips { gap: 4px; }
   #write .chip { padding: 4px 6px; }
+  .chips #agent { order: -1; flex-basis: 100%; max-width: 100%; }
 }
 /* The sign alone, and never a cut word. */
 @container (max-width: 380px) { #style span { display: none; } }

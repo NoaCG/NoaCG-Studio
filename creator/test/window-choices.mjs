@@ -69,6 +69,11 @@ async function lacking() {
     await window.waitForTimeout(300);
     await see(`1 message box ${width} at ${zoom}`);
     assert.deepEqual(await strays(), [], `${width} wide at ${zoom}`);
+    // Stop comes and goes with every message, and moves nothing.
+    await window.click('#versions');
+    const [idles, works] = await window.evaluate(() => { const stop = document.getElementById('stop'); const tall = () => document.getElementById('presses').offsetHeight; const was = tall(); stop.hidden = false; const now = tall(); stop.hidden = true; return [was, now]; });
+    assert.equal(works, idles, `the message box jumps at ${width} by ${zoom}`);
+    await window.click('#versions');
   }
   await size(1600, 1000);
   flag('cannot', true);
@@ -193,7 +198,9 @@ async function agents() {
   await window.waitForSelector('#attention button:has-text("Go on with Other")', { timeout: 60_000 });
   await see('9 after a limit');
   flag('limit', false);
-  await window.click('#attention button:has-text("Go on with Other")');
+  // Closed there, the chat still has the way on.
+  await window.click('#attention button:has-text("Close")');
+  await window.click('#talk button:has-text("Go on with Other")');
   await until(async () => (await view()).agent, 'other');
   await idle();
   assert.equal((await view()).entries.findLast(({ type }) => type === 'done').agent, 'other');
