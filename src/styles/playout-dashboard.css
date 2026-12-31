@@ -2445,6 +2445,8 @@ span.pd-mv-name { cursor: default; }
    inset (`.pd-cues`, 12px), its text at a row's height. Flush against the edge, it made the page a
    new production opens on - a first-time user's first look at Playout - read as unfinished. */
 .pd-rundown .pd-cues-empty { margin: 0; padding: 8px 12px 0; }
+.pd-cues-starter { padding: 8px 12px 0; }
+.pd-cues-starter .hint { margin: 6px 0 0; }
 /* `flex: none`: the list is a flex column, and a one-line row's content is shorter than its
    height, so without it the rows shrink to fit the list instead of the list scrolling. */
 .pd-rundown .pd-cue { flex: none; height: 34px; padding: 0 6px 0 7px; gap: 7px; border-radius: 6px; }
