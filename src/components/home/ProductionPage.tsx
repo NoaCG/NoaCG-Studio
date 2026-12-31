@@ -415,7 +415,8 @@ import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createDockUpdates, noOfferWords, type WaitingCue } from '../../control/dockUpdate';
 import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf, valuesOf } from '../../control/phonePresses';
-import { AIR_WAIT_MS, airQuestion, createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type AirAsk, type PhonePage } from '../../control/phoneVerbs';
+import { createAirWait } from '../../control/airWait';
+import { airQuestion, createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type AirAsk, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
@@ -4543,14 +4544,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** This page has read what is on air and hears every change; true while unpublished. */
   const airKnown = useRef(true);
   const hearsAir = !hostedSlug || (!phoneBehind && liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting);
-  /** On the phone page and the dock, which stretch of not hearing air has gone on for `AIR_WAIT_MS`: their buttons then ask first. */
-  const [airLateFor, setAirLateFor] = useState<number | null>(null);
+  /** On the phone page and the dock, which stretch of not hearing air has gone on for `AIR_READ_WAIT_MS`: their buttons then ask first. */
+  const airWait = useMemo(() => createAirWait(DOCK_PRESS_IO), []);
+  const airLateFor = useStorePart(airWait.late);
   const waitsForAir = compact && !hearsAir && !offline;
   useEffect(() => {
-    if (!waitsForAir) return;
-    const timer = setTimeout(() => setAirLateFor(performance.now()), AIR_WAIT_MS);
-    return () => { clearTimeout(timer); setAirLateFor(null); };
-  }, [waitsForAir]);
+    airWait.waiting(waitsForAir);
+    return () => airWait.waiting(false);
+  }, [airWait, waitsForAir]);
   /** The last folder's Take where every cue went, until none of them is on air (control/folderLine.ts). */
   const folderLine = useRef<FolderLine | null>(null);
   useEffect(() => {
@@ -6753,7 +6754,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
   /** Why the phone page can send nothing at all, or null. */
   const phoneAway = offline ? 'No connection. Nothing can be sent.' : backendConfigured && authStatus !== 'signed-in' ? (authStatus === 'loading' ? 'Checking who is signed in.' : 'Sign in to run this show.') : publication.refusal;
-  /** What the cards of the phone page and the dock grey: everything while it is locked or can send nothing, and what starts something for the first moment that air is not heard (`AIR_WAIT_MS`). */
+  /** What the cards of the phone page and the dock grey: everything while it is locked or can send nothing, and what starts something for the first moment that air is not heard (`AIR_READ_WAIT_MS`). */
   const airUnheard = compact && !phoneAway && !airKnown.current;
   const airChecking = airUnheard && airLateFor === null ? 'Checking what is on air.' : null;
   const airUnseen = airUnheard && !airChecking ? 'Can’t see what is on air. Buttons ask first.' : null;

@@ -13,21 +13,18 @@ import { phoneStopOf, valuesOf, type PhonePress, type PhonePresses, type PhoneSt
 import type { TakeOut } from './takesOut.ts';
 import type { judgeTrigger } from './verbDispatch.ts';
 
-/** While the page has not read what is on air, its buttons wait this long for it. After that they work again,
- *  and a press asks first: a read that never answers must not hold an operator. */
-export const AIR_WAIT_MS = 3_000;
-
-/** THE QUESTION OF SUCH A PRESS. A yes runs the press, judged anew as it leaves. */
+/** THE QUESTION OF A PRESS while the page cannot see what is on air (./airWait.ts). A yes runs the press, judged anew as it leaves. */
 export interface AirAsk {
   graphic: string | null;
   label: string;
   yes: () => void;
 }
-/** Why a yes sent nothing. */
-const STILL_WAITS = 'its graphic still waits for the last press.';
 /** Its words. Once the page knows again it only asks whether to send, so that nobody's press is lost. */
 export const airQuestion = (ask: Pick<AirAsk, 'label'>, known: boolean): string =>
   `${known ? '' : 'Can’t see what is on air now. '}Send “${ask.label}”?`;
+
+/** Why a yes sent nothing. */
+const STILL_WAITS = 'its graphic still waits for the last press.';
 
 /** The page as its latest render has it. */
 export interface PhonePage {
@@ -35,7 +32,7 @@ export interface PhonePage {
   away: boolean;
   /** It hears what is on air. */
   airKnown: boolean;
-  /** Which stretch of not hearing it this is, once it went on for `AIR_WAIT_MS`; else null. */
+  /** Which stretch of not hearing it this is, once it went on for a while (./airWait.ts); else null. */
   airLate: number | null;
   cues: readonly ShowCue[];
   graphicOf: (cue: ShowCue) => string | null | undefined;
