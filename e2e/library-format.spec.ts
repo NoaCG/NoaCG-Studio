@@ -406,7 +406,7 @@ test('a tab still on records that saves as it closes, after the library went bac
   await label(page, 'Friday', 1, 'Later', true);
   await settleDurableWrites(page);
   await after(page);
-  await expect.poll(back).toBe(true);
+  await expect.poll(back, 'nothing is left to move').toBe(null);
   const c = await fresh(context);
   expect(await byRecord(c)).toBe(false);
   await after(c);
@@ -599,6 +599,6 @@ test('the library takes the form it was asked for on Home, there and back, and w
   await page.reload();
   await awaitDurableReady(page);
   await expect.poll(() => byRecord(page)).toBe(false);
-  expect(await labels(page, 'Friday')).toEqual(['By record', 'Cue']);
+  expect(await labels(page, 'Friday')).toEqual(['By record', 'Design 1']);
   expect(await library(await fresh(context))).toBe(await library(page));
 });

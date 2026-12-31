@@ -12,7 +12,7 @@ on:
       - 'src/app/libraryForm.ts'
       - 'src/components/home/useProductionOpen.ts'
       - 'e2e/library-format.spec.ts'
-      - 'e2e/engines.config.ts'
+      - 'playwright.engines.config.ts'
       - '.github/workflows/library-form.yml'
 
 permissions:
@@ -30,4 +30,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps firefox webkit
-      - run: npx playwright test -c e2e/engines.config.ts library-format
+      - run: npx playwright test -c playwright.engines.config.ts library-format
