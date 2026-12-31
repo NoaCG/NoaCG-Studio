@@ -23,7 +23,12 @@ export interface BasicsTile {
 /** The tiles there are, in the menu's order. */
 export const BASICS: readonly BasicsTile[] = [
   { id: 'name', name: 'Name', layer: 50 },
+  { id: 'title', name: 'Title', layer: 52 },
   { id: 'countdown', name: 'Countdown', layer: 54 },
+  { id: 'timer', name: 'Timer', layer: 56, single: true },
+  { id: 'text', name: 'Text', layer: 42 },
+  { id: 'ticker', name: 'Ticker', layer: 40 },
+  { id: 'score', name: 'Score', layer: 58, single: true },
 ];
 
 type Pool = readonly Pick<SavedGraphic, 'id' | 'layer' | 'basics' | 'sceneCopyOf'>[];
