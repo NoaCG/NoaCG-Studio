@@ -12,14 +12,15 @@ const note = (page: Page) => page.locator('[data-number-note]');
 
 /** Safari's way: it drops a comma, and a second point, before it says what is typed. */
 const SAFARI = `addEventListener('beforeinput', (e) => {
-  if (!e.isTrusted || !e.data || !(e.data.includes(',') || (e.data === '.' && e.target.value.includes('.')))) return;
+  const kept = e.target.value.includes('.') && !/[.,]/.test(String(getSelection()));
+  if (!e.isTrusted || !e.data || !(e.data.includes(',') || (e.data === '.' && kept))) return;
   e.stopImmediatePropagation();
   e.preventDefault();
   const data = e.data === '.' ? '' : e.data.replaceAll(',', '');
   if (e.target.dispatchEvent(new InputEvent('beforeinput', { inputType: e.inputType, data, bubbles: true, cancelable: true })) && data) document.execCommand('insertText', false, data);
 }, true);`;
 
-for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', SAFARI]]) {
+for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', SAFARI], ['fi', SAFARI]]) {
   test(`a comma typed in a number box is a decimal point in a ${lang} browser${safari && ' that drops it, as Safari does'}, and an unclear figure is refused (#4944)`, async ({ page }) => {
     await page.goto('/app');
     const js = await page.evaluate(async () => (await __noacgImport('/src/control/numberComma.ts')).NUMBER_COMMA_PAGE_JS);
@@ -41,10 +42,70 @@ for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', S
         await expect(note(p), typed).toHaveCount(0);
       }
       // Two readings, a second mark, and the rest of a refused figure: nothing of it is used.
-      for (const typed of ['1,234', '1,234,567', '1,23456', '1.234,5', '1.,5', '5,,3', '1,2.34']) {
+      for (const typed of ['1,234', '1,234,567', '1,23456', '1.234,5', '1.,5', '5,,3', '1,2.34', '1.2.3', '5..3', '5,.3', '1.2.3.4', '1.2e.3']) {
         await over(typed);
         await expect(box, typed).toHaveValue('10');
         await expect(note(p), typed).toBeVisible();
+      }
+      // A decimal over a decimal: the box shows the first one in the browser's own way (#5232).
+      const stands = async (value: string, ...keys: string[]) => {
+        await p.locator('#next').click();
+        await box.evaluate((el: HTMLInputElement, v) => { el.value = v; }, value);
+        await box.focus();
+        for (const key of keys) await box.press(key);
+      };
+      const paste = (text: string) => box.evaluate((el, t) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', t);
+        const e = new InputEvent('beforeinput', { inputType: 'insertFromPaste', data: t, dataTransfer: data, bubbles: true, cancelable: true });
+        if (el.dispatchEvent(e)) document.execCommand('insertText', false, t);
+      }, text);
+      const all = 'ControlOrMeta+a';
+      for (const [keys, put, used] of [
+        [[all], ',5', '.5'], [[all], '.5', '.5'], [[all], '-,5', '-.5'], [['End', 'Shift+ArrowLeft', 'Shift+ArrowLeft'], ',7', '52.7'], [['End', 'Shift+ArrowLeft', 'Shift+ArrowLeft'], '.7', '52.7'],
+      ] as const) {
+        await stands('52.3', ...keys);
+        await box.pressSequentially(put);
+        await expect(box, `${put} typed over`).toHaveValue(used);
+        await expect(note(p), put).toHaveCount(0);
+      }
+      for (const [put, used] of [['39,4', '39.4'], ['39.4', '39.4'], ['41.2 pts', '41.2'], ['$41.20', '41.20'], ['1.234.567', '1234567'], ['1.234,5', '1234.5']]) {
+        await stands('52.3', all);
+        await paste(put);
+        await expect(box, `${put} pasted over`).toHaveValue(used);
+        await expect(note(p), put).toHaveCount(0);
+      }
+      // An arrow key's step reaches the page as the whole new figure.
+      await stands('52.3', 'End', 'ArrowUp', 'ArrowUp', 'ArrowDown');
+      await expect(box).toHaveValue('53.3');
+      await expect(note(p)).toHaveCount(0);
+      // A second point put into a figure that keeps its own, or pasted with one: the figure stays.
+      for (const keys of [['End'], ['Home'], ['Home', 'ArrowRight'], ['End', 'Shift+ArrowLeft']]) {
+        await stands('52.3', ...keys);
+        await box.pressSequentially('.7');
+        await expect(box, `a point at ${keys}`).toHaveValue('52.3');
+        await expect(note(p)).toBeVisible();
+      }
+      for (const put of ['2.5', '2,5', '1.234.567', '1,234,567']) {
+        await stands('1.5', 'End');
+        await paste(put);
+        await expect(box, `${put} pasted after`).toHaveValue('1.5');
+        await expect(note(p), put).toContainText(`${put} is not used`);
+      }
+      for (const put of ['1.2.3', '24.12.2026']) {
+        await stands('52.3', all);
+        await paste(put);
+        await expect(box, `${put} pasted over`).toHaveValue('52.3');
+        await expect(note(p), put).toContainText(`${put} is not used`);
+      }
+      // Composed text cannot be stopped on its way in, so it is answered once it stands.
+      const input = await p.context().newCDPSession(p);
+      for (const [text, used] of [['39.4', '39.4'], ['1.2.3', '52.3']]) {
+        await stands('52.3', all);
+        for (let n = 1; n <= text.length; n++) await input.send('Input.imeSetComposition', { text: text.slice(0, n), selectionStart: n, selectionEnd: n });
+        await input.send('Input.insertText', { text });
+        await expect(box, `${text} composed`).toHaveValue(used);
+        await expect(note(p), text).toHaveCount(used === text ? 0 : 1);
       }
       await over('1,234');
       await expect(note(p)).toContainText('1,234 is not used');
@@ -110,6 +171,11 @@ test('Studio airs 52,3 as 52.3 and never airs an unclear figure (#4944)', async 
   await expect(box).toHaveValue('52.3');
   await page.getByTestId('verb-update').click();
   await expect(score).toHaveText('52.3');
+  await typeOver(box, '1.2.3');
+  await expect(note(page)).toBeVisible();
+  await expect(box).toHaveValue('52.3');
+  await page.getByTestId('verb-update').click();
+  await expect(score).toHaveText('52.3');
   // Emptied, then moved on air by a press elsewhere: a refusal goes back to the press.
   await box.press('ControlOrMeta+a');
   await box.press('Delete');
@@ -163,5 +229,12 @@ test('the exported control page sends 52,3 as 52.3 and never an unclear figure (
   await expect(note(page)).toBeVisible();
   await expect(box).toHaveValue('52.3');
   await page.getByRole('button', { name: /Update/ }).first().click();
+  const sentBefore = (await sent()).length;
+  await typeOver(box, '1.2.3');
+  await expect(note(page)).toBeVisible();
+  await expect(box).toHaveValue('52.3');
+  await page.getByRole('button', { name: /Update/ }).first().click();
   expect(await sent()).not.toMatch(/"1\.?234"|"523"/);
+  // Every key is sent as it is typed, so 1 and 1.2 are; the figure without its second point never is (#5233).
+  expect((await sent()).slice(sentBefore)).not.toContain('"1.23"');
 });
