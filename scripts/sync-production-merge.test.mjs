@@ -36,6 +36,7 @@ function loadSync(meta = new Map()) {
     localStorage: { getItem: (k) => meta.get(k) ?? null, setItem: (k, v) => meta.set(k, v) },
     Date,
     JSON,
+    AbortController,
   });
   return { ...exports, meta };
 }

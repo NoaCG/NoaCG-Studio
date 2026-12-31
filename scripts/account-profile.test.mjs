@@ -34,6 +34,7 @@ function browser({ clockAheadMs = 0 } = {}) {
       crypto,
       Date: SkewedDate,
       JSON,
+      AbortController,
     });
     return exports;
   };
@@ -289,7 +290,7 @@ test("an edit after a pull from a device whose clock runs ahead still wins the m
   }
 });
 
-test('two different profiles that carry the same time still merge', async () => {
+for (const lapsed of [false, true]) test(`two different profiles that carry the same time still merge${lapsed ? ', also when the first answer came back empty (#5219)' : ''}`, async () => {
   const account = cloud();
   const a = browser();
   const b = browser();
@@ -298,6 +299,7 @@ test('two different profiles that carry the same time still merge', async () => 
   a.store.set('spx-gfx-profile@owner', record('from-a'));
   b.store.set('spx-gfx-profile@owner', record('from-b'));
   await a.sync(account);
+  if (lapsed) assert.equal((await b.sync({ ...account, getMany: async () => [] })).failures.length, 1);
   for (let i = 0; i < 2; i++) {
     await b.sync(account);
     await a.sync(account);

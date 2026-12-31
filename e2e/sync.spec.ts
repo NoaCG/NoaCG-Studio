@@ -263,8 +263,8 @@ test('sync engine: reconcile + runSync behave correctly', async ({ page }) => {
 
     // 19. a provider that lists SUMMARIES (the cloud one does - supabaseProvider.ts says why).
     //     What a pass pulls is fetched whole, twenty to a request, before anything is applied; a
-    //     summary is never written; a record gone by fetch time has nothing to pull; a pass with
-    //     nothing to pull fetches nothing.
+    //     summary is never written; a listed record the answer lacks is owed, because an answer
+    //     without a session lacks them all (#5219); a pass with nothing to pull fetches nothing.
     localStorage.removeItem('spx-gfx-sync');
     const ids19 = Array.from({ length: 45 }, (_, i) => `s${String(i).padStart(2, '0')}`);
     const r19 = mem(ids19.map((id) => rec(id, T1, { payload: 'the whole body' })));
@@ -291,7 +291,7 @@ test('sync engine: reconcile + runSync behave correctly', async ({ page }) => {
       'summaries are pulled whole, in batches, and never written',
       batches.map((b) => b.length).join() === '20,20,5' &&
         s19.pulled === 44 &&
-        s19.failures.length === 0 &&
+        s19.failures.map((f) => `${f.op}:${f.id}`).join() === 'pull:s07' &&
         written19.every((r) => (r.body as { payload?: unknown }).payload === 'the whole body' && !('summary' in r)) &&
         !l19.store.has('look:s07'),
       { batches: batches.map((b) => b.length), s19 },
