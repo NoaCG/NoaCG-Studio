@@ -34,7 +34,7 @@
 
 .phone-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 11px; border: 1px solid var(--border); border-radius: 10px; }
 .phone-row.live { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
-.phone-row-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.phone-row-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; hyphens: auto; }
 /* A fixed width, so no word of it moves Play or Out. */
 .phone-row-state { flex: none; width: 78px; font-size: 12.5px; line-height: 1.25; text-align: right; color: var(--text-dim); }
 .phone-row.live .phone-row-state { color: var(--text); }
