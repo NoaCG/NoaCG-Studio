@@ -25,6 +25,8 @@ test('the server moves the library of an account it names, says so once, and bri
     return Object.fromEntries((data as { result: string; times: number }[]).map((r) => [r.result, r.times]));
   };
   const form = () => page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord());
+  /** The move is over, with its result kept for the next question: a page closed before that loses the count. */
+  const moved = (result: string) => expect.poll(() => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('noacg-library-form-result')).map(([, value]) => value).join())).toContain(result);
   /** Home as it opens. */
   const visit = async () => { await page.goto('/app#/home'); await page.reload(); await settleSync(page); };
   const name = `Library form ${Date.now()}`;
@@ -49,14 +51,16 @@ test('the server moves the library of an account it names, says so once, and bri
 
     await set({ form: 'records', share: 0, accounts: [account] });
     await visit();
-    await expect.poll(form).toBe(true);
+    await moved('records done');
+    expect(await form()).toBe(true);
     expect(await kept(page, name)).toBe(1);
     await visit();
     await expect.poll(async () => (await counted())['records done'] ?? 0).toBe((before['records done'] ?? 0) + 1);
 
     await set({ form: 'text' });
     await visit();
-    await expect.poll(form).toBe(false);
+    await moved('text done');
+    expect(await form()).toBe(false);
     expect(await kept(page, name)).toBe(1);
     await visit();
     await expect.poll(async () => (await counted())['text done'] ?? 0).toBe((before['text done'] ?? 0) + 1);
