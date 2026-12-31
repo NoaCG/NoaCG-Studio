@@ -36,6 +36,7 @@ they would change cues nobody sees.
 - A click that no finger, mouse or key made is a press of a screen reader.
 - After a press by mouse or touch the button has no focus, so Space is TAKE's. On a button reached by Tab, Space presses it as Enter does, and in Arrange chooses it. A held key counts once.
 - After sleep or a hidden tab the page says "not known" until it has read the log again. A read that was asked before the page woke up does not count.
+- The same after a lost connection: when it is back, the page says "not known" until a read asked since then has reached the end of the log. That read starts within 5 seconds.
 
 ## B5. Arrange
 

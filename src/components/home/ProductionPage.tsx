@@ -1477,8 +1477,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   }, []);
   /** The browser has no network: nothing from the server reaches this page. */
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  /** The page was away, or without a connection: what it knows of air is old until the log is read again. */
+  const wokeUp = useRef(() => {});
   useEffect(() => {
-    const on = () => setOffline(false);
+    const on = () => {
+      setOffline(false);
+      wokeUp.current();
+    };
     const off = () => setOffline(true);
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
@@ -1785,9 +1790,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const takesNow = useSyncExternalStore(takesOut.subscribe, takesOut.get);
   // After every render, not only when the marker moved: what a press came to can say it with the marker as it was.
   useEffect(() => takesOut.reconcile(liveCue));
-  /** The phone page was away, and has not read the log since: what it shows is what it last heard. */
+  /** The page was away or lost its connection, and has not read the log since: what it shows is what it last heard. */
   const [phoneBehind, setPhoneBehind] = useState(false);
-  const wokeUp = useRef(() => {});
   const wokeAt = useRef(0);
   wokeUp.current = () => {
     wokeAt.current = askTurn();
@@ -3634,6 +3638,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       publishedSchemas.held(resolved.output?.ver ?? null, resolved.panel);
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
+    },
+    behind: (joinedAt) => {
+      wokeAt.current = Math.max(wokeAt.current, joinedAt);
+      setPhoneBehind(true);
     },
     level: () => setPhoneBehind(false),
     wokeAt: () => wokeAt.current,

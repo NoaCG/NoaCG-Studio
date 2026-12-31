@@ -73,7 +73,7 @@ import {
   type SeqSession,
 } from './seqSend';
 import { fieldDescriptors, type ControlMessage } from './controlModel';
-import { CONTROL_TAIL_PAGE, controlLogPage, createLogFollower, type ControlLogPage } from './logFollow';
+import { CONTROL_TAIL_PAGE, askTurn, controlLogPage, createLogFollower, type ControlLogPage } from './logFollow';
 import { cueDataRows, type CueDataRow } from './cueData';
 import { SHEET_LEASE_MS, initialStatus, type SheetLeaseDoor, type SheetReadState, type SheetStatus } from './sheetSource';
 import { preparedCue, type JsonObject } from '../model/productionData';
@@ -2901,6 +2901,9 @@ export interface ControlFollowStatus {
   status: string;
   /** Has the channel EVER joined? */
   everJoined: boolean;
+  /** The turn (./logFollow.ts `askTurn`) of its last join, 0 before one. What it missed is known only
+   *  once a read asked after that has reached the end, which on a rejoin starts up to 5 s later. */
+  joinedAt: number;
 }
 
 export async function followControlLog(opts: {
@@ -3033,8 +3036,9 @@ export async function followControlLog(opts: {
   });
   const { onCommand } = opts;
   let everJoined = false;
+  let joinedAt = 0;
   let status = '';
-  const report = () => opts.onStatus?.({ status, everJoined });
+  const report = () => opts.onStatus?.({ status, everJoined, joinedAt });
   // The floor. It runs whatever the socket is doing: a poll that returns nothing costs one empty
   // RPC, and deciding when it is "needed" would mean trusting exactly the signal that is broken.
   // It re-reads the late-commit window behind the cursor, which is what catches a row that
@@ -3047,6 +3051,7 @@ export async function followControlLog(opts: {
     status = next;
     if (next === 'SUBSCRIBED') {
       everJoined = true;
+      joinedAt = askTurn();
       // At once on the first join; on a rejoin after a random spread, so outputs that dropped
       // together do not all read the tail in the same second.
       follower.joined();
@@ -3104,8 +3109,9 @@ export function followSeqLog(opts: {
   });
   opts.onFollower?.(() => void follower.refill());
   let everJoined = false;
+  let joinedAt = 0;
   let status = '';
-  const report = () => opts.onStatus?.({ status, everJoined });
+  const report = () => opts.onStatus?.({ status, everJoined, joinedAt });
   const poll = setInterval(() => {
     report();
     void follower.refill();
@@ -3123,6 +3129,7 @@ export function followSeqLog(opts: {
       status = next;
       if (next === 'SUBSCRIBED') {
         everJoined = true;
+        joinedAt = askTurn();
         follower.joined();
       }
       report();

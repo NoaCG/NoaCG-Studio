@@ -1638,6 +1638,38 @@ test('a tab that wakes up: a read asked before it is not the page having read th
   stop();
 });
 
+test('a connection that comes back: the page does not know what is on air until a read asked since then is in', async () => {
+  let wokeAt = 0;
+  const page = fakePage({
+    behind: (joinedAt) => { wokeAt = joinedAt; page.said.push('behind'); },
+    level: () => page.said.push('level'),
+    wokeAt: () => wokeAt,
+  });
+  const wire = scriptedWire();
+  const { stop } = start(wire, page);
+  await boot(wire, { ...RESOLVED, seq: { epoch: 'e1', from: 7 } });
+  wire.follows[0].answer.resolve(() => {});
+  await flush();
+  const { opts } = wire.follows[0];
+  const heard = () => page.said.filter((s) => s === 'level' || s === 'behind');
+
+  let joinedAt = askTurn();
+  opts.onStatus({ status: 'SUBSCRIBED', everJoined: true, joinedAt });
+  opts.onLevel(askTurn());
+  opts.onStatus({ status: 'SUBSCRIBED', everJoined: true, joinedAt });
+  assert.deepEqual(heard(), ['behind', 'level'], 'level since the join: the status said again changes nothing');
+
+  const old = askTurn();
+  opts.onStatus({ status: 'CHANNEL_ERROR', everJoined: true, joinedAt });
+  joinedAt = askTurn();
+  opts.onStatus({ status: 'SUBSCRIBED', everJoined: true, joinedAt });
+  opts.onLevel(old);
+  assert.deepEqual(heard().slice(2), ['behind'], 'a read from before the connection was back tells nothing of what was missed');
+  opts.onLevel(askTurn());
+  assert.deepEqual(heard().slice(2), ['behind', 'level']);
+  stop();
+});
+
 test('a graphic that took itself off: its report on the followed log clears the marker (#4163)', async () => {
   const wire = scriptedWire();
   const session = createPlayoutSession('prod-1');
