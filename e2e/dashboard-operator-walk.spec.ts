@@ -558,6 +558,16 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(pageName).toContainText('1 of 1');
   expect(await logRows.count(), 'opening and filling send nothing').toBe(0);
   await shot(page, 'board-1-filled');
+  // It filled each graphic's own controls too. They have a walk of their own, and this one is about cues.
+  const groups = page.getByTestId('dashboard-group');
+  await expect(groups).toHaveCount(3);
+  await page.getByTestId('dashboard-arrange').click();
+  for (const left of [2, 1]) {
+    await page.getByTestId('dashboard-group-name').last().click();
+    await page.getByTestId('arrange-remove-group').click();
+    await expect(groups).toHaveCount(left);
+  }
+  await page.getByTestId('dashboard-arrange').click();
   // The tour's card stands over no button: the second half of a double press on its Next would be a Take.
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-tour').click();

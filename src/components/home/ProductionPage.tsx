@@ -7283,7 +7283,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const graphic = graphicByPoolId.get(poolId)?.name;
     if (graphic === undefined) return Promise.resolve({ outcome: 'refused', note: GRAPHIC_GONE });
     const limit = AbortSignal.timeout(POINT_LIMIT_MS);
-    if (what.is === 'count') return verbs.count(graphic, what.field, what.delta, { own: () => ownAction(quickNow.current(poolId), what.field, what.delta), limit, cue: quickNow.current(poolId)?.live });
+    if (what.is === 'count') return verbs.count(graphic, what.field, what.delta, { own: () => ownAction(quickNow.current(poolId), what.field, what.delta), limit, cue: quickNow.current(poolId)?.cue });
     const sel = liveSelection(graphic, cuesRef.current, session.air.get().liveCue);
     return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button, limit);
   };

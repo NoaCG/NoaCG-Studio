@@ -514,7 +514,7 @@ export interface GraphicVerbs {
   /** A plus or minus of a dashboard button (docs/work-specs/dashboard-pages/quick-rules.md Q2 and Q5): it counts
    *  on air and off. `own`: the graphic's own action for this step, asked again once the press before it is
    *  answered: null when it would not go now. `limit`: a shared figure not taken by then is given up. `cue`: the cue
-   *  the button drew on air, null for none: a figure of a cue never goes to another one. */
+   *  whose figure the button drew: a figure of a cue never goes to another one. */
   count: (graphic: string, fieldKey: string, delta: number, how?: CountHow) => Promise<PressDone>;
   next: (sel: VerbSelection) => Promise<PressDone>;
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
@@ -1789,7 +1789,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     'landed' in ran ? ((await ran.landed) ? ran.done : notMoved(ran.limit)) : ran;
   /** Given up while it was on its way, a shared figure may still count. */
   const notMoved = (limit: AbortSignal | undefined): PressDone =>
-    limit?.aborted ? { outcome: 'unknown', note: 'No answer, so this point may not have counted. Check the figure.' } : { outcome: 'failed', note: SHARED_NOT_MOVED };
+    limit?.aborted ? { outcome: 'unknown', note: 'No answer, so this may not have counted. Check the figure.' } : { outcome: 'failed', note: SHARED_NOT_MOVED };
   /** What a live press's send came to: taken by the server for its graphic, overtaken there by a
    *  later press, refused as stale, unanswered (it may still commit), or failed. */
   const doneOf = (sent: Sent, graphic: string): PressDone =>
@@ -1881,7 +1881,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * graphic's one cue while it is not: after every press of this page there, so the two never count from the
    * same figure.
    */
-  const count: GraphicVerbs['count'] = async (graphic, fieldKey, delta, how = {}) => {
+  const count: GraphicVerbs['count'] = async (graphic, fieldKey, delta, asked = {}) => {
+    // Where the figure is at the press, in the shared data or in a cue: a wait may see it connected or renamed.
+    const how = { ...asked, path: page().boundFields(graphic)[fieldKey] };
     // One action at a time: whether the graphic takes the next one is known once this one is answered.
     if (!how.own?.()) return countNow(graphic, fieldKey, delta, { ...how, own: undefined });
     const before = actions.get(graphic);
@@ -1891,6 +1893,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     void ended.then(() => { if (actions.get(graphic) === ended) actions.delete(graphic); });
     return run;
   };
+  const maybeUpNote = (cue: ShowCue) => `The last Take of ${cue.label} got no answer, so it may be on air. Take it again or take it out first.`;
   /** Per graphic, the newest count that plays an action of it. */
   const actions = new Map<string, Promise<void>>();
   /** Whether it ended in time: a save that hangs must not hold a graphic's presses. */
@@ -1901,15 +1904,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       new Promise<boolean>((resolve) => { timer = io.setTimeout(() => resolve(false), ms); }),
     ]).finally(() => io.clearTimeout(timer));
   };
-  const countNow = async (graphic: string, fieldKey: string, delta: number, how: CountHow, turns = 0): Promise<PressDone> => {
-    const { own, limit, cue: drawn } = how;
+  const countNow = async (graphic: string, fieldKey: string, delta: number, how: CountHow & { path: string | undefined }, turns = 0): Promise<PressDone> => {
+    const { own, limit, cue: drawn, path } = how;
     const s = sender();
     const p = page();
     const cues = () => p.showCues?.() ?? [];
     const onAir = () => liveSelection(graphic, cues(), session.air.get().liveCue);
     /** Another cue took the graphic since the button was drawn. */
     const another = () => typeof drawn === 'string' && holding(graphic) !== drawn;
-    const path = p.boundFields(graphic)[fieldKey];
+    const moved = () => page().boundFields(graphic)[fieldKey] !== path;
+    if (moved()) return refused(changedNote(graphic));
     if (path) {
       if (sourceIdOf(path)) return refused(SOURCE_FIGURE);
       const action = holding(graphic) && !another() ? own?.() : null;
@@ -1921,7 +1925,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return notMoved(limit);
     }
     const pressUp = (): Promise<PressDone> => {
-      if (another()) return Promise.resolve(refused(changedNote(graphic)));
+      if (another() || moved()) return Promise.resolve(refused(changedNote(graphic)));
+      // The Take of another cue that got no answer: this figure would go to that one.
+      const doubted = cues().find((c) => p.graphicOf(c) === graphic && c.id !== holding(graphic) && markers.mayBeUp(graphic, c.id));
+      if (doubted) return Promise.resolve(refused(maybeUpNote(doubted)));
       const action = own?.();
       return action ? event(onAir(), action) : bump(onAir(), fieldKey, delta);
     };
@@ -1934,10 +1941,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const [cue, other] = cues().filter((c) => p.graphicOf(c) === graphic);
       if (!cue) return refused(`No cue uses ${graphic}.`);
       if (other) return refused(severalNote(graphic));
+      if (moved() || (typeof drawn === 'string' && cue.id !== drawn)) return refused(changedNote(graphic));
       const typed = typedRefused(s, cue, graphic);
       if (typed) return refused(typed);
       if (p.candidateFields(cue).includes(fieldKey)) return refused(`${fieldKey.toUpperCase()} shows a live candidate, so it comes from its source.`);
-      if (markers.mayBeUp(graphic, cue.id)) return refused(`The last Take of ${cue.label} got no answer, so it may be on air. Take it again or take it out first.`);
+      if (markers.mayBeUp(graphic, cue.id)) return refused(maybeUpNote(cue));
       return cue;
     };
     const turn = await afterPress(graphic, async (): Promise<PressDone | 'up' | { kept: Promise<string | null> }> => {

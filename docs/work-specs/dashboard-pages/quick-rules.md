@@ -39,7 +39,8 @@ Neither sends anything, and *Arrange* can point the button at something else. An
   shared data is not read, the figure goes alone.
 - Whether the action goes is asked again once the action before it is answered, so two quick goals are never two actions where the graphic takes one.
 - A figure of a cue belongs to the cue that the button showed at the press. If another cue is on the graphic when the press gets its turn, nothing is sent: "Nothing sent: the cue on <graphic> changed." So a plus made after a Take of
-  another cue, while the button still shows the old one, is not counted on the new one. Off air at the press, it counts wherever its cue is by then.
+  another cue, while the button still shows the old one, is not counted on the new one. After a Take of another cue that got no answer it is not counted either: "The last Take of <cue> got no answer, so it may be on air. Take it again or take it
+  out first." The same when the figure was connected to Data, or the graphic renamed, while the press waited.
 - The ten seconds of a shared figure (Q5) hold for it whatever counts it: plus, the graphic's own action, or an action button.
 - Accepted: another computer that moves the graphic in the last second can make an action arrive where it is not taken, and a figure of a cue is dropped with it.
 - An action the graphic would not take where it stands is dim and a press says which one comes first, as the card does.
@@ -87,7 +88,7 @@ A figure lives in one of two places, and the place decides.
 - The graphic's own action is never used off air: nothing can play it.
 - So a score is not set to zero from here off air: New game and Reset need the graphic on air, or the cue's text.
 - One score in two graphics is two figures, unless both are connected to Data. The guide says so.
-- A figure that a live candidate or a source gives does not count, on air or off, and says why. Nor does one of a cue with typed OGraf data.
+- On a dashboard button, a figure that a live candidate or a source gives does not count, on air or off, and says why. The live card, and an action that moves such a figure, stay as they are. Nor does one of a cue with typed OGraf data.
 - The button shows the figure that the next Take would show, dimmed, with "Off air".
 
 ## Q6. Two people

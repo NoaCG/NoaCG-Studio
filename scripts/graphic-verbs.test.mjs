@@ -7630,3 +7630,52 @@ test('a figure that a source gives does not count, and nor does one whose cue is
   gone.page.countInto = () => ({ note: 'The cue is no longer in this production.' });
   assert.deepEqual(await gone.verbs.count('Score', 'home', 1), { outcome: 'failed', note: 'The cue is no longer in this production.' });
 });
+
+test('a point never goes to another cue: a Take with no answer, a deleted cue, a new one, a figure connected meanwhile', async () => {
+  const [a, b] = [graphicCue('c1', 'Score', { home: '3' }), graphicCue('c2', 'Score', { home: '10' })];
+  const changed = 'Nothing sent: the cue on Score changed.';
+  // The Take of B may have reached air, though this page still shows A.
+  const r = countRig({ cues: [a, b], ...scoreUp });
+  const take = r.verbs.press(b, 'take', 'button');
+  await settle();
+  r.sends[0].answer.reject(lost());
+  await take;
+  assert.match((await r.verbs.count('Score', 'home', 1, { cue: 'c1' })).note, /The last Take of C2 got no answer/);
+  assert.equal(r.sends.length, 1);
+
+  // Out of A, A deleted before the answer: B is the only cue left.
+  const cues = [a, b];
+  const d = countRig({ cues, ...scoreUp });
+  const out = outOf(d);
+  await settle();
+  const late = d.verbs.count('Score', 'home', 1, { cue: 'c1' });
+  cues.shift();
+  d.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+  assert.equal((await late).note, changed);
+  assert.equal(d.saved.c2.home, '10');
+
+  // Drawn off air on A; B is added and taken before the next drawing.
+  const added = [a];
+  const n = countRig({ cues: added });
+  added.push(b);
+  const up = n.verbs.press(b, 'take', 'button');
+  await settle();
+  n.sends[0].answer.resolve({ ...noneLeft });
+  await up;
+  assert.equal((await n.verbs.count('Score', 'home', 1, { cue: 'c1' })).note, changed);
+  assert.equal(n.sends.length, 1);
+
+  // Its own action before it is still out when the field is connected to the shared data.
+  const bound = { Score: {} };
+  const c = countRig({ ...scoreUp, bound });
+  const goal = { event: 'goal', label: 'Goal', adjust: { home: 1 } };
+  const one = c.verbs.count('Score', 'home', 1, { own: () => goal, cue: 'c1' });
+  const two = c.verbs.count('Score', 'home', 1, { own: () => goal, cue: 'c1' });
+  await settle();
+  bound.Score.home = 'match.home';
+  c.sends[0].answer.resolve({ ...noneLeft });
+  await one;
+  assert.equal((await two).note, changed);
+  assert.equal(c.sends.length, 1);
+});
