@@ -9,6 +9,7 @@
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
 // covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/components/home/{DashboardList,ListKey}.tsx, src/control/{listButton,cueData}.ts
 // covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
@@ -985,6 +986,113 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   await expect(card.getByTestId('live-to-dashboard')).toHaveCount(0);
   await page.getByTestId('view-dashboard').click();
   await expect(home.locator('b')).toHaveText(String(start + 5));
+  expect(errors).toEqual([]);
+});
+
+// ── ONE CHOICE FROM A TABLE FOR SEVERAL GRAPHICS (docs/work-specs/dashboard-pages/list-rules.md) ──────
+
+test('an election night: a district chosen from a list changes nothing on air until Update all, which changes every graphic of it at once', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await page.goto('/app');
+  await evaluateInPage(page, async () => {
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const show = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    const rows = Array.from({ length: 2500 }, (_, i) => [`District ${i + 1}`, String(20 + (i % 60)), `Ann ${i + 1} | HAR | Blue | ${500 + i}\nBo ${i + 1} | OLD | Red | ${400 + i}`, String(30 + (i % 50))]);
+    shows.importShowDataset(show.id, { header: ['District', 'District counted (%)', 'Candidates: name | party | colour | votes, or a share with % | elected (yes)', 'Turnout (%)'], rows }, { name: 'Districts' });
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    useRouter.getState().navigate({ view: 'production', id: show.id });
+  });
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await settleDurableWrites(page);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-add-buttons').first().click();
+  await page.getByTestId('arrange-lists-part').click();
+  await page.getByTestId('arrange-add-list').click();
+  await shot(page, 'list-1-arrange');
+  await page.getByTestId('dashboard-arrange').click();
+
+  const list = page.getByTestId('dashboard-list');
+  const update = list.getByTestId('dashboard-list-update');
+  const open = list.getByTestId('dashboard-list-open');
+  const panel = page.getByTestId('dashboard-list-rows');
+  const find = page.getByTestId('dashboard-list-find');
+  const row = (name: string) => page.getByTestId('dashboard-list-row').filter({ has: page.getByText(name, { exact: true }) });
+  const log = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const cue = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const air = (graphic: string, text: string | RegExp) => expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${graphic}"]`).locator('body')).toContainText(text);
+  await list.scrollIntoViewIfNeeded();
+  await expect(list).toContainText('Nothing chosen');
+
+  // ── Off air: chosen by the keyboard, nothing is sent, and a Take right after it airs the new row ──
+  await open.click();
+  await expect(page.getByTestId('dashboard-list-row')).toHaveCount(200);
+  await expect(panel).toContainText('2300 more');
+  await expect(find).toBeFocused();
+  await page.keyboard.type('Ann 17 ');
+  await page.keyboard.press('Enter');
+  await expect(list).toContainText('District 17');
+  await expect(row('District 17')).toHaveAttribute('aria-pressed', 'true');
+  expect(await log.count(), 'neither Space nor a choice sends anything').toBe(0);
+  await expect(update).toHaveAttribute('title', 'None of these is on air.');
+  await cue('District').click();
+  await air('District', 'District 17');
+  await cue('Turnout').click();
+  await air('Turnout', '46');
+  await shot(page, 'list-2-on-air');
+
+  // ── On air: the choice waits, on two graphics, and both change with one press ──
+  await find.fill('District 230');
+  const before = await log.count();
+  await row('District 2301').click();
+  await expect(list).toContainText('District 2301');
+  await expect(update.locator('b')).toHaveText('2');
+  await expect(find).toHaveValue('District 230');
+  await air('District', 'District 17');
+  expect(await log.count(), 'a choice sends nothing').toBe(before);
+  await shot(page, 'list-3-waits');
+  await panel.getByTestId('dashboard-list-update').click();
+  await air('District', 'District 2301');
+  await air('Turnout', '30');
+  await expect(update.locator('b')).toHaveText('0');
+  await update.click();
+  await expect(note).toHaveText(/Nothing waits to be sent/);
+
+  // ── Undo, then another one, and the rundown's own Undo leaves the choice alone ──
+  await row('District 2302').click();
+  await expect(update.locator('b')).toHaveText('2');
+  await page.getByTestId('dashboard-list-undo').click();
+  await expect(list).toContainText('District 2301');
+  await expect(update.locator('b')).toHaveText('0');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+
+  // ── How long a choice takes to be drawn, with 2,500 rows ──
+  await open.click();
+  await find.fill('District 24');
+  const took: number[] = [];
+  for (const name of ['District 2401', 'District 2402', 'District 2403', 'District 2404', 'District 2405']) {
+    took.push(await row(name).evaluate((el, name) => new Promise<number>((done) => {
+      const from = performance.now();
+      const said = document.querySelector('[data-testid="dashboard-list"]')!;
+      const look = new MutationObserver(() => { if (said.textContent!.includes(name)) { look.disconnect(); requestAnimationFrame(() => done(performance.now() - from)); } });
+      look.observe(said, { subtree: true, childList: true, characterData: true });
+      (el as HTMLElement).click();
+    }), name));
+  }
+  console.log(`list choice drawn in ${took.map(Math.round).join(', ')} ms`);
+
+  // ── The choice is the cues’ own, so a reload keeps it ──
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect(list).toContainText('District 2405');
   expect(errors).toEqual([]);
 });
 

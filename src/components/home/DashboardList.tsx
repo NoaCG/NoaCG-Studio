@@ -32,13 +32,21 @@ export default function DashboardList({ button, state, rows, live, marks, press,
     if (!touch) box.current?.focus();
     list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [touch]);
+  // On the window: a row that was pressed keeps no focus, so that Space goes on being the show's.
+  const panel = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (!at || at === document.body || panel.current?.contains(at)) close.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return (
-    <aside
-      className="pd-side"
-      aria-label={state.name}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
-      data-testid="dashboard-list-rows"
-    >
+    <aside ref={panel} className="pd-side" aria-label={state.name} data-testid="dashboard-list-rows">
       <header className="pd-side-head">
         <h2>{state.name}{button.option ? ` ${button.option}` : ''}</h2>
         <button type="button" disabled={!onUndo} onClick={() => onUndo?.()} title="Put back what was chosen before" data-testid="dashboard-list-undo">Undo</button>
@@ -63,7 +71,7 @@ export default function DashboardList({ button, state, rows, live, marks, press,
           const up = state.air.has(row.id);
           return (
             <button key={row.id} type="button" className={up && live ? 'is-air' : undefined} aria-pressed={state.chosen.rows.has(row.id)} onClick={(e) => { onChoose(row.id); if (e.detail) e.currentTarget.blur(); }} data-testid="dashboard-list-row">
-              <span>{row.name}{row.more && <small>{row.more}</small>}</span>
+              <span><bdi>{row.name}</bdi>{row.more && <small>{row.more}</small>}</span>
               {up && <em>{live ? 'On air' : 'Up'}</em>}
             </button>
           );

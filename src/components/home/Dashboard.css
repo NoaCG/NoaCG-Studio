@@ -156,7 +156,7 @@ p.pd-board-empty { margin: 0; }
 .pd-side-part input, .pd-side-find { box-sizing: border-box; width: 100%; min-height: 36px; font-size: 14px; }
 .pd-swatch { width: 40px; padding: 0; background: var(--pd-own, #1c2330); }
 .pd-swatch[aria-pressed='true'] { border: 3px solid #fff; }
-.pd-side-list { display: grid; gap: 5px; }
+.pd-side-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .pd-side-list button { display: flex; align-items: center; gap: 8px; text-align: left; }
 .pd-side-list button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-side-list button em { font-style: normal; color: var(--text-dim); white-space: nowrap; }

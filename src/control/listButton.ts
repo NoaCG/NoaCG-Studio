@@ -96,14 +96,15 @@ interface Fill { cue: ListCue; fill: Record<string, string> }
 interface Read {
   table: ShowDataset;
   fills: Fill[];
-  /** The column that names a row: the first that fills a text in every cue. */
+  /** The column that names a row: the first that fills a text in every cue, or else in one. */
   names: string | null;
 }
 
 function read(table: ShowDataset, cues: readonly ListCue[], side: string | undefined): Read {
   const fills = cues.map((cue) => ({ cue, fill: fillOf(table, cue, side) })).filter(({ fill }) => Object.keys(fill).length > 0);
-  const names = table.columns.find((c) => fills.length > 0 && fills.every(({ cue, fill }) => Object.entries(fill).some(([key, column]) => column === c.key && !cue.figures.has(key))));
-  return { table, fills, names: names?.key ?? null };
+  const names = (c: { key: string }) => ({ cue, fill }: Fill) => Object.entries(fill).some(([key, column]) => column === c.key && !cue.figures.has(key));
+  const column = table.columns.find((c) => fills.length > 0 && fills.every(names(c))) ?? table.columns.find((c) => fills.some(names(c)));
+  return { table, fills, names: column?.key ?? null };
 }
 
 /** The rows of a table by what one column holds. A table is a new one after every edit. */
@@ -189,7 +190,9 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
 
   const held = r.fills.map((f) => rowsOf(r, f, f.cue.values));
   const whole = shared(held.map((h) => h.whole));
-  const named = shared(held.map((h) => h.named));
+  // A cue without the name is of the named row, unless it holds just what another row has.
+  const naming = r.fills.map((f) => nameIn(r, f, f.cue.values) !== null);
+  const named = shared(held.flatMap((h, i) => (naming[i] ? [h.named] : h.whole.length ? [h.whole] : [])));
   const different = !whole.length && !named.length && held.some((h) => h.whole.length > 0 || h.named.length > 0);
   const rows = whole.length ? whole : named;
   const chosen = {
@@ -199,11 +202,8 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
   };
 
   const live = known ? r.fills.filter(({ cue }) => cue.live) : [];
-  const air = new Set(live.flatMap((f) => {
-    if (!f.cue.aired) return [];
-    const on = rowsOf(r, f, f.cue.aired);
-    return (r.names ? on.named : on.whole).map((row) => row.id);
-  }));
+  const says = live.filter((f) => f.cue.aired && nameIn(r, f, f.cue.aired) !== null);
+  const air = new Set((says.length ? says : live).flatMap((f) => (f.cue.aired ? rowsOf(r, f, f.cue.aired)[says.length ? 'named' : 'whole'] : []).map((row) => row.id)));
   const waiting = live.filter((f) => !f.cue.aired || differing(f).length > 0);
   const waits = waiting.map((f): ListWait => {
     const keys = f.cue.aired ? differing(f) : Object.keys(f.fill);

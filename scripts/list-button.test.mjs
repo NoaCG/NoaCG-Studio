@@ -57,7 +57,18 @@ test('the chosen row: whole, changed, two alike, different, none', () => {
   assert.deepEqual(chosen([cue('x', { f0: 'New', f1: '' })], fresh), [['n'], 'New', '']);
 });
 
-test('without a column that names it in every cue, only a whole match is a choice', () => {
+test('one cue that shows the name is enough: the other is of that row, unless it holds what another row has', () => {
+  const turnout = (value, extra = {}) => cue('t', { f2: value }, { fields: [TURNOUT], figures: new Set(), ...extra });
+  const said = (cues) => { const { chosen, question } = state(cues); return [chosen.name, chosen.word, question]; };
+  assert.deepEqual(said([cue('x', north), turnout('61')]), ['North', '', null]);
+  assert.deepEqual(said([cue('x', north), turnout('60')]), ['North', 'Changed', null]);
+  assert.equal(said([cue('x', north), turnout('58')])[0], 'Different rows');
+  // On air, the graphic with the name says which row it is.
+  assert.deepEqual([...state([up('x', north, north), turnout('61', { live: true, aired: { f2: '58' } })]).air], ['a']);
+  assert.deepEqual([...state([cue('x', north), turnout('61', { live: true, aired: { f2: '58' } })]).air], ['b']);
+});
+
+test('without a column that names it, only a whole match is a choice', () => {
   const cues = [cue('x', { f1: '40' }, { fields: [VOTES] })];
   assert.deepEqual([...state(cues).chosen.rows], ['a']);
   assert.equal(state([cue('x', { f1: '41' }, { fields: [VOTES] })]).chosen.name, 'Nothing chosen');
