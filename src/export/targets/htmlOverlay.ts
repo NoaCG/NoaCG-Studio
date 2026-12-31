@@ -12,6 +12,7 @@ import { composeSelfContainedHtml } from '../selfContained';
 import { canvasFitTag } from '../canvasFit';
 import { addControlPanel, appendToBody, injectGraphicMeta, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
+import { isAudioAsset } from '../../assets/assetUtils';
 import { SETTLE_MOTION_JS } from '../../assets/settleMotion';
 import { slug } from '../../model/slug';
 import { timedOutMs } from '../../model/spxDefinition';
@@ -185,6 +186,21 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
   });
 })();`;
 }
+
+/** A normal browser keeps a page silent until somebody presses it (#5258). The press only unlocks the
+ *  audio, and the sound runtime does the rest, as after an interruption: a sound missed meanwhile is never played late, and a
+ *  loop that belongs to what is on screen joins in once. OBS and CasparCG allow audio from the start,
+ *  and there it does nothing. */
+const SOUND_PRESS_JS = `// ── Sound after a press ────────────────────────────────────────────────────
+// A normal browser keeps a page silent until somebody presses it once: a click or
+// a key on this page turns its sounds on from then on. OBS needs no press.
+(function () {
+  function unlock() {
+    if (typeof noacgSoundContext === 'undefined' || !noacgSoundContext || noacgSoundContext.state !== 'suspended') return;
+    noacgSoundContext.resume().catch(function () {});
+  }
+  ['pointerdown', 'click', 'keydown'].forEach(function (type) { window.addEventListener(type, unlock, true); });
+})();`;
 
 /** The SETTLED autoplay block (docs/work-specs/obs-scenes/spec.md OS3 M11), for a graphic of an OBS
  *  scene kept as an offline fallback: drawn at rest from load, never with an entrance, no automatic
@@ -369,6 +385,7 @@ async function overlayHtml(template: SpxTemplate, ctx?: ExportContext, alone = f
     ...bakeAppearance(ctx?.appearance),
     { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
     { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked, ctx.settled === 'off') : autoplayScript(baked, outMs) },
+    ...(template.assets.some((a) => isAudioAsset(a.path)) ? [{ id: 'noacg-sound-press', js: SOUND_PRESS_JS }] : []),
     // After the autoplay, so a command held through start-up lands on its baked values.
     { id: 'noacg-obs-event', js: obsEventReceiverJs(template.name) },
   ]);
