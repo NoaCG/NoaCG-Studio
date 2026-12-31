@@ -59,6 +59,7 @@ import { pinnedGraphicsOf, pinnedItemsOf } from '../model/profile';
 import { controllerCard } from './controllerCards';
 import liveCardCss from '../styles/live-card.css?raw';
 import { handOrderedMember } from '../model/handOrdered';
+import { askFirstMember } from '../model/askFirst';
 import { firstCue, onlyPressedMember } from '../model/onlyPressed';
 import { controllerPins, controllerReplaces } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
@@ -463,7 +464,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
     const cues: EmittedCue[] = (show.cues ?? []).flatMap((cue) => {
       const graphicName = byPoolId.get(cue.sourceId);
       if (!graphicName || !preparedCue(cue)) return [];
-      return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', ...handOrderedMember(cue.handOrdered), ...onlyPressedMember(cue), appearance: opts?.appearances?.cues[cue.id] }];
+      return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', ...handOrderedMember(cue.handOrdered), ...onlyPressedMember(cue), ...askFirstMember(cue), appearance: opts?.appearances?.cues[cue.id] }];
     });
     // What a Take of each replaces on its layer, as on the production page (control/ografOutcome.ts
     // `layerPeers`): the page cannot work it out, since it does not know the OBS scenes.

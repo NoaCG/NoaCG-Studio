@@ -300,6 +300,15 @@ test('a Ready that would take our own sample name asks for its confirm, bound to
   assert.notEqual(views('Alexandra Riva').key, views(null).key);
 });
 
+test('a Ready that would take a cue that asks first asks for its confirm, which names it', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['Strap'] }];
+  const view = (name) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map([['desk', 'hidden']]), air: { liveCue: {}, tookAt: {} }, asksOf: () => name }).get('desk');
+  assert.deepEqual([view(null).confirm, view(null).asks], [false, undefined]);
+  assert.deepEqual([view('Closing').confirm, view('Closing').asks], [true, ['Closing']]);
+  assert.notEqual(view('Closing').key, view(null).key);
+});
+
 test('a graphic whose cues go only when pressed: Ready neither takes it nor clears it, and it holds no layer', async () => {
   const pressed = new Set(['Goal']);
   assert.deepEqual(readyDiff(['Goal', 'Score'], new Set(), {}, new Set(), () => 20, pressed), [{ action: 'take', graphic: 'Score' }]);

@@ -17,6 +17,8 @@ import { canonicalJson } from '../model/ografTyped.ts';
 import type { JsonValue } from '../model/productionData';
 import type { ShowOpen } from '../model/showOpen';
 import { folderName } from '../model/rundownRows.ts';
+import { asksFirst } from '../model/askFirst.ts';
+import { AGENT_ASKS } from './askFirst.ts';
 import { inOrder, ONLY_PRESSED_FOLDER } from '../model/onlyPressed.ts';
 import { folderMode } from '../model/showFolders.ts';
 
@@ -196,6 +198,8 @@ export async function practiseFolder(ways: PracticeWays, press: AgentPress, fold
   if (verb === 'next' && step?.kind === 'none') return refused('Everything in it is on. Use out.');
   if (verb === 'out' && !on && !ways.busy(folder) && !ways.owes(folder)) return refused('It is not on.');
   if (verb !== 'take' && verb !== 'next' && verb !== 'out') return refused('A folder has take, next and out.');
+  const takes = step?.kind === 'take' ? members.filter((c) => c.id === step.cueId) : step ? [] : inOrder(members);
+  if (verb !== 'out' && takes.some(asksFirst)) return refused(AGENT_ASKS);
   if (verb !== 'out' && press.rev !== rev) return refused(CHANGED);
   const since = newest(ways);
   await (verb === 'out' ? ways.outFolder(folder) : step ? ways.stepFolder(folder) : ways.takeFolder(folder));

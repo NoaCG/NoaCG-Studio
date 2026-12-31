@@ -250,8 +250,9 @@ export function answerPanel(opts: {
   snapshot: () => PanelSnapshot;
   /** The verbs this surface runs at all; the rest are refused `not-here`. */
   runs: ReadonlySet<PanelVerb>;
-  /** The page's dispatcher, as a key press reaches it: a Take it starts answers that Take's promise. */
-  run: (verb: PanelVerb, target: string) => void | Promise<unknown>;
+  /** The page's dispatcher, as a key press reaches it: a Take it starts answers that Take's promise, and one
+   *  that the page asks about first answers in words, with nothing sent. */
+  run: (verb: PanelVerb, target: string) => string | undefined | Promise<unknown>;
   /** The graphic actions this page offers and runs (control/panelActions.ts), read at publish and
    *  at every press; null on a page that runs none, which publishes an empty list so a panel drops
    *  what an earlier page offered, and refuses a press `not-here`. */
@@ -407,10 +408,11 @@ export function answerPanel(opts: {
     const mark = takes ? taking.get(press.target) : undefined;
     const early = !!mark && press.seen < (mark.drawnAt ?? Infinity);
     // A press refused for its own reason keeps that reason; the guard refuses only what would run.
-    const verdict = judgePress(press, snap, then, opts.runs) ?? (early ? TAKE_CHANGED : { outcome: 'ran' as const });
+    let verdict: PressVerdict = judgePress(press, snap, then, opts.runs) ?? (early ? TAKE_CHANGED : { outcome: 'ran' as const });
     if (verdict.outcome === 'ran') {
       const took = opts.run(press.verb, press.target);
-      if (takes && took instanceof Promise) {
+      if (typeof took === 'string') verdict = { outcome: 'not-allowed', note: took };
+      else if (takes && took instanceof Promise) {
         const running = { live: snap.live.includes(press.target) };
         taking.set(press.target, running);
         // Let go a draw gap after it settles, so the page draws what it came to first.

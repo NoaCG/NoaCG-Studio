@@ -122,6 +122,8 @@ export interface ReadyView {
   /** The cues it would take with our own sample name, where viewers would see it (#5073): they ask for the
    *  confirm too, which names them. Absent without one. */
   samples?: SceneSample[];
+  /** The cues it would take that ask first (./askFirst.ts), by name: the confirm names them, and is their yes. */
+  asks?: string[];
 }
 
 /** A cue with our own sample name (./sampleName.ts). */
@@ -227,6 +229,8 @@ export function sceneReadyViews(input: {
   layerOf?: (graphic: string) => number | null;
   /** Our own sample name that a Take of the scene's cue of a graphic would air, not yet answered. */
   sampleOf?: (scene: string, graphic: string) => SceneSample | null;
+  /** The name of the scene's cue of a graphic, when it asks first. */
+  asksOf?: (scene: string, graphic: string) => string | null;
 }): Map<string, ReadyView> {
   const carried = new Map(input.scenes.map((scene) => [scene.id, readyGraphics(scene, input.published, input.productionPublished)] as const));
   return new Map(
@@ -241,7 +245,9 @@ export function sceneReadyViews(input: {
       const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !overtaken(h)).map((h) => h.graphic));
       const plain = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf, new Set(scene.onlyPressed ?? []));
       const samples = plain.steps.flatMap((s) => (s.action === 'take' && input.sampleOf?.(scene.id, s.graphic)) || []);
-      const view = samples.length ? { ...plain, samples, confirm: true, key: JSON.stringify([plain.key, samples]) } : plain;
+      const sampled = samples.length ? { ...plain, samples, confirm: true, key: JSON.stringify([plain.key, samples]) } : plain;
+      const asks = plain.steps.flatMap((s) => (s.action === 'take' && input.asksOf?.(scene.id, s.graphic)) || []);
+      const view: ReadyView = asks.length ? { ...sampled, asks, confirm: true, key: JSON.stringify([sampled.key, 'asks', asks]) } : sampled;
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
       // it. The list names them, and any of them on Program, or unknown, asks for the confirm.
       // Read from what each link carries now (published) and what it will carry (saved), so a

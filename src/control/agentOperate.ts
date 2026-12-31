@@ -34,6 +34,8 @@ import { contentHash } from '../model/contentHash.ts';
 import { changedNote, liveSelection } from './liveControls.ts';
 import { folderRevision, practiceRevision, practiceState, practiseAllOut, practiseCue, practiseFolder, type PracticeDoor } from './agentPractice.ts';
 import { practiceWords } from './practiceWords.ts';
+import { asksFirst } from '../model/askFirst.ts';
+import { AGENT_ASKS } from './askFirst.ts';
 import { sampleAired } from './sampleName.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
 
@@ -371,6 +373,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
     const cue = page.cues.find((c) => c.id === press.target);
     if (!cue) return said('refused', 'That cue is no longer in the rundown.');
     label = cue.label;
+    if ((press.verb === 'take' || press.verb === 'retake') && asksFirst(cue)) return said('refused', AGENT_ASKS);
     if (page.practice && !isGraphicCue(cue)) {
       if (press.verb !== 'out' && page.typing(cue.id)) return said('refused', 'Somebody is typing in this cue.');
       const done = await practiseCue(page.practice, press, cue, revisionIn(page)(cue));

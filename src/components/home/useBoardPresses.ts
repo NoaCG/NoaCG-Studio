@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { createButtonPresses, heardOn, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { createDockPresses, type DockMark } from '../../control/dockPress';
+import { HELD_EVENT } from './useAskHold';
 import { createQuickPresses, type QuickPart, type QuickPresses } from '../../control/quickPress';
 
 /** A click this soon after a finger, the mouse or a key is that one's own, and has been judged. */
@@ -109,6 +110,17 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
       quick.cancel();
     };
     const hidden = () => document.visibilityState === 'hidden' && away();
+    /** A cue that asks first was held for its second (./useAskHold.ts): the press ends here, still down. */
+    const full = (e: Event) => {
+      const at = buttonOf(e.target as Element);
+      const by = (e as CustomEvent<number | string>).detail;
+      if (!at) return;
+      e.preventDefault();
+      last.current = performance.now();
+      const key = by === 'Space' ? ' ' : 'Enter';
+      if (typeof by === 'number' ? fingers.current.delete(by) : heldKeys.current.delete(key)) presses.up(at, typeof by === 'number' ? by : key);
+    };
+    window.addEventListener(HELD_EVENT, full);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', lost, true);
     window.addEventListener('keydown', key, true);
@@ -116,6 +128,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
     window.addEventListener('blur', away);
     document.addEventListener('visibilitychange', hidden);
     return () => {
+      window.removeEventListener(HELD_EVENT, full);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', lost, true);
       window.removeEventListener('keydown', key, true);
