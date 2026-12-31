@@ -24,7 +24,7 @@
 // long as the state it replaced.
 
 import { clearVmixState, NO_OWNERSHIP, type ServerOwnership, type ServerParts, type ServerTiming } from './serverState.ts';
-import type { SlotState, VmixPlayer } from './playoutProtocol';
+import type { Slot, SlotState, VmixPlayer } from './playoutProtocol';
 import { slotAddress } from './playoutSlots.ts';
 import { storePart, type StorePart } from './storePart.ts';
 
@@ -42,12 +42,34 @@ export interface ServerPlayoutStore {
   /** A CasparCG channel was read, at `now` on this page's clock, and when it last was. */
   noteRead: (channel: number, now: number) => void;
   readAt: (channel: number) => number | undefined;
+  /** What each source of on-air state (`sourceOf`) last said. Absent: not answered yet, so off cannot be
+   *  told from on. */
+  sources: StorePart<ReadonlyMap<string, SourceRead>>;
+  /** It was read at `now` on this page's clock, or could not be. */
+  heardSource: (source: string, read: boolean, now: number) => void;
+  /** Nothing asks these any more: what they said is `late` until they are read again. */
+  sourcesLate: (adapter: Slot['adapter']) => void;
   bindVmix: (binding: string | null) => void;
   vmixBinding: () => { key: string } | null;
   /** Admission is checked when the reply is ready to fold, using the turn that sent the action. */
   runVmix: <T>(player: VmixPlayer, work: (accept: (session: string, generation: number) => boolean, sessionUnchanged: () => boolean) => Promise<T>) => Promise<T>;
   /** Capture before a read. Admission checks both command fences and the shared Bridge session. */
   observeVmix: () => (session: string, observedAt: number, rows: readonly SlotState[]) => SlotState[];
+}
+
+/** `late`: it was read before, and not for `SOURCE_LATE_MS`, as when the server is held up opening a file.
+ *  `failed`: never read. */
+export type SourceRead = 'read' | 'late' | 'failed';
+export const SOURCE_LATE_MS = 7_000;
+
+/** The source that says whether something is on this slot, as ./bridgeWatch.ts asks it. */
+export function sourceOf(slot: Slot): string {
+  switch (slot.adapter) {
+    case 'casparcg': return `casparcg ${slot.channel}`;
+    case 'vmix': return 'vmix';
+    case 'obs': return `obs ${slot.scene}`;
+    case 'ograf': return `ograf ${slotAddress(slot)}`;
+  }
 }
 
 const players = ['clips', 'audio'] as const;
@@ -58,6 +80,8 @@ export function createServerPlayoutStore(): ServerPlayoutStore {
   let binding: { key: string } | null = null;
   let bridgeSession: string | undefined;
   const reads = new Map<number, number>();
+  const sourceReads = new Map<string, number>();
+  const sources = storePart<ReadonlyMap<string, SourceRead>>(new Map());
   const retired = new Set<string>();
   const observed = new Map<VmixPlayer, { generation: number; at: number }>();
   const turns = new Map<VmixPlayer, Promise<void>>();
@@ -88,12 +112,26 @@ export function createServerPlayoutStore(): ServerPlayoutStore {
     apply,
     noteRead: (channel, now) => void reads.set(channel, now),
     readAt: (channel) => reads.get(channel),
+    sources,
+    heardSource: (source, read, now) => {
+      if (read) sourceReads.set(source, now);
+      const last = sourceReads.get(source);
+      const says = read || (last !== undefined && now - last < SOURCE_LATE_MS) ? 'read' : last === undefined ? 'failed' : 'late';
+      sources.set((was) => (was.get(source) === says ? was : new Map(was).set(source, says)));
+    },
+    sourcesLate: (adapter) => {
+      const old = [...sources.get()].filter(([source, says]) => says === 'read' && source.split(' ')[0] === adapter);
+      for (const [source] of old) sourceReads.set(source, -Infinity);
+      if (old.length) sources.set((was) => new Map([...was, ...old.map(([source]) => [source, 'late'] as const)]));
+    },
     bindVmix: (next) => {
       if (next === (binding?.key ?? null)) return;
       binding = next === null ? null : { key: next };
       bridgeSession = undefined;
       retired.clear();
       observed.clear();
+      sourceReads.delete('vmix');
+      sources.set((was) => { const next = new Map(was); return next.delete('vmix') ? next : was; });
       apply(clearVmixState);
     },
     vmixBinding: () => binding,

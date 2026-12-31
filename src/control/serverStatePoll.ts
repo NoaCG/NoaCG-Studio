@@ -23,6 +23,8 @@ export function pollServerState<Target, Reading>(options: {
   channels: () => Target[];
   busy: () => boolean;
   onReading: (target: Target, reply: Reading, receivedAt: number) => void;
+  /** Each target's answer, after its reading is folded; `read` is false when it could not be read. */
+  onAnswer?: (target: Target, read: boolean) => void;
   busyMs?: number;
   idleMs?: number;
 }): ServerStatePoll {
@@ -36,18 +38,22 @@ export function pollServerState<Target, Reading>(options: {
     timer = undefined;
     running = true;
     const started = performance.now();
+    let asked: Target | undefined;
     try {
       for (const channel of options.channels()) {
+        asked = channel;
         const { reply } = await options.read(channel);
         if (!alive) return;
         // A failed reading changes nothing: the clock goes on counting, and says `estimated` once
         // no reading has landed for a while (./serverState.ts `isEstimated`).
         if (reply) options.onReading(channel, reply, performance.now());
+        options.onAnswer?.(channel, !!reply);
       }
     } catch {
       // Nor does one that cannot be read or folded (a Bridge answering a shape this page does not
       // know): the round ends here and the next one asks again, rather than the poll stopping for
       // the rest of the show with nothing on screen to say so.
+      if (alive && asked !== undefined) options.onAnswer?.(asked, false);
     }
     running = false;
     if (!alive) return;

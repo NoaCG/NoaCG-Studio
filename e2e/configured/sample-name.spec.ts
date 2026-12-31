@@ -5,7 +5,7 @@
 // OUR OWN SAMPLE NAME ASKS ONCE BEFORE IT GOES ON AIR (#5073): by key, button, shortcut, folder, dock,
 // Operate and phone; nothing is sent before the yes, the yes sends one Take, and Out never waits. The rules
 // of one press are scripts/sample-name.test.mjs.
-// covers: src/control/sampleName.ts, src/components/home/{SampleNameQuestion,ProductionPage,CueRundown,LiveDock,Operate,Phone}.tsx
+// covers: src/control/sampleName.ts, src/components/home/{SampleNameQuestion,ProductionPage,CueRundown,LiveDock,Operate,Phone,Dashboard}.tsx
 
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, typeNames } from '../_create';
@@ -208,7 +208,7 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await expect(ask(page)).toBeVisible();
 });
 
-test('the dock, Operate and the phone page ask in the place of their note', async ({ page }) => {
+test('the dock, Operate, the phone page and a dashboard button ask in the place of their note', async ({ page }) => {
   test.setTimeout(240_000);
   const { id, slug } = await untouched(page, 1);
   await rows(page).first().getByTestId('cue-menu').click();
@@ -218,23 +218,43 @@ test('the dock, Operate and the phone page ask in the place of their note', asyn
     if (failure) throw new Error(failure);
   });
   let sent = '';
-  for (const [route, width, press] of [['dock', 300, 'dock-take'], ['operate', 1366, 'dock-take'], ['phone', 390, 'live-block-play']] as const) {
+  for (const [route, width, press] of [['dock', 300, 'dock-take'], ['operate', 1366, 'dock-take'], ['phone', 390, 'live-block-play'], ['production', 1366, 'dashboard-button']] as const) {
     const there = await openProductionTab(page, id, { started: false });
     await there.setViewportSize({ width, height: 800 });
-    await there.goto(`/app#/${route}/${encodeURIComponent(id)}`);
+    await there.goto(`/app${route === 'production' ? '?dashboard' : ''}#/${route}/${encodeURIComponent(id)}`);
     if (route === 'phone') await hold(there, 'phone-unlock');
+    if (route === 'production') {
+      await there.getByTestId('view-dashboard').click({ timeout: 60_000 });
+      await there.getByTestId('dashboard-fill').click();
+      await expect(there.getByTestId(press)).toHaveAttribute('data-look', 'off', { timeout: 60_000 });
+    }
     const take = there.getByTestId(press).or(there.getByTestId('phone-play')).first();
     await expect(take).toBeEnabled({ timeout: 60_000 });
+    if (route === 'production') {
+      // A note stands in the board's one line already: the question takes all of it.
+      await there.getByTestId('dashboard-arrange').click();
+      await take.click();
+      await expect(there.getByTestId('production-note')).toContainText('nothing was sent');
+      await there.getByTestId('dashboard-arrange').click();
+    }
     const at = await take.boundingBox();
     await take.click();
     await expect(ask(there)).toBeVisible();
+    if (route === 'production') {
+      const cut = await ask(there).evaluate((box) => {
+        const slot = box.closest('.pd-status-slot')!.getBoundingClientRect();
+        return [...box.children].map((c) => c.getBoundingClientRect()).filter((c) => c.top < slot.top || c.bottom > slot.bottom || c.height < 15).length;
+      });
+      expect(cut, 'nothing of the question is cut off').toBe(0);
+    }
     // It covers no button and moves none.
     expect(await take.boundingBox()).toEqual(at);
     expect(await there.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await there.screenshot({ path: test.info().outputPath(`${route}.png`) });
     expect(await airLog(page, slug)).toBe(sent);
     await read(there);
-    if (route === 'phone') await take.click();
+    // The same button again is the yes too.
+    if (route === 'phone' || route === 'production') await take.click();
     else await there.getByTestId('sample-yes').click();
     await expect(rows(page).first()).toContainText('ON AIR');
     sent = `${sent} play`.trim();

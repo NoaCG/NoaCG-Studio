@@ -347,7 +347,10 @@ export interface GraphicPage {
   clearMisses: (ids: readonly string[]) => void;
   noteStep: (cue: ShowCue) => void;
   /** Told of every Take of a graphic these verbs send, a folder's included (./takesOut.ts). It only listens. */
-  takeOut?: (graphic: string, cueId: string, sent: Promise<GraphicTake | null>) => void;
+  takeOut?: (graphic: string, cueId: string, sent: Promise<GraphicTake | null>, press: number) => void;
+  /** Told of every graphic a press of this page took off, once that landed: an Out, All out, or a Take of another
+   *  one in its place. `press`: that press's number, given as `takeOut` gives a Take's. It only listens. */
+  tookOff?: (graphic: string, press: number) => void;
   /** All out's other halves: stop every folder still being sent, clear what no cue names. */
   /** Stop every folder's Take and send what On Out messages they owe; answers the failures. */
   stopFolders: () => Promise<string[]> | void;
@@ -446,7 +449,7 @@ export interface GraphicVerbs {
   /** The operator's own press of a cue (`direct`: Play from a pin, a shortcut or a panel key; else a
    *  member of a folder's Take): a Take that does not air late by itself (#4830). `folder`: that folder's
    *  press (`pressed`), so a member sent after its delay ends no Take pressed since (#4878). */
-  pressGraphic: (cue: ShowCue, label: string, direct?: boolean, folder?: number) => Promise<GraphicTake | null>;
+  pressGraphic: (cue: ShowCue, label: string, direct?: boolean, folder?: number, again?: string) => Promise<GraphicTake | null>;
   /** The Outs a folder's step sends before its Take: half of that Take, so they are dropped with it
    *  when late and the server cannot be reached (#4830). Called at the press; what it returns sends them. */
   stepOuts: () => (batches: ControlSendItem[][], label: string) => Promise<Sent>;
@@ -878,6 +881,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const slug = sender().published;
       return !slug || io.sendsInOrder?.(slug) !== false;
     },
+    catchingUp: () => bootCatchingUp(session),
     mintOid: io.mintOid,
   });
   /** Per marker id, what a Take that got no answer does when its row is heard (`heard`). */
@@ -1028,7 +1032,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       }
       // An Out that reached the output took the graphic off: nothing pressed before it is a base.
       batches.forEach((batch, index) => {
-        for (const item of batch) if (item.msg.t === 'stop' && reached(item.graphic, index)) rule.stopped(item.graphic, stamp);
+        for (const item of batch) {
+          if (item.msg.t !== 'stop' || !reached(item.graphic, index)) continue;
+          rule.stopped(item.graphic, stamp);
+          page().tookOff?.(item.graphic, p.press ?? 0);
+        }
       });
     };
     if (!p.published) {
@@ -1325,7 +1333,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const graphic = p.graphicOf(cue);
     if (!graphic) return Promise.resolve(null);
     const sent = behind([graphic], takeOn(s, p, direct ? directCue(cue) : cue, graphic, label, direct, io.now(), after, joined));
-    p.takeOut?.(graphic, cue.id, sent);
+    p.takeOut?.(graphic, cue.id, sent, s.press ?? 0);
     return sent;
   };
   const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {
@@ -1496,9 +1504,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const takeGraphic = (cue: ShowCue, label: string, direct = false, after?: Promise<boolean>) => takeGraphicWith(sender(), page(), cue, label, direct, after);
 
   // A folder's member is taken again on its own row: with another member up, the folder's own Take
-  // would take that one off.
-  const pressGraphic = (cue: ShowCue, label: string, direct = false, folder?: number) =>
-    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again: direct ? 'press Play again' : `take ${cue.label} on its own` } }, page(), cue, label, direct);
+  // would take that one off. A direct one starts no other cue, and its marker says so.
+  const pressGraphic = (cue: ShowCue, label: string, direct = false, folder?: number, again = direct ? 'press Play again' : `take ${cue.label} on its own`) =>
+    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again } }, page(), cue, label, direct);
   const stepOuts = () => {
     const s: VerbSender = { ...sender(), dropLate: { as: 'all', again: 'take it again' } };
     const pressedAt = io.now();

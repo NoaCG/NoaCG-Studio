@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { BUTTON_COLORS, STILL_READING, buttonState, createButtonPresses, ownColor } = await import('../src/control/buttonPress.ts');
+const { BUTTON_COLORS, MESSAGE_OUT, STILL_READING, buttonState, createButtonPresses, ownColor } = await import('../src/control/buttonPress.ts');
 const { createDockPresses, dockRow, REFUSED_SHOW_MS, UNCONFIRMED_MS } = await import('../src/control/dockPress.ts');
 const { createTakesOut } = await import('../src/control/takesOut.ts');
 const { createMarkerSender } = await import('../src/control/markerSender.ts');
@@ -26,7 +26,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
     setTimeout: (go, ms) => (timers.push({ id: ++n, at: now + ms, go }), n),
     clearTimeout: (id) => { timers = timers.filter((t) => t.id !== id); },
   };
-  const page = { read, known: true, refused: null, names: {}, cues: { ...cues }, auto: true };
+  const page = { read, known: true, refused: null, ask: () => 'go', names: {}, cues: { ...cues }, auto: true };
   let live = {};
   const mark = (graphic, cue) => { live = { ...live, [graphic]: cue ?? undefined }; };
   const markers = createMarkerSender({ live: () => live, mark, ordered: () => true, mintOid: (i) => `o${i}` });
@@ -53,31 +53,32 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
     return answer;
   };
   const mates = (graphic) => layers.find((l) => l.includes(graphic))?.filter((g) => g !== graphic && markers.onLayer(g)) ?? [];
+  let made = 0;
   const verbs = {
     take(cue) {
       const graphic = page.cues[cue];
       const sent = leave(`take ${cue}`, [[graphic, cue], ...mates(graphic).map((g) => [g, null])]);
-      takes.follow(graphic, cue, sent);
+      takes.follow(graphic, cue, sent, (made += 1));
       return sent;
     },
     out(cue) {
       const graphic = page.cues[cue];
       const up = markers.onLayer(graphic);
       if (up && up !== cue) return Promise.resolve({ ok: false, note: `Out of ${cue} was not sent: ${up} is on ${graphic} now.`, leftOn: up });
-      const landed = takes.ending();
-      return leave(`out ${cue}`, [[graphic, null]]).then((r) => (r.ok && landed([graphic]), r));
+      const press = (made += 1);
+      return leave(`out ${cue}`, [[graphic, null]]).then((r) => (r.ok && takes.off(graphic, press), r));
     },
     allOut() {
-      const landed = takes.ending();
+      const press = (made += 1);
       const up = Object.keys(live).filter((g) => live[g]);
-      return leave('all out', up.map((g) => [g, null])).then((r) => (r.ok && landed(up), r));
+      return leave('all out', up.map((g) => [g, null])).then((r) => (r.ok && up.forEach((g) => takes.off(g, press)), r));
     },
   };
   const facts = (id) => ({
-    cueId: id, name: page.names[id] ?? id, graphic: page.cues[id] ?? null, read: page.read, known: page.known,
+    kind: 'graphic', cueId: id, name: page.names[id] ?? id, target: page.cues[id] ?? null, read: page.read, known: page.known,
     live: live[page.cues[id]] ?? null, heardUp: markers.heardUp(page.cues[id]), next: markers.onLayer(page.cues[id]), mayBeUp: markers.mayBeUp(page.cues[id], id), taking: takes.of(id), refused: page.refused,
   });
-  const presses = createButtonPresses({ now: clock.now, facts, dock, send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
+  const presses = createButtonPresses({ now: clock.now, facts, dock, ask: (id, at) => page.ask(id, at), send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
   const state = (id) => buttonState(facts(id));
   const all = Object.keys(cues);
   const draw = () => {
@@ -121,10 +122,10 @@ const see = (b, id) => { const { offer, look, word } = b.state(id); return [offe
 // ── What a button offers (R1) ───────────────────────────────────────────────────────────────────
 
 test('a button offers what the facts say, and its own colour only while the cue is known to be off', () => {
-  const base = { cueId: 'A', name: 'A', graphic: 'Strap', read: true, known: true, live: null, heardUp: null, next: null, refused: null };
+  const base = { kind: 'graphic', cueId: 'A', name: 'A', target: 'Strap', read: true, known: true, live: null, heardUp: null, next: null, refused: null };
   const up = { live: 'A', heardUp: 'A', next: 'A' };
   for (const [why, facts, want] of [
-    ['deleted', { ...up, graphic: null }, [null, 'gone', 'This cue was deleted']],
+    ['deleted', { ...up, target: null }, [null, 'gone', 'This cue was deleted']],
     ['not read yet', { ...up, read: false }, [null, 'checking', 'Checking']],
     ['not read yet, its own Take out', { read: false, taking: 'sending' }, ['out', 'sending', 'Sending']],
     ['its Take out', { taking: 'sending', live: 'A', next: 'A' }, ['out', 'sending', 'Sending']],
@@ -147,6 +148,29 @@ test('a button offers what the facts say, and its own colour only while the cue 
   }
   assert.equal(buttonState({ ...base, refused: 'no' }).refused, 'no');
   assert.equal(buttonState({ ...base, ...up, refused: 'no' }).refused, null, 'an Out is never greyed');
+});
+
+test('a Take that the page asks about waits for the answer; an Out and a refused Take are never asked', async () => {
+  const b = board();
+  const asked = [];
+  let says = 'held';
+  b.page.ask = (id, at) => (asked.push([id, at]), says);
+  const down = b.now();
+  await b.press('A');
+  assert.deepEqual([asked, b.log], [[['A', down]], []]);
+  assert.deepEqual(see(b, 'A'), ['take', 'off', 'Off air'], 'the button marks nothing while the page asks');
+  says = 'yes';
+  await b.press('A');
+  assert.deepEqual(b.log, ['take A'], 'the same button again is the yes, and no double click of the press that asked');
+  await b.last().lands();
+  await b.wait(2000);
+  await b.press('A');
+  assert.equal(asked.length, 2);
+  assert.deepEqual(b.log, ['take A', 'out A']);
+  b.page.refused = 'no.';
+  await b.press('C');
+  assert.equal(asked.length, 2);
+  assert.equal(b.notes.at(-1), 'C: Take was not sent: no.');
 });
 
 test('no colour that could be taken for live is worn, and the six pass', () => {
@@ -665,6 +689,100 @@ test('connection lost: what was up keeps its Out, and what was off is never draw
   assert.deepEqual([see(b, 'A'), see(b, 'C')], [['out', 'last', 'On air?'], ['take', 'checking', 'Checking']]);
   await b.press('A');
   assert.deepEqual(b.log, ['out A']);
+});
+
+// ── A whole folder (folder-rules.md) ────────────────────────────────────────────────────────────
+
+const cueOff = { kind: 'graphic', cueId: 'A', name: 'A', target: 'Strap', read: true, known: true, live: null, heardUp: null, next: null, refused: null };
+const cueUp = { ...cueOff, live: 'A', heardUp: 'A', next: 'A' };
+const clipOff = { kind: 'server', cueId: 'V', name: 'V', target: 'i', up: false, known: true, read: true, refused: null };
+const lightOf = (over = {}) => ({ kind: 'device', cueId: 'L', name: 'L', target: 'L', owed: false, refused: null, ...over });
+const folderOf = (members, over = {}) => {
+  const holds = members.filter((m) => m.kind !== 'device').length;
+  return { kind: 'folder', cueId: 'F', name: 'Opening', target: 'together A B', refused: null, air: { mode: 'together', total: members.length, holds, onAir: [], lit: 'off', following: 0, looping: false, stopped: false }, members, running: false, owed: false, outs: false, missed: false, ...over };
+};
+
+test('case 14: a folder offers Out as long as any of it may be up, in the words of its row, and is never drawn as off in doubt', () => {
+  for (const [why, members, over, want] of [
+    ['removed', [cueUp], { target: null }, [null, 'gone', 'This folder was removed']],
+    ['off', [cueOff, clipOff], {}, ['take', 'off', 'Off air']],
+    ['one of three', [cueUp, cueOff, clipOff], {}, ['out', 'air', '1 of 3 on air']],
+    ['all of it, beside a light', [cueUp, cueUp, lightOf()], {}, ['out', 'air', 'On air']],
+    ['one heard, the others still on their way', [cueUp, { ...cueOff, live: 'A', next: 'A', taking: 'sending' }], { running: true }, ['out', 'air', '1 of 2 on air']],
+    ['none heard yet', [{ ...cueOff, live: 'A', next: 'A' }, cueOff], {}, ['out', 'sending', 'Sending']],
+    ['during its delays, nothing up', [cueOff, cueOff], { running: true }, ['out', 'sending', 'Sending']],
+    ['one a second clip follows', [{ ...clipOff, up: true }, clipOff], { air: { mode: 'through', total: 2, holds: 2, onAir: ['V'] } }, ['out', 'air', 'On air']],
+    ['connection lost, part of it up', [{ ...cueUp, known: false }, { ...cueOff, known: false }], {}, ['out', 'last', '1 of 2 on air?']],
+    ['connection lost, off', [{ ...cueOff, known: false }, clipOff], { missed: true }, ['take', 'checking', 'Checking']],
+    ['a clip on a computer without the Bridge', [cueOff, { ...clipOff, known: false, unheard: true }], {}, ['take', 'checking', 'Unknown']],
+    ['a graphic no longer in the show', [cueOff, { ...cueOff, target: null }], {}, ['take', 'checking', 'Unknown']],
+    ['not published', [{ ...cueUp, held: 'local' }, cueOff], {}, ['out', 'up', 'Not live']],
+    ['a file nobody claims', [{ ...clipOff, up: true, held: 'unsure' }, { ...cueUp, held: 'local' }], {}, ['out', 'up', 'On air?']],
+    ['a Take with no answer', [cueOff, { ...cueOff, taking: 'unanswered' }], {}, ['out', 'sending', 'No reply']],
+    ['not read yet', [cueOff, { ...clipOff, known: false, read: false }], {}, [null, 'checking', 'Checking']],
+    ['a light is owed', [cueOff, lightOf({ owed: true })], { owed: true }, ['out', 'owed', 'Out owed']],
+    ['owed by the light itself, not by the folder', [cueOff, lightOf({ owed: true })], {}, ['take', 'off', 'Off air']],
+    ['its Out messages are going', [lightOf()], { outs: true }, [null, 'sending', 'Sending']],
+    ['the last Take put nothing up', [cueOff, cueOff], { missed: true }, ['take', 'missed', 'Not taken']],
+    ['practice', [cueUp, cueOff], { practice: true }, ['out', 'practice', '1 of 2 on air']],
+  ]) {
+    const drawn = folderOf(members.map((m) => ({ ...m, practice: over.practice })), over);
+    const { offer, look, word, own } = buttonState({ ...drawn, refused: 'no' });
+    assert.deepEqual([offer, look, word], want, why);
+    assert.equal(own, look === 'off', `${why}: its own colour`);
+    assert.equal(buttonState({ ...drawn, refused: 'no' }).refused, offer === 'take' ? 'no' : null, why);
+  }
+});
+
+test('a press on a folder sends one folder Take or Out, holds its cues, and a double click is one press', async () => {
+  let now = 10_000;
+  let facts = folderOf([cueOff, cueOff]);
+  const sent = [];
+  const notes = [];
+  const dock = createDockPresses({ now: () => now, setTimeout: () => 0, clearTimeout: () => {} });
+  let answer = () => {};
+  const presses = createButtonPresses({ now: () => now, facts: () => facts, dock, ask: () => 'go', send: (id, action) => (sent.push(`${action} ${id}`), new Promise((ok) => { answer = ok; })), note: (text) => notes.push(text) });
+  const draw = () => presses.drew([['F', buttonState(facts).offer]]);
+  const click = async () => { presses.down('b', 'F', now); presses.up('b'); await tick(); draw(); };
+  draw();
+  now += 2000;
+  await click();
+  facts = { ...facts, running: true };
+  draw();
+  now += 150;
+  await click();
+  assert.deepEqual(sent, ['take F']);
+  // Out in the middle of its delays; the Take's own late answer then says nothing.
+  now += 500;
+  const late = answer;
+  await click();
+  assert.deepEqual(sent, ['take F', 'out F']);
+  late({ ok: false, note: '' });
+  answer({ ok: false, note: 'Out: Opening did not take all of it off. LOGO stayed.' });
+  await tick();
+  assert.equal(notes.at(-1), 'Out: Opening did not take all of it off. LOGO stayed.');
+  assert.match(dock.get().get('F').note, /LOGO stayed/);
+  facts = { ...facts, running: false };
+  draw();
+  now += 2000;
+  // Somebody moves a cue out of it, or makes it One by one, under the finger.
+  presses.down('b', 'F', now);
+  facts = { ...facts, target: 'together A' };
+  presses.up('b');
+  await tick();
+  assert.equal(sent.length, 2);
+  assert.equal(notes.at(-1), 'Opening changed while you pressed, so nothing was sent.');
+  // Nothing to offer: the press says why.
+  facts = folderOf([lightOf()], { outs: true });
+  draw();
+  now += 2000;
+  await click();
+  assert.equal(notes.at(-1), MESSAGE_OUT);
+  facts = folderOf([cueOff], { target: null });
+  draw();
+  await click();
+  assert.equal(notes.at(-1), 'This folder was removed.');
+  assert.equal(sent.length, 2);
 });
 
 // ── A random walk ───────────────────────────────────────────────────────────────────────────────

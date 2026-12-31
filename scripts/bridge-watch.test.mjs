@@ -608,6 +608,7 @@ test('the visibility listener and wake read the server state at once', async () 
   assert.deepEqual(t.take(), ['state 2']);
   assert.equal(typeof t.serverPlayout.readAt(2), 'number', 'an Out trusts this reading (#4863)');
   assert.equal(t.serverPlayout.readAt(1), undefined);
+  assert.deepEqual([...t.serverPlayout.sources.get()], [['casparcg 2', 'read']], 'a button may say off air');
   t.watch.wake();
   await settle();
   assert.deepEqual(t.take(), ['state 2']);
@@ -661,6 +662,18 @@ test('OGraf places are read back beside any server, 50 at a time, and stop with 
   t.watch.wake();
   await settle();
   assert.deepEqual(t.serverPlayout.ownership.get().onAir, {});
+
+  // One place that could not be read in a good answer is not heard, and neither is one left out.
+  const whole = browser.ograf;
+  browser.ograf = (at, slots) => { const all = whole(at, slots); return { ...all, places: all.places.flatMap((row) => (row.slot.renderTarget.layerId === '1' ? [{ ...row, read: false }] : row.slot.renderTarget.layerId === '2' ? [] : [row])) }; };
+  const again = rig({ browser, items, settings: { ...SETTINGS, ograf: { baseUrl: server } } });
+  again.update({ target: null, casparOn: false, serverFiles: null });
+  await settle();
+  const said = [...again.serverPlayout.sources.get()].map(([, says]) => says);
+  assert.deepEqual([said.filter((s) => s === 'failed').length, said.filter((s) => s === 'read').length], [2, 49]);
+  again.watch.stop();
+  assert.equal([...again.serverPlayout.sources.get()].filter(([, says]) => says === 'read').length, 0, 'nothing asks them any more');
+  browser.ograf = whole;
 
   t.watch.stop();
   t.take();

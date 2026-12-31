@@ -160,12 +160,12 @@ the repair of fault 2 (#4864).
 | What the button points at | Off | On air | While sending |
 |---|---|---|---|
 | Graphic | direct Take | Out of this cue | Out cancels that Take; a second Take is held back |
-| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in step 4) | direct Take | Out names the playback and the cue, and the Bridge refuses only when something else is known to be there (#4863). A clip that a Play through folder is running is one playback with the folder: its Out takes the folder off, and the button says "Out: folder". With an older Bridge, Out works as the rundown's own does today | Out cancels this one Take. Not sent yet: it is never sent (`mayLeave` in `src/control/serverTakesOut.ts`). Sent: the stop names this cue. All out's cut clears the layer whatever is on it, so it is not reused. A second Take is held back |
+| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in [the clip rules](clip-rules.md)) | direct Take | Out names the playback and the cue, and the Bridge refuses only when something else is known to be there (#4863). A clip that a Play through folder is running is one playback with the folder: its Out takes the folder off, and the button says so. With an older Bridge, Out works as the rundown's own does today | Out cancels this one Take. Not sent yet: it is never sent (`mayLeave` in `src/control/serverTakesOut.ts`). Sent: the stop names this cue. All out's cut clears the layer whatever is on it, so it is not reused. A second Take is held back |
 | OBS scene | Take | no Out exists, so the button never offers one | held back |
 | Message to a device (lights) | Send | Out, if it has an Out message of its own that is still owed; else only Send | held back |
 | Anything not in this table | cannot be a button; Fill counts it and says so | | |
 | Folder, Play through | its own Take | its own Out | Out, which also stops what has not started |
-| Folder, All together | its own Take; with delays in it, it cannot be a button until fault 1 is repaired (#4862); then the folder's own Out, pressed anywhere, stops what waits | its own Out | the same |
+| Folder, All together | its own Take, delays included ([the folder rules](folder-rules.md)) | its own Out, which stops what waits, pressed anywhere (#4862) | the same |
 | Folder, One by one | cannot be a button: each press would mean something else. Its cues can, and the add list says so | | |
 
 *Just after a change* a button that turned from Take to Out, or back, is drawn so and does nothing for a short time, counted from when this
@@ -177,7 +177,7 @@ page draws it. The wait is kept per button's cue, not only for the last one pres
 - after it, Out works even while the Take is unanswered. TAKE's own Out and All out beside the monitors are never delayed.
 
 *Keys.* A click leaves no focus on the button, so Space does exactly what it does in the rundown, to what is selected there. Its
-name stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter) follows the same rules, and a held key counts once.
+name stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter or Space) follows the same rules, and a held key counts once.
 
 *What is left:* another computer's change that has not reached this page. For graphics of a published show the server refuses a press
 made on an older state (`src/control/seqSend.ts`). Unpublished shows, and clips with a Bridge from before the repair of fault 3, have no such check.

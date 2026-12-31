@@ -22,11 +22,12 @@ export interface TakesOut {
   of: (cueId: string) => TakeOut | undefined;
   /** The cue of this graphic's newest Take with no answer, unless a later one landed. */
   newest: (graphic: string) => string | undefined;
-  /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
-  follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
-  /** An Out or All out leaves now. Call what it answers once that landed, with the graphics it took off: their
-   *  Takes pressed before it are over, and none pressed since. */
-  ending: () => (cleared: readonly string[]) => void;
+  /** Follow one Take until its answer; with none, for as long as its command may still be heard. `press`: its
+   *  place among the page's presses (./graphicVerbs.ts `pressed`). */
+  follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>, press?: number) => void;
+  /** A press of this page took the graphic off, whichever button made it: the Takes there pressed before it are
+   *  over, and none pressed since. */
+  off: (graphic: string, press: number) => void;
   /** What is on air as the page has it: a Take never answered is over once its cue is up, or once another
    *  cue was heard there since. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
@@ -49,7 +50,7 @@ export function createTakesOut(io: {
   ended?: (cueId: string) => void;
 }): TakesOut {
   const part = storePart<ReadonlyMap<string, TakeOut>>(new Map());
-  let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown; passed?: true }[] = [];
+  let takes: { graphic: string; cueId: string; state: TakeOut; press: number; timer?: unknown; passed?: true }[] = [];
   const say = () => {
     const now = new Map<string, TakeOut>();
     // One still being sent says more than an older one that was not answered.
@@ -73,8 +74,8 @@ export function createTakesOut(io: {
     subscribe: part.subscribe,
     of: (cueId) => takes.filter((t) => t.cueId === cueId).pop()?.state,
     newest: (graphic) => takes.filter((t) => t.graphic === graphic && !t.passed).pop()?.cueId,
-    follow(graphic, cueId, sent) {
-      const take: (typeof takes)[number] = { graphic, cueId, state: 'sending' };
+    follow(graphic, cueId, sent, press = 0) {
+      const take: (typeof takes)[number] = { graphic, cueId, state: 'sending', press };
       takes.push(take);
       say();
       const done = () => over((t) => t === take);
@@ -86,10 +87,7 @@ export function createTakesOut(io: {
         say();
       }, done);
     },
-    ending() {
-      const before = [...takes];
-      return (cleared) => end((t) => before.includes(t) && cleared.includes(t.graphic));
-    },
+    off: (graphic, press) => end((t) => t.graphic === graphic && t.press < press),
     reconcile(live) {
       if (!takes.some((t) => t.state === 'unanswered')) return;
       over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId && (!io.next || io.next(t.graphic) === t.cueId));
