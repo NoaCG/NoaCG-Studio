@@ -10,6 +10,8 @@
 //   - an origin allowlist: the deployment this Bridge was started for, plus loopback dev ports;
 //     any other origin gets 403 and NO CORS headers, so a stray tab cannot read a reply even if
 //     it guessed the token. `/health` is the deliberate exception (below)
+//   - Safari's small window (./pageWindow.ts) sends from the Bridge's own origin, so it names the page it
+//     sends for, and that page must be on the exact list
 //   - the Host header must itself be loopback, or a name resolving to 127.0.0.1 from an
 //     attacker's own domain would reach in (DNS rebinding)
 //   - bodies are capped, `/amcp` takes one line and refuses an embedded CR or LF
@@ -50,6 +52,7 @@ import { audioTools, type AudioTools } from './audio/tools.js';
 import { MediaCopies } from './mediaCopy.js';
 import { isLoopbackHost, isLoopbackHostHeader } from './loopback.js';
 import { SlotMemoryBank } from './slots.js';
+import { WINDOW_HEADERS, windowPage } from './pageWindow.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
 import { HttpCueSender } from './httpCue.js';
@@ -72,7 +75,7 @@ export { readTarget } from './readings.js';
 export const DEFAULT_BRIDGE_PORT = 8899;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
-export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion', 'out-guard'];
+export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion', 'out-guard', 'window'];
 
 /** Scan once: a rejected Origin may contain a long slash run before a non-slash. */
 function withoutTrailingSlashes(value: string): string {
@@ -317,8 +320,20 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       return;
     }
 
-    if (!originAllowed(origin, options.origins)) {
-      log(`refused origin ${origin ?? '(none)'}`);
+    // Safari's small window, for the page that opens it. No CORS header: no other page reads it.
+    if (url === '/window' && req.method === 'GET') {
+      res.writeHead(200, WINDOW_HEADERS);
+      res.end(windowPage(options.origins));
+      return;
+    }
+
+    // What the window sends comes from the Bridge's own address, which the rule below lets in with
+    // every loopback origin. So it says whose request it is, and only a page this Bridge was
+    // started for will do. No other page can send the header: the preflight does not allow it.
+    const forPage = req.headers['x-noacg-page'];
+    const fromWindow = forPage !== undefined || (origin !== undefined && origin.toLowerCase() === `http://${req.headers.host?.toLowerCase()}`);
+    if (!originAllowed(origin, options.origins) || (fromWindow && !options.origins.includes(String(forPage)))) {
+      log(`refused origin ${fromWindow ? `${forPage ?? '(none)'} in the small window` : origin ?? '(none)'}`);
       refuse(403, 'refused', 'This origin is not allowed to use the Bridge.', false);
       return;
     }

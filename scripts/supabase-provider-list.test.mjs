@@ -28,7 +28,7 @@ function provider(answers) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] });
-  return { list: () => new exports.SupabaseProvider().list('graphic'), selects };
+  return { list: () => new exports.SupabaseProvider().list('graphic'), selects, client, provider: new exports.SupabaseProvider() };
 }
 
 const row = { id: 'a', deleted: true, updatedAt: '2026-11-03T00:00:00.000Z' };
@@ -41,6 +41,16 @@ test('a summary reads the copy, and never the body', async () => {
   assert.equal(p.selects.length, 1);
   assert.match(p.selects[0], /updatedAt:body_updated_at/);
   assert.doesNotMatch(p.selects[0], /body->/);
+});
+
+test('whole records are asked for with the signal that can end the request (#5218)', async () => {
+  const p = provider(() => assert.fail('not a listing'));
+  let given;
+  const asked = { eq: () => asked, in: () => asked, abortSignal: async (signal) => { given = signal; return { data: [{ id: 'a', body: row }], error: null }; } };
+  p.client.from = () => ({ select: () => asked });
+  const { signal } = new AbortController();
+  assert.deepEqual((await p.provider.getMany('graphic', ['a'], signal)).map((r) => r.id), ['a']);
+  assert.equal(given, signal);
 });
 
 test('an instance without the column reads the body as before', async () => {

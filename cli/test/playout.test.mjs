@@ -3,6 +3,7 @@
 // browser, no CasparCG. Run `npm run build` first.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -468,7 +469,7 @@ test('presence answers any origin without a token and says nothing about the stu
       v: PLAYOUT_V,
       version: '0.0.0-test',
       adapters: ['casparcg'],
-      features: ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion', 'out-guard', 'midi', 'media-copy'],
+      features: ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion', 'out-guard', 'window', 'midi', 'media-copy'],
     });
 
     const noToken = await fetch(`${base}/status`, { method: 'POST', headers: { Origin: 'https://noacg.studio' } });
@@ -492,6 +493,49 @@ test('a foreign origin is refused with no CORS headers at all, so a guessed toke
     const res = await post(base, '/status', {}, { Origin: 'https://evil.example' });
     assert.equal(res.status, 403);
     assert.equal(res.headers.get('access-control-allow-origin'), null);
+  });
+});
+
+test('the small window for Safari is one fixed page that no other page can read, hold or fill', async () => {
+  const origins = [...ORIGINS, 'https://a.example/"><script>alert(1)</script>'];
+  await withBridge(async (base) => {
+    const res = await fetch(`${base}/window?x=<script>`, { headers: { Origin: 'https://noacg.studio' } });
+    const html = await res.text();
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/html/);
+    assert.equal(res.headers.get('access-control-allow-origin'), null);
+    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    // Either would part the window from the page that opened it.
+    assert.equal(res.headers.get('cross-origin-opener-policy'), null);
+    assert.equal(html.match(/<script>/gi).length, 1);
+    assert.doesNotMatch(html, /secret-token|0\.0\.0-test|x=/);
+    const csp = res.headers.get('content-security-policy');
+    for (const rule of ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]) assert.ok(csp.includes(rule), rule);
+    assert.doesNotMatch(csp, /unsafe/);
+    for (const [tag, rule] of [['script', 'script-src'], ['style', 'style-src']]) {
+      const inline = html.match(new RegExp(`<${tag}>([^]*)</${tag}>`))[1];
+      assert.ok(csp.includes(`${rule} 'sha256-${createHash('sha256').update(inline).digest('base64')}'`), tag);
+    }
+    assert.notEqual((await fetch(`${base}/window`, { method: 'POST', headers: { Origin: 'https://noacg.studio' } })).status, 200);
+  }, { origins });
+});
+
+test('what the small window sends names the page it is for, and only a page on the exact list will do', async () => {
+  // 400: let in, and then told that this request names no server.
+  await withBridge(async (base) => {
+    const status = async (headers) => (await post(base, '/status', {}, headers)).status;
+    assert.equal(await status({ Origin: base, 'X-NoaCG-Page': 'https://noacg.studio' }), 400);
+    for (const page of [undefined, 'https://evil.example', 'http://localhost:5173', 'http://127.0.0.1:5173', base, 'https://noacg.studio/', 'https://noacg.studio, https://evil.example', '']) {
+      assert.equal(await status({ Origin: base, ...(page === undefined ? {} : { 'X-NoaCG-Page': page }) }), 403, String(page));
+    }
+    // It lets nobody past the token, and no other page past its own rule.
+    assert.equal(await status({ Origin: base, 'X-NoaCG-Page': 'https://noacg.studio', Authorization: 'Bearer nope' }), 401);
+    assert.equal(await status({ Origin: 'https://evil.example', 'X-NoaCG-Page': 'https://noacg.studio' }), 403);
+    assert.equal(await status({ Origin: 'http://localhost:5173' }), 400);
+    const preflight = await fetch(`${base}/status`, { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'x-noacg-page' } });
+    assert.doesNotMatch(preflight.headers.get('access-control-allow-headers') ?? '', /noacg-page/i);
   });
 });
 

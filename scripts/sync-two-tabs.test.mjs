@@ -41,6 +41,7 @@ function tab(storage, seen = () => storage) {
     },
     Date,
     JSON,
+    AbortController,
   });
   return exports;
 }

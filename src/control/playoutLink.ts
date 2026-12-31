@@ -29,6 +29,8 @@
 
 import { pageName, practised } from '../model/practicePage';
 import { noteBridge } from './clientSeen';
+import { isFirefox, localNetworkGateApplies, localNetworkPermission } from './localNetwork';
+import { bridgeWindowAt, bridgeWindowNeeded, mayNeedBridgeWindow, WindowNotSent, WindowSilent, windowProblem } from './bridgeWindow';
 import type { CueBridge, MidiOutputs } from './bridgeLook';
 import { pretendBridge, PRETEND_ADDRESS, PRETEND_TOKEN } from './pretendBridge';
 import type { ObsSceneAnswer } from './obsTally';
@@ -380,82 +382,8 @@ export function channelTitle(s: PlayoutSettings, channel: number): string {
 // without a browser can import them; it is re-exported here for the callers of this module.
 export { slotAddress, outputSlotRefusal } from './playoutSlots';
 
-// ---------------------------------------------------------------------------------------------
-// Local Network Access
-// ---------------------------------------------------------------------------------------------
-
-export type PermissionState = 'granted' | 'prompt' | 'denied' | 'unknown';
-
-/**
- * The permission's name, newest first. The Bridge is on LOOPBACK, and both Chrome (since it split
- * the gate in two) and Firefox (153+) call that half `loopback-network`; older Chromes know only
- * the single `local-network-access`. A name a browser does not know makes `query` throw, so each
- * is tried in turn.
- */
-const PERMISSION_NAMES = ['loopback-network', 'local-network-access'] as const;
-
-/** The browsers expose the gate as an ordinary permission, so a surface can say what stands in
- *  the way BEFORE making a call that would otherwise hang. A browser that knows none of the
- *  names answers 'unknown', which is the honest answer for it. */
-export async function localNetworkPermission(): Promise<PermissionState> {
-  const q = navigator.permissions as unknown as {
-    query(d: { name: string }): Promise<{ state: PermissionState }>;
-  } | undefined;
-  for (const name of PERMISSION_NAMES) {
-    try {
-      const status = await q!.query({ name });
-      return status.state;
-    } catch {
-      // Not a name this browser knows; try the next one.
-    }
-  }
-  return 'unknown';
-}
-
-/** Firefox, by its user agent. Only used to word a sentence: Firefox names the prompt
- *  differently, and on a profile that forgets site settings it asks again per tab. */
-export function isFirefox(userAgent = navigator.userAgent): boolean {
-  return /\bFirefox\//.test(userAgent) && !/\bSeamonkey\//i.test(userAgent);
-}
-
-/** Safari, by its user agent: the one engine that refuses a secure page reaching loopback with
- *  no permission to grant. Every Chromium and Firefox UA also says "Safari", hence the rest. */
-export function isSafari(userAgent = navigator.userAgent): boolean {
-  return /\bSafari\//.test(userAgent) && !/\b(Chrome|Chromium|CriOS|Edg|EdgiOS|FxiOS|Firefox|OPR)\//.test(userAgent);
-}
-
-/**
- * A loopback or LAN hostname. Every branch is ANCHORED at both ends on purpose: a prefix match
- * would read `localhost.evil.example` and `10.0.0.1.evil.example` - both ordinary public names -
- * as local, and then quietly withhold the one diagnosis that would have explained the failure.
- */
-function isPrivateHostname(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return true;
-  return (
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
-    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
-    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
-    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host) ||
-    /^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)
-  );
-}
-
-/**
- * Whether the permission can even be the problem here. Measured: a page already on a loopback
- * or LAN address reaches a loopback Bridge with nothing granted, so offering that diagnosis
- * there would be a lie. Only a PUBLIC origin (the hosted studio) is gated.
- */
-export function localNetworkGateApplies(pageOrigin: string, bridgeUrl: string): boolean {
-  try {
-    const page = new URL(pageOrigin);
-    const bridge = new URL(bridgeUrl);
-    if (!isPrivateHostname(bridge.hostname)) return false; // the Bridge is not on a local address
-    return !isPrivateHostname(page.hostname);
-  } catch {
-    return false;
-  }
-}
+// What stands between a page and a program on this computer (./localNetwork.ts), for this module's users.
+export { isFirefox, isSafari, localNetworkGateApplies, localNetworkPermission } from './localNetwork';
 
 // ---------------------------------------------------------------------------------------------
 // Talking to the Bridge
@@ -489,6 +417,9 @@ export interface PlayoutResult {
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
+  /** In Safari: its small window is what did not answer (./bridgeWindow.ts), so this says nothing of the
+   *  Bridge or of any server. */
+  noWindow?: true;
   /** A named CasparCG Out was not sent: something else plays on the slot now. */
   replaced?: true;
   /** When a CasparCG or OBS action left this page, for the order of late answers (./answerOrder.ts). */
@@ -610,8 +541,11 @@ function hasOnlyPayloadFields(body: BridgeReply, allowed: readonly BridgePayload
 
 type Call =
   | { http: number; body: BridgeReply; bodyKind: 'empty' | 'null' | 'object' | 'invalid' }
-  | { timedOut: true }
-  | { networkError: string };
+  // `unknown`: Safari's window took the request and nothing says what became of it. `windowGone`: because
+  // the window itself is gone or stuck, which says nothing of the Bridge.
+  | { timedOut: true; unknown?: true; windowGone?: boolean }
+  // `unsent`: it never left this page (./bridgeWindow.ts).
+  | { networkError: string; unsent?: true };
 
 /** JSON.parse checks the grammar but discards earlier copies of a repeated member.
  * Walk the original tokens, keeping a separate name set for each open object. */
@@ -646,8 +580,16 @@ function hasUniqueJsonMembers(text: string): boolean {
 
 /** THE ONE DOOR TO THE BRIDGE, and so to equipment, chosen once as the page loads: an ordinary page's
  *  is `fetch` itself, looked up at the call; a practice page's is the pretend Bridge
- *  (docs/work-specs/practice-run/spec.md Q2). */
+ *  (docs/work-specs/practice-run/spec.md Q2). An ordinary page in Safari may need the small window
+ *  instead (./bridgeWindow.ts), which `callBridge` asks first. */
 const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practised === null ? (url, init) => fetch(url, init) : (url, init) => pretendBridge(url, init);
+
+/** The window failed, whatever its state is by the time that is asked. */
+const windowFailed = (call: Call) => ('networkError' in call && call.unsent) || ('timedOut' in call && call.windowGone);
+
+/** An action that never left this page: said as that, whatever `/health` says a moment later. */
+const notSent = (bridgeUrl: string, call: Call): PlayoutResult | null =>
+  ('networkError' in call && call.unsent ? { state: 'permission', noWindow: true, detail: `Not sent. ${windowProblem(bridgeUrl) ?? 'The NoaCG Bridge window was too slow. Try again.'}` } : null);
 
 async function callBridge(
   bridgeUrl: string,
@@ -672,7 +614,8 @@ async function callBridge(
     // running for another deployment.
     const headers: Record<string, string> = body ? { 'content-type': 'application/json' } : {};
     if (token) headers.authorization = `Bearer ${token}`;
-    const response = await bridgeDoor(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
+    const url = `${bridgeUrl.replace(/\/+$/, '')}${path}`;
+    const init: RequestInit = {
       method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -680,7 +623,9 @@ async function callBridge(
       // Never send cookies to a local process; the token is the whole credential.
       credentials: 'omit',
       cache: 'no-store',
-    });
+    };
+    const byWindow = mayNeedBridgeWindow(url) && (await bridgeWindowNeeded(url));
+    const response = await (byWindow ? bridgeWindowAt(url).request(url, init) : bridgeDoor(url, init));
     const http = response.status;
     try {
       const bytes = await response.arrayBuffer();
@@ -706,6 +651,8 @@ async function callBridge(
       return { http, body: {}, bodyKind: 'invalid' };
     }
   } catch (e) {
+    if (e instanceof WindowNotSent) return { networkError: e.message, unsent: true };
+    if (e instanceof WindowSilent) return { timedOut: true, unknown: true, windowGone: !e.started };
     if (controller.signal.aborted) return { timedOut: true };
     return { networkError: e instanceof Error ? e.message : String(e) };
   } finally {
@@ -797,13 +744,9 @@ async function unreachableBridge(bridgeUrl: string, health: Call): Promise<Playo
   if (gated && (permission === 'denied' || permission === 'prompt')) {
     return { state: 'permission', detail: permissionSentence(permission) };
   }
-  if (gated && permission === 'unknown' && isSafari()) {
-    return {
-      state: 'permission',
-      detail:
-        'Safari does not let a secure page reach a program on your own computer, and offers no permission to grant. Use Chrome, Edge or Firefox here, or air the production from a terminal with `noacg caspar play`.',
-    };
-  }
+  // Safari's way in is the small window. With that open, the Bridge itself is what does not answer.
+  const window_ = gated && permission === 'unknown' && mayNeedBridgeWindow(bridgeUrl) ? windowProblem(bridgeUrl) : null;
+  if (window_ || windowFailed(health)) return { state: 'permission', noWindow: true, detail: window_ ?? 'Connecting to the NoaCG Bridge window…' };
   // Past the permission check, so a hang here is the Bridge's silence and not a waiting prompt.
   if ('timedOut' in health) return noBridge(`No answer from ${bridgeUrl}.`);
   return noBridge(`Could not reach ${bridgeUrl}.`);
@@ -828,10 +771,10 @@ type PlayoutReply = { result: PlayoutResult; body?: BridgeReply; refused?: strin
 /** A Bridge reply, whichever hop it names, as one sentence with a state. */
 function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}:${settings.amcpPort}`): PlayoutReply {
   if ('timedOut' in call) {
-    return { result: { state: 'server', detail: `${at} did not answer in time.` } };
+    return { result: { state: 'server', detail: `${at} did not answer in time.`, ...(call.windowGone ? { noWindow: true as const } : {}) } };
   }
   if ('networkError' in call) {
-    return { result: { state: 'bridge', detail: `NoaCG Bridge stopped answering: ${call.networkError}` } };
+    return { result: notSent(settings.agentUrl, call) ?? { state: 'bridge', detail: `NoaCG Bridge stopped answering: ${call.networkError}` } };
   }
   const { http, body } = call;
   if (http === 401) return { result: { state: 'token', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again from the link the Bridge prints.' } };
@@ -934,18 +877,22 @@ async function throughBridge(
     hop === 'list' ? LIST_TIMEOUT_MS : ACT_TIMEOUT_MS,
     settings.agentToken,
   );
+  const stayed = notSent(settings.agentUrl, call);
+  if (stayed) return { result: stayed };
   // The Bridge had the action and did not answer within the page's wait: it is still working on
   // it, so it may happen yet. Said so, as the Bridge says it of a server that did not answer.
+  const unclear: PlayoutResult = { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.', uncertain: true };
   if (path === '/act' && 'timedOut' in call) {
-    // Unless it no longer answers at all, which is said as before.
-    const now = known ? await probeBridge(settings.agentUrl) : null;
-    if (now?.unreachable) return { result: now.unreachable };
-    return { result: { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.', uncertain: true } };
+    // Unless it no longer answers at all, which is said as before. Safari's window can be what is gone,
+    // and the Bridge at work.
+    const now = known && !call.unknown ? await probeBridge(settings.agentUrl) : null;
+    if (now?.unreachable && !now.unreachable.noWindow) return { result: now.unreachable };
+    return { result: unclear };
   }
   if (known && !('http' in call)) {
     // Not reached: say why in the words the health request has, as when it went first.
     const now = await probeBridge(settings.agentUrl);
-    if (now.unreachable) return { result: now.unreachable };
+    if (now.unreachable) return { result: path === '/act' && now.unreachable.noWindow ? unclear : now.unreachable };
   }
   const reply = readReply(settings, call);
   return reply.result.state === 'ok' ? { ...reply, result: { ...reply.result, features } } : reply;
@@ -1025,7 +972,7 @@ async function ownRoute(settings: PlayoutSettings, path: '/servers' | '/studio' 
   // Past `/health`, so no permission prompt can be holding it open: a file read, answered at once.
   const call = await callBridge(settings.agentUrl, path, body, STATE_TIMEOUT_MS, settings.agentToken);
   if (!('http' in call)) {
-    return { failed: { state: 'bridge', detail: 'timedOut' in call ? `NoaCG Bridge did not answer on ${settings.agentUrl}.` : `NoaCG Bridge stopped answering: ${call.networkError}` } };
+    return { failed: notSent(settings.agentUrl, call) ?? { state: 'bridge', detail: 'timedOut' in call ? `NoaCG Bridge did not answer on ${settings.agentUrl}.` : `NoaCG Bridge stopped answering: ${call.networkError}` } };
   }
   const reply = readReply(settings, call);
   return reply.result.state === 'ok' && reply.body ? { body: reply.body } : { failed: reply.result };
@@ -1213,7 +1160,7 @@ export async function pairingLinkForAnotherBrowser(settings: PlayoutSettings): P
   let port: number;
   try { port = Number(new URL(settings.agentUrl).port); } catch { port = 0; }
   if (typeof asked.body.code !== 'string' || !port) return { unavailable: `NoaCG Bridge on ${settings.agentUrl} made no link.` };
-  return bridgePairLink(window.location.origin, port, asked.body.code);
+  return bridgePairLink(window.location.origin, port, asked.body.code, asked.features.includes('window'));
 }
 
 /** A server as a person writes it: the host alone on CasparCG's own port, host:port otherwise. */
@@ -1403,6 +1350,8 @@ export async function sendOsc(settings: Pick<PlayoutSettings, 'agentUrl' | 'agen
     // Once the request has left, only an answer the Bridge actually gave can say "not sent": a lost
     // connection, a timeout or an unreadable reply may follow a datagram that already went out.
     const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the desk.' } as const;
+    const stayed = notSent(settings.agentUrl, call);
+    if (stayed) return { state: 'no-bridge', detail: stayed.detail };
     if ('timedOut' in call || 'networkError' in call) {
       // The next send asks /health again first, so a Bridge that went away is named then.
       currentBridges.delete(settings.agentUrl);
@@ -1446,6 +1395,8 @@ export async function sendHttp(settings: Pick<PlayoutSettings, 'agentUrl' | 'age
     if (!probed.features.includes('http')) return { state: 'no-bridge', detail: 'This NoaCG Bridge is too old to send HTTP cues. Download the current NoaCG Bridge.' };
     const call = await callBridge(settings.agentUrl, '/http', { ...request }, HTTP_CUE_TIMEOUT_MS, settings.agentToken);
     const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the device.' } as const;
+    const stayed = notSent(settings.agentUrl, call);
+    if (stayed) return { state: 'no-bridge', detail: stayed.detail };
     if ('timedOut' in call || 'networkError' in call) {
       currentBridges.delete(settings.agentUrl);
       return uncertain;
@@ -1493,6 +1444,8 @@ async function sendCue(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'
     if (!probed.features.includes(kind)) return { state: 'no-bridge', detail: cannotSend(kind) };
     const call = await callBridge(settings.agentUrl, route, request, timeoutMs, settings.agentToken);
     const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the device.' } as const;
+    const stayed = notSent(settings.agentUrl, call);
+    if (stayed) return { state: 'no-bridge', detail: stayed.detail };
     if ('timedOut' in call || 'networkError' in call) {
       currentBridges.delete(settings.agentUrl);
       return uncertain;
@@ -2366,7 +2319,7 @@ export async function actObs(settings: PlayoutSettings, slot: ObsSlot, verb: 'ta
   const answered = noteSendStarted();
   try {
     const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
-    return readObsReply(settings, call, '/act').result;
+    return notSent(settings.agentUrl, call) ?? readObsReply(settings, call, '/act').result;
   } finally {
     answered();
   }
@@ -2437,9 +2390,11 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
     const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
     // No answer may mean it is still working on it, unless the Bridge no longer answers at all:
     // then it is said as not reached, as a CasparCG action is (`throughBridge`).
-    if (!('http' in call)) {
+    const stayed = notSent(settings.agentUrl, call);
+    if (stayed) return { ...stayed, sent };
+    if (!('http' in call) && !('timedOut' in call && call.unknown)) {
       const { unreachable } = await probeHealth(settings.agentUrl);
-      if (unreachable) return { ...unreachable, sent };
+      if (unreachable && !unreachable.noWindow) return { ...unreachable, sent };
     }
     return { ...readObsReply(settings, call, '/act').result, sent };
   } finally {
@@ -2477,6 +2432,8 @@ export async function actOgraf(settings: PlayoutSettings, server: string, action
     const why = stopped();
     if (why) return { state: 'config', detail: why };
     const call = await callBridge(settings.agentUrl, '/act', { target: ografTarget(server), action }, ACT_TIMEOUT_MS, settings.agentToken);
+    const stayed = notSent(settings.agentUrl, call);
+    if (stayed) return stayed;
     if (!('http' in call)) return ografUnclear('NoaCG Bridge did not answer in time. Look at the output before trying again.');
     if (call.http === 401 || call.http === 403) return readReply(settings, call).result;
     if (call.bodyKind !== 'object') return ografUnclear();
@@ -2645,8 +2602,8 @@ export async function readOgrafGraphic(settings: PlayoutSettings, name: string):
 
 /** The pairing link on `origin`: what NoaCG Bridge prints and opens (`pairingUrl` in its command),
  *  what a paired page hands another browser, and what `parseBridgePair` reads. */
-export function bridgePairLink(origin: string, port: number, code: string): string {
-  return `${origin}/app?bridge=${port}&code=${encodeURIComponent(code)}`;
+export function bridgePairLink(origin: string, port: number, code: string, hasWindow = false): string {
+  return `${origin}/app?bridge=${port}&code=${encodeURIComponent(code)}${hasWindow ? '&window=1' : ''}`;
 }
 
 /** `/app?bridge=<port>&code=<code>` - the link NoaCG Bridge prints and opens. */
@@ -2655,6 +2612,8 @@ export function isBridgePairUrl(params: URLSearchParams): boolean {
 }
 
 export interface BridgePairRequest {
+  /** This Bridge has the small window Safari needs. */
+  window: boolean;
   port: number;
   code: string;
 }
@@ -2665,7 +2624,7 @@ export function parseBridgePair(params: URLSearchParams): BridgePairRequest | nu
   if (!Number.isInteger(port) || port < 1024 || port > 65535) return null;
   const code = params.get('code') ?? '';
   if (!/^[0-9a-f]{16,64}$/.test(code)) return null;
-  return { port, code };
+  return { port, code, window: params.get('window') === '1' };
 }
 
 /** Exchange the one-time code for the token and remember both. The Bridge is always on

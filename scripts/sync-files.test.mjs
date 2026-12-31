@@ -4,6 +4,8 @@
 // pictures and fonts are in most of it. Each is asked for once, a few at a time, and fills every record
 // that uses it, from the bodies already fetched. What must hold beside the speed: a file that could not
 // be read never reads as blank, a record is never written unfinished, and only its own pull waits.
+//
+// THE RECORDS THEMSELVES come in batches, a few at once (#5218), and one the answer lacks is owed (#5219).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -175,7 +177,7 @@ function engine() {
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
   };
   vm.runInNewContext(compiled, {
-    exports, Date, JSON, Error,
+    exports, Date, JSON, Error, AbortController,
     require: (name) => stubs[name],
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
   });
@@ -320,4 +322,134 @@ test('a sound this device has is not fetched; a missing one is, and one that is 
   const [{ body }] = await rehydrateMany([{ sounds: [{ ...here, storageKey: 'u/goal' }, sound('a'), sound('b')] }], b.download, stopsRead, noTurn);
   assert.deepEqual(b.asked.sort(), ['u/audio-a', 'u/audio-b']);
   assert.deepEqual(body.sounds.map((s) => s.storageKey), ['u/goal', 'u/audio-a', 'u/audio-b']);
+});
+
+// ── The batches of records ──────────────────────────────────────────────────────────────────────
+
+/** A cloud that lists summaries and answers each batch when `answer(n, signal)` settles. An ended
+ *  request fails like the library's own. */
+function batched(records, answer = () => later(), extra = {}) {
+  const b = { asked: [], now: 0, most: 0, ended: 0 };
+  const remote = side(records, {
+    stoppedAnswering: stopsRead,
+    list: async (kind) => [...remote.all.values()].filter((r) => r.kind === kind)
+      .map((r) => ({ ...r, body: { updatedAt: r.updatedAt, deleted: r.deleted }, summary: true })),
+    getMany: async (kind, ids, signal) => {
+      const n = b.asked.push({ kind, ids }) - 1;
+      b.now += 1;
+      b.most = Math.max(b.most, b.now);
+      try {
+        await Promise.race([answer(n), new Promise((_, reject) => signal.addEventListener('abort', () => { b.ended += 1; reject(new Error('AbortError')); }))]);
+        return ids.map((id) => [...remote.all.values()].find((r) => r.kind === kind && r.id === id)).filter(Boolean);
+      } finally {
+        b.now -= 1;
+      }
+    },
+    ...extra,
+  });
+  return { b, remote };
+}
+const many = (n, name = 'r') => Array.from({ length: n }, (_, i) => graphic(`${name}${i}`, at(-9)));
+const never = () => new Promise(() => {});
+
+test('records come in batches of twenty of one kind, three at once, and all arrive whichever answers first', async () => {
+  for (const [count, batches] of [[0, 0], [1, 1], [20, 1], [21, 2], [80, 4]]) {
+    const { b, remote } = batched(many(count), (n) => later(10 - n * 2));
+    const local = side([]);
+    const result = await engine().runSync(local, remote);
+    assert.deepEqual([result.pulled, local.all.size, b.asked.length, b.most], [count, count, batches, Math.min(batches, 3)]);
+    assert.deepEqual([...local.all.keys()], [...remote.all.keys()], 'written in the order of the plan');
+  }
+});
+
+test('one id under two kinds is two records, each asked for with its own kind', async () => {
+  const wrote = [];
+  const { b, remote } = batched([]);
+  remote.all.set('1', graphic('x', at(-9)));
+  remote.all.set('2', { ...graphic('x', at(-9), { name: 'the look' }), kind: 'look' });
+  await engine().runSync(side([], { put: async (r) => { wrote.push([r.kind, r.body.name]); } }), remote);
+  assert.deepEqual(b.asked.map((a) => a.kind).sort(), ['graphic', 'look']);
+  assert.deepEqual(wrote.sort(), [['graphic', 'x'], ['look', 'the look']]);
+});
+
+test('a batch that fails fails the pass with its own error: nothing written, the others ended, no more asked, and the next pass brings all', { timeout: 20_000 }, async () => {
+  for (const bad of [0, 3, 5]) {
+    const e = engine();
+    let broken = true;
+    const { b, remote } = batched(many(120), async (n) => { await later(); if (broken && n === bad) throw new Error('503'); if (broken && n > bad) await never(); });
+    const local = side([]);
+    await assert.rejects(e.runSync(local, remote), /^Error: 503$/);
+    assert.deepEqual([local.all.size, e.meta().lastSyncedAt, b.now], [0, undefined, 0], `batch ${bad}`);
+    const asked = b.asked.length;
+    assert.ok(asked <= bad + 3);
+    // Started at once: nothing of the failed pass is on its way beside it.
+    broken = false;
+    b.most = 0;
+    assert.equal((await e.runSync(local, remote)).pulled, 120);
+    assert.deepEqual([b.asked.length - asked, b.most], [6, 3]);
+  }
+});
+
+test('after a batch nobody answered this page asks for one at a time, and after no other failure', async () => {
+  for (const [message, atOnce] of [[NO_ANSWER, 1], ['503', 3]]) {
+    const e = engine();
+    let broken = true;
+    const { b, remote } = batched(many(80), async (n) => { await later(); if (broken && n === 1) throw new Error(message); });
+    const local = side([]);
+    await assert.rejects(e.runSync(local, remote), (error) => error.message === message);
+    broken = false;
+    b.most = 0;
+    assert.equal((await e.runSync(local, remote)).pulled, 80);
+    assert.equal(b.most, atOnce, message);
+  }
+});
+
+test('a listed record the answer lacks is owed, the others arrive, and one that is gone is owed no more', async () => {
+  const e = engine();
+  const { remote } = batched(many(3));
+  const { getMany } = remote;
+  remote.getMany = async (...asked) => (await getMany(...asked)).filter((r) => r.id !== 'r1');
+  const local = side([]);
+  const result = await e.runSync(local, remote);
+  assert.deepEqual([...local.all.keys()], ['r0', 'r2']);
+  assert.equal(result.failures.length, 1);
+  assert.deepEqual(e.meta().pendingPull, ['graphic:r1']);
+  remote.all.delete('r1');
+  assert.equal((await e.runSync(local, remote)).failures.length, 0);
+  assert.deepEqual(e.meta().pendingPull ?? [], []);
+});
+
+test('a graphic changed on both sides, with an answer that came back empty: neither edit is lost (#5219)', async () => {
+  const e = engine();
+  const local = side([graphic('g', at(-60))]);
+  const { remote } = batched([graphic('g', at(-60))]);
+  await e.runSync(local, remote);
+  remote.all.set('g', graphic('g', at(1), { name: 'theirs' }));
+  local.all.set('g', graphic('g', at(2), { name: 'mine' }));
+  const { getMany } = remote;
+  remote.getMany = async () => [];
+  const lapsed = await e.runSync(local, remote);
+  assert.deepEqual([lapsed.conflicts, lapsed.pushed, local.all.size, remote.all.get('g').body.name], [0, 0, 1, 'theirs']);
+  remote.getMany = getMany;
+  assert.equal((await e.runSync(local, remote)).conflicts, 1);
+  assert.deepEqual([...local.all.values()].map((r) => r.body.name).sort(), ['mine (conflicted copy)', 'theirs']);
+  assert.equal(remote.all.get('g').body.name, 'theirs');
+});
+
+test('an edit made here, or a change of account, while batches are on their way is never written over', async () => {
+  for (const change of ['edit', 'account']) {
+    const e = engine();
+    const local = side([graphic('r25', at(-60))]);
+    const { remote } = batched(many(45), async (n) => {
+      await later();
+      if (n !== 2) return;
+      if (change === 'edit') local.all.set('r25', graphic('r25', at(3), { name: 'made here' }));
+      else e.account.key = 'somebody else';
+    });
+    const pass = e.runSync(local, remote);
+    if (change === 'account') await assert.rejects(pass, /account changed/i);
+    else await pass;
+    assert.equal(local.all.get('r25').body.name, change === 'edit' ? 'made here' : 'r25');
+    if (change === 'account') assert.equal(local.all.size, 1);
+  }
 });

@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { MAX_EXPECTED_OUTPUTS, TONE_DOT, type OutputLine, type ReadyTone } from '../../control/readiness';
 import type { StatusCheck } from '../../control/playoutStatus';
-import { bridgePaired, obsOutputIo, obsSourceName, type PlayoutSettings } from '../../control/playoutLink';
+import { bridgePaired, loadPlayoutSettings, obsOutputIo, obsSourceName, type PlayoutSettings } from '../../control/playoutLink';
 import { createObsOutput, obsOutputsSeen, obsOutputView, type ObsOutput, type ObsOutputState, type OutputsHeard } from '../../control/obsOutput';
 import { storePart } from '../../control/storePart';
 import { useStorePart } from './useStorePart';
+import BridgeWindow from '../BridgeWindow';
 import { observeVmixOutput, readVmixOutput, sameVmixOutputSetup, type VmixManualOutputCommand, type VmixOutputReading, type VmixReplace } from '../../control/vmixSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../../downloads/links';
 import { obsWords, type SceneRow } from '../../control/obsSceneRows';
@@ -338,8 +339,10 @@ export function BridgeSection({ vmixOn, casparOn, obsOutput, obsScenesOn, obsSce
       onObsScenes(on);
     }
   };
+  const bridge = loadPlayoutSettings();
   return (
     <Section testId="playout-panel-bridge">
+      {bridgePaired(bridge) && <BridgeWindow address={bridge.agentUrl} className="pd-pp-row" />}
       <div className="pd-pp-switches">
         <BridgeSwitch label="vMix via Bridge" testId="vmix-switch" on={vmixOn} locked={locked} onToggle={onVmix} />
         <BridgeSwitch label="CasparCG via Bridge" testId="caspar-switch" on={casparOn} locked={locked} onToggle={onCaspar} />

@@ -227,6 +227,17 @@ test('a length the pretend server told is drawn, and fills only what the show do
   assert.deepEqual(practisedItems(items, layer.part.get()), [{ ...items[0], mediaKind: 'movie', frames: 500, fps: 50 }, items[1]]);
 });
 
+test('a practice page in Safari needs no window to the Bridge, and an ordinary one does', () => {
+  const needs = (practice) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    globalThis.window = { ${practice ? "__noacgPractice: Object.freeze({ production: 'one' })," : ''} addEventListener() {}, location: { protocol: 'https:', origin: 'https://noacg.studio' } };
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.2 Safari/605.1.15' } });
+    await import('./scripts/lib/tsResolve.mjs');
+    const { mayNeedBridgeWindow } = await import('./src/control/bridgeWindow.ts');
+    console.log(mayNeedBridgeWindow('http://127.0.0.1:8899'));
+  `], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim().split('\n').at(-1);
+  assert.deepEqual([needs(true), needs(false)], ['false', 'true']);
+});
+
 // ── The door ────────────────────────────────────────────────────────────────────────────────────
 
 const read = (file) => {
@@ -264,6 +275,7 @@ test('only named modules know a local address or open a socket', () => {
   onlyThese(using(/127\.0\.0\.1|localhost/), {
     'src/components/PlayoutSettingsPanel.tsx': 'the examples in the address boxes',
     'src/components/home/CompanionCueEditor.tsx': 'the help text',
+    'src/control/localNetwork.ts': 'tells whether an address is a local one, and reaches none',
     'src/control/playoutLink.ts': 'the Bridge\'s own address and pairing, behind the door',
     'src/control/practiceList.ts': 'the word, so that it does not count as a name to look up',
     'src/control/practiceSeal.ts': 'the start check',
@@ -281,6 +293,8 @@ test('only callBridge reaches the Bridge, and only an ordinary page\'s door is f
   assert.equal(fetches.length, 1, 'playoutLink.ts makes one request, in the door');
   assert.match(fetches[0], /^const bridgeDoor.* = practised === null \? \(url, init\) => fetch\(url, init\) : \(url, init\) => pretendBridge\(url, init\);$/);
   assert.equal(link.filter((line) => /\bbridgeDoor\(/.test(line)).length, 1, 'and goes through it in one place');
+  const byWindow = page.filter((file) => file !== 'src/control/bridgeWindow.ts').flatMap((file) => code(file).filter((line) => /\bbridgeWindowAt\([^)]*\)\.request\(/.test(line)).map((line) => `${file}: ${line.trim()}`));
+  assert.deepEqual(byWindow, ['src/control/playoutLink.ts: const response = await (byWindow ? bridgeWindowAt(url).request(url, init) : bridgeDoor(url, init));'], 'Safari\'s window carries requests from the same place alone');
   const both = page.filter((file) => file !== 'src/control/playoutLink.ts' && /\bagentToken\b/.test(code(file).join('\n')) && /\bfetch\b/.test(code(file).join('\n')));
   assert.deepEqual(both, ['src/components/home/ProductionPage.tsx'], 'a module that holds the pairing makes no request of its own');
   assert.deepEqual(code(both[0]).filter((line) => /\bfetch\(/.test(line)).map((line) => line.trim()), ['fetch: (url, init) => fetch(url, init),'], 'but the page\'s one, for the reader of data sources');
@@ -319,6 +333,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/components/home/useSignInBring.ts': ACCOUNT,
     'src/components/home/useSignInCarry.ts': ACCOUNT,
     'src/control/audioJobs.ts': FILES,
+    'src/control/bridgeWindow.ts': 'whether this tab had Safari\'s window to the Bridge, which a practice never needs',
     'src/control/fileHandles.ts': FILES,
     'src/control/playoutLink.ts': 'the studio\'s settings, read and never written in practice',
     'src/control/realtimeControl.ts': PUBLISHED,

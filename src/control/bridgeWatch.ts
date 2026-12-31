@@ -142,6 +142,10 @@ export interface BridgeWatchIo {
   onHidden: (run: () => void) => () => void;
   /** The tab is out of view now. */
   hidden: () => boolean;
+  /** This tab reaches no Bridge at all, whatever the Bridge does: in Safari, without its small window
+   *  (./bridgeWindow.ts); and `changed` at each change of that. */
+  cutOff?: () => boolean;
+  onCutOff?: (changed: () => void) => () => void;
 }
 
 /** A Load this browser made: the slot (control/playoutStatus.ts `casparOutputTarget`), its stamp,
@@ -432,7 +436,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     lead = null;
   };
   const followLead = (target: string) => {
-    if (!armedFor(target) || !showId) return dropLead();
+    // A tab that reaches no Bridge leaves the reload to one that does.
+    if (!armedFor(target) || !showId || io.cutOff?.()) return dropLead();
     // Still waiting, in view, at each reading, lost or not (one comes on coming into view): tell
     // the holder again, as it may have been busy, or a tab queued ahead may hold it now.
     if (lead) {
@@ -483,6 +488,10 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const stopHidden = io.onHidden(() => {
     if (reloads.inFlight) handOver = true;
     else handLeadOver();
+  });
+  const stopCutOff = io.onCutOff?.(() => {
+    if (reloads.inFlight) handOver = true;
+    else if (inputs) followLead(inputs.casparTarget);
   });
   /** The server or the Bridge stopped answering, or the slot could not be read, since the slot last
    *  held ours: only then is an empty slot a restart, not another browser's Unload or a client's
@@ -570,8 +579,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     const off = io.subscribeTargetStatus(settings, (result) => {
       if (!live || (vmix && vmixPairing(io.loadSettings()) !== target)) return;
       if (!vmix) {
-        if (result.state !== 'ok') sawOutage();
-        else answered = true;
+        if (result.state === 'ok') answered = true;
+        else if (!result.noWindow && !io.cutOff?.()) sawOutage();
       }
       writeBridge(session, { status: result });
       follow();
@@ -629,7 +638,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
             settle(
               r.reply
                 ? { holds: slotHolds(layer, i.outputSlug) }
-                : { holds: 'failed', detail: r.result.detail },
+                : { holds: 'failed', detail: r.result.detail, ...(r.result.noWindow ? { noWindow: true as const } : {}) },
               !!r.reply && isVacant(layer),
               before,
               r.reply?.link,
@@ -658,7 +667,9 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   /** What any reading of the slot says about owning it, the watch's own and the one right before a
    *  reload alike: true when the layer is vacant and a reload may be weighed. */
   const observe = (reading: SlotReading, vacant: boolean, before: Before, link: string | undefined): boolean => {
-    if (reading.holds === 'failed') sawOutage();
+    // A tab that reaches no Bridge has seen nothing of the server. Noted as an outage, the next CLEAR
+    // would read as a restart, in every tab (#5250).
+    if (reading.holds === 'failed' && !reading.noWindow && !io.cutOff?.()) sawOutage();
     // Emptied on another link: the server restarted, whether or not a poll saw it gone.
     if (reading.holds === 'empty' && vacant && restarted(before, link)) sawOutage();
     if (reading.holds === 'ours') {
@@ -1147,6 +1158,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       if (reloads.inFlight && sending) void sending.finally(() => held?.release());
       else held?.release();
       stopHidden();
+      stopCutOff?.();
       stopPairing?.();
       for (const poll of [status, slot, files, pending, state, obs, ograf]) poll.end();
     },
