@@ -18,6 +18,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { dropSvg, intoExistingProduction, intoProduction, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { evaluateInPage } from './_evaluate';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 
@@ -1277,6 +1278,7 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
   const errors = watchErrors(page);
+  await armStorageFailure(page);
   await seedSettings(page);
   const fake = await fakeBridge(page, { features: ['state', 'playback', 'osc'] });
   await page.goto('/app');
@@ -1319,11 +1321,24 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
   await page.getByTestId('cue-label').fill('Red wash');
   await expect(button('Red wash')).toBeVisible();
 
-  // ── Undo with the name just typed, and Redo brings it back with it ──
-  await page.getByTestId('dashboard-undo').click();
-  await expect.poll(saved).toMatchObject({ cues: [], buttons: 0 });
-  await page.getByTestId('dashboard-redo').click();
+  // ── Undo with the name just typed, and Redo brings it back with it, also after the browser refused each one ──
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*'] });
+  await settleDurableWrites(page);
+  for (const [step, before, after] of [['undo', ['Red wash*'], []], ['redo', [], ['Red wash*']]] as const) {
+    await fillStorage(page);
+    await page.getByTestId(`dashboard-${step}`).click();
+    await expect(note).toContainText('The dashboard was not saved');
+    await expect.poll(saved).toMatchObject({ cues: before, buttons: before.length });
+    await freeStorage(page);
+    await page.getByTestId(`dashboard-${step}`).click();
+    await expect.poll(saved).toMatchObject({ cues: after, buttons: after.length });
+  }
+  await settleDurableWrites(page);
+  await fillStorage(page);
+  await page.getByTestId('new-button-osc').click();
+  await expect(note).toContainText('The button was not saved');
   await expect.poll(saved).toMatchObject({ cues: ['Red wash*'], buttons: 1 });
+  await freeStorage(page);
   await expect(page.getByTestId('rundown-note')).toHaveCount(0);
 
   // ── A graphic too; on air, its cue stays when the button is taken back ──
