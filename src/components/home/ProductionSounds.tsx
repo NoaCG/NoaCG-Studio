@@ -47,6 +47,13 @@ export default function ProductionSounds({ template, config, assets: shared, vis
   const assets = [...new Map([...shared,...(invalid ? [] : config?.assets ?? [])].filter(isSoundAssetRef).map(a=>[a.hash,a])).values()];
   const key = adding ? trigger : editing;
   const target = targets.find(t=>t.key === key), existing = adding ? undefined : bindings[key];
+  // The open settings follow the attachment when an Undo or another page changes it.
+  const stored = existing && JSON.stringify([existing.mode,existing.levelDb,existing.enabled]);
+  useEffect(() => {
+    if (!stored) return;
+    const [mode,levelDb,enabled] = JSON.parse(stored) as [GraphicSoundBinding['mode'],number,boolean];
+    setMode(mode); setLevel(levelDb); setLevelText(String(levelDb)); setEnabled(enabled);
+  }, [stored]);
   const legacy = template.assets.filter(a=>isAudioAsset(a.path) && !a.audio);
   const select = (key: string, add: boolean) => {
     stop(); setError(''); setAdding(add); setEditing(add ? '' : key); setTrigger(key); setAssetHash('');
