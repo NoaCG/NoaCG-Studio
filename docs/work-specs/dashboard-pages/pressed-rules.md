@@ -32,7 +32,7 @@ The owner's rule: a cue made for a button is a normal cue that everybody sees in
 ## P3. What still takes it
 
 - Its own Take after it was selected, its button, its shortcut, a panel key or a pin of that very cue, and an agent's take of it. All as today, with every check that they have.
-- It takes nothing after it: its own timed end does its *Out*, never a next cue. A marked clip set to *Play next* is refused with the reason, as a last clip is today. A marked clip in a Play through folder plays alone, on its own place.
+- It takes nothing after it: its own timed end does its *Out*, never a next cue. A marked clip set to *Play next* is refused with the reason, as a last clip is today. A marked clip in a Play through folder plays alone, on its own place, and has no say in which player the folder plays on.
 
 ## P4. Off and counting
 

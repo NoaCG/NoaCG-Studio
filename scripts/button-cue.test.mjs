@@ -250,3 +250,17 @@ test('an OGraf cue comes back with its values under the definition that its grap
   assert.deepEqual(mine, other, 'the same definition as its other cues');
   assert.equal(mine.values.name, 'Ada');
 });
+
+test('a cue put back in the order meets its Play through folder as one that joins it', () => {
+  const on = (id, folderId = 'F') => ({ id, label: id, values: {}, source: 'playout', sourceId: id, folderId });
+  const media = (id, mediaKind, adapter = 'vmix') => ({ ...clip(id), id, mediaKind, adapter });
+  edit((s) => Object.assign(s, {
+    cues: [{ ...on('song'), onlyPressed: true }, on('v1'), { ...on('v2'), onlyPressed: true }],
+    folders: [{ id: 'F', name: 'Reel', mode: 'through' }], playoutItems: [media('song', 'audio'), media('v1', 'movie'), media('v2', 'movie')],
+  }));
+  const marked = () => now().cues.filter((c) => c.onlyPressed).map((c) => c.id);
+  assert.match(m.setOnlyPressed(show.id, ['song'], false).error, /^song plays on the vMix player NoaCG Audio/);
+  assert.deepEqual(marked(), ['song', 'v2'], 'refused, the mark stays');
+  assert.equal(m.setOnlyPressed(show.id, ['v2'], false).error, null);
+  assert.deepEqual(marked(), ['song']);
+});

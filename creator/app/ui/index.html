@@ -135,6 +135,10 @@
   <section id="meanwhile" aria-label="While an agent works"><h3>While an agent works</h3><label><input type="checkbox" id="building">Show an animation on the canvas</label></section>
   <section id="newversions" aria-label="New versions" hidden><h3>New versions</h3><label><input type="checkbox" id="updates">Update Creator automatically</label></section>
 </dialog>
+<dialog id="ownkey" class="small" aria-label="Claude with your API key">
+  <form method="dialog" class="row"><h2>Claude with your API key</h2><span class="space"></span><button class="quiet">Close</button></form>
+  <div class="body"></div>
+</dialog>
 <div id="helps" popover aria-label="Help">
   <button type="button" id="guide">Guide</button>
   <button type="button" id="whatsnew">What’s new</button>
@@ -171,15 +175,17 @@
 <dialog id="privacy" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
   <h3>What leaves this computer</h3>
-  <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity, xAI for Grok. With OpenCode they go to the company behind the model that you choose there, or stay on this computer when the model runs here. So do the files the agent reads, what you add to a message, and pictures of your graphics. Creator adds short notes, for example with the names of the graphics in the project, your house rules, or what was not finished in an earlier chat.</p>
-  <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex, Antigravity, Grok and OpenCode can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. The agent’s own settings can allow it more.</p>
-  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>, <a href="https://x.ai/legal/privacy-policy">xAI</a>, <a href="https://opencode.ai/docs/zen#privacy">OpenCode’s own models</a>. Free models in OpenCode may use what you send to improve themselves.</p>
+  <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity, xAI for Grok, Anthropic for Claude. With OpenCode they go to the company behind the model that you choose there, or stay on this computer when the model runs here. So do the files the agent reads, what you add to a message, and pictures of your graphics. Creator adds short notes, for example with the names of the graphics in the project, your house rules, or what was not finished in an earlier chat.</p>
+  <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex, Antigravity, Grok and OpenCode can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. Except for Claude, the agent’s own settings can allow it more.</p>
+  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>, <a href="https://x.ai/legal/privacy-policy">xAI</a>, <a href="https://code.claude.com/docs/en/data-usage">Anthropic</a>, <a href="https://opencode.ai/docs/zen#privacy">OpenCode’s own models</a>. Free models in OpenCode may use what you send to improve themselves.</p>
+  <p>Claude works only with your own Anthropic API key. Creator sends the key only to Anthropic: to check it when you save it and before each message, and to make your requests. Nothing of your work goes along with the check. On Linux, a command that Claude runs can read the key. Creator gets Claude Code from registry.npmjs.org when you press the button for it.</p>
   <p>If you show a picture or text that Grok itself made, xAI asks for a visible “Created with Grok”. Read more: <a href="https://x.ai/legal/brand-guidelines">xAI’s brand guidelines</a>.</p>
   <p>“Add to Playout” sends your graphics and the rundown, with its texts, values and notes, to NoaCG when you press the button. “Add to my graphics” sends only the graphics.</p>
   <p>The microphone writes what you say into your message. On Windows and Linux, Creator can do this by itself. It asks before it downloads what it needs, about 480 MB, and after that your voice stays on this computer. Creator does not keep the sound. The text goes to the agent when you send the message.</p>
   <p>You can also use your computer’s own dictation. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s, which can send it to Apple.</p>
   <p>Creator also fetches a few things from the internet, such as the news of a new version. The <a href="https://noacg.studio/privacy#creator">Privacy Policy</a> lists them all.</p>
   <h3>What stays on this computer</h3>
+  <p>Your API key for Claude is encrypted in Creator’s own folder. When this computer cannot do that, Creator forgets the key when you close it. “Remove key” deletes it here. At Anthropic it works until you delete it there.</p>
   <p>Your graphics are ordinary files in the folder of the project. Creator keeps your chats, with the model and the level of reasoning that each answer used, a message that you have not sent yet, the steps of undo, your settings and its sign-in to NoaCG Studio in a folder of its own. It collects no statistics.</p>
   <p>Creator also keeps a short log there of its starts, its updates, its faults and when agents worked, with their model and level of reasoning, for when you want to report a problem. It holds no messages, names or files of yours, and Creator never sends it.</p>
   <p>You sign in to an agent in the agent’s own program or in your browser, and to NoaCG Studio in your browser. You never type those passwords in Creator.</p>

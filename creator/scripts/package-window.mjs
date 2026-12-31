@@ -74,6 +74,8 @@ for (const name of windows ? ['koffi', '@koromix/koffi-win32-x64'] : []) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
+// npm brings it along with the adapter.
+fs.rmSync(path.join(app, 'node_modules', '@anthropic-ai'), { recursive: true, force: true });
 refuseNotOurs(path.join(app, 'node_modules'));
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
@@ -107,6 +109,7 @@ if (windows) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   '',
   'To make graphics in a chat, you also need Codex, Antigravity, Grok or OpenCode on this computer, signed in',
   'to your own account. Your messages use that account.',
+  'Or use Claude with your own Anthropic API key. Each message is billed to that key.',
   '',
   'Your projects are ordinary folders in Documents, in "NoaCG Creator".',
   '',
@@ -128,6 +131,7 @@ if (mac) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   '',
   'To make graphics in a chat, you also need Codex, Antigravity, Grok or OpenCode on this Mac, signed in',
   'to your own account. Your messages use that account.',
+  'Or use Claude with your own Anthropic API key. Each message is billed to that key.',
   '',
   'Your projects are ordinary folders in Documents, in "NoaCG Creator". The Mac asks once whether Creator may',
   'use that folder.',

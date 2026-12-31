@@ -18,12 +18,25 @@ export interface BasicsTile {
   layer: number;
   /** One is enough: another press goes to the cue there is, for a second would cover a live score. */
   single?: true;
+  /** Behind "More basics...", and fetched when that is opened. */
+  more?: true;
 }
 
 /** The tiles there are, in the menu's order. */
 export const BASICS: readonly BasicsTile[] = [
   { id: 'name', name: 'Name', layer: 50 },
+  { id: 'title', name: 'Title', layer: 52 },
   { id: 'countdown', name: 'Countdown', layer: 54 },
+  { id: 'timer', name: 'Timer', layer: 56, single: true },
+  { id: 'text', name: 'Text', layer: 42 },
+  { id: 'ticker', name: 'Ticker', layer: 40 },
+  { id: 'score', name: 'Score', layer: 58, single: true },
+  { id: 'corner', name: 'Corner logo', layer: 60 },
+  { id: 'start', name: 'Starting soon', layer: 72 },
+  { id: 'names', name: 'Two names', layer: 48, more: true },
+  { id: 'topic', name: 'Topic', layer: 46, more: true },
+  { id: 'list', name: 'List', layer: 44, more: true },
+  { id: 'end', name: 'Thank you', layer: 70, more: true },
 ];
 
 type Pool = readonly Pick<SavedGraphic, 'id' | 'layer' | 'basics' | 'sceneCopyOf'>[];
