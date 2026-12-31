@@ -4,7 +4,7 @@ The rules of the third step of [the plan](spec.md). The presses keep [their own 
 
 ## B1. Who meets it
 
-Whoever adds it: *Setup*, *Add a dashboard* (`Show.dashboard`). Until then nothing else on the page names it, and nothing else changes. It counts for everybody who works on the production.
+Whoever adds it: *Setup*, *Add a dashboard* (`Show.dashboard`). Until then nothing else on the page names it, and nothing else changes. It counts for everybody who works on the production: a teammate's open page has it within about 15 seconds, the same account's other computer when somebody comes back to its window.
 Every computer stays on the rundown until somebody there presses *Dashboard*. *Turn off the dashboard* takes the switch away on every computer, keeps the pages and sends nothing.
 A computer with the board open keeps it until somebody there leaves it, and says why: no button goes from under a hand. Every other one is on the rundown, also for the next time it is added; one that was shut meanwhile opens where it was. Neither press asks for Publish, except in a tab still open on the version before, which shows *Publish changes* for it until it is reloaded. The item is not offered while editing is paused or in a practice.
 What clips, OGraf servers

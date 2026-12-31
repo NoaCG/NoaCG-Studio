@@ -271,14 +271,19 @@ test('a button on air follows both computers and the output, waits for the log a
   await setup('Turn off the dashboard');
   await expect(page.getByTestId('dashboard')).toHaveCount(0);
   await expect(page.getByTestId('view-dashboard')).toHaveCount(0);
-  await expect(other.getByTestId('production-note')).toContainText('turned off on another screen', { timeout: 30_000 });
+  // One account's other computer reads what changed when somebody comes back to its window, at most every 30 s.
+  const comesBack = async (seen: () => Promise<void>) => expect(async () => {
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await seen();
+  }).toPass({ timeout: 80_000 });
+  await comesBack(() => expect(other.getByTestId('production-note')).toContainText('turned off on another screen', { timeout: 4_000 }));
   await button(other, 'Table 1').click();
   await looks(other, 'Table 1', 'off');
   await other.getByTestId('view-rundown').click();
   await expect(other.getByTestId('view-dashboard')).toHaveCount(0);
   // Added again, the switch comes to the page that is open there, still on the rundown.
   await setup('Add a dashboard');
-  await expect(other.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+  await comesBack(() => expect(other.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true', { timeout: 4_000 }));
   await other.getByTestId('view-dashboard').click();
   await expect(other.getByTestId('dashboard-button')).toHaveCount(buttons);
   expect(sent, 'neither press sends anything').toBe(0);
