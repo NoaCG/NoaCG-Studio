@@ -28,3 +28,5 @@ function basicsRows() {
   while (size > least && box.offsetHeight > 690) { size -= 1; box.style.fontSize = size + 'px'; }
   if (box.offsetHeight > 690) panel.classList.add('is-wide');
 }
+// The rows have 690 and the heading what is left above them.
+function basicsAfter(root) { basicsStay(root.querySelector('.list-top'), 180); }

@@ -116,13 +116,13 @@ export const GRAPHICS = [
     out: [0.42, { '.topic-low': cut(0, 0.22, '0% 0 0 0', '100% 0 0 0'), '.topic-top': closes(0.08, 0.42) }],
   },
   {
-    id: 'list', name: 'List', type: 'infographic', layer: 44, description: 'A heading and up to eight lines, beside the picture',
+    id: 'list', name: 'List', type: 'infographic', layer: 44, tall: true, description: 'A heading and up to eight lines, beside the picture',
     fields: [text('Heading', 'Tonight'), { ftype: 'textarea', title: 'Lines', value: '19.00 | Doors and coffee\n19.30 | Ellen on the new harbour\n20.15 | Questions from the room\n21.00 | Music by The Low Tide' }, behind],
     in: [1, { '.list-top': opens(0, 0.55), '.list-low': cut(0.18, 0.9, '0 0 100% 0', '0 0 0% 0'), '#f0': rises(0.2, 0.75) }],
     out: [0.42, { '.list-low': cut(0, 0.32, '0 0 0% 0', '0 0 100% 0'), '.list-top': closes(0.14, 0.42) }],
   },
   {
-    id: 'corner', name: 'Corner', type: 'bug', layer: 60, description: 'Small mark in the corner, up for the whole show',
+    id: 'corner', name: 'Corner logo', type: 'bug', layer: 60, description: 'Small mark in the corner, up for the whole show',
     fields: [text('Word', 'Live'), text('Text', 'The Harbour Hour'), logo, behind],
     in: [0.7, { '.corner-top': opensLeft(0, 0.4), '.corner-low': opensLeft(0.15, 0.7) }],
     out: [0.35, { '.corner-low': closesLeft(0, 0.28), '.corner-top': closesLeft(0.12, 0.35) }],
@@ -134,14 +134,14 @@ export const GRAPHICS = [
     out: [0.5, { '.title-logo': cut(0, 0.22, '0% 0 0 0', '100% 0 0 0'), '.title-low': closes(0, 0.36), '.title-top': closes(0.1, 0.5) }],
   },
   {
-    id: 'start', name: 'Starting soon', type: 'starting-soon', layer: 72, description: 'Full screen before the show, with a countdown', root: 'starting-soon', runtime: 'countdown',
+    id: 'start', name: 'Starting soon', type: 'starting-soon', layer: 72, tall: true, description: 'Full screen before the show, with a countdown', root: 'starting-soon', runtime: 'countdown',
     fields: [text('Small line', 'Starting soon'), text('Title', 'The Harbour Hour'), { ftype: 'number', title: 'Countdown (minutes)', value: '5' }, logo],
     in: [1.3, { '.starting-soon-box': opens(0, 0.7), '#f0': rises(0.4, 1), '#f1': rises(0.5, 1.2), '.starting-soon-low': moves(0.35, 1.05, 105, 0), '.starting-soon-logo': moves(0.7, 1.3, -105, 0) }, { time: 0.88, call: 'startClock' }],
     out: [0.6, { '.starting-soon-low': moves(0, 0.35, 0, 105), '.starting-soon-logo': moves(0, 0.3, 0, -105), '#f0': moves(0, 0.3, 0, 110), '#f1': moves(0, 0.34, 0, 110), '.starting-soon-box': closesLeft(0.2, 0.6) }, { time: 0, call: 'stopClock' }],
     machine: CLOCK('.starting-soon-clock', 'f2'),
   },
   {
-    id: 'end', name: 'Thank you', type: 'starting-soon', layer: 70, description: 'Full screen after the show',
+    id: 'end', name: 'Thank you', type: 'starting-soon', layer: 70, tall: true, description: 'Full screen after the show',
     fields: [text('Title', 'Thank you for watching'), text('Line below', 'Next time: Thursday at 19.00'), logo],
     in: [1.2, { '.end-box': opens(0, 0.7), '#f0': rises(0.4, 1.1), '.end-low': moves(0.35, 1.05, 105, 0), '#f1': rises(0.6, 1.2), '.end-logo': moves(0.6, 1.2, -105, 0) }],
     out: [0.6, { '.end-low': moves(0, 0.35, 0, 105), '.end-logo': moves(0, 0.3, 0, -105), '#f0': moves(0, 0.34, 0, 110), '.end-box': closesLeft(0.2, 0.6) }],

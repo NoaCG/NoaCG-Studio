@@ -140,7 +140,7 @@ for (const width of [1600, 390]) {
     await add.click();
     const menu = page.getByTestId('rundown-add-menu');
     await expect(menu.getByRole('menuitem')).toHaveText([
-      'Name', 'Title', 'Countdown', 'Timer', 'Text', 'Ticker', 'Score',
+      'Name', 'Title', 'Countdown', 'Timer', 'Text', 'Ticker', 'Score', 'Corner logo', 'Starting soon', 'More basics…',
       'Cue on selected graphic', 'Graphic from library…', 'New graphic…', 'Upload image…',
       'CasparCG files…', 'Audio / effect…', 'OSC cue', 'HTTP cue', 'MIDI cue', 'Companion cue', 'OBS scene change', 'New folder', 'Folder from selected cues',
       'Cues in a spreadsheet…',
