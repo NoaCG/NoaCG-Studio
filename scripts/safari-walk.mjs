@@ -71,22 +71,26 @@ await call('POST', `${S}/window/rect`, { x: 0, y: 0, width: 1366, height: 900 })
 await step('versions', () => js(() => [navigator.userAgent, navigator.language]));
 const boot = async () => { await go(`${base}/app#/home`); await find(test('home-page'), 40_000); };
 await step('home', boot);
-// What each figure leaves in a box that held 10 (#4944, #5230). An unclear one is refused.
-const TYPED = { '52,3': '52.3', '52.3': '52.3', '1,234': '10', '1,2.5': '10', '5,,3': '10', '1.234,5': '10' };
-const PASTED = { '39,4': '39.4', '1 234,5': '1234.5', '1,234': '10' };
+// What each figure leaves in a box that held 10 (#4944, #5230, #5233). An unclear one is refused.
+const TYPED = { '52,3': '52.3', '52.3': '52.3', '1,234': '10', '1,2.5': '10', '5,,3': '10', '1.234,5': '10', '1.2.3': '10', '5..3': '10', '1.2e.3': '10' };
+const PASTED = { '39,4': '39.4', '1 234,5': '1234.5', '1,234': '10', '1.2.3': '10' };
+// The same over a selected 52.3, which a Finnish Mac shows as 52,3 (#5232).
+const OVER = { typed: { ',5': '.5', '.5': '.5', '39,4': '39.4' }, pasted: { '39,4': '39.4', '39.4': '39.4' } };
 await step('a typed or pasted number', async () => {
   await js(() => { document.body.insertAdjacentHTML('beforeend', '<input id="walk-n" type="number" step="any" style="position:fixed;top:0;left:0;z-index:99999">'); });
-  const over = async (put, text) => {
-    await js(() => { const box = document.querySelector('#walk-n'); box.blur(); box.value = '10'; box.focus(); box.select(); });
+  const over = async (put, text, from = '10') => {
+    await js((from) => { const box = document.querySelector('#walk-n'); box.blur(); box.value = from; box.focus(); box.select(); }, from);
     await put('#walk-n', text);
     return js(() => document.querySelector('#walk-n').value);
   };
-  const kept = { typed: {}, pasted: {} };
+  const kept = { typed: {}, pasted: {}, over: { typed: {}, pasted: {} } };
   for (const text of Object.keys(TYPED)) kept.typed[text] = await over(type, text);
   for (const text of Object.keys(PASTED)) kept.pasted[text] = await over(paste, text);
+  for (const text of Object.keys(OVER.typed)) kept.over.typed[text] = await over(type, text, '52.3');
+  for (const text of Object.keys(OVER.pasted)) kept.over.pasted[text] = await over(paste, text, '52.3');
   await js(() => document.querySelector('#walk-n').remove());
   return kept;
-}, { typed: TYPED, pasted: PASTED });
+}, { typed: TYPED, pasted: PASTED, over: OVER });
 await step('the check of a new graphic finishes', () => js(async () => {
   const { CATALOG } = await window.__noacgImport('/src/templates/catalog.ts');
   const { benchTemplateRuntime } = await window.__noacgImport('/src/validation/runtimeBench.ts');
