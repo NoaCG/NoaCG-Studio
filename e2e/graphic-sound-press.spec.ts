@@ -98,8 +98,12 @@ test('a press joins the loop that belongs to what is on screen, once (#5258)', a
 
 test('a press still turns the sounds on after the page was left and came back with Back (#5258)', async ({ page }) => {
   const out = await openExport(page, 'tpl(linear())');
-  // Blocked, the resume that the return asks for stays unanswered until the press.
-  await out.evaluate(`for (const type of ['pagehide', 'pageshow']) window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }))`);
+  // `evaluate` counts as a press, so the browser's answer is stood in: unanswered until the click lands,
+  // and then every resume asked for before it is answered too.
+  await out.evaluate(`{ const context = noacgSoundContext, resume = context.resume.bind(context), waiting = []; let allowed = false;
+    context.resume = () => allowed ? resume().then(() => { waiting.splice(0).forEach(done => done()); }) : new Promise(done => waiting.push(done));
+    window.addEventListener('pointerup', () => { allowed = true; }, true);
+    for (const type of ['pagehide', 'pageshow']) window.dispatchEvent(new PageTransitionEvent(type, { persisted: true })); }`);
   await settled(out);
   expect(await out.evaluate('noacgSoundContext.state')).toBe('suspended');
   await out.mouse.click(200, 200);
