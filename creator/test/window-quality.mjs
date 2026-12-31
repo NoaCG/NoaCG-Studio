@@ -328,7 +328,7 @@ try {
       const made = now.graphics.filter((one) => !had.includes(one.name));
       if (!made.length) { note(`- NO GRAPHIC. ${await see(`${tag} no graphic`)}`); continue; }
       // The new one, when the project has more of them.
-      if (now.graphics.length > 1) await window.locator('#strip button').nth(now.graphics.findIndex((one) => one.name === made[0].name)).click({ timeout: 5000 }).catch((error) => note(`- The new graphic could not be chosen: ${error.message.split('\n')[0]}`));
+      if (now.graphics.length > 1) await window.locator('#strip button[aria-pressed]').nth(now.graphics.findIndex((one) => one.name === made[0].name)).click({ timeout: 5000 }).catch((error) => note(`- The new graphic could not be chosen: ${error.message.split('\n')[0]}`));
       await wait(5);
       await tryIt(`${tag} try 1`, short, tag);
       for (let n = 1; n <= (more ? 1 : 2); n += 1) {

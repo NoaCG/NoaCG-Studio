@@ -23,7 +23,7 @@ const levels = () => { const all = usual().levels?.[model]; return all ? [{ id: 
 /** It leaves the mode that it was given, again and again. */
 let stubborn = false;
 let stop = () => {};
-const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: usual().alone ? 'Large' : 'Default (recommended)', description: usual().behind }, ...(usual().without ? [] : [{ value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }]), { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }, ...levels()];
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: usual().models ?? [{ value: 'large', name: usual().alone ? 'Large' : 'Default (recommended)', description: usual().behind }, ...(usual().without ? [] : [{ value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }]), { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }, ...levels()];
 const COLORS = { type: 'object', properties: {
   question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
   question_0_custom: { type: 'string', title: 'Other' },
@@ -112,11 +112,16 @@ async function answer(sessionId, prompt) {
     // Slowly enough to see them come one after the other.
     const note = prompt.find((part) => /the person wants three versions/.test(part.text)).text;
     const mine = /Make only versions? ([\d and]+)\./.exec(note)?.[1].split(' and ').map(Number) ?? [1, 2, 3];
-    const base = /<name> is "([^"]+)"/.exec(note)?.[1] ?? 'clock';
+    const base = /<name> is "([^"]+)"/.exec(note)?.[1] ?? (/second strap/.test(text) ? 'guest' : 'clock');
     const asks = () => act(sessionId, { kind: 'execute', title: 'one', rawInput: { command: 'one' } }, true, () => []);
     if (/ask before/.test(text)) await asks();
+    // One that gives up before it has tried, until the test says that it can.
+    const cannot = fs.existsSync(`${memory}.able`) ? 0 : Number(/cannot make (\d)/.exec(text)?.[1] ?? (fs.existsSync(`${memory}.cannot`) ? 1 : 0));
+    if (/cannot make any/.test(text) && !fs.existsSync(`${memory}.able`)) { talk('This session can only read the project.'); return 'end_turn'; }
+    if (mine.includes(cannot) && /fault/.test(text)) return 'refusal';
+    if (cannot && mine.length === 1 && mine[0] === cannot) { talk(`I could not make version ${cannot}, because this session can only read the project. Please enable write access.`); return 'end_turn'; }
     for (const [i, color] of ['#c81e4a', '#1e78c8', '#1ea05a'].entries()) {
-      if (!mine.includes(i + 1)) continue;
+      if (!mine.includes(i + 1) || i + 1 === cannot) continue;
       const name = `${base}-version-${i + 1}`;
       await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
         if (graphic) bring(graphic, path.join(project, name));
@@ -149,6 +154,9 @@ async function answer(sessionId, prompt) {
   } else if (prompt.some((part) => /the person opened an empty canvas/.test(part.text))) {
     // Time for the window to show the empty canvas with a message under way.
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
+    if (/only its order/.test(text)) { write('rundown.json', '{"name":"Show","cues":[{"graphic":"Results"}]}')(); talk('The order is there.'); return 'end_turn'; }
+    if (/only a note/.test(text)) write('note.txt', 'later')();
+    if (/cannot/.test(text) && !fs.existsSync(`${memory}.able`)) { talk('I could not make it, because this session can only read the project. Please enable write access.'); return 'end_turn'; }
     await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
       if (graphic) bring(graphic, path.join(project, 'results'));
       else write('results/index.html', '<b>RESULTS</b>')();
@@ -425,6 +433,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ...(wrong !== 'sees-nothing' && { promptCapabilities: { image: true } }) }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;
+    if (fs.existsSync(`${memory}.away`)) return send({ id, error: { code: -32603, message: 'Internal error', data: { errorKind: 'rate_limit', details: 'You\'ve hit your session limit' } } });
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default', ...(wrong === 'no-review' ? [] : ['review'])]).map((one) => ({ id: one, name: one })) };
     send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' || fs.existsSync(`${memory}.key`) ? 'api_key' : wrong === 'signed-out' && !fs.existsSync(`${memory}.signed-in`) ? 'none' : 'account', label: 'someone@example.com' } } });
     // An old call with a picture, under a number that the next call uses again.
@@ -445,7 +454,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   else if (method === 'session/prompt') {
     if (!['default', 'review'].includes(mode)) throw new Error('a message came before the asking mode');
     const stopReason = await answer(params.sessionId, params.prompt);
-    if (wrong === 'limit-reached') send({ id, error: { code: -32603, message: 'Internal error', data: { errorKind: 'rate_limit', details: 'You\'ve hit your session limit' } } });
+    if (wrong === 'limit-reached' || fs.existsSync(`${memory}.limit`)) send({ id, error: { code: -32603, message: 'Internal error', data: { errorKind: 'rate_limit', details: 'You\'ve hit your session limit' } } });
     else send({ id, result: { stopReason } });
   }
 }).on('close', () => process.exit(0));

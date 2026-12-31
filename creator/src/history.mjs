@@ -142,17 +142,18 @@ export class History {
   /**
    * @param {string} project the folder with the graphics
    * @param {string} store Creator's own folder for this project, outside of it
-   * @param {{ keep?: number, most?: number }} options how many steps to keep, and in how many bytes
+   * @param {{ keep?: number, most?: number, remember?: Function }} options how many steps to keep, and in how many bytes.
+   *   `remember` is `remembered` of tune.mjs: what was set by hand, kept with each step so that undo and a restart know it too
    */
-  static async open(project, store, { keep = 200, most = MOST, form = 1 } = {}) {
-    const history = new History(await fs.realpath(project), store, keep, most);
+  static async open(project, store, { keep = 200, most = MOST, form = 1, remember } = {}) {
+    const history = new History(await fs.realpath(project), store, keep, most, remember);
     await fs.mkdir(path.join(store, 'objects'), { recursive: true });
     await history.#load(form);
     return history;
   }
 
-  constructor(project, store, keep, most) {
-    Object.assign(this, { project, store, keep, most });
+  constructor(project, store, keep, most, remember) {
+    Object.assign(this, { project, store, keep, most, remember });
   }
 
   /** @returns {{ label: string, by: string, at: string, now: boolean, added: string[], removed: string[], changed: string[] }[]} oldest first */
@@ -171,6 +172,9 @@ export class History {
   /** The files of the newest look, by name. @returns {Promise<Map<string, { hash?: string, link?: string }>>} */
   async files() { return (await this.#tree(this.#at)).files; }
 
+  /** What `remember` gave for the project as it is now. */
+  async made() { return (await this.#tree(this.#at)).made ?? {}; }
+
   /** The files that differ from an earlier moment, or null when that moment is no longer kept. */
   async since(moment) {
     const { files } = await this.#tree(this.#at);
@@ -185,21 +189,29 @@ export class History {
    * Runs something that changes the project and keeps it as one step, whatever happens inside: an
    * agent's turn together with the `noacg validate` after it, or one edit by hand. What someone else
    * changed before it gets a step of its own first.
-   * @param {{ label: string, by: string, amend?: boolean, even?: boolean }} about `amend` adds to the newest step instead,
-   *   for what follows from it later: the check after an edit by hand. `even` when no file changes there is a step
+   * @param {{ label: string, by: string, tuned?: boolean, amend?: boolean, even?: boolean, whole?: boolean }} about `amend` adds to the newest step instead,
+   *   for what follows from it later: the check after an edit by hand. `even` when no file changes there is a step.
+   *   `whole` when half of it must not stay: after a fault its files are as they were, and there is nothing to do again.
+   *   `tuned` when a person set values of a graphic, for `remember`
    * @param {() => Promise<T>} work
    * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed, unless `even`
    * @template T
    */
-  turn({ label, by, amend = false, even = false }, work) {
+  turn({ label, by, tuned = false, amend = false, even = false, whole = false }, work) {
+    const about = { label, by, ...(tuned && { tuned }) };
     return this.#alone(async () => {
       const noticed = await this.#notice();
-      await this.#save({ kind: 'turn', label, by });
+      await this.#save({ kind: 'turn', ...about });
       try {
         const result = await work();
-        return { result, step: await this.#keep({ label, by }, { amend, even }), noticed };
+        return { result, step: await this.#keep(about, { amend, even }), noticed };
       } catch (error) {
-        await this.#keep({ label, by }, { amend });
+        const step = await this.#keep(about, { amend });
+        if (whole && step) {
+          await this.#move(-1);
+          this.#steps = this.#steps.slice(0, this.#at + 1);
+          await this.#save();
+        }
         throw error;
       }
     });
@@ -245,8 +257,8 @@ export class History {
       await this.#save();
       this.noticed = await this.#notice();
     } else if (this.#pending?.kind === 'turn') {
-      const { label, by } = this.#pending;
-      this.interrupted = { by, step: await this.#keep({ label, by }) };
+      const { by } = this.#pending;
+      this.interrupted = { by, step: await this.#keep(this.#pending) };
     } else {
       this.noticed = await this.#notice();
     }
@@ -262,21 +274,29 @@ export class History {
   }
 
   /** Keeps the project as it is now, when it differs from the step before. */
-  async #keep({ label, by }, { first = false, amend = false, even = false } = {}) {
+  async #keep({ label, by, tuned }, { first = false, amend = false, even = false } = {}) {
     const now = await this.#scan();
     const changes = first ? { added: [], removed: [], changed: [] } : difference((await this.#tree(this.#at)).files, now.files);
     if (!first && !even && !anyOf(changes)) {
       if (this.#pending) await this.#save();
       return null;
     }
-    let step = { label, by, at: new Date().toISOString(), changes, tree: await this.#putTree(now) };
     const into = amend && this.#at > 0;
-    if (into) step = { ...this.#steps[this.#at], tree: step.tree, changes: difference((await this.#tree(this.#at - 1)).files, now.files) };
+    let step = into ? this.#steps[this.#at] : { label, by, at: new Date().toISOString(), ...(tuned && { tuned }), changes };
+    const before = first ? null : await this.#tree(into ? this.#at - 1 : this.#at);
+    if (into) step = { ...step, changes: difference(before.files, now.files) };
+    step.tree = await this.#putTree({ ...now, made: before && await this.#made(before, now, step) });
     this.#steps = [...this.#steps.slice(0, this.#at + (into ? 0 : 1)), step].slice(-this.keep);
     this.#at = this.#steps.length - 1;
     await this.#save();
     if (this.#grown > this.most / 10) await this.#tidy().catch(() => {});
     return this.steps[this.#at];
+  }
+
+  /** A trouble in it costs a way back in Tune, never the step. */
+  async #made(before, after, { tuned = false }) {
+    const text = (file) => (file?.hash ? fs.readFile(this.#object(file.hash)) : null);
+    return this.remember?.({ was: before.made ?? {}, tuned, before: before.files, after: after.files, text }).catch(() => ({}));
   }
 
   async #move(by) {
@@ -428,8 +448,8 @@ export class History {
     if (more > bavail * bsize) throw Object.assign(new Error('The disk is full'), { code: 'ENOSPC' });
   }
 
-  async #putTree({ files, dirs }) {
-    const text = JSON.stringify({ files: [...files].map(([name, { mark: _, ...file }]) => [name, file]), dirs: [...dirs] });
+  async #putTree({ files, dirs, made }) {
+    const text = JSON.stringify({ files: [...files].map(([name, { mark: _, ...file }]) => [name, file]), dirs: [...dirs], ...(made && Object.keys(made).length && { made }) });
     const hash = createHash('sha256').update(text).digest('hex');
     await fs.mkdir(path.dirname(this.#object(hash)), { recursive: true });
     await writeWhole(this.#object(hash), text);
@@ -439,10 +459,10 @@ export class History {
   #tree(at) { return this.#read(this.#steps[at].tree); }
 
   async #read(tree) {
-    const { files, dirs } = JSON.parse(await fs.readFile(this.#object(tree), 'utf8'));
+    const { files, dirs, made } = JSON.parse(await fs.readFile(this.#object(tree), 'utf8'));
     // A step from an earlier build can hold what is left alone now.
     const ours = (name) => !name.split('/').some((part) => NOT_OURS.has(part.toLowerCase()));
-    return { files: new Map(files.filter(([name]) => ours(name))), dirs: new Set(dirs.filter(ours)) };
+    return { files: new Map(files.filter(([name]) => ours(name))), dirs: new Set(dirs.filter(ours)), made };
   }
 
   async #save(pending = null) {

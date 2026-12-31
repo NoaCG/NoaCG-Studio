@@ -18,7 +18,7 @@ the plan until this comparison.
 | The agent tests long, empty and multilingual text and presses every action, two repair rounds, a fresh reviewer | 4 |
 | Spreadsheets, refresh, brand, logo, reference, template, whole kit, NoaCG's tournament and match sets with one Excel file for all their graphics, interview, projects from earlier versions, Transcribe | 5 |
 | Add to Studio with a summary, off air, update or add as new; large media; Export for SPX with the rundown; Export OGraf; a transition as a stinger for OBS and CasparCG; a graphic as a transparent PNG | 6 |
-| Three versions of a design with one press, and one press to keep one; a second graphic for upright video | 3 |
+| Three versions of a design with one press, each an ordinary graphic with a title of its own; a second graphic for upright video | 3 |
 | Signed installer, clean computers, twenty briefs for each agent | 7 |
 | Dashboards as a prototype | 8 |
 

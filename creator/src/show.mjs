@@ -32,6 +32,8 @@ export const REMEMBERED = {
   ended: 'ended',
   /** Texts that were replaced in a graphic while one of its several cues kept them: see `stillOld`. */
   still: 'still',
+  /** What undo puts back into the boxes below the pictures, by the time of its step. */
+  boxes: 'boxes',
   /** What a person typed below the pictures, by the folder of the graphic. */
   typed: 'typed',
 };
@@ -235,12 +237,11 @@ export function count(tiles) {
 /** The message that asks an agent for them. */
 export const makeTheRest = (titles) => `Make the rest: ${list(titles.map(seen))}. ${titles.length > 1 ? 'They are' : 'It is'} not made yet.`;
 
-/** The titles that several graphics have. Versions that wait for a choice share theirs on purpose.
- *  @param {{ title: string, set?: string }[]} graphics `set`: what the versions of one graphic have in common */
+/** The titles that several graphics have.
+ *  @param {{ title: string }[]} graphics */
 export function doubles(graphics) {
-  const seen = new Map();
-  for (const [i, { title, set }] of graphics.entries()) seen.set(text(title), (seen.get(text(title)) ?? new Set()).add(set ?? i));
-  return [...seen].filter(([, of]) => of.size > 1).map(([title]) => title);
+  const all = graphics.map(({ title }) => text(title));
+  return [...new Set(all.filter((title, i) => all.indexOf(title) !== i))];
 }
 
 // ── Whether it can be used ─────────────────────────────────────────────────────────────────────

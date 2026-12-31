@@ -2014,6 +2014,37 @@ test('Basics comes in the colors that were chosen, and one change reaches all gr
   assert.match((await bench.view()).undo, /#ff6600 in 3 graphics$/);
   await bench.undo();
   assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  // Back to how it was made, each to its own. What another program wrote meanwhile stays, though nobody has looked yet.
+  await bench.tune('name', { name: 'accent', value: '#ff6600' }, true);
+  await bench.settled();
+  const style = path.join(project, 'title', 'css', 'template.css');
+  fs.writeFileSync(style, fs.readFileSync(style, 'utf8').replace('--accent: #ff6600', '--accent: #123456'));
+  await bench.tuneBack('name', ['accent'], true);
+  await bench.settled();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#123456', topic: '#7b2cbf' });
+  await bench.undo();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#ff6600', title: '#123456', topic: '#ff6600' });
+  await bench.tuneBack('title', null);
+  await bench.settled();
+  assert.equal(accents().title, '#123456');
+  fs.writeFileSync(style, fs.readFileSync(style, 'utf8').replace('#123456', '#7b2cbf'));
+  await bench.tuneBack('name', null, true);
+  await bench.settled();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  // How solid it is goes back in each graphic to its own.
+  const solid = { name: 'rgba(1, 2, 3, 0.8)', title: 'rgba(1, 2, 3, 0.5)' };
+  for (const [name, value] of Object.entries(solid)) {
+    const file = path.join(project, name, 'css', 'template.css');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/--accent: [^;]+/, `--accent: ${value}`));
+  }
+  const accentOf = (name) => /--accent: ([^;]+)/.exec(fs.readFileSync(path.join(project, name, 'css', 'template.css'), 'utf8'))[1];
+  for (const name of Object.keys(solid)) await bench.tune(name, { name: 'accent', value: 'rgba(9, 9, 9, 0.3)' });
+  await bench.settled();
+  await bench.tuneBack('name', ['accent:alpha'], true);
+  await bench.settled();
+  assert.deepEqual([accentOf('name'), accentOf('title')], ['rgba(9, 9, 9, 0.8)', 'rgba(9, 9, 9, 0.5)']);
+  assert.match((await bench.view()).undo, /: opacity as it was made in 2 graphics$/);
+  await bench.undo();
   // One whose styles cannot be read keeps nobody from the others.
   fs.rmSync(path.join(project, 'topic', 'css'), { recursive: true });
   assert.deepEqual((await bench.tuned('name')).shared.accent, ['title']);
