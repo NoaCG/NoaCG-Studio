@@ -95,3 +95,16 @@ test('a press joins the loop that belongs to what is on screen, once (#5258)', a
   await out.mouse.click(200, 200); await settled(out);
   expect(await out.evaluate('starts')).toEqual(['loop']);
 });
+
+test('an export opened again in Studio carries the press once, and a silent graphic not at all (#5258)', async ({ page }) => {
+  await page.goto('/app');
+  const counts = await page.evaluate(`(async () => { ${HARNESS}
+    const { importHtmlTemplate } = await __noacgImport('/src/model/importTemplate.ts');
+    const blocks = html => html.split('id="noacg-sound-press"').length - 1;
+    const first = await exported(tpl(linear()));
+    const back = importHtmlTemplate('graphic.html', first);
+    const silent = tpl(linear()); silent.assets = [];
+    return [blocks(first), JSON.stringify(back).split('Sound after a press').length - 1, blocks(await exported(silent))];
+  })()`);
+  expect(counts).toEqual([1, 0, 0]);
+});
