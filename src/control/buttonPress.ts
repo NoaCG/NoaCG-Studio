@@ -7,7 +7,8 @@
 // to is judged and kept by the board's own ./dockPress.ts. The sends are the page's verbs.
 //
 //   BUTTON FACTS   `buttonState`: the offer (Take, Out or none), the look and the word, for a graphic, a
-//                  cue on a playout server and a message to a device (clip-rules.md)
+//                  cue on a playout server and a message to a device (clip-rules.md), and for a whole folder
+//                  (folder-rules.md)
 //   ONE PRESS      `createButtonPresses`: noted when it goes down, judged when it comes up, and held
 //                  back just after the button turned
 //   OWN COLOUR     `ownColor`: no colour that could be taken for red
@@ -16,7 +17,8 @@
 
 import type { DashboardColor } from '../model/dashboardPages.ts';
 import type { DockOutcome, DockPresses } from './dockPress.ts';
-import { CUE_GONE, pinState, type PinMember } from './pinChips.ts';
+import { partOnAir, type FolderAir } from './folderAir.ts';
+import { CUE_GONE, FOLDER_GONE, pinState, type PinMember } from './pinChips.ts';
 import { clockText, type OscMark } from './oscMarks.ts';
 import { TAKE_BOUNCE_MS } from './takeBounce.ts';
 import { OWN_TURN_MS, TURN_HOLD_MS, turnedNote } from './takeTurned.ts';
@@ -25,10 +27,11 @@ import type { TakeOut } from './takesOut.ts';
 export type ButtonOffer = 'take' | 'out';
 
 interface CommonFacts {
+  /** The cue's id, or the folder's. */
   cueId: string;
   name: string;
-  /** What the cue plays (its graphic, its item, or itself for a message), or null: the cue was deleted, or
-   *  the show no longer has it. A press holds it: another one by the time it comes up sends nothing. */
+  /** What the cue plays (its graphic, its item, or itself for a message; a folder's kind and cues), or null: the
+   *  cue was deleted, or the show no longer has it. A press holds it: another one by the time it comes up sends nothing. */
   target: string | null;
   /** This page's Take of this cue that has no answer (takesOut.ts `of`, serverTakesOut.ts `marks`). */
   taking?: TakeOut;
@@ -63,6 +66,8 @@ export interface ServerFacts extends CommonFacts, Omit<PinMember, 'taking'> {
   read: boolean;
   /** A Play through folder is running it: its Out takes that folder off. */
   folder?: string;
+  /** The place its file is on with no name (./serverMember.ts). */
+  nameless?: string;
 }
 
 /** A message to a device, or an OBS scene: never on air. */
@@ -74,13 +79,29 @@ export interface DeviceFacts extends CommonFacts {
   mark?: OscMark;
 }
 
-/** What the page knows of one cue's button now. */
-export type ButtonFacts = GraphicFacts | ServerFacts | DeviceFacts;
+/** A folder that plays as one: Play through or All together. */
+export interface FolderFacts extends CommonFacts {
+  kind: 'folder';
+  /** What its row says of it; absent for one with no cues. */
+  air?: FolderAir;
+  /** Its cues, as their own buttons have them. */
+  members: readonly Exclude<ButtonFacts, FolderFacts>[];
+  /** Its own Take is still being sent (./folderPlayout.ts `running`). */
+  running: boolean;
+  /** It owes a device its Out message (`owesOut`); `outs`: such a message is on its way. */
+  owed: boolean;
+  outs: boolean;
+  /** Its last Take missed a cue. */
+  missed: boolean;
+}
+
+/** What the page knows of one button now. */
+export type ButtonFacts = GraphicFacts | ServerFacts | DeviceFacts | FolderFacts;
 
 export interface ButtonState {
   /** What a press would do now. */
   offer: ButtonOffer | null;
-  look: 'gone' | 'checking' | 'sending' | 'air' | 'last' | 'up' | 'practice' | 'off' | 'sent' | 'owed';
+  look: 'gone' | 'checking' | 'sending' | 'air' | 'last' | 'up' | 'practice' | 'off' | 'sent' | 'owed' | 'missed';
   /** On the button. */
   word: string;
   /** Why its Take is greyed; never for an Out. */
@@ -98,7 +119,7 @@ export const MESSAGE_OUT = 'Its message is still being sent.';
 
 /** Whether the cue is up as the page last heard it, whatever its own presses asked since; null when it is gone. */
 export const heardOn = (f: ButtonFacts): boolean | null =>
-  f.target === null ? null : f.kind === 'graphic' ? f.heardUp === f.cueId : f.kind === 'server' && f.up;
+  f.target === null ? null : f.kind === 'folder' ? f.members.some((m) => heardOn(m)) : f.kind === 'graphic' ? f.heardUp === f.cueId : f.kind === 'server' && f.up;
 
 type Say = (offer: ButtonOffer | null, look: ButtonState['look'], word: string) => ButtonState;
 const says = (member: PinMember) => pinState({ gone: null, live: false }, [member])!;
@@ -108,8 +129,8 @@ const says = (member: PinMember) => pinState({ gone: null, live: false }, [membe
 export function buttonState(f: ButtonFacts): ButtonState {
   const state: Say = (offer, look, word) =>
     ({ offer, look, word, refused: offer === 'take' ? f.refused : null, own: look === 'off' || look === 'sent' });
-  if (f.target === null) return state(null, 'gone', CUE_GONE);
-  return f.kind === 'graphic' ? graphicState(f, state) : f.kind === 'server' ? serverState(f, state) : { ...deviceState(f, state), sends: true };
+  if (f.target === null) return state(null, 'gone', f.kind === 'folder' ? FOLDER_GONE : CUE_GONE);
+  return f.kind === 'folder' ? folderState(f, state) : f.kind === 'graphic' ? graphicState(f, state) : f.kind === 'server' ? serverState(f, state) : { ...deviceState(f, state), sends: true };
 }
 
 function graphicState(f: GraphicFacts, state: Say): ButtonState {
@@ -138,6 +159,29 @@ function serverState(f: ServerFacts, state: Say): ButtonState {
   return f.folder === undefined
     ? state('out', look, short)
     : { ...state('out', look, look === 'air' ? 'Folder on air' : short), also: `Out takes the folder ${f.folder} off` };
+}
+
+/** folder-rules.md F3: from what each of its cues' own buttons says. */
+function folderState(f: FolderFacts, state: Say): ButtonState {
+  const each = f.members.filter((m) => m.kind !== 'device').map(buttonState);
+  const looks = (...of: ButtonState['look'][]) => each.filter((s) => of.includes(s.look));
+  const airing = looks('air', 'last', 'practice').length;
+  const part = f.air ? partOnAir(f.air, airing) : null;
+  const words = part ? `${part} on air` : 'On air';
+  if (f.practice && airing) return state('out', 'practice', words);
+  if (looks('air').length) return state('out', 'air', words);
+  if (airing) return state('out', 'last', `${words}?`);
+  const up = looks('up');
+  if (up.length) return state('out', 'up', (up.find((s) => s.word === 'On air?') ?? up[0]).word);
+  const out = looks('sending');
+  if (f.running || out.some((s) => s.word === 'Sending')) return state('out', 'sending', 'Sending');
+  if (out.length) return state('out', 'sending', out[0].word);
+  if (f.owed) return state('out', 'owed', 'Out owed');
+  if (f.outs) return state(null, 'sending', 'Sending');
+  const unsure = looks('checking', 'gone');
+  if (unsure.some((s) => s.look === 'checking' && !s.offer)) return state(null, 'checking', 'Checking');
+  if (unsure.length) return state('take', 'checking', unsure.every((s) => s.word === 'Checking') ? 'Checking' : 'Unknown');
+  return f.missed ? state('take', 'missed', 'Not taken') : state('take', 'off', 'Off air');
 }
 
 const MARK_WORDS = { sent: 'Sent', refused: 'Not sent', uncertain: 'No reply', failed: 'Failed' } as const;
@@ -276,9 +320,9 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     if (h.dead || h.button !== button) return;
     const f = io.facts(h.cueId);
     const k = kept.get(h.cueId);
-    const { offer } = buttonState(f);
+    const { offer, look, word } = buttonState(f);
     if (!k || k.turns !== h.turns || f.target !== h.target || offer !== h.offer) return say(h.cueId, h.offer ?? 'take', changed(h.name));
-    if (!offer) return say(h.cueId, 'take', f.target === null ? `${CUE_GONE}.` : f.kind === 'device' ? MESSAGE_OUT : STILL_READING);
+    if (!offer) return say(h.cueId, 'take', look === 'gone' ? `${word}.` : look === 'sending' ? MESSAGE_OUT : STILL_READING);
     const asked = offer === 'take' && !buttonState(f).refused ? io.ask(h.cueId, h.at) : 'go';
     if (asked !== 'held') void run(f, k, offer, asked === 'yes');
   };

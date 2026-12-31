@@ -53,7 +53,7 @@ they would change cues nobody sees.
 ## B6. Fill from the rundown
 
 - Offered while no page has a button. A group for each folder with its cues, in the rundown's order, then the other cues.
-- Only a cue that this version cannot read is left out, and the status line says how many. A folder itself gets no button yet.
+- Only a cue that this version cannot read is left out, and the status line says how many. A folder that plays as one gets a button of its own, first in its group ([folder rules](folder-rules.md) F7).
 - If somebody else has put a button on a page meanwhile, it changes nothing and theirs shows. Two at the same moment make one page, `first`, and the merge keeps the saved one.
 
 ## Failure cases of this step

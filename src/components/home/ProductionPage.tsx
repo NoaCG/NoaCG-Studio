@@ -143,7 +143,7 @@ import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
 import { answeredSince, applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
-import { cueOnAir, folderAir } from '../../control/folderAir';
+import { cueOnAir, folderAir, partOnAir } from '../../control/folderAir';
 import { folderLineOver, type FolderLine } from '../../control/folderLine';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
@@ -386,8 +386,9 @@ import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
 import Dashboard, { type BoardHandle } from './Dashboard';
 import { useDashboard } from './useDashboard';
-import { ownColor, type ButtonFacts, type ButtonOffer } from '../../control/buttonPress';
-import type { PagesEdit } from '../../model/dashboardEdit';
+import { ownColor, type ButtonFacts, type ButtonOffer, type FolderFacts } from '../../control/buttonPress';
+import { isBoardFolder, type PagesEdit } from '../../model/dashboardEdit';
+import type { DashboardButton } from '../../model/dashboardPages';
 import { editDashboardPages } from '../../model/shows';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
@@ -402,7 +403,7 @@ import {
 import { createCueArmWire, type CueArmWire } from '../../control/cueArmWire';
 import { workerTimeout } from '../../control/workerTicker';
 import type { OwedTakes } from '../../control/failedSends';
-import { createFolderPlayout, takesInDoubt, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
+import { createFolderPlayout, ownOuts, takesInDoubt, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
 import { startCueArmEngine, writeArms, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
 import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type CueTypedForm, type CueTypedSwitch, type OwnReader } from './CueEditor';
@@ -6356,6 +6357,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const playServer = async (cue: ShowCue, label: string) => {
     const r = await serverVerb(cue, 'take', label, { direct: true });
     if (r) setNote(r.note);
+    if (r?.ok) clearMisses([cue.id]);
     return r;
   };
 
@@ -7088,10 +7090,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const at = on && slotAddress(on.slot);
     return at && at === folderSlotOf(folder!) && serverPlayout.ownership.get().sequences[at] ? folder!.name : undefined;
   };
+  const folderMissed = (members: readonly ShowCue[]) => { const { takeMisses: missed } = session.folders.get(); return members.some((c) => missed[c.id]); };
   /** PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md). What one shows is control/buttonPress.ts, on
    *  these facts; what it sends is a shortcut's own Play and the Live dock's own Out. */
   const boardCues = dashboard?.view === 'dashboard' ? new Map(cues.map((c) => [c.id, c])) : null;
-  const boardFacts = (cueId: string, judged: boolean): ButtonFacts => {
+  const cueFacts = (cueId: string, judged: boolean): Exclude<ButtonFacts, FolderFacts> => {
     const cue = boardCues?.get(cueId);
     const common = { cueId, name: cue?.label ?? 'This cue', practice: practised !== null, refused: judged && cue ? cuePlayRefusal(cue) : null };
     if (cue && isServerCue(cue)) {
@@ -7115,15 +7118,61 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       refused: graphic ? common.refused : null,
     };
   };
+  const boardFacts = (of: Pick<DashboardButton, 'kind' | 'target'>, judged: boolean): ButtonFacts => {
+    if (of.kind === 'cue') return cueFacts(of.target, judged);
+    const folder = folders.find((f) => f.id === of.target);
+    const members = folder ? (rundown.members.get(folder.id) ?? []) : [];
+    const outs = folderPlayout.outsUnderWay();
+    return {
+      kind: 'folder',
+      cueId: of.target,
+      name: folder ? folderName(folder) : 'This folder',
+      target: folder ? [folderMode(folder), ...members.map((c) => c.id)].join(' ') : null,
+      practice: practised !== null,
+      refused: !judged || !folder ? null : isBoardFolder(folder) ? folderRefusal(folder) : 'the folder plays one by one now. Take its cues instead.',
+      air: folderStates[of.target],
+      members: members.map((c) => cueFacts(c.id, false)),
+      running: folderPlayout.running(of.target),
+      owed: folderPlayout.owesOut(of.target),
+      outs: members.some((c) => outs.has(c.id)),
+      missed: folderMissed(members),
+    };
+  };
   /** A Take of our sample name asks first, as a pin's does. */
   const askBoard = (cueId: string, at: number) => {
+    const folder = folders.find((f) => f.id === cueId);
+    if (folder) return sampleAsks.press(sampleIo, folderTarget(folder, 'folder'), at);
     const cue = boardCues?.get(cueId);
     return cue ? sampleAsks.press(sampleIo, cueTarget(cue, 'play'), at) : 'go';
   };
   /** For the board: a press with no answer says so once, and its button goes on saying it from its own facts. */
   const heardAs = (done: { ok: boolean; note: string } | null): DockOutcome =>
     done ? { ok: done.ok, note: done.note } : { ok: false, note: 'Take was not sent: this page cannot send now.' };
+  const outServer = (cue: ShowCue, went?: (note: string) => void): Promise<DockOutcome> => {
+    const done = outServerCue(cue.id, {
+      takes: outTakes,
+      heldAt: () => (cueOnAirNow(cue) ? slotAddress(serverPlayout.ownership.get().onAir[cue.sourceId].slot) : null),
+      loose: () => serverMemberOf(cue)?.loose,
+      out: async (at) => {
+        const off = await serverVerb(cue, 'out', `Out of ${cue.label}`, at ? { at } : {});
+        if (off?.ok) went?.(off.note);
+        return off;
+      },
+    });
+    // A Take pressed after this Out is a new one: it does not wait for the one this ends.
+    serverTakes.release(cue.id);
+    return done;
+  };
+  const outGraphicCue = (cue: ShowCue) => verbs.press(cue, 'out', takesOut.of(cue.id) === 'unanswered' ? 'lost' : 'button');
+  const pressBoardFolder = (folder: ShowFolder, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
+    window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
+    if (!answered) askedPress(action, { folderId: folder.id });
+    if (action === 'take') return takeFolder(folder);
+    return outFolder(folder, ownOuts(rundown.members.get(folder.id) ?? [], { facts: (id) => cueFacts(id, false), server: outServer, graphic: outGraphicCue }));
+  };
   const pressBoard = async (cueId: string, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
+    const folder = folders.find((f) => f.id === cueId);
+    if (folder) return pressBoardFolder(folder, action, answered);
     const cue = boardCues?.get(cueId);
     const gone = { ok: false, note: `${cue?.label ?? 'This cue'}: its graphic is no longer in this production.` };
     if (!cue) return gone;
@@ -7139,21 +7188,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     }
     if (isServerCue(cue)) {
       if (action === 'take') return heardAs(await playServer(directCue(cue), label));
-      const done = outServerCue(cue.id, {
-        takes: outTakes,
-        heldAt: () => (cueOnAirNow(cue) ? slotAddress(serverPlayout.ownership.get().onAir[cue.sourceId].slot) : null),
-        loose: () => serverMemberOf(cue)?.loose,
-        out: async (at) => {
-          const off = await serverVerb(cue, 'out', `Out of ${cue.label}`, at ? { at } : {});
-          if (off?.ok) setNote(off.note);
-          return off;
-        },
-      });
-      // A Take pressed after this Out is a new one: it does not wait for the one this ends.
-      serverTakes.release(cue.id);
-      return done;
+      return outServer(cue, setNote);
     }
-    return action === 'out' ? verbs.press(cue, 'out', takesOut.of(cue.id) === 'unanswered' ? 'lost' : 'button') : ((await playGraphic(cue, label, 'press the button again')) ?? gone);
+    return action === 'out' ? outGraphicCue(cue) : ((await playGraphic(cue, label, 'press the button again')) ?? gone);
   };
   const editDashboard = (change: PagesEdit) => {
     const { kept, shows: next, step, error } = keptWrite(() => editDashboardPages(show.id, change));
@@ -7216,7 +7253,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (isGraphicCue(c)) return { up: cueOnAirNow(c), known: airKnown.current, held: started ? undefined : 'local', taking: takesOut.of(c.id) };
     return serverMemberOf(c) ?? { up: false, known: false, unheard: true };
   };
-  const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
+  const chipState = (chip: PinChip) => {
+    if (chip.kind === 'cue') return pinState(chip, cues.filter((c) => c.id === chip.id).map(pinMember));
+    const members = rundown.members.get(chip.id) ?? [];
+    const air = folderStates[chip.id];
+    return pinState(chip, members.map(pinMember), { part: air ? partOnAir(air) : null, owed: folderPlayout.owesOut(chip.id), missed: folderMissed(members) });
+  };
   const pinStrip = chips.length > 0 && (
     <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={chipState} warnings={pinsEmpty} />
   );

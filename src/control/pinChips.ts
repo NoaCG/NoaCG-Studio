@@ -73,13 +73,23 @@ export interface PinState {
   words: string;
 }
 
+/** What a folder says beside its cues (docs/work-specs/dashboard-pages/folder-rules.md F8). */
+export interface PinFolder {
+  /** `2 of 3` while only a part is on air (./folderAir.ts `partOnAir`). */
+  part: string | null;
+  /** It owes a device its Out message. */
+  owed: boolean;
+  /** Its last Take missed a cue. */
+  missed: boolean;
+}
+
 /** `members`: the cue itself, or the folder's. On air is said while one of them surely is, and off air only
  *  when every one of them is heard. A gone target has no state: its cue may still be up. */
-export function pinState(chip: Pick<PinChip, 'gone' | 'live'>, members: readonly PinMember[]): PinState | null {
+export function pinState(chip: Pick<PinChip, 'gone' | 'live'>, members: readonly PinMember[], folder?: PinFolder): PinState | null {
   if (chip.gone) return null;
   const up = members.filter((m) => m.up);
   const airing = up.filter((m) => !m.held);
-  if (airing.some((m) => m.known)) return { kind: 'air', short: 'On air', words: 'On air' };
+  if (airing.some((m) => m.known)) return folder?.part ? { kind: 'air', short: folder.part, words: `${folder.part} on air` } : { kind: 'air', short: 'On air', words: 'On air' };
   if (airing.length > 0) return { kind: 'last', short: 'On air?', words: 'Last heard on air' };
   if (up.some((m) => m.held === 'unsure')) return { kind: 'up', short: 'On air?', words: 'May be on air' };
   if (up.some((m) => m.held === 'local')) return { kind: 'up', short: 'Not live', words: 'Up, not live' };
@@ -87,8 +97,10 @@ export function pinState(chip: Pick<PinChip, 'gone' | 'live'>, members: readonly
   // A folder's Take on its way is `live` before any of its cues is up.
   if (chip.live || members.some((m) => m.taking === 'sending')) return { kind: 'up', short: 'Sending', words: 'Sending' };
   if (members.some((m) => m.taking)) return { kind: 'up', short: 'No reply', words: 'Not answered yet' };
+  if (folder?.owed) return { kind: 'up', short: 'Out owed', words: 'Its Out message is owed' };
   if (members.some((m) => m.unheard)) return { kind: 'off', short: 'Unknown', words: 'Not known on this computer' };
   if (members.some((m) => !m.known)) return { kind: 'off', short: 'Checking', words: 'Checking what is on air' };
+  if (folder?.missed) return { kind: 'off', short: 'Not taken', words: 'Its last Take did not put all of it on air' };
   return { kind: 'off', short: 'Off air', words: 'Off air' };
 }
 

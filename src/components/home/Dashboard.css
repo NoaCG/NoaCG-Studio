@@ -66,7 +66,7 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key:is(.is-sending, .is-checking, .is-gone) { background: #181d27; border-color: #3a4456; }
 .pd-key:is(.is-sending, .is-checking) > i { color: #cfd8e6; }
 .pd-key.is-gone { color: #a3adbd; }
-.pd-key.is-owed, .pd-key.is-owed:hover { background: #181d27; border-color: #cfd8e6; }
+.pd-key:is(.is-owed, .is-missed), .pd-key:is(.is-owed, .is-missed):hover { background: #181d27; border-color: #cfd8e6; }
 .pd-key.said > i { text-decoration: underline; text-underline-offset: 2px; }
 .pd-key:is(.is-off, .is-sent).said { border-color: #cfd8e6; }
 .pd-board-empty { width: 100%; padding: 22px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--text-dim); font-size: 14px; }

@@ -13,7 +13,7 @@ const serverPlayout = await import('../src/control/serverPlayout.ts');
 const { clockRank, folderRun, folderRunBlocker, folderTakeBlocker, playNextTarget, runServerVerb, runTogether, sequenceAction, takeBlocker, throughFolderOf, throughPlaces, togetherNote, togetherPlan } = serverPlayout;
 const { asFolderMember, takePlayback } = await import('../src/control/cuePlayback.ts');
 const { NO_OWNERSHIP, airClash, applyAccepted, applyReading, clipClock, clockedClip, unmarkedFiles } = await import('../src/control/serverState.ts');
-const { folderAir, folderAirWords } = await import('../src/control/folderAir.ts');
+const { folderAir, folderAirWords, partOnAir } = await import('../src/control/folderAir.ts');
 const { folderStep, stepFace } = await import('../src/control/folderStep.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
@@ -485,7 +485,7 @@ test('a folder lists every child\'s own outcome, and All together names the cues
 // wait is recorded in one ordered log and answered only when the test says so, so an answer can come
 // late, out of order, after Out or All out, or after the session's end.
 
-const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
+const { createFolderPlayout, ownOuts } = await import('../src/control/folderPlayout.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { serverTakesOut } = await import('../src/control/serverTakesOut.ts');
 
@@ -516,7 +516,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       log.push(`${kind} ${detail}`);
       const entry = { kind, detail, resolve: (r) => (log.push(`answer ${kind} ${detail}`), resolve(r === undefined ? auto() : r)) };
       calls.push(entry);
-      if (!held) entry.resolve();
+      if (!held) { entry.done = true; entry.resolve(); }
     });
   const page = {
     cues,
@@ -790,6 +790,154 @@ test('Play through: one server Take of its first cue says its note; Out while it
   await d2;
   assert.equal(refused.log.at(-1), 'answer server take vt "Take of Clips"');
   assert.deepEqual(refused.notes, []);
+});
+
+// ── What a folder's dashboard button adds (docs/work-specs/dashboard-pages/folder-rules.md F5, F6) ──
+
+test('a folder counts only what can be on air: two graphics and a light are all of it once both are up', () => {
+  const light = { id: 'osc', source: 'control', sourceId: 'osc', label: 'LIGHTS', values: {}, folderId: 'A', control: { kind: 'osc' } };
+  const air = (liveCue) => folderAir({ folders: [TOGETHER], cues: [graphic('strap', 'A'), graphic('bug', 'A'), light], items: [], ownership: NO_OWNERSHIP, liveCue, graphicName: (c) => c.sourceId }).A;
+  const all = air({ 'g-strap': 'strap', 'g-bug': 'bug' });
+  assert.deepEqual([folderAirWords(all, 0).tag, partOnAir(all), all.total], ['ON AIR', null, 3]);
+  const one = air({ 'g-strap': 'strap' });
+  assert.deepEqual([folderAirWords(one, 0).tag, partOnAir(one)], ['1 OF 2 ON AIR', '1 of 2']);
+});
+
+test('a folder\'s Take and Out answer what they came to, in the words of the status line', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  const took = await r.fp.take(TOGETHER);
+  assert.deepEqual(took, { ok: true, note: r.notes.at(-1) });
+  assert.deepEqual(await r.fp.out(TOGETHER), { ok: true, note: '✓ Out: Opening' });
+  r.hold();
+  const partly = r.fp.take(TOGETHER);
+  await settle();
+  r.answer('take vt', { ok: false, note: 'VT failed', accepted: [] });
+  await settle();
+  // A second press while it runs sends nothing and says nothing: the button offers Out by then.
+  assert.deepEqual(await r.fp.take(TOGETHER), { ok: false, note: '' });
+  for (const one of ['take bed', 'strap', 'bug']) { r.answer(one); await settle(); }
+  const came = await partly;
+  assert.equal(came.ok, false);
+  assert.match(came.note, /VT failed/);
+  assert.equal(r.notes.at(-1), came.note);
+  // Stopped by its Out: the Take has nothing to say.
+  const again = r.fp.take(TOGETHER);
+  await settle();
+  const off = r.fp.out(TOGETHER);
+  while (r.calls.some((c) => !c.done)) { r.answer(''); await settle(); }
+  assert.deepEqual(await again, { ok: false, note: '' });
+  assert.equal((await off).ok, true);
+  r.page.takeBlocker = () => 'the graphic is gone.';
+  assert.deepEqual(await r.fp.take(TOGETHER), { ok: false, note: 'Take was not sent: the graphic is gone.' });
+});
+
+test('a Play-through folder whose Take was refused is marked missed, one with no answer is not', async () => {
+  for (const [answer, misses] of [[{ ok: false, note: 'no file', accepted: [] }, { vt: 'no file' }], [{ ok: false, note: 'no answer', uncertain: true, accepted: [] }, {}]]) {
+    const r = folderRig({ folders: [THROUGH], cues: throughCues });
+    r.hold();
+    const took = r.fp.take(THROUGH);
+    await settle();
+    r.answer('take vt', answer);
+    assert.deepEqual(await took, { ok: false, note: answer.note });
+    assert.deepEqual(r.folders().takeMisses, misses);
+  }
+});
+
+test('Out of a folder\'s button sends its cues\' own Outs only where the folder\'s leaves them, and is done only when they are', async () => {
+  const outs = [];
+  const own = (id, came = { ok: true, note: '' }) => ({ cue: togetherCues.find((c) => c.id === id), send: async () => (outs.push(id), came) });
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  // STRAP is marked, so the folder's own Out has it. BUG was heard up and another cue is pressed there.
+  r.live({ Hairline: 'strap', Bug: 'elsewhere' });
+  assert.deepEqual(await r.fp.out(TOGETHER, [own('strap'), own('bug')]), { ok: true, note: '✓ Out: Opening' });
+  assert.deepEqual(outs, ['bug']);
+  assert.ok(r.log.includes('send Out Hairline'));
+  assert.ok(!r.log.some((l) => /send Out .*Bug/.test(l)), 'never the graphic under another cue');
+  const failed = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'Out of BUG was not sent: ELSE is on Bug now.' })]);
+  assert.deepEqual(failed, { ok: false, note: 'Out: Opening did not take all of it off. Out of BUG was not sent: ELSE is on Bug now.' });
+  // ELSE came up while it waited: nothing of the folder is up, so that is no failure.
+  const left = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'ELSE is on Bug now.', leftOn: 'elsewhere' })]);
+  assert.deepEqual(left, { ok: true, note: '✓ Out: Opening. ELSE is on Bug now.' });
+  // A cue of the folder came up there: that is not all of it off.
+  const inside = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'STRAP is on Bug now.', leftOn: 'strap' })]);
+  assert.equal(inside.ok, false);
+  const told = await r.fp.out(TOGETHER, [own('bug', { ok: true, note: 'Out of BUG went, though its Take had no answer.' })]);
+  assert.deepEqual(told, { ok: true, note: '✓ Out: Opening. Out of BUG went, though its Take had no answer.' });
+  // An own Out that breaks is said, and stops nothing of the rest.
+  const broke = await r.fp.out(TOGETHER, [{ cue: togetherCues[3], send: () => Promise.reject(new Error('lost')) }]);
+  assert.match(broke.note, /Out of BUG failed: lost/);
+  // One whose Take is in doubt with no other cue there goes by the folder's own Out, once.
+  outs.length = 0;
+  r.page.owedTakes = () => ({ Bug: { cue: 'bug' } });
+  r.live({ Bug: undefined });
+  await r.fp.out(TOGETHER, [own('bug')]);
+  assert.deepEqual(outs, []);
+  assert.ok(r.log.includes('send Out Bug'));
+  // The clip its own run still waits for is taken back off by the run.
+  r.page.owedTakes = () => ({});
+  r.hold();
+  const run = r.fp.take(TOGETHER);
+  await settle();
+  const off = r.fp.out(TOGETHER, [own('vt')]);
+  while (r.calls.some((c) => !c.done)) { r.answer(''); await settle(); }
+  await Promise.all([run, off]);
+  assert.deepEqual(outs, []);
+});
+
+test('Out of a folder\'s button sends one Out for one graphic and one place, and names the place its own Outs leave', async () => {
+  const outs = [];
+  const own = (c, at) => ({ cue: c, at, send: async () => (outs.push(c.id), { ok: true, note: '' }) });
+  // Two cues of one graphic: the marked one's Out takes the graphic off for both.
+  const pair = [graphic('a', 'A'), graphic('b', 'A')];
+  const table = folderRig({ folders: [TOGETHER], cues: pair });
+  table.page.graphicOf = () => 'Table';
+  table.live({ Table: 'b' });
+  await table.fp.out(TOGETHER, pair.map((c) => own(c)));
+  assert.deepEqual([outs, table.log.filter((l) => l.startsWith('send'))], [[], ['send Out Table']]);
+  // Heard up with another cue pressed on it, both of them: still one Out.
+  table.live({ Table: 'elsewhere' });
+  await table.fp.out(TOGETHER, pair.map((c) => own(c)));
+  assert.deepEqual(outs, ['a']);
+  // The same with a Take of the second in doubt: the one Out speaks for the graphic.
+  table.page.owedTakes = () => ({ Table: { cue: 'b' } });
+  assert.deepEqual(await table.fp.out(TOGETHER, pair.map((c) => own(c))), { ok: true, note: '✓ Out: Opening' });
+  // One clip in two cues, its file with no name on its own place and on the folder's.
+  outs.length = 0;
+  const clips = [cue('x1', 'vt', 'T'), cue('x2', 'vt', 'T')];
+  const r = folderRig({ folders: [THROUGH], cues: clips });
+  r.page.airsAt = () => '2-20';
+  const file = r.page.itemOf(clips[0]).name;
+  r.page.unmarked = () => [{ at: '2-10', file, stoppedCue: 'x1' }, { at: '2-20', file }];
+  const came = await r.fp.out(THROUGH, clips.map((c) => own(c, '2-10')));
+  assert.deepEqual(outs, ['x1']);
+  assert.equal(came.ok, false);
+  assert.match(came.note, /is still on 2-20/);
+  assert.doesNotMatch(came.note, /still on 2-10/);
+});
+
+test('the own Outs of a folder are those its cues\' buttons offer, each by its own verb, a device\'s never', async () => {
+  const sent = [];
+  const verb = (name) => async (c) => (sent.push(`${name} ${c.id}`), { ok: true, note: '' });
+  const graphicUp = { kind: 'graphic', target: 'Bug', read: true, known: true, live: 'bug', heardUp: 'bug', next: 'bug', mayBeUp: true };
+  const facts = {
+    bug: graphicUp,
+    strap: { ...graphicUp, live: null, heardUp: null, next: null, mayBeUp: false },
+    vt: { kind: 'server', target: 'vt', up: true, known: true, read: true, held: 'unsure', nameless: '2-20' },
+    bed: { kind: 'server', target: 'bed', up: false, known: true, read: true },
+    light: { kind: 'device', target: 'light', owed: true },
+  };
+  const cues = [cue('vt', 'vt', 'A'), cue('bed', 'bed', 'A'), graphic('strap', 'A'), graphic('bug', 'A'), { id: 'light', source: 'control' }];
+  const outs = ownOuts(cues, { facts: (id) => ({ cueId: id, name: id, practice: false, refused: null, ...facts[id] }), server: verb('server'), graphic: verb('graphic') });
+  assert.deepEqual(outs.map((o) => [o.cue.id, o.at]), [['vt', '2-20'], ['bug', undefined]]);
+  for (const o of outs) await o.send();
+  assert.deepEqual(sent, ['server vt', 'graphic bug']);
+});
+
+test('a Play-through folder\'s miss ends with a Take of any cue in it', async () => {
+  const r = folderRig({ folders: [THROUGH], cues: throughCues });
+  r.session.apply((p) => ({ ...p, folders: { ...p.folders, takeMisses: { [throughCues[0].id]: 'refused', other: 'kept' } } }));
+  r.fp.clearMisses([throughCues[1].id]);
+  assert.deepEqual(r.folders().takeMisses, { other: 'kept' });
 });
 
 test('a Play-through folder taken again, then Out or All out: one press takes it off, and the late Out adds nothing (#4692)', async () => {

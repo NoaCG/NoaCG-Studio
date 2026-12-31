@@ -110,6 +110,15 @@ test('Fill: a group for each folder, then the others; a cue this version cannot 
   assert.equal(E.fillFromRundown([UNREADABLE], FOLDERS, null, ids()).edit([]), null, 'nothing to fill with');
 });
 
+test('a folder that plays as one gets a button, first in its group; a One-by-one folder gets none', () => {
+  const folders = [{ id: 'f1', name: 'Opening', mode: 'together' }, { id: 'f2', name: 'Films', mode: 'through' }];
+  const buttons = (list) => E.fillFromRundown(CUES, list, null, ids()).edit([])[0].groups.map((g) => g.buttons.map((b) => `${b.kind} ${b.target}`));
+  assert.deepEqual(buttons(folders).slice(0, 2), [['folder f1', 'cue c2', 'cue c3', 'cue c4'], ['folder f2', 'cue c5']]);
+  assert.deepEqual(buttons([{ ...folders[0], mode: 'manual' }]).slice(0, 1), [['cue c2', 'cue c3', 'cue c4']]);
+  const added = E.addButton('g1', 'f1', 'new', 'folder')(pages('p1: g1[]'));
+  assert.deepEqual(added[0].groups[0].buttons, [{ id: 'new', kind: 'folder', target: 'f1' }]);
+});
+
 test('case 12: Fill changes nothing where there is a button, and two at one moment leave one page', () => {
   assert.equal(E.fillFromRundown(CUES, FOLDERS, null, ids()).edit(BASE), null);
   const [mine, theirs] = ['m', 't'].map((who) => E.fillFromRundown(CUES, FOLDERS, null, ids(who)).edit([]));

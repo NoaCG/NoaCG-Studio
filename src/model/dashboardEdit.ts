@@ -8,7 +8,7 @@
 // Pure: runs in Node (scripts/dashboard-edit.test.mjs).
 
 import { FIRST_PAGE_ID, mergeDashboardPages, type DashboardButton, type DashboardGroup, type DashboardPage } from './dashboardPages.ts';
-import { membersByFolder } from './showFolders.ts';
+import { folderMode, membersByFolder } from './showFolders.ts';
 import { controlReadOnly, readLocked } from './controlCue.ts';
 import type { ShowCue, ShowFolder } from './shows';
 
@@ -113,8 +113,8 @@ export const groupToPage = (groupId: string, pageId: string, newId: NewId): Page
   return group ? inPlace(withoutGroup(pages, groupId, newId), pageId, (p) => ({ ...p, groups: [...p.groups, group] })) : null;
 };
 
-export const addButton = (groupId: string, cueId: string, id: string): PagesEdit => (pages) =>
-  editGroup(pages, groupId, (g) => ({ ...g, buttons: [...g.buttons, { id, kind: 'cue', target: cueId }] }));
+export const addButton = (groupId: string, target: string, id: string, kind: DashboardButton['kind'] = 'cue'): PagesEdit => (pages) =>
+  editGroup(pages, groupId, (g) => ({ ...g, buttons: [...g.buttons, { id, kind, target }] }));
 export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size'>>): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, patch)));
 export const stepButton = (buttonId: string, by: Step): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => stepped(buttons, buttonId, by));
@@ -135,18 +135,26 @@ export interface Fill {
 /** Whether a cue can be a button (clip-rules.md C5). A locked message can: its press says why it does not go. */
 export const isBoardCue = (cue: ShowCue): boolean => !controlReadOnly(cue) || readLocked(cue.control) !== null;
 
-/** B6: the rundown's cues as buttons, a group for each folder that has any, then the other ones.
+/** Whether a folder can be a button (folder-rules.md F1): each press on a One-by-one folder would take another cue. */
+export const isBoardFolder = (folder: Pick<ShowFolder, 'mode'>): boolean => folderMode(folder) !== 'manual';
+
+/** B6: the rundown's cues as buttons, a group for each folder that has any, its own button first, then the other ones.
  *  Two people's Fill at one moment names the page alike, and the merge keeps the saved one. */
 export function fillFromRundown(cues: readonly ShowCue[], folders: readonly ShowFolder[] | undefined, open: string | null, newId: NewId): Fill {
   const usable = cues.filter(isBoardCue);
   const byFolder = membersByFolder(usable, folders);
   const inFolder = new Set([...byFolder.values()].flat().map((c) => c.id));
-  const named = new Map((folders ?? []).map((f) => [f.id, f.name]));
-  const group = (name: string, members: readonly ShowCue[]): DashboardGroup =>
-    ({ ...newGroup(newId(), name), buttons: members.map((c) => ({ id: newId(), kind: 'cue', target: c.id })) });
+  const byId = new Map((folders ?? []).map((f) => [f.id, f]));
+  const group = (name: string, members: readonly ShowCue[], folder?: ShowFolder): DashboardGroup => ({
+    ...newGroup(newId(), name),
+    buttons: [
+      ...(folder && isBoardFolder(folder) ? [{ id: newId(), kind: 'folder' as const, target: folder.id }] : []),
+      ...members.map((c) => ({ id: newId(), kind: 'cue' as const, target: c.id })),
+    ],
+  });
   const others = usable.filter((c) => !inFolder.has(c.id));
   // The map is in the order each folder's first member stands in the rundown.
-  const groups = [...byFolder].filter(([, members]) => members.length > 0).map(([id, members]) => group(named.get(id) ?? '', members));
+  const groups = [...byFolder].filter(([, members]) => members.length > 0).map(([id, members]) => group(byId.get(id)?.name ?? '', members, byId.get(id)));
   if (others.length) groups.push(group(groups.length ? 'Other cues' : 'Cues', others));
   return {
     left: cues.length - usable.length,

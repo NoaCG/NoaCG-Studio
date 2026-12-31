@@ -3,6 +3,7 @@
 // WHAT A PIN AND A DASHBOARD BUTTON SAY OF A CLIP AND OF A DEVICE'S MESSAGE
 // (docs/work-specs/dashboard-pages/clip-rules.md C1, C2 and C4). "Off air" is never said of a clip that may be on.
 
+import { slotAddress } from '../src/control/playoutSlots.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
@@ -83,6 +84,8 @@ test('the rest of a clip\'s button: a gone item, a practice, its refusal, and a 
 
 test('a file with no name says where it is only when that is its folder\'s place, not its own', () => {
   const on = (at) => member({ slots: [slot, far], ownership: own({ unidentified: [{ slot: at, producer: 'ffmpeg', file: 'FILMS/FILM' }] }) }).loose;
+  const named = (at) => member({ slots: [slot, far], ownership: own({ unidentified: [{ slot: at, producer: 'ffmpeg', file: 'FILMS/FILM' }] }) }).nameless;
+  assert.deepEqual([slot, far].map((at) => named(at) === slotAddress(at)), [true, true]);
   assert.deepEqual([on(slot), on(far)], [undefined, far]);
 });
 

@@ -91,7 +91,7 @@ With a Bridge from before 0.20.0, Out works as the rundown's own does today: it 
 ## C5. Arrange and Fill
 
 The list and Fill take every cue except those that this version cannot read. Fill keeps the rundown's order: a group for each folder with its cues, then the others.
-A button for a folder itself comes in step 5; until then a folder's cues are buttons one by one.
+A button for a folder itself: [the folder rules](folder-rules.md).
 
 ## Failure cases
 

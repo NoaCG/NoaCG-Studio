@@ -2,8 +2,9 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
 import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
-import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
+import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
+import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
 import { pressIdentities } from '../../model/cueShortcuts';
 import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
@@ -32,8 +33,8 @@ export interface BoardHandle {
 export default function Dashboard({ show, state, facts, ask, send, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
-  /** What the page knows of a cue's button now. `judged`: with why its Take would not go. */
-  facts: (cueId: string, judged: boolean) => ButtonFacts;
+  /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
+  facts: (of: Pick<DashboardButton, 'kind' | 'target'>, judged: boolean) => ButtonFacts;
   ask: ButtonPressIo['ask'];
   send: ButtonPressIo['send'];
   note: (text: string) => void;
@@ -51,6 +52,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
 }) {
   const pages = show.dashboardPages ?? NO_PAGES;
   const cues = useMemo(() => new Map((show.cues ?? []).map((c) => [c.id, c])), [show.cues]);
+  const folders = useMemo(() => new Map((show.folders ?? []).map((f) => [f.id, f])), [show.folders]);
   // Not `readOnly`: editing that pauses under Arrange must not turn its board into one that sends.
   const arranging = state.side === 'arrange' || state.side === 'arrange-cue';
   const { change: remember, setSide } = state;
@@ -79,14 +81,18 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
   // ── The buttons ──────────────────────────────────────────────────────────
   const targets = useMemo(() => {
     const byButton = new Map<string, string>();
-    for (const p of pages) for (const g of p.groups) for (const b of g.buttons) byButton.set(b.id, b.target);
-    return byButton;
+    const byTarget = new Map<string, DashboardButton>();
+    for (const p of pages) for (const g of p.groups) for (const b of g.buttons) {
+      byButton.set(b.id, b.target);
+      byTarget.set(b.target, b);
+    }
+    return { byButton, byTarget };
   }, [pages]);
-  const openCues = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.target)));
+  const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.target)));
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
-  for (const cueId of targets.values()) if (!drawn.has(cueId)) drawn.set(cueId, buttonState(facts(cueId, openCues.has(cueId))));
-  const presses = useBoardPresses({ drawn, facts: (cueId) => facts(cueId, true), ask, send, note, cueOf: (button) => targets.get(button) ?? null });
+  for (const [target, button] of targets.byTarget) drawn.set(target, buttonState(facts(button, openTargets.has(target))));
+  const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null });
   useImperativeHandle(handle, () => ({ over: presses.over }), [presses.over]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;
@@ -196,13 +202,19 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     if (change(removePage(page.id))) open(next?.id ?? null);
     setListed(false);
   };
-  const add = (cueId: string) => {
+  const add = (kind: DashboardButton['kind'], target: string) => {
+    const folder = kind === 'folder' && folders.get(target);
+    if (folder && !isBoardFolder(folder)) return note(`${folderName(folder)} plays one by one, so each press of it would play another cue. Add its cues instead.`);
     const group = page?.groups.find((g) => g.id === into) ?? page?.groups[page.groups.length - 1];
-    if (group) change(addButton(group.id, cueId, uuid()));
+    if (group) change(addButton(group.id, target, uuid(), kind));
   };
 
   const empty = !hasButtons(pages);
   const canFill = empty && !readOnly && (show.cues ?? []).some(isBoardCue);
+  const nameOfButton = (b: DashboardButton) => {
+    const folder = b.kind === 'folder' && folders.get(b.target);
+    return folder ? folderName(folder) : (cues.get(b.target)?.label ?? '');
+  };
   const nameOf = (p: DashboardPage | null) => p?.name || 'Untitled page';
   const dotted = (side: readonly DashboardPage[]) => (side.some(onAir) ? ' pd-airs' : '');
 
@@ -282,7 +294,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
                     key={b.id}
                     button={b}
                     size={b.size ?? group.size}
-                    name={cues.get(b.target)?.label ?? ''}
+                    name={nameOfButton(b)}
                     state={drawn.get(b.target)!}
                     color={b.color ?? null}
                     edge={(() => { const cue = cues.get(b.target); return cue && !b.color ? colorOf(cue) : null; })()}
