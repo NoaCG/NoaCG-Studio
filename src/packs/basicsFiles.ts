@@ -39,12 +39,13 @@ export function fetchBasics(id: string): Promise<SpxTemplate> {
   return asked;
 }
 
-/** Fetch them all when the browser has nothing better to do. Returns what calls it off. */
-export function keepBasics(): () => void {
+/** Fetch the menu's own tiles, or those behind "More basics...", when the browser has nothing better to do.
+ *  Returns what calls it off. */
+export function keepBasics(more = false): () => void {
   let off = false;
   const run = async () => {
     // One after the other, and quietly: a press asks again and says so if it fails.
-    for (const { id } of BASICS) if (!off && !kept.has(id)) await load(id, 'low').catch(() => {});
+    for (const { id, ...tile } of BASICS) if (!off && !!tile.more === more && !kept.has(id)) await load(id, 'low').catch(() => {});
   };
   if (typeof requestIdleCallback === 'function') {
     const idle = requestIdleCallback(() => void run(), { timeout: 10_000 });

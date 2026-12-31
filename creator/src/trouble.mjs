@@ -35,7 +35,14 @@ const PLAIN = {
   disk: () => FULL,
   offline: (name) => `${name} cannot reach its servers. Check the internet connection, then try again.`,
   slow: (name) => `${name} did not answer. Check the internet connection, then try again.`,
+  most: (name) => `${name} stopped at your limit for one message. The project is safe. Send a message to go on, or change the limit.`,
   gone: (name) => `The program of ${name} ended by itself. Try again, and it starts once more.`,
+};
+
+/** The same where the person's own key pays. */
+const WITH_KEY = {
+  limit: () => 'Your account at Anthropic has no credit left, or has reached a limit that is set there. The project is safe. Look at “Billing” in the Claude Console, or go on with another agent.',
+  'sign-in': () => 'Anthropic did not accept your API key. Enter it again, or make a new one in the Claude Console.',
 };
 
 /** What the computer refused, in plain words. Everything else has its own words already. */
@@ -45,15 +52,15 @@ export function inWords(error) {
   return error.message;
 }
 
-/** @returns {{ kind: 'plan'|'limit'|'sign-in'|'long'|'busy'|'offline'|'slow'|'gone'|'disk'|null, text: string, details: string }} */
-export function plainly(name, error) {
+/** @returns {{ kind: 'plan'|'limit'|'most'|'sign-in'|'long'|'busy'|'offline'|'slow'|'gone'|'disk'|null, text: string, details: string }} */
+export function plainly(name, error, ownKey = false) {
   if (error.plain) return error.plain;
   const data = error.data ?? {};
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
   // A used up plan and a lost connection also come under the name of a short rush. Then only their words tell.
-  const kind = (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
-  return { kind, text: kind ? PLAIN[kind](name) : inWords(error), details: kind ? said : error.detail ?? '' };
+  const kind = (/maximum budget/i.test(said) ? 'most' : null) ?? (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  return { kind, text: kind ? ((ownKey && WITH_KEY[kind]) || PLAIN[kind])(name) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 
 /** A warning of the agent's program, for the person only when it matters to the graphics or when they can

@@ -13,7 +13,7 @@
 /* Moving letters carry their own shadow: a filter would be drawn again for every frame. */
 .ticker.is-bare .ticker-top { padding: 0 S(16) 0 120px; }
 .ticker.is-bare .ticker-low { background: none; color: var(--bare); }
-.ticker.is-bare .ticker-view { -webkit-mask-image: linear-gradient(90deg, transparent, #000 S(36)); mask-image: linear-gradient(90deg, transparent, #000 S(36)); }
+.ticker.is-bare .ticker-view { -webkit-mask-image: linear-gradient(90deg, transparent, #000 S(36)); }
 .ticker.is-bare.is-shaded .ticker-box { filter: none; text-shadow: 0 0 S(2) #000, 0 0 S(4) #000, 0 0 S(4) #000, 0 0 S(8) #000, 0 0 S(16) rgba(0, 0, 0, 0.8); }
 .ticker.is-bare.is-shaded .ticker-item::after { opacity: 0.9; box-shadow: 0 0 S(2) #000, 0 0 S(4) #000, 0 0 S(4) #000, 0 0 S(8) #000, 0 0 S(16) rgba(0, 0, 0, 0.8); }
 .ticker.is-bare .ticker-item { font-weight: 600; }

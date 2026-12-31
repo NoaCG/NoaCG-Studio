@@ -67,7 +67,7 @@ ${style}
   const step = (name, ease, [duration, layers, call], dynamics) => ({ name, duration, ease, ...(call && { calls: [call] }), layers, ...(dynamics && { dynamics }) });
   const region = emitAnimRegion({ version: 2, root: `.${root}`, speed: 1, steps: [step('Enter', 'power3.out', one.in, one.dynamics), step('Out', 'power3.in', one.out)], ...(one.machine && { machine: one.machine }) });
   // What the shared code calls: before and after it fits the words.
-  const own = existsSync(join(here, `${one.id}.js`)) ? read(`${one.id}.js`) : '';
+  const own = existsSync(join(here, `${one.id}.js`)) ? read(`${one.id}.js`) + (one.tall ? read('stay.js') : '') : '';
   let player = read('player.js');
   if (one.id === 'credits') player = player.replace('  basicsDress();\n  buildInTimeline();', '  creditsMotionLive = null;\n  basicsDress();\n  creditsDraw(true);\n  buildInTimeline();').replace("  gsap.killTweensOf('*');\n  buildOutTimeline();", "  gsap.killTweensOf('*');\n  creditsMotionLive = null;\n  buildOutTimeline();");
   if (one.id === 'ticker') player = player.replace('  basicsDress();\n  buildInTimeline();', '  basicsDress();\n  basicsTickerStart();\n  buildInTimeline();');
