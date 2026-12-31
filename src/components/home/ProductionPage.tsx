@@ -6240,7 +6240,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** A name and a note are not sent, so writing one is no change. */
   const seenCue = (cue: ShowCue) => {
     const { label: _label, note: _note, ...sent } = oscPending.current?.(cue.id)?.cue ?? cue;
-    return { ...sent, values: cueDraft.view(cue).values, item: playoutItemFor(cue), to: sent.source === 'control' ? show.oscDestinations : undefined };
+    return { ...sent, values: cueDraft.view(cue).values, item: playoutItemFor(cue), to: isControlCue(sent) ? show.oscDestinations : undefined };
   };
   const firstFacts = { cue: cueById, up: cueOnAirNow, seen: seenCue };
   const firstFolder = firstAsk && (firstAsk.kind === 'folder' || firstAsk.kind === 'step') ? folders.find((f) => f.id === firstAsk.id) : undefined;
