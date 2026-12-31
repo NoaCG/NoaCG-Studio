@@ -152,7 +152,7 @@ test('Enter held on TAKE is one press, and each new press of Enter counts (#4988
     await page.keyboard.down('Enter');
     await expect(words === 'Off air' ? state : page.getByTestId('machine-state-chip')).toHaveText(words);
     await page.waitForTimeout(500);
-    // An odd number: a repeat that counted would leave it the other way round.
+    // The play count tells a repeat that counted, whichever way round it leaves the button.
     for (let n = 0; n < 3; n++) {
       await page.keyboard.down('Enter');
       await page.waitForTimeout(100);
@@ -173,6 +173,7 @@ test('Enter held on TAKE is one press, and each new press of Enter counts (#4988
   await page.keyboard.up('Enter');
   await page.waitForTimeout(1_000);
   await expect(card).toHaveText('Question');
+  await expect(stage).toHaveAttribute('data-plays', '2');
 
   // Every button of the page: one hold of Re-take plays the entrance once more.
   await page.getByTestId('verb-retake').focus();
