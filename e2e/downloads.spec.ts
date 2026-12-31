@@ -290,7 +290,7 @@ test('the Bridge card says which browsers work, and what to do about one that ke
   await expect(rows.nth(1)).toContainText('Firefox');
   // Firefox's own words for the prompt, so a reader recognises it on screen.
   await expect(rows.nth(1)).toContainText('access other apps and services on this device');
-  await expect(rows.nth(2)).toContainText('Not supported');
+  await expect(rows.nth(2)).toContainText('Supported');
   await expect(rows.nth(2)).toContainText('Safari');
   // The repeated prompt on a machine that forgets everything has a named, durable fix.
   await expect(page.getByTestId('bridge-browsers-forget')).toContainText('forget site permissions');
