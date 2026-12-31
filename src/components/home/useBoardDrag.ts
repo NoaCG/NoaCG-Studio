@@ -14,6 +14,8 @@ const SCROLL_PX = 8;
 /** The browser's click at the end of a drag comes within this. */
 const OWN_CLICK_MS = 400;
 
+/** What can be dragged. */
+const DRAGS = '[data-board-button], [data-group-name]';
 const FINGER_ENDS = ['touchend', 'touchcancel'] as const;
 const letGo = (el: HTMLElement) => { if (document.activeElement === el) el.blur(); };
 
@@ -161,9 +163,9 @@ function createDrag(parts: Parts, io: { current: Io }) {
   const still = (e: TouchEvent) => { if (now?.phase === 'drag' && e.cancelable) e.preventDefault(); };
 
   const down = (e: ReactPointerEvent) => {
-    // The second finger has ended the drag of the first (`fresh`), and starts none.
+    // A second finger has ended the drag of the first (`fresh`), and starts none.
     if (e.button !== 0 || !e.isPrimary || !io.current.on) return;
-    const el = (e.target as Element).closest<HTMLElement>('[data-board-button], [data-group-name]');
+    const el = (e.target as Element).closest<HTMLElement>(DRAGS);
     if (!el) return;
     end();
     const { boardButton, groupName } = el.dataset;
@@ -216,6 +218,9 @@ function createDrag(parts: Parts, io: { current: Io }) {
     else if (now) cancel();
   };
   const click = (e: MouseEvent) => {
+    // A finger's press gives the focus only now, after its up. A key's own click has no count.
+    const pressed = io.current.on && e.detail > 0 ? (e.target as Element).closest<HTMLElement>(DRAGS) : null;
+    if (pressed) letGo(pressed);
     if (performance.now() - endedAt > OWN_CLICK_MS) return;
     // A drag starts on the board, so its click lands there or on what holds the board: never on TAKE or All out.
     const [board, on] = [parts.surface.current, e.target as Node];

@@ -472,6 +472,12 @@ async function dragsButtons(page: Page) {
   await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
   await finger('touchEnd');
   await expect(page.getByTestId('arrange-button')).toBeVisible();
+  // A tap chooses too, and leaves Space to TAKE.
+  await page.getByTestId('arrange-back').click();
+  await finger('touchStart', await middle(keys.nth(1)));
+  await finger('touchEnd');
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-board-button]'))).toBe(false);
 
   // The same without a drag, and Arrange left under one: the up on a board that sends is no press.
   await page.getByTestId('arrange-to-group').click();
