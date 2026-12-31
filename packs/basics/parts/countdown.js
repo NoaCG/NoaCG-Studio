@@ -1,9 +1,15 @@
-// The plate never gets narrower while a count runs, so 10:00 to 9:59 moves nothing.
+// The plate never gets narrower while a count runs, so 10:00 to 9:59 moves nothing. Another place, box,
+// size or typeface, and the words at zero, are a new start for it.
 var basicsWidest = 0;
+var basicsShape = '';
 function clockPainted() {
   basicsEnd();
   var low = document.querySelector('.countdown-low');
   if (!low || !low.offsetWidth) return;
+  var root = document.querySelector('.countdown');
+  var seen = getComputedStyle(document.querySelector('.countdown-clock'));
+  var shape = [root.getAttribute('data-place'), root.className, seen.fontSize, seen.fontFamily].join();
+  if (shape !== basicsShape) { basicsShape = shape; basicsWidest = 0; low.style.minWidth = ''; }
   if (low.offsetWidth > basicsWidest) basicsWidest = low.offsetWidth;
   else if (clockTimer && low.offsetWidth < basicsWidest) low.style.minWidth = basicsWidest + 'px';
 }
@@ -21,4 +27,4 @@ function basicsEnd() {
   var high = 3.1 * parseFloat(getComputedStyle(end).lineHeight);
   while (size > 24 && end.offsetHeight > high) { size -= 2; end.style.fontSize = size + 'px'; }
 }
-function basicsAfter() { basicsEnd(); }
+function basicsAfter() { clockPainted(); }

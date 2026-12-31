@@ -27,7 +27,8 @@ which the next press handles by taking the first, and a team's merge may move on
    and the first such cue is selected.
 
 The new cue goes where `addShowCue` puts one: into the folder that is open for new cues, refused with the
-same words when that folder may not take it, else at the end. It is selected in every case. Nothing is sent
+same words when that folder may not take it, else at the end. It is selected, unless the press had to wait for
+the graphic and another cue was chosen meanwhile: the next Take stays that one's. Nothing is sent
 to the output, and the selected cue is not taken.
 
 ## A3. No name stands for a Basics graphic, or for one of the user's
@@ -81,3 +82,12 @@ add exactly as by "Graphic from library...".
 | No connection, never fetched | the words of A4, nothing written |
 | Published show: add, Take | seen in the output while another graphic stays up |
 | Older tab saves the show | `basics` is still there |
+| A Basics graphic with a library link, that library graphic added again | replaced through the link, `basics` stays |
+| Another cue chosen while the press waits for the graphic | that one stays selected |
+
+The published show, the case with no connection and the older tab were walked by hand on a local stack, where
+the older tab is a save that hands on what it does not know. The rest have tests: `scripts/basics-tiles.test.mjs`,
+`scripts/add-again-drops.test.mjs` and `e2e/playout-rundown-feedback.spec.ts`.
+
+For phase 5: `installPack` into a show that is there (nothing does that today) finds the pack's graphics by
+name after placing them, so it would take a Basics "Name" for its own. It has to go by the ids it placed.

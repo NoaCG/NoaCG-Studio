@@ -10,14 +10,14 @@ const ART: Record<string, ReactNode> = {
 /** BASICS at the top of + Add: a press puts the graphic and a cue in the rundown. */
 export default function BasicsTiles({ disabled, waiting, onPick }: {
   disabled: boolean;
-  /** The tile whose graphic is still on its way. */
-  waiting: string | null;
+  /** The tiles whose graphic is still on its way. */
+  waiting: readonly string[];
   onPick: (tile: BasicsTile) => void;
 }) {
   return (
     <div className="pd-basics" role="group" aria-label="Basics">
       {BASICS.map((tile) => (
-        <button key={tile.id} role="menuitem" disabled={disabled || waiting === tile.id} data-testid={`basics-${tile.id}`} onClick={() => onPick(tile)}>
+        <button key={tile.id} role="menuitem" disabled={disabled || waiting.includes(tile.id)} data-testid={`basics-${tile.id}`} onClick={() => onPick(tile)}>
           <svg viewBox="0 0 32 18" aria-hidden="true"><rect className="pd-basics-picture" width="32" height="18" rx="2" />{ART[tile.id]}</svg>
           {tile.name}
         </button>

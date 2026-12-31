@@ -21,6 +21,7 @@
 .G-mask { clip-path: inset(-60px -60px 0 -60px); }  /* words rise from its lower edge; a tall Å is never cut */
 .G-mask > span {
   display: block;
+  word-break: break-word;          /* for CasparCG 2.3, which does not know the next line */
   overflow-wrap: anywhere;
   padding-right: 0.05em;           /* the tight letters lean out a little at the end */
   text-wrap: balance;

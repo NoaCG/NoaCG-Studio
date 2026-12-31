@@ -165,6 +165,24 @@ test('into the folder held; one that plays clips in order refuses, and nothing i
   }
 });
 
+test('two presses with the same graphic at hand: one graphic, two cues', () => {
+  press('name', NAME);
+  press('name', NAME);
+  assert.equal(now().graphics.length, 1);
+  assert.equal(now().cues.length, 2);
+});
+
+test('its library graphic added again replaces it through the link, and the tile still finds it', () => {
+  press('name', NAME);
+  edit((s) => { s.graphics[0].graphicId = 'lib'; });
+  addGraphicToShow(show.id, own('Name'), { graphicId: 'lib' });
+  assert.equal(now().graphics.length, 1);
+  assert.equal(now().graphics[0].template.css, '');
+  press('name');
+  assert.equal(now().graphics.length, 1);
+  assert.equal(now().cues.length, 2);
+});
+
 test('no saved entries of a library graphic of the same name, on the page or in what is published', () => {
   press('name', NAME);
   const doc = { id: 'lib', name: 'Name', template: own('Name'), entries: [{ id: 'e', label: 'Theirs', values: { f0: 'X' } }] };

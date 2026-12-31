@@ -446,15 +446,17 @@ export default function CueRundown({
   const [addArmed, setAddArmed] = useState<string | null>(null);
   useEffect(() => setAddArmed(null), [addPick, show.id]);
   const [addOpen, setAddOpen] = useState(false);
-  /** The Basics tile whose graphic a press waits for. */
-  const [basicsWaiting, setBasicsWaiting] = useState<string | null>(null);
+  /** The Basics tiles whose graphic a press waits for. */
+  const [basicsWaiting, setBasicsWaiting] = useState<readonly string[]>([]);
   /** The show in front, for what comes back after it was closed; null once this is gone. */
   const openShow = useRef<string | null>(null);
   useEffect(() => {
     openShow.current = show.id;
-    setBasicsWaiting(null);
+    setBasicsWaiting([]);
     return () => { openShow.current = null; };
   }, [show.id]);
+  const selectedNow = useRef(selectedCueId);
+  useEffect(() => { selectedNow.current = selectedCueId; }, [selectedCueId]);
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
@@ -873,20 +875,22 @@ export default function CueRundown({
   /** A press on a Basics tile: a cue on the graphic the show has, or the graphic with its first cue. */
   const addBasics = async (tile: BasicsTile) => {
     const into = heldFolderId ?? undefined;
+    const selected = selectedCueId;
     let result = addBasicsCue(show.id, tile, basicsTemplate(tile.id), into);
     if (result.needs) {
-      setBasicsWaiting(tile.id);
+      setBasicsWaiting((ids) => [...ids, tile.id]);
       setRundownNote(`Adding ${tile.name}…`);
       const template = await fetchBasics(tile.id).catch(() => null);
       // The show was closed meanwhile: nothing is written to it.
       if (openShow.current !== show.id) return;
-      setBasicsWaiting(null);
+      setBasicsWaiting((ids) => ids.filter((id) => id !== tile.id));
       if (!template) { setRundownNote(`Could not get ${tile.name}. Check the connection and try again.`); return; }
       result = addBasicsCue(show.id, tile, template, into);
     }
     setShows(result.shows);
     setRundownNote(result.error);
-    if (result.cueId) selectCue(result.cueId);
+    // Never away from a cue chosen during the wait: the next Take is that one's.
+    if (result.cueId && selectedNow.current === selected) selectCue(result.cueId);
   };
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [

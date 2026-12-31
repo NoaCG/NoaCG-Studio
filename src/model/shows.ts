@@ -1233,6 +1233,8 @@ export function addGraphicToShow(
       // So does its role in its OBS scene (obs-scene-operations AC-8): adding it again is a new
       // design, not a new place in the scene's ready look.
       ...(existing >= 0 && show.graphics[existing].sceneRole ? { sceneRole: show.graphics[existing].sceneRole } : {}),
+      // And the Basics tile it came from, so the tile still finds it (./basics.ts).
+      ...(existing >= 0 && show.graphics[existing].basics ? { basics: show.graphics[existing].basics } : {}),
       // Which LIBRARY record this copy came from, when the document was a saved graphic - the
       // link the hosted control page follows to publish that graphic's entries.
       ...(opts?.graphicId ? { graphicId: opts.graphicId } : {}),
