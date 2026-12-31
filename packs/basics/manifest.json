@@ -9,6 +9,7 @@
     { "slug": "name", "name": "Name", "type": "lower-third", "layer": 50 },
     { "slug": "title", "name": "Title", "type": "infographic", "layer": 52 },
     { "slug": "countdown", "name": "Countdown", "type": "countdown", "layer": 54 },
-    { "slug": "timer", "name": "Timer", "type": "countdown", "layer": 56 }
+    { "slug": "timer", "name": "Timer", "type": "countdown", "layer": 56 },
+    { "slug": "score", "name": "Score", "type": "scoreboard", "layer": 58 }
   ]
 }
