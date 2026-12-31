@@ -1286,6 +1286,7 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const show = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
     m.saveOscDestination(show.id, { id: 'desk', name: 'Desk', host: '192.168.1.40', port: 8830 });
+    m.setShowOutputSetup(show.id, { v: 1, destinations: [], caspar: true });
     m.setDashboard(show.id, true);
     await commitDurableWrites();
     return show.id;
@@ -1325,8 +1326,6 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
   await expect(page.getByTestId('rundown-note')).toHaveCount(0);
 
   // ── A graphic too; on air, its cue stays when the button is taken back ──
-  await page.getByTestId('dashboard-edit-cue').click();
-  await page.getByTestId('arrange-new-part').click();
   await page.getByTestId('new-button-graphic').filter({ hasText: 'Turnout' }).click();
   await expect.poll(saved).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 2 });
   await page.getByTestId('dashboard-arrange').click();
@@ -1352,6 +1351,20 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
   await page.getByTestId('dashboard-undo').click();
   await expect(note).toContainText('Turnout stays in the rundown: it is on air.');
   expect(await saved()).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 1 });
+
+  // ── Two clips picked at once: a button each, and one Undo takes both ──
+  fake.list = [{ name: 'OPENER', kind: 'movie', frames: 500, fps: 25 }, { name: 'CLOSER', kind: 'movie', frames: 500, fps: 25 }];
+  await page.getByTestId('arrange-new-part').click();
+  await page.getByTestId('new-button-server').click();
+  await page.getByTestId('picker-media').click();
+  for (const name of ['OPENER', 'CLOSER']) await page.getByTestId('picker-row').filter({ hasText: name }).getByTestId('picker-select').click();
+  await shot(page, 'new-5-clips');
+  await page.getByTestId('picker-add-selected').click();
+  await expect(page.getByTestId('picker-added')).toBeVisible();
+  await expect.poll(async () => (await saved()).buttons).toBe(3);
+  await page.getByTestId('picker-done').click();
+  await page.getByTestId('dashboard-undo').click();
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 1 });
 
   // ── The light fires from its button, once; in the rundown it is marked, and the mark can be taken off ──
   await page.getByTestId('dashboard-arrange').click();

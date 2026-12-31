@@ -255,6 +255,8 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     else if (stays.length) note(stays.map((s) => `${s.label} stays in the rundown: ${s.why}.`).join(' '));
     else if (lost) note(CHANGED_SINCE);
     if (!arrangingNow.current) return;
+    // The form of a cue that is gone, or has no button now, is not left open for another one.
+    setSide('arrange');
     setFrom((list) => list.filter((s) => s !== last));
     if (step) setTo((list) => [...list, step]);
   };
