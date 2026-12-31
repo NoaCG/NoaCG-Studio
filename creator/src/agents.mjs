@@ -113,11 +113,11 @@ export const AGENTS = {
     // Without the second one the settings of Claude Code on this computer count too, and one of them approves everything.
     // Its own way to make a plan first, and its own questions, need answers that Creator cannot give.
     env: { GROK_FOLDER_TRUST: '1', _GROK_CLAUDE_MARKER_OVERRIDE: '1', GROK_ASK_USER_QUESTION: '0' },
-    needs: 'Needs a paid Grok plan',
+    needs: 'Needs a Grok account. The free plan is enough for about one graphic',
     company: 'xAI',
     uses: 'https://x.ai/legal/privacy-policy',
-    // https://x.ai/legal/brand-guidelines, of 14 February 2025. It does not say if graphics made of code count.
-    credit: 'xAI asks for a visible “Created with Grok” where its text or images are published. Check its terms before you go on air.',
+    // https://x.ai/legal/brand-guidelines, of 14 February 2025. It names text and images, and not graphics that Grok makes as code.
+    credit: 'The free Grok plan is enough for about one graphic. If you show a picture or text that Grok itself made, xAI asks for a visible “Created with Grok”.',
     install: 'https://docs.grok.com/build/overview',
     get: { win32: 'irm https://x.ai/cli/install.ps1 | iex', other: 'curl -fsSL https://x.ai/cli/install.sh | bash' },
     update: 'grok update',
