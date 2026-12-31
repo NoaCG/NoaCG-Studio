@@ -308,6 +308,8 @@ browser opts in with `noacg-library-format` in localStorage. For step 3:
   text and only the index goes, so such a save leaves a whole library, and the text is merged into it.
 - **A design taken out of a production stays stored until a page next starts** (#5265). A tab that closed as it saved, before
   it had heard of that, stored the production with a design that was no longer there, and the production did not read.
+  The stored productions decide what is removed, never the index, which such a tab may leave incomplete, and no production is
+  removed. A tab that closes after another page has started, still without having heard, can do the old harm.
 - **The two tabs test found a loss that `main` had too.** When the cloud refused a tab's push because the other tab
   had saved first, the next push was not noted as this browser's own, and the other tab took it for a save from
   another device. Fixed on its own in [#3888](https://github.com/NoaCG/NoaCG-Studio/pull/3888).

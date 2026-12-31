@@ -322,9 +322,20 @@ export function noteText(store: IDBObjectStore, list: string, text: string, reco
   store.put(JSON.stringify(convertedFrom(text, records as Rec[])), fromName(list));
 }
 
-/** `dropOthers`, where nobody has stored anything since `known`: a value it does not name may otherwise be new. */
+/** Remove the designs that no production names. The stored productions say so, not the index: a tab that
+ *  closed as it saved may have left one that lacks what another tab had just added. No record is removed. */
 export async function sweep(store: IDBObjectStore, list: string, known: RecordIndex): Promise<void> {
-  if (await readIndexUnless(store, list, known) === null) await dropOthers(store, list, known);
+  const names = (await asked(store.getAllKeys(listRange(list)))).map(String).filter((name) => !name.startsWith(`${list}//`));
+  const isPart = (name: string) => name.slice(list.length + 1).includes('/');
+  const indexed = new Set([...known.entries].flatMap(([id, { parts }]) => [...parts.keys()].map((part) => partName(list, id, part))));
+  const loose = names.filter((name) => isPart(name) && !indexed.has(name));
+  if (!loose.length) return;
+  const records = names.filter((name) => !isPart(name)), named = new Set<string>();
+  for (const raw of await Promise.all(records.map((name) => asked(store.get(name))))) {
+    const { v, g } = JSON.parse(raw as string) as { v: Rec; g?: [string, string][] };
+    for (const [part] of g ?? []) named.add(partName(list, v.id, part));
+  }
+  for (const name of loose) if (!named.has(name)) store.delete(name);
 }
 
 /** Write a list back as one text. Its records stay (above), and what the text says is noted, so that they

@@ -538,6 +538,32 @@ test('a production that does not read is whole again once the account brings it 
   assert.equal((await tab()).store.durableStoreHealth().unreadable, 0);
 });
 
+// The index is one value, and a tab that saves as it closes stores the one it knew.
+for (const what of ['production', 'design']) {
+  test(`a starting page keeps a ${what} that a closing tab's index does not name`, async () => {
+    const expected = { x: 'X', y: 'Y as C closed', z: 'Z', ...(what === 'production' ? { n: 'New' } : {}) };
+    for (let at = 0; at < 60; at += 3) for (const gap of [0, 6, 40]) {
+      const [a, c] = await withTwoDesigns();
+      const add = () => what === 'production' ? a.edit('n', to('New')) : change(a, 'x', (show) => { show.graphics.push({ id: 'x-3', html: '<b>three</b>' }); });
+      const next = await tab(), sweeping = next.store.settleLibraryFormat(() => false, copyOf);
+      for (let i = 0; i < at; i++) await tick();
+      add();
+      for (let i = 0; i < gap; i++) await tick();
+      c.close();
+      c.edit('y', to('Y as C closed'));
+      await sweeping;
+      await settled(a, c, next);
+      await quietly(await tab());
+      const last = await tab();
+      assert.deepEqual(last.shows(), expected, `${at}, ${gap} steps`);
+      assert.equal(last.store.durableStoreHealth().unreadable, 0);
+      if (what === 'design') assert.deepEqual((await designs()).x, ['<b>x</b>', '<b>two</b>', '<b>three</b>'], `${at}, ${gap} steps`);
+      data.clear(); settings.clear(); channels.length = 0;
+      data.set('__migrated-from-localstorage', 'done');
+    }
+  });
+}
+
 test('while a production does not read, no design is removed', async () => {
   const [a] = await withTwoDesigns();
   takeOut(a);
