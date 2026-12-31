@@ -9,7 +9,7 @@ import './lib/tsResolve.mjs';
 
 const E = await import('../src/model/dashboardEdit.ts');
 const { landAmong, landButton } = await import('../src/model/dashboardDrag.ts');
-const { FIRST_PAGE_ID, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
+const { FIRST_PAGE_ID, mergeDashboardPages, previewsFirst } = await import('../src/model/dashboardPages.ts');
 
 const pages = (...lines) => lines.map((line) => {
   const [id, rest] = line.split(':');
