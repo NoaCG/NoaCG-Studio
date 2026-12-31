@@ -15,6 +15,7 @@ import GraphicControlPage from './components/home/GraphicControlPage';
 import { PanelBoundary } from './components/PanelBoundary';
 import PracticePage from './components/home/PracticePage';
 import ProductionPage from './components/home/ProductionPage';
+import OpenedProduction from './components/home/OpenedProduction';
 import { useFirstNote } from './components/home/FirstTour';
 import MultiviewPage from './components/home/MultiviewPage';
 import DockHome from './components/home/DockHome';
@@ -439,7 +440,11 @@ export default function App() {
     // opening it from Home does; its Data and Audience views keep the same one.
     // A crash in the page's own body ends here, not in a blank studio (#2317): the outputs keep
     // what they hold, and Try again opens the page afresh, as opening it from Home does.
-    : route.view === 'production' ? productionPage(route.id, practised === null ? <ProductionPage id={route.id} sub={route.sub ?? null} obs={route.obs} /> : <PracticePage id={route.id}><ProductionPage id={route.id} sub={route.sub ?? null} /></PracticePage>)
+    : route.view === 'production' ? productionPage(route.id, (
+        <OpenedProduction id={route.id} frameFirst={booted.current}>
+          {practised === null ? <ProductionPage id={route.id} sub={route.sub ?? null} obs={route.obs} /> : <PracticePage id={route.id}><ProductionPage id={route.id} sub={route.sub ?? null} /></PracticePage>}
+        </OpenedProduction>
+      ))
     // THE LIVE DOCK is the same page drawn as a 300 px column (obs-scenes OS6 K1): its own key, so
     // moving between the dock and the full page mounts a fresh session, as a new production does.
     : route.view === 'dock' && route.id ? productionPage(`dock:${route.id}`, <ProductionPage id={route.id} dock />)

@@ -14,7 +14,7 @@
 // covers: src/components/{PlayoutSettingsDialog,PlayoutSettingsPanel}.tsx
 // covers: src/components/home/{PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu}.tsx
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/ProductionShell.tsx
+// covers: src/components/home/{ProductionShell,OpenedProduction}.tsx
 
 import { test, expect, type Page } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
@@ -136,4 +136,37 @@ test('the production page opens Playout settings: the same form as Settings, sav
   await tab.getByTestId('home-settings').click();
   await tab.getByTestId('settings-nav-playout').click();
   await expect(tab.getByTestId('settings').getByTestId('caspar-host')).toHaveValue('studio-caspar.lan');
+});
+
+// Building the page takes longer than a press may (docs/PLAYOUT_DASHBOARD.md §1b), so its bar is drawn first.
+test('a production opened from Home shows its name and the ways out before the page is built', async ({ page }) => {
+  const id = await seededProduction(page);
+  await page.goto('/app#/home');
+  const card = page.getByTestId(`production-row-${id}`);
+  const name = await card.getByTestId('open-production-name').innerText();
+  // What stands on the page at the end of the press, and after it.
+  await page.evaluate(() => {
+    const seen: (string | null)[] = [];
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    const look = () => {
+      const at = document.querySelector('[data-testid="production-frame"], [data-testid="production-page"]');
+      const says = at && `${at.getAttribute('data-testid')} ${at.querySelector('.pd-name')?.textContent}`;
+      if (says && seen.at(-1) !== says) seen.push(says);
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+  });
+  await card.getByTestId('open-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect(page.getByTestId('production-frame')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual([`production-frame ${name}`, `production-page ${name}`]);
+
+  // A page load draws it whole.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="production-frame"]')) document.documentElement.dataset.framed = '1';
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect(page.locator('html[data-framed]')).toHaveCount(0);
 });

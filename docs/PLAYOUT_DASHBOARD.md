@@ -55,6 +55,8 @@ picture shows must be true: a busy state may say "Publishing", nothing may say d
   build with nothing else running. Compare with the build before the change on the same machine.
 - **Long work after a press:** draw the answer first, then start the work (`src/app/afterPaint.ts`).
   State set before a chain of awaits that never leaves the page is not drawn until all of it is done.
+- **Opening the page:** a production opened inside the app draws its bar (the name and the ways out) first and
+  the page right after it (`OpenedProduction.tsx`). The bar says nothing about air. A page load draws it whole.
 - **Redraws:** a click should draw the page once. An updater that returns the value it was given still
   costs a redraw; `useQuietState` in `ProductionPage.tsx` avoids it.
 
@@ -63,6 +65,10 @@ Where it stood on 2026-12-30 (middle press, cloud machine, Chrome, 22 cues with 
 panel 24, Publish changes 40, a switch in the panel 88 (its save copies the production). With 100 cues a
 pick takes 48. Apart from the pick right after a Take, no press waited more than a few milliseconds for
 other work, the page's one-second clock included.
+
+Opening a production from its card on Home (2026-12-31, the same machine, 100 cues): 336 ms the first time and
+190 after it before the bar came first, 24 since. The buttons stood on the page 210 to 280 ms after the press
+before, 180 to 280 since (seven presses twice each, the first of each left out).
 
 ## 2. Layout — desktop
 
