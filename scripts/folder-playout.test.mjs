@@ -14,7 +14,7 @@ const { clockRank, folderRun, folderRunBlocker, folderTakeBlocker, playNextTarge
 const { asFolderMember, takePlayback } = await import('../src/control/cuePlayback.ts');
 const { NO_OWNERSHIP, airClash, applyAccepted, applyReading, clipClock, clockedClip, unmarkedFiles } = await import('../src/control/serverState.ts');
 const { folderAir, folderAirWords, partOnAir } = await import('../src/control/folderAir.ts');
-const { folderStep, stepFace } = await import('../src/control/folderStep.ts');
+const { folderStep, stepFace, stepMembers } = await import('../src/control/folderStep.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
 /** A movie of `seconds` on 2-10, unless told otherwise. */
@@ -528,7 +528,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     get folderSteps() {
       return session.folders.get().folderSteps;
     },
-    stepMembers: (folderId) => cues.filter((c) => c.folderId === folderId && !c.onlyPressed).map((c) => (itemOf(c) ? { id: c.id, graphic: itemOf(c).kind === 'template', replaces: `item:${c.sourceId}` } : { id: c.id, graphic: true, replaces: `pool:${c.sourceId}` })),
+    stepMembers: (folderId) => stepMembers(cues.filter((c) => c.folderId === folderId), itemOf),
     folderName: (f) => f.name,
     takeBlocker: () => null,
     stepBlocker: () => null,

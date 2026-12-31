@@ -16,6 +16,9 @@ export function inOrder<T extends { onlyPressed?: unknown }>(cues: readonly T[])
   return cues.some(onlyPressed) ? cues.filter((c) => !onlyPressed(c)) : cues;
 }
 
+/** The cue a page stands on with none picked: the first of the running order, or of a rundown of marked cues only. */
+export const firstCue = <T extends { onlyPressed?: unknown }>(cues: readonly T[]): T | null => inOrder(cues)[0] ?? cues[0] ?? null;
+
 /** The rows the arrows walk: no marked cue but the one they stand on, and no folder holding only such cues. */
 export function walkRows<R extends { kind: string; id: string }>(rows: readonly R[], from: string | null, cuesOf: (row: R) => readonly { onlyPressed?: unknown }[]): R[] {
   return rows.filter((row) => {

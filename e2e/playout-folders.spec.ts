@@ -58,6 +58,8 @@ interface Seed {
   folders?: { labels: string[]; name?: string; mode?: 'manual' | 'through' | 'together'; end?: 'loop'; layer?: number; collapsed?: boolean; scene?: true; shared?: true }[];
   /** The production's OBS scenes switch on (obs-scenes OS1a R2). */
   obsScenes?: true;
+  /** The cues that go on air only when they are pressed, by label (model/onlyPressed.ts). */
+  pressed?: string[];
 }
 
 /** A production: the Hairline graphic's cue first, then the given server media, each on its own
@@ -113,6 +115,7 @@ async function production(page: Page, media: Record<string, unknown>[] = [], see
         ].filter(Boolean);
         if (missing.length) throw new Error(`production: ${named} did not keep ${missing.join(', ')}`);
       }
+      if (seed.pressed) landed('only when pressed', m.writeShowChange(id, (show) => ({ ...show, cues: show.cues!.map((c) => (seed.pressed!.includes(c.label) ? { ...c, onlyPressed: true as const } : c)) })));
       if (seed.obsScenes) landed('OBS scenes', m.setShowObsScenes(id, true));
       // The new graphic's autosave is still on its debounce; it lands now, not during the test,
       // where it would count as a rundown write or meet a storage failure the test arms.
@@ -2761,6 +2764,37 @@ test('All together: server cues first, then the graphics; the clock follows the 
   expect(sent(fake)).toEqual(['take 2-10 VT', 'take 2-5 BED']);
   await expect(page.getByTestId('clip-clock')).toHaveAttribute('aria-label', /^VT on 2-10/);
   await expect(folder(page, 'Opening')).toHaveClass(/selected/);
+});
+
+test('a cue that goes only when pressed: the page opens past it, the arrows and the folder leave it out, and Out reaches it', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Goal', layer: 6 }, { name: 'Bug', layer: 7 }],
+    folders: [{ labels: ['Strap', 'Goal', 'Bug'], name: 'Opening', mode: 'together' }],
+    pressed: ['Hairline', 'Goal'],
+  });
+  const isHeld = (name: string) => expect(cue(page, name).getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  const up = (name: string) => expect(cue(page, name).getByTestId('cue-up-here'));
+  await isHeld('Strap');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ArrowDown');
+  await isHeld('Bug');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(folder(page, 'Opening')).toHaveClass(/selected/);
+  await page.keyboard.press('ArrowUp');
+  await expect(folder(page, 'Opening'), 'nothing of the order stands above it').toHaveClass(/selected/);
+
+  // Its own press takes it, and its folder can still be taken as a whole.
+  await selectCue(page, 'Goal');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await up('Goal').toBeVisible();
+  await holdFolder(page, 'Opening');
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.keyboard.press('Space');
+  for (const name of ['Strap', 'Goal', 'Bug']) await up(name).toBeVisible();
+  await page.keyboard.press('Space');
+  for (const name of ['Strap', 'Goal', 'Bug']) await up(name).toHaveCount(0);
 });
 
 test('All together, refused before anything is sent: two cues on one slot, a Play-next member, two cues of one graphic', async ({ page }) => {

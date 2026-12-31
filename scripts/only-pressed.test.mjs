@@ -9,10 +9,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { inOrder, onlyPressed, ONLY_PRESSED_FOLDER, walkRows } = await import('../src/model/onlyPressed.ts');
+const { firstCue, inOrder, onlyPressed, ONLY_PRESSED_FOLDER, walkRows } = await import('../src/model/onlyPressed.ts');
 const { nextGraphicCue } = await import('../src/model/cueEnd.ts');
 const { folderRun, folderTakeBlocker, playNextTarget, takeBlocker, throughFolderOf, throughPlaces, togetherPlan } = await import('../src/control/serverPlayout.ts');
-const { folderAir } = await import('../src/control/folderAir.ts');
+const { folderAir, folderAirWords, folderOrderUp } = await import('../src/control/folderAir.ts');
 const { copyClip, pasteCopies } = await import('../src/model/cueClipboard.ts');
 
 const vt = (id) => ({ id, adapter: 'casparcg', kind: 'media', name: id, layer: 10, channel: 2, mediaKind: 'movie', frames: 250, fps: 25 });
@@ -30,6 +30,8 @@ test('the mark is read safely: absent, null and false are not marked, a later va
   assert.deepEqual([pressed, { onlyPressed: { v: 2 } }].map(onlyPressed), [true, true]);
   const plain = [{ id: 'a' }];
   assert.equal(inOrder(plain), plain, 'a rundown without the mark is the same list');
+  // What a page stands on with none picked.
+  assert.deepEqual([firstCue([{ id: 'p', ...pressed }, { id: 'a' }]).id, firstCue([{ id: 'p', ...pressed }]).id, firstCue([])], ['a', 'p', null]);
 });
 
 test('a timed end looks past it, takes nothing when only such cues follow, and none follows one', () => {
@@ -72,6 +74,16 @@ test('its folder is on air while it is up, counts it only then, and names it for
   assert.deepEqual([air('a', 'b').lit, air('a', 'b').holds], ['on', 2]);
   assert.deepEqual([air('p').lit, air('p').holds, air('p').onAir], ['partial', 3, ['p']]);
   assert.deepEqual([air('a', 'b', 'p').lit, air().lit], ['on', 'off']);
+  // Whether the folder's own Take is up is another question.
+  assert.deepEqual([air('p'), air('a', 'p'), air('a'), undefined].map(folderOrderUp), [false, true, true, false]);
+});
+
+test('a Play through folder with only such a clip up says so, and no slot or following clip of its own', () => {
+  const items = ['a', 'p', 'c'].map(vt);
+  const live = { cueId: 'p', slot: { channel: 2, layer: 10 } };
+  const air = folderAir({ folders: [folder('through')], cues: [clip('a', 'F'), clip('p', 'F', pressed), clip('c', 'F')], items, ownership: { onAir: { p: live }, unidentified: [], sequences: {}, replaced: {} }, liveCue: {}, graphicName: () => null }).F;
+  assert.deepEqual([air.slot, air.following, air.extra], [undefined, 0, 1]);
+  assert.deepEqual(folderAirWords(air, 0), { tag: '1 ON AIR', tone: 'air', title: '1 cue of this folder is on air. Out takes it off.' });
 });
 
 test('the arrows step over it and over a folder of only such cues, and leave from it', () => {

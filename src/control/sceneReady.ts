@@ -28,6 +28,8 @@ export interface ReadyStep {
  *
  * A layer holds one graphic (#4554), so of the scene's base graphics on one layer (`layerOf`) one is
  * enough: a join the scene held, else nothing while one of them is up, else the first. Taking each in turn would swap them forever.
+ *
+ * `onlyPressed`: the graphics no cue of the scene takes by itself. A person's press put one up, so Ready neither takes nor clears it.
  */
 export function readyDiff(
   graphics: readonly string[],
@@ -35,8 +37,9 @@ export function readyDiff(
   onAir: Readonly<Record<string, string | null | undefined>>,
   retake: ReadonlySet<string> = new Set(),
   layerOf: (graphic: string) => number | null = () => null,
+  onlyPressed: ReadonlySet<string> = new Set(),
 ): ReadyStep[] {
-  const base = graphics.filter((g) => !onDemand.has(g));
+  const base = graphics.filter((g) => !onDemand.has(g) && !onlyPressed.has(g));
   /** The one base graphic of each layer that Ready asks for. */
   const wanted = new Map<number, string>();
   // A held join first, up or not: the scene's own note says that Ready takes it.
@@ -53,7 +56,7 @@ export function readyDiff(
   const takes = base
     .filter((g) => holds(g) && (!onAir[g] || retake.has(g)))
     .map((graphic): ReadyStep => (onAir[graphic] ? { action: 'take', graphic, retake: true } : { action: 'take', graphic }));
-  const outs = graphics.filter((g) => onDemand.has(g) && !!onAir[g]).map((graphic): ReadyStep => ({ action: 'out', graphic }));
+  const outs = graphics.filter((g) => onDemand.has(g) && !onlyPressed.has(g) && !!onAir[g]).map((graphic): ReadyStep => ({ action: 'out', graphic }));
   return [...takes, ...outs];
 }
 
@@ -135,8 +138,9 @@ export function readyView(
   marks: readonly string[],
   retake: ReadonlySet<string> = new Set(),
   layerOf?: (graphic: string) => number | null,
+  onlyPressed?: ReadonlySet<string>,
 ): ReadyView {
-  const steps = readyDiff(graphics, onDemand, onAir, retake, layerOf);
+  const steps = readyDiff(graphics, onDemand, onAir, retake, layerOf, onlyPressed);
   return { steps, words: readyWords(steps), key: readyKey(scene, steps, obs, marks), confirm: readyNeedsConfirm(obs, published) };
 }
 
@@ -210,7 +214,7 @@ export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promi
  * `held`: the joins a scene on Program held, each taken again while its graphic's air is as it was.
  */
 export function sceneReadyViews(input: {
-  scenes: readonly { id: string; name?: string; graphics: readonly string[]; onDemand?: readonly string[] }[];
+  scenes: readonly { id: string; name?: string; graphics: readonly string[]; onDemand?: readonly string[]; onlyPressed?: readonly string[] }[];
   published: readonly { id: string; graphics: readonly string[] }[] | null;
   productionPublished: boolean;
   positions: ReadonlyMap<string, ObsPosition | null>;
@@ -232,7 +236,7 @@ export function sceneReadyViews(input: {
       const rival = (graphic: string) => graphics.includes(graphic) && !scene.onDemand?.includes(graphic);
       const overtaken = (h: HeldJoin) => !!h.mates?.some((m) => rival(m.graphic) && input.air.liveCue[m.graphic] && airMark(input.air, m.graphic) !== m.mark);
       const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !overtaken(h)).map((h) => h.graphic));
-      const plain = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf);
+      const plain = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf, new Set(scene.onlyPressed ?? []));
       const samples = plain.steps.flatMap((s) => (s.action === 'take' && input.sampleOf?.(scene.id, s.graphic)) || []);
       const view = samples.length ? { ...plain, samples, confirm: true, key: JSON.stringify([plain.key, samples]) } : plain;
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries

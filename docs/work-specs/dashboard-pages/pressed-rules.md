@@ -4,7 +4,7 @@ The first part of step 2 in [the plan](spec.md). High risk: it decides what goes
 
 The owner's rule: a cue made for a button is a normal cue that everybody sees in the rundown, and nothing but a press ever takes it. A folder at the end is no safety boundary, so the cue says it itself.
 
-**The version that reads the mark goes out before the first one that sets it.** This part reads. Nothing in it can set the mark, so no show changes when it is released.
+**The version that reads the mark goes out before the first one that sets it.** This part reads. No control in it sets the mark, so no show changes when it is released. Only a file that already has it (a pack) or a teammate on a later version can bring one in.
 
 ## P1. The mark
 
@@ -23,6 +23,8 @@ The owner's rule: a cue made for a button is a normal cue that everybody sees in
 | The arrow keys, here and on a downloaded control page | Step over it, and over a folder that holds only such cues. A click still selects it, and the arrows then leave from there. |
 | A folder's Take: All together, Play through, One by one | Takes the others. What would refuse the folder because of this cue does not. |
 | A One by one folder's step | Does not take it, does not take it off, and does not move when it was taken by hand. |
+| An OBS scene: a graphic that joins it on air at a publish, and its *Ready* | The scene's first cue that is not marked. A graphic with only marked cues there is never taken by the scene, and *Ready* leaves it as it is, up or off. Its file for a lost network starts off. |
+| An agent's or a pack's added cues | What would be refused because a timed cue takes the next one is judged on the next cue of the order. |
 | A page that opens with nothing selected | Selects the first cue of the order. A rundown with only marked cues selects its first one. |
 
 - A folder with only marked cues has no Take: "Its cues go on air only when they are pressed."
@@ -35,7 +37,8 @@ The owner's rule: a cue made for a button is a normal cue that everybody sees in
 ## P4. Off and counting
 
 - *Out* of a folder and *All out* take it off like any other. A mark never keeps something on air.
-- A folder shows ON AIR while the cue is up. In an All together folder it counts while it is up ("2 of 3"), and it is not missed while it is not.
+- The cue does not make the folder itself count as taken. With only it up, the folder's *Take*, its pin and its button still take the folder, and *Out* is offered beside them. The folder's own button has one press at a time, so it says *Off air* and takes. A marked server cue never makes the folder wait for NoaCG Bridge.
+- A folder's row shows ON AIR while the cue is up. In an All together folder it counts while it is up ("2 of 3"), and it is not missed while it is not.
 
 ## P5. A show on air when this is released
 
@@ -54,5 +57,10 @@ The owner's rule: a cue made for a button is a normal cue that everybody sees in
 8. One by one: the step skips it, leaves it up, and stays where it was after it is taken by hand.
 9. A folder with only marked cues: no Take in any mode, on the page, from a panel and from an agent.
 10. *Out* of the folder takes it off.
-11. Arrows from the last cue of the order, from a marked cue, and with nothing selected.
-12. A copy and a pack keep the mark. A value from a later version counts as marked.
+11. The page opens on the first cue of the order, also for the guard on a row that moved by itself. Arrows from the last cue of the order, from a marked cue, and with nothing selected.
+12. A copy, a pack, Undo and a merge of two people's edits keep the mark. A value from a later version counts as marked.
+13. A scene's join and its *Ready* with a marked first cue, and with only marked cues.
+14. Only the marked cue of a folder is up: Take from the bar, a pin, the button and an agent takes the folder. Out takes all of it off.
+15. The next cue is marked while its values are still being read: the *Out* waits for nothing.
+
+Known and left: marking the cue at which a One by one folder stands makes the folder read its place from what is on air.

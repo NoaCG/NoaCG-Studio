@@ -282,7 +282,8 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     if (!p.dataUnread || !arm.next) return false;
     const next = p.cues.find((c) => c.id === arm.next && isGraphicCue(c));
     const graphic = next && next.selection === undefined && next.typed === undefined ? p.graphicOf(next) : null;
-    return !!next && !!graphic && !!p.notReady?.(next, graphic);
+    // One marked since is not taken (`fire`), so its Out waits for nothing.
+    return !!next && !onlyPressed(next) && !!graphic && !!p.notReady?.(next, graphic);
   };
 
   const runDue = () => {

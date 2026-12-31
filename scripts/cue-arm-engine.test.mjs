@@ -642,6 +642,8 @@ test('a next cue whose connected field would air the graphic\'s sample is not ta
   assert.equal(r.engine.unready({ next: 'b' }), true);
   assert.equal(r.engine.unready({ next: 'a' }), false, 'a next cue with nothing missing');
   assert.equal(r.engine.unready({}), false, 'an Out alone needs no values');
+  r.page.cues = [timed('a', 2, 'next'), { ...manual('b'), onlyPressed: true }];
+  assert.equal(r.engine.unready({ next: 'b' }), false, 'one marked since is not taken, so the Out waits for nothing');
   r.engine.stop();
 });
 

@@ -185,6 +185,11 @@ test('an add after a timed cue that takes the next one is refused, since it woul
   const last = addedToProduction({ show: timed, at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() });
   assert.equal(last.ok, false);
   assert.match(last.reason, /last graphic cue "Host" takes the next cue by itself when its timer ends/);
+  // Nor does one that goes only when pressed, before it or as the last one with a timer of its own.
+  const add = (cues) => addedToProduction({ show: existing({ cues }), at: AT, request: { name: 'x' }, graphics: graphics.slice(0, 1), mintId: minted() }).ok;
+  const [host] = timed.cues;
+  assert.equal(add([host, { ...host, id: 'cue-b', auto: undefined, onlyPressed: true }]), false);
+  assert.equal(add([{ ...host, auto: undefined }, { ...host, id: 'cue-b', onlyPressed: true }]), true);
   assert.match(last.reason, /--first/);
   for (const then of ['out-next']) {
     const t = existing({ cues: [{ id: 'c', sourceId: 'pool-a', label: 'Host', values: {}, auto: { after: 3, then } }] });

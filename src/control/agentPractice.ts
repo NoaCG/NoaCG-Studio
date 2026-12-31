@@ -191,7 +191,7 @@ export async function practiseFolder(ways: PracticeWays, press: AgentPress, fold
   const step = folderMode(folder) === 'manual' ? ways.stepOf(folder) : null;
   const on = members.some(ways.up);
   if (verb !== 'out' && ways.busy(folder)) return refused('Its last press is still running.');
-  if (verb === 'take' && (step ? step.kind !== 'take' : on)) return refused(step ? 'It is at its last cue. Use next or out.' : 'It is already on. Use out first.');
+  if (verb === 'take' && (step ? step.kind !== 'take' : inOrder(members).some(ways.up))) return refused(step ? 'It is at its last cue. Use next or out.' : 'It is already on. Use out first.');
   if (verb === 'next' && !step) return refused('It runs by itself once taken. Only a One by one folder has next.');
   if (verb === 'next' && step?.kind === 'none') return refused('Everything in it is on. Use out.');
   if (verb === 'out' && !on && !ways.busy(folder) && !ways.owes(folder)) return refused('It is not on.');

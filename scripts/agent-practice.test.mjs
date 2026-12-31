@@ -274,3 +274,15 @@ test('Q19: a page that never shows the values is not pressed, and one drawn late
   } });
   assert.equal((await late.press('take', 'c1', { values: { f0: 'Nalle' } })).outcome, 'ran');
 });
+
+test('a cue outside the folder\'s order: up, it does not stop the folder\'s take, and out reaches it; with only such cues there is no take', async () => {
+  const goal = { ...board, id: 'c9', onlyPressed: true };
+  const { press, on, calls, page } = rig({ folders: [{ ...byOne, mode: 'together' }], membersOf: () => [clip, goal], stepOf: () => null });
+  on.add('c9');
+  assert.equal((await press('take', 'f1')).outcome, 'ran');
+  assert.equal((await press('out', 'f1')).outcome, 'ran');
+  assert.deepEqual(calls.map(([name]) => name), ['takeFolder', 'outFolder']);
+  page.practice.membersOf = () => [goal];
+  const alone = await press('take', 'f1');
+  assert.deepEqual([alone.outcome, alone.note], ['refused', 'Its cues go up only when they are pressed.'], 'in a practice nothing goes on air');
+});

@@ -299,3 +299,15 @@ test('a Ready that would take our own sample name asks for its confirm, bound to
   assert.notEqual(views('Alexandra Riva').key, views('Marcus Chen').key);
   assert.notEqual(views('Alexandra Riva').key, views(null).key);
 });
+
+test('a graphic whose cues go only when pressed: Ready neither takes it nor clears it, and it holds no layer', async () => {
+  const pressed = new Set(['Goal']);
+  assert.deepEqual(readyDiff(['Goal', 'Score'], new Set(), {}, new Set(), () => 20, pressed), [{ action: 'take', graphic: 'Score' }]);
+  assert.deepEqual(readyDiff(['Goal', 'Score'], new Set(['Goal']), { Goal: 'c1', Score: 'c2' }, new Set(), undefined, pressed), []);
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const { readObsScenes } = await import('../src/model/obsScenes.ts');
+  // The multiview reads it from the published scenes; a name the scene does not hold is dropped.
+  const scenes = readObsScenes([{ id: 'desk', name: 'Desk', graphics: ['Goal'], onlyPressed: ['Goal', 'Other'] }]);
+  assert.deepEqual(scenes[0].onlyPressed, ['Goal']);
+  assert.equal(sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air: { liveCue: {}, tookAt: {} } }).get('desk').words, '');
+});

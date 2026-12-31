@@ -146,9 +146,9 @@ import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
 import { answeredSince, applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
-import { cueOnAir, folderAir, partOnAir } from '../../control/folderAir';
+import { cueOnAir, folderAir, folderOrderUp, partOnAir } from '../../control/folderAir';
 import { folderLineOver, type FolderLine } from '../../control/folderLine';
-import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
+import { folderStep, stepMembers, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
 import { bridgeWindowMissing, watchBridgeWindows } from '../../control/bridgeWindow';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
@@ -220,7 +220,7 @@ import { useProductionOpen } from './useProductionOpen';
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { handOrdered } from '../../model/handOrdered';
-import { inOrder, walkRows } from '../../model/onlyPressed';
+import { firstCue, inOrder, walkRows } from '../../model/onlyPressed';
 import type { SharedOrder } from '../fields/handOrder';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, layerPeers, layerScenes, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
@@ -2470,7 +2470,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // THE ONE GATE: a held folder row reads as "no cue selected", so every cue-derived value - the
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
-  const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? inOrder(cues)[0] ?? cues[0] ?? null);
+  const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? firstCue(cues));
   /** THE CURSOR MOVED AND NOBODY HERE MOVED IT (#5014): the held row was removed elsewhere, or came back, or
    *  a cue landed above the first one while none was picked. A press meant for the row before is held. With
    *  the removed row's graphic still up the cursor stays on that graphic, so Out reaches it
@@ -2479,8 +2479,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   useLayoutEffect(() => {
     if (!show) return;
     const was = cursorWas.current;
-    const at = Math.max(0, cues.findIndex((c) => c.id === selectedCueId));
-    const now = cues[at];
+    const now = cues.find((c) => c.id === selectedCueId) ?? firstCue(cues);
+    const at = now ? cues.indexOf(now) : 0;
     const picked = JSON.stringify([selectedCueId, selectedFolderRow]);
     const target = selectedFolder?.id ?? now?.id ?? null;
     cursorWas.current = { showId: show.id, picked, target, row: now ? { id: now.id, sourceId: now.sourceId, at } : null };
@@ -2522,16 +2522,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     () => folderAir({ folders, cues, items: playoutItems, ownership: serverOwnership, liveCue, graphicName: cueGraphicName, graphicsAir: !!hostedSlug }),
     [folders, cues, playoutItems, serverOwnership, liveCue, cueGraphicName, hostedSlug],
   );
-  /** A One-by-one folder's cues as its step reads them: a pool graphic or a server template is a
-   *  graphic the step takes off, a clip, audio file or still is not (control/folderStep.ts). */
+  /** A One-by-one folder's cues as its step reads them (control/folderStep.ts). */
   const stepMembersOf = useCallback(
-    (folderId: string): StepMember[] =>
-      inOrder(rundown.members.get(folderId) ?? []).map((c) => {
-        // A control cue is a one-shot send: nothing of it is up for the step to take off.
-        if (isControlCue(c)) return { id: c.id, graphic: false, replaces: `control:${c.id}`, control: true };
-        const item = playoutItemFor(c);
-        return item ? { id: c.id, graphic: item.kind === 'template', replaces: `item:${item.id}` } : { id: c.id, graphic: true, replaces: `pool:${c.sourceId}` };
-      }),
+    (folderId: string): StepMember[] => stepMembers(rundown.members.get(folderId) ?? [], playoutItemFor),
     [rundown, playoutItemFor],
   );
   /** What one press on a One-by-one folder's header does, from what this render shows. The press
@@ -2571,7 +2564,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const stepNext = new Set<string>();
   for (const folder of rundown.folders.values()) {
     if (folderMode(folder) !== 'manual') continue;
-    const started = typeof folderSteps[folder.id] === 'string' || (folderStates[folder.id]?.onAir.length ?? 0) > 0;
+    const started = typeof folderSteps[folder.id] === 'string' || folderOrderUp(folderStates[folder.id]);
     if (!started && selectedFolder?.id !== folder.id) continue;
     const step = stepOf(folder.id);
     if (step.kind === 'take') stepNext.add(step.cueId);
@@ -4962,7 +4955,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
   };
   const cueServerOff = (cue: ShowCue): string | null => serverOff(cue, casparOn, vmixOn, playoutItemFor(cue), obsOn, ografOn);
-  const enabledHeldMembers = heldMembers.filter(cue => !serverCueAdapterMismatch(cue, takeContext));
+  /** The held folder's cues that its Take takes. */
+  const enabledHeldMembers = inOrder(heldMembers).filter(cue => !serverCueAdapterMismatch(cue, takeContext));
   const takeBlockerFor = (target: ShowCue | ShowFolder | null): string | null => takeBlockerOf(target, takeContext);
   const selectedTakeBlocked = takeBlockerFor(selectedCue);
   /** PREVIEW AS IT WILL AIR (issue #3381, control/previewScene.ts): the graphics that would be up with
@@ -5040,8 +5034,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     };
   });
   const directBlocker = (cue: ShowCue): string | null => directBlockerOf(cue, takeContext, loadPlayoutSettings());
-  /** Up, for SPACE and the verbs: any of it on air, or its Take still being sent. */
-  const folderUp = (folderId: string) => (folderStates[folderId]?.onAir.length ?? 0) > 0 || folderPlayout.running(folderId) || sendingFolders.has(folderId);
+  /** Up, for SPACE and the verbs: any of its order on air, or its Take still being sent. */
+  const folderUp = (folderId: string) => folderOrderUp(folderStates[folderId]) || folderPlayout.running(folderId) || sendingFolders.has(folderId);
+  /** Anything of it up, one that only a press takes included: what Out takes off, and an edit asks about. */
+  const folderAnyUp = (folderId: string) => folderUp(folderId) || !!folderStates[folderId]?.extra;
   /** A held One-by-one header's next cue, the one its press takes. */
   const heldStepCue = heldStep?.kind === 'take' ? (cues.find((c) => c.id === heldStep.cueId) ?? null) : null;
   const stepBlocker = (next: ShowCue): string | null => stepBlockerOf(next, takeContext);
@@ -5096,6 +5092,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ? {
           name: folderName(selectedFolder),
           up: folderUp(selectedFolder.id),
+          extraUp: folderAnyUp(selectedFolder.id),
           stepped: typeof folderSteps[selectedFolder.id] === 'string',
           owesOut: folderPlayout.owesOut(selectedFolder.id),
           mayBeUp: mayBeUp(rundown.members.get(selectedFolder.id) ?? []),
@@ -5958,7 +5955,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // One still being taken may be on air when the edit lands (#5007). Its source is free, as before.
     const taken = expected.cues.filter(c => takingCue(c.id)).map(c => c.id);
     for (const itemId of Object.keys(ownership.onAir)) sources.add(itemId);
-    return liveRundownRefusal(expected, replacement, { cues: new Set([...liveIds, ...taken]), sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set([...folderPlayout.owedOuts.get().keys(), ...takesUnderWay(oscMarks.part.get())]), unidentifiedServer: ownership.unidentified.length > 0 });
+    return liveRundownRefusal(expected, replacement, { cues: new Set([...liveIds, ...taken]), sources, folders: new Set(folders.filter(f => folderAnyUp(f.id)).map(f => f.id)), owesOut: new Set([...folderPlayout.owedOuts.get().keys(), ...takesUnderWay(oscMarks.part.get())]), unidentifiedServer: ownership.unidentified.length > 0 });
   };
   /** The TAKE button, which IS the key: with a folder held its face, state and title are the
    *  folder's, from the same decision SPACE runs. */
@@ -7183,8 +7180,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       up: folderUp(folder.id),
       members: members.length,
       takeBlocked: members.length ? takeBlockerFor(folder) : null,
-      serverMembers: members.some(isServerCue),
-      serverDown: bridgeDown && !(bridgeAnswers && allAnswerForThemselves(members, playoutItemFor)),
+      serverMembers: inOrder(members).some(isServerCue),
+      serverDown: bridgeDown && !(bridgeAnswers && allAnswerForThemselves(inOrder(members), playoutItemFor)),
     });
   };
   /** A pinned cue played from its graphic's card is not a chip as well (#4685). */
@@ -7196,7 +7193,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     cueOnAir: cueOnAirNow,
     mayBeUp,
     // A Take still being sent counts: its Out is the press that stops it.
-    folderOnAir: (f) => folderUp(f.id),
+    folderOnAir: (f) => folderAnyUp(f.id),
     // What the folder owes is sent by its Out, the verb bar's too (control/folderPlayout.ts `owesOut`).
     folderOwesOut: (f) => folderPlayout.owesOut(f.id),
     playRefusal: cuePlayRefusal,
@@ -7257,6 +7254,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (of.kind !== 'folder') return { kind: 'newer', cueId: of.target, name: 'This button', target: null, refused: null };
     const folder = folders.find((f) => f.id === of.target);
     const members = folder ? (rundown.members.get(folder.id) ?? []) : [];
+    const order = inOrder(members);
     const outs = folderPlayout.outsUnderWay();
     return {
       kind: 'folder',
@@ -7266,11 +7264,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       practice: practised !== null,
       refused: !judged || !folder ? null : isBoardFolder(folder) ? folderRefusal(folder) : 'the folder plays one by one now. Take its cues instead.',
       air: folderStates[of.target],
-      members: members.map((c) => cueFacts(c.id, false)),
+      members: order.map((c) => cueFacts(c.id, false)),
       running: folderPlayout.running(of.target),
       owed: folderPlayout.owesOut(of.target),
-      outs: members.some((c) => outs.has(c.id)),
-      missed: folderMissed(members),
+      outs: order.some((c) => outs.has(c.id)),
+      missed: folderMissed(order),
     };
   };
   /** A graphic's own controls as buttons of a page (control/quickButton.ts), by its pool id: worked out once a render. */

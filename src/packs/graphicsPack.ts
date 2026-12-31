@@ -71,7 +71,7 @@ import { isGraphicCue } from '../model/controlCue';
 import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { shortcutRefusal } from '../model/cueShortcuts';
 import { handOrderedMember } from '../model/handOrdered';
-import { onlyPressedMember } from '../model/onlyPressed';
+import { onlyPressed, onlyPressedMember } from '../model/onlyPressed';
 import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, pinTarget, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
@@ -596,10 +596,12 @@ function movedNext(rundown: readonly RundownCue[], graphics: readonly string[], 
   const order = gatheredOrder(rows.length, resolved);
   for (const [i, cue] of rundown.entries()) {
     if (!cue.ends || !takesNext(cue.ends.then)) continue;
-    const after = order[order.indexOf(i) + 1];
-    const listed = i + 1 < rundown.length ? i + 1 : undefined;
-    if (after === listed) continue;
-    const label = (row: number | undefined) => (row === undefined ? 'no cue' : `“${rows[row].label}”`);
+    // One that only a press takes is passed by, here as on the page (model/onlyPressed.ts).
+    const goes = (row: number) => row >= rundown.length || !onlyPressed(rundown[row]);
+    const after = order.slice(order.indexOf(i) + 1).find(goes);
+    const listed = rundown.findIndex((_, row) => row > i && goes(row));
+    if ((after ?? -1) === listed) continue;
+    const label = (row = -1) => (row < 0 ? 'no cue' : `“${rows[row].label}”`);
     return `The cue “${cue.label}” takes the next cue. The pack lists ${label(listed)} after it, but installed it would be ${label(after)}. List each folder's cues together, and give every graphic a cue in the rundown.`;
   }
   return null;
