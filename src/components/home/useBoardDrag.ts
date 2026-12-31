@@ -14,6 +14,9 @@ const SCROLL_PX = 8;
 /** The browser's click at the end of a drag comes within this. */
 const OWN_CLICK_MS = 400;
 
+const FINGER_ENDS = ['touchend', 'touchcancel'] as const;
+const letGo = (el: HTMLElement) => { if (document.activeElement === el) el.blur(); };
+
 export interface Dragged { kind: 'button' | 'group'; id: string }
 /** `group`: the one a button lands in. */
 export type DropPlace = Pick<Landing, 'before'> & { group?: string };
@@ -128,6 +131,7 @@ function createDrag(parts: Parts, io: { current: Io }) {
     const label = parts.name.current;
     if (!now || !label) return;
     now.phase = 'drag';
+    letGo(now.el);
     label.textContent = (now.el.querySelector('span') ?? now.el).textContent;
     label.hidden = false;
     document.body.classList.add('pd-dragging');
@@ -150,14 +154,15 @@ function createDrag(parts: Parts, io: { current: Io }) {
   const end = () => {
     clear();
     now?.el.removeEventListener('touchmove', still);
+    for (const type of FINGER_ENDS) now?.el.removeEventListener(type, end);
     now = null;
   };
   /** A finger that drags does not scroll. On the element too: it still hears its finger once its page is turned away. */
   const still = (e: TouchEvent) => { if (now?.phase === 'drag' && e.cancelable) e.preventDefault(); };
 
   const down = (e: ReactPointerEvent) => {
-    if (now && now.phase !== 'over') return cancel();
-    if (e.button !== 0 || !io.current.on) return;
+    // The second finger has ended the drag of the first (`fresh`), and starts none.
+    if (e.button !== 0 || !e.isPrimary || !io.current.on) return;
     const el = (e.target as Element).closest<HTMLElement>('[data-board-button], [data-group-name]');
     if (!el) return;
     end();
@@ -167,12 +172,18 @@ function createDrag(parts: Parts, io: { current: Io }) {
     now = { what: boardButton ? { kind: 'button', id: boardButton } : { kind: 'group', id: groupName! }, el, pointer: e.pointerId, finger, from: at, at, phase: 'down', moved: false };
     if (!finger) return;
     el.addEventListener('touchmove', still, { passive: false });
+    // After the pointer's own end, which is the one that counts, where the browser still tells it.
+    for (const type of FINGER_ENDS) el.addEventListener(type, end);
     hold = window.setTimeout(lift, HOLD_MS);
   };
   const move = (e: PointerEvent) => {
-    if (!now || e.pointerId !== now.pointer || now.phase === 'over') return;
-    // Its up was not heard.
-    if (!now.finger && !(e.buttons & 1)) return end();
+    if (!now || e.pointerId !== now.pointer) return;
+    // Its up was not heard, or another button of the mouse is still down: its click may come yet.
+    if (!now.finger && !(e.buttons & 1)) {
+      if (now.phase !== 'down') endedAt = performance.now();
+      return end();
+    }
+    if (now.phase === 'over') return;
     now.at = { x: e.clientX, y: e.clientY };
     const far = Math.hypot(now.at.x - now.from.x, now.at.y - now.from.y);
     if (now.phase === 'down') {
@@ -186,6 +197,8 @@ function createDrag(parts: Parts, io: { current: Io }) {
   const up = (e: PointerEvent) => {
     if (!now || e.pointerId !== now.pointer) return;
     const { phase, moved, el, what } = now;
+    // Space is TAKE's again; a button reached by Tab keeps it.
+    window.setTimeout(() => letGo(el));
     if (phase === 'down') return end();
     if (phase === 'drag') now.at = { x: e.clientX, y: e.clientY };
     const to = phase === 'drag' && moved ? landing() : null;
@@ -196,10 +209,17 @@ function createDrag(parts: Parts, io: { current: Io }) {
     if (to) io.current.drop(what, { before: to.before, group: to.group });
   };
   const lost = (e: PointerEvent) => { if (now && e.pointerId === now.pointer) end(); };
-  /** The next press, wherever it is, has a click of its own. */
-  const fresh = () => { endedAt = -Infinity; };
+  /** The next press, wherever it is, has a click of its own, and ends a drag that is still on. */
+  const fresh = (e: PointerEvent) => {
+    endedAt = -Infinity;
+    if (e.pointerId === now?.pointer) end();
+    else if (now) cancel();
+  };
   const click = (e: MouseEvent) => {
     if (performance.now() - endedAt > OWN_CLICK_MS) return;
+    // A drag starts on the board, so its click lands there or on what holds the board: never on TAKE or All out.
+    const [board, on] = [parts.surface.current, e.target as Node];
+    if (!board || !(board.contains(on) || on.contains(board))) return;
     endedAt = -Infinity;
     e.preventDefault();
     e.stopPropagation();

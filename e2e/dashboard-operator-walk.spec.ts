@@ -456,6 +456,18 @@ async function dragsButtons(page: Page) {
     await expect.poll(ids).toEqual(held ? [[b, c, a], []] : [[a, b, c], []]);
     if (held) await undo.click();
   }
+  // Its button goes with the page that turns, and the finger is still followed.
+  await finger('touchStart', await middle(keys.nth(0)));
+  await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+  await finger('touchMove', await middle(page.getByTestId('dashboard-next')));
+  await expect(page.getByTestId('dashboard-page')).toContainText('2 of 2');
+  await finger('touchMove', await middle(keys.nth(0), 30));
+  await expect(line).toBeVisible();
+  await finger('touchEnd');
+  await expect(keys).toHaveCount(2);
+  await undo.click();
+  await page.getByTestId('dashboard-prev').click();
+  await expect.poll(ids).toEqual([[a, b, c], []]);
   await finger('touchStart', await middle(keys.nth(1)));
   await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
   await finger('touchEnd');
@@ -474,6 +486,22 @@ async function dragsButtons(page: Page) {
   await page.mouse.up();
   await page.waitForTimeout(800);
   await page.getByTestId('dashboard-arrange').click();
+  // The window was left with the mouse down, and its up was never heard: All out goes at the first press.
+  const allOut = page.getByRole('button', { name: 'All out' });
+  await go(await middle(keys.nth(0)));
+  await page.mouse.down();
+  await page.evaluate(() => {
+    window.dispatchEvent(new FocusEvent('blur'));
+    document.querySelector('.pd-header')!.addEventListener('click', (e) => { (window as { heard?: boolean }).heard = true; e.stopPropagation(); }, { once: true, capture: true });
+  });
+  const out = await middle(allOut);
+  await page.evaluate(([x, y]) => {
+    const all = document.elementFromPoint(x, y)!;
+    for (const type of ['pointerdown', 'pointerup'] as const) all.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: x, clientY: y }));
+    all.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  }, [out.x, out.y]);
+  expect(await page.evaluate(() => (window as { heard?: boolean }).heard)).toBe(true);
+  await page.mouse.up();
   await page.getByTestId('dashboard-group-name').nth(1).click();
   await page.getByTestId('arrange-remove-group').click();
   await expect.poll(ids).toEqual([[a, b, c]]);
