@@ -69,6 +69,8 @@ export interface BoardPreview {
   on: OnPreview | null;
   /** Select it and put it on PREVIEW, drawn before this returns. */
   put: (of: OnPreview) => void;
+  /** Why a Take of it, pressed at `at`, may be meant for what was there a moment before; or null. */
+  turned: (target: string, at: number) => string | null;
   facts: Pick<BoardVerbFacts, 'view' | 'folder'>;
   /** Any verb but Take. */
   run: (verb: Exclude<BoardVerb, 'take'>, at: number) => void;
@@ -156,8 +158,10 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   useLayoutEffect(() => {
     const was = drawnPress.current;
     drawnPress.current = { id: openId, first };
-    if (was.id === openId && was.first !== first && !ownEdit.current) pressChanged.current = performance.now();
-  }, [openId, first]);
+    // Also where the open page went and this one stands in its place: the page kept is then still the one before.
+    const turnedHere = was.id !== openId && openId === kept;
+    if (was.id !== null && was.first !== first && !turnedHere && !ownEdit.current) pressChanged.current = performance.now();
+  }, [openId, first, kept]);
 
   // ── The buttons ──────────────────────────────────────────────────────────
   const targets = useMemo(() => {
@@ -206,6 +210,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   };
   const takePreview = async (at: number): Promise<PressDone> => {
     const id = preview.on!.target;
+    const turned = preview.turned(id, at);
+    if (turned) return { outcome: 'refused', note: turned };
     const asked = ask(id, at);
     if (asked === 'held') return { outcome: 'accepted' };
     const done = await send(id, 'take', asked === 'yes');
@@ -215,7 +221,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   const verbPart = (verb: string): QuickPart => {
     const s = boardVerbState(verb, verbFacts());
     return {
-      key: `verb ${verb}`, name: s.name || s.text, about: s.about, counts: false, refused: s.refused, ...(verb === 'take' ? { takes: true as const } : {}),
+      key: `verb ${verb}`, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused, ...(verb === 'take' ? { takes: true as const } : {}),
       run: verb === 'take' ? takePreview : async (at) => { preview.run(verb as Exclude<BoardVerb, 'take'>, at); return { outcome: 'accepted' }; },
     };
   };
@@ -437,6 +443,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   let verbsNow: BoardVerbFacts | null = null;
   const verbKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => {
     const s = boardVerbState(b.target, (verbsNow ??= verbFacts()));
+    const takes = !arranging && !s.refused && (b.target === 'retake' || (b.target === 'take' && preview.on?.kind === 'cue')) ? s.about : null;
+    const taken = takes === null ? undefined : cues.get(takes);
     return (
       <VerbKey
         key={b.id}
@@ -444,7 +452,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
         size={b.size ?? group.size}
         state={s}
         // Their Take is held for a second where the cue asks first (useAskHold.ts).
-        takes={!arranging && !s.refused && (b.target === 'retake' || (b.target === 'take' && preview.on?.kind === 'cue')) ? s.about : null}
+        takes={takes}
+        asks={!!taken && asksFirst(taken)}
         color={b.color ?? null}
         marks={presses.quickMarks}
         chosen={chosen?.kind === 'button' && chosen.id === b.id}

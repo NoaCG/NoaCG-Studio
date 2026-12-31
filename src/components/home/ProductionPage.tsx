@@ -177,7 +177,7 @@ import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { dropHeldEnter } from '../../control/heldEnter';
 import { rowAfter, type HeldRow } from '../../control/heldRow';
-import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
+import { folderListOf, leadsButton, takeMeaning, takeTurned, turnedNote, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
@@ -4254,9 +4254,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const keepPlayout = ownsPlayout.current;
 
   const selectCue = useCallback(
-    (cueId: string) => {
+    (cueId: string, keepTyped?: 'keep typed') => {
       void flushDraft(); void historyRef.current?.closeGroup();
-      cancelDraft();
+      if (!keepTyped) cancelDraft();
       turned.picked();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
@@ -7583,11 +7583,16 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // Drawn at once: the next press may be the Take of it.
       flushSync(() => {
         if (kind === 'folder') selectFolder(target, folderRowId(target));
-        else selectCue(target);
+        // Its own text, typed and still being saved, is what the Take after this airs.
+        else selectCue(target, cueDraft.part.get()?.cueId === target ? 'keep typed' : undefined);
         setStaged({ kind, id: target });
       });
       const row = rundown.rows.find((r) => r.id === (kind === 'folder' ? folderRowId(target) : (rundown.rowOf.get(target) ?? target)));
       if (row) revealCue(rowTestId(row));
+    },
+    turned: (target, at) => {
+      const now = turned.held(target, at);
+      return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
     },
     facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
     run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),

@@ -1541,3 +1541,152 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   await expect(second).toHaveAttribute('data-look', 'off');
   expect(errors).toEqual([]);
 });
+
+test('what a Preview first page does when something changes just before Take: the text typed last airs, a cue nobody chose does not, one that asks first is held, and a screen reader\'s click works (preview-rules P6, V2, V5)', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await seedSettings(page);
+  await fakeBridge(page, { features: ['state'] });
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { id: showId } = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    const cue = (label: string) => m.loadShows().find((s) => s.id === showId)!.cues!.find((c) => c.label === label)!;
+    m.addShowCue(showId, cue('Turnout').sourceId, { label: 'Stop stream', askFirst: true });
+    m.setDashboard(showId, true);
+    const of = (label: string) => ({ id: `b-${label}`, kind: 'cue', target: cue(label).id });
+    const verb = (target: string) => ({ id: `v-${target}`, kind: 'verb', target });
+    const page = (pid: string, press?: 'preview') => ({ id: pid, name: pid, ...(press && { press }), groups: [{ id: `g-${pid}`, name: '', size: 'N', buttons: ['Name', 'Turnout', 'Seats', 'Stop stream'].map((label) => ({ ...of(label), id: `${pid}-${label}` })).concat(['take', 'out', 'all-out'].map((v) => ({ ...verb(v), id: `${pid}-${v}` })) as never) }] });
+    m.editDashboardPages(showId, () => [page('first', 'preview'), page('straight')] as never);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    return showId;
+  });
+  await page.goto(`/app#/production/${id}`);
+  await page.getByTestId('view-dashboard').click();
+  const [name, turnout, seats, stop, take, out] = ['Name', 'Turnout', 'Seats', 'Stop stream', 'take', 'out'].map((of) => page.locator(`[data-board-button="first-${of}"]`));
+  const note = page.getByTestId('production-note');
+  const logRows = page.getByTestId('action-log-row');
+  const pause = () => page.waitForTimeout(600);
+  await expect(name).toHaveAttribute('data-look', 'off');
+  await evaluateInPage(page, () => {
+    (window as unknown as { __tap: (id: string, types?: string[]) => void }).__tap = (id, types = ['pointerdown', 'pointerup']) => {
+      const el = document.querySelector(`[data-board-button="${id}"]`)!;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      for (const type of types) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+    };
+  });
+
+  // ── Typed, the same cue pressed, and Take, all before the text can be saved ──
+  await name.click();
+  await page.getByTestId('dashboard-edit-cue').click();
+  const box = page.locator('.pd-editor input[type="text"], .pd-editor textarea').first();
+  await box.fill('Maja Lind');
+  await box.evaluate((el: HTMLInputElement) => {
+    const tap = (window as unknown as { __tap: (id: string) => void }).__tap;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, 'Maja Lindqvist');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    tap('first-Name');
+    tap('first-take');
+  });
+  await expect(name).toHaveAttribute('data-look', 'up');
+  await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Name"]').getByText('Maja Lindqvist')).toBeVisible();
+  await expect(box).toHaveValue('Maja Lindqvist');
+  await page.getByTestId('dashboard-edit-cue').click();
+  await out.click();
+  await expect(name).toHaveAttribute('data-look', 'off');
+
+  // ── A click with no finger, as a screen reader makes it ──
+  await pause();
+  await seats.evaluate((el: HTMLElement) => el.click());
+  await expect(take).toHaveText('TakeSeats');
+  await take.evaluate((el: HTMLElement) => el.click());
+  await expect(seats).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(seats).toHaveAttribute('data-look', 'off');
+
+  // ── A cue that asks first: Preview at once, and its Take is a hold, by finger and by key ──
+  await pause();
+  await stop.click();
+  await expect(take).toHaveText('TakeStop stream');
+  await expect(take).toHaveAttribute('aria-label', /^Hold: Take, Stop stream/);
+  await take.click();
+  await pause();
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  await take.click({ delay: 1_300 });
+  await expect(stop).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  await pause();
+  await take.focus();
+  await page.keyboard.down('Enter');
+  await page.waitForTimeout(1_300);
+  await page.keyboard.up('Enter');
+  await expect(stop).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  // Another cue goes to Preview while it is held: neither airs.
+  await pause();
+  await take.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string) => void }).__tap('first-Turnout'));
+  await page.waitForTimeout(1_200);
+  await page.mouse.up();
+  await expect(turnout).toHaveClass(/previewed/);
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  await expect(turnout).toHaveAttribute('data-look', 'off');
+
+  // ── Another window takes the cue in Preview out of the show, and Take is pressed as the next one is drawn ──
+  const other = await context.newPage();
+  await other.goto('/app');
+  const elsewhere = (what: 'cue' | 'press' | 'page') => other.evaluate(async ({ id, what }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    if (what === 'cue') m.removeShowCue(id, m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Turnout')!.id);
+    else m.editDashboardPages(id, (pages) => (what === 'page' ? pages.filter((p) => p.id !== 'first') : pages.map((p) => ({ ...p, press: p.press ? undefined : 'preview' }))) as never);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, { id, what });
+  /** Taps `button` 50 ms after the board is drawn without `text` where it was. */
+  const tapWhenGone = (selector: string, text: string, button: string) => evaluateInPage(page, ({ selector, text, button }) => {
+    new MutationObserver((_, seen) => {
+      if (document.querySelector(selector)?.textContent?.includes(text)) return;
+      seen.disconnect();
+      window.setTimeout(() => (window as unknown as { __tap: (id: string) => void }).__tap(button), 50);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, { selector, text, button });
+  await page.getByTestId('space-mode').setChecked(false);
+  await turnout.click();
+  await expect(take).toHaveText('TakeTurnout');
+  const rows = await logRows.count();
+  await tapWhenGone('[data-board-button="first-take"]', 'Turnout', 'first-take');
+  await elsewhere('cue');
+  await expect(note).toContainText('by itself, so that press did nothing');
+  expect(await logRows.count()).toBe(rows);
+
+  // ── The choice changes under a finger: nothing is sent, on either kind of page ──
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Straight to air');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await pause();
+  await expect(seats).toHaveAttribute('data-look', 'off');
+  await elsewhere('press');
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Preview first');
+
+  // ── The open page is deleted, and the one that takes its place goes straight to air ──
+  await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');
+  await elsewhere('page');
+  await expect(page.getByTestId('dashboard-page')).toContainText('straight');
+  await expect(note).toContainText('just changed on another screen');
+  await page.waitForTimeout(1_000);
+  const there = page.locator('[data-board-button="straight-Seats"]');
+  await expect(there).toHaveAttribute('data-look', 'off');
+  expect(await logRows.count()).toBe(rows);
+  await there.click();
+  await expect(there).toHaveAttribute('data-look', 'up');
+  await page.locator('[data-board-button="straight-all-out"]').click();
+  await expect(there).toHaveAttribute('data-look', 'off');
+  expect(errors).toEqual([]);
+});

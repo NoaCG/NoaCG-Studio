@@ -70,8 +70,8 @@ export interface QuickPresses {
 
 export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const marks = storePart<Readonly<Record<string, QuickMark>>>({});
-  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number | string; picks?: true } | null>();
-  /** When a press of a control that is no step was last sent. */
+  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number | string; picks?: true; refused: boolean } | null>();
+  /** When a press that does not count was last sent, by its control and what it was about: *Take* of another cue is no second click. */
   const sentAt = new Map<string, number>();
   /** Presses of a control still out, and the newest of them that got no answer, until a later one does. */
   const out = new Map<string, number>();
@@ -103,7 +103,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const run = async (part: QuickPart, at: number) => {
     const { key, about } = part;
     const n = (count += 1);
-    if (!part.counts) sentAt.set(key, io.now());
+    if (!part.counts) sentAt.set(`${key} ${about}`, io.now());
     out.set(key, (out.get(key) ?? 0) + 1);
     mark(key, { state: 'sending', about });
     let done: PressDone;
@@ -130,7 +130,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
 
   const down: QuickPresses['down'] = (id, at, by = 0) => {
     const part = io.part(id);
-    held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set, picks: part.picks });
+    held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set, picks: part.picks, refused: !!part.refused });
   };
   const up: QuickPresses['up'] = (id, by = 0) => {
     const h = held.get(by);
@@ -140,7 +140,9 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     if (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
     if (part.takes && [...held.values()].some((other) => other?.picks)) return say(part, 'Another button was still down, so nothing was sent.');
     if (part.refused) return say(part, part.refused);
-    if (!part.counts && h.at - (sentAt.get(part.key) ?? -Infinity) < TAKE_BOUNCE_MS) return;
+    // Grey as the finger went down: it was no Take that was pressed.
+    if (part.takes && h.refused) return say(part, `${h.name} changed while you pressed, so nothing was sent.`);
+    if (!part.counts && h.at - (sentAt.get(`${part.key} ${part.about}`) ?? -Infinity) < TAKE_BOUNCE_MS) return;
     void run(part, h.at);
   };
   return {

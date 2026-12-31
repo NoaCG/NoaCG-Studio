@@ -11,12 +11,14 @@ const WORDS = { sending: 'Sending', unknown: 'No reply', said: 'Not sent' } as c
  * TAKE, OUT OR ANOTHER VERB ON A PAGE OF BUTTONS (docs/work-specs/dashboard-pages/preview-rules.md V), with what it is
  * about under it. It is never disabled: a press that can do nothing says why. It reads its own mark, as a quick button does.
  */
-export default function VerbKey({ button, size, state, takes, color, marks, chosen, onChoose }: {
+export default function VerbKey({ button, size, state, takes, asks, color, marks, chosen, onChoose }: {
   button: DashboardButton;
   size: 'S' | 'N' | 'L';
   state: BoardVerbState;
   /** The cue that a press takes. */
   takes: string | null;
+  /** That cue asks first: it is held for a second. */
+  asks: boolean;
   color: DashboardColor | null;
   marks: QuickPresses['marks'];
   chosen: boolean;
@@ -39,7 +41,7 @@ export default function VerbKey({ button, size, state, takes, color, marks, chos
       data-mark={mark?.state}
       data-testid="dashboard-verb"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[text, name, mark && word].filter(Boolean).join(', ')}
+      aria-label={[`${asks ? 'Hold: ' : ''}${text}`, name, mark && word].filter(Boolean).join(', ')}
       title={mark?.note ?? state.refused ?? undefined}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >
