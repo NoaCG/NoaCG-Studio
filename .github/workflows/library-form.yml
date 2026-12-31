@@ -29,5 +29,5 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps firefox webkit
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npx playwright test -c playwright.engines.config.ts library-format
