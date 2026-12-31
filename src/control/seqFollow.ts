@@ -44,7 +44,7 @@
 
 // The reorder window and the rejoin spread are the id follower's, measured and argued there
 // (logFollow.ts): the same Realtime delivers both roads, and the same herd rejoins.
-import { REJOIN_REFILL_SPREAD_MS, REORDER_WINDOW_MS } from './logFollow.ts';
+import { REJOIN_REFILL_SPREAD_MS, REORDER_WINDOW_MS, askTurn } from './logFollow.ts';
 
 /** A numbered log row as frames and tail answers carry it. */
 export interface SeqRowLike {
@@ -142,8 +142,9 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
   /** A gap outlived the reorder window and sent the follow to the tail (livePath.ts counts it). */
   onHole?: () => void;
   /** A tail read reached the end of the log: every row up to the head as that read saw it has
-   *  been offered. A failed read, or one stopped at the page ceiling, does not call it (#1698). */
-  onLevel?: () => void;
+   *  been offered. A failed read, or one stopped at the page ceiling, does not call it (#1698).
+   *  `asked`: the walk's turn (logFollow.ts `askTurn`). */
+  onLevel?: (asked: number) => void;
   random?: () => number;
 }): SeqFollower<R> {
   const random = opts.random ?? Math.random;
@@ -242,6 +243,7 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
       return walk;
     }
     let reached = false;
+    const turn = askTurn();
     walk = (async () => {
       try {
         for (let page = 0; page < MAX_TAIL_PAGES && !stopped; page += 1) {
@@ -265,7 +267,7 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
           drain();
           if (answer.rows.length < SEQ_TAIL_PAGE) {
             reached = true;
-            opts.onLevel?.();
+            opts.onLevel?.(turn);
             return;
           }
         }

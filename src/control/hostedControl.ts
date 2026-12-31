@@ -2950,8 +2950,9 @@ export async function followControlLog(opts: {
   /** The follower reads the tail, or on protocol 2 holds rows behind a gap (true), or is level (false). */
   onBusy?: (busy: boolean) => void;
   /** A read of the follow reached the end of the log, on either road. Not called for a read that
-   *  failed: being not busy is not the same as having read (#1698). */
-  onLevel?: () => void;
+   *  failed: being not busy is not the same as having read (#1698). `asked`: when that read was
+   *  asked (./logFollow.ts `askTurn`). */
+  onLevel?: (asked: number) => void;
   /** Id road only: a log-channel rejoin's edge (true), then the level of the walk that reads what
    *  it missed (false; ./logFollow.ts `onRejoin`). The renderer does not ask (#3292). */
   onRejoin?: (rejoining: boolean) => void;
@@ -3085,7 +3086,7 @@ export function followSeqLog(opts: {
   /** A gap outlived the reorder window and sent the follow to the tail (livePath.ts counts it). */
   onHole?: () => void;
   /** A tail read reached the end of the log (seqFollow.ts `onLevel`). */
-  onLevel?: () => void;
+  onLevel?: (asked: number) => void;
   onStatus?: (status: ControlFollowStatus) => void;
   /** Handed a read of the log's tail, for a page that has to know the log now. */
   onFollower?: (read: () => void) => void;
