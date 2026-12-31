@@ -71,7 +71,7 @@ import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
 import BasicsTiles from './BasicsTiles';
-import { basicsTemplate, fetchBasics, keepBasics } from '../../control/basicsFiles';
+import { basicsTemplate, fetchBasics, keepBasics } from '../../packs/basicsFiles';
 import type { BasicsTile } from '../../model/basics';
 import { SlotRemaining } from './ClipClock';
 import { OnAirFor } from './AirClock';

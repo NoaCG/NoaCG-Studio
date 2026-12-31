@@ -1,5 +1,5 @@
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutItemPicker,LibMenu,BasicsTiles}.tsx
-// covers: src/control/basicsFiles.ts, src/model/basics.ts
+// covers: src/packs/basicsFiles.ts, src/model/basics.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
