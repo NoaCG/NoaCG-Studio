@@ -106,6 +106,13 @@ test('a button on air follows both computers and the output, waits for the log a
   letLog();
   await looks(page, 'Table 2', 'air', 30_000);
   // A tab that was hidden asks again too: what was up reads "On air?" and what was off "Checking".
+  // A read that was asked before it woke up, and is answered after, is not that.
+  const asksLog = () => page.waitForRequest(/\/rpc\/control_(log_read|tail)/);
+  let letOld = () => {};
+  logOpen = new Promise<void>((go) => { letOld = go; });
+  let asked = asksLog();
+  await page.evaluate(async (s) => (await __noacgImport('/src/control/hostedControl.ts')).readLogNow(s), slug);
+  await asked;
   logOpen = new Promise<void>((go) => { letLog = go; });
   await page.evaluate(() => {
     for (const now of ['hidden', 'visible']) {
@@ -115,6 +122,11 @@ test('a button on air follows both computers and the output, waits for the log a
   });
   await looks(page, 'Table 2', 'last');
   await looks(page, 'Table 1', 'checking');
+  asked = asksLog();
+  letOld();
+  await asked;
+  await page.waitForTimeout(500);
+  await looks(page, 'Table 1', 'checking', 1_000);
   letLog();
   await looks(page, 'Table 2', 'air');
   expect(sent, 'a press while the page did not know').toBe(0);

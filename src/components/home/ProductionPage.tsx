@@ -1803,7 +1803,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!boardOpen || !hostedSlug) return;
     let last = Date.now();
     const seen = () => {
-      if (document.visibilityState === 'visible') wokeUp.current();
+      if (document.visibilityState !== 'visible') return;
+      // One wake counts once: the beat would find the same gap, and drop the read asked since.
+      last = Date.now();
+      wokeUp.current();
     };
     const beat = window.setInterval(() => {
       const slept = Date.now() - last > SLEPT_MS;
