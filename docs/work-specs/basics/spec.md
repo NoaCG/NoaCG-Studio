@@ -210,16 +210,16 @@ Each is complete by itself and one pull request, in this order.
 2. **End credits.** AC-3 to AC-5, AC-7, AC-9. High risk: it changes what the output reports.
 3. **Timer, Text, Title, Ticker.** AC-3 to AC-6, AC-9. Significant.
 4. **Score.** AC-3 to AC-5, AC-8, AC-9. Significant.
-5. **Corner logo, Starting soon and the starter show.** AC-3 to AC-5, AC-9, AC-10, with the ten.
-6. **The other four, and "More basics...".** AC-3 to AC-5, AC-9; they join the starter show and are
-   fetched when "More basics..." is first opened, then kept.
+5. **Corner logo, Starting soon, the other four, and "More basics...".** AC-3 to AC-5, AC-9. The four
+   are fetched when "More basics..." is first opened, then kept. Significant.
+6. **The starter show.** AC-10, with all of them.
 7. **Upright.** AC-4, AC-11.
 8. **Creator.** AC-12. After Creator's first release, in its own turn.
 
 Phases 1 to 4 touch `CueRundown.tsx` and little of `ProductionPage.tsx`, which the dashboard's work
 touches too: one of them at a time.
 
-After phase 5, and not a condition for any of them: the time a person who has never used NoaCG needs from
+After phase 6, and not a condition for any of them: the time a person who has never used NoaCG needs from
 an empty account to the first right picture in a real output, with what stopped them on the way.
 Publishing and the output's address are part of it. What it finds becomes work of its own.
 
