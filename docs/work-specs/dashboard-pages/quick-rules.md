@@ -40,7 +40,7 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 - Whether the action goes is asked again once the action before it is answered, so two quick goals are never two actions where the graphic takes one.
 - A figure of a cue belongs to the cue that the button showed at the press. If another cue is on the graphic when the press gets its turn, nothing is sent: "Nothing sent: the cue on <graphic> changed." So a plus made after a Take of
   another cue, while the button still shows the old one, is not counted on the new one. After a Take of another cue that got no answer it is not counted either: "The last Take of <cue> got no answer, so it may be on air. Take it again or take it
-  out first." The same when the figure was connected to Data, or the graphic renamed, while the press waited.
+  out first." When the figure was connected to Data while the press waited, or a graphic with a shared figure was renamed, nothing is sent either.
 - The ten seconds of a shared figure (Q5) hold for it whatever counts it: plus, the graphic's own action, or an action button.
 - Accepted: another computer that moves the graphic in the last second can make an action arrive where it is not taken, and a figure of a cue is dropped with it.
 - An action the graphic would not take where it stands is dim and a press says which one comes first, as the card does.
