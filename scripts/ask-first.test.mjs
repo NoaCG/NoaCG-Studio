@@ -106,6 +106,23 @@ test('a panel key asks and never holds; a folder asks once and names every cue t
   assert.notEqual(firstKey(whole, io), firstKey({ ...whole, cueIds: ['a', 'b'] }, io), 'a cue more or less is another question');
 });
 
+test('another question between the press and the yes: what asked first goes on as it was, and a mark made meanwhile asks', () => {
+  const { page, io, gate, take } = rig([cue('a', asks), cue('b')]);
+  const goOn = (key, id) => gate.resume(io, key, one(id), () => page.sent.push(id));
+  take(one('a'));
+  const { key } = page.ask;
+  goOn(key, 'a');
+  assert.deepEqual(page.sent.splice(0), ['a']);
+  page.up.add('a');
+  goOn(key, 'a');
+  assert.deepEqual([page.sent, page.notes.length], [[], 1], 'it went up meanwhile');
+  goOn(null, 'b');
+  assert.deepEqual(page.sent.splice(0), ['b']);
+  page.cues.set('b', cue('b', asks));
+  goOn(null, 'b');
+  assert.deepEqual([page.sent, page.ask.id], [[], 'b']);
+});
+
 test('a copy keeps the mark', () => {
   const show = { id: 's', graphics: [{ id: 'g-a' }], cues: [cue('a', asks)], folders: [] };
   const pasted = pasteCopies(show, copyClip(show, ['a']), { end: true }, () => 'new');
