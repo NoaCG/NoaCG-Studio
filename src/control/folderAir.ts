@@ -18,6 +18,7 @@ import { ografSure } from './ografCues.ts';
 import { slotRun, type ServerOwnership } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { onlyPressed } from '../model/onlyPressed.ts';
 import { said } from './practiceWords.ts';
 
 export interface FolderAir {
@@ -96,7 +97,8 @@ export function folderAir(input: FolderAirInput): Readonly<Record<string, Folder
         slot = slotAddress(live.slot);
       }
     }
-    const holds = members.filter((c) => !isControlCue(c)).length;
+    // A cue outside the folder's order counts while it is up, and is not missed while it is not.
+    const holds = members.filter((c) => !isControlCue(c) && (!onlyPressed(c) || onAir.includes(c))).length;
     const lit = !onAir.length ? 'off' : mode === 'together' && onAir.length < holds ? 'partial' : 'on';
     const ids = new Set(members.map((c) => c.id));
     const stopped = mode === 'through' && input.ownership.unidentified.some((u) => u.sequenceStopped && !!u.cueId && ids.has(u.cueId));

@@ -65,6 +65,8 @@ export interface EmittedCue {
   note: string;
   /** The lists whose order is set by hand at export (`ShowCue.handOrdered`): what the checkbox starts from. */
   handOrdered?: string[];
+  /** It goes on air only when it is pressed (`ShowCue.onlyPressed`): the arrows pass it by. */
+  onlyPressed?: true;
   /** Place and size (docs/work-specs/playout-adjustments/spec.md, phase 1b), resolved at export:
    *  what this cue's Take and ✎ Update carry on the relay. Absent for a graphic nobody adjusted,
    *  whose rows then carry none (rule 2). */
@@ -1053,7 +1055,7 @@ function waitsFor(g, event) {
 }
 
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
-var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
+var selectedId = PAYLOAD.cues.length ? (PAYLOAD.cues.filter(function (c) { return !c.onlyPressed; })[0] || PAYLOAD.cues[0]).id : null;
 var drafts = {};   // cueId -> edited values overlay
 // A live press's moved figures ride on the cue's values while its send is out (rule.ride), so a
 // Take, an Update or a clock verb made meanwhile counts them, and only an accepted press writes
@@ -1978,11 +1980,12 @@ function selectCue(id) {
   paint();
 }
 function stepSelection(by) {
-  if (!PAYLOAD.cues.length) return;
+  var cues = PAYLOAD.cues.filter(function (c) { return !c.onlyPressed || c.id === selectedId; });
+  if (!cues.length) return;
   var at = -1;
-  for (var i = 0; i < PAYLOAD.cues.length; i++) if (PAYLOAD.cues[i].id === selectedId) at = i;
-  var next = at < 0 ? (by > 0 ? 0 : PAYLOAD.cues.length - 1) : Math.min(PAYLOAD.cues.length - 1, Math.max(0, at + by));
-  selectCue(PAYLOAD.cues[next].id);
+  for (var i = 0; i < cues.length; i++) if (cues[i].id === selectedId) at = i;
+  var next = at < 0 ? (by > 0 ? 0 : cues.length - 1) : Math.min(cues.length - 1, Math.max(0, at + by));
+  selectCue(cues[next].id);
   var el = document.getElementById('cue-' + selectedId);
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }

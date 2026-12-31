@@ -71,6 +71,7 @@ import { isGraphicCue } from '../model/controlCue';
 import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { shortcutRefusal } from '../model/cueShortcuts';
 import { handOrderedMember } from '../model/handOrdered';
+import { onlyPressedMember } from '../model/onlyPressed';
 import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, pinTarget, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
@@ -184,6 +185,8 @@ export interface RundownCue extends PackCue {
   hotkey?: string;
   /** The lists whose order is set by hand (`ShowCue.handOrdered`). */
   handOrdered?: string[];
+  /** It goes on air only when it is pressed (`ShowCue.onlyPressed`). */
+  onlyPressed?: true;
   /** Its typed OGraf values and its actions' arguments (`ShowCue.typed`, `typedArgs`), whole. A build
    *  from before them installs the cue with its plain `values`. */
   typed?: TypedValues;
@@ -440,6 +443,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         ...(togetherDelayMs(entry) ? { delayMs: togetherDelayMs(entry) } : {}),
         ...(accentColor(entry.accentColor) ? { accentColor: accentColor(entry.accentColor) } : {}),
         ...handOrderedMember(entry.handOrdered),
+        ...onlyPressedMember(entry),
         // Each read by `badCue`.
         ...(entry.hotkey !== undefined ? { hotkey: entry.hotkey as string } : {}),
         ...(entry.typed !== undefined ? { typed: entry.typed as TypedValues } : {}),
@@ -807,6 +811,7 @@ function fillProduction(pack: GraphicsPack, showId: string): void {
       ...(cue.delayMs ? { delayMs: cue.delayMs } : {}),
       ...(cue.hotkey ? { hotkey: cue.hotkey } : {}),
       ...handOrderedMember(cue.handOrdered),
+      ...onlyPressedMember(cue),
       ...(cue.typed ? { typed: cue.typed } : {}),
       ...(cue.typedArgs ? { typedArgs: cue.typedArgs } : {}),
     }));
@@ -1146,6 +1151,7 @@ export async function buildPack(
       ...(delayMs ? { delayMs } : {}),
       ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
       ...handOrderedMember(cue.handOrdered),
+      ...onlyPressedMember(cue),
       ...kept[i],
     };
   });

@@ -57,6 +57,7 @@ import { clearCueItems, takeCueItems } from './cueItems.ts';
 import { stillUpNote, withPeersOff } from './ografOutcome.ts';
 import { leftAlone, reachedOutput, withLiveCue } from './liveCue.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
+import { onlyPressed } from '../model/onlyPressed.ts';
 
 /** The shortest timer the engine sets, in ms. */
 const MIN_TIMER_MS = 15;
@@ -187,7 +188,10 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     // A live candidate cue is never taken by a timed end (./cueAuto.ts `nextGraphicCue`), whatever an
     // older arm named: it would air with its prepared values (E7.1).
     // Nor one carrying typed OGraf data (E1.2a): its native strings are not its data.
-    const named = arm.next ? p.cues.find((c) => c.id === arm.next && isGraphicCue(c)) : undefined;
+    const kept = arm.next ? p.cues.find((c) => c.id === arm.next && isGraphicCue(c)) : undefined;
+    // Marked since the Take that armed it: it goes only when pressed (model/onlyPressed.ts).
+    const pressedOnly = !!kept && onlyPressed(kept);
+    const named = pressedOnly ? undefined : kept;
     const candidate = named?.selection !== undefined || named?.typed !== undefined ? named : undefined;
     const namedGraphic = named && !candidate ? p.graphicOf(named) : null;
     const unread = named && namedGraphic ? (p.notReady?.(named, namedGraphic) ?? null) : null;
@@ -214,13 +218,14 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);
     if (named && unread) p.note(`${named.label}: ${unread}`);
+    if (pressedOnly) p.note(`${kept.label} goes on air only when pressed, so a timed end does not take it.`);
     const pressNext = async (after: Promise<boolean>) => {
       if (!named || !asks) return;
       const taken = await p.press!(named, words, after);
       if (taken?.ok) p.took(named);
       else if (taken && !taken.replaced) p.note(taken.note);
     };
-    const gone = !!arm.next && !candidate && !unread && !asks && !(next && nextGraphic);
+    const gone = !!arm.next && !pressedOnly && !candidate && !unread && !asks && !(next && nextGraphic);
     // Published, the server's fire row says "Auto Out sent" on every page; this one only adds what
     // went wrong here.
     if (!items.length) {

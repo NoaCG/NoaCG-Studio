@@ -20,6 +20,7 @@ import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type S
 import { RESEND_WINDOW_MS } from './failedSends.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
+import { inOrder, ONLY_PRESSED_FOLDER, onlyPressed } from '../model/onlyPressed.ts';
 import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughPlayer, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
 import {
   asFolderMember,
@@ -200,13 +201,15 @@ export function playNextTarget(
   const item = isServerCue(cue) ? items.find((i) => i.id === cue.sourceId) : undefined;
   if (!cue || !item || item.kind !== 'media') return { ok: false, reason: 'only a clip or an audio file plays the next one' };
   if (item.mediaKind === 'still') return { ok: false, reason: 'a still never ends, so nothing plays after it' };
+  // Outside the running order, so nothing comes after it (model/onlyPressed.ts).
+  if (onlyPressed(cue)) return { ok: false, reason: 'this cue goes on air only when pressed' };
   const address = addressOf(item);
   let graphics = 0;
   const elsewhere: { label: string; address: string }[] = [];
   for (let i = at + 1; i < cues.length; i++) {
     const c = cues[i];
     // A control cue sends once and is no graphic to look past (osc-control-cues D3).
-    if (isControlCue(c)) continue;
+    if (isControlCue(c) || onlyPressed(c)) continue;
     const it = isServerCue(c) ? items.find((x) => x.id === c.sourceId) : undefined;
     if (!it || it.kind !== 'media') {
       graphics += 1;
@@ -401,9 +404,10 @@ export function throughFolderOf(
   items: readonly PlayoutItem[],
   folders: readonly ShowFolder[] | undefined,
 ): ShowFolder | undefined {
+  if (onlyPressed(cue)) return undefined;
   const id = folderIdOf(cue, liveFolderIds(cues, folders));
   const folder = id ? folders?.find((f) => f.id === id) : undefined;
-  return folder?.mode === 'through' && !throughRefusal(cue, items, cues.filter((c) => c.folderId === id)) ? folder : undefined;
+  return folder?.mode === 'through' && !throughRefusal(cue, items, inOrder(cues).filter((c) => c.folderId === id)) ? folder : undefined;
 }
 
 /**
@@ -420,7 +424,7 @@ export function foldersForCueTakes(
 ): readonly ShowFolder[] {
   if (ability?.state !== 'ok' || !playbackBlocker([NEEDS.through], ability, 'This folder')) return folders;
   const held = new Set(folders.filter((f) => {
-    const members = f.mode === 'through' ? cues.filter((c) => c.folderId === f.id) : [];
+    const members = f.mode === 'through' ? inOrder(cues).filter((c) => c.folderId === f.id) : [];
     return members.length > 1 && !!throughPlayer(members, items);
   }));
   return held.size ? folders.map((f) => (held.has(f) ? { ...f, mode: 'manual' as const } : f)) : folders;
@@ -454,8 +458,8 @@ export function throughPlaces(
     // A folder id written twice is read once, the first entry winning, as everywhere.
     if (seen.has(folder.id)) continue;
     seen.add(folder.id);
-    const members = byFolder.get(folder.id);
-    if (folder.mode !== 'through' || !members) continue;
+    const members = inOrder(byFolder.get(folder.id) ?? []);
+    if (folder.mode !== 'through') continue;
     const loop = folder.end === 'loop';
     members.forEach((c, at) => {
       if (throughRefusal(c, items, members)) return;
@@ -500,7 +504,7 @@ export function folderRun(
   items: readonly PlayoutItem[],
   fromCueId?: string,
 ): { ok: true; run: FolderRun } | { ok: false; reason: string } {
-  const all = cues.filter((c) => c.folderId === folder.id);
+  const all = inOrder(cues).filter((c) => c.folderId === folder.id);
   const at = fromCueId === undefined ? 0 : all.findIndex((c) => c.id === fromCueId);
   if (!all.length || at < 0) return { ok: false, reason: 'the clip is not in the folder' };
   const loop = folder.end === 'loop';
@@ -607,7 +611,8 @@ function bridgeGate(first: ShowCue | undefined, ability: PlaybackAbility | null)
  * Bridge is not there; any server cue's own Take check. A server cue set to Play next finds no clip
  * inside the folder to play, so it blocks with that check's own reason.
  */
-export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): TogetherPlan {
+export function togetherPlan(all: readonly ShowCue[], r: FolderRundown): TogetherPlan {
+  const members = inOrder(all);
   const server: SequenceMember[] = [];
   const graphics: GraphicMember[] = [];
   const controls: ControlMember[] = [];
@@ -671,11 +676,13 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
  * judged on that cue at the press (./folderStep.ts); All together by its plan; Play through by its
  * run, and neither while NoaCG Bridge is not there to send it to.
  */
-export function folderTakeBlocker(folder: Pick<ShowFolder, 'id' | 'mode' | 'end' | 'name'>, members: readonly ShowCue[], r: FolderRundown): string | null {
+export function folderTakeBlocker(folder: Pick<ShowFolder, 'id' | 'mode' | 'end' | 'name'>, all: readonly ShowCue[], r: FolderRundown): string | null {
   // Read as it is drawn: a mode this build does not know is One by one here too.
   const mode = folderMode(folder);
   // A folder made empty (#3382) has nothing to take yet, in any mode.
-  if (!members.length) return 'This folder has no cues yet.';
+  if (!all.length) return 'This folder has no cues yet.';
+  const members = inOrder(all);
+  if (!members.length) return ONLY_PRESSED_FOLDER;
   if (mode === 'manual') return null;
   if (mode === 'together') {
     const plan = togetherPlan(members, r);

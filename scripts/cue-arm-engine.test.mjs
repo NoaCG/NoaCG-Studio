@@ -362,6 +362,26 @@ test('a next cue not measured yet is taken on time with its place hint, and the 
   assert.equal('place' in outPeer.update, false, 'the end’s own Out clears that layer');
 });
 
+test('a next cue marked as going only when pressed is read when the time is up: not taken, and the Out still goes', async () => {
+  for (const [then, sent] of [['out-next', ['A:stop+A:cue']], ['next', undefined]]) {
+    for (const takenOff of [false, true]) {
+      const r = rig({ cues: [timed('a', 2, then), manual('b')] });
+      r.engine.onMarker(take('a'));
+      r.setLive({ A: 'a' });
+      r.engine.onProgramState('A');
+      r.page.cues = [timed('a', 2, then), { ...manual('b'), onlyPressed: true }];
+      if (takenOff) r.page.cues = [timed('a', 2, then), manual('b')];
+      await r.advance(2000);
+      assert.deepEqual(r.took, takenOff ? ['b'] : []);
+      if (!takenOff) {
+        assert.deepEqual(r.sent[0]?.batches.map((b) => b.map((i) => `${i.graphic}:${i.msg.t}`).join('+')), sent);
+        assert.deepEqual(r.notes, ['b goes on air only when pressed, so a timed end does not take it.']);
+      }
+      r.engine.stop();
+    }
+  }
+});
+
 test('a timed end that takes the next cue onto an imported OGraf package\'s layer takes what is up there off with it (E3.2a)', async () => {
   const r = rig({ cues: [timed('a', 2, 'out-next'), manual('b')] });
   // B shares its layer with a package P that is up, and with A, which this end takes off anyway.

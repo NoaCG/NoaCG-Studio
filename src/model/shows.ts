@@ -85,6 +85,7 @@ import {
 import { cutPlaceRefusal, copyClip, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { handOrderedMember, putHandOrdered } from './handOrdered.ts';
+import { onlyPressedMember } from './onlyPressed.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
@@ -154,6 +155,10 @@ export interface ShowCue {
    *  and §2.2). Absent = manual, which is how every cue saved before it keeps behaving. A server
    *  cue never carries one: a clip's ending is its `playback.end`. */
   auto?: CueAuto;
+  /** ADDITIVE OPTIONAL (docs/work-specs/dashboard-pages/pressed-rules.md). It goes on air only when it
+   *  is pressed: timed ends, Play next, the arrows and a folder's Take pass it by. Read only through
+   *  ./onlyPressed.ts. Absent = in the running order, as every cue before it. */
+  onlyPressed?: true;
   /** ADDITIVE OPTIONAL. Set when a message was prepared into this cue
    *  (control/messageStaging.ts): which candidate, and which of the cue's fields it filled. The
    *  values stay the cue's own; this is the receipt, and the reason no binding may be added to
@@ -1829,7 +1834,7 @@ function seedPlayoutValues(item: PlayoutItem): Record<string, string> {
 }
 
 /** What a new cue starts with, over its source's defaults. */
-interface CueSeed { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; accentColor?: string; stagedFrom?: MessageReceipt }
+interface CueSeed { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; onlyPressed?: true; accentColor?: string; stagedFrom?: MessageReceipt }
 
 /** Append a cue for a pool graphic - or for a playout item, which the same id space names.
  *  `seed` prefills label/values (e.g. from a ControlEntry - a starting point only; the cue owns
@@ -1891,6 +1896,7 @@ function putNewCue(show: Show, id: string, sourceId: string, seed: CueSeed | und
     ...(item && seed?.playback && Object.keys(seed.playback).length ? { playback: { ...seed.playback } } : {}),
     // A duplicated timed graphic cue keeps its timing, as a copied one does (model/cueClipboard.ts).
     ...(!item && seed?.auto ? { auto: { ...seed.auto } } : {}),
+    ...(seed ? onlyPressedMember(seed) : {}),
     ...(!item && seed?.stagedFrom ? { stagedFrom: { ...seed.stagedFrom, fields: [...seed.stagedFrom.fields] } } : {}),
   };
   const intoRefused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
@@ -2833,7 +2839,7 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number; hotkey?: string; handOrdered?: string[]; typed?: TypedValues; typedArgs?: TypedArgs }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; onlyPressed?: true; delayMs?: number; hotkey?: string; handOrdered?: string[]; typed?: TypedValues; typedArgs?: TypedArgs }>,
 ): { shows: Show[]; error: string | null } {
   // Named before the write, so the typed gate allows these cues these bytes and nothing else.
   const ids = cues.map(() => uuid());
@@ -2852,6 +2858,7 @@ export function setShowCues(
         ...(c.note ? { note: c.note } : {}),
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
         ...(c.auto ? { auto: { ...c.auto } } : {}),
+        ...onlyPressedMember(c),
         ...(c.delayMs ? { delayMs: c.delayMs } : {}),
         ...(c.hotkey ? { hotkey: c.hotkey } : {}),
         ...handOrderedMember(c.handOrdered),

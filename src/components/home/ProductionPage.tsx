@@ -220,6 +220,7 @@ import { useProductionOpen } from './useProductionOpen';
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { handOrdered } from '../../model/handOrdered';
+import { inOrder, walkRows } from '../../model/onlyPressed';
 import type { SharedOrder } from '../fields/handOrder';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, layerPeers, layerScenes, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
@@ -2469,7 +2470,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // THE ONE GATE: a held folder row reads as "no cue selected", so every cue-derived value - the
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
-  const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? cues[0] ?? null);
+  const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? inOrder(cues)[0] ?? cues[0] ?? null);
   /** THE CURSOR MOVED AND NOBODY HERE MOVED IT (#5014): the held row was removed elsewhere, or came back, or
    *  a cue landed above the first one while none was picked. A press meant for the row before is held. With
    *  the removed row's graphic still up the cursor stays on that graphic, so Out reaches it
@@ -2525,7 +2526,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  graphic the step takes off, a clip, audio file or still is not (control/folderStep.ts). */
   const stepMembersOf = useCallback(
     (folderId: string): StepMember[] =>
-      (rundown.members.get(folderId) ?? []).map((c) => {
+      inOrder(rundown.members.get(folderId) ?? []).map((c) => {
         // A control cue is a one-shot send: nothing of it is up for the step to take off.
         if (isControlCue(c)) return { id: c.id, graphic: false, replaces: `control:${c.id}`, control: true };
         const item = playoutItemFor(c);
@@ -2542,7 +2543,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   /** The held header's step, when it is a One-by-one folder's with cues: an empty one (#3382) has no
    *  step, and its Take says why it would not go. */
-  const heldStep = selectedFolder && folderMode(selectedFolder) === 'manual' && heldMembers.length ? stepOf(selectedFolder.id) : null;
+  const heldStep = selectedFolder && folderMode(selectedFolder) === 'manual' && inOrder(heldMembers).length ? stepOf(selectedFolder.id) : null;
   /** The folder PREVIEW stands for: the held one in 'take' mode, the staged one otherwise. A staged
    *  folder that has since gone reads as nothing. */
   const previewFolder =
@@ -2550,7 +2551,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const previewStep = previewFolder
     ? previewFolder === selectedFolder
       ? heldStep
-      : folderMode(previewFolder) === 'manual' && rundown.members.has(previewFolder.id) ? stepOf(previewFolder.id) : null
+      : folderMode(previewFolder) === 'manual' && stepMembersOf(previewFolder.id).length ? stepOf(previewFolder.id) : null
     : null;
   /** What the PREVIEW monitor shows: the selection in 'take' mode, the staged cue otherwise -
    *  and nothing at all in that mode until SPACE has put something there. A staged cue that
@@ -2561,7 +2562,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ? previewStep.kind === 'take'
         ? (cues.find((c) => c.id === previewStep.cueId) ?? null)
         : null
-      : (rundown.members.get(previewFolder.id)?.[0] ?? null)
+      : (inOrder(rundown.members.get(previewFolder.id) ?? [])[0] ?? null)
     : spaceMode === 'take'
       ? selectedCue
       : staged?.kind === 'cue' ? (cues.find((c) => c.id === staged.id) ?? null) : null;
@@ -4997,7 +4998,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const previewCompanionList = previewCompanions({
     cue: previewCue,
     folder: previewFolder
-      ? { mode: folderMode(previewFolder), members: rundown.members.get(previewFolder.id) ?? [], blocked: !!takeBlockerFor(previewFolder), step: previewStep }
+      ? { mode: folderMode(previewFolder), members: inOrder(rundown.members.get(previewFolder.id) ?? []), blocked: !!takeBlockerFor(previewFolder), step: previewStep }
       : null,
     graphicOf: previewGraphicName,
     // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
@@ -6197,7 +6198,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const cueTarget = (cue: ShowCue, kind: 'take' | 'play'): SampleTarget | null => (isGraphicCue(cue) ? { kind, id: cue.id, cueIds: [cue.id] } : null);
   /** The cues a folder's Take would take, or the one of its next step. */
   const folderTakes = (folder: ShowFolder, kind: 'folder' | 'step'): string[] => {
-    if (kind === 'folder') return (rundown.members.get(folder.id) ?? []).map((c) => c.id);
+    if (kind === 'folder') return inOrder(rundown.members.get(folder.id) ?? []).map((c) => c.id);
     const next = stepOf(folder.id);
     return next.kind === 'take' ? [next.cueId] : [];
   };
@@ -6630,7 +6631,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         void playoutVerb(decision.cue, decision.verb, decision.label);
         return;
       case 'walk': {
-        const next = stepSelection(rundown.rows, cursorRow, decision.step);
+        const next = stepSelection(walkRows(rundown.rows, cursorRow, (row) => (row.kind === 'cue' ? [row.cue] : rundown.members.get(row.folder.id) ?? [])), cursorRow, decision.step);
         if (!next) return;
         if (next.kind === 'cue') selectCue(next.cue.id);
         else selectFolder(next.folder.id, next.id);

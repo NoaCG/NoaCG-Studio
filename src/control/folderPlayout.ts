@@ -36,6 +36,7 @@ import type { FolderRundown, GraphicMember, MemberResult, MemberTake, SequenceMe
 import type { ServerOwnership, UnmarkedFile } from './serverState';
 import type { OpenTake } from './serverTakesOut';
 import type { Slot } from './playoutProtocol';
+import { inOrder, ONLY_PRESSED_FOLDER, onlyPressed } from '../model/onlyPressed.ts';
 import { folderMode } from '../model/showFolders.ts';
 import { clearAllCueBatches, clearCueItems } from './cueItems.ts';
 import { cueOnAir } from './folderAir.ts';
@@ -453,7 +454,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const noteStep = (cue: ShowCue) => {
     const folder = cue.folderId ? page().folders.get(cue.folderId) : undefined;
     if (!folder || folderMode(folder) !== 'manual') return;
-    steps((m) => (m[folder.id] === cue.id ? m : { ...m, [folder.id]: cue.id }));
+    // A cue outside the folder's order moves its step nowhere (model/onlyPressed.ts).
+    if (!onlyPressed(cue)) steps((m) => (m[folder.id] === cue.id ? m : { ...m, [folder.id]: cue.id }));
     if (isControlCue(cue)) owe(folder.id, cue);
   };
   /** Bumped by every All out and the session's end, so a Take that was on its way can tell. */
@@ -604,7 +606,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
 
   const take = async (folder: ShowFolder): Promise<DockOutcome> => {
     const p = page();
-    const members = p.members.get(folder.id) ?? [];
+    const members = inOrder(p.members.get(folder.id) ?? []);
     const blocked = p.takeBlocker(folder);
     let came = SILENT;
     const say = (note: string, ok = false) => {
@@ -979,7 +981,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const press = p.pressed?.();
     const name = p.folderName(folder);
     const up = new Set((p.members.get(folder.id) ?? []).filter((c) => onAirNow(p, c)).map((c) => c.id));
-    const next = folderStep(p.stepMembers(folder.id), p.folderSteps[folder.id], up);
+    const order = p.stepMembers(folder.id);
+    if (!order.length) {
+      p.note(`Take was not sent: ${ONLY_PRESSED_FOLDER}`, folder.id);
+      return;
+    }
+    const next = folderStep(order, p.folderSteps[folder.id], up);
     if (next.kind === 'none') {
       p.note(`Everything in ${name} is on air. 0 takes it off.`);
       return;
