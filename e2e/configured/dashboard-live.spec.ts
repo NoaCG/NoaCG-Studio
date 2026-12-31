@@ -329,6 +329,8 @@ test('a button on air follows both computers and the output, waits for the log a
   await expect(update(page)).toContainText('Press again');
   await expect(page.getByTestId('production-note')).toContainText('71 on air and 82 in the cue');
   expect(sent, 'neither a choice nor a question is sent').toBe(0);
+  // The second half of a double click is no answer.
+  await page.waitForTimeout(600);
   await update(page).click();
   await says('Bea Row');
   await says('BEA');
@@ -344,6 +346,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
   await says('83');
   await expect(page.getByTestId('production-note')).toContainText('83 on air and 93 in the cue');
+  await page.waitForTimeout(600);
   await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
   await says('Cleo Row');
   await says('93');

@@ -5697,7 +5697,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));
   const listStaged = (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined): string[] =>
     (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) =>
-      stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id), sameRow));
+      stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id), sameRow, !verbs.sendOut(cueGraphicName(cue) ?? '')));
   verbPage.current = {
     takeOut: takesOut.follow,
     tookOff: takesOut.off,

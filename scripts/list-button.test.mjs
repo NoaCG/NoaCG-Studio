@@ -193,3 +193,34 @@ test('Undo to the row on air takes in what was counted there meanwhile (second l
   // Sent, and then taken back: the old row as it was.
   assert.deepEqual([...choiceBack({ ...choice, sent: new Set(['x']) }, [up('x', south, south)])], [['x', north]]);
 });
+
+test('a choice is over once what the cue holds is on air, also with a figure corrected before the send (third look, 1)', () => {
+  const choice = () => ({ was: new Map(), wrote: new Map([['x', { ...north, f1: '50' }]]), aired: new Map([['x', north]]) });
+  const held = (c, value, aired) => stagedFields(districts, [up('x', { ...north, f1: value }, { ...north, f1: aired })], undefined, 'x', c).length > 0;
+  const c = choice();
+  assert.equal(held(c, '55', '40'), true);
+  assert.equal(held(c, '55', '55'), false, 'Update');
+  assert.equal(held(c, '55', '56'), false, 'and a goal goes into the cue');
+});
+
+test('a choice that a send is putting on air waits until the send is answered (third look, 2)', () => {
+  const votes = (value, aired) => [up('v', { f1: value }, { f1: aired }, { fields: [VOTES] })];
+  const c = { was: new Map(), wrote: new Map([['v', { f1: '90' }]]), aired: new Map([['v', { f1: '40' }]]) };
+  const held = (aired, settled) => stagedFields(districts, votes('90', aired), undefined, 'v', c, undefined, settled).length > 0;
+  assert.equal(held('90', false), true);
+  assert.equal(held('40', true), true, 'taken back: it goes on waiting');
+  assert.equal(held('90', true), false);
+  assert.equal(held('91', true), false);
+});
+
+test('Undo gives no cue the figure of a row it did not hold (third look, 3)', () => {
+  const votes = (value, aired) => up('v', { f1: value }, { f1: aired }, { fields: [VOTES] });
+  // North on air, South chosen, East chosen, a goal: back to South.
+  const second = { was: new Map([['v', { f1: '90' }]]), wrote: new Map([['v', { f1: '7' }]]), aired: new Map([['v', { f1: '40' }]]) };
+  assert.deepEqual([...choiceBack(second, [votes('7', '41')])], [['v', { f1: '90' }]]);
+  const first = { was: new Map([['v', { f1: '40' }]]), wrote: new Map([['v', { f1: '90' }]]), aired: new Map([['v', { f1: '40' }]]) };
+  assert.deepEqual([...choiceBack(first, [votes('90', '41')])], [['v', { f1: '41' }]]);
+  assert.deepEqual([...choiceBack(first, [votes('90', '90')])], [['v', { f1: '40' }]], 'sent, then taken back');
+  const waited = { was: new Map([['x', { ...north, f1: '55' }]]), wrote: new Map([['x', south]]), aired: new Map([['x', north]]) };
+  assert.deepEqual([...choiceBack(waited, [up('x', south, { ...north, f1: '41' })])], [['x', { ...north, f1: '55' }]]);
+});

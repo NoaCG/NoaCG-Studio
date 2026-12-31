@@ -7984,3 +7984,15 @@ test('a list’s Update ends when a turn before it cannot be taken, and holds no
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   assert.equal((await again).outcome, 'accepted');
 });
+
+test('a graphic’s send is out until it is answered, whatever the answer', async () => {
+  const r = listRig({ holds: [SOUTH, SOUTH] });
+  for (const answer of ['resolve', 'reject']) {
+    const press = r.verbs.updateTexts(r.asked());
+    await settle();
+    assert.deepEqual(['Strap', 'Board', 'Clock'].map(r.verbs.sendOut), [true, true, false]);
+    r.sends.at(-1).answer[answer](answer === 'resolve' ? { ...noneLeft } : new Error('boom'));
+    await press;
+    assert.equal(r.verbs.sendOut('Strap'), false);
+  }
+});

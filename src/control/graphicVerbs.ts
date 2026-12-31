@@ -496,6 +496,8 @@ export interface GraphicVerbs {
   allOutPressed: () => number;
   /** How many sends of this page touched the graphic: it moves with every press of it. */
   sendsOf: (graphic: string) => number;
+  /** A send of this page to this graphic is still out: what air holds of it may yet be taken back. */
+  sendOut: (graphic: string) => boolean;
   /** 'uncertain': a server cue's Take that may still air. */
   take: (cue: ShowCue, press?: number) => Promise<'uncertain' | void>;
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts).
@@ -881,6 +883,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outPressed = (press: number | undefined, graphic: string) => newest(outs.graphics, graphic, press);
   /** Per graphic, how many sends of this page touched it (`sendsOf`). */
   const sendsOf = new Map<string, number>();
+  const flying = new Map<string, number>();
+  const fly = (graphics: ReadonlySet<string>, by: 1 | -1) => graphics.forEach((g) => flying.set(g, (flying.get(g) ?? 0) + by));
   const writeAfter = (saved: Promise<unknown> | undefined, write: () => void): Promise<void> =>
     (saved ?? Promise.resolve()).then(() => {
       if (session.alive()) write();
@@ -1183,6 +1187,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       throw e;
     }
     p.sending(1);
+    const onto = new Set(batches.flat().map((item) => item.graphic));
+    fly(onto, 1);
     // Booked here, with nothing left that could throw before the answer settles them. Until its row
     // is back, no report of a graphic that took itself off is read against it (./selfClear.ts).
     markers.press(pressed);
@@ -1307,6 +1313,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return { ok: false, note, ...partly, ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}), ...(isDropped(e) ? { dropped: true as const } : {}) };
     } finally {
       p.sending(-1);
+      fly(onto, -1);
     }
   };
 
@@ -2843,5 +2850,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
 
   const cueChosen: GraphicVerbs['cueChosen'] = (cueId, fields) => corrections.edited(cueId, fields);
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, updateText, updateTexts, cueChosen, followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }
