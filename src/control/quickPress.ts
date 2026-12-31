@@ -27,6 +27,8 @@ export interface QuickPart {
   set?: number | string;
   /** Every press of it counts, however quick. */
   counts: boolean;
+  /** A verb: a press of it about something else is another press, and no second half of a double click. */
+  verb?: true;
   /** Why a press would do nothing, or null. */
   refused: string | null;
   /** It puts a cue on PREVIEW, and Take is about what is there: a Take while a finger is still on one of these sends nothing. */
@@ -70,13 +72,14 @@ export interface QuickPresses {
 
 export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const marks = storePart<Readonly<Record<string, QuickMark>>>({});
-  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number | string; picks?: true } | null>();
-  /** When a press of a control that is no step was last sent. */
+  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number | string; picks?: true; refused: boolean } | null>();
+  /** When a press that does not count was last sent. */
   const sentAt = new Map<string, number>();
   /** Presses of a control still out, and the newest of them that got no answer, until a later one does. */
   const out = new Map<string, number>();
   const doubt = new Map<string, number>();
   const sure = new Map<string, number>();
+  const bounceKey = (part: QuickPart) => (part.verb ? `${part.key} ${part.about}` : part.key);
   let count = 0;
   const timers = new Map<string, unknown>();
   let ended = false;
@@ -103,7 +106,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const run = async (part: QuickPart, at: number) => {
     const { key, about } = part;
     const n = (count += 1);
-    if (!part.counts) sentAt.set(key, io.now());
+    if (!part.counts) sentAt.set(bounceKey(part), io.now());
     out.set(key, (out.get(key) ?? 0) + 1);
     mark(key, { state: 'sending', about });
     let done: PressDone;
@@ -130,7 +133,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
 
   const down: QuickPresses['down'] = (id, at, by = 0) => {
     const part = io.part(id);
-    held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set, picks: part.picks });
+    held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set, picks: part.picks, refused: !!part.refused });
   };
   const up: QuickPresses['up'] = (id, by = 0) => {
     const h = held.get(by);
@@ -140,7 +143,9 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     if (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
     if (part.takes && [...held.values()].some((other) => other?.picks)) return say(part, 'Another button was still down, so nothing was sent.');
     if (part.refused) return say(part, part.refused);
-    if (!part.counts && h.at - (sentAt.get(part.key) ?? -Infinity) < TAKE_BOUNCE_MS) return;
+    // Grey as the finger went down: it was no Take that was pressed.
+    if (part.takes && h.refused) return say(part, `${h.name} changed while you pressed, so nothing was sent.`);
+    if (!part.counts && h.at - (sentAt.get(bounceKey(part)) ?? -Infinity) < TAKE_BOUNCE_MS) return;
     void run(part, h.at);
   };
   return {

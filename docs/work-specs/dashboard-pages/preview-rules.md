@@ -26,7 +26,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 **P5. PREVIEW belongs to one open production page.** Two people with the same page of buttons open each have their own, as today, and a Take airs what its own screen has there. What is on air is red for both. Only a panel that a screen answers moves that screen's PREVIEW, as today.
 
 **P6. Choosing it.** In Arrange, the strip has the two choices for the open page. Turning *Preview first* on while the page has no *Take* adds a first group with a large *Take* and an *Out*, where a full page does not hide it. The choice and the group are one step to undo. Changing it back removes nothing.
-- A page that changes its choice under somebody else, or by an Undo elsewhere: a finger that is down sends nothing, and for 0.7 s after it is drawn a press of a cue does nothing and says why.
+- A page that changes its choice under somebody else, or by an Undo elsewhere: a finger that is down sends nothing, and for 0.7 s after it is drawn a press of a cue does nothing and says why. The same when the open page is deleted elsewhere and a page of the other kind takes its place.
 
 ## V. The verbs as buttons
 
@@ -43,6 +43,8 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 **V4. It says what it is about.** Under the verb stands a name: for *Take* what is on PREVIEW; for *Update* and *Re-take* the selected cue, grey while another cue of its graphic is on air; for *Next* and *Out* what is on air in the selected cue's place, which can be another cue of its graphic. *All out* has none. One that has nothing to act on is grey, and a press says why.
 
 **V5. A press is for what the button said.** If what it is about is another when the finger comes up than when it went down, nothing is sent and the status line says so. A *Take* that comes up while another finger is on a cue sends nothing and says so. *Out* and *All out* wait for nothing else.
+- A *Take* that was grey as the finger went down sends nothing either. For 0.7 s after PREVIEW moved by itself (its cue was removed), or after somebody else took its cue off, a *Take* does nothing and says why, as the bar's.
+- The second half of a double click is left out only for what the first half was about: *Take* of another cue just after a *Take* goes. Every *Next* counts, as on the bar.
 
 **V6. On a page that is Straight to air** a press leaves the selection where it is, as today, with or without verbs on the page. The verbs there are about what was chosen in the rundown or on another page, and V4 names it.
 
@@ -81,6 +83,7 @@ An existing page has neither, and is as before. A show on air when either lands:
 11. A score and a list's *Update* on a Preview first page: at once.
 12. A cue that asks first: put on PREVIEW without a hold, and *Take* is a hold. A sample name: *Take* asks.
 13. Text being typed in *Edit cue* when another cue is pressed: saved, as with a click in the rundown.
+   The same cue pressed again, then *Take*, before the save has landed: the newest text airs.
 14. Straight to air with verbs on the page: the selection stays. A page saved before this: every press as before.
 15. The choice is changed on another screen while a finger is down, and 100 ms before a press: nothing is sent. An unknown value: Preview first.
 16. Two people change the choice and a button of one page at once: both stay.
