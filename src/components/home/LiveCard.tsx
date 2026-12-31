@@ -5,7 +5,7 @@ import type { ArrangedControls } from '../../control/controlModel';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { TakeOut } from '../../control/takesOut';
 import { said } from '../../control/practiceWords';
-import { IconPin } from '../icons';
+import { IconGrid, IconPin } from '../icons';
 import ActionArranger from './ActionArranger';
 import OgrafSteps from './OgrafSteps';
 import { holdPlaceOf } from './strayPress';
@@ -190,6 +190,11 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {operated && a.resetTo && (
             <button type="button" className="quiet pd-card-reset" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
               ⟲ Reset
+            </button>
+          )}
+          {block.onBoard && (
+            <button type="button" className="pd-pin-toggle pd-card-board" disabled={pin.disabled} title="Put on the dashboard" aria-label="Put on the dashboard" onClick={(e) => { holdPlaceOf(e.currentTarget, e.timeStamp); block.onBoard!(); }} data-testid="live-to-dashboard">
+              <IconGrid size={13} />
             </button>
           )}
           <button
