@@ -51,7 +51,7 @@ const graphic = (name) => { fs.mkdirSync(at('documents', 'Show', name), { recurs
 /** The window closes in the middle of an answer. */
 async function cutOff(text, ...more) {
   void bench.send(text, ...more);
-  await until(async () => { const now = await view(); return now.state === 'working' && now.entries.at(-1).type === 'agent'; });
+  await until(async () => { const now = await view(); return now.state === 'working' && now.entries.at(-1)?.type === 'agent'; });
   await again();
 }
 beforeEach(() => { root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-new-'))); id = null; wrong = ''; });
@@ -311,7 +311,7 @@ test('of versions by several agents the last one decides whether the message is 
   await start();
   const makers = [{ agent: 'one' }, { agent: 'two' }, { agent: 'two' }];
   void bench.send('A clock, and ask after it', [], makers);
-  const asks = (agent) => until(async () => { const now = await view(); return now.state === 'waiting' && now.entries.at(-1).agent === agent; });
+  const asks = (agent) => until(async () => { const now = await view(); return now.state === 'waiting' && now.entries.at(-1)?.agent === agent; });
   await asks('one');
   bench.answer((await view()).waiting[0], 'allow');
   await asks('two');
