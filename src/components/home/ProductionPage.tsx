@@ -4271,9 +4271,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */
   /** Cue ids in the order the rundown plays them. */
   const inRundownOrder = (ids: Iterable<string>) => [...ids].sort((a, b) => (rundown.indexOf.get(a) ?? 0) - (rundown.indexOf.get(b) ?? 0));
-  const clickRow = (row: RundownRow, shift: boolean, toggle = false) => {
+  const clickRow = (row: RundownRow, shift: boolean, toggle: boolean, hidden: ReadonlySet<string>) => {
     if (shift) {
-      setRangeIds(rangeCueIds(rundown, cursorRow, row.id));
+      // Nobody saw the hidden ones between the two rows. A folder's header still stands for all of its cues.
+      const ids = rangeCueIds({ ...rundown, rows: rundown.rows.filter((r) => !hidden.has(r.id)) }, cursorRow, row.id);
+      const left = rangeCueIds(rundown, cursorRow, row.id).length - ids.length;
+      if (left) setRundownNote(`${left} hidden ${left === 1 ? 'cue was' : 'cues were'} left out.`);
+      setRangeIds(ids);
       setRangeEnd(row.id);
       return;
     }
@@ -6192,6 +6196,15 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     ? sampleStands(sampleAsk, sampleNamed(sampleAsk.named.map((n) => n.cueId))) : [];
   const asksSample = askStands.length > 0 ? sampleAsk : null;
   if (sampleAsk && !asksSample) setSampleAsk(null);
+  /** Why somebody's own hiding of this cue stands back (new-button-rules.md S3), as far as only the page knows: its Take is
+   *  under way, an Out is owed, a clip on air goes on to it, or a question here is about it. */
+  const mustShowCue = (cueId: string): boolean =>
+    takingCue(cueId) || folderPlayout.owedOuts.get().has(cueId) || !!asksSample?.cueIds.includes(cueId)
+    || (!!removal && removalCues(removal, cues).some((c) => c.id === cueId))
+    || Object.values(serverPlayout.ownership.get().onAir).some((up) => {
+      const next = up.cueId ? playNextFor(cues.find((c) => c.id === up.cueId) ?? null) : null;
+      return !!next?.ok && next.next.cue.id === cueId;
+    });
   const sampleIo: SampleGateIo = { show: show.id, standing: asksSample, named: sampleNamed, set: setSampleAsk, alone: () => authoring.setRemovalAsk(null) };
   const cueTarget = (cue: ShowCue, kind: 'take' | 'play'): SampleTarget | null => (isGraphicCue(cue) ? { kind, id: cue.id, cueIds: [cue.id] } : null);
   /** The cues a folder's Take would take, or the one of its next step. */
@@ -9139,6 +9152,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         throughRoleOf={throughRoleOf}
         selectCue={selectCue}
         clickRow={clickRow}
+        mustShow={mustShowCue}
         clearRange={() => setRangeIds([])}
         onLayerRepair={openLayerRepair}
         removeCue={removeCue}

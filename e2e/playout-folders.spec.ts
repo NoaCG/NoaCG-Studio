@@ -2797,6 +2797,70 @@ test('a cue that goes only when pressed: the page opens past it, the arrows and 
   for (const name of ['Strap', 'Goal', 'Bug']) await up(name).toHaveCount(0);
 });
 
+test('shy cues leave this browser\'s rundown only: hidden until selected or up, passed by a range, and nothing else changes', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Goal', layer: 6 }, { name: 'Bug', layer: 7 }, { name: 'Clock', layer: 8 }],
+    folders: [{ labels: ['Goal', 'Bug'], name: 'Opening', mode: 'together' }],
+  });
+  const has = (name: string, count: number) => expect(cue(page, name), name).toHaveCount(count);
+  const shy = async (name: string) => {
+    await cue(page, name).getByTestId('cue-menu').click();
+    await cue(page, name).getByTestId('cue-shy').click();
+  };
+  const sign = page.getByTestId('rundown-shy');
+  await expect(sign).toHaveCount(0);
+  await selectCue(page, 'Hairline');
+  for (const name of ['Strap', 'Goal', 'Bug']) await shy(name);
+  for (const name of ['Strap', 'Goal', 'Bug']) await has(name, 0);
+  await expect(sign).toHaveText('3 hidden · Show');
+  await expect(folder(page, 'Opening').getByTestId('folder-hidden')).toHaveText('2 hidden');
+
+  // The arrows stand on it as on any other, and it shows for as long as they do.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ArrowDown');
+  await has('Strap', 1);
+  await expect(cue(page, 'Strap').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  // Up, it stays when the cursor leaves it.
+  await page.keyboard.press('Space');
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
+  await selectCue(page, 'Hairline');
+  await expect(sign).toHaveText('2 hidden · Show');
+  await has('Strap', 1);
+  await selectCue(page, 'Strap');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
+  await selectCue(page, 'Hairline');
+  await has('Strap', 0);
+
+  // A range between two rows leaves out what nobody saw. A folder is all of its cues.
+  await cue(page, 'Clock').getByTestId('select-cue').click({ modifiers: ['Shift'] });
+  await expect(page.getByTestId('range-count')).toHaveText('4 selected');
+  await expect(page.getByTestId('rundown-note')).toHaveText('1 hidden cue was left out.');
+  await page.getByTestId('range-clear').click();
+
+  // The folder's Take takes them, and they show.
+  await holdFolder(page, 'Opening');
+  await page.keyboard.press('Space');
+  for (const name of ['Goal', 'Bug']) await expect(cue(page, name).getByTestId('cue-up-here')).toBeVisible();
+  await page.keyboard.press('Space');
+  // The first one is the folder's on PREVIEW for as long as the folder is held.
+  await has('Bug', 0);
+  await selectCue(page, 'Hairline');
+  await has('Goal', 0);
+  await page.screenshot({ path: test.info().outputPath('shy.png') });
+
+  // The switch, a reload, and Find.
+  await sign.click();
+  await expect(sign).toHaveText('Hide 3');
+  await has('Goal', 1);
+  await sign.click();
+  await page.reload();
+  await expect(sign).toHaveText('3 hidden · Show');
+  await page.getByTestId('rundown-find').fill('Goal');
+  await expect(page.getByTestId('rundown-find-match')).toHaveCount(1);
+});
+
 test('All together, refused before anything is sent: two cues on one slot, a Play-next member, two cues of one graphic', async ({ page }) => {
   await seedSettings(page);
   const fake = await fakeBridge(page);

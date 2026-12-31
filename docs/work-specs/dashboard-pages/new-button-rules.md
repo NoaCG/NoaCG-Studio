@@ -64,14 +64,14 @@ Step 2 in [the plan](spec.md), after [Only when pressed](pressed-rules.md) has b
 
 **S1.** The mark and the switch are this browser's own, kept beside the folders that it has closed (`spx-gfx-shy:<show>`: the ids, and whether they are hidden now), never in the show. Nobody else sees anything of them.
 
-**S2.** The cue's menu has *Shy*. While any cue is shy, the rundown's head has one switch: "12 hidden · Show", or "Hide 12". The number is of rows that are hidden now. When every shy cue is shown for a reason of S3, it says "Shy on".
+**S2.** The cue's menu has *Shy*. While any cue is shy, the rundown's head has one switch: "12 hidden · Show", or "Hide 12". The number is of rows that are hidden now. When every shy cue is shown for a reason of S3, it says "Shy on". The first cue made shy is hidden at once; a later one follows the switch.
 
 **S3. Always shown,** shy or not: a cue that is on air, may be on air, is on its way, owes an Out, or whose timed end is counting; the cue that is next (a timed end's, a clip's *Play next*, a folder's next step); the selected cue; every cue of a selection of several; the cue on PREVIEW; one that *Find* matches; one that a question on the page is about; one whose last Take failed.
-- A row that was shown for such a reason is hidden again only when nothing of it holds, and not while a finger or the mouse is down on the rundown, so no row moves under a press.
+- A row that was shown for such a reason is hidden again only when nothing of it holds, and not while a finger or the mouse is down on the rundown, nor for half a second after, so a second tap meets the same row. One that has to be seen comes back at once.
 
 **S4. Hiding changes nothing that happens.** Next, a folder's Take, timed ends, shortcuts and panels take a hidden cue as a shown one. Arrows stop on a hidden cue as on a shown one, and it shows while it is selected: skipping it would make the next Space take another cue. A panel's list of rows is as today, with all of them.
 
-**S5.** A folder whose cues are all hidden stays as its own row and says how many. Dragging, Copy and Remove of that row are of the whole folder, as for a closed one. A range from one row to another does not take hidden cues between them, since nobody saw them: it says "2 hidden cues were left out". A row dropped beside hidden rows lands directly after the shown row above it.
+**S5.** A folder whose cues are all hidden stays as its own row. Its row says how many of its cues are hidden. Dragging, Copy and Remove of that row are of the whole folder, as for a closed one. A range from one row to another does not take hidden cues between them, since nobody saw them: it says "2 hidden cues were left out". A row dropped beside hidden rows lands directly after the shown row above it.
 
 **S6.** Is folding enough? A closed folder hides cues that belong together. Shy hides single ones, wherever they stand, and brings them back when they matter, which a closed folder does not. Both stay.
 
