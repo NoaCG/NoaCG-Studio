@@ -1131,6 +1131,93 @@ test('presses reach the Bridge as they were made: one a newer press overtook nev
   assert.equal(three.bridge.showing.size, 1);
 });
 
+test('Out of one cue leaves another cue of the same graphic alone', async () => {
+  const TWO = () => ({ cues: [cue('a', 'strap'), cue('b', 'strap')], items: [strap] });
+  const hold = (r) => {
+    let go;
+    r.bridge.health = (action) => (action.verb === 'take' ? new Promise((resolve) => { go = resolve; }) : undefined);
+    return () => go();
+  };
+  // Out of a Take that has not left the page: it never goes, and the cue that is up stays.
+  const r = rig(TWO());
+  await r.press('take', 'a');
+  let release = hold(r);
+  const take = r.press('take', 'b');
+  const off = await r.press('out', 'b');
+  assert.deepEqual([off.ok, off.note], [true, '✓ out: its Take was stopped before it was sent.']);
+  release();
+  assert.equal((await take).ok, false);
+  r.read();
+  assert.deepEqual([r.up(), verbsSent(r)], [{ a: 'ON AIR' }, ['take']]);
+  // Out of the cue that is up while the other's Take is on its way: it names its own playback.
+  const two = rig(TWO());
+  await two.press('take', 'a');
+  release = hold(two);
+  const next = two.press('take', 'b');
+  const out = two.press('out', 'a');
+  release();
+  await Promise.all([next, out]);
+  const sent = two.bridge.sent.filter((x) => x.verb === 'out').map((x) => !!x.action.expectedInstance);
+  assert.deepEqual(sent, [true]);
+});
+
+test('Out of a Take still on its way over another cue waits for its answer: refused, the other cue stays; taken, it comes off', async () => {
+  for (const refuses of [true, false]) {
+    const r = rig({ cues: [cue('a', 'strap'), cue('b', 'strap')], items: [strap] });
+    await r.press('take', 'a');
+    let go;
+    const { act } = r.bridge;
+    r.bridge.act = async (settings, server, action, stopped) => {
+      if (action.verb !== 'take') return act(settings, server, action, stopped);
+      if (stopped()) return { state: 'config', detail: 'not sent' };
+      await new Promise((resolve) => { go = resolve; });
+      return refuses ? { state: 'server', detail: 'refused', ograf: {} } : act(settings, server, action, () => null);
+    };
+    const take = r.press('take', 'b');
+    await new Promise((resolve) => setTimeout(resolve));
+    const off = r.press('out', 'b');
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.deepEqual(verbsSent(r), ['take'], 'it waits');
+    go();
+    assert.deepEqual([(await take).ok, (await off).ok], [!refuses, true]);
+    r.read();
+    assert.deepEqual(r.up(), refuses ? { a: 'ON AIR' } : {});
+  }
+});
+
+test('an Out that waited for its Take never takes off a newer Take of that place, sent or not; behind a refused one it goes', async () => {
+  for (const [next, sentYet, refuses] of [['b', true, false], ['b', false, false], ['c', true, false], ['c', true, true]]) {
+    const r = rig({ cues: [cue('a', 'strap'), cue('b', 'strap'), cue('c', 'strap')], items: [strap] });
+    await r.press('take', 'a');
+    const gates = [];
+    const { act } = r.bridge;
+    r.bridge.act = async (settings, server, action, stopped) => {
+      if (action.verb !== 'take') return act(settings, server, action, stopped);
+      const nth = gates.length;
+      const ready = nth === 0 || sentYet;
+      if (ready && stopped()) return { state: 'config', detail: 'not sent' };
+      await new Promise((resolve) => { gates[nth] = resolve; });
+      if (!ready && stopped()) return { state: 'config', detail: 'not sent' };
+      return nth === 1 && refuses ? { state: 'server', detail: 'refused', ograf: {} } : act(settings, server, action, () => null);
+    };
+    const tick = () => new Promise((resolve) => setTimeout(resolve));
+    const first = r.press('take', 'b');
+    await tick();
+    const off = r.press('out', 'b');
+    await tick();
+    const newer = r.press('take', next);
+    await tick();
+    gates[0]();
+    await first;
+    await tick();
+    assert.deepEqual(verbsSent(r), ['take', 'take'], 'it waits for the newer one too');
+    gates[1]();
+    assert.deepEqual([(await newer).ok, (await off).ok], [!refuses, true]);
+    r.read();
+    assert.deepEqual(r.up(), refuses ? {} : { [next]: 'ON AIR' }, `${next} ${sentYet} ${refuses}`);
+  }
+});
+
 test('All out leaves another production’s graphic that came after this one’s unconfirmed Take', async () => {
   const r = rig(ONE());
   r.read();

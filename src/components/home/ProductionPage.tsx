@@ -154,10 +154,13 @@ import LockedCuesDialog from './LockedCuesDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
-import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp, ografSure } from '../../control/ografCues';
+import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, READ_LATELY_MS, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { directCue } from '../../model/cueShortcuts';
+import { outServerCue } from '../../control/serverCueOut';
+import { serverMember, type ServerMember } from '../../control/serverMember';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
@@ -1228,6 +1231,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const drawnOwnership = useRef(serverPlayout.ownership.get());
   const [outTakes] = useState(() => serverTakesOut(() => drawnOwnership.current === serverPlayout.ownership.get()));
   const anyTakeOut = useStorePart(outTakes.part);
+  useStorePart(outTakes.marks);
+  useStorePart(serverPlayout.sources);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
@@ -6339,6 +6344,21 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return r;
   };
 
+  /** A device cue sent by its own press: its Out message is owed from here (D8). */
+  const playDevice = async (cue: ShowCue, label: string) => {
+    const since = folderPlayout.allOuts();
+    const sent = await controlTake(cue, label);
+    setNote(sent.note);
+    if (sent.ok || sent.uncertain) oweOscOut(cue, since);
+    return sent;
+  };
+  /** A cue on a playout server played by its own press: only that file, never the next one. */
+  const playServer = async (cue: ShowCue, label: string) => {
+    const r = await serverVerb(cue, 'take', label, { direct: true });
+    if (r) setNote(r.note);
+    return r;
+  };
+
   /** This operator's Clear or Next (`event` null) on a card, noted when it ends the one the Take button
    *  stands for: seeing it go and pressing Take for the next is no late press. */
   const notePressEnds = (graphic: string, event: string | null) => {
@@ -6427,10 +6447,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           setNote(refused);
           if (practised !== null) void practiceList.pressed(cue, '', async () => ({ ok: false, note: refused }));
         } else if (isControlCue(cue)) {
-          const since = folderPlayout.allOuts();
-          void controlSend(cue, label).then((sent) => sent !== false && oweOscOut(cue, since));
+          void playDevice(cue, label);
         }
-        else if (isServerCue(cue)) void serverVerb(cue, 'take', label, { direct: true }).then((r) => r && setNote(r.note));
+        else if (isServerCue(cue)) void playServer(cue, label);
         else void playGraphic(cue, label).then((r) => r && !r.replaced && sayAired());
         return;
       }
@@ -7047,16 +7066,44 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });
+  /** What this page knows of a server cue (control/serverMember.ts), for its pin and its button; null with its item gone. */
+  const serverMemberOf = (c: ShowCue): ServerMember | null => {
+    const item = playoutItemFor(c);
+    if (!item) return null;
+    const folder = cuePlaces.get(c.id)?.folder;
+    const asks = { casparcg: slotReadable, vmix: vmixMediaReady, obs: obsOn, ograf: ografOn };
+    return serverMember(c, item, {
+      ownership: serverPlayout.ownership.get(),
+      slots: [itemSlot(playoutSettings, item), folder && folderSlot(playoutSettings, folder, { cues, items: playoutItems })],
+      sources: serverPlayout.sources.get(),
+      answers: bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor)) || (bridgeStatus || !playoutIsConfigured ? false : null),
+      asks: asks[item.adapter ?? 'casparcg'],
+      marks: outTakes.marks.get(),
+    });
+  };
+  /** The Play through folder that is running this cue's clip: the folder is one playback, so its Out is the folder's. */
+  const throughFolderOn = (c: ShowCue): string | undefined => {
+    const folder = c.folderId ? rundown.folders.get(c.folderId) : undefined;
+    const on = folder && folderMode(folder) === 'through' && cueOnAirNow(c) ? serverPlayout.ownership.get().onAir[c.sourceId] : undefined;
+    const at = on && slotAddress(on.slot);
+    return at && at === folderSlotOf(folder!) && serverPlayout.ownership.get().sequences[at] ? folder!.name : undefined;
+  };
   /** PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md). What one shows is control/buttonPress.ts, on
    *  these facts; what it sends is a shortcut's own Play and the Live dock's own Out. */
   const boardCues = dashboard?.view === 'dashboard' ? new Map(cues.map((c) => [c.id, c])) : null;
   const boardFacts = (cueId: string, judged: boolean): ButtonFacts => {
     const cue = boardCues?.get(cueId);
-    const graphic = cue && isGraphicCue(cue) ? cueGraphicName(cue) : null;
+    const common = { cueId, name: cue?.label ?? 'This cue', practice: practised !== null, refused: judged && cue ? cuePlayRefusal(cue) : null };
+    if (cue && isServerCue(cue)) {
+      const member = serverMemberOf(cue);
+      return { ...common, kind: 'server', target: member ? cue.sourceId : null, ...(member ?? { up: false, known: false, read: true }), folder: throughFolderOn(cue) };
+    }
+    if (cue && isControlCue(cue)) return { ...common, kind: 'device', target: cue.id, owed: folderPlayout.owedOuts.get().has(cue.id), mark: oscMarks.part.get()[cue.id] };
+    const graphic = cue ? cueGraphicName(cue) : null;
     return {
-      cueId,
-      name: cue?.label ?? 'This cue',
-      graphic,
+      ...common,
+      kind: 'graphic',
+      target: graphic,
       read: !hostedSlug || liveRecovered,
       known: airKnown.current,
       live: graphic ? (session.air.get().liveCue[graphic] ?? null) : null,
@@ -7065,8 +7112,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       mayBeUp: !!graphic && practised === null && verbs.mayBeUp(graphic, cueId),
       taking: takesOut.of(cueId),
       held: started ? undefined : 'local',
-      practice: practised !== null,
-      refused: judged && cue && graphic ? cuePlayRefusal(cue) : null,
+      refused: graphic ? common.refused : null,
     };
   };
   /** A Take of our sample name asks first, as a pin's does. */
@@ -7074,6 +7120,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const cue = boardCues?.get(cueId);
     return cue ? sampleAsks.press(sampleIo, cueTarget(cue, 'play'), at) : 'go';
   };
+  /** For the board: a press with no answer says so once, and its button goes on saying it from its own facts. */
+  const heardAs = (done: { ok: boolean; note: string } | null): DockOutcome =>
+    done ? { ok: done.ok, note: done.note } : { ok: false, note: 'Take was not sent: this page cannot send now.' };
   const pressBoard = async (cueId: string, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
     const cue = boardCues?.get(cueId);
     const gone = { ok: false, note: `${cue?.label ?? 'This cue'}: its graphic is no longer in this production.` };
@@ -7081,7 +7130,30 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // The rundown stays where the operator left it, as with a cue shortcut.
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
     if (!answered) askedPress(action, partyOf(cue));
-    return action === 'out' ? verbs.press(cue, 'out', takesOut.of(cue.id) === 'unanswered' ? 'lost' : 'button') : ((await playGraphic(cue, `Play now ${cue.label}`, 'press the button again')) ?? gone);
+    const label = `Play now ${cue.label}`;
+    if (isControlCue(cue)) {
+      if (action === 'take') return heardAs(await playDevice(cue, label));
+      const done = await folderPlayout.outOwed(cue);
+      if (done) setNote(done.note);
+      return done ?? { ok: false, note: '' };
+    }
+    if (isServerCue(cue)) {
+      if (action === 'take') return heardAs(await playServer(directCue(cue), label));
+      const done = outServerCue(cue.id, {
+        takes: outTakes,
+        heldAt: () => (cueOnAirNow(cue) ? slotAddress(serverPlayout.ownership.get().onAir[cue.sourceId].slot) : null),
+        loose: () => serverMemberOf(cue)?.loose,
+        out: async (at) => {
+          const off = await serverVerb(cue, 'out', `Out of ${cue.label}`, at ? { at } : {});
+          if (off?.ok) setNote(off.note);
+          return off;
+        },
+      });
+      // A Take pressed after this Out is a new one: it does not wait for the one this ends.
+      serverTakes.release(cue.id);
+      return done;
+    }
+    return action === 'out' ? verbs.press(cue, 'out', takesOut.of(cue.id) === 'unanswered' ? 'lost' : 'button') : ((await playGraphic(cue, label, 'press the button again')) ?? gone);
   };
   const editDashboard = (change: PagesEdit) => {
     const { kept, shows: next, step, error } = keptWrite(() => editDashboardPages(show.id, change));
@@ -7141,11 +7213,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  production is published, so publishing and the show's log say nothing of it. */
   const pinMember = (c: ShowCue): PinMember => {
     if (isControlCue(c)) return { up: false, known: true };
-    const up = cueOnAirNow(c);
-    if (isGraphicCue(c)) return { up, known: airKnown.current, held: started ? undefined : 'local', taking: takesOut.of(c.id) };
-    const on = serverOnAir[c.sourceId];
-    const known = bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor));
-    return { up, known, unheard: !known && (!!bridgeStatus || !playoutIsConfigured), held: on?.offProgram ? 'offProgram' : ografSure(on) ? undefined : 'unsure' };
+    if (isGraphicCue(c)) return { up: cueOnAirNow(c), known: airKnown.current, held: started ? undefined : 'local', taking: takesOut.of(c.id) };
+    return serverMemberOf(c) ?? { up: false, known: false, unheard: true };
   };
   const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (

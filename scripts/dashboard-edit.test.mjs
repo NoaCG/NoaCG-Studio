@@ -91,21 +91,23 @@ const CUES = [
   { id: 'c3', source: 'playout', sourceId: 'i', label: 'Film', values: {}, folderId: 'f1' },
   { id: 'c4', sourceId: 'g', label: 'Four', values: {}, folderId: 'f1' },
   { id: 'c5', source: 'playout', sourceId: 'i', label: 'Film 2', values: {}, folderId: 'f2' },
+  { id: 'c6', source: 'control', sourceId: '', label: 'Lights', values: {}, control: { v: 1, kind: 'osc', destinationId: 'd', address: '/go', args: [] } },
 ];
+const UNREADABLE = { id: 'c7', source: 'control', sourceId: '', label: 'From a later version', values: {}, control: { v: 9, kind: 'laser' } };
 const FOLDERS = [{ id: 'f1', name: 'Opening' }, { id: 'f2', name: 'Only films' }];
 
-test('Fill: a group for each folder with graphics, then the others; what has no button is counted', () => {
-  const fill = E.fillFromRundown(CUES, FOLDERS, null, ids());
+test('Fill: a group for each folder, then the others; a cue this version cannot read is counted', () => {
+  const fill = E.fillFromRundown([...CUES, UNREADABLE], FOLDERS, null, ids());
   const made = fill.edit([]);
-  assert.equal(fill.left, 2);
+  assert.equal(fill.left, 1);
   assert.deepEqual(made.map((p) => p.id), [FIRST_PAGE_ID]);
-  assert.deepEqual(made[0].groups.map((g) => [g.name, g.buttons.map((b) => b.target)]), [['Opening', ['c2', 'c4']], ['Other graphics', ['c1']]]);
+  assert.deepEqual(made[0].groups.map((g) => [g.name, g.buttons.map((b) => b.target)]), [['Opening', ['c2', 'c3', 'c4']], ['Only films', ['c5']], ['Other cues', ['c1', 'c6']]]);
   const all = made.flatMap((p) => p.groups.flatMap((g) => [g.id, ...g.buttons.map((b) => b.id)]));
   assert.equal(new Set(all).size, all.length);
-  assert.deepEqual(E.fillFromRundown(CUES.slice(0, 1), undefined, null, ids()).edit([])[0].groups.map((g) => g.name), ['Graphics']);
+  assert.deepEqual(E.fillFromRundown(CUES.slice(0, 1), undefined, null, ids()).edit([])[0].groups.map((g) => g.name), ['Cues']);
   const empty = pages('p1: g1[]', 'p2: g2[]');
-  assert.deepEqual(E.fillFromRundown(CUES, FOLDERS, 'p2', ids()).edit(empty).map((p) => p.groups.length), [1, 2], 'the open page is the one filled');
-  assert.equal(E.fillFromRundown(CUES.slice(2, 3), FOLDERS, null, ids()).edit([]), null, 'nothing to fill with');
+  assert.deepEqual(E.fillFromRundown(CUES, FOLDERS, 'p2', ids()).edit(empty).map((p) => p.groups.length), [1, 3], 'the open page is the one filled');
+  assert.equal(E.fillFromRundown([UNREADABLE], FOLDERS, null, ids()).edit([]), null, 'nothing to fill with');
 });
 
 test('case 12: Fill changes nothing where there is a button, and two at one moment leave one page', () => {

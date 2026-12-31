@@ -6840,7 +6840,7 @@ async function buttonsOn(r, cues) {
   const said = [];
   const facts = (id) => {
     const cue = cues.find((c) => c.id === id);
-    return { cueId: id, name: cue.label ?? id, graphic: cue.graphic, read: true, known: true, live: r.liveCue()[cue.graphic] ?? null, heardUp: verbs.heardUp(cue.graphic), next: verbs.onLayer(cue.graphic), mayBeUp: verbs.mayBeUp(cue.graphic, id), taking: takes.of(id), refused: null };
+    return { kind: 'graphic', cueId: id, name: cue.label ?? id, target: cue.graphic, read: true, known: true, live: r.liveCue()[cue.graphic] ?? null, heardUp: verbs.heardUp(cue.graphic), next: verbs.onLayer(cue.graphic), mayBeUp: verbs.mayBeUp(cue.graphic, id), taking: takes.of(id), refused: null };
   };
   const send = async (id, action) => {
     const cue = cues.find((c) => c.id === id);

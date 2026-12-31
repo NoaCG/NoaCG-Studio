@@ -22,6 +22,7 @@ import { notConfirmed, playoutTrouble, type ServerVerbOutcome } from './serverPl
 import { answeredSince, applyClearedSlot } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { storePart, type StorePart } from './storePart.ts';
+import type { TakeOut } from './takesOut.ts';
 import { workerTimeout } from './workerTicker.ts';
 
 /** How long the Bridge watches for a CasparCG Take that was not answered in time. */
@@ -37,9 +38,10 @@ export interface ServerTakeOut {
   instance?: string;
   /** Sent, and its answer was lost: it may be on. */
   lost?: true;
-  /** All out was pressed while it was out. */
+  /** All out was pressed while it was out, or its own cue's Out before it was sent (`byOut`). */
   stopped?: true;
-  /** Never sent, because All out was pressed first. */
+  byOut?: true;
+  /** Never sent, because of that press. */
   held?: true;
   /** Known not to be on: refused, or something newer was accepted there. */
   off?: true;
@@ -62,10 +64,27 @@ export interface OpenTake {
   over: () => boolean;
 }
 
+/** What an Out of one cue finds of its Takes (./serverCueOut.ts). */
+export interface CueOut {
+  /** One was held back, and none that did leave has yet to be answered. */
+  onlyWaiting: boolean;
+  /** An Out for OBS names nothing, so it waits for the Takes still out on its source: false when what is there
+   *  then is not this cue's, because its own Take was refused, All out cut it, or a newer one, of any cue, took the place. */
+  obs: Promise<boolean> | null;
+  /** The server took an Out behind the ones that were sent, so none can stay on: the marks let them go, whatever
+   *  `open` still keeps for an All out. */
+  passed: () => void;
+}
+
 export interface ServerTakesOut {
   /** Whether All out has a Take to stop. */
   part: StorePart<boolean>;
   begin: (cue: ShowCue, item: { id: string; name: string }) => ServerTakeOut;
+  /** The Takes with no answer, by cue: what a button and a pin say (./buttonPress.ts, ./pinChips.ts). */
+  marks: StorePart<ReadonlyMap<string, TakeOut>>;
+  /** Out of one cue is pressed: its Takes that have not left the page never leave it. `held`: the address it is on
+   *  air at, or null. */
+  outOf: (cueId: string, held: string | null) => CueOut;
   /** Asked right before the Take is sent: false once All out was pressed. */
   mayLeave: (take: ServerTakeOut, slot: Slot, settings: PlayoutSettings) => boolean;
   /** The server's own answer to the Take; null when it was cancelled before it was sent. */
@@ -96,22 +115,70 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
   /** The newest Take of each cue. */
   const newest = new Map<string, ServerTakeOut>();
   const part = storePart(false);
+  const marks = storePart<ReadonlyMap<string, TakeOut>>(new Map());
+  /** OBS Takes with no answer: nothing here waits for them but the marks. */
+  const lost = new Set<ServerTakeOut>();
+  const outed = new WeakSet<ServerTakeOut>();
+  /** The order the Takes were pressed in, and the last that may have gone on by OBS source. */
+  const nth = new WeakMap<ServerTakeOut, number>();
+  let presses = 0;
+  const wentOn = new Map<string, number>();
+  const mark = () => {
+    const next = new Map<string, TakeOut>();
+    for (const take of [...lost, ...unconfirmed]) if (!take.stopped && !outed.has(take)) next.set(take.cue.id, 'unanswered');
+    // One that All out was pressed after may show until its cut, which goes behind it.
+    for (const take of out) if ((!take.stopped || (take.slot && !take.byOut)) && !unconfirmed.has(take) && !undrawn.has(take)) next.set(take.cue.id, 'sending');
+    marks.set((was) => (was.size === next.size && [...next].every(([id, state]) => was.get(id) === state) ? was : next));
+  };
   const drop = (take: ServerTakeOut) => {
     out.delete(take);
     unconfirmed.delete(take);
     undrawn.delete(take);
     part.set(out.size > 0);
+    mark();
   };
   return {
     part,
+    marks,
+    outOf: (cueId, held) => {
+      const all = [...out, ...lost].filter((take) => take.cue.id === cueId && !take.stopped);
+      const sent = all.filter((take) => take.slot);
+      const waiting = all.filter((take) => !take.slot);
+      for (const take of waiting) take.stopped = take.byOut = true;
+      mark();
+      const mine = sent.filter((take) => take.slot!.adapter === 'obs');
+      // Only Takes that All out stopped: its cut is already behind them, and what is there after it is newer.
+      const cut = held === null && !mine.length && [...out].some((take) => take.cue.id === cueId && take.stopped && settle.has(take) && take.slot?.adapter === 'obs');
+      const source = mine.length ? slotAddress(mine[0].slot!) : held;
+      const since = mine.length ? Math.max(...mine.map((take) => nth.get(take)!)) : (source !== null && wentOn.get(source)) || 0;
+      const newer = () => [...out].find((take) => settle.has(take) && take.slot?.adapter === 'obs' && slotAddress(take.slot) === source && nth.get(take)! > since);
+      /** Whether what is on the source is still this cue's, once nothing sent there is unanswered. */
+      const stillMine = async () => {
+        await Promise.all(mine.map((take) => take.settled));
+        if (held === null && mine.length && mine.every((take) => take.off)) return false;
+        for (let next = newer(); next; next = newer()) await next.settled;
+        return ((source !== null && wentOn.get(source)) || 0) <= since;
+      };
+      return {
+        onlyWaiting: waiting.length > 0 && !marks.get().has(cueId),
+        obs: cut ? Promise.resolve(false) : newer() || (held === null && mine.some((take) => settle.has(take))) ? stillMine() : null,
+        passed: () => {
+          for (const take of sent) outed.add(take);
+          mark();
+        },
+      };
+    },
     begin: (cue, item) => {
       for (const older of out) if (older.stopped && older.item.id === item.id) older.again = true;
       let done!: () => void;
       const take: ServerTakeOut = { cue, item, settled: new Promise((resolve) => { done = resolve; }) };
       settle.set(take, done);
+      nth.set(take, ++presses);
       out.add(take);
       newest.set(cue.id, take);
+      for (const older of lost) if (older.cue.id === cue.id) lost.delete(older);
       part.set(true);
+      mark();
       return take;
     },
     mayLeave: (take, slot, settings) => {
@@ -127,16 +194,25 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       else if (result.uncertain || result.unknownAction) take.lost = true;
     },
     end: (take, outcome) => {
+      if (outcome && !outcome.ok && !outcome.uncertain && !take.lost) take.off = true;
+      if (take.slot?.adapter === 'obs' && (outcome?.ok || outcome?.uncertain || take.lost)) wentOn.set(slotAddress(take.slot), Math.max(nth.get(take)!, wentOn.get(slotAddress(take.slot)) ?? 0));
       settle.get(take)?.();
       settle.delete(take);
       if (outcome?.uncertain && take.slot?.adapter === 'casparcg') {
         unconfirmed.add(take);
         after(UNCERTAIN_TAKE_MS, () => drop(take));
-      } else if (outcome && !outcome.ok && !outcome.uncertain && !take.lost) {
-        take.off = true;
+        mark();
+      } else if (take.off) {
         drop(take);
-      } else if ((outcome?.ok || outcome?.uncertain) && !isDrawn()) undrawn.add(take);
-      else drop(take);
+      } else {
+        if ((outcome?.ok || outcome?.uncertain) && !isDrawn()) undrawn.add(take);
+        else drop(take);
+        if (outcome?.uncertain && take.slot?.adapter === 'obs') {
+          lost.add(take);
+          after(UNCERTAIN_TAKE_MS, () => { lost.delete(take); mark(); });
+        }
+        mark();
+      }
     },
     drawn: () => {
       for (const take of [...undrawn]) drop(take);
@@ -146,6 +222,8 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
         take.off = true;
         drop(take);
       }
+      for (const take of lost) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) lost.delete(take);
+      mark();
     },
     mayBeOn: (cueId) => [...out].some((take) => take.cue.id === cueId),
     open: (cueId) => {
@@ -156,16 +234,18 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
     stop: () => {
       const all = [...out];
       for (const take of all) take.stopped = true;
+      lost.clear();
+      mark();
       return all;
     },
   };
 }
 
-/** What a Take that All out stopped came to, for its note and whatever would follow an accepted one;
+/** What a Take that All out, or its own Out, stopped came to, for its note and whatever would follow an accepted one;
  *  null when its own answer says it. `passed`: accepted, and left out of the page's map (`again`). */
 export function stoppedOutcome(take: ServerTakeOut, outcome: ServerVerbOutcome, label: string, passed = false): ServerVerbOutcome | null {
   if (!take.stopped) return null;
-  if (take.held || !take.slot) return { ...outcome, ok: false, note: `${label} was not sent: All out was pressed after it.` };
+  if (take.held || !take.slot) return { ...outcome, ok: false, note: `${label} was not sent: ${take.byOut ? 'Out' : 'All out'} was pressed after it.` };
   return outcome.ok || passed ? { ...outcome, ok: false, note: `${label}: All out was pressed after it.` } : null;
 }
 

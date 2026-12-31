@@ -9,7 +9,7 @@
 
 import { FIRST_PAGE_ID, mergeDashboardPages, type DashboardButton, type DashboardGroup, type DashboardPage } from './dashboardPages.ts';
 import { membersByFolder } from './showFolders.ts';
-import { isGraphicCue } from './controlCue.ts';
+import { controlReadOnly, readLocked } from './controlCue.ts';
 import type { ShowCue, ShowFolder } from './shows';
 
 export type Pages = readonly DashboardPage[];
@@ -129,24 +129,27 @@ export const buttonToPage = (buttonId: string, pageId: string): PagesEdit => (pa
 
 export interface Fill {
   edit: PagesEdit;
-  /** How many cues have no button after it: clips, sound, devices. */
+  /** How many cues have no button after it: those of a kind that this version cannot read. */
   left: number;
 }
-/** B6: the rundown's graphics as buttons, a group for each folder that has any, then the other ones.
+/** Whether a cue can be a button (clip-rules.md C5). A locked message can: its press says why it does not go. */
+export const isBoardCue = (cue: ShowCue): boolean => !controlReadOnly(cue) || readLocked(cue.control) !== null;
+
+/** B6: the rundown's cues as buttons, a group for each folder that has any, then the other ones.
  *  Two people's Fill at one moment names the page alike, and the merge keeps the saved one. */
 export function fillFromRundown(cues: readonly ShowCue[], folders: readonly ShowFolder[] | undefined, open: string | null, newId: NewId): Fill {
-  const graphics = cues.filter(isGraphicCue);
-  const byFolder = membersByFolder(graphics, folders);
+  const usable = cues.filter(isBoardCue);
+  const byFolder = membersByFolder(usable, folders);
   const inFolder = new Set([...byFolder.values()].flat().map((c) => c.id));
   const named = new Map((folders ?? []).map((f) => [f.id, f.name]));
   const group = (name: string, members: readonly ShowCue[]): DashboardGroup =>
     ({ ...newGroup(newId(), name), buttons: members.map((c) => ({ id: newId(), kind: 'cue', target: c.id })) });
-  const others = graphics.filter((c) => !inFolder.has(c.id));
+  const others = usable.filter((c) => !inFolder.has(c.id));
   // The map is in the order each folder's first member stands in the rundown.
   const groups = [...byFolder].filter(([, members]) => members.length > 0).map(([id, members]) => group(named.get(id) ?? '', members));
-  if (others.length) groups.push(group(groups.length ? 'Other graphics' : 'Graphics', others));
+  if (others.length) groups.push(group(groups.length ? 'Other cues' : 'Cues', others));
   return {
-    left: cues.length - graphics.length,
+    left: cues.length - usable.length,
     edit: (pages) => {
       if (hasButtons(pages) || !groups.length) return null;
       if (!pages.length) return [{ id: FIRST_PAGE_ID, name: 'Page 1', groups }];

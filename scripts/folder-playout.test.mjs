@@ -2146,6 +2146,54 @@ test('#4878: an All-together folder gives its members the number of its press, a
   assert.deepEqual([r.folders().takeMisses, r.notes.at(-1)], [{}, '✓ Take: Opening, 1 of 1 on air']);
 });
 
+test('On Out from a cue\'s own button: also what a folder owes for it, and only that cue\'s (dashboard-pages/clip-rules.md C4)', async () => {
+  const M = { id: 'M', name: 'Steps', mode: 'manual' };
+  const r = folderRig({ folders: [M], cues: [osc('lights', 'M'), osc('smoke', 'M')] });
+  const [lights, smoke] = r.page.cues;
+  r.fp.oweOut(lights);
+  r.fp.oweOut(smoke);
+  assert.deepEqual(await r.fp.outOwed(lights), { ok: true, note: '✓ LIGHTS: On Out OSC sent' });
+  assert.equal(await r.fp.outOwed(lights), null);
+  await r.fp.out(M);
+  assert.deepEqual(oscLog(r), ['osc out lights', 'osc out smoke']);
+});
+
+test('On Out that surely was not sent stays owed; one with no answer does not', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', undefined)] });
+  const [lights] = r.page.cues;
+  let answer = { ok: false, note: 'No Bridge.' };
+  r.page.controlOut = async () => answer;
+  r.fp.oweOut(lights);
+  assert.deepEqual(await r.fp.outOwed(lights), { ok: false, note: 'No Bridge.' });
+  assert.equal(r.fp.owedOuts.get().get('lights'), true, 'the lights still wait for it');
+  assert.deepEqual(await r.fp.stopAll('all-out'), ['No Bridge.']);
+  assert.equal(r.fp.owedOuts.get().get('lights'), true, 'nor does All out lose it');
+  answer = { ok: false, uncertain: true, note: 'No answer.' };
+  assert.equal(await r.fp.outCue(lights), 'No answer.');
+  assert.equal(r.fp.owedOuts.get().size, 0);
+});
+
+test('On Out refused after an All out or an Out that came while its Send was on its way stays owed', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', undefined)] });
+  const [lights] = r.page.cues;
+  r.page.controlOut = async () => ({ ok: false, note: 'No Bridge.' });
+  const since = r.fp.allOuts();
+  await r.fp.stopAll('all-out');
+  r.fp.oweOut(lights, since);
+  await settle();
+  assert.equal(r.fp.owedOuts.get().get('lights'), true);
+  // The same for a cue of a folder whose Take is on its way.
+  const f = folderRig({ folders: [TOGETHER], cues: [osc('red', TOGETHER.id), osc('smoke', TOGETHER.id)] });
+  f.hold();
+  const take = f.fp.take(TOGETHER);
+  await settle();
+  void f.fp.out(TOGETHER);
+  f.page.controlOut = async () => ({ ok: false, note: 'No Bridge.' });
+  f.answer('take red');
+  await take;
+  assert.deepEqual([...f.fp.owedOuts.get()], [['red', false]], 'the folder owes it');
+});
+
 // ── A folder's Take that may be on air with no mark (#5078) ───────────────────────────────────────
 
 const maybe = (cue) => ({ cue, refused: false });

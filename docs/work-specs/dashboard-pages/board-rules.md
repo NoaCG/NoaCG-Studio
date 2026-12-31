@@ -4,8 +4,8 @@ The rules of the third step of [the plan](spec.md). The presses keep [their own 
 
 ## B1. Who meets it
 
-Nothing on the page changes until a tab is opened with `?dashboard` in the app's address. The tab remembers it. No link, menu or guide names it. The one change for
-everybody is when a Take that got no answer counts as over: also when an Out, an All out, this page's Take of another graphic in its place or another screen's cue landed
+Nothing on the page changes until a tab is opened with `?dashboard` in the app's address. The tab remembers it. No link, menu or guide names it. What clips, OGraf servers
+and devices change for everybody stands at the end of [their rules](clip-rules.md). For graphics it is when a Take that got no answer counts as over: also when an Out, an All out, this page's Take of another graphic in its place or another screen's cue landed
 since, instead of the 30 seconds alone. It lasts longer in one case: the cue is marked on air while this page's Out of it has no answer yet. Read by it: Play on a live card
 and on the phone page with their waiting line, a pin's "No reply", the question before a delete, the warning while a cue on its way to air is edited, and Undo and Redo while one is.
 
@@ -52,8 +52,8 @@ they would change cues nobody sees.
 
 ## B6. Fill from the rundown
 
-- Offered while no page has a button. A group for each folder with its graphics, in the rundown's order, then the other graphics.
-- Clips, sound, devices and folders are left out in this step, and the status line says how many.
+- Offered while no page has a button. A group for each folder with its cues, in the rundown's order, then the other cues.
+- Only a cue that this version cannot read is left out, and the status line says how many. A folder itself gets no button yet.
 - If somebody else has put a button on a page meanwhile, it changes nothing and theirs shows. Two at the same moment make one page, `first`, and the merge keeps the saved one.
 
 ## Failure cases of this step
