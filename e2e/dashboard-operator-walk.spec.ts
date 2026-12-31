@@ -9,7 +9,7 @@
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
 // covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/components/home/{DashboardList,ListKey}.tsx, src/control/{listButton,cueData}.ts
+// covers: src/components/home/{NewButtonPart,DashboardList,ListKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData}.ts
 // covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
@@ -1267,4 +1267,103 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
   await alpha.click();
   await expect(alpha).toHaveAttribute('data-look', 'off');
   expect(fake.runs['2-10']).toBeUndefined();
+});
+
+// ── A BUTTON MADE ON THE PAGE (docs/work-specs/dashboard-pages/new-button-rules.md) ──────────────
+// Its cue is made with it: marked, in the folder Buttons, and never in what Next or a timed end takes.
+
+test('a light is made as a button on the page, fires, and Undo never takes a cue that is on air', async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'osc'] });
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    m.saveOscDestination(show.id, { id: 'desk', name: 'Desk', host: '192.168.1.40', port: 8830 });
+    m.setDashboard(show.id, true);
+    await commitDurableWrites();
+    return show.id;
+  });
+  const saved = () => evaluateInPage(page, async (showId) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.id === showId)!;
+    return {
+      cues: show.cues!.filter((c) => c.folderId === 'buttons').map((c) => `${c.label}${c.onlyPressed ? '*' : ''}`),
+      buttons: (show.dashboardPages ?? []).flatMap((p) => p.groups.flatMap((g) => g.buttons)).length,
+      last: show.cues!.at(-1)!.label,
+    };
+  }, id);
+  await page.goto(`/app#/production/${id}`);
+  await page.getByTestId('view-dashboard').click();
+  const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const note = page.getByTestId('production-note');
+
+  // ── From an empty dashboard: one press for the page, one for the light, and its form is open ──
+  await page.getByTestId('dashboard-start-new').click();
+  await expect(page.getByTestId('new-button-list')).toBeVisible();
+  await shot(page, 'new-1-offers');
+  await page.getByTestId('new-button-osc').click();
+  await expect(page.getByTestId('dashboard-edit-cue')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('osc-cue-editor')).toBeVisible();
+  await expect.poll(saved).toMatchObject({ cues: ['OSC cue*'], buttons: 1, last: 'OSC cue' });
+  await shot(page, 'new-2-form');
+  await page.getByTestId('osc-address').fill('/red');
+  await page.getByTestId('cue-label').fill('Red wash');
+  await expect(button('Red wash')).toBeVisible();
+
+  // ── Undo with the name just typed, and Redo brings it back with it ──
+  await page.getByTestId('dashboard-undo').click();
+  await expect.poll(saved).toMatchObject({ cues: [], buttons: 0 });
+  await page.getByTestId('dashboard-redo').click();
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*'], buttons: 1 });
+  await expect(page.getByTestId('rundown-note')).toHaveCount(0);
+
+  // ── A graphic too; on air, its cue stays when the button is taken back ──
+  await page.getByTestId('dashboard-edit-cue').click();
+  await page.getByTestId('arrange-new-part').click();
+  await page.getByTestId('new-button-graphic').filter({ hasText: 'Turnout' }).click();
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 2 });
+  await page.getByTestId('dashboard-arrange').click();
+  await button('Turnout').click();
+  await expect(button('Turnout')).toHaveAttribute('data-offer', 'out');
+  await page.getByTestId('dashboard-arrange').click();
+  await button('Turnout').click();
+  await page.getByTestId('arrange-remove-button').click();
+  const left = page.getByTestId('arrange-cue-left');
+  await expect(left).toContainText('its cue is still in the rundown');
+  await shot(page, 'new-3-left');
+  await page.getByTestId('arrange-remove-cue').click();
+  // Up on this page only, so it goes without a question, and its graphic with it.
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*'], buttons: 1 });
+  await expect(left).toHaveCount(0);
+
+  // ── On air when its making is taken back: the button goes, the cue stays, and it is said ──
+  await page.getByTestId('arrange-new-part').click();
+  await page.getByTestId('new-button-graphic').filter({ hasText: 'Turnout' }).click();
+  await expect(button('Turnout')).toBeVisible();
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.getByTestId('dashboard-undo').click();
+  await expect(note).toContainText('Turnout stays in the rundown: it is on air.');
+  expect(await saved()).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 1 });
+
+  // ── The light fires from its button, once; in the rundown it is marked, and the mark can be taken off ──
+  await page.getByTestId('dashboard-arrange').click();
+  await button('Red wash').click();
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/red']);
+  await page.getByTestId('view-rundown').click();
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Red wash' });
+  await expect(row.getByTestId('cue-only-pressed-sign')).toBeVisible();
+  await shot(page, 'new-4-rundown');
+  await row.getByTestId('cue-menu').click();
+  await row.getByTestId('cue-only-pressed').click();
+  await expect(row.getByTestId('cue-only-pressed-sign')).toHaveCount(0);
+  await expect.poll(async () => (await saved()).cues).toEqual(['Red wash', 'Turnout*']);
+  expect(errors).toEqual([]);
 });

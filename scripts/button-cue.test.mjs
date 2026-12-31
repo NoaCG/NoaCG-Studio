@@ -1,0 +1,189 @@
+// guards: src/model/buttonCue.ts, src/model/shows.ts, src/model/showFolders.ts, src/model/dashboardPages.ts, src/model/teamShowMerge.ts
+//
+// A NEW BUTTON MAKES ITS CUE (docs/work-specs/dashboard-pages/new-button-rules.md N2 to N5): one write or none, one
+// folder for everybody, and an Undo that never takes what is on air or what something else uses. Bundled for Node.
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test, { after, beforeEach } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
+import './lib/tsResolve.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dir = mkdtempSync(path.join(tmpdir(), 'button-cue-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+const stored = new Map();
+globalThis.localStorage = {
+  getItem: (k) => stored.get(k) ?? null,
+  setItem: (k, v) => stored.set(k, String(v)),
+  removeItem: (k) => stored.delete(k),
+  key: (i) => [...stored.keys()][i] ?? null,
+  clear: () => stored.clear(),
+  get length() { return stored.size; },
+};
+
+async function load() {
+  const entry = path.join(dir, 'entry.ts');
+  writeFileSync(entry, ['src/model/shows.ts', 'src/model/buttonCue.ts', 'src/model/dashboardEdit.ts', 'src/model/teamShowMerge.ts'].map((file) => `export * from ${JSON.stringify(path.join(root, file))};`).join('\n'));
+  const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  const file = path.join(dir, 'button-cue.mjs');
+  writeFileSync(file, output[0].code);
+  return import(pathToFileURL(file).href);
+}
+const m = await load();
+
+const graphic = (name) => ({ name, type: 'lower-third', html: '<p id="f0"></p>', css: '', js: '', assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Own' }], resolution: { width: 1920, height: 1080 }, fps: 50 });
+const clip = (name) => ({ kind: 'media', name, adapter: 'casparcg', channel: 1 });
+const nothing = () => null;
+let show, n;
+const id = () => `n${++n}`;
+const now = () => m.loadShows().find((s) => s.id === show.id);
+const edit = (change) => { const next = structuredClone(now()); change(next); m.upsertShow(next); };
+const points = (ids) => (pages) => ids.reduce((list, target) => list && m.addButton(list[0].groups[0].id, { kind: 'cue', target }, id())(list), pages);
+const make = (what = { kind: 'control', ...m.newControl.http() }) => m.makeCueButtons(show.id, what, points);
+const order = () => now().cues.map((c) => `${c.label}${c.folderId ? `@${c.folderId}` : ''}${c.onlyPressed ? '*' : ''}`);
+const buttons = () => (now().dashboardPages ?? []).flatMap((p) => p.groups.flatMap((g) => g.buttons.map((b) => b.target)));
+const back = (step, held = nothing) => m.takeBackDashboard(show.id, step, held);
+
+beforeEach(() => {
+  stored.clear();
+  n = 0;
+  show = m.createShowNamed('Tonight');
+  m.addGraphicToShow(show.id, graphic('Name'));
+  m.editDashboardPages(show.id, m.addPage(null, 'p', id));
+});
+
+test('one press: the cue, marked and in the folder, and its button', () => {
+  const { error, step, loose } = make();
+  assert.deepEqual([error, loose, order()], [null, false, ['Name', 'HTTP cue@buttons*']]);
+  assert.deepEqual(buttons(), step.made.cues);
+  assert.deepEqual(now().folders, [{ id: 'buttons', name: 'Buttons', mode: 'manual' }]);
+  const second = make({ kind: 'graphic', sourceId: now().graphics[0].id });
+  assert.equal(second.error, null);
+  assert.deepEqual(order(), ['Name', 'HTTP cue@buttons*', 'Name@buttons*']);
+});
+
+test('several picked at once: a cue and a button each, in their order, and one step to undo', () => {
+  const { step } = make({ kind: 'items', items: [clip('a'), clip('b')] });
+  assert.deepEqual(order(), ['Name', 'a@buttons*', 'b@buttons*']);
+  assert.deepEqual(buttons(), step.made.cues);
+  const undone = back(step);
+  assert.deepEqual([order(), buttons(), now().playoutItems, now().folders], [['Name'], [], [], undefined]);
+  back(undone.step);
+  assert.deepEqual([order(), buttons(), now().playoutItems.length], [['Name', 'a@buttons*', 'b@buttons*'], step.made.cues, 2]);
+});
+
+test('refused, nothing of it is there', () => {
+  const before = JSON.stringify(now());
+  // The group was removed on another screen.
+  assert.equal(m.makeCueButtons(show.id, { kind: 'control', ...m.newControl.http() }, () => () => null).error, m.DASHBOARD_CHANGED);
+  assert.equal(JSON.stringify(now()), before);
+  assert.equal(make({ kind: 'graphic', sourceId: 'gone' }).error, 'This graphic was removed.');
+  assert.equal(JSON.stringify(now()), before);
+});
+
+test('what the rundown adds later stands before the folder while that is last, also beside its selected cue', () => {
+  const { step } = make();
+  m.addShowCue(show.id, now().graphics[0].id, { label: 'Next' });
+  m.addMidiCue(show.id, step.made.cues[0]);
+  m.addPlayoutItems(show.id, [clip('a')]);
+  m.addGraphicToShow(show.id, graphic('Bug'));
+  assert.deepEqual(order(), ['Name', 'Next', 'MIDI cue', 'a', 'Bug', 'HTTP cue@buttons*']);
+  // Moved up, it is a folder like any other.
+  m.moveInRundown(show.id, { folderId: 'buttons' }, { before: now().cues[0].id });
+  m.addShowCue(show.id, now().graphics[0].id, { label: 'Last' });
+  assert.equal(order().at(-1), 'Last');
+});
+
+test('a folder that plays through and cannot hold it leaves the cue loose, at the end and still marked', () => {
+  make({ kind: 'items', items: [clip('a')] });
+  edit((s) => { s.folders[0].mode = 'through'; s.folders[0].name = 'Mine'; });
+  const { error, loose, step } = make();
+  assert.deepEqual([error, loose, order().slice(-2)], [null, true, ['HTTP cue*', 'a@buttons*']]);
+  back(step);
+  assert.deepEqual([now().folders[0].name, order()], ['Mine', ['Name', 'a@buttons*']]);
+});
+
+test('Undo takes the typed cue, Redo brings it back as it was typed, message and all', () => {
+  const { step } = make({ kind: 'control', ...m.newControl.midi() });
+  const [cue] = step.made.cues;
+  edit((s) => { s.folders[0].name = 'Lights'; });
+  m.updateShowCueChecked(show.id, cue, { label: 'Blackout' });
+  const kept = structuredClone(now());
+  const undone = back(step);
+  assert.deepEqual([undone.error, undone.stays, order()], [null, [], ['Name']]);
+  const redone = back(undone.step);
+  assert.equal(redone.error, null);
+  for (const part of ['cues', 'folders', 'dashboardPages']) assert.deepEqual(now()[part], kept[part], part);
+  // And round again.
+  assert.deepEqual([back(redone.step).error, order()], [null, ['Name']]);
+});
+
+test('Undo keeps a cue that is on air, used elsewhere, or the last of a graphic from before, and says why', () => {
+  const made = () => make().step;
+  const stays = (step, held) => { const { stays: list } = back(step, held); return list.map((s) => s.why); };
+  let step = made();
+  assert.deepEqual(stays(step, () => 'it is on air'), ['it is on air']);
+  assert.deepEqual([order().length, buttons()], [2, []]);
+
+  step = made();
+  m.editDashboardPages(show.id, points(step.made.cues));
+  assert.deepEqual(stays(step), ['another button uses it']);
+  step = made();
+  m.setCueShortcut(show.id, step.made.cues[0], 'Alt+Digit4');
+  assert.deepEqual(stays(step), ['it has a shortcut']);
+  step = made();
+  edit((s) => { s.profile = { version: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: step.made.cues[0] }] }; });
+  assert.deepEqual(stays(step), ['it is pinned']);
+
+  const { sourceId, id: first } = now().cues[0];
+  ({ step } = make({ kind: 'graphic', sourceId }));
+  m.removeShowCuesChecked(show.id, [first]);
+  assert.deepEqual(stays(step), ['it is the last cue of Name']);
+  assert.equal(now().graphics.length, 1);
+});
+
+test('a second Undo after the cue stayed on air takes it then', () => {
+  const { step } = make();
+  const undone = back(step, () => 'it is on air');
+  const redone = back(undone.step);
+  assert.deepEqual([buttons(), order().length], [step.made.cues, 2]);
+  assert.deepEqual([back(redone.step).stays, order()], [[], ['Name']]);
+});
+
+test('Redo when what the cue plays was removed since changes nothing', () => {
+  const { step } = make({ kind: 'graphic', sourceId: now().graphics[0].id });
+  const undone = back(step);
+  m.removeShowGraphicChecked(show.id, now().graphics[0].id);
+  const before = JSON.stringify(now());
+  assert.match(back(undone.step).error, /cannot come back/);
+  assert.equal(JSON.stringify(now()), before);
+});
+
+test('two people make their first button at once, with and without a page: one folder, two cues, two buttons', () => {
+  for (const paged of [true, false]) {
+    if (!paged) edit((s) => { delete s.dashboardPages; });
+    const base = structuredClone(now());
+    const one = () => {
+      m.upsertShow(structuredClone(base));
+      if (!paged) m.editDashboardPages(show.id, m.addPage(null, 'p', id));
+      make();
+      return structuredClone(now());
+    };
+    const [ours, theirs] = [one(), one()];
+    const { doc, lost } = m.mergeTeamShow(base, ours, theirs, '2026-12-31T00:00:00.000Z');
+    assert.deepEqual(lost, [], `with a page: ${paged}`);
+    assert.deepEqual(doc.folders.map((f) => f.id), ['buttons']);
+    const cues = doc.cues.filter((c) => c.folderId === 'buttons');
+    assert.equal(cues.length, 2);
+    assert.deepEqual(doc.dashboardPages.flatMap((p) => p.groups.flatMap((g) => g.buttons.map((b) => b.target))).sort(), cues.map((c) => c.id).sort());
+    m.upsertShow(structuredClone(base));
+  }
+});

@@ -103,7 +103,9 @@ test('a new order stands beside another change; two orders keep the saved one an
 });
 
 test('two people who fill an empty dashboard at once get one page, the saved one', () => {
-  const mine = pages(`${FIRST_PAGE_ID}: g1[a b]`), hers = pages(`${FIRST_PAGE_ID}: g9[x y]`);
+  // Both of the same rundown: what the buttons are for is the same, only their ids differ.
+  const aimed = (list, targets) => { list[0].groups[0].buttons.forEach((b, i) => { b.target = targets[i]; }); return list; };
+  const mine = pages(`${FIRST_PAGE_ID}: g1[a b]`), hers = aimed(pages(`${FIRST_PAGE_ID}: g9[x y]`), ['cue-a', 'cue-b']);
   expect(merge(undefined, mine, hers), [`${FIRST_PAGE_ID}: g9[x y]`], true);
   expect(merge(undefined, mine, structuredClone(mine)), [`${FIRST_PAGE_ID}: g1[a b]`]);
   expect(merge(undefined, [...mine, ...pages('p2: g2[c]')], hers), [`${FIRST_PAGE_ID}: g9[x y]`, 'p2: g2[c]'], true);
@@ -112,6 +114,15 @@ test('two people who fill an empty dashboard at once get one page, the saved one
   // The database hands a record back with its keys in another order.
   const reordered = mine.map(({ id, name, groups }) => ({ groups, name, id }));
   expect(merge(undefined, mine, reordered), [`${FIRST_PAGE_ID}: g1[a b]`]);
+});
+
+test('two people who make the first page with their own new buttons keep the buttons of both', () => {
+  const mine = pages(`${FIRST_PAGE_ID}: g1[a] g2[] g3[c]`), hers = pages(`${FIRST_PAGE_ID}: g9[x]`);
+  expect(merge(undefined, mine, hers), [`${FIRST_PAGE_ID}: g9[x] g1[a] g3[c]`]);
+  // One that both have a button for is there once.
+  const both = pages(`${FIRST_PAGE_ID}: g9[x]`);
+  both[0].groups[0].buttons[0].target = 'cue-a';
+  expect(merge(undefined, mine, both), [`${FIRST_PAGE_ID}: g9[x] g3[c]`], true);
 });
 
 test('whatever two people do, each button is there once and none that both kept is lost', () => {

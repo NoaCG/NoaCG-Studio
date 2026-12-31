@@ -55,7 +55,7 @@ import {
   type ShowFolder,
 } from '../../model/shows';
 import { dataChangeCount } from '../../model/dataChanges';
-import { folderMode } from '../../model/showFolders';
+import { BUTTONS_FOLDER, folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
@@ -397,7 +397,8 @@ import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
 import { readDashboardView } from '../../model/dashboardView';
-import { editDashboardPages, setDashboard } from '../../model/shows';
+import { editDashboardPages, makeCueButtons, setDashboard, setOnlyPressed, takeBackDashboard } from '../../model/shows';
+import type { MadeStep, NewCue } from '../../model/buttonCue';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
@@ -7469,6 +7470,40 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     void kept.then((failure) => failure && setNote(`The dashboard was not saved: ${failure}`));
     return { step, error: null };
   };
+  /** A new button and its cue (new-button-rules.md N3). It is a step of Arrange, so the rundown's own earlier steps end here,
+   *  and nobody else changed anything: that is not said. */
+  const makeBoardCue = async (make: NewCue, place: (cueIds: readonly string[]) => PagesEdit) => {
+    if (!(await flushDraft())) return { step: null, error: 'The cue being typed was not saved.' };
+    const { kept, shows: next, step, error, loose } = keptWrite(() => makeCueButtons(show.id, make, place));
+    if (error) return { step: null, error };
+    setShows(next);
+    setRundownNote(null);
+    const failure = await kept;
+    const folder = next.find((s) => s.id === show.id)?.folders?.find((f) => f.id === BUTTONS_FOLDER);
+    setNote(failure ? `The button was not saved: ${failure}` : loose && folder ? `${folderName(folder)} plays through and cannot hold this cue, so it stands at the end of the rundown.` : null);
+    return failure ? { step: null, error: failure } : { step, error: null };
+  };
+  /** Why Undo leaves this cue in the rundown: what viewers see of it, or may. */
+  const boardCueHeld = (cueId: string): string | null => {
+    const cue = cuesRef.current.find((c) => c.id === cueId);
+    if (!cue) return null;
+    if (takingCue(cueId) || takesUnderWay(oscMarks.part.get()).includes(cueId)) return 'it may be on air';
+    if (cueOnAirNow(cue)) return 'it is on air';
+    if (hostedSlug && isGraphicCue(cue) && !airKnown.current) return 'it may be on air';
+    return folderPlayout.owedOuts.get().has(cueId) ? 'its Out is still to be sent' : null;
+  };
+  const takeBoardCueBack = async (last: MadeStep) => {
+    const none = { step: null, lost: false, stays: [] };
+    if (!(await flushDraft())) return { ...none, error: 'The cue being typed was not saved.' };
+    const { kept, shows: next, step, error, lost, stays } = keptWrite(() => takeBackDashboard(show.id, last, boardCueHeld));
+    if (error) return { ...none, error };
+    dropDraft();
+    setShows(next);
+    setRundownNote(null);
+    const failure = await kept;
+    setNote(null);
+    return failure ? { ...none, error: failure } : { step, error: null, lost, stays };
+  };
   /** The colour somebody gave the cue or its graphic, never the one every cue has by its channel. */
   const boardColor = (cue: ShowCue) => {
     const color = accentColor(cue.accentColor) ?? accentColor(show.graphicColors?.[cue.sourceId]);
@@ -7489,6 +7524,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         quickOffers={quickOffers}
         note={setNote}
         edit={editDashboard}
+        makeCue={makeBoardCue}
+        takeBackMade={takeBoardCueBack}
+        servers={{ library: designLibrary, settings: playoutSettings, casparOn, vmixOn, vmixMediaReady, vmixMediaRev }}
+        onRemoveCue={(cueId) => { const cue = cues.find((c) => c.id === cueId); if (cue) void removeCue(cue); }}
         colorOf={boardColor}
         readOnly={!authoringAllowed}
         live={started && practised === null}
@@ -9103,6 +9142,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         removalAsks={removalAsks}
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
+        onOnlyPressed={(cueIds, on) => void writeRundown(() => setOnlyPressed(show.id, cueIds, on), 'Only when pressed')}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
         fillingRef={fillingRef}

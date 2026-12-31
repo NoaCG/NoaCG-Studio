@@ -1,6 +1,8 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
+import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '../../model/buttonCue';
+import { onlyPressed } from '../../model/onlyPressed';
 import { buttonKey, pointKey, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
 import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
@@ -16,7 +18,8 @@ import type { QuickPart } from '../../control/quickPress';
 import { useBoardDrag } from './useBoardDrag';
 import { useBoardPresses } from './useBoardPresses';
 import type { DashboardState } from './useDashboard';
-import DashboardArrange, { NameBox, type Chosen } from './DashboardArrange';
+import DashboardArrange, { NameBox, type ArrangePart, type Chosen } from './DashboardArrange';
+import type { NewCueServers } from './NewButtonPart';
 import LibMenu from './LibMenu';
 import QuickKey, { halfOf } from './QuickKey';
 import ListKey, { sendOf } from './ListKey';
@@ -26,6 +29,7 @@ import './Dashboard.css';
 const NO_PAGES: readonly DashboardPage[] = [];
 const NO_CUES: readonly ShowCue[] = [];
 const ARRANGING = 'Arranging: nothing was sent.';
+const CHANGED_SINCE = 'Some of it was changed on another screen since, and stays as it is there.';
 
 /** One graphic of the show, with what of it can be a button. */
 export interface QuickOffer {
@@ -49,6 +53,13 @@ export interface BoardLists {
   offers: () => ListOffer[];
 }
 
+/** A cue made for a button that is gone, and what would leave the show with it. */
+export interface CueLeft {
+  id: string;
+  label: string;
+  also: string | null;
+}
+
 /** What the page hears from the board. */
 export interface BoardHandle {
   /** This cue's Take that was not confirmed is over (control/takesOut.ts `ended`). */
@@ -61,7 +72,7 @@ export interface BoardHandle {
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, ask, send, quick, runQuick, lists, quickOffers, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
@@ -76,6 +87,13 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
   note: (text: string | ((now: string | null) => string | null)) => void;
   /** Run one edit on the newest saved pages. `error`: why nothing was changed. */
   edit: (change: PagesEdit) => { step: PagesStep | null; error: string | null };
+  /** Make a cue and a button of it in one save. */
+  makeCue: (make: NewCue, place: (cueIds: readonly string[]) => PagesEdit) => Promise<{ step: MadeStep | null; error: string | null }>;
+  /** Take a step that made cues back, or put it back. */
+  takeBackMade: (step: MadeStep) => Promise<{ step: MadeStep | null; error: string | null; lost: boolean; stays: CueStays[] }>;
+  servers: NewCueServers;
+  /** The rundown's own Remove. */
+  onRemoveCue: (cueId: string) => void;
   /** The cue's own colour in the rundown, where one was chosen that could not be taken for live. */
   colorOf: (cue: ShowCue) => string | null;
   readOnly: boolean;
@@ -162,8 +180,11 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
   const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(buttonKey(b))?.look === 'air'));
 
   // ── Edits, and Undo over this Arrange ────────────────────────────────────
-  const [undos, setUndos] = useState<PagesStep[]>([]);
-  const [redos, setRedos] = useState<PagesStep[]>([]);
+  const [undos, setUndos] = useState<MadeStep[]>([]);
+  const [redos, setRedos] = useState<MadeStep[]>([]);
+  const [part, setPart] = useState<ArrangePart>('cues');
+  /** The cue whose button was removed last. */
+  const [leftCue, setLeftCue] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Chosen>(null);
   const [listed, setListed] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -174,7 +195,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     setListed(false);
   };
   /** Also the way back from the text of a cue that Arrange opened. */
-  const choose = (next: Chosen) => { setChosen(next); setSide('arrange'); };
+  const choose = (next: Chosen) => { setChosen(next); setLeftCue(null); setSide('arrange'); };
   // A long list opens at the open page.
   useEffect(() => { if (listed) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [listed]);
   /** The group a cue pressed in the list goes to. */
@@ -184,7 +205,11 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     setUndos([]);
     setRedos([]);
     setChosen(null);
+    setPart('cues');
+    setLeftCue(null);
   }, [arranging]);
+  const arrangingNow = useRef(arranging);
+  arrangingNow.current = arranging;
   const run = (change: PagesEdit): PagesStep | null => {
     ownEdit.current = true;
     const { step, error } = edit(change);
@@ -198,14 +223,50 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     setRedos([]);
     return true;
   };
-  const back = (from: PagesStep[], setFrom: typeof setUndos, setTo: typeof setUndos) => {
+  /** A cue is being made or taken back: a second press waits for nothing and does nothing. */
+  const making = useRef(false);
+  const make = async (what: NewCue): Promise<string | null> => {
+    const group = page?.groups.find((g) => g.id === into) ?? page?.groups[page.groups.length - 1];
+    if (making.current || !group) return 'One moment.';
+    making.current = true;
+    ownEdit.current = true;
+    const { step, error } = await makeCue(what, (ids) => (now) => ids.reduce<DashboardPage[] | null>((list, target) => list && addButton(group.id, { kind: 'cue', target }, uuid())(list), [...now]));
+    making.current = false;
+    if (!step) {
+      const why = error ?? 'Nothing was made.';
+      note(why);
+      return why;
+    }
+    if (arrangingNow.current) {
+      setUndos((list) => [...list, step]);
+      setRedos([]);
+      setLeftCue(null);
+      if (step.made?.cues.length === 1) onEditCue(step.made.cues[0]);
+    }
+    return null;
+  };
+  const backMade = async (last: MadeStep, setFrom: typeof setUndos, setTo: typeof setUndos) => {
+    if (making.current) return;
+    making.current = true;
+    ownEdit.current = true;
+    const { step, error, lost, stays } = await takeBackMade(last);
+    making.current = false;
+    if (error) note(error);
+    else if (stays.length) note(stays.map((s) => `${s.label} stays in the rundown: ${s.why}.`).join(' '));
+    else if (lost) note(CHANGED_SINCE);
+    if (!arrangingNow.current) return;
+    setFrom((list) => list.filter((s) => s !== last));
+    if (step) setTo((list) => [...list, step]);
+  };
+  const back = (from: MadeStep[], setFrom: typeof setUndos, setTo: typeof setUndos) => {
     const last = from[from.length - 1];
-    if (!last) return;
+    if (!last || making.current) return;
+    if (last.made) return void backMade(last, setFrom, setTo);
     const { edit: taken, lost } = takeBack(last);
     const step = run(taken);
     setFrom((list) => list.slice(0, -1));
     if (step) setTo((list) => [...list, step]);
-    if (lost()) note('Some of it was changed on another screen since, and stays as it is there.');
+    if (lost()) note(CHANGED_SINCE);
   };
   const undo = () => back(undos, setUndos, setRedos);
   const redo = () => back(redos, setRedos, setUndos);
@@ -218,6 +279,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
   // ── Turning the page ─────────────────────────────────────────────────────
   const open = (id: string | null) => {
     setChosen(null);
+    setLeftCue(null);
     setInto(null);
     keep(id);
   };
@@ -253,6 +315,12 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     setSide('arrange');
     setUndos((list) => (arranging ? [...list, step] : [step]));
     setRedos([]);
+  };
+  /** Arrange, from a page with nothing on it, at the kind of buttons that was asked for. */
+  const start = (at: ArrangePart) => {
+    if (page) setSide('arrange');
+    else plus();
+    setPart(at);
   };
   const fill = () => {
     const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid, quickOffers().filter((o) => o.played && filledIn(o.list)).map(groupOfOffer));
@@ -322,6 +390,13 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     />
   );
 
+  const left = ((): CueLeft | null => {
+    const cue = leftCue === null ? undefined : cues.get(leftCue);
+    if (!cue || !onlyPressed(cue) || cueUsed(show, pages, cue.id)) return null;
+    const source = goesWith(show, cue.id);
+    const own = source ? pages.flatMap((p) => p.groups.flatMap((g) => g.buttons)).filter((b) => b.kind === 'control' && b.target === source.id).length : 0;
+    return { id: cue.id, label: cue.label, also: source && `${source.name}${own ? ` and its ${own} ${own === 1 ? 'button' : 'buttons'}` : ''}` };
+  })();
   const empty = !hasButtons(pages);
   const canFill = empty && !readOnly && (show.cues ?? []).some(isBoardCue);
   const cueOf = (b: DashboardButton) => (b.kind === 'cue' ? cues.get(b.target) : undefined);
@@ -429,7 +504,8 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
           <div className="pd-board-empty" data-testid="dashboard-empty">
             <p>{page ? 'This page is empty.' : 'No buttons yet.'}</p>
             {canFill && <button type="button" onClick={fill} data-testid="dashboard-fill">Fill from the rundown</button>}
-            {!arranging && !readOnly && <button type="button" onClick={page ? () => setSide('arrange') : plus} data-testid="dashboard-start">Choose the buttons</button>}
+            {!arranging && !readOnly && quickOffers().length > 0 && <button type="button" onClick={() => start('quick')} data-testid="dashboard-start-quick">Quick buttons</button>}
+            {!arranging && !readOnly && <button type="button" onClick={() => start('new')} data-testid="dashboard-start-new">New button</button>}
           </div>
         )}
         {!empty && page && !arranging && page.groups.every((g) => g.buttons.length === 0) && <p className="pd-board-empty">This page is empty.</p>}
@@ -458,13 +534,20 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
           chosen={chosen}
           into={page.groups.find((x) => x.id === into)?.id ?? page.groups[page.groups.length - 1]?.id ?? null}
           onInto={setInto}
-          onChoose={setChosen}
+          onChoose={(next, removed) => { setChosen(next); setLeftCue(removed ?? null); }}
           onChange={change}
           offers={quickOffers()}
           lists={lists.offers()}
           onAdd={add}
           onAddAll={addAll}
           onEditCue={onEditCue}
+          part={part}
+          onPart={setPart}
+          onMake={make}
+          servers={servers}
+          readOnly={readOnly}
+          left={left}
+          onRemoveCue={onRemoveCue}
         />
       )}
     </section>
