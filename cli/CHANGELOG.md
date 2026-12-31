@@ -10,7 +10,7 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.29.0 - 2026-12-31
 
 - **`noacg bridge` works from Safari.** Safari lets no web page reach a program on your own computer, so Pair now opens a
   small window from the Bridge that does it for the page. Leave the window open; you can minimise it. If you close it,

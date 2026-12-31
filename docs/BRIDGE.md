@@ -1557,9 +1557,11 @@ Stated plainly, because this doc's whole purpose is to not overstate.
     change, as the page reads after a press, 10,485 changes passed without a crash. CasparCG fixed it
     after 2.5.1 (pull request 1819, 13 October 2026, not yet in a release). Do not poll `INFO` faster
     than the Bridge does.
+- **2026-12-31, Safari 26.5.2 on a Mac mini, by hand**: with its pop-up settings untouched, Safari
+  opened the small window at the press of Pair on `https://noacg.studio`, and the Bridge paired (§1e).
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
-  prompt on that laptop; Safari's own pop-up blocking, which its automation turns off;
+  prompt on that laptop;
   SmartScreen on a machine that never saw the exe; a genuine 2.3.3; the level heard on an audio
   output (it was measured on a recording and the peak meter); phase 3 driven from the page itself on
   the real server, which is the owner's check.
