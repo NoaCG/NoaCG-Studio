@@ -30,10 +30,13 @@ export default function BasicsTiles({ disabled, waiting, onPick }: {
   const firstMore = useRef<HTMLButtonElement>(null);
   // The button that was pressed is gone, so the keyboard goes on from the first of the new ones.
   useEffect(() => {
-    if (!more) return;
-    firstMore.current?.focus();
-    return keepBasics(true);
+    if (more) firstMore.current?.focus();
   }, [more]);
+  const openMore = () => {
+    setMore(true);
+    // Not called off with the menu: once asked for, they are kept for a press without a connection.
+    keepBasics(true);
+  };
   const tiles = BASICS.filter((tile) => more || !tile.more);
   const first = BASICS.find((tile) => tile.more);
   return (
@@ -44,7 +47,7 @@ export default function BasicsTiles({ disabled, waiting, onPick }: {
           {tile.name}
         </button>
       ))}
-      {!more && <button role="menuitem" data-testid="basics-more" onClick={() => setMore(true)}>More basics…</button>}
+      {!more && <button role="menuitem" data-testid="basics-more" onClick={openMore}>More basics…</button>}
     </div>
   );
 }
