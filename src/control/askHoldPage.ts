@@ -54,7 +54,7 @@ export function pageHold(io: PageHoldIo) {
       let_(id, mine.state, run);
     }, io.ms);
   };
-  const on = function (type: string, run: (e: any) => void) { io.page.addEventListener(type, run, true); };
+  const on = function (type: string, run: (e: PointerEvent & KeyboardEvent) => void) { io.page.addEventListener(type, run as unknown as EventListener, true); };
   on('pointerdown', function (e) {
     spent = false;
     const el = takesOf(e.target);

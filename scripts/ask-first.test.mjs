@@ -107,8 +107,9 @@ test('a panel key asks and never holds; a folder asks once and names every cue t
 });
 
 test('a copy keeps the mark', () => {
-  const clip = copyClip([cue('a', asks)], [], ['a']);
-  assert.equal(pasteCopies([cue('b')], clip, () => 'n', {}).cues.find((c) => c.id === 'n')?.askFirst ?? JSON.stringify(clip).includes('askFirst'), true);
+  const show = { id: 's', graphics: [{ id: 'g-a' }], cues: [cue('a', asks)], folders: [] };
+  const pasted = pasteCopies(show, copyClip(show, ['a']), { end: true }, () => 'new');
+  assert.deepEqual(pasted.cues.map((c) => [c.id, c.askFirst]), [['a', true], ['new', true]]);
 });
 
 // ── The exported controller ──
