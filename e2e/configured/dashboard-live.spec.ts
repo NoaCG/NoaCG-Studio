@@ -107,15 +107,39 @@ test('a button on air follows both computers and the output, waits for the log a
   await looks(page, 'Table 2', 'air', 30_000);
   // A tab that was hidden asks again too: what was up reads "On air?" and what was off "Checking".
   logOpen = new Promise<void>((go) => { letLog = go; });
-  await page.evaluate(() => {
+  const wake = () => page.evaluate(() => {
     for (const now of ['hidden', 'visible']) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => now });
       document.dispatchEvent(new Event('visibilitychange'));
     }
   });
+  await wake();
   await looks(page, 'Table 2', 'last');
   await looks(page, 'Table 1', 'checking');
   letLog();
+  await looks(page, 'Table 2', 'air');
+  // Only a read asked after it woke up counts: one that was out before, and is answered after, tells what was (#5252).
+  const gates: (() => void)[] = [];
+  let holding = true;
+  await page.route(/\/rpc\/control_tail/, async (route) => {
+    if (holding) await new Promise<void>((go) => { gates.push(go); });
+    await route.fallback();
+  });
+  await page.evaluate(async (outputSlug) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { readLogNow } = await __noacgImport('/src/control/hostedControl.ts');
+    readLogNow(loadShows().find((s) => s.outputSlug === outputSlug)!.hostedSlug!);
+  }, slug);
+  await expect.poll(() => gates.length).toBe(1);
+  await wake();
+  await looks(page, 'Table 1', 'checking');
+  gates[0]();
+  await expect.poll(() => gates.length, 'the read asked at the wake').toBe(2);
+  await page.waitForTimeout(500);
+  await looks(page, 'Table 1', 'checking', 1_000);
+  holding = false;
+  gates[1]();
+  await looks(page, 'Table 1', 'off');
   await looks(page, 'Table 2', 'air');
   expect(sent, 'a press while the page did not know').toBe(0);
 

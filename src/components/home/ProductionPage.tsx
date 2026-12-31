@@ -127,6 +127,7 @@ import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, logge
 import { AIR_READ_MS, airUnread } from '../../control/airReading';
 import { takenAt } from '../../control/airSince';
 import { newestMarkerRow } from '../../control/asRunRead';
+import { askTurn } from '../../control/logFollow';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -1787,7 +1788,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** The phone page was away, and has not read the log since: what it shows is what it last heard. */
   const [phoneBehind, setPhoneBehind] = useState(false);
   const wokeUp = useRef(() => {});
+  const wokeAt = useRef(0);
   wokeUp.current = () => {
+    wokeAt.current = askTurn();
     setPhoneBehind(true);
     if (hostedSlug) readLogNow(hostedSlug);
   };
@@ -1800,7 +1803,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!boardOpen || !hostedSlug) return;
     let last = Date.now();
     const seen = () => {
-      if (document.visibilityState === 'visible') wokeUp.current();
+      if (document.visibilityState !== 'visible') return;
+      // One wake counts once: the beat would find the same gap, and drop the read asked since.
+      last = Date.now();
+      wokeUp.current();
     };
     const beat = window.setInterval(() => {
       const slept = Date.now() - last > SLEPT_MS;
@@ -3630,6 +3636,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
     },
     level: () => setPhoneBehind(false),
+    wokeAt: () => wokeAt.current,
     unresolved: () => setAirMissing(true),
     recovered: (resolved) => {
       // What air holds is now known here: the wire's own answer and the rows after it.
