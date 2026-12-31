@@ -3639,9 +3639,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
     },
-    behind: (joinedAt) => {
+    behind: (joinedAt, again) => {
       wokeAt.current = Math.max(wokeAt.current, joinedAt);
       setPhoneBehind(true);
+      // A page somebody presses on does not wait for the spread: a scorer's +1 is held until the read is in.
+      if (again && hostedSlug && (compact || boardOpen)) readLogNow(hostedSlug);
     },
     level: () => setPhoneBehind(false),
     wokeAt: () => wokeAt.current,
@@ -4547,8 +4549,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!folderLineOver(line, up, known)) return;
     folderLine.current = null;
     setNote((shown) => (shown === line.text ? null : shown));
-    // `airKnown` is read as this render set it: the four after `note` are what moves it.
-  }, [note, liveRecovered, offline, resolveWaiting, follow, bridgeOk, serverOwnership, playoutItems, liveCue, cueGraphicName]);
+    // `airKnown` is read as this render set it: the five after `note` are what moves it.
+  }, [note, phoneBehind, liveRecovered, offline, resolveWaiting, follow, bridgeOk, serverOwnership, playoutItems, liveCue, cueGraphicName]);
   /** A press of this page, or a folder's, is still on its way. */
   const peopleSending = useRef(false);
   const [agentsOpen, setAgentsOpen] = useState(false);

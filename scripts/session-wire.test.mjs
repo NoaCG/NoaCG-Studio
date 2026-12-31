@@ -1670,6 +1670,28 @@ test('a connection that comes back: the page does not know what is on air until 
   stop();
 });
 
+test('a rejoin on the id road: a walk for a gap does not say that nothing was missed, the rejoin\'s own walk does', async () => {
+  let wokeAt = 0;
+  const page = fakePage({ behind: (joinedAt, again) => { wokeAt = joinedAt; page.said.push(`behind ${again}`); }, level: () => page.said.push('level'), wokeAt: () => wokeAt });
+  const wire = scriptedWire();
+  const { stop } = start(wire, page);
+  await boot(wire, RESOLVED);
+  wire.follows[0].answer.resolve(() => {});
+  await flush();
+  const { opts } = wire.follows[0];
+  const heard = () => page.said.filter((s) => s === 'level' || s.startsWith('behind'));
+  opts.onStatus({ status: 'SUBSCRIBED', everJoined: true, joinedAt: askTurn() });
+  opts.onLevel(askTurn());
+  opts.onRejoin(true);
+  opts.onStatus({ status: 'SUBSCRIBED', everJoined: true, joinedAt: askTurn() });
+  opts.onLevel(askTurn());
+  assert.deepEqual(heard(), ['behind false', 'level', 'behind true']);
+  opts.onRejoin(false);
+  opts.onLevel(askTurn());
+  assert.deepEqual(heard(), ['behind false', 'level', 'behind true', 'level']);
+  stop();
+});
+
 test('a graphic that took itself off: its report on the followed log clears the marker (#4163)', async () => {
   const wire = scriptedWire();
   const session = createPlayoutSession('prod-1');

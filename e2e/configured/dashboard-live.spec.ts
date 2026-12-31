@@ -30,12 +30,18 @@ test('a button on air follows both computers and the output, waits for the log a
   test.setTimeout(300_000);
   const logRead = await watchLogReads(page);
   await page.addInitScript(() => {
-    const all: WebSocket[] = ((window as unknown as { __sockets: WebSocket[] }).__sockets = []);
+    const live = window as unknown as { __sockets: WebSocket[]; __joined: boolean };
+    const all: WebSocket[] = (live.__sockets = []);
     const Real = window.WebSocket;
     window.WebSocket = class extends Real {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols);
-        if (String(url).includes('/realtime/')) all.push(this);
+        if (!String(url).includes('/realtime/')) return;
+        all.push(this);
+        // The numbered log's channel is joined.
+        this.addEventListener('message', ({ data }) => {
+          if (typeof data === 'string' && data.includes('realtime:seq-') && data.includes('"phx_reply"') && data.includes('"ok"')) live.__joined = true;
+        });
       }
     };
   });
@@ -160,10 +166,11 @@ test('a button on air follows both computers and the output, waits for the log a
   gates.length = 0;
   holding = true;
   await page.evaluate(() => {
-    const all = (window as unknown as { __sockets: WebSocket[] }).__sockets;
-    all.splice(0).forEach((s) => s.close());
+    const live = window as unknown as { __sockets: WebSocket[]; __joined: boolean };
+    live.__joined = false;
+    live.__sockets.splice(0).forEach((s) => s.close());
   });
-  await page.waitForFunction(() => (window as unknown as { __sockets: WebSocket[] }).__sockets.some((s) => s.readyState === 1), null, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as unknown as { __joined: boolean }).__joined, null, { timeout: 30_000 });
   await expect.poll(() => gates.length, 'the read asked since', { timeout: 40_000 }).toBeGreaterThan(0);
   await page.waitForTimeout(2_000);
   await looks(page, 'Table 1', 'checking', 1_000);
