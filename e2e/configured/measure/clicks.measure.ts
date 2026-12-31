@@ -286,7 +286,6 @@ const BUTTONS = [10, 20, 40, 60, 80, 100, 120];
 
 test('dashboard', async ({ page }) => {
   test.setTimeout((4 + PRESSES * 0.6 * Math.max(1, CPU / 2)) * 60_000);
-  await page.addInitScript(TIMINGS);
   await fakeBridge(page);
   await seedSettings(page);
   const fx = await buildFixture(page, FIXTURE);
@@ -313,6 +312,8 @@ test('dashboard', async ({ page }) => {
     return { cues: show.cues!.length, graphics: new Set(show.dashboardPages!.flatMap((p) => p.groups.flatMap((g) => g.buttons)).filter((b) => b.kind === 'control').map((b) => b.target)).size };
   }, { id: fx.showId, sizes: BUTTONS });
   console.log(`${kinds.cues} cues, controls of ${kinds.graphics} graphics`);
+  // From the reload that brings the measured build.
+  await page.addInitScript(TIMINGS);
   await switchBuild(page, 'prod', async () => {
     await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   });
