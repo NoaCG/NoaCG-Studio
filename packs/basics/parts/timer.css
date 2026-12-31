@@ -1,0 +1,15 @@
+.timer { position: absolute; left: 120px; right: 120px; top: 80px; opacity: 0; }
+.timer-box { width: fit-content; max-width: 1680px; }
+.timer-top { padding: S(14) S(36) S(12); }
+.timer-low { padding: S(13) S(36) S(7); }
+.timer-mask { max-width: 900px; }
+.timer-label { font-size: T(36); font-weight: 600; line-height: 1.25; }
+.timer-clock { font-family: var(--font-numeric); font-size: T(104); font-weight: 700; line-height: 1.06; letter-spacing: -0.01em; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.timer[data-place="top right"] .timer-box { margin-left: auto; transform: scaleX(-1); }
+.timer[data-place="top right"] .timer-mask { transform: scaleX(-1); text-align: right; }
+.timer[data-place="middle"] { top: 0; height: 1080px; display: flex; align-items: center; justify-content: center; }
+.timer[data-place="middle"] .timer-label { font-size: T(64); }
+.timer[data-place="middle"] .timer-clock { font-size: T(300); }
+.timer[data-place="middle"] .timer-mask { max-width: 1500px; }
+.timer[data-place="middle"] .timer-low { padding: S(28) S(64) S(2); }
+.timer[data-place="middle"] .timer-top { padding: S(23) S(64) S(19); }

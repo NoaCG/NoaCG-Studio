@@ -1,0 +1,10 @@
+{
+  "name": "Basics",
+  "description": "The graphics that every show needs.",
+  "assemble": "parts/assemble.mjs",
+  "each": true,
+  "graphics": [
+    { "slug": "name", "name": "Name", "type": "lower-third", "layer": 50 },
+    { "slug": "countdown", "name": "Countdown", "type": "countdown", "layer": 54 }
+  ]
+}
