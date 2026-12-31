@@ -10,8 +10,8 @@ import { rolldown } from 'rolldown';
 
 const world = globalThis.world = {};
 const standIns = {
-  '../backend/auth': 'export const getSignedInUserId = async () => world.user();',
-  '../backend/supabase': 'export const getSupabase = async () => ({ rpc: async (name, args) => { world.asked.push([name, args.p_result]); return world.answer(); } });',
+  './auth': 'export const getSignedInUserId = async () => world.user();',
+  './supabase': 'export const getSupabase = async () => ({ rpc: async (name, args) => { world.asked.push([name, args.p_result]); return world.answer(); } });',
   '../model/accountScope': 'export const accountKey = (key, account) => `${key}.${account}`;',
   '../model/durableStore': `export const libraryFormat = () => world.typed;
     export const libraryInUse = () => world.library;
