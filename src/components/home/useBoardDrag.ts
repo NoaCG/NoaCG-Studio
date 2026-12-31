@@ -156,7 +156,6 @@ function createDrag(parts: Parts, io: { current: Io }) {
   const still = (e: TouchEvent) => { if (now?.phase === 'drag' && e.cancelable) e.preventDefault(); };
 
   const down = (e: ReactPointerEvent) => {
-    endedAt = -Infinity;
     if (now && now.phase !== 'over') return cancel();
     if (e.button !== 0 || !io.current.on) return;
     const el = (e.target as Element).closest<HTMLElement>('[data-board-button], [data-group-name]');
@@ -197,6 +196,8 @@ function createDrag(parts: Parts, io: { current: Io }) {
     if (to) io.current.drop(what, { before: to.before, group: to.group });
   };
   const lost = (e: PointerEvent) => { if (now && e.pointerId === now.pointer) end(); };
+  /** The next press, wherever it is, has a click of its own. */
+  const fresh = () => { endedAt = -Infinity; };
   const click = (e: MouseEvent) => {
     if (performance.now() - endedAt > OWN_CLICK_MS) return;
     endedAt = -Infinity;
@@ -210,6 +211,8 @@ function createDrag(parts: Parts, io: { current: Io }) {
     cancel();
   };
   const menu = (e: MouseEvent) => { if (now?.finger) e.preventDefault(); };
+  /** The window's own, not that of something in it, which is heard here too. */
+  const away = (e: FocusEvent) => { if (e.target === window) cancel(); };
   const hidden = () => { if (document.visibilityState === 'hidden') cancel(); };
 
   return {
@@ -219,8 +222,8 @@ function createDrag(parts: Parts, io: { current: Io }) {
       const board = parts.surface.current;
       board?.addEventListener('touchmove', still, { passive: false });
       const heard: [EventTarget, string, (e: never) => void][] = [
-        [window, 'pointermove', move], [window, 'pointerup', up], [window, 'pointercancel', lost], [window, 'click', click],
-        [window, 'keydown', key], [window, 'contextmenu', menu], [window, 'blur', cancel], [document, 'visibilitychange', hidden],
+        [window, 'pointerdown', fresh], [window, 'pointermove', move], [window, 'pointerup', up], [window, 'pointercancel', lost], [window, 'click', click],
+        [window, 'keydown', key], [window, 'contextmenu', menu], [window, 'blur', away], [document, 'visibilitychange', hidden],
       ];
       for (const [on, type, run] of heard) on.addEventListener(type, run as EventListener, true);
       return () => {
