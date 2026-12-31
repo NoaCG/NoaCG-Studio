@@ -180,7 +180,8 @@ the smallest change that clears it, the weekend before a live tournament stream:
   itself pins, the path-to-regexp shape above. In the worker its only peer is the local headless
   Chrome over the DevTools protocol; in the root nothing we call loads it (`@vercel/functions`
   imports it only for `experimental_upgradeWebSocket`, unused). Nothing untrusted could reach it.
-  **Remove both overrides when Remotion moves to 4.0.549 or later.**
+  Both overrides moved to 8.23.4 on 2026-12-31. Remotion 4.0.553, the newest then, still pins
+  8.23.0, so **remove them only when Remotion pins 8.23.4 or later.**
 - `minimatch` was held at 11.0.2 by three scoped overrides (eslint, `@eslint/config-array`,
   `@typescript-eslint/typescript-estree`), inside the high range `11.0.0 - 11.0.6`. They now pin
   11.0.10, which clears that one, a moderate and a low. Dev-only: lint never loads user input.
