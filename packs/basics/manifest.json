@@ -4,7 +4,11 @@
   "assemble": "parts/assemble.mjs",
   "each": true,
   "graphics": [
+    { "slug": "ticker", "name": "Ticker", "type": "ticker", "layer": 40 },
+    { "slug": "text", "name": "Text", "type": "info-card", "layer": 42 },
     { "slug": "name", "name": "Name", "type": "lower-third", "layer": 50 },
-    { "slug": "countdown", "name": "Countdown", "type": "countdown", "layer": 54 }
+    { "slug": "title", "name": "Title", "type": "infographic", "layer": 52 },
+    { "slug": "countdown", "name": "Countdown", "type": "countdown", "layer": 54 },
+    { "slug": "timer", "name": "Timer", "type": "countdown", "layer": 56 }
   ]
 }
