@@ -881,8 +881,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  waits for it. `run` hands `writes` the write that comes after it. */
   /** Per graphic, the figures of answered presses still on their way into the cue (`count` waits for them). */
   const lateWrites = new Map<string, Set<Promise<void>>>();
-  /** Figures pressed on air with no answer, which are not in the cue: one for each press and field. Heard later, it goes there. */
-  interface Doubt { graphic: string; cueId: string; stamp: number; key: string; figure: string; was: string | undefined; write: (figures: Record<string, string>) => void }
+  const lateWrite = (graphic: string, write: Promise<void>) => {
+    const all = lateWrites.get(graphic) ?? new Set();
+    lateWrites.set(graphic, all.add(write));
+    const written = () => void all.delete(write);
+    write.then(written, written);
+  };
+  /** Figures pressed on air with no answer, which are not in the cue: one for each press and field. Heard later, it goes there,
+   *  after the press's own save (`saved`) as an answered one does. */
+  interface Doubt { graphic: string; cueId: string; stamp: number; key: string; figure: string; was: string | undefined; saved: Promise<unknown> | undefined; write: (figures: Record<string, string>) => void }
   const doubts = new Set<Doubt>();
   /** The press each command of this page was sent with, by its id, and the presses whose own row came back. */
   const pressOfOid = new Map<string, number>();
@@ -892,15 +899,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const d of doubts) if (d.graphic === graphic && d.cueId === cueId && keys.includes(d.key) && d.stamp <= stamp) doubts.delete(d);
   };
   /** A press on air that failed: true when its own row is here already, so it landed and its figures are written. */
-  const doubted = (p: GraphicPage, sent: Sent, { figures, ...press }: { graphic: string; cueId: string; stamp: number; figures: Record<string, string>; write: Doubt['write'] }): boolean => {
+  const doubted = (p: GraphicPage, sent: Sent, { figures, ...press }: { graphic: string; cueId: string; stamp: number; figures: Record<string, string>; saved: Doubt['saved']; write: Doubt['write'] }): boolean => {
     if (sent.ok || sent.stale || !(sent.uncertain || sent.mayHaveLanded)) return false;
     if (heardPresses.has(press.stamp)) {
       cleared(press.graphic, press.cueId, Object.keys(figures), press.stamp);
-      if (session.alive()) press.write(figures);
+      lateWrite(press.graphic, writeAfter(press.saved, () => press.write(figures)));
       return true;
     }
-    const saved = p.savedValues(press.cueId);
-    for (const [key, figure] of Object.entries(figures)) doubts.add({ ...press, key, figure, was: saved?.[key] });
+    const now = p.savedValues(press.cueId);
+    for (const [key, figure] of Object.entries(figures)) doubts.add({ ...press, key, figure, was: now?.[key] });
     return false;
   };
   /** This page's own rows, before anything reads them: a press in doubt did land, so its cue follows. */
@@ -913,7 +920,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       for (const old of heardPresses) if (heardPresses.size > 1024) heardPresses.delete(old);
       for (const d of [...doubts].filter((x) => x.stamp === stamp)) {
         cleared(d.graphic, d.cueId, [d.key], stamp);
-        if (session.alive()) d.write({ [d.key]: d.figure });
+        lateWrite(d.graphic, writeAfter(d.saved, () => d.write({ [d.key]: d.figure })));
       }
     }
   };
@@ -928,10 +935,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     try {
       return await run((later) => {
         write = later;
-        const all = lateWrites.get(graphic) ?? new Set();
-        lateWrites.set(graphic, all.add(later));
-        const written = () => void all.delete(later);
-        later.then(written, written);
+        lateWrite(graphic, later);
       });
     } finally {
       const end = () => done?.();
@@ -1871,7 +1875,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         cleared(graphic, editingCue.id, [fieldKey], stamp);
         writes(writeAfter(saved, () => intoCue(figures)));
       }
-      return doubted(p, sent, { graphic, cueId: editingCue.id, stamp, figures, write: intoCue }) ? { outcome: 'accepted' } : doneOf(sent, graphic);
+      return doubted(p, sent, { graphic, cueId: editingCue.id, stamp, figures, saved, write: intoCue }) ? { outcome: 'accepted' } : doneOf(sent, graphic);
     }));
   };
 
@@ -1958,6 +1962,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const ended = await within(p.saveTyped(first.id).then((ok) => { saved = ok; }), COUNT_WAIT_MS);
         if (!ended || !saved) return refused(`What is typed in ${first.label} is not saved, so this did not count.`);
       }
+      // The production closed while this waited: it is no longer this page's to write.
+      if (!session.alive()) return refused(ENDED_NOTE);
       // A Take pressed meanwhile aired the old figure: the point then goes on air after it.
       const cue = target();
       if (cue === 'up' || 'outcome' in cue) return cue;
@@ -2463,7 +2469,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         writes(writeAfter(saved, () => intoCue(adjusted)));
       }
       // Its shared figures were never queued, so only a press without any is known to have gone whole.
-      if (doubted(p, outcome, { graphic, cueId: airCue.id, stamp, figures: adjusted, write: intoCue }) && presses.length === 0) return { outcome: 'accepted' };
+      if (doubted(p, outcome, { graphic, cueId: airCue.id, stamp, figures: adjusted, saved, write: intoCue }) && presses.length === 0) return { outcome: 'accepted' };
     }
     // ITS SHARED VALUES FOLLOW THE EVENT'S OUTCOME (fix-2617 R8a): went, they move; unknown (no
     // answer, so it may still commit), its relative presses are queued all the same, since each
