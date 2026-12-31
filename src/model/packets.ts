@@ -96,6 +96,10 @@ export interface SavedGraphic {
    *  rather than leaving it blank beside a second one. Written only when the graphic is added, so a
    *  design replaced by name loses it. Meaningful only in a `Show.graphics` pool. */
   pickSeed?: { cue: string; catalog?: string };
+  /** ADDITIVE OPTIONAL (docs/work-specs/basics/add-rules.md A1): the graphic came from a Basics tile,
+   *  `id` its id in the set and `v` the set's version. The next press finds it by this, and no name
+   *  stands for it (./poolIdentity.ts). Written only when a tile adds it, never guessed. */
+  basics?: { id: string; v: number };
 }
 
 export interface Packet {

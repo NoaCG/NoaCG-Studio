@@ -107,3 +107,11 @@ test('a list naming one graphic twice asks once and never reads past the pool', 
   ]);
   assert.equal(said, null);
 });
+
+test('a library graphic with the name of a Basics graphic is a second one: nothing is dropped, nothing asked', () => {
+  const show = production();
+  delete show.graphics[0].graphicId;
+  assert.ok(addAgainDrops(show, [{ template: template('Strap', [name]), graphicId: 'other' }]), 'a graphic of the user is replaced, and asked about');
+  show.graphics[0].basics = { id: 'name', v: 1 };
+  assert.equal(addAgainDrops(show, [{ template: template('Strap', [name]), graphicId: 'other' }]), null);
+});
