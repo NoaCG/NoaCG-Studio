@@ -584,6 +584,26 @@ test('with a key on this computer the first message asks once what to use, befor
   assert.equal(conversation.entries.filter(({ type }) => type === 'asked').length, 2);
 });
 
+test('a model that the agent chose of its own service gets no message before the person agreed', async () => {
+  let agreed = false;
+  const asks = { ...agent, ownService: { about: 'It chose this itself.' } };
+  const conversation = await talk('', { serves: () => (agreed ? null : { accept: async () => { agreed = true; } }) });
+  const first = conversation.send(asks, 'Hello');
+  await until(() => conversation.waiting.length);
+  assert.match(last(conversation, 'asked').text, /^Your messages would go to “.+”\. It chose this itself\.$/);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await first;
+  assert.equal(agreed, false);
+  assert.equal(conversation.entries.some(({ type }) => type === 'text'), false);
+  const second = conversation.send(asks, 'Hello');
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [0] } });
+  await second;
+  assert.equal(agreed, true);
+  await conversation.send(asks, 'Hello again');
+  assert.equal(conversation.entries.filter(({ type }) => type === 'asked').length, 2);
+});
+
 test('a choice of what pays that changes elsewhere holds from the next message, and for one that is starting', async () => {
   const started = [];
   let pays = 'key';
@@ -691,6 +711,23 @@ test('while an agent works without a word, a new graphic and what it does are to
   await conversation.stop();
   await sent;
   assert.equal(conversation.doing, null);
+});
+
+test('an agent that installs parts of its own first says so until it works', async () => {
+  const parts = Promise.withResolvers();
+  const whole = await talk();
+  const said = [];
+  const conversation = await talk('', {
+    connect: async (options) => { options.onEvent({ type: 'installs' }); await parts.promise; return whole.connect(options); },
+    onChange: () => { if (conversation) said.push([conversation.state, conversation.doing]); },
+  });
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => /installs its own parts/i.test(conversation.doing));
+  assert.equal(conversation.state, 'starting');
+  parts.resolve();
+  await sent;
+  assert.ok(said.some(([state, doing]) => state === 'working' && !doing));
+  assert.ok(!said.some(([state, doing]) => state === 'working' && /installs/i.test(doing)));
 });
 
 test('what the program of an agent says about itself is not taken for the agent, and only a warning is shown', async () => {

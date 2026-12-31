@@ -42,7 +42,7 @@ export const toolServer = (agent, project, env = process.env) => {
 export async function connect({ agent, project, resume, signal, auto, pays, tools = true, known, answer, ask, onEvent }) {
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
-  const { env } = agentEnv(process.env, pays === 'key' ? agent : null);
+  const { env } = agentEnv(process.env, pays === 'key' ? agent : null, agent);
   const start = launch(agent, file, project, env);
   try {
     return await AgentSession.start({
@@ -65,14 +65,14 @@ export async function signIn(agent, { way = 0, platform = process.platform, file
   const program = file ?? (await look(agent)).file;
   if (!program) throw new Error(`${agent.program ?? agent.name} is not installed. ${agent.install}`);
   const { args: now, since, before } = agent.ways[way] ?? agent.ways[0];
-  const args = since && fits({ minVersion: since }, await readVersion(program, agentEnv().env, 20_000)) === 'older' ? before : now;
+  const args = since && fits({ minVersion: since }, await readVersion(program, agentEnv(process.env, null, agent).env, 20_000)) === 'older' ? before : now;
   if (platform === 'darwin') return signInOnMac(agent, args, program, open);
-  const { env } = agentEnv();
+  const { env } = agentEnv(process.env, null, agent);
   // By its name, from its own folder: the path to it can hold signs that mean something in a command.
   const name = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'Path';
   env[name] = [`"${path.dirname(program)}"`, env[name]].filter(Boolean).join(path.delimiter);
   // The window stays open when something went wrong, so that it can be read.
-  const inside = `"${path.basename(program)} ${args.join(' ')} || pause"`;
+  const inside = `"${(agent.hint ?? []).map((line) => `echo ${line}& `).join('')}${path.basename(program)} ${args.join(' ')} || pause"`;
   const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start "${agent.name}" /wait cmd /d /s /c ${inside}"`], { env, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
   await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject); });
 }
@@ -88,11 +88,12 @@ async function signInOnMac(agent, args, program, open = (file) => spawn('/usr/bi
     '#!/bin/bash',
     `touch ${quoted(begun)}`,
     // Terminal has the person's own settings, and a paid key among them would come first.
-    `for name in $(compgen -e | grep -iE ${quoted(`${PAID.source}|^GROK_(AUTH|CONFIG|OAUTH2|OIDC|LOCAL_AUTH)\\w*$`)}); do unset "$name"; done`,
+    `for name in $(compgen -e | grep -iE ${quoted(`${PAID.source}|^GROK_(AUTH|CONFIG|OAUTH2|OIDC|LOCAL_AUTH)\\w*$|^OPENCODE_\\w+$`)}); do unset "$name"; done`,
     `export PATH=${quoted([path.dirname(program), process.env.PATH].join(path.delimiter))}`,
     `trap ${quoted(`touch ${quoted(ended)}`)} EXIT`,
     "trap 'exit 1' HUP TERM",
     'clear',
+    ...(agent.hint ?? []).map((line) => `echo ${quoted(line)}`),
     `${quoted(program)} ${args.map(quoted).join(' ')} && echo && echo 'You can close this window and go back to NoaCG Creator.'`,
     '',
   ].join('\n'), { mode: 0o700 });

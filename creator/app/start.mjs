@@ -213,7 +213,7 @@ export async function start(options = {}) {
     look: async (agent) => { await ready; return look(agent); },
     connect: async (request) => { await ready; return connect(request); },
     signIn,
-    signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
+    signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null, agent).env),
     levels: (agent, file) => readLevels(agent, file),
     ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : undefined),
     validate: (folder, signal) => noacg(['validate', folder], { signal }),

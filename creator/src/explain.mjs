@@ -2,7 +2,7 @@
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
 import { openedPicture } from './pictures.mjs';
-import { commandOf, makesPicture, noacgCall, pathsOf, webCall } from './policy.mjs';
+import { commandOf, goesOutside, makesPicture, noacgCall, pathsOf, SECRETS, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -37,6 +37,9 @@ export function explain(name, request, call) {
   }
   if (typeof raw.server === 'string' && !call._meta?.claudeCode) return { ...say('use a tool that is not part of Creator'), command: plain([raw.server, raw.tool].filter(Boolean).join(': ')) };
   if (request.what === 'edit') return say(places.length ? 'change a file outside this project' : 'change a file, and does not say which one');
+  if (call.noacgTool && call.title === 'doom_loop') return say('take the same step again. It may be stuck');
+  if (goesOutside(call)) return say('go to a folder outside this project');
+  if (request.why === SECRETS) return say('read a file that can hold keys or passwords');
   if (request.what === 'read') return say(places.length ? 'read a file outside this project' : 'read a file, and does not say which one');
   if (request.what === 'command') {
     const command = commandOf(raw) || call.title || '';

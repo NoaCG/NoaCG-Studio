@@ -1,6 +1,7 @@
 // The agent programs: where the person's own copy is, whether it is new enough, and how it
 // is started. Nothing here reads, stores or passes on a sign-in; the agent program does that.
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -129,6 +130,47 @@ export const AGENTS = {
     asks: 'makes graphics, searches the web and runs harmless commands, such as looking around or making a folder, without asking. It asks before other commands.',
     unprotected: 'A command that you allow can do anything your account can.',
   },
+  opencode: {
+    id: 'opencode',
+    name: 'OpenCode',
+    program: 'OpenCode for the terminal',
+    command: 'opencode',
+    minVersion: '1.19.6',
+    // What it calls an agent is a mode here, and none of its own asks. So it gets one with every start (`openCode`).
+    // It has no `auto`: the only other way approves everything.
+    ownMode: openCode,
+    installsParts,
+    // It tells of its modes among its settings.
+    modeSetting: true,
+    noacgTool: 'noacg_noacg',
+    hasCommands: true,
+    usesGit: true,
+    // Its variables do not keep it from running what a project's folder brings (src/brought.mjs), tried with 1.19.6.
+    readsFolder: 'opencode',
+    // It takes a provider that nobody chose for each of these that it finds.
+    without: /^(AWS|GOOGLE|GCP|GCLOUD|VERTEX|AZURE|CLOUDFLARE|SNOWFLAKE|DATABRICKS|NEON|PRIVATEMODE|CLARIFAI|OTEL)_|(^|_)(API_?KEY|KEY|PAT|TOKEN|SECRET|PASSWORD|CREDENTIALS?)(_|$)|APIKEY/i,
+    // The person's own settings could open its server to the network.
+    args: ['acp', '--hostname=127.0.0.1', '--port=0', '--no-mdns'],
+    // It begins with a model of its own service when the person set none, also beside one that they connected.
+    ownService: { models: /^opencode\//, about: 'OpenCode chose this model of its own service. It may be free, and free models may use what you send to improve themselves.' },
+    unknown: 'Installed. Its free models need no account. Connect a provider to use others',
+    needs: 'Needs a model that you connect in OpenCode, or one of its free ones',
+    company: 'the company behind the model that you choose',
+    uses: 'https://opencode.ai/docs/zen#privacy',
+    credit: 'Some models cost money for each use. Free ones may use what you send to improve themselves.',
+    install: 'https://opencode.ai/docs',
+    get: { win32: 'npm install -g opencode-ai', other: 'curl -fsSL https://opencode.ai/install | bash' },
+    update: 'opencode upgrade',
+    signIn: 'Open a terminal and run "opencode auth login".',
+    ways: [{ name: 'Connect a provider', args: ['auth', 'login'], is: true }],
+    // It fetches its list first and says nothing meanwhile. Only letters and signs that mean nothing in a command.
+    hint: ['OpenCode now fetches its list of providers. That can take a few minutes.', 'Choose one there and follow its steps. For OpenCode itself, sign in at opencode.ai/auth,', 'make a key on that page and paste it here. Only OpenCode gets it, not NoaCG Creator.'],
+    during: 'Go on in the window that opened. Its list of providers can take a few minutes to come',
+    // Without any it may still have a model on this computer or a free one, so a no is never sure.
+    signedIn: { args: ['auth', 'list'], yes: /(^|\D)[1-9]\d* credentials?\b/i, no: /(?!)/ },
+    asks: 'makes graphics without asking, and searches the web where its model can. It asks before it opens a web page or a file outside this project. It cannot run commands here.',
+    unprotected: 'Keys that are set only for this computer, and not in OpenCode, are not passed on to it.',
+  },
 };
 
 /** The names of agents that Creator worked with once. Their chats are still there. */
@@ -150,8 +192,8 @@ export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|V
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. Of Grok all of it but the
- *  folder with its sign-in and what a company's network needs: its variables can hold whole settings, another sign-in or another server. */
-const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG|_?GROK_(?!(HOME|EXTRA_CA_BUNDLE)$)\w+)$/i;
+ *  folder with its sign-in and what a company's network needs, and all of OpenCode: such variables can hold whole settings, another sign-in or another server. */
+const INHERITED = /^(OPENCODE_\w+|NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG|_?GROK_(?!(HOME|EXTRA_CA_BUNDLE)$)\w+)$/i;
 
 /** Creator signs in to NoaCG Studio by itself, in a folder of its own. */
 let signIns = null;
@@ -159,12 +201,13 @@ export function keepSignInIn(folder) { signIns = folder; }
 export const ownSignIn = () => (signIns ? { NOACG_CREDENTIALS_DIR: signIns } : {});
 
 /** The environment for an agent, and the names (never the values) of the paid settings left out.
- *  @param {object|null} paid the agent that may use the person's own key */
-export function agentEnv(base = process.env, paid = null) {
+ *  @param {object|null} paid the agent that may use the person's own key
+ *  @param {object|null} agent the one that it is for, when that is known */
+export function agentEnv(base = process.env, paid = null, agent = null) {
   const env = {};
   const removed = [];
   for (const [name, value] of Object.entries(base)) {
-    if (PAID.test(name) && !paid?.keys?.test(name)) removed.push(name);
+    if ((PAID.test(name) && !paid?.keys?.test(name)) || agent?.without?.test(name)) removed.push(name);
     else if (!INHERITED.test(name) && !LIBRARY.test(name)) env[name] = value;
   }
   // Windows looks for a program in the folder where the agent works first, so a "git.exe" that came with
@@ -233,7 +276,7 @@ export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 
 
 function folders(env, home, windows) {
   const list = (env.PATH ?? env.Path ?? '').split(path.delimiter);
-  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin', '.grok/bin']) list.push(path.join(home, dir));
+  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin', '.grok/bin', '.opencode/bin']) list.push(path.join(home, dir));
   if (windows) {
     if (env.APPDATA) list.push(path.join(env.APPDATA, 'npm'));
     // The makers' own installers add their folders to the PATH, which a program that runs already does not hear of.
@@ -309,11 +352,61 @@ export function readLevels(agent, file, env = agentEnv().env, timeout = 30_000) 
 /** Without this its adapter trusts the folder, and Codex then runs what the settings in it name. */
 export const untrusted = (project) => ({ projects: Object.fromEntries([...new Set([project, fs.realpathSync.native(project)])].map((place) => [place, { trust_level: 'untrusted' }])) });
 
+/** The first time on a computer OpenCode installs parts of its own beside its settings, and nothing that it is sent
+ *  arrives meanwhile: a message hung for a minute and then failed (tried with 1.19.6).
+ *  @param {Record<string, string>} env what it was started with
+ *  @returns {'begins'|'goes on'|null} 'begins' while nothing came yet, as without the internet, and null when nothing is missing */
+export function installsParts(env, home = (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir()) {
+  const missing = [path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode'), path.join(home, '.opencode')].filter((folder) => {
+    // It leaves out a folder that is not there or that it may not change.
+    try { fs.accessSync(folder, fs.constants.W_OK); } catch { return false; }
+    // Both lists are written last. It installs again when either its parts or the list of them is gone.
+    try {
+      return !fs.existsSync(path.join(folder, 'node_modules', '.package-lock.json'))
+        || !JSON.parse(fs.readFileSync(path.join(folder, 'package-lock.json'), 'utf8')).packages[''].dependencies['@opencode-ai/plugin'];
+    } catch { return true; }
+  });
+  if (!missing.length) return null;
+  return missing.some((folder) => fs.existsSync(path.join(folder, 'node_modules'))) ? 'goes on' : 'begins';
+}
+
+/** OpenCode allows nearly everything unless its settings say otherwise. So it gets an agent that asks, with a name that is
+ *  new for each start: settings of the same name would be put together, and the person's could allow more. What is not
+ *  named here does not exist for it. That holds for commands too: it looks for the names of commands to know what to ask,
+ *  and a line without one, such as "> file", ran without a question (tried with 1.19.6).
+ *  @returns {{ mode: string, env: Record<string, string> }} */
+export function openCode() {
+  const mode = `noacg-${randomBytes(6).toString('hex')}`;
+  const permission = {
+    '*': 'deny',
+    read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask', 'mcp:*': 'deny' },
+    glob: 'allow', grep: 'allow', todowrite: 'allow', skill: 'allow', websearch: 'allow',
+    edit: 'ask', webfetch: 'ask', external_directory: 'ask', doom_loop: 'ask', noacg_noacg: 'ask',
+  };
+  return {
+    mode,
+    env: {
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        default_agent: mode,
+        // The title of a chat would be written by another model, which can be another company's.
+        agent: { [mode]: { mode: 'primary', description: 'NoaCG Creator', permission }, title: { disable: true } },
+        share: 'disabled', autoupdate: false, snapshot: false, lsp: false, formatter: false,
+      }),
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      // Plugins of the person's could answer questions, or use a plan where its company forbids that.
+      OPENCODE_PURE: '1',
+      // It opens a server on this computer, which anybody here could use without this.
+      OPENCODE_SERVER_PASSWORD: randomBytes(24).toString('hex'),
+    },
+  };
+}
+
 /** What to start for the connection. Codex is started by its adapter, which is
  *  told to use the person's own copy.
  *  @param {string} project the folder it will work in */
 export function launch(agent, file, project, env = agentEnv().env) {
-  if (!agent.adapter) return { ...startable(file, agent.args), env: agent.env ?? {}, notes: [] };
+  if (!agent.adapter) return { ...startable(file, agent.args), env: agent.env ?? {}, ...agent.ownMode?.(), notes: [] };
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
