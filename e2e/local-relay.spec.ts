@@ -470,6 +470,21 @@ test('the exported controller: a press just after something else turned TAKE doe
   await take.click();
   await expect(take).toContainText('TAKE OFF');
 
+  // So is Enter (#4988), which the browser turns into a click per repeat. Each new press of it counts.
+  await expect(take).toBeFocused();
+  for (const sent of ['stop', 'play', 'stop', 'play']) {
+    await ctl.waitForTimeout(500);
+    const pressed = program();
+    await ctl.keyboard.down('Enter');
+    await expect(take).toContainText(sent === 'play' ? 'TAKE OFF' : '⟳ TAKE');
+    // Past the double click's 0.4 s, then an odd number of repeats.
+    await ctl.waitForTimeout(500);
+    for (let n = 0; n < 3; n++) await ctl.keyboard.down('Enter');
+    await ctl.keyboard.up('Enter');
+    await ctl.waitForTimeout(300);
+    expect(rows.filter((r) => r.stream === 'program').slice(pressed).map((r) => (r.msg as { t: string }).t).filter((t) => t === 'play' || t === 'stop'), 'one hold, one press').toEqual([sent]);
+  }
+
   // A graphic that clears itself on PROGRAM turns the button too. This page's own Next that ends it does
   // not hold the next Take, though it goes off long after the press.
   type Frame = Window & { noacgMachine: { groups: { id: string; initial: string; defaultPath: string[]; transitions: object[] }[] }; noacgMachineState: () => object };

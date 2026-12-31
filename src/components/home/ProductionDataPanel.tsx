@@ -331,7 +331,7 @@ export default function ProductionDataPanel({
                 )}
                 <span className="pd-live-type">{Array.isArray(leaf.value) ? 'list' : typeof leaf.value}</span>
                 {typeof leaf.value === 'number' && (
-                  <span className="pd-live-step">
+                  <span className="pd-live-step" data-held-runs="">
                     <button
                       onClick={() => step(leaf.path, -1)}
                       data-testid={`data-down-${leaf.path}`}
@@ -469,7 +469,7 @@ function OverviewValue({ leaf, name, users, list, connected, edits }: { leaf: Da
         <ValueBox leaf={leaf} name={name} edits={edits} />
       )}
       {typeof leaf.value === 'number' ? (
-        <span className="pd-live-step">
+        <span className="pd-live-step" data-held-runs="">
           <button onClick={() => edits.step(leaf.path, -1)} aria-label={`${name} down`} data-testid="data-item-down">
             −
           </button>

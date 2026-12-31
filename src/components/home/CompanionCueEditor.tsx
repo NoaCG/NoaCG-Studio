@@ -142,7 +142,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
         </label>
       </div>
 
-      <div className="pd-companion-pages">
+      <div className="pd-companion-pages" data-held-runs="">
         <button type="button" aria-label="Previous page" disabled={shown <= 1} onClick={() => setShown(shown - 1)} data-testid="companion-previous">‹</button>
         <span data-testid="companion-page">{shown}{page ? ` · ${page.name}` : ''}</span>
         <button type="button" aria-label="Next page" disabled={!page || page.last} onClick={() => setShown(shown + 1)} data-testid="companion-next">›</button>
