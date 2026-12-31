@@ -1849,13 +1849,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const id of cueIds) newest(outs.cues, id, press);
   };
   /** One command of a press (`made`), an Out that leaves late: whether a Take pressed since has the graphic.
-   *  That Take's answer is waited for, 4 s at most: one that failed holds nothing, and the Out goes. */
+   *  That Take's answer is waited for, 4 s at most: one that failed holds nothing, and the Out goes. A newer Take
+   *  pressed while it waits is waited for in its turn (#4934). */
   const takenSince = async (graphic: string, made: number): Promise<boolean> => {
     if ((handTakes.get(graphic) ?? 0) <= made) return false;
-    let timer: unknown;
-    const limit = new Promise<void>((resolve) => { timer = io.setTimeout(resolve, RESEND_WINDOW_MS); });
-    await Promise.race([Promise.all(rule.outs(graphic)), limit]);
-    io.clearTimeout(timer);
+    for (let seen = made, newestTake = handTakes.get(graphic) ?? 0; newestTake > seen; newestTake = handTakes.get(graphic) ?? 0) {
+      seen = newestTake;
+      let timer: unknown;
+      const limit = new Promise<void>((resolve) => { timer = io.setTimeout(resolve, RESEND_WINDOW_MS); });
+      await Promise.race([Promise.all(rule.outs(graphic)), limit]);
+      io.clearTimeout(timer);
+    }
     return (handLanded.get(graphic) ?? 0) > made && onLayer(graphic) === lastTaken.get(graphic);
   };
   const takenAfter: GraphicVerbs['takenAfter'] = (graphic, made) => (handTakes.get(graphic) ?? 0) > made && takenSince(graphic, made);

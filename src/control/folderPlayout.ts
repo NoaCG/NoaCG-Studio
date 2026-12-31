@@ -598,7 +598,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       return;
     }
     // Its cue was taken again since: that press answers for itself (fix-4934.md F3).
-    if (run.stoppedBy !== undefined && (await p.takenAfter?.(m.graphic, run.stoppedBy)) && p.onLayer(m.graphic) === m.cue.id) return;
+    const holds = () => p.onLayer(m.graphic) === m.cue.id;
+    if (run.stoppedBy !== undefined && holds() && (await p.takenAfter?.(m.graphic, run.stoppedBy)) && holds()) return;
     // Another cue took the graphic meanwhile: it stays.
     const { goes, up, later } = await p.judgeOut(m.graphic, m.cue.id);
     if (!goes && up) stayed(p, run, leftOnNote(m.cue.label, m.graphic, p.cues.find((c) => c.id === up)?.label, later));

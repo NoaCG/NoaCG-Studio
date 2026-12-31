@@ -2573,3 +2573,19 @@ test('#4934: in a folder that can have members waiting each graphic still gets o
   const stops = w.server.rows.filter((row) => row.msg.t === 'stop').map((row) => [row.graphic, row.msg.ends?.of, !!row.msg.ends?.idle]);
   assert.deepEqual(stops.sort(), [['Bug', 'A', true], ['Hairline', 'A', false]]);
 });
+
+test('#4934: a step that sends its Outs in two goes no further when either was pressed again', async () => {
+  for (const again of ['One', 'Two']) {
+    const r = folderRig({ folders: [MANUAL], cues: [manualCues[0], manualCues[1], graphic('strap', 'M')] });
+    r.live({ One: 'g1', Two: 'g2' });
+    r.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'g2' } } }));
+    r.page.pressed = () => 1;
+    r.page.takenAfter = (g) => (g === 'Two' ? Promise.resolve(false) : false);
+    // Only the answer says so, whatever the marker says.
+    r.page.isUp = () => false;
+    r.page.stepOuts = () => async (batches) => ({ ...SENT, pressedAgain: batches.map((b) => b[0].graphic).filter((g) => g === again) });
+    await r.fp.step(MANUAL);
+    assert.ok(!r.log.some((l) => l.startsWith('graphic')), again);
+    assert.equal(r.notes.at(-1), 'STRAP was not taken: what it replaces was pressed again.');
+  }
+});
