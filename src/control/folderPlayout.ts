@@ -815,7 +815,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     clearMisses(members.map((c) => c.id));
     // The lights go back with the graphics, not after them.
     const outs = sendOuts(p, folder.id);
-    const notes = doubt.left.filter(({ cue }) => !isAlone(cue)).map(({ cue, graphic, other }) => `${cue.label} may be on air. ${leftOnNote(cue.label, graphic, p.cues.find((c) => c.id === other)?.label)}`);
+    const notes = doubt.left.filter(({ graphic }) => !alone.some((o) => p.graphicOf(o.cue) === graphic)).map(({ cue, graphic, other }) => `${cue.label} may be on air. ${leftOnNote(cue.label, graphic, p.cues.find((c) => c.id === other)?.label)}`);
     // An Out that found its clip already gone from its player (vMix), because the Take this press
     // stopped put another clip of the folder there: that run's late Out has the answer (#4697).
     const stopped = run?.stop === 'out' && members.some((c) => onVmix(p, c)) ? run : undefined;
@@ -863,7 +863,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (openTakes.length || alone.length) {
       p.note((waiting = `Out: ${p.folderName(folder)}. Waiting for its Take to end.`));
       notes.push(...(await late).flat());
-      for (const { ok, note, leftOn } of await aloneOff) if (note) (ok || leftOn ? asides : notes).push(note);
+      for (const { ok, note, leftOn } of await aloneOff) if (note) (ok || (leftOn && !members.some((c) => c.id === leftOn)) ? asides : notes).push(note);
       if (!session.alive()) return SILENT;
     }
     for (const [at, cue] of unmarked) if (!isEmptied(cue, at) && !alone.some((o) => o.at === at)) notes.push(`${cue.label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);

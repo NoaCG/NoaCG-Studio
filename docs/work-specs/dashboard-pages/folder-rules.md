@@ -43,7 +43,7 @@ The first line that fits. *A cue* here is a graphic or a cue on a playout server
 - A cue that is up by a press of its own counts, as in the row and the pin: Out takes the whole folder off. There is no second Take of a folder that is partly up.
 - A button is red only once a cue is heard up. The row turns red at the press, before the answer, as it does for a single cue.
 - "2 of 3" counts cues that can be on air. A light in the folder is not one of them, so two graphics and a light read "On air" once both graphics are up. The row says the same from now on; today it reads "2 OF 3 ON AIR" for good.
-- A Play through folder's failed Take is kept as missed, as an All together folder's is, so that its row and button say "Not taken". It is the whole folder's: a Take or an Out of any cue in it ends it.
+- A Play through folder's failed Take is kept as missed, as an All together folder's is, so that its row and button say "Not taken". It is the whole folder's: a Take of any cue in it ends it, and so does the folder's Out.
 - Take is refused for what the pin's Play is refused for (`folderPlayRefusal`), and says it. Out is never greyed.
 - Out of a folder from another page: this page knows of a run elsewhere only by what is up. Before anything is up its button says "Off air", and All out stops the run.
 

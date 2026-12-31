@@ -6357,6 +6357,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const playServer = async (cue: ShowCue, label: string) => {
     const r = await serverVerb(cue, 'take', label, { direct: true });
     if (r) setNote(r.note);
+    if (r?.ok) clearMisses([cue.id]);
     return r;
   };
 

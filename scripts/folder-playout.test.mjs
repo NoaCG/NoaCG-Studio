@@ -858,6 +858,9 @@ test('Out of a folder\'s button sends its cues\' own Outs only where the folder\
   // ELSE came up while it waited: nothing of the folder is up, so that is no failure.
   const left = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'ELSE is on Bug now.', leftOn: 'elsewhere' })]);
   assert.deepEqual(left, { ok: true, note: '✓ Out: Opening. ELSE is on Bug now.' });
+  // A cue of the folder came up there: that is not all of it off.
+  const inside = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'STRAP is on Bug now.', leftOn: 'strap' })]);
+  assert.equal(inside.ok, false);
   const told = await r.fp.out(TOGETHER, [own('bug', { ok: true, note: 'Out of BUG went, though its Take had no answer.' })]);
   assert.deepEqual(told, { ok: true, note: '✓ Out: Opening. Out of BUG went, though its Take had no answer.' });
   // An own Out that breaks is said, and stops nothing of the rest.
@@ -895,6 +898,9 @@ test('Out of a folder\'s button sends one Out for one graphic and one place, and
   table.live({ Table: 'elsewhere' });
   await table.fp.out(TOGETHER, pair.map((c) => own(c)));
   assert.deepEqual(outs, ['a']);
+  // The same with a Take of the second in doubt: the one Out speaks for the graphic.
+  table.page.owedTakes = () => ({ Table: { cue: 'b' } });
+  assert.deepEqual(await table.fp.out(TOGETHER, pair.map((c) => own(c))), { ok: true, note: '✓ Out: Opening' });
   // One clip in two cues, its file with no name on its own place and on the folder's.
   outs.length = 0;
   const clips = [cue('x1', 'vt', 'T'), cue('x2', 'vt', 'T')];
