@@ -6,7 +6,8 @@ The owner's ask of 2026-09-30 ([issue #796](https://github.com/NoaCG/NoaCG-Studi
 long-term solution for storing the library. On 2026-12-22 the owner agreed to the direction, asked to
 see the plan before it is built, and forwarded an outside review of the first version. This is the
 revised plan. The owner approved building it in this order the same day. Converting the owner's own
-browser first (step 3) is a separate question, still open: no library is converted before it is answered.
+browser first (step 3) was agreed on 2026-12-25 and done on 2026-12-28. Nobody else's library is converted before
+the owner agrees to it.
 
 **Goal.** Editing and operating stay smooth for every production, whatever the size of the library, the
 production or its images. The cost of an edit depends on what changed.
@@ -326,6 +327,22 @@ browser opts in with `noacg-library-format` in localStorage. For step 3:
 - **An edit to a team production never writes the personal list.** An independent review found that it could put back what
   another tab had just saved, once other edits had stopped bringing every record into shape.
 - Creating, deleting and moving productions, and a sync pull, still copy the list. AC-2 does not name them.
+
+### Step 3, the switch (#5262)
+
+`library_form` (migration 0210) answers an account which form its library should have, and `src/app/libraryForm.ts` follows
+it on Home. It lands off. The rules are in #5262. What the owner does by hand, and what it needs first:
+
+- **First** this change and the repairs of #5263 and #5265 have been live for a week, and a move there and back has worked on
+  the real site with a test account and in the real Safari.
+- **A test account:** the row `library_form` in `system_settings`, `{"form": "records", "share": 0, "accounts": ["<id>"]}`.
+- **A group:** the same with a larger `share`. A larger one adds accounts, a smaller one moves nobody back.
+- **Everybody back:** `{"form": "text"}`. It reaches a browser when its person next opens Home.
+- `library_form_results` counts how the moves went, per day.
+- **The site must never go back to a build from before 2026-12-22** (#3895) once anybody is stored by record.
+- Signed-out browsers are not asked yet. They come last, as a group of their own.
+- One stored value: Chrome 159 stored and read back 280 million characters of plain ASCII text (measured 2026-12-29), so the
+  ceiling above is an older Chrome's. A list that is refused as one text stays by record, whole.
 
 ## Not in this plan
 
