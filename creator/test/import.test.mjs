@@ -417,6 +417,12 @@ test('NoaCG’s own OGraf export opens as NoaCG’s, unless its script was chang
   assert.deepEqual(await opened(own(script)), { ours: ['pack'], others: [], note: undefined });
   assert.deepEqual((await opened(own(script.replaceAll('\n', '\r\n')))).ours, ['pack'], 'as Git can leave it on Windows');
   assert.deepEqual(await opened(own(`${script} // mine`)), { ours: [], others: ['strap.ograf.json'], note: undefined });
+  // Creator's file for OGraf calls the manifest after the graphic. In a project it has the name of its page again, and says which page that is.
+  const { 'strap/strap.ograf.json': said, ...rest } = own(script);
+  const named = { ...rest, 'strap/The strap.ograf.json': JSON.stringify({ ...JSON.parse(said), v_noacg: { ...JSON.parse(said).v_noacg, source: { html: 'strap.html' } } }), 'strap/notes.html': '<title>Notes</title>' };
+  assert.deepEqual((await opened(named)).ours, ['pack']);
+  const [{ files }] = (await readPackage(path.join(folder, 'pack.zip'))).graphics;
+  assert.deepEqual([...files.keys()].filter((name) => /\.(html|json)$/.test(name)).sort(), ['notes.html', 'strap.html', 'strap.ograf.json']);
   const tide = { 'tide/tide.ograf.json': JSON.stringify({ id: 'tide', name: 'Tide', main: 'main.mjs' }), 'tide/main.mjs': script };
   assert.deepEqual(await opened({ ...own(script), ...tide }), { ours: [], others: ['tide/tide.ograf.json'], note: 'Made with NoaCG, so open it in a ZIP of its own: strap.' });
 });

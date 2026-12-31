@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import JSZip from 'jszip';
-import { apart, makeZip } from '../src/zips.mjs';
+import { apart, makeZip, readable } from '../src/zips.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-zips-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -95,4 +95,27 @@ test('no graphic lands over the files of another, and one from elsewhere is said
   const it = page({ b: 'elsewhere' });
   await assert.rejects(makeZip(folders('a', 'b'), { open: it.open }), /made elsewhere/);
   assert.equal(it.closed, 1, 'also after a fault of the page');
+});
+
+test('for OGraf the manifest is called after the graphic, and what only live programs play is named', async () => {
+  assert.deepEqual(['Lower third', 'Goal', 'Goal!', 'Гол', 'Q1/Q2: 50%', '.hidden. ', 'con', '???', 'x'.repeat(200), 'می\u200cخواهم'].map((name) => readable(name, name === 'Goal' ? 'goal' : 'was')),
+    ['Lower third', null, 'Goal!', 'Гол', 'Q1 Q2 50', 'hidden', null, null, 'x'.repeat(60), 'می\u200cخواهم']);
+  const it = page();
+  const { bridge } = await it.open();
+  const exportPackage = async (template) => {
+    const zip = new JSZip();
+    const slug = template.of === 'a' ? 'lower_third' : 'clock';
+    zip.file(`${slug}/${slug}.ograf.json`, JSON.stringify({ supportsNonRealTime: template.of === 'a', v_noacg: { source: { html: `${slug}.html` } } }));
+    zip.file(`${slug}/README.md`, `Load \`${slug}.ograf.json\`.`);
+    zip.file(`${slug}/${slug}.html`, template.of);
+    return zip.generateAsync({ type: 'uint8array' });
+  };
+  const names = { a: 'Lower $& third', b: 'Clock' };
+  const open = async () => ({ bridge: { ...bridge, exportPackage, readPackage: async (_, fileName) => { const of = path.basename(fileName, '.zip'); return { imported: { template: { name: names[of], of, html: PAGE, resolution: { width: 1920, height: 1080 } } } }; } }, close: async () => {} });
+  const { bytes, live } = await makeZip(folders('a', 'b'), { open, ograf: true });
+  const files = await inside(bytes);
+  assert.deepEqual([Object.keys(files).sort(), live], [['clock/README.md', 'clock/clock.html', 'clock/clock.ograf.json', 'lower_third/Lower $& third.ograf.json', 'lower_third/README.md', 'lower_third/lower_third.html'], [1]]);
+  assert.equal(files['lower_third/README.md'], 'Load `Lower $& third.ograf.json`.');
+  const caspar = await makeZip(folders('a', 'b'), { open });
+  assert.deepEqual([Object.keys(await inside(caspar.bytes)).filter((name) => name.endsWith('.ograf.json')).sort(), caspar.live], [['clock/clock.ograf.json', 'lower_third/lower_third.ograf.json'], undefined]);
 });

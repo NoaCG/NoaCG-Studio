@@ -300,13 +300,20 @@ test('a dual package round-trips through the bridge and reports a stale generate
   expect(manifest.v_noacg).toMatchObject({ format: 'noacg-graphic', version: 1, type: 'scoreboard', source: { html: 'round_trip.html', css: 'css/template.css', js: 'js/template.js' } });
   expect(typeof manifest.v_noacg.sourceHash).toBe('string');
 
+  // As Creator's file for OGraf has it: the manifest is called after the graphic, for the person who reads it (#5280).
+  const manifestPath = names.find((n) => n.endsWith('.ograf.json'))!;
+  const renamed = await JSZip.loadAsync(Buffer.from(exported.base64, 'base64'));
+  renamed.remove(manifestPath);
+  renamed.file(manifestPath.replace('round_trip.ograf', 'Round trip.ograf'), await zip.file(manifestPath)!.async('string'));
+  const named = await renamed.generateAsync({ type: 'base64' });
+
   const readBack = await page.evaluate(async (base64) => {
     const bin = atob(base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const r = await window.noacgBridge.readPackage(bytes, 'round_trip.zip');
     return { kind: r.kind, name: r.imported?.template.name, description: r.imported?.template.settings.description, type: r.imported?.template.type, css: r.imported?.template.css, js: r.imported?.template.js, fields: r.imported?.template.fields.length, ografErrors: r.ograf?.errors, noacgType: r.ograf?.noacg?.type, stale: r.ograf?.stale, importStale: r.imported?.noacg?.stale };
-  }, exported.base64);
+  }, named);
   expect(readBack.kind).toBe('noacg');
   // The name given at scaffold lives in the SOURCES (<title>, the definition's description), so a
   // re-read package keeps its slug - otherwise `noacg validate` regenerates under the design's

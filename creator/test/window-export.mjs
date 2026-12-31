@@ -115,6 +115,16 @@ async function zips() {
   await window.click('#saved button:has-text("Stop")');
   await window.waitForSelector('#saved:has-text("Stopped. No file was written.")');
   assert.equal(fs.existsSync(stopped), false);
+  // What an editing program cannot play is named, and saved all the same.
+  const ograf = await saveAs('ograf.zip');
+  await window.click('#ograf');
+  await window.waitForSelector('#saved:has-text("Saved as ograf.zip")', { timeout: 90_000 });
+  const pack = await JSZip.loadAsync(fs.readFileSync(ograf));
+  const manifests = await Promise.all(Object.keys(pack.files).filter((name) => name.endsWith('.ograf.json')).map(async (file) => ({ ...JSON.parse(await pack.file(file).async('string')), file })));
+  assert.deepEqual(manifests.map(({ file }) => path.basename(file)).sort(), ['Strap upright.ograf.json', 'clock.ograf.json', 'score.ograf.json', 'strap.ograf.json']);
+  const said = (await window.innerText('#saved')).split('\n').find((line) => line.includes('DaVinci Resolve')) ?? '';
+  for (const { name, supportsNonRealTime } of manifests) assert.equal(said.includes(`“${name}”`), !supportsNonRealTime, name);
+  await see('7b saved as OGraf');
   await window.keyboard.press('Escape');
 }
 
