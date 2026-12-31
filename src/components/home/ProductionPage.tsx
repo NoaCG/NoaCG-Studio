@@ -6237,10 +6237,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return (kind === 'folder' ? takeBlockerFor(folder) : !cue || stepBlocker(cue)) ? null : { kind, id: folder.id, cueIds };
   };
   const cueById = (cueId: string) => cues.find((c) => c.id === cueId);
-  /** A name and a note are not sent, so writing one is no change. */
+  /** Names, a note, a shortcut and a colour are not sent, so writing one is no change. Nor is a vote's newest count. */
   const seenCue = (cue: ShowCue) => {
-    const { label: _label, note: _note, ...sent } = oscPending.current?.(cue.id)?.cue ?? cue;
-    return { ...sent, values: cueDraft.view(cue).values, item: playoutItemFor(cue), to: isControlCue(sent) ? show.oscDestinations : undefined };
+    const { label: _label, ownLabel: _own, note: _note, hotkey: _key, accentColor: _color, handOrdered: _order, ...sent } = oscPending.current?.(cue.id)?.cue ?? cue;
+    const live = followPart.get()[cue.id] ?? {};
+    return { ...sent, values: Object.fromEntries(Object.entries(cueDraft.view(cue).values).filter(([field]) => !(field in live))), item: playoutItemFor(cue), to: isControlCue(sent) ? show.oscDestinations : undefined };
   };
   const firstFacts = { cue: cueById, up: cueOnAirNow, seen: seenCue };
   const firstFolder = firstAsk && (firstAsk.kind === 'folder' || firstAsk.kind === 'step') ? folders.find((f) => f.id === firstAsk.id) : undefined;
@@ -6959,7 +6960,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const cue = cues.find((c) => c.id === cueId);
     if (cue && !compactCard.startOff && !cuePlayRefusal(cue) && !phoneHeldFor(cueGraphicName(cue) ?? '') && gateTake(cueTarget(cue, 'play')) === 'held') return;
     const passed = firstAsks.passed();
-    phoneVerbs.play(cueId, passed === null ? undefined : () => asking.current.key(cueId) === passed);
+    phoneVerbs.play(cueId, () => (asking.current.key(cueId) ?? null) === passed);
   };
   /** An Out on it. */
   const phoneOut = (graphic: string) => {

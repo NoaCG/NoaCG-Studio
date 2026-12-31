@@ -108,9 +108,12 @@ export function createFirstAsks() {
     },
     /** The key of the press that runs now, for a question that comes after this one. */
     passed: () => through,
-    /** Goes on with a press that passed here before another question. `key` null: it had nothing to ask. */
+    /** Goes on with a press that passed here before another question. `key` null: it had nothing to ask then. */
     resume: (io: FirstIo, key: string | null, now: FirstTarget | null, run: () => void) => {
-      if (key === null) return run();
+      if (key === null) {
+        if (asks.press(io, now) === 'go') run();
+        return;
+      }
       if (!now || firstKey(now, io) !== key) return io.note(CHANGED_ASKED);
       asks.let(key, run, CHANGED_ASKED);
     },
