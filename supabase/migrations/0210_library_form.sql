@@ -10,7 +10,7 @@ set statement_timeout = '30s';
 -- THE SWITCH is the row `library_form` in system_settings:
 --   {"form": "stay" | "records" | "text", "share": 0-100, "accounts": ["<account id>", ...]}
 --   stay     every library stays in the form it is in. Also: no row, or one that does not read.
---   records  the named accounts move, and `share` percent of all accounts. A larger share only adds to it.
+--   records  the named accounts move, and `share` percent of all accounts, a whole number. A larger share only adds to it.
 --   text     every account's library goes back, with all later edits.
 -- THIS FILE WRITES NO ROW, so it starts off.
 --
@@ -53,7 +53,7 @@ begin
   if v_row->>'form' = 'text' then return 'text'; end if;
   if v_row->>'form' is distinct from 'records' or jsonb_typeof(v_row->'share') is distinct from 'number' then return 'stay'; end if;
   v_share := (v_row->>'share')::numeric;
-  if v_share < 0 or v_share > 100 then return 'stay'; end if;
+  if v_share < 0 or v_share > 100 or v_share <> trunc(v_share) then return 'stay'; end if;
   if jsonb_typeof(v_row->'accounts') = 'array' and v_row->'accounts' ? v_me::text then return 'records'; end if;
   -- A number from 0 to 99 that is the account's own for good.
   if ('x' || substr(md5('library_form:' || v_me::text), 1, 7))::bit(28)::integer % 100 < v_share then return 'records'; end if;
@@ -85,7 +85,7 @@ begin
     for v_case in select * from (values
       ('"garbage"'::jsonb, 'stay'), ('null', 'stay'), ('[]', 'stay'), ('{"form": "other", "share": 100}', 'stay'),
       ('{"form": "stay", "share": 100}', 'stay'), ('{"form": "records"}', 'stay'), ('{"form": "records", "share": "100"}', 'stay'),
-      ('{"form": "records", "share": 101}', 'stay'), ('{"form": "records", "share": -1}', 'stay'),
+      ('{"form": "records", "share": 101}', 'stay'), ('{"form": "records", "share": -1}', 'stay'), ('{"form": "records", "share": 99.5}', 'stay'),
       ('{"form": "records", "share": 0}', 'stay'), ('{"form": "records", "share": 100}', 'records'),
       ('{"form": "records", "share": 0, "accounts": "00000000-0210-4000-8000-000000000001"}', 'stay'),
       ('{"form": "records", "share": 0, "accounts": ["00000000-0210-4000-8000-000000000001"]}', 'records'),

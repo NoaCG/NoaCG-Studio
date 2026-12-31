@@ -10,6 +10,7 @@ import { useAuthState } from '../auth/useAuthState';
 import { useTeamState } from '../teams/useTeamState';
 import ProductionPage from './ProductionPage';
 import type { DockSwitchHost } from './LiveDock';
+import { useProductionOpen } from './useProductionOpen';
 import './LiveDock.css';
 
 /** How long a switch waits for the old production's lease release to be answered. */
@@ -153,6 +154,8 @@ function AccountDock({ account }: { account: string }) {
 
   /** A switch under way: the old page is gone, and the next starts once its lease is let go. */
   const [leaving, setLeaving] = useState<DockChoice | null>(null);
+  // Also between two productions, and before the first.
+  useProductionOpen();
   useEffect(() => {
     if (!leaving) return;
     let live = true;

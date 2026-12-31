@@ -1794,7 +1794,8 @@ async function restoreRecords(target: IDBDatabase): Promise<void> {
 
 // ── One value per record, or one text (docs/work-specs/per-document-library-storage) ─────────────
 //
-// Nothing is converted unless this browser was asked: `libraryFormat` reads a choice no surface sets.
+// Nothing is converted unless it was asked for: by the server for an account (app/libraryForm.ts), or by
+// `libraryFormat`, a choice no surface sets.
 // Every build from this one on reads and writes both forms, whichever the library is in.
 
 const FORMAT_KEY = 'noacg-library-format';
@@ -1856,7 +1857,7 @@ export async function moveLibrary(form: LibraryForm, may: MayMove = () => true):
 /** What is stored, or what it was given, has no place in the other form. */
 class CannotMove extends Error {}
 const whyNot = (e: unknown): LibraryMove =>
-  e instanceof CannotMove || e instanceof SyntaxError ? 'cannot' : (e as Error | undefined)?.name === 'QuotaExceededError' ? 'no-room' : 'failed';
+  e instanceof CannotMove || e instanceof SyntaxError ? 'cannot' : isQuotaError(e) ? 'no-room' : 'failed';
 
 async function convertList(target: IDBDatabase, key: RecordKey, account: string | null, mayStill: () => Promise<boolean>): Promise<LibraryMove | null> {
   const storedKey = accountKey(key, account), text = mirror.get(key);

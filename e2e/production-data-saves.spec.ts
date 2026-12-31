@@ -49,6 +49,17 @@ async function countShowSaves(data: Page): Promise<void> {
 const showSaves = (data: Page) =>
   data.evaluate(() => (window as unknown as { __showSaves?: number }).__showSaves ?? 0);
 
+/** Store the library one record at a time. An open production holds that up, so each tab is on Home meanwhile. */
+async function storeByRecord(...tabs: Page[]): Promise<void> {
+  const at = tabs.map((tab) => new URL(tab.url()).hash);
+  for (const tab of tabs) {
+    await tab.evaluate(() => { window.location.hash = '#/home'; });
+    await expect(tab.getByTestId('home-page')).toBeVisible();
+  }
+  expect(await tabs[0].evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
+  for (const [i, tab] of tabs.entries()) await tab.evaluate((hash) => { window.location.hash = hash; }, at[i]);
+}
+
 /** A personal production with one generic table, on its Data tab. */
 async function genericTable(page: Page, name: string) {
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
@@ -134,7 +145,7 @@ test('a word typed as the page closes is kept while another tab is still reading
   const third = await page.context().newPage();
   await third.goto('/app#/home');
   await awaitDurableReady(third);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
+  await storeByRecord(page, data);
   await expect.poll(() => data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord())).toBe(true);
   await hold(page);
   await cell.fill('Full time');
@@ -179,7 +190,7 @@ test('a Pause pressed as the page closes is kept, in a library stored as text an
   };
   await press(true);
   await press(false);
-  expect(await data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
+  await storeByRecord(page, data);
   await press(true);
 });
 

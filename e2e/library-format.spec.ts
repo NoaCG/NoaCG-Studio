@@ -587,7 +587,7 @@ test('the library takes the form it was asked for on Home, there and back, and w
   await expect(other.getByTestId('production-page')).toHaveCount(0);
   await expect.poll(() => locks(other)).toBe(0);
   await follow(page);
-  expect(await byRecord(page)).toBe(true);
+  await expect.poll(() => byRecord(page)).toBe(true);
   expect(await library(page)).toBe(before);
   await expect.poll(() => byRecord(other)).toBe(true);
   await label(other, 'Friday', 0, 'By record');

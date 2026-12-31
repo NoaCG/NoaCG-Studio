@@ -79,7 +79,7 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
   return { ids, state, advance, join };
 }
 
-async function seed(page: Page, server = false) {
+async function seed(page: Page, server = false, byRecord = false) {
   await page.goto('/app#/home'); await expect(page.getByTestId('home-page')).toBeVisible();
   const ids = await page.evaluate(async server => {
     const m = await __noacgImport('/src/model/shows.ts'), { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
@@ -95,7 +95,10 @@ async function seed(page: Page, server = false) {
     if (!server) m.addFolderFromSelection(show.id, [cueIds[2]], 'Closing');
     return { show: show.id, other: other.id, cues: cueIds };
   }, server);
-  await settleDurableWrites(page); await page.goto(`/app#/production/${ids.show}`);
+  await settleDurableWrites(page);
+  // On Home: an open production holds the move up.
+  if (byRecord) expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
+  await page.goto(`/app#/production/${ids.show}`);
   await expect(page.getByTestId('production-page')).toBeVisible(); return ids;
 }
 const row = (page: Page, name: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.locator('.pd-cue-label strong', { hasText: new RegExp(`^${name}$`) }) });
@@ -173,8 +176,7 @@ test('typing across idle saves is one step, native text undo owns focus, and no 
 });
 
 test('text typed without a pause is stored while the typing goes on, the caret stays, and it is one step (#4629)', async ({ page }) => {
-  const ids = await seed(page), before = await snapshot(page, ids.show);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
+  const ids = await seed(page, false, true), before = await snapshot(page, ids.show);
   // What a crash would leave: the stored record itself, read past the page.
   const stored = () => page.evaluate(({ show, cue }) => new Promise<string>((resolve, reject) => {
     const open = indexedDB.open('noacg-studio');

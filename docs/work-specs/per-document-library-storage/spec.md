@@ -293,8 +293,8 @@ the localStorage fallback needed no change in `durableStore.ts`. For step 2:
 
 `src/model/recordStore.ts` is the stored form, one value per record and per design; `durableStore.ts` reads either
 form and writes the one it finds. The index of a list being there is what marks it as converted, so nothing else
-has to agree. `moveLibrary` converts there and back. No surface calls them: a
-browser opts in with `noacg-library-format` in localStorage. For step 3:
+has to agree. `moveLibrary` converts there and back. A browser opts in
+with `noacg-library-format` in localStorage, and since step 3 the server can ask an account's browsers. For step 3:
 
 - **Ten times the library is just over AC-2's limit** (about 9 ms, limit 8). The model's edit functions copy the list of
   records on every edit. Move them to one record at a time, or agree on another limit, before AC-2 is called met.
@@ -336,12 +336,13 @@ it on Home. It lands off. The rules are in #5262. What the owner does by hand, a
 - **First** this change and the repairs of #5263 and #5265 have been live for a week, and a move there and back has worked on
   the real site with a test account and in the real Safari.
 - **A test account:** the row `library_form` in `system_settings`, `{"form": "records", "share": 0, "accounts": ["<id>"]}`.
+  `share` is needed, as a whole number.
 - **A group:** the same with a larger `share`. A larger one adds accounts, a smaller one moves nobody back.
 - **Everybody back:** `{"form": "text"}`. It reaches a browser when its person next opens Home.
 - `library_form_results` counts how the moves went, per day.
 - **The site must never go back to a build from before 2026-12-22** (#3895) once anybody is stored by record.
 - Signed-out browsers are not asked yet. They come last, as a group of their own.
-- One stored value: Chrome 159 stored and read back 280 million characters of plain ASCII text (measured 2026-12-29), so the
+- One stored value: Chrome 159 stored and read back 280 million characters (measured 2026-12-29), so the
   ceiling above is an older Chrome's. A list that is refused as one text stays by record, whole.
 
 ## Not in this plan
