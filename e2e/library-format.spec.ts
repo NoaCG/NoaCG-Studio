@@ -402,7 +402,7 @@ test('a tab still on records that saves as it closes, after the library went bac
   };
   await after(await fresh(context));
   // The open tab follows, and writes everything back at the next visit.
-  await label(page, 'Friday', 1, 'Later');
+  await label(page, 'Friday', 1, 'Later', true);
   await settleDurableWrites(page);
   await after(page);
   await expect.poll(back).toBe(true);
