@@ -324,7 +324,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
             <button type="button" className="pd-strip-fold" onClick={() => remember({ folded: !state.folded })} data-testid="dashboard-fold">{state.folded ? 'Show rundown' : 'Hide rundown'}</button>
           </>
         )}
-        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
+        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); if (arranging) note(''); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
       </header>
       <div
         ref={drag.surface}

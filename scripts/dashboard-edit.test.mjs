@@ -233,6 +233,10 @@ test('a group of controls lands in one step, in the empty group it is aimed at o
   assert.equal(find(E.addGroupOf('p1', { name: 'Scores', points }, 'e', ids())(empty), 'e').name, 'Scores');
   // Aimed at one with buttons, it takes no place from them.
   assert.deepEqual(said(E.addGroupOf('p1', { name: 'Scores', points }, 'g1', ids())(BASE)), ['p1: g1[a b] g2[c] new3[new1 new2]', 'p2: g3[d]']);
+  assert.deepEqual(said(E.putGroup('p2', { name: 'Scores', points }, ids())(BASE)), ['p1: g1[a b] g2[c]', 'p2: g3[d] new3[new1 new2]']);
+  assert.deepEqual(said(E.putGroup(null, { name: 'Scores', points }, ids())([])), ['first: new3[new1 new2]'], 'a first page where there is none');
+  const filled = E.fillFromRundown(CUES.slice(0, 1), undefined, null, ids(), [{ name: 'Scores', points }]).edit([])[0].groups;
+  assert.deepEqual(filled.map((g) => [g.name, g.buttons.length]), [['Cues', 1], ['Scores', 2]]);
   assert.equal(E.addGroupOf('gone', { name: 'Scores', points }, null, ids())(BASE), null);
 });
 

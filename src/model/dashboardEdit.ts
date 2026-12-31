@@ -130,6 +130,11 @@ export const addGroupOf = (pageId: string, { name, points }: GroupOf, into: stri
     return { ...p, groups: empty ? p.groups.map((g) => (g === empty ? { ...g, name, buttons } : g)) : [...p.groups, { ...newGroup(newId(), name), buttons }] };
   });
 };
+/** The same onto the page `open` was, or the nearest, for a press away from the board; a first page where there is none. */
+export const putGroup = (open: string | null, group: GroupOf, newId: NewId): PagesEdit => (pages) => {
+  const page = nearestPage(pages, open, []);
+  return addGroupOf(page ?? FIRST_PAGE_ID, group, null, newId)(page ? pages : [{ id: FIRST_PAGE_ID, name: 'Page 1', groups: [] }]);
+};
 /** The button is for something else now. Its place, size and colour stay. */
 export const pointButton = (buttonId: string, point: ButtonPoint): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, { control: undefined, option: undefined, by: undefined, ...point })));

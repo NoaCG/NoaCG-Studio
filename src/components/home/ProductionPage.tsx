@@ -389,11 +389,12 @@ import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
-import Dashboard, { type BoardHandle } from './Dashboard';
+import Dashboard, { groupOfOffer, type BoardHandle } from './Dashboard';
 import { useDashboard } from './useDashboard';
 import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
-import { isBoardFolder, type PagesEdit } from '../../model/dashboardEdit';
+import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
+import { readDashboardView } from '../../model/dashboardView';
 import { editDashboardPages, setDashboard } from '../../model/shows';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
@@ -6892,6 +6893,19 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ...(compact ? { compact: compactCard } : {}),
     };
   };
+  /** The card's *Put on the dashboard* (quick-rules.md Q7): a group of its controls, on the page that was open last. */
+  const onBoards = new Set((show.dashboardPages ?? []).flatMap((p) => p.groups.flatMap((g) => g.buttons.filter((b) => b.kind === 'control').map((b) => b.target))));
+  const boardable = (graphic: string): (() => void) | undefined => {
+    const id = show.graphics.find((g) => g.name === graphic)?.id;
+    if (!dashboard || !show.dashboard || compact || !id || onBoards.has(id)) return undefined;
+    return () => {
+      const offer = quickOffers().find((o) => o.id === id);
+      if (!offer) return setNote(`${graphic} has no control that can be a button.`);
+      const { step, error } = editDashboard(putGroup(readDashboardView(show.id).page, groupOfOffer(offer), uuid));
+      const page = step?.now.find((p) => p.groups.some((g) => g.buttons.some((b) => b.target === id && b.kind === 'control')));
+      if (error || page) setNote(error ?? `✓ ${graphic} is on the dashboard, ${page!.name || 'Untitled page'}.`);
+    };
+  };
   const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
     // The phone and the dock show what was pinned.
     if (compact && !b.pinned) return [];
@@ -6943,7 +6957,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           },
         }
       : undefined;
-    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !compact, out, actions, card }];
+    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !compact, out, actions, card, onBoard: boardable(b.graphic) }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={pinCard} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls, judged as a pinned card judges whether to draw: pinning
