@@ -13,8 +13,11 @@ const { deviceSays } = await import('../src/control/deviceSays.ts');
 const pageOf = (page, name, ...texts) => ({ page, name, last: false, rows: 4, columns: 8, pictures: 'setting', buttons: texts.flatMap((text, column) => (text === null ? [] : [{ page, row: 0, column, text }])) });
 const A = '127.0.0.1:8000';
 
+const read = (pick, page, again = true) => pickRead(pick, page, again);
+const controls = (pick) => pickCues(pick, A).map(({ control }) => [control.name, control.pageName, control.anyName ?? false]);
+
 test('buttons of several pages make cues in the order they were chosen', () => {
-  let pick = pickRead(pickRead(NO_PICK, pageOf(1, 'Cameras', 'Wide', 'Close', '')), pageOf(2, 'Light', 'Red wash'));
+  let pick = read(read(NO_PICK, pageOf(1, 'Cameras', 'Wide', 'Close', '')), pageOf(2, 'Light', 'Red wash'));
   for (const key of ['2/0/0', '1/0/1', '1/0/2', '1/0/0', '1/0/0', '3/0/0']) pick = pickToggle(pick, key);
   assert.deepEqual(pickCues(pick, A).map(({ label, control: { page, column, name, pageName, address } }) => [label, page, column, name, pageName, address]), [
     ['Red wash', 2, 0, 'Red wash', 'Light', A],
@@ -24,15 +27,28 @@ test('buttons of several pages make cues in the order they were chosen', () => {
   assert.ok(pickCues(pick, A).every(({ control }) => !('anyName' in control)), 'their names are checked');
 });
 
-test('one whose words change while it is in view is checked by its place; one that goes is let go of', () => {
-  let pick = pickToggle(pickToggle(pickRead(NO_PICK, pageOf(1, 'Clock', '00:12', 'Start')), '1/0/0'), '1/0/1');
-  assert.deepEqual(pickChanging(pick), []);
-  pick = pickRead(pick, pageOf(1, 'Clock', '00:13', 'Start'));
-  pick = pickRead(pick, pageOf(1, 'Clock', '00:13', 'Start'));
-  assert.deepEqual(pickChanging(pick), ['00:13']);
-  assert.deepEqual(pickCues(pick, A).map(({ control }) => [control.name, control.anyName ?? false]), [['00:13', true], ['Start', false]]);
-  pick = pickRead(pick, pageOf(1, 'Clocks', '00:14', null));
-  assert.deepEqual(pickCues(pick, A).map(({ control }) => [control.name, control.pageName]), [['00:14', 'Clocks']]);
+test('one whose words go on changing while it is in view is checked by its place', () => {
+  const clock = (text) => pageOf(1, 'Clock', text, 'Start');
+  let pick = pickToggle(pickToggle(read(NO_PICK, clock('00:12'), false), '1/0/0'), '1/0/1');
+  pick = read(pick, clock('00:13'));
+  assert.deepEqual(pickChanging(pick), [], 'once may be somebody naming it');
+  pick = read(read(pick, clock('00:13')), clock('00:14'));
+  assert.deepEqual(pickChanging(pick), ['00:12']);
+  assert.deepEqual(controls(pick), [['00:12', 'Clock', true], ['Start', 'Clock', false]]);
+});
+
+test('a name that was put right, once or between two visits, stays checked', () => {
+  const wide = (text) => pageOf(1, 'Cameras', text);
+  let pick = read(NO_PICK, wide('Wdie'), false);
+  for (const text of ['Wied', 'Wide', 'Wide 1']) pick = read(pick, wide(text), false);
+  assert.deepEqual(controls(pickToggle(pick, '1/0/0')), [['Wide 1', 'Cameras', false]]);
+});
+
+test('what was chosen never becomes another button', () => {
+  const pick = pickToggle(read(NO_PICK, pageOf(2, 'Light', 'Red wash', 'Blue'), false), '2/0/0');
+  assert.deepEqual(controls(read(pick, pageOf(2, 'Light', 'Blue', 'Red wash'))), [['Red wash', 'Light', false]], 'swapped: its press is refused');
+  assert.deepEqual(controls(read(pick, pageOf(2, 'Audio', 'Mute'))), [], 'another page stands there');
+  assert.deepEqual(controls(read(pick, pageOf(2, 'Light', null, 'Blue'))), [], 'gone');
 });
 
 test('a button says what is wrong, else what Companion has on it where that is another name', () => {

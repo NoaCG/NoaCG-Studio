@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
-import { companionAddressProblem, type CompanionControlV1 } from '../../model/controlCue';
+import { companionAddressProblem, companionBesideBridge, type CompanionControlV1 } from '../../model/controlCue';
 import { NO_PICK, pickChanging, pickCues, pickRead, pickToggle, placeKey, type CompanionPick } from '../../control/companionPick';
 import { readCompanionPage, type PlayoutSettings } from '../../control/playoutLink';
 import type { CompanionPageWire } from '../../control/playoutProtocol';
@@ -33,15 +33,23 @@ export default function CompanionPicker({ settings, address: first, triggerRef, 
     if (problem) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let again = false;
     const look = async () => {
+      clearTimeout(timer);
+      if (document.visibilityState === 'hidden') return;
       const got = await readCompanionPage({ agentUrl, agentToken }, address, shown);
       if (!live) return;
       setRead('found' in got ? { page: got.found } : got);
-      if ('found' in got) setPick((now) => pickRead(now, got.found));
+      const before = again;
+      again = 'found' in got;
+      if ('found' in got) setPick((now) => pickRead(now, got.found, before));
+      clearTimeout(timer);
       timer = setTimeout(() => void look(), READ_EVERY_MS);
     };
+    const back = () => { again = false; void look(); };
+    document.addEventListener('visibilitychange', back);
     void look();
-    return () => { live = false; clearTimeout(timer); };
+    return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
   }, [address, shown, agentUrl, agentToken, problem]);
 
   const move = () => {
@@ -55,7 +63,7 @@ export default function CompanionPicker({ settings, address: first, triggerRef, 
     setAdding(true);
     if (await onAdd(pickCues(pick, address)).finally(() => setAdding(false))) onClose();
   };
-  const count = pick.chosen.length;
+  const count = pick.chosen.size;
   const changing = pickChanging(pick);
   const failed = problem ?? (read && 'detail' in read ? read.detail : null);
   return (
@@ -70,12 +78,12 @@ export default function CompanionPicker({ settings, address: first, triggerRef, 
           onKeyDown={(e) => { if (e.key === 'Enter') move(); }}
           spellCheck={false}
           aria-label="Companion's address"
-          title="127.0.0.1 is the computer NoaCG Bridge runs on."
           data-testid="companion-picker-address"
         />
       </div>
+      {companionBesideBridge(address) && <p className="hint">On the computer that NoaCG Bridge runs on.</p>}
       {failed ? <p className="status-bad" data-testid="companion-picker-error">{failed}</p> : !read && <p className="hint">Reading Companion…</p>}
-      {!failed && <CompanionGrid shown={shown} page={read && 'page' in read ? read.page : null} picked={(b) => pick.chosen.includes(placeKey(b))} onPage={setShown} onPick={(b) => setPick((now) => pickToggle(now, placeKey(b)))} />}
+      {!failed && <CompanionGrid shown={shown} page={read && 'page' in read ? read.page : null} picked={(b) => pick.chosen.has(placeKey(b))} onPage={setShown} onPick={(b) => setPick((now) => pickToggle(now, placeKey(b)))} />}
       {changing.length > 0 && <p className="hint" data-testid="companion-picker-changes">The text of {changing.join(', ')} changes by itself, so only {changing.length === 1 ? 'its place is' : 'their places are'} checked before a press.</p>}
       <div className="pd-picker-foot">
         <button type="button" className="primary" disabled={!count || adding || !!failed} onClick={() => void add()} data-testid="companion-picker-add">{count > 1 ? `Add ${count} buttons` : 'Add button'}</button>

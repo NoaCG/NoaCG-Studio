@@ -7,7 +7,7 @@
 .pd-views button:last-child { border-radius: 0 6px 6px 0; }
 .pd-views button[aria-pressed='true'],
 .pd-strip button[aria-pressed='true'],
-.pd-side button[aria-pressed='true']:not(.pd-swatch, .pd-picker-select) { background: #e8ecf3; border-color: #e8ecf3; color: #0b0d11; font-weight: 600; }
+.pd-side button[aria-pressed='true']:not(.pd-swatch, .pd-picker-select, .pd-companion-button) { background: #e8ecf3; border-color: #e8ecf3; color: #0b0d11; font-weight: 600; }
 /* A narrower header has one of the two, the view to go to, in the place of + New graphic (the rundown
    has that too): ■ All out is never what gives way. */
 @media (max-width: 1365px) {
@@ -163,6 +163,7 @@ p.pd-board-empty { margin: 0; }
 .pd-side-list button em { font-style: normal; color: var(--text-dim); white-space: nowrap; }
 .pd-side-new { position: relative; }
 .pd-side-new > .pd-picker { top: 0; }
+.pd-side-new .pd-companion-button { min-height: 0; font-size: 11px; }
 .pd-side-left { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
 .pd-side-left p { flex: 1; min-width: 0; margin: 0; }
 .pd-side-graphic { display: grid; gap: 5px; margin-bottom: 8px; }

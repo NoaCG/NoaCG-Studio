@@ -1415,15 +1415,18 @@ test('buttons of Companion are chosen over two pages, made together, and say wha
   await picker.getByRole('button', { name: 'Close' }).click();
   await picker.getByTestId('companion-next').click();
   await picker.getByRole('button', { name: '00:12' }).click();
-  fake.companionPages[1].buttons[0].text = '00:13';
-  await expect(picker.getByTestId('companion-picker-changes')).toContainText('00:13');
+  for (const text of ['00:13', '00:14']) {
+    fake.companionPages[1].buttons[0].text = text;
+    await expect(picker.getByRole('button', { name: text })).toBeVisible();
+  }
+  await expect(picker.getByTestId('companion-picker-changes')).toContainText('00:12');
   await picker.getByTestId('companion-previous').click();
   await picker.getByRole('button', { name: 'Wide' }).click();
   await expect(picker.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-pressed', 'true');
   await shot(page, 'companion-1-picker');
   await picker.getByTestId('companion-picker-add').click();
   await expect(picker).toHaveCount(0);
-  await expect(buttons).toHaveText([/Close/, /00:13/, /Wide/]);
+  await expect(buttons).toHaveText([/Close/, /00:12/, /Wide/]);
   expect(fake.companion, 'choosing presses nothing').toEqual([]);
   await page.getByTestId('dashboard-undo').click();
   await expect(buttons).toHaveCount(0);
@@ -1432,9 +1435,9 @@ test('buttons of Companion are chosen over two pages, made together, and say wha
   await page.getByTestId('dashboard-arrange').click();
 
   // ── Each presses its own place once; the clock's name is not asked about ──
-  fake.companionPages[1].buttons[0].text = '00:14';
-  await expect(button('00:13')).toContainText('00:14');
-  await button('00:13').click();
+  fake.companionPages[1].buttons[0].text = '00:15';
+  await expect(button('00:12')).toContainText('00:15');
+  await button('00:12').click();
   await expect.poll(() => fake.companion.map(({ page: p, row, column, name }) => [p, row, column, name])).toEqual([[2, 1, 0, undefined]]);
   await button('Wide').click();
   await expect(button('Wide')).toContainText('Sent');
@@ -1445,12 +1448,15 @@ test('buttons of Companion are chosen over two pages, made together, and say wha
   await expect(button('Close')).toContainText('Renamed');
   await shot(page, 'companion-2-renamed');
   await button('Close').click();
-  await expect(button('Close')).toContainText('Not sent');
+  await expect(button('Close')).toHaveAccessibleName('Close, Send, Not sent');
   expect(fake.companion).toHaveLength(2);
   const pages = fake.companionPages;
   fake.companionPages = [];
-  await expect(button('Wide')).toContainText('No Companion');
+  await expect(button('00:12')).toHaveAccessibleName('00:12, Send, No Companion');
+  await button('00:12').click();
+  await expect(button('00:12')).toContainText('Not sent');
   fake.companionPages = pages;
-  await expect(button('Wide')).not.toContainText('No Companion');
+  await expect(button('Wide')).toContainText('Sent');
+  expect(fake.companion, 'nothing was kept for later').toHaveLength(2);
   expect(errors).toEqual([]);
 });

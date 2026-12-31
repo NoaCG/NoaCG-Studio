@@ -1,48 +1,58 @@
 // PICKING BUTTONS OF COMPANION FOR A PAGE (docs/work-specs/dashboard-pages/companion-rules.md B2 and B3): what is chosen, in
-// what order, and which buttons' words were seen to change, over every reading of Companion's pages while the
-// picker is open. Pure: runs in Node (scripts/companion-pick.test.mjs).
+// what order, and which buttons' words are seen to change by themselves, over every reading of Companion's pages
+// while the picker is open. Pure: runs in Node (scripts/companion-pick.test.mjs).
 
 import type { CompanionControlV1 } from '../model/controlCue';
 import { buttonName } from './companionSend.ts';
 import type { CompanionPageWire, CompanionPlaceWire } from './playoutProtocol';
 
+/** So often its words must change in one view of its page: once is somebody who gives it another name. */
+const CHANGES_BY_ITSELF = 2;
+
 interface SeenButton extends CompanionPlaceWire {
   text: string;
   pageName: string;
-  /** Its words changed while it was in view. */
-  changes: boolean;
+  /** How often its words changed while it was looked at. */
+  changes: number;
 }
 
 export interface CompanionPick {
   seen: ReadonlyMap<string, SeenButton>;
-  /** In the order they were chosen. */
-  chosen: readonly string[];
+  /** The place, and what stood there when it was chosen: that is the button somebody means. In the order they were chosen. */
+  chosen: ReadonlyMap<string, SeenButton>;
 }
 
-export const NO_PICK: CompanionPick = { seen: new Map(), chosen: [] };
+export const NO_PICK: CompanionPick = { seen: new Map(), chosen: new Map() };
 export const placeKey = (b: CompanionPlaceWire): string => `${b.page}/${b.row}/${b.column}`;
 
-/** One reading of a page: its buttons as they are now. One that is gone is let go of. */
-export function pickRead(pick: CompanionPick, page: CompanionPageWire): CompanionPick {
+/** One reading of a page. `again`: it was in view since the reading before. A page with another name is another page,
+ *  so what was chosen on it is let go of, as is a button that is gone. */
+export function pickRead(pick: CompanionPick, page: CompanionPageWire, again: boolean): CompanionPick {
   const seen = new Map([...pick.seen].filter(([, b]) => b.page !== page.page));
   for (const { row, column, text } of page.buttons) {
     const place = { page: page.page, row, column };
-    const before = pick.seen.get(placeKey(place));
-    seen.set(placeKey(place), { ...place, text, pageName: page.name, changes: !!before && (before.changes || before.text !== text) });
+    const was = pick.seen.get(placeKey(place));
+    const before = was?.pageName === page.name ? was : undefined;
+    seen.set(placeKey(place), { ...place, text, pageName: page.name, changes: (before?.changes ?? 0) + (again && before && before.text !== text ? 1 : 0) });
   }
-  return { seen, chosen: pick.chosen.filter((key) => seen.has(key)) };
+  return { seen, chosen: new Map([...pick.chosen].filter(([key, b]) => seen.get(key)?.pageName === b.pageName)) };
 }
 
-export const pickToggle = (pick: CompanionPick, key: string): CompanionPick =>
-  ({ ...pick, chosen: pick.chosen.includes(key) ? pick.chosen.filter((k) => k !== key) : pick.seen.has(key) ? [...pick.chosen, key] : pick.chosen });
+export function pickToggle(pick: CompanionPick, key: string): CompanionPick {
+  const chosen = new Map(pick.chosen);
+  const now = pick.seen.get(key);
+  if (!chosen.delete(key) && now) chosen.set(key, now);
+  return { ...pick, chosen };
+}
 
-/** The chosen buttons whose words change by themselves, by name. */
-export const pickChanging = (pick: CompanionPick): string[] => pick.chosen.flatMap((key) => { const b = pick.seen.get(key)!; return b.changes ? [buttonName({ ...b, name: b.text })] : []; });
+const byItself = (pick: CompanionPick, key: string) => (pick.seen.get(key)?.changes ?? 0) >= CHANGES_BY_ITSELF;
+
+/** The chosen buttons whose words change by themselves, by the name they were chosen by. */
+export const pickChanging = (pick: CompanionPick): string[] => [...pick.chosen].flatMap(([key, b]) => (byItself(pick, key) ? [buttonName({ ...b, name: b.text })] : []));
 
 /** The cues of the chosen buttons. */
-export const pickCues = (pick: CompanionPick, address: string): { label: string; control: CompanionControlV1 }[] => pick.chosen.map((key) => {
-  const { text: name, changes, page, row, column, pageName } = pick.seen.get(key)!;
-  const control: CompanionControlV1 = { v: 1, kind: 'companion', address, page, row, column, name, pageName, ...(changes ? { anyName: true } : {}) };
+export const pickCues = (pick: CompanionPick, address: string): { label: string; control: CompanionControlV1 }[] => [...pick.chosen].map(([key, { text: name, page, row, column, pageName }]) => {
+  const control: CompanionControlV1 = { v: 1, kind: 'companion', address, page, row, column, name, pageName, ...(byItself(pick, key) ? { anyName: true } : {}) };
   const label = buttonName(control);
   return { label: name ? label : label.charAt(0).toUpperCase() + label.slice(1), control };
 });

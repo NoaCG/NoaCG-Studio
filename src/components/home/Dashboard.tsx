@@ -598,7 +598,7 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, chose
       data-offer={state.offer ?? undefined}
       data-testid="dashboard-button"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[`${asks && state.offer === 'take' && !onChoose ? 'Hold: ' : ''}${name || state.word}`, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && word && word !== 'Not sent' ? word : null, state.also].filter(Boolean).join(', ')}
+      aria-label={[`${asks && state.offer === 'take' && !onChoose ? 'Hold: ' : ''}${name || state.word}`, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name ? (state.look === 'off' ? state.under?.word : state.word) : null, state.also].filter(Boolean).join(', ')}
       title={why ?? state.also}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >

@@ -848,7 +848,13 @@ test('under a device\'s name: a warning before its own words, never instead of a
   assert.deepEqual(of({ shows: '00:12' }), ['off', 'take', '00:12']);
   assert.deepEqual(of({ shows: '00:12', warns }), ['off', 'take', 'Renamed']);
   assert.deepEqual(of({ warns, mark: mark('sent') }), ['off', 'take', 'Renamed']);
-  assert.equal(of({ shows: '00:12', mark: mark('sent') })[0], 'sent');
+  assert.equal(of({ shows: '00:12', mark: { ...mark('sent'), fresh: true } })[0], 'sent');
+  assert.equal(of({ mark: mark('sent') })[0], 'sent');
+  assert.deepEqual(of({ shows: '00:12', mark: mark('sent') }), ['off', 'take', '00:12'], 'a clock goes on being seen');
+  assert.deepEqual(of({ shows: '00:12', mark: mark('failed') }).slice(0, 1), ['sent']);
+  const fault = buttonState(lightOf({ warns: { word: 'Device fault', title: 'Broken.', goes: true }, mark: mark('sent') }));
+  assert.deepEqual([fault.look, fault.word.slice(0, 4), fault.under.title], ['sent', 'Sent', 'Broken.'], 'the press went, and the button says so');
+  assert.deepEqual(of({ warns: { word: 'Device fault', title: 'Broken.', goes: true } }), ['off', 'take', 'Device fault']);
   assert.deepEqual(of({ warns, mark: mark('uncertain') }), ['sent', 'take', 'No reply']);
   assert.deepEqual(of({ warns, mark: mark('refused') }), ['sent', 'take', 'Not sent']);
   assert.deepEqual(of({ warns, mark: mark('sending') }), ['sending', null, 'Sending']);

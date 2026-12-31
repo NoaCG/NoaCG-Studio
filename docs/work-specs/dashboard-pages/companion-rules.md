@@ -7,16 +7,16 @@ Step 4 in [the plan](spec.md). A press makes Companion move a camera, a mixer or
 **B1. A button of Companion is a cue with a button.** The same record, the same folder *Buttons* and the same mark *Only when pressed* as every new button ([N2 to N6](new-button-rules.md)). So Undo, *Ask first*, a folder, a Stream Deck and the rundown treat it as they treat the others.
 
 **B2. From Companion…** stands in Arrange's *New* where this computer has a paired Bridge, in place of *Companion cue*, which makes an empty one. It shows Companion's pages as they are, one at a time. A press chooses a button or lets go of it, and never presses it in Companion. Buttons of several pages can be chosen. *Add* makes them in the order they were chosen, as one write and one step to undo.
-- It says which Companion it reads. The address is that of the show's last Companion cue, `127.0.0.1:8000` at first, which is the computer the Bridge runs on. It can be changed there for the buttons that are made now. Changing it lets go of what was chosen.
-- While it is open it reads the page again every second and a half. An answer for a page or an address that is not shown any more is dropped.
-- A cue takes the name that the button had when *Add* was pressed. A button without text is named by its place.
+- It says which Companion it reads, and in words when that is the one on the Bridge's computer. The address is that of the show's last Companion cue, `127.0.0.1:8000` at first, which is the computer the Bridge runs on. It can be changed there for the buttons that are made now. Changing it lets go of what was chosen.
+- While it is open and its tab is in view it reads the page again every second and a half. An answer for a page or an address that is not shown any more is dropped.
+- What is chosen is the button that stood there then. The cue takes the name it had then, and a button that was renamed or swapped since is refused at its press, as any renamed one is. When the page has another name, another page stands there by now, so what was chosen on it is let go of, as is a button that is gone. A button without text is named by its place.
 
-**B3. A button whose words change by themselves**, such as a clock, would be refused by the name check. One whose words changed while it was in view is made with that check off, so its place and its page's name are checked. The picker says so before *Add*. One that changed later is refused, says *Renamed*, and its form has the tick for it.
+**B3. A button whose words change by themselves**, such as a clock, would be refused by the name check. One whose words changed twice or more in one view of its page is made with that check off, so its place and its page's name are checked. The picker says so before *Add*. Once is no proof: somebody may be giving it its right name. One that was not found out so is refused, says *Renamed*, and its form has the tick for it.
 
 **B4. What the button on the page says.** The name that it has in NoaCG. Under it, while nothing else is said:
 - *No Companion*, *No button*, *Renamed* or *Device fault*, from the look every three seconds that the rundown's row uses, with the reason as its tooltip. An OBS scene's button says the same of its scene.
 - Else the words Companion has on it now, where they are others than its name. They are Companion's and prove nothing about the device.
-- A press that is on its way or was not sent says that first. *Sent* gives way to a warning, not to Companion's words.
+- A press that is on its way or was not sent says that first. *Sent* gives way at once to a warning that a press does nothing, and to Companion's words after a moment. With a *Device fault* the press goes, so *Sent* stays, in the warning's colour: a second press of a switch would undo the first.
 Never red: red is for what NoaCG has on air.
 
 **B5. A warning never stops a press.** The last look may be old. The Bridge looks again at the press and refuses there.
@@ -30,7 +30,7 @@ Never red: red is for what NoaCG has on air.
 ## Failure cases to test
 
 1. Two buttons of two pages are chosen: two cues with their own places in the order they were chosen, one Undo takes both back, and nothing is pressed.
-2. The words change while the picker is open: made without the name check, and a press goes.
+2. The words change twice while the picker is open: made without the name check, and a press goes. They change once, or two buttons are swapped, or another page comes to stand there: the check stays, or the choice goes.
 3. A button is renamed or removed later: the warning, and a press that is refused with the reason and not repeated.
 4. Companion stops: *No Companion*, the press is tried and refused. It comes back: the words return by themselves.
 5. The address is changed while an answer for the old one is on its way: that answer is not shown.

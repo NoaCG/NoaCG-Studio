@@ -78,7 +78,7 @@ export interface DeviceFacts extends CommonFacts {
   /** What its last send from this page came to (oscMarks.ts). */
   mark?: OscMark;
   /** Why its Take may do nothing, from the last look at Companion or OBS (deviceSays.ts). It stops no press. */
-  warns?: { word: string; title: string };
+  warns?: { word: string; title: string; /** Companion presses its button all the same: that it went is said. */ goes?: true };
   /** What Companion has on its button now, where that is not the cue's name. */
   shows?: string;
 }
@@ -206,9 +206,12 @@ function deviceState({ owed, mark, warns, shows }: DeviceFacts, state: Say): But
   if (mark?.state === 'sending') return state(null, 'sending', 'Sending');
   if (owed) return state('out', 'owed', 'Out owed');
   const off = state('take', 'off', '');
-  if (warns && (mark?.which !== 'take' || mark.state === 'sent')) return { ...off, under: warns };
-  if (mark?.which !== 'take') return shows ? { ...off, under: { word: shows } } : off;
-  return state('take', 'sent', mark.state === 'sent' ? `Sent ${clockText(mark.at).slice(0, 5)}` : MARK_WORDS[mark.state]);
+  const over = mark?.which !== 'take' || mark.state === 'sent';
+  if (warns && over && !(warns.goes && mark?.which === 'take')) return { ...off, under: { word: warns.word, title: warns.title } };
+  // Its press has been seen to go: what Companion has on it now, such as a clock, says more.
+  if (mark?.which !== 'take' || (shows && over && !warns && !mark.fresh)) return shows ? { ...off, under: { word: shows } } : off;
+  const said = state('take', 'sent', mark.state === 'sent' ? `Sent ${clockText(mark.at).slice(0, 5)}` : MARK_WORDS[mark.state]);
+  return warns && over ? { ...said, under: { word: said.word, title: warns.title } } : said;
 }
 
 export interface ButtonPressIo {

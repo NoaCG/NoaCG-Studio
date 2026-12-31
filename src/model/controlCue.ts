@@ -446,6 +446,8 @@ export function midiMessage(control: MidiControlV1) {
 
 /** Where Companion listens on its own computer unless it was set up otherwise. */
 export const COMPANION_ADDRESS = '127.0.0.1:8000';
+/** Companion on the computer that NoaCG Bridge runs on: another one for each operator. */
+export const companionBesideBridge = (address: string): boolean => address.trim().split(':')[0] === COMPANION_ADDRESS.split(':')[0];
 
 /** A new Companion cue: no button picked yet. */
 export function emptyCompanionControl(address = COMPANION_ADDRESS): CompanionControlV1 {
