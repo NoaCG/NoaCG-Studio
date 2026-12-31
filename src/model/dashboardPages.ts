@@ -35,6 +35,10 @@ export interface DashboardButton {
   size?: DashboardSize;
 }
 
+/** What a button's state is kept by: what it points at, which other buttons of it share. One of a kind that this version
+ *  does not know is its own, so that it neither shows nor takes away the state of a cue it points at. */
+export const buttonKey = (b: Pick<DashboardButton, 'id' | 'kind' | 'target'>): string => (b.kind === 'cue' || b.kind === 'folder' ? b.target : b.id);
+
 export interface DashboardGroup {
   id: string;
   /** May be empty. */

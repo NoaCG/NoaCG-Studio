@@ -801,10 +801,13 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   // Another window moves the open page, then deletes it (case 8): it stays open, and then the nearest does.
   const other = await context.newPage();
   await other.goto('/app');
-  const elsewhere = (what: 'move' | 'delete') => other.evaluate(async (what) => {
+  const elsewhere = (what: 'move' | 'delete' | 'newer') => other.evaluate(async (what) => {
     const { editDashboardPages, loadShows } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows().find((s) => s.name === 'Friday Quiz')!;
-    editDashboardPages(show.id, (pages) => (what === 'move' ? [...pages].reverse() : pages.filter((p) => p.name !== 'Show')));
+    // As a later version may add them: another kind of button, around the button of the cue it also points at.
+    const newer = (id: string, target: string) => ({ id, kind: 'score', target }) as never;
+    if (what === 'newer') editDashboardPages(show.id, (pages) => pages.map((p) => ({ ...p, groups: p.groups.map((g) => ({ ...g, buttons: g.buttons.flatMap((b) => [newer(`${b.id}-before`, b.target), b, newer(`${b.id}-after`, b.target)]) })) })));
+    else editDashboardPages(show.id, (pages) => (what === 'move' ? [...pages].reverse() : pages.filter((p) => p.name !== 'Show')));
     await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
   }, what);
   await elsewhere('move');
@@ -829,6 +832,20 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(page.getByTestId('dashboard-button')).toHaveCount(buttons);
   await expect(quiz).toHaveAttribute('data-look', 'up');
   expect(await rowsNow(), 'turning it off and on sends nothing').toBe(sent);
+
+  // A newer version's button at the same cue sends nothing for it, and takes nothing from the cue's own (an open older tab).
+  await elsewhere('newer');
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(buttons * 3);
+  const newer = page.getByTestId('dashboard-button').filter({ hasText: 'Reload the page to use this button' });
+  await expect(newer).toHaveCount(buttons * 2);
+  for (const which of [newer.first(), newer.last()]) {
+    await which.click();
+    await expect(note).toHaveText('Reload the page to use this button.');
+  }
+  expect(await rowsNow(), 'a newer button sends nothing').toBe(sent);
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  await quiz.click();
+  await expect(quiz).toHaveAttribute('data-look', 'off');
   expect(errors).toEqual([]);
 });
 
