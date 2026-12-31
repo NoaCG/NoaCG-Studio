@@ -262,6 +262,21 @@ test('clicks', async ({ page }) => {
     await expect(page.getByTestId('home-page')).toBeVisible();
   }
   rows.push(report('Home card', home));
+
+  // A production opened from its card on Home, the first press of a page load included.
+  const opened: Press[] = [];
+  await page.goto('/app#/home/productions');
+  await page.reload();
+  for (let i = 0; i < Math.min(PRESSES, 8); i++) {
+    const open = page.getByTestId(`production-row-${fx.showId}`).getByTestId('open-production');
+    await open.waitFor();
+    await page.waitForTimeout(2_500 * Math.min(CPU, 3));
+    opened.push(await click(page, open));
+    await expect(take).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(2_500 * Math.min(CPU, 3));
+    await page.getByTestId('production-back').click();
+  }
+  rows.push(report('open a production', opened));
   await page.goto(production);
   console.log(save());
 });
