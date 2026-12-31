@@ -2,7 +2,7 @@
 // how two people's edits of it are merged.
 //
 // A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue,
-// a folder or one control of a graphic (quick-rules.md) and carries no values. The list is an arrangement:
+// a folder, one control of a graphic (quick-rules.md) or a table (list-rules.md) and carries no values. The list is an arrangement:
 // no output reads it, so it is no unpublished change (./publishedRecord.ts).
 //
 // THE MERGE works on the pages, the groups and the buttons rather than on whole pages, so two people can
@@ -26,15 +26,17 @@ export type DashboardColor = 'blue' | 'teal' | 'green' | 'purple' | 'sand' | 'wh
 
 export interface DashboardButton {
   id: string;
-  kind: 'cue' | 'folder' | 'control';
-  /** The cue's or the folder's id, or the pool graphic's that has the control. */
+  kind: 'cue' | 'folder' | 'control' | 'list';
+  /** The cue's or the folder's id, the pool graphic's that has the control, or the table's. */
   target: string;
   /** A graphic's control by its lasting id: `event:…`, `step:…`, `foreign:…` (control/panelActions.ts) or `next`. */
   control?: string;
-  /** One value of a choice. */
+  /** One value of a choice; of a list, the side of a two-sided graphic that it fills. */
   option?: string;
   /** How much one press of a figure moves it. Absent: 1. */
   by?: number;
+  /** The cues that a list fills. */
+  cues?: string[];
   /** Absent: the colour the cue has in the rundown. */
   color?: DashboardColor;
   /** Absent: as the group. */
@@ -42,10 +44,10 @@ export interface DashboardButton {
 }
 
 /** What a button is for. */
-export type ButtonPoint = Pick<DashboardButton, 'kind' | 'target' | 'control' | 'option' | 'by'>;
+export type ButtonPoint = Pick<DashboardButton, 'kind' | 'target' | 'control' | 'option' | 'by' | 'cues'>;
 
 /** One text for what a button is for: two buttons of one cue, or of one control, share it. Never its step: that moves the same figure. */
-export const pointKey = (b: ButtonPoint): string => (b.kind === 'control' ? [b.target, b.control ?? '', b.option ?? ''].join('\n') : b.target);
+export const pointKey = (b: ButtonPoint): string => (b.kind === 'control' ? [b.target, b.control ?? '', b.option ?? ''].join('\n') : b.kind === 'list' ? [b.target, b.option ?? '', ...(b.cues ?? [])].join('\n') : b.target);
 
 /** What a button's state is kept by: what it points at, which other buttons of it share. Any other kind is
  *  its own, so that it neither shows nor takes away the state of a cue it points at. */
@@ -113,7 +115,7 @@ const text = (value: unknown): string =>
 const same = (a: unknown, b: unknown): boolean => a === b || text(a) === text(b);
 
 /** What a button points at is one choice, in several members. */
-const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by'];
+const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by', 'cues'];
 
 /**
  * Merge our pages onto the saved ones, from the version both started from. `lost`: something we changed
