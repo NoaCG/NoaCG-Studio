@@ -188,7 +188,7 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
 }
 
 /** A normal browser keeps a page silent until somebody presses it (#5258). The press only unlocks the
- *  audio, as a prepare does after an interruption: a sound missed meanwhile is never played late, and a
+ *  audio, and the sound runtime does the rest, as after an interruption: a sound missed meanwhile is never played late, and a
  *  loop that belongs to what is on screen joins in once. OBS and CasparCG allow audio from the start,
  *  and there it does nothing. */
 const SOUND_PRESS_JS = `// ── Sound after a press ────────────────────────────────────────────────────
@@ -196,8 +196,8 @@ const SOUND_PRESS_JS = `// ── Sound after a press ────────�
 // a key on this page turns its sounds on from then on. OBS needs no press.
 (function () {
   function unlock() {
-    if (typeof noacgSoundPrepare !== 'function' || !noacgSoundContext || noacgSoundContext.state !== 'suspended') return;
-    noacgSoundPrepare().catch(function () {});
+    if (typeof noacgSoundContext === 'undefined' || !noacgSoundContext || noacgSoundContext.state !== 'suspended') return;
+    noacgSoundContext.resume().catch(function () {});
   }
   ['pointerdown', 'click', 'keydown'].forEach(function (type) { window.addEventListener(type, unlock, true); });
 })();`;

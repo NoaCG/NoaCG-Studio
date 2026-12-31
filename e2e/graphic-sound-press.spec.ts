@@ -56,16 +56,16 @@ const HARNESS = `
 `;
 
 /** The exported page of `graphic`, open in a browser that keeps it silent, with every sound start counted. */
-async function openExport(page: Page, graphic: string): Promise<Page> {
+async function openExport(page: Page, graphic: string, query = ''): Promise<Page> {
   await page.goto('/app');
   const html = await page.evaluate(`(async () => { ${HARNESS} return exported(${graphic}); })()`) as string;
   const out = await page.context().newPage();
   await out.addInitScript(`window.starts = []; const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function () { window.starts.push(this.loop ? 'loop' : 'shot'); return start.apply(this, arguments); };`);
   await routeOrigin(out, 'http://sound-press.local', relayServe(new Map([['graphic.html', html]])).serve);
-  await out.goto('http://sound-press.local/graphic.html');
-  await expect.poll(() => out.evaluate('window.noacgStepsPlayed'), { message: 'it plays by itself' }).toBe(1);
-  expect(await out.evaluate('noacgSoundStatus()')).toContain('blocked');
+  await out.goto(`http://sound-press.local/graphic.html${query}`);
+  if (!query) await expect.poll(() => out.evaluate('window.noacgStepsPlayed'), { message: 'it plays by itself' }).toBe(1);
+  await expect.poll(() => out.evaluate('noacgSoundStatus()')).toContain('blocked');
   expect(await out.evaluate('starts')).toEqual([]);
   return out;
 }
@@ -94,6 +94,27 @@ test('a press joins the loop that belongs to what is on screen, once (#5258)', a
   await expect.poll(() => out.evaluate('starts')).toEqual(['loop']);
   await out.mouse.click(200, 200); await settled(out);
   expect(await out.evaluate('starts')).toEqual(['loop']);
+});
+
+test('a press still turns the sounds on after the page was left and came back with Back (#5258)', async ({ page }) => {
+  const out = await openExport(page, 'tpl(linear())');
+  // Blocked, the resume that the return asks for stays unanswered until the press.
+  await out.evaluate(`for (const type of ['pagehide', 'pageshow']) window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }))`);
+  await settled(out);
+  expect(await out.evaluate('noacgSoundContext.state')).toBe('suspended');
+  await out.mouse.click(200, 200);
+  await expect.poll(() => out.evaluate('[noacgSoundStatus(), noacgSoundCached]')).toEqual([null, false]);
+  await out.evaluate('next()');
+  expect(await out.evaluate('starts')).toEqual(['shot']);
+});
+
+test('a page the controller runs is unlocked by a press too, and plays from its next cue (#5258)', async ({ page }) => {
+  const out = await openExport(page, 'tpl(linear())', '?stream=program');
+  await out.evaluate('play()'); expect(await out.evaluate('starts')).toEqual([]);
+  await out.mouse.click(200, 200);
+  await expect.poll(() => out.evaluate('noacgSoundStatus()')).toBeNull();
+  await settled(out); expect(await out.evaluate('starts')).toEqual([]);
+  await out.evaluate('next()'); expect(await out.evaluate('starts')).toEqual(['shot']);
 });
 
 test('an export opened again in Studio carries the press once, and a silent graphic not at all (#5258)', async ({ page }) => {
