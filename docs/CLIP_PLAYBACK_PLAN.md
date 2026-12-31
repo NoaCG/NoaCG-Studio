@@ -602,8 +602,8 @@ Additive in protocol v2 (`src/control/playoutProtocol.ts`, mirrored byte for byt
 - **Guards are tested to fail.** Each guard in §18 has a test that breaks it on purpose (a delayed
   reply, a refused command, a stale reading) and shows the guard catching it, as
   `e2e/AGENTS.md` asks of guards.
-- **Browsers**: Chrome, Edge and Firefox, the ones the Bridge supports (Safari cannot reach a local
-  Bridge, `BRIDGE.md` §1b). Container queries and the drag handle work in all three.
+- **Browsers**: Chrome, Edge and Firefox, the ones the Bridge supported then (Safari since: `BRIDGE.md`
+  §1e). Container queries and the drag handle work in all three.
 
 ## 11. Phases
 

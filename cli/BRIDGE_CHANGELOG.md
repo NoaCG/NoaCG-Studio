@@ -25,6 +25,9 @@ you, once a version has been out for three days. It is off until you turn it on.
 used, the Bridge checks that NoaCG made it. After this version you normally do not need to download
 NoaCG Bridge from the website again.
 
+NoaCG Bridge now works from Safari on a Mac. Pair opens a small window from the Bridge. Leave it open; you can
+minimise it. If you close it, the Playout settings and the production page offer it again.
+
 Out pressed just after your own Take on CasparCG no longer stops another person's clip. Before, for a
 second and a half after your Take, Out stopped whatever was on that layer. Now it does so only until the
 Bridge has seen your clip there, normally within half a second.

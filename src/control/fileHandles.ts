@@ -55,8 +55,8 @@ export function canPickFiles(): boolean {
   return typeof window !== 'undefined' && typeof (window as { showOpenFilePicker?: unknown }).showOpenFilePicker === 'function';
 }
 
-/** Where a file on this computer can be linked when this browser cannot do it. Safari does not reach
- *  NoaCG Bridge either (docs/BRIDGE.md), so it names only another browser. */
+/** Where a file on this computer can be linked when this browser cannot do it. NoaCG Bridge
+ *  has a file window only on Windows, where there is no Safari, so Safari is told of another browser. */
 export const whereFilesLink = (bridge: string): string => (isSafari() ? 'in Chrome or Edge' : `in Chrome or Edge, or ${bridge}`);
 
 /** Whether it can save one and go on reading it. */
