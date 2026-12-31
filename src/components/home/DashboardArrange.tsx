@@ -1,9 +1,10 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Show } from '../../model/shows';
-import type { DashboardColor, DashboardPage, DashboardSize } from '../../model/dashboardPages';
-import { isBoardCue, buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
+import type { DashboardButton, DashboardColor, DashboardPage, DashboardSize } from '../../model/dashboardPages';
+import { isBoardCue, isBoardFolder, buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { canAuthorAccount } from '../../model/durableStore';
 import { uuid } from '../../model/id';
+import { folderName } from '../../model/rundownRows';
 import { useDeferredEdits } from './useDeferredEdits';
 import { BUTTON_COLORS } from '../../control/buttonPress';
 
@@ -12,8 +13,8 @@ export type Chosen = { kind: 'group' | 'button'; id: string } | null;
 const SIZES: readonly (readonly [DashboardSize, string])[] = [['S', 'Small'], ['N', 'Normal'], ['L', 'Large']];
 
 /**
- * WHAT ARRANGE CHANGES, over the rundown's column: the chosen button or group, or else the cues that can
- * be added. Every press here is an edit of the pages; none is a command.
+ * WHAT ARRANGE CHANGES, over the rundown's column: the chosen button or group, or else the folders and cues
+ * that can be added. Every press here is an edit of the pages; none is a command.
  */
 export default function DashboardArrange({ show, pages, page, chosen, into, onInto, onChoose, onChange, onAdd, onEditCue }: {
   show: Show;
@@ -25,7 +26,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   onInto: (groupId: string) => void;
   onChoose: (chosen: Chosen) => void;
   onChange: (edit: PagesEdit) => boolean;
-  onAdd: (cueId: string) => void;
+  onAdd: (kind: DashboardButton['kind'], target: string) => void;
   onEditCue: (cueId: string) => void;
 }) {
   const [find, setFind] = useState('');
@@ -40,7 +41,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
     <aside className="pd-side" aria-label={title} data-testid={testid}>
       <header className="pd-side-head">
         <h2>{title}</h2>
-        {chosen && <button type="button" onClick={() => onChoose(null)} data-testid="arrange-back">← Back to cues</button>}
+        {chosen && <button type="button" onClick={() => onChoose(null)} data-testid="arrange-back">← Back to the list</button>}
       </header>
       {body}
     </aside>
@@ -75,7 +76,8 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   if (holder && button) {
     const at = holder.buttons.indexOf(button);
     const cue = show.cues?.find((c) => c.id === button.target);
-    return shell(cue?.label ?? 'Cue deleted', (
+    const folder = button.kind === 'folder' ? show.folders?.find((f) => f.id === button.target) : undefined;
+    return shell(cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : 'Cue deleted'), (
       <>
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
         <Part label="Size">
@@ -99,20 +101,27 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   const words = find.trim().toLowerCase();
   const usable = (show.cues ?? []).filter(isBoardCue);
   const shown = usable.filter((c) => c.label.toLowerCase().includes(words));
+  const folders = (show.folders ?? []).filter((f) => folderName(f).toLowerCase().includes(words));
   return shell('Add buttons', (
     <>
       <Part label="To">
         {page.groups.map((g, i) => <button key={g.id} type="button" aria-pressed={g.id === into} onClick={() => onInto(g.id)} data-testid="arrange-into">{nameOf(i)}</button>)}
       </Part>
-      <input className="pd-side-find" type="search" value={find} placeholder="Find" aria-label="Find a cue" onChange={(e) => setFind(e.target.value)} data-testid="arrange-find" />
+      <input className="pd-side-find" type="search" value={find} placeholder="Find" aria-label="Find a cue or a folder" onChange={(e) => setFind(e.target.value)} data-testid="arrange-find" />
       <div className="pd-side-list">
+        {folders.map((f) => (
+          <button key={f.id} type="button" onClick={() => onAdd('folder', f.id)} aria-label={isBoardFolder(f) ? `Add folder ${folderName(f)}${here.has(f.id) ? ', already on this page' : ''}` : `Folder ${folderName(f)}, one by one`} data-testid="arrange-add-folder">
+            <span>▤ {folderName(f)}</span>
+            <em aria-hidden="true">{isBoardFolder(f) ? `${here.has(f.id) ? '✓ ' : ''}+` : 'One by one'}</em>
+          </button>
+        ))}
         {shown.map((c) => (
-          <button key={c.id} type="button" onClick={() => onAdd(c.id)} aria-label={`Add ${c.label}${here.has(c.id) ? ', already on this page' : ''}`} data-testid="arrange-add">
+          <button key={c.id} type="button" onClick={() => onAdd('cue', c.id)} aria-label={`Add ${c.label}${here.has(c.id) ? ', already on this page' : ''}`} data-testid="arrange-add">
             <span>{c.label}</span>
             <em aria-hidden="true">{here.has(c.id) ? '✓ ' : ''}+</em>
           </button>
         ))}
-        {shown.length === 0 && <p>{usable.length === 0 ? 'No cues in the rundown yet.' : 'Nothing matches.'}</p>}
+        {shown.length + folders.length === 0 && <p>{usable.length === 0 ? 'No cues in the rundown yet.' : 'Nothing matches.'}</p>}
       </div>
     </>
   ), 'arrange-cues');

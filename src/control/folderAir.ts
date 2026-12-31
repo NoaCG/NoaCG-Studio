@@ -24,6 +24,8 @@ export interface FolderAir {
   mode: ShowFolder['mode'];
   /** Every cue of the folder, across the runs of a split one. */
   total: number;
+  /** Those that can be on air: a message to a device never is (D8), so no count of what is up names it. */
+  holds: number;
   /** Its cues on air now, in rundown order, by the same rule every row's ON AIR follows. */
   onAir: readonly string[];
   /** Of those, the graphics up on this page only, before the first publish (D12); absent when none. */
@@ -94,14 +96,14 @@ export function folderAir(input: FolderAirInput): Readonly<Record<string, Folder
         slot = slotAddress(live.slot);
       }
     }
-    // Control cues never hold air, so they do not count against a together folder's tally (D8).
-    const lit = !onAir.length ? 'off' : mode === 'together' && onAir.length < members.filter((c) => !isControlCue(c)).length ? 'partial' : 'on';
+    const holds = members.filter((c) => !isControlCue(c)).length;
+    const lit = !onAir.length ? 'off' : mode === 'together' && onAir.length < holds ? 'partial' : 'on';
     const ids = new Set(members.map((c) => c.id));
     const stopped = mode === 'through' && input.ownership.unidentified.some((u) => u.sequenceStopped && !!u.cueId && ids.has(u.cueId));
     const upHere = input.graphicsAir === false ? onAir.filter(isGraphicCue).length : 0;
     const offProgram = onAir.filter((c) => isServerCue(c) && input.ownership.onAir[c.sourceId]?.offProgram).map((c) => c.id);
     const unsure = onAir.filter((c) => isServerCue(c) && !ografSure(input.ownership.onAir[c.sourceId])).map((c) => c.id);
-    out[folder.id] = { mode, total: members.length, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), ...(unsure.length ? { unsure } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
+    out[folder.id] = { mode, total: members.length, holds, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), ...(unsure.length ? { unsure } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
   }
   return out;
 }
@@ -135,7 +137,7 @@ function airWords(air: FolderAir | undefined, missed: number): FolderWords | nul
   const local = Math.min(air.upHere ?? 0, up);
   const here = `${cues(local)} up on this page only: the production is not published.`;
   if (local === up) {
-    const tag = air.mode === 'together' && up < air.total ? `${up} OF ${air.total} UP` : air.mode === 'manual' ? `${up} UP` : 'UP';
+    const tag = air.mode === 'together' && up < air.holds ? `${up} OF ${air.holds} UP` : air.mode === 'manual' ? `${up} UP` : 'UP';
     return { tag, tone: 'up', title: here };
   }
   const offHere = `${cues(off)} up in an OBS scene that is not on program.`;
@@ -160,8 +162,14 @@ function onAirWords(air: FolderAir, up: number): { tag: string; tone: 'air' | 'p
     return { tag: 'ON AIR', tone: 'air', title };
   }
   if (air.mode === 'manual') return { tag: `${up} ON AIR`, tone: 'air', title: `${cues(up)} of this folder ${up === 1 ? 'is' : 'are'} on air. Out takes ${up === 1 ? 'it' : 'them'} off.` };
-  if (up < air.total) return { tag: `${up} OF ${air.total} ON AIR`, tone: 'part', title: `${up} of the ${cues(air.total)} of this folder ${up === 1 ? 'is' : 'are'} on air. Out takes ${up === 1 ? 'it' : 'them'} off.` };
-  return { tag: 'ON AIR', tone: 'air', title: `All ${cues(air.total)} of this folder are on air.` };
+  if (up < air.holds) return { tag: `${up} OF ${air.holds} ON AIR`, tone: 'part', title: `${up} of the ${cues(air.holds)} of this folder ${up === 1 ? 'is' : 'are'} on air. Out takes ${up === 1 ? 'it' : 'them'} off.` };
+  return { tag: 'ON AIR', tone: 'air', title: `All ${cues(air.holds)} of this folder are on air.` };
+}
+
+/** `2 of 3` while only a part of an All-together folder is on air, else null: the row's count, for its pin and its
+ *  dashboard button (docs/work-specs/dashboard-pages/folder-rules.md F3 and F8). `up`: how many surely are. */
+export function partOnAir(air: FolderAir, up = air.onAir.length - (air.upHere ?? 0) - (air.offProgram?.length ?? 0) - (air.unsure?.length ?? 0)): string | null {
+  return air.mode === 'together' && up > 0 && up < air.holds ? `${up} of ${air.holds}` : null;
 }
 
 /** One cue of a folder as its panel lists it (data-sources C6, AC-16). */

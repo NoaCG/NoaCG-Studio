@@ -654,7 +654,7 @@ test('a show runs from pages of buttons: each press sends what its button said, 
 // The Bridge is pretended (e2e/_fakeBridge.ts): what is asserted is the button's word against what the
 // server plays, and each command that went.
 
-test('clips and lights run from buttons: the wrong clip is stopped while it opens, an owed light goes back, and nothing reads off air that may be on (clip-rules C2 to C4)', async ({ page }) => {
+test('clips and lights run from buttons: the wrong clip is stopped while it opens, an owed light goes back, and nothing reads off air that may be on; a whole folder runs from one (clip-rules C2 to C4, folder-rules F3)', async ({ page }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
   await seedSettings(page);
@@ -676,6 +676,14 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
     const cues = m.loadShows().find((x) => x.id === show.id)!.cues!;
     const { folderId } = m.addFolderFromSelection(show.id, cues.slice(2, 4).map((c) => c.id), 'Run');
     m.setFolderMode(show.id, folderId!, 'through');
+    // All together: two clips on layers of their own, and a light that waits.
+    for (const [name, layer] of [['ECHO', 30], ['FOXTROT', 31]] as const) m.addPlayoutItem(show.id, { adapter: 'casparcg', kind: 'media', channel: 2, layer, name, mediaKind: 'movie', frames: 5000, fps: 25 } as never);
+    const { cueId: late } = m.addOscCue(show.id, 'desk');
+    m.setCueControl(show.id, late!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/late', args: [] });
+    m.updateShowCueChecked(show.id, late!, { label: 'Late light' });
+    const made = m.addFolderFromSelection(show.id, m.loadShows().find((x) => x.id === show.id)!.cues!.slice(-3).map((c) => c.id), 'Opening');
+    m.setFolderMode(show.id, made.folderId!, 'together');
+    m.setCueDelay(show.id, late!, 4000);
     await commitDurableWrites();
     return show.id;
   });
@@ -687,7 +695,7 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
   const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
   const settle = () => page.waitForTimeout(800);
   const [alpha, bravo, charlie, lights] = ['ALPHA', 'BRAVO', 'CHARLIE', 'OSC cue'].map(button);
-  await expect(page.getByTestId('dashboard-button')).toHaveCount(5);
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(10);
   await expect(page.getByTestId('dashboard-group-name').or(page.getByText('Run', { exact: true })).first()).toBeVisible();
   await expect(alpha).toHaveAttribute('data-look', 'off');
   await shot(page, 'clips-1-filled');
@@ -725,14 +733,63 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
   await settle();
   await charlie.click();
   await expect(charlie).toHaveAttribute('data-look', 'off');
-  await page.getByTestId('select-folder').click();
-  await page.getByTestId('verb-take').click();
+  await settle();
+  const [run, opening, echo] = ['Run', 'Opening', 'ECHO'].map((name) => button(name));
+  await run.click();
+  await expect(run).toHaveAttribute('data-look', 'air');
   await expect(charlie).toContainText('Folder on air');
   await expect(charlie).toHaveAccessibleName(/Out takes the folder Run off/);
   await shot(page, 'clips-4-folder');
   await settle();
   await charlie.click();
   await expect(charlie).toHaveAttribute('data-look', 'off');
+
+  await expect(run).toHaveAttribute('data-look', 'off');
+
+  // FOLDERS (folder-rules.md). A part of one is up: its button counts as its row does (case 14), and Out takes it off.
+  const openingRow = page.locator('.pd-folder').filter({ hasText: 'Opening' });
+  await echo.click();
+  await expect(opening).toContainText('1 of 2 on air');
+  await expect(openingRow.getByTestId('folder-air')).toHaveText('1 OF 2 ON AIR');
+  await shot(page, 'folders-1-part');
+  await settle();
+  await opening.click();
+  await expect(echo).toHaveAttribute('data-look', 'off');
+  await expect(opening).toHaveAttribute('data-look', 'off');
+  await settle();
+  // A double click is one Take. Out in the middle of its delays: the light that waits is never sent.
+  let from = fake.actions.length;
+  await opening.dblclick();
+  await expect(opening).toHaveText(/^OpeningOn air$/);
+  await expect(openingRow.getByTestId('folder-air')).toHaveText('ON AIR');
+  await settle();
+  await opening.click();
+  await expect(opening).toHaveAttribute('data-look', 'off');
+  expect(sent().slice(from).sort()).toEqual(['out ECHO', 'out FOXTROT', 'take ECHO', 'take FOXTROT']);
+  await page.waitForTimeout(4_500);
+  expect(fake.osc.map((o) => o.address)).toEqual(['/red', '/white']);
+  // The list offers folders too, and says why one that plays one by one is none.
+  from = fake.actions.length;
+  await evaluateInPage(page, async (show) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.setFolderMode(show, m.loadShows().find((x) => x.id === show)!.folders!.find((f) => f.name === 'Run')!.id, 'manual');
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, id);
+  await page.getByTestId('dashboard-arrange').click();
+  const listed = page.getByTestId('arrange-add-folder');
+  await expect(listed).toHaveCount(2);
+  await expect(listed.first()).toContainText('One by one');
+  await listed.first().click();
+  await expect(page.getByTestId('production-note')).toContainText('Add its cues instead');
+  await listed.last().click();
+  await expect(opening).toHaveCount(2);
+  await shot(page, 'folders-2-list');
+  await page.getByTestId('dashboard-undo').click();
+  await expect(opening).toHaveCount(1);
+  await page.getByTestId('dashboard-arrange').click();
+  await run.click();
+  await expect(page.getByTestId('production-note')).toContainText('plays one by one now');
+  expect(fake.actions.length, 'arranging and a refused press send nothing').toBe(from);
 
   // A reload while a clip is on: no word of it until the server has said, then its own button is red.
   await alpha.click();
