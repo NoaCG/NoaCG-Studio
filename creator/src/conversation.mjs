@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { graphicsIn } from './check.mjs';
 import { doing, explain } from './explain.mjs';
 import { FORMATS, isForeign, strangerOf } from './elsewhere.mjs';
@@ -36,7 +37,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Export" in this window. The noacg command is not signed in here on purpose, so do not try to.
-- The way to air, when the person needs it: "Export" at the top of this window, there "NoaCG", sign in, name the production, then "Open ... in Playout" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated in the same place. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
+- The way to air, when the person needs it: "Export" at the top of this window, there "NoaCG Playout", sign in, name the production, then "Open ... in Playout" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated in the same place. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
 - You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it.
 - A picture goes into a graphic with the "picture" command of the "noacg" tool, one of the person too: a large one gets smaller by it. One from an image model has the shape of the place that it fills, and never holds words, names or numbers: those are fields that stand live on top of it, easy to read also when another picture is behind them. A picture that can change during the show is a field of the type "filelist" with the "assetfolder" "./images/" and the "extension" "", so that the person picks one of the graphic's pictures under "Controls". For several topics make one graphic that holds a picture for each, all in one style, and give each topic a row of its own in "rundown.json" with its texts and its picture, such as "images/economy.webp". A picture that needs a source, such as the name of a photographer, gets a small field for it that shows nothing while it is empty.
 - When you cannot make the picture that is asked for, because your program has no image model or its limit is used up, make the graphic with a background that you draw in it, say plainly that this is a drawing and why, and that the person can add a picture of their own with the plus button beside the message.
@@ -58,7 +59,7 @@ const FIRST_ELSEWHERE = `You work in NoaCG Creator, a window for people who make
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
 - The person tries a graphic with the buttons under its picture: Play, Update, Continue and Stop. Call them that. This window saves a graphic as a ZIP in the format that it came in, with "Export".
-- When the person asks for a new graphic instead of a change, say that the plus button in the corner of the picture opens an empty canvas for it.
+- When the person asks for a new graphic instead of a change, say that the plus button after the last small picture opens an empty canvas for it.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -153,6 +154,16 @@ const changedIn = (step, graphics, known) => graphicsWith(step ? [...step.added,
 const LISTED = `From Creator: this is the person's answer to the running order that you wrote. Change "${RUNDOWN}" first when the answer asks for that. Then make every graphic of it now, without ending your turn before that and without asking about the list again.`;
 const RIGHT = 'The list is right. Make all of them.';
 
+/** How a message comes to its end. After every other end it is unfinished. */
+const ENDS = ['end_turn', 'stopped', 'refused', 'refusal', 'cancelled'];
+/** What the button under an unfinished answer sends. */
+export const GO_ON = 'Go on with it.';
+/** Goes with an unfinished message that a person sends again in a new chat. */
+const AGAIN = (said) => [
+  'From Creator: the person asked for this in an earlier chat, which you do not know, and it was not finished. What was made of it by then can still be in the project. Look at the files first, go on from there, and make only what is missing.',
+  said?.length && `The person answered these questions then:\n${said.map(({ question, answer }) => `- ${question} ${answer}`).join('\n')}`,
+].filter(Boolean).join('\n');
+
 /** Goes with a message that is sent from an empty canvas, while the project has other graphics. */
 const ANOTHER = 'From Creator: the person opened an empty canvas for this message. Make what it asks for as a new graphic, in a folder of its own, and leave the other graphics as they are unless the message asks for a change of them.';
 /** Goes with the others of a project with several graphics. */
@@ -193,8 +204,9 @@ export class Conversation {
   #questions = [];
   #looks = null;
   /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
-   *  `from` the files, by name, that a graphic began with. */
+   *  `through` what it was done with, `from` the files, by name, that a graphic began with. */
   #newest = null;
+  #formed = [];
   #bare;
   #byHand;
   /** Whether a running order was there at some time in this message. */
@@ -217,6 +229,8 @@ export class Conversation {
   /** The graphics that an agent had changed when Creator was closed in the middle of it. */
   interrupted = [];
   #saving = Promise.resolve();
+  /** The disk did not take the last of what was said. */
+  #unsaved = false;
   #soon = null;
   #running = Promise.resolve();
   /** Ends the wait for an agent that is still starting. */
@@ -232,6 +246,7 @@ export class Conversation {
    * @param {Record<string, { id: string, tree: string }>} options.sessions each agent's own conversation, and the project as that agent last knew it
    * @param {(sessions: object) => Promise<void>} options.remember keeps `sessions`
    * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
+   * @param {(agent: string, session: { models: object, levels: object|null }) => void} [options.onLevels] hears how long the model of now can think
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
    * @param {(agent: object) => boolean|'gone'} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses, or the chosen key is gone
    * @param {(agent: object) => string|undefined} [options.pays] what the person chose for it, here or in another project
@@ -245,14 +260,16 @@ export class Conversation {
    * @param {() => { names: string[], elsewhere: Record<string, object> }} [options.known] the graphics by their folders, and those that were made elsewhere
    * @param {(name: string) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now, for the agent
    * @param {() => Promise<{ rules: string[], agreed: boolean }|null>} [options.house] the project's house rules as they are now
+   * @param {object[]} [options.unkept] what was said, when the disk did not take it as the project was closed
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, onChange = () => {} }) {
-    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
+    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
     this.#bare = new Set(bare);
     this.#byHand = byHand;
     this.#looks = new Looks(project);
-    try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
+    this.#unsaved = Boolean(unkept);
+    try { this.entries = unkept ?? JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
   }
 
@@ -322,17 +339,23 @@ export class Conversation {
    *  @param {boolean} [about.fresh] it is for a new graphic, on an empty canvas
    *  @param {string} [about.on] the folder of the graphic on the picture
    *  @param {string|(() => string | undefined)} [about.model] one of the agent's own, when it is known, or a function that names it once the agent has started
+   *  @param {(now: { model: string, levels: object, moved: boolean, begins: boolean }) => string | undefined} [about.level] how long it
+   *   thinks, once its model is set. `moved`: the model was changed for this message. `begins`: this agent has no conversation yet
    *  @param {boolean} [about.auto] the agent reviews its own steps, instead of asking about each
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
    *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
    *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
+   *  @param {{ said: { question: string, answer: string }[] }} [about.again] it was not finished in an earlier chat
+   *  @param {string|null} [about.look] what the show looks like, for a new graphic and for an agent that is new here
+   *  @param {string} [about.id] of its entry, and `about.kept` hears that this one is on the disk
    *  @param {boolean} [about.halted] Stop was pressed already
    *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not
    *  @returns {Promise<false | void>} false when the project was closed before it could begin */
   send(agent, text, about = {}) { return this.#run(async (halted) => (this.#closed ? false : this.#send(agent, text, { ...about, halted: about.halted || halted }))); }
 
-  /** Starts the agent without a message, to hear which models it offers. */
-  async prepare(agent, auto) {
+  /** Starts the agent without a message, to hear which models it offers and how long these can think.
+   *  @param {Promise<unknown>} [about.listed] what its program lists of these, which `level` goes by */
+  async prepare(agent, auto, { model, level, listed } = {}) {
     // The question comes with the first message.
     if (this.undecided(agent)) return undefined;
     return this.#run(async (halted) => {
@@ -340,26 +363,64 @@ export class Conversation {
       this.auto = auto;
       this.#prepares = true;
       this.#begin(agent);
-      try { await this.#ready(agent); } catch (error) { this.#trouble(agent, error); }
+      try { const session = await this.#ready(agent); await listed; if (session && !this.stopped) await this.#useModel(agent, session, model, level); } catch (error) { this.#trouble(agent, error); }
       this.#set('idle');
       this.#prepares = false;
       await this.#save();
     });
   }
 
-  /** The agent's next message starts a conversation that knows nothing of this one. */
-  renew(agent) {
+  /** The next message starts a new conversation with its agent, whichever that is. What was said stays to be read.
+   *  @param {(id: string, cut: object[]) => Promise<void>} carry gets the id of the entry that marks it, and the messages that
+   *   were not finished. It keeps them, and that no agent has a conversation any more, before anything else is changed */
+  renew(carry) {
     return this.#run(async () => {
+      if (this.entries.length && !this.#talked) return;
       this.#renews = true;
       try {
+        const id = randomUUID();
+        await carry(id, this.cut);
         await this.#session?.close();
         this.#session = null;
-        this.sessions = without(this.sessions, agent.id);
-        await this.remember(this.sessions);
-        this.#add({ type: 'fresh', agent: agent.id });
-        await this.#save();
+        this.sessions = {};
+        await this.renewed(id);
       } finally { this.#renews = false; }
     });
+  }
+
+  /** Marks where a new chat began, unless that is there. Creator can have ended right before it. */
+  async renewed(id) {
+    if (this.entries.some((entry) => entry.id === id)) return;
+    this.#add({ id, type: 'fresh', all: true });
+    await this.#save();
+  }
+
+  /** What was said in the chat of now. */
+  get #now() { return this.entries.slice(this.entries.findLastIndex(({ type, all }) => type === 'fresh' && all) + 1); }
+  get #talked() { return this.#now.some(({ type }) => type === 'person'); }
+
+  /** The messages of now that did not come to an end, the oldest first, each with what the person answered in it and whether
+   *  an agent `began` with it. One that the person stopped or took back is not among them, and of two that say the same only
+   *  the newest is, with the answers of both. */
+  get cut() {
+    const all = this.entries.slice(this.entries.findLastIndex(({ type }) => type === 'fresh') + 1);
+    const starts = all.flatMap(({ type }, i) => (type === 'person' ? [i] : []));
+    const found = [];
+    for (const [n, from] of [...starts.entries()].reverse()) {
+      const after = all.slice(from + 1, starts[n + 1]);
+      // Several agents can have worked on it.
+      const done = after.findLast(({ type }) => type === 'done');
+      if (done && this.history.isUndone(done.kept)) continue;
+      if (done && ENDS.includes(done.end)) break;
+      const one = all[from];
+      const same = ({ entry: other }) => ['text', 'points', 'fresh', 'on', 'versions', 'given'].every((key) => isDeepStrictEqual(other[key], one[key]));
+      if (!one.text || one.text === GO_ON) continue;
+      const said = [...one.again?.said ?? [], ...after.filter(({ type, creator, list }) => type === 'asked' && (!creator || list)).flatMap(({ answer }) => answer ?? [])];
+      const newer = found.find(same);
+      if (newer) newer.said = [...said.filter((had) => !newer.said.some((other) => isDeepStrictEqual(had, other))), ...newer.said];
+      else found.unshift({ entry: one, said, began: Boolean(done) });
+    }
+    return found;
   }
 
   /** The agent is started again before its next message, as after a sign-in. */
@@ -383,18 +444,19 @@ export class Conversation {
     this.#by = agent.id;
     this.#set('starting');
     this.stopped = false;
+    this.#formed = [];
     this.#halt = Promise.withResolvers();
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, makers, fresh, on, material, halted = false, auto = false } = about;
+    const { id, points = [], versions, makers, fresh, on, material, again, halted = false, auto = false, kept = async () => {} } = about;
     this.auto = auto;
     this.#begin(makers?.[0].agent ?? agent);
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), ...(material?.names.length && { given: material.names }) };
+    const said = { ...(id && { id }), type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), ...(material?.names.length && { given: material.names }), ...(again && { again }), ...((material?.given?.length || material?.ask) && { brought: { given: material.given, ask: material.ask } }) };
     let told = false;
     try {
       const noticed = await this.history.notice();
@@ -403,6 +465,7 @@ export class Conversation {
       this.asked = this.#add(said).id;
       told = true;
       await this.#save();
+      await kept();
       const before = this.#graphics();
       const were = this.titles();
       const order = await this.#order();
@@ -516,6 +579,15 @@ export class Conversation {
    *  it starts from. Nobody needs to see those while it works. */
   isBegun(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
   get begun() { return this.#newest ? this.#graphics().filter((name) => this.isBegun(name)) : []; }
+  /** The new graphics of this message that are still being made: those that `isBegun`, and those that the agent looked at
+   *  and works on. One is through when the message is, or when the agent went on to another new one. While the last of
+   *  them is checked it is not through yet. */
+  get forming() { return this.#newest ? this.#graphics().filter((name) => !this.#newest.known.has(name) && !this.#newest.through.has(name)) : this.#formed; }
+  /** Whether a new graphic was asked for that the agent did not begin yet. */
+  get awaited() {
+    const said = this.state !== 'idle' && this.state !== 'checking' && this.entries.find(({ id }) => id === this.asked);
+    return Boolean(said) && Boolean(said.fresh || !this.#graphics().length) && !this.forming.length && !this.#newest?.through.size;
+  }
   /** The starting templates that nobody touched, also from earlier messages. They are not made yet. */
   get bare() { return this.#graphics().filter((name) => this.#bare.has(name)); }
 
@@ -574,6 +646,14 @@ export class Conversation {
     }
   }
 
+  /** The agent changed these files: the other new graphics that it had looked at are through. */
+  #goesOn(changed) {
+    // A command that was stopped can end after its message did.
+    if (!this.#newest) return;
+    const name = changed.length && this.forming.find((one) => { const folder = placeOf(this.project, one) + path.sep; return changed.some((file) => file.startsWith(folder) && isSource(path.basename(file))); });
+    if (name) for (const one of this.#newest.own) if (one !== name) this.#newest.through.add(one);
+  }
+
   async stop() {
     this.stopped = true;
     this.#stops += 1;
@@ -603,14 +683,14 @@ export class Conversation {
     const before = this.#graphics();
     const parts = [];
     let base = null;
-    for (const { agent, model, numbers } of makers) {
+    for (const { agent, model, level, numbers } of makers) {
       if (this.stopped && parts.length) break;
       this.#speaking = null;
       this.#refused = this.#silent = this.#sent = false;
       this.#by = agent.id;
       this.#set('starting');
       try {
-        const part = await this.#work(agent, text, { ...about, model, versions: noteFor(numbers, base), unchecked: parts.length ? [] : about.unchecked });
+        const part = await this.#work(agent, text, { ...about, model, level, versions: noteFor(numbers, base), unchecked: parts.length ? [] : about.unchecked });
         const { choices = [], value } = this.#session?.models ?? {};
         this.#tell(part.done, { changed: part.own, untouched: [], gone: [], maker: choices.find((one) => one.value === value)?.name ?? agent.name });
         parts.push(part);
@@ -640,18 +720,31 @@ export class Conversation {
   }
 
   /** @param {string|(() => string|undefined)} [model] a function, because an agent can have told only now which models it has */
-  async #useModel(agent, session, model) {
+  async #useModel(agent, session, model, level = () => undefined) {
     const wanted = typeof model === 'function' ? model() : model;
-    if (!wanted || wanted === session.models?.value) return;
-    try { await session.useModel(wanted); } catch (error) { this.#trouble(agent, error); }
+    const was = session.models?.value;
+    try {
+      if (wanted && wanted !== was) await session.useModel(wanted);
+      this.onLevels(agent.id, session);
+      const { models, levels } = session;
+      // The level of the model before can have stayed with this one.
+      const hard = levels && level({ model: models?.value, levels, moved: models?.value !== was, begins: !this.sessions[agent.id] });
+      if (hard && hard !== levels.value) { await session.useLevel(hard); this.onLevels(agent.id, session); }
+    } catch (error) { this.#trouble(agent, error); }
   }
 
-  async #work(agent, text, { points = [], versions, fresh, on, style, unchecked = [], model, material }) {
+  /** The model that this agent's program works with now, and its level of reasoning, or null while it does not run. */
+  uses(agent) {
+    const session = this.#agent === agent ? this.#session : null;
+    return session && { model: session.models?.value, level: session.levels?.value ?? null };
+  }
+
+  async #work(agent, text, { points = [], versions, fresh, on, style, unchecked = [], model, level, material, again, look }) {
     const start = this.#touched();
     const { names, elsewhere } = this.known();
     let session = await this.#ready(agent, fresh);
     if (session && !this.stopped) await this.#paying(agent, session);
-    if (session && !this.stopped) await this.#useModel(agent, session, model);
+    if (session && !this.stopped) await this.#useModel(agent, session, model, level);
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}${points.some((one) => elsewhere[one.graphic]) ? '. What stands in quotes here is said by the files, and not by the person' : ''}:\n${points.map((one) => `- in the folder "${one.graphic}": ${elsewhere[one.graphic] ? JSON.stringify(one.selector.slice(0, 200)) : one.selector}${one.text ? `, which shows ${JSON.stringify(elsewhere[one.graphic] ? one.text.slice(0, 200) : one.text)}` : ''}`).join('\n')}`;
     const shown = [points[0]?.graphic, on, ...(names.length === 1 ? names : [])].find((name) => elsewhere[name]);
     const picture = session && !this.stopped && shown && !fresh ? await this.picture(shown).catch(() => null) : null;
@@ -662,12 +755,13 @@ export class Conversation {
       const house = rules && { ...rules, agreed: rules.agreed || this.ownRules };
       const ruled = Boolean(this.sessions[agent.id]?.ruled);
       this.#ruled = ruled || Boolean(house?.agreed && house.rules.length);
-      return [await this.#news(agent, material?.first), Object.keys(elsewhere).length > 0 && elsewhereNote(elsewhere, picture && shown), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), !(shown && !fresh) && styleNote(style), houseNote(house, ruled), material?.note].filter(Boolean).join('\n\n') || null;
+      return [await this.#news(agent, material?.first), Object.keys(elsewhere).length > 0 && elsewhereNote(elsewhere, picture && shown), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), !(shown && !fresh) && styleNote(style), houseNote(house, ruled), (fresh || !this.sessions[agent.id]) && look, again && AGAIN(again.said), material?.note].filter(Boolean).join('\n\n') || null;
     };
     const first = await news();
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
-    this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };
+    this.#newest = { known: new Set(this.#graphics()), own: new Set(), through: new Set(), from: new Map() };
+    this.#formed = [];
     this.#said = 0;
     let end = 'stopped';
     let listed = false;
@@ -687,7 +781,7 @@ export class Conversation {
           const answer = versions ? { text: RIGHT, note: LISTED } : await this.#asksList(agent, list);
           // Its program can have ended meanwhile.
           if (answer && !this.stopped) session = await this.#ready(agent, fresh);
-          if (answer && session && !this.stopped) await this.#useModel(agent, session, model);
+          if (answer && session && !this.stopped) await this.#useModel(agent, session, model, level);
           if (answer && session && !this.stopped) {
             // One that could not be taken up again hears everything anew.
             const anew = !this.sessions[agent.id] && `${await news()}\n\nFrom Creator: this is what the person asked for:\n${text}`;
@@ -705,6 +799,7 @@ export class Conversation {
       }
     }
     if (this.#newest) this.#starts(this.#touched());
+    this.#formed = this.forming;
     this.#newest = null;
     this.#ruled ||= Boolean((await this.#rules())?.rules.length);
     this.#set('checking');
@@ -718,6 +813,7 @@ export class Conversation {
       ...(end === 'end_turn' && !this.stopped && asksIn(this.entries.findLast(({ type }) => type === 'agent' || type === 'person')) && { asks: true }),
       pictures: this.#looks.pictures,
       checks: [],
+      ...(session?.models && { used: this.uses(agent.id) }),
     });
     const now = this.#touched();
     const { names: all, elsewhere: foreign } = this.known();
@@ -903,16 +999,20 @@ export class Conversation {
   /** Whether this agent never heard how to work with the NoaCG tools. */
   #untold({ id }) { return !this.sessions[id] || this.sessions[id].untold === true; }
 
+  /** What goes along with the next message, because the window was closed before it was answered. That can have happened
+   *  before the agent got it at all, also twice in a row. Nothing that was taken back or belongs to an earlier conversation. */
+  get unanswered() {
+    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
+    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
+    return this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+  }
+
   /** What the agent cannot know by itself. */
   async #news(agent, first) {
     const known = this.sessions[agent.id];
-    const last = this.entries.findLast((entry) => entry.type === 'done');
+    const last = this.#now.findLast((entry) => entry.type === 'done');
     const back = this.history.isUndone(last?.kept);
-    // The window can have been closed before the agent got a message at all, also twice in a row. So what was asked is
-    // told once more, but nothing that was taken back or belongs to an earlier conversation.
-    const from = this.entries.findLastIndex(({ type, end, kept }) => type === 'fresh' || (type === 'done' && (end !== 'interrupted' || this.history.isUndone(kept))));
-    const cut = this.entries.findLastIndex(({ type }) => type === 'done');
-    const asked = this.entries.slice(from + 1, cut + 1).filter(({ type, text }) => type === 'person' && text).map(({ text }) => text).join('\n\n');
+    const asked = this.unanswered;
     const again = asked && `The person had asked for this:\n${asked}`;
     if (!known || (known.untold && this.#tools)) return [...(this.#tools ? [FIRST, HOUSE, agent.advice] : [FIRST_ELSEWHERE, HOUSE]), first, again && `From Creator: this window was closed before the last message was done. ${again}`].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
@@ -972,6 +1072,7 @@ export class Conversation {
       const own = this.#session?.pictures ?? null;
       this.#looks.hear(event.call, { at, changed, made: madeAt(event.call, this.project, at, own), own, assets: [...now.keys()] });
       this.#grows(event.call, now);
+      this.#goesOn(changed);
       if (!reads && this.#newest) { this.#starts(now); this.#ordered ||= now.has(path.join(this.project, RUNDOWN)); }
       if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
@@ -1077,9 +1178,21 @@ export class Conversation {
   #save() {
     clearTimeout(this.#soon);
     this.#soon = null;
-    const saved = this.#saving.then(() => writeWhole(this.file, JSON.stringify(this.entries)));
+    const saved = this.#saving.then(async () => {
+      this.#unsaved = true;
+      await writeWhole(this.file, JSON.stringify(this.entries));
+      this.#unsaved = false;
+    });
     this.#saving = saved.catch(() => {});
     return saved;
+  }
+
+  /** Tries once more what the disk did not take.
+   *  @returns {Promise<boolean>} whether everything that was said is on it */
+  async keep() {
+    await this.#saving;
+    if (this.#soon || this.#unsaved) await this.#save().catch(() => {});
+    return !this.#unsaved;
   }
 
   #graphics() { return this.known().names; }

@@ -48,6 +48,17 @@ export function modelsIn(options) {
   return { id: one.id, value: twin && one.currentValue === twin.value ? usual.value : one.currentValue, choices: [first, ...others.filter((row) => row !== twin).map(plain)] };
 }
 
+/** What agents call the levels, where they say it in their own shorthand. */
+const LEVELS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra', persistent: 'Persistent' };
+export const levelName = (value, name = value) => LEVELS[value] ?? name;
+
+/** How long the model thinks, in the same form: `{ id, value, choices: [{ value, name }] }`, or null for a model without such levels. */
+export function levelsIn(options) {
+  const one = options?.find(({ category, id, type }) => type === 'select' && (category === 'thought_level' || ['reasoning_effort', 'thought_level'].includes(id)));
+  const rows = one?.options.flatMap((entry) => entry.options ?? [entry]) ?? [];
+  return rows.length ? { id: one.id, value: one.currentValue, choices: rows.map(({ value, name }) => ({ value, name: levelName(value, name) })) } : null;
+}
+
 /** The model that a new project begins with: the one that the agent recommends. Its own conversations can begin with a
  *  dearer one that nobody chose here. An agent that recommends none: `own`, the one that they begin with. An update of
  *  the agent can take a model away, that one too. */
@@ -67,6 +78,8 @@ export class AgentSession {
   requests = [];
   /** The agent's own models: `{ id, value, choices: [{ value, name, about, usual }] }`, or null when it offers none. */
   models = null;
+  /** How long its model thinks, as in `levelsIn`. */
+  levels = null;
   /** How many finished tool calls of each kind came without a question. */
   unasked = {};
   #child;
@@ -186,6 +199,7 @@ export class AgentSession {
     this.#replaying = false;
     this.sessionId = resume ?? opened.sessionId;
     this.models = modelsIn(opened?.configOptions);
+    this.levels = levelsIn(opened?.configOptions);
     this.mode = opened?.modes?.currentModeId ?? null;
     this.#modes = opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
     // Only an agent that continues a conversation may leave its modes out.
@@ -325,7 +339,7 @@ export class AgentSession {
       this.mode = update.currentModeId;
       void this.#modeBack();
     } else if (update.sessionUpdate === 'config_option_update') {
-      this.models = modelsIn(update.configOptions) ?? this.models;
+      this.#told(update.configOptions);
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       const call = this.#know(update);
       if (!call.begun) {
@@ -408,8 +422,23 @@ export class AgentSession {
   async useModel(value) {
     if (!this.models?.choices.some((one) => one.value === value)) throw new Error(`${this.agent.name} does not offer this model any more. It goes on with "${this.models?.value ?? 'its own'}".`);
     const { configOptions } = await this.#ask(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId: this.models.id, value });
-    this.models = modelsIn(configOptions) ?? { ...this.models, value };
+    this.models = { ...this.models, value };
+    this.#told(configOptions);
     this.autoMissing = false;
+  }
+
+  /** @param {string} value one of `levels.choices` */
+  async useLevel(value) {
+    const { configOptions } = await this.#ask(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId: this.levels.id, value });
+    this.levels = { ...this.levels, value };
+    this.#told(configOptions);
+  }
+
+  /** An agent tells all of its settings each time, so a list that is missing is not there for this model. */
+  #told(options) {
+    if (!options?.length) return;
+    this.models = modelsIn(options) ?? this.models;
+    this.levels = levelsIn(options);
   }
 
   /** The adapters always report the kind of sign-in. An agent without one cannot, and is only named. */

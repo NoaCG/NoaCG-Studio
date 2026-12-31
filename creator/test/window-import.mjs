@@ -111,14 +111,16 @@ async function backAndForth() {
   await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
 }
 
+let typedWasSaid = false;
 /** Exports the one on the picture. @returns {Promise<Buffer>} what was written */
 async function goesOut(button, how, name = 'out.zip') {
   const file = path.join(root, name);
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, file);
   await window.click('#tostudio');
   await window.click('#to-asitcame');
-  await until(async () => [await window.innerText('[data-place=asitcame] h3'), await window.innerText('#asitwas')].join('\n'), `${button}\n${how}`);
+  await until(async () => [await window.innerText('#placename'), await window.innerText('#asitwas')].join('\n'), `${button}\n${how}`);
   assert.deepEqual(await Promise.all(['#to-still', '#to-ograf', '#to-casparcg', '#to-spx'].map((one) => window.isVisible(one))), [false, false, false, false]);
+  typedWasSaid = await window.isVisible('#asittyped');
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
   await window.waitForSelector(`#saved:has-text("Saved as ${name}")`);
@@ -247,6 +249,7 @@ async function tides() {
   await press('Alarm');
   await until(() => onPicture('b').innerText(), 'Action Play');
   await goesOut('OGraf graphic', 'As it came');
+  assert.equal(typedWasSaid, true, 'the values that were typed do not go along, and that is said');
   // What was typed for the other one still stands in its field.
   await window.click('#strip button:has-text("Harbour")');
   await until(() => window.inputValue('#outsidefields label:has-text("Name") input'), 'Eero <Salo>');
@@ -536,7 +539,7 @@ async function mixed() {
   await see('8 Add to Playout');
   await window.fill('#production', 'Tonight');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8')).graphics.length, 1);
 }

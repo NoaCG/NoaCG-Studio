@@ -15,9 +15,10 @@ import {
   type RundownEditKey,
 } from '../playoutKeys';
 import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
+import type { DashboardState } from './useDashboard';
 import { PanelBoundary } from '../PanelBoundary';
 import FirstTour from './FirstTour';
-import type { TourFacts } from './firstTour';
+import type { TourFacts } from './tourNotes';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
@@ -67,6 +68,7 @@ export default function ProductionShell({
   onRename,
   onKey,
   onEditKey,
+  dashboard,
   renders,
   bring,
   children,
@@ -98,7 +100,7 @@ export default function ProductionShell({
   onPanel?: () => void;
   /** The way into practice (home/PracticePage.tsx). Absent in a practice page. */
   practice?: { label: string; start: () => void };
-  /** What the first-time tour needs to know (home/firstTour.ts); absent where it has no place: a dock,
+  /** What the first-time tour needs to know (home/tourNotes.ts); absent where it has no place: a dock,
    *  the phone page, a practice. */
   tour?: Omit<TourFacts, 'onPlayout'>;
   panelDialog?: React.ReactNode;
@@ -122,6 +124,8 @@ export default function ProductionShell({
   onRename?: (name: string, closing: boolean) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
   onEditKey: (key: RundownEditKey) => boolean;
+  /** Rundown or pages of buttons (home/Dashboard.tsx). Absent: only the rundown. */
+  dashboard?: DashboardState | null;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
   renders?: number;
   /** The sync chip's "Sign in and bring this production" (home/bringOnSignIn.ts), when offered. */
@@ -256,6 +260,15 @@ export default function ProductionShell({
               );
             })}
           </nav>
+        )}
+        {dashboard && (
+          <div className="pd-views" role="group" aria-label="View">
+            {(['rundown', 'dashboard'] as const).map((view) => (
+              <button key={view} type="button" aria-pressed={view === dashboard.view} onClick={() => dashboard.change({ view })} data-testid={`view-${view}`}>
+                {view === 'rundown' ? 'Rundown' : 'Dashboard'}
+              </button>
+            ))}
+          </div>
         )}
         <h1 title={show.name}>
           <IconTv />{' '}
@@ -408,7 +421,14 @@ export default function ProductionShell({
           <FirstTour asked={tourAsked} facts={{ ...tour, onPlayout: sub === null, cues: show.cues?.length ?? 0, team: !!show.teamId }} />
         </PanelBoundary>
       )}
-      <main className="pd-body" ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
+      <main
+        className="pd-body"
+        data-view={dashboard?.view === 'dashboard' ? 'dashboard' : undefined}
+        // Arrange and the cue's text stand over the rundown's column, so it is there while they are.
+        data-folded={(dashboard?.view === 'dashboard' && dashboard.folded && !dashboard.side) || undefined}
+        data-side={dashboard?.view === 'dashboard' && dashboard.side ? (dashboard.side === 'arrange' ? 'arrange' : 'cue') : undefined}
+        ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}
+      >
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no
             rundown to resize. The phone hides it, where the rundown is a row of the one column. */}

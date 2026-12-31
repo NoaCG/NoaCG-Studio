@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { COMMAND } from '../../app/commandKey';
 import type { SpxTemplate } from '../../model/types';
 import type { EditorSession } from './session';
 import { PreviewController } from './PreviewController';
@@ -435,7 +436,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
       {pen.error && <div className="ef-stage-error" role="alert">{pen.error}</div>}
     </div>
     <div className="ef-caption"><span>{selection.length ? selection.length + ' selected' : 'Select artwork or a timeline layer'}</span>
-      <span>{tool === 'select' ? 'Arrows: move · Ctrl/Cmd+Arrows: resize · Shift: 10 px · Escape: cancel · Space: play/pause or drag to pan'
+      <span>{tool === 'select' ? `Arrows: move · ${COMMAND}Arrows: resize · Shift: 10 px · Escape: cancel · Space: play/pause or drag to pan`
         : tool === 'pen' ? pathTarget ? 'Drag points or tangents · Select: whole layer · Escape: finish editing' : 'Click: corner · Drag: curve · First point: close · Enter: finish · Backspace: remove · Escape: cancel'
         : tool === 'anchor' ? 'Drag the anchor: the point the layer turns and scales about · Escape: cancel'
         : 'Click or drag to draw · Shift: square/circle · Escape: cancel'}</span></div>

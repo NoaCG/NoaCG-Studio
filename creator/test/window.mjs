@@ -65,7 +65,7 @@ async function ranking() {
   await exportTo('studio');
   await window.fill('#production', 'Points night');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
   assert.equal(cues.find(({ graphic }) => graphic === 'Table').values.f1.replaceAll(' ', ''), 'Ash|5|15\nElm|4|12');
@@ -110,7 +110,7 @@ async function another() {
   await window.click('#another');
   await say('The results of the evening');
   await window.waitForSelector('#talk .person:has-text("New graphic"):has-text("The results of the evening")');
-  await window.waitForSelector('#empty:has-text("as soon as it is ready")');
+  await window.waitForSelector('#empty:has-text("shows here when it is done")');
   await see('1c2 on its way');
   await until(async () => (await view()).graphics.length, 2);
   await until(async () => (await view()).graphics.find(({ name }) => name === 'results')?.title.length > 0, true);
@@ -136,8 +136,20 @@ async function another() {
   await until(async () => (await view()).graphics.length, 1);
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
-  // The same when it is opened in the moment between the start of the work and the entry of its message.
+  // One that comes while another is looked at is not called done when its check found something, or did not run.
   const one = await view();
+  for (const [how, words, mark] of [['fault', '“Strap” needs attention', 'Needs attention'], ['studio', '“Strap” is there, but not checked yet', null], ['passed', '“Strap” is done', 'Done']]) {
+    await draw({ ...one, state: 'working' });
+    await window.waitForSelector('#state.now');
+    await window.click('#strip button:has-text("Strap")');
+    await draw({ ...both, checks: { ...both.checks, results: how } });
+    await window.waitForSelector('#ready');
+    assert.equal((await window.innerText('#ready')).split('\n')[0].trim(), words);
+    assert.deepEqual(await window.locator('#strip b').evaluateAll((all) => all.map(({ title }) => title)), mark ? [mark] : []);
+    if (how === 'fault') await see('1c4 not done');
+  }
+  await draw(one);
+  // The same when it is opened in the moment between the start of the work and the entry of its message.
   await draw({ ...one, state: 'starting', asked: null });
   await window.waitForSelector('#state.now');
   await window.click('#another');
@@ -167,7 +179,7 @@ async function versions() {
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
   assert.equal(await window.isVisible('#three'), false);
   // The other two come first, each with its check.
-  await window.waitForSelector('#strip .set button:has-text("Version 2")', { timeout: 60_000 });
+  await window.waitForSelector('#strip .making:has-text("Version")', { timeout: 60_000 });
   assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
   // Three checks, each as long as one may take elsewhere.
   await until(async () => (await view()).state, 'idle', 75);
@@ -184,8 +196,10 @@ async function versions() {
   const color = () => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color);
   await until(color, 'rgb(30, 120, 200)');
   // Only one of them can be on air at a time.
-  await window.waitForSelector('#strip .all:has-text("Both together")');
+  for (const at of [0, 1]) await window.locator('#strip .set .tick').nth(at).check();
+  await window.waitForSelector('#together[title="These are versions of one graphic"]:disabled');
   await see('6a versions');
+  await window.click('#picknone');
   // They are not put in a production before one is chosen.
   await exportTo('studio');
   await window.waitForSelector('#studioplan:has-text("Choose one of the versions first")');
@@ -307,33 +321,35 @@ async function upright() {
   await until(() => window.getAttribute('#strip button:has-text("Reporter upright")', 'aria-pressed'), 'true');
   await until(() => window.locator('#picture').evaluate(({ clientWidth, clientHeight }) => Math.round(clientWidth * 16 / clientHeight)), 9);
   // The wide ones cannot lie on top of it.
-  assert.equal(await window.locator('#strip .all').count(), 0);
+  await both('Reporter upright', 'Strap');
+  await window.waitForSelector('#together[title="These have different shapes"]:disabled');
+  await window.click('#picknone');
   await window.waitForTimeout(3000);
   await see('7a upright');
   await exportTo('studio');
-  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
+  await window.waitForSelector('#goupright[aria-pressed=true]');
   assert.match(await window.inputValue('#production'), / upright$/);
   // An empty canvas is of no shape, so the shape of before stays, and what was typed with it.
   await window.fill('#production', 'My upright show');
   await window.keyboard.press('Escape');
   await window.click('#another');
   await exportTo('studio');
-  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
+  await window.waitForSelector('#goupright[aria-pressed=true]');
   assert.equal(await window.inputValue('#production'), 'My upright show');
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Reporter upright")');
   await exportTo('studio');
-  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
+  await window.waitForSelector('#goupright[aria-pressed=true]');
   await see('7b upright to studio');
   // Somebody new learns how it gets on air.
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   await see('7c upright added');
   // The wide ones cannot go to the same rundown.
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Reporter"):not(:has-text("upright"))');
   await exportTo('studio');
-  await window.waitForSelector('#studioplan :text("Only the wide graphics")');
+  await window.waitForSelector('#gowide[aria-pressed=true]');
   await window.click('#studiowhere label:has-text("Another rundown")');
   await window.waitForSelector('#rundowns button:disabled:has-text("My upright show"):has-text("Has the upright graphics")');
   assert.equal(await window.isEnabled('#rundowns button:has-text("Live show")'), true);
@@ -345,6 +361,17 @@ async function upright() {
   await window.waitForSelector('#talk .done:has-text("Undone: Reporter upright")');
   await window.click('#redo');
   await window.waitForSelector('#strip button:has-text("Reporter upright")');
+}
+/** Chooses two in the row: the first click with the key takes the one on the picture along. */
+async function both(on, other) {
+  if (await window.isVisible('#picknone')) await window.click('#picknone');
+  await window.click(`#strip button:has(span:text-is("${on}"))`);
+  await window.click(`#strip button:has(span:text-is("${other}"))`, { modifiers: ['ControlOrMeta'] });
+  await window.waitForSelector('#choice b:text-is("2 chosen")');
+}
+async function showBoth() {
+  await both('Strap', 'Reporter');
+  await window.click('#together');
 }
 /** Opens a place of "Export", whichever one is there first. */
 async function exportTo(place) {
@@ -493,7 +520,7 @@ async function studio() {
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   await window.keyboard.press('Escape');
   await pressInTheMiddle();
-  await window.click('#strip button:has-text("Both together")');
+  await showBoth();
   await until(() => window.locator('#panels iframe').count(), 2);
   // What somebody types right after the press is not lost: the name comes when it can be changed.
   assert.equal(await window.evaluate(() => { document.getElementById('tostudio').click(); return document.getElementById('studioname').hidden; }), true);
@@ -517,16 +544,16 @@ async function studio() {
   fs.rmSync(added);
   // Only the graphics, in no rundown. What went before is not sent again by itself.
   // The way to the one before comes a moment later, and moves the list down. A click in that moment counts.
-  await window.click('#studiowhere label:has-text("Only my graphics")');
+  await window.click('#studiowhere label:has-text("My graphics, no rundown")');
   await window.waitForSelector('#openstudio:has-text("Quiz night")');
   await window.waitForSelector('#studioplan li:has-text("Reporter") button:has-text("Add again")');
-  assert.equal(await window.locator('#studioplan button:has-text("Add to my graphics")').count(), 0);
+  assert.equal(await window.locator('#studioplan button:text-matches("^Add( [0-9]+)? to my graphics$")').count(), 0);
   assert.equal(await window.isVisible('#studioname'), false);
   await see('5b2 only the graphics');
   await window.click('#studioplan li:has-text("Reporter") button:has-text("Add again")');
-  await window.waitForSelector('#studioplan button:has-text("Add to my graphics")');
+  await window.waitForSelector('#studioplan button:text-matches("^Add( [0-9]+)? to my graphics$")');
   assert.equal(await window.locator('#studioplan li').count(), 1);
-  await window.click('#studioplan button:has-text("Add to my graphics")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to my graphics$")');
   await window.waitForSelector('#studioplan:has-text("Added to your graphics in NoaCG Studio.")');
   assert.deepEqual(((one) => [one.production, one.graphics.length])(JSON.parse(fs.readFileSync(added, 'utf8'))), [null, 1]);
   fs.rmSync(added);
@@ -534,7 +561,7 @@ async function studio() {
   await window.keyboard.press('Escape');
   await window.click('#tostudio');
   await window.waitForSelector('#wentlast:has-text("Quiz night") input:checked');
-  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
+  await window.waitForSelector('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await see('5b3 the last rundown');
   // Another one comes from the list, and nothing of the project is told for it.
   fs.rmSync(path.join(root, 'planned.txt'));
@@ -543,11 +570,11 @@ async function studio() {
   await see('5b4 another rundown');
   await window.click('#rundowns button:has-text("Morning show")');
   await window.waitForSelector('#studiowhere label:has-text("Morning show") input:checked');
-  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
+  await window.waitForSelector('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   assert.equal(await window.isVisible('#rundowns'), false);
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   // An answer that comes during a press is shown after it.
-  await mouseDown('#studiowhere label:has-text("Only my graphics")');
+  await mouseDown('#studiowhere label:has-text("My graphics, no rundown")');
   await window.evaluate(() => document.querySelector('#studiowhere input[value=library]').click());
   await window.waitForTimeout(700);
   assert.equal(await window.locator('#studioplan > *').count(), 0);
@@ -557,22 +584,22 @@ async function studio() {
   // What came into the project after the list was drawn is shown first, and not added with the press.
   await window.fill('#production', 'Quiz two');
   await window.press('#production', 'Enter');
-  await window.waitForSelector('#studioplan button:has-text("Add to Playout")');
+  await window.waitForSelector('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.evaluate(() => window.creator.do('cue', 1, -1));
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("Something changed since you looked")');
   assert.equal(fs.existsSync(added), false);
   await window.evaluate(() => window.creator.do('undo'));
   // A new one never becomes one that is there without a word.
   await window.fill('#production', THERE.toLowerCase());
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("A rundown called “Late show” is there already.")');
   await see('5b5 the name is taken');
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan button:has-text("Add again")');
-  assert.equal(await window.locator('#studioplan button:has-text("Add to Playout")').count(), 0);
+  assert.equal(await window.locator('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")').count(), 0);
   await see('5c there already');
   await window.click('#studioplan button:has-text("Update")');
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
@@ -584,11 +611,11 @@ async function studio() {
   assert.equal(fs.existsSync(added), false);
   // It stops half way, says how far it came, and does the rest.
   fs.writeFileSync(path.join(root, 'half.txt'), '');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("Not updated yet: lower-third")');
   await see('5c3 half way');
   await window.click('#studioplan button:has-text("Finish")');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("Added.")');
   await window.waitForSelector('#studioplan:has-text("lower-third no longer has Company.")');
   await until(() => window.innerText('#openstudio'), 'Open “Late show” in Playout');
@@ -599,7 +626,7 @@ async function studio() {
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', LIVE);
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("“Live show” is there already, and it is published.")');
   await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan:has-text("not changed from here")');
@@ -678,7 +705,7 @@ async function studio() {
   await until(() => strength('Update'), '1');
   // Such words cannot go to a graphic that is there already, and the summary says so.
   await exportTo('studio');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
   await see('5f1 only typed');
   // They go along to a new production, also from a graphic that is not on the screen any more.
@@ -691,7 +718,7 @@ async function studio() {
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', 'Quiz three');
   await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Playout")');
+  await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).cues.map(({ graphic, values }) => [graphic, values?.f0]), [['Strap', 'Typed last'], ['Reporter', undefined]]);
   await window.keyboard.press('Escape');
@@ -931,7 +958,7 @@ async function own() {
   await window.click('#help');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
-  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['code.claude.com', 'help.openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
+  assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['help.openai.com', 'antigravity.google', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
@@ -1102,10 +1129,18 @@ async function firstShow(kept, site) {
   assert.equal(await window.inputValue('#kits .look select'), 'Sora');
   await window.waitForTimeout(300);
   await see('9d Basics');
-  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"])').all()) await box.uncheck();
-  await window.click('#kits .first:has-text("Add 2")');
-  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Name,Title', 60);
+  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"], [value="basics/start"])').all()) await box.uncheck();
+  await window.click('#kits .first:has-text("Add 3")');
+  await until(async () => (await view()).graphics.map(({ title }) => title).toSorted().join(), 'Name,Starting soon,Title', 60);
   assert.equal(await window.isVisible('#basics'), false);
+  // A running clock is not a text to type into. The title beside it is.
+  await window.click('#strip button:has-text("Starting soon")');
+  await press('#f1');
+  await until(() => window.isVisible('#text'), true);
+  assert.equal(await window.inputValue('#text'), 'The Harbour Hour');
+  await press('.starting-soon-clock');
+  await until(async () => [await window.isVisible('#typeface'), await window.isVisible('#text')].join(), 'true,false');
+  await see('9e the clock');
   assert.deepEqual(colors(path.join(fresh, 'documents', 'Harbour')), ['#ffd21f']);
   await app.close();
   return fs.readdirSync(show, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => path.join(show, one.name));
@@ -1236,9 +1271,10 @@ try {
   }
   await see('1b3 better movement');
   const answers = await window.locator('#talk .done').count();
-  // Pressed twice, it asks once.
+  // Pressed twice, it asks once. While work begins, the graphics may not be read yet.
+  const [{ title: moved }] = (await view()).graphics;
   await better.dblclick();
-  await window.waitForSelector(`#talk .person:has-text("Make the movement of “${(await view()).graphics[0].title}” better: how it comes in")`);
+  await window.waitForSelector(`#talk .person:has-text("Make the movement of “${moved}” better: how it comes in")`);
   await until(() => window.locator('#talk .done').count(), answers + 1);
   await until(() => better.count(), 0);
   assert.equal(await window.locator('#talk .person:has-text("Make the movement of")').count(), 1);
@@ -1305,15 +1341,29 @@ try {
   await see('1b style');
   await window.keyboard.press('Escape');
 
-  // Auto is on from the start. What the agent may do is always there to read, and one click changes it.
-  assert.match(await window.innerText('#rules'), /works by itself. It asks only when a step looks risky/);
+  // Auto is on from the start. One short line tells what the agent may do, and the rest is a press away. One click changes it.
+  assert.equal(await window.innerText('#rule'), 'Works by itself. Check its facts.');
   await window.click('#ask');
   await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
   // It offers its models when its list is opened.
-  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
-  await window.click('#rules summary');
+  assert.equal(await window.innerText('#rule'), 'Asks before some steps. Check its facts.');
+  const places = () => window.evaluate(() => ['write', 'talk', 'doing', 'steps'].map((id) => { const { top, height } = document.getElementById(id).getBoundingClientRect(); return [id, top, height]; }));
+  const stands = await places();
+  await window.click('#morerules');
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
-  await window.click('#rules summary');
+  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
+  assert.deepEqual(await places(), stands);
+  await see('1b2 more');
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#rules'), false);
+  // Whatever stands there, for every agent and state, it is one line and moves nothing.
+  const real = await view();
+  for (const change of [{ brief: 'Works by itself.' }, { brief: 'Asks before some steps.' }, { brief: 'Asks before every command.' }, { autoMissing: true }, { pays: 'key', brief: 'Asks before every command.' }]) for (const state of ['idle', 'working']) for (const asks of [false, true]) {
+    await draw({ ...real, state, asks, ...(state === 'working' && { since: Date.now() - 1_900_000, quiet: Date.now() - 1_500_000, latest: { at: Date.now() - 1_500_000, name: 'lower-third' } }), agents: real.agents.map((one) => (one.id === real.agent ? { ...one, ...change } : one)) });
+    await window.waitForTimeout(60);
+    assert.deepEqual([await places(), await window.evaluate(() => { const at = document.getElementById('rule'); return [at.scrollWidth <= at.clientWidth, at.getClientRects().length, at.offsetHeight < 24]; })], [stands, [true, 1, true]], `${JSON.stringify(change)} ${state} ${asks}: ${await window.innerText('#rule')}`);
+  }
+  await drawReal();
   await window.click('#agent');
   // The agent's "Default" stands there under the name of its model, and what is chosen shows without opening the list.
   await window.waitForSelector('#who:has-text("For complex work. Stand-in recommends it for your account.")');
@@ -1426,11 +1476,18 @@ try {
   await until(async () => { larger = await size(); return larger > before * 1.1; }, true);
   await window.evaluate(async () => { for (let n = 0; n < 3; n += 1) { document.getElementById('larger').click(); await new Promise((resolve) => { setTimeout(resolve, n * 60); }); } });
   await until(async () => await size() > larger * 1.15, true);
+  // The graphic takes another typeface where it stands, without coming in anew.
+  // What was changed just before is on it first.
+  await window.waitForTimeout(1500);
+  await graphicFrame().locator('#f0').evaluate(() => { window.sameStart = true; });
+  const chosenAt = Date.now();
   await window.selectOption('#typeface', 'JetBrains Mono');
   await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).fontFamily.includes('JetBrains Mono') && document.fonts.check('20px "JetBrains Mono"')), true);
+  console.log(`Another typeface was on the picture after ${Date.now() - chosenAt} ms`);
   // The check that follows an edit writes the graphic's own control panel anew.
   await until(async () => fs.readFileSync(path.join(strap, 'controlpanel.html'), 'utf8').includes('Anna Virtanen'), true);
   await window.waitForTimeout(500);
+  assert.equal(await graphicFrame().locator('#f0').evaluate(() => window.sameStart), true);
   await see('3 edited');
   await tune(strap);
   assert.equal(await window.isVisible('#notice'), false);
@@ -1666,7 +1723,7 @@ try {
 
   // All together: a click takes the one in front, and the one behind it where only that one is. The
   // fields of the taken one come.
-  await window.click('#strip button:has-text("Both together")');
+  await showBoth();
   await until(() => window.locator('#picture iframe').count(), 2);
   /** The end of a graphic's own box, as a part of the picture, when its entrance has ended. */
   const end = async (title) => {
@@ -1734,6 +1791,46 @@ try {
   await stinger();
   await visit(ours);
   await window.click('#auto');
+  // A new chat: every agent starts fresh, the graphics stay, and what was said before is there to read.
+  fs.writeFileSync(path.join(root, 'memory.json.usual'), JSON.stringify({ levels: { large: ['low', 'medium', 'xhigh', 'ultra'], small: ['low', 'xhigh'] } }));
+  const shows = () => window.locator('#talk .person:not(.later)').count();
+  const messages = await shows();
+  assert.ok(messages > 0);
+  assert.deepEqual([await window.isVisible('#old'), await window.isEnabled('#anew')], [false, true]);
+  assert.match(await window.getAttribute('#anew', 'title'), /^Your graphics and project files stay\. All agents start fresh\./);
+  await see('9a before the new chat');
+  await window.click('#anew');
+  await window.waitForSelector('#talk > .did:has-text("All agents start fresh")');
+  assert.deepEqual([await shows(), (await view()).graphics.length, await window.isVisible('#anew')], [0, 3, false]);
+  await until(() => window.evaluate(() => document.activeElement.id), 'message');
+  await see('9b new chat');
+  await window.click('#old');
+  await until(shows, messages);
+  await see('9c earlier chats');
+  await window.click('#old');
+  await until(shows, 0);
+  await window.fill('#message', 'Explain in about a thousand words');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('.agent:has-text("A lower third")');
+  assert.deepEqual([await window.isDisabled('#anew'), await window.getAttribute('#anew', 'title')], [true, 'Available when work finishes']);
+  await window.click('#stop');
+  await until(async () => (await view()).state, 'idle');
+  // The button says how long the model thinks, and the list changes it.
+  await until(() => window.innerText('#agent'), 'Large 3 · Low');
+  await window.click('#agent');
+  assert.deepEqual(await window.locator('#level option').allInnerTexts(), ['Low', 'Medium', 'Extra high']);
+  await see('9d reasoning');
+  await window.selectOption('#level', 'xhigh');
+  await until(() => window.innerText('#agent'), 'Large 3 · Extra high');
+  await window.selectOption('#model', 'small');
+  // That one had none when it was asked before. With the next message it is heard again.
+  await window.waitForSelector('#who:has-text("This model sets its reasoning itself.")');
+  await window.keyboard.press('Escape');
+  await see('9e model and reasoning');
+  await say('Hello');
+  await until(async () => JSON.stringify((await view()).entries.at(-1).used), JSON.stringify({ model: 'small', level: 'low' }));
+  await until(() => window.innerText('#agent'), 'Small · Low');
+
   // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
   await window.click('#strip button:has-text("Strap")');
   const here = await view();
@@ -1767,7 +1864,8 @@ try {
   await say('Hello');
   await until(() => window.getAttribute('#auto', 'aria-checked'), 'false');
   assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
-  assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
+  assert.match(await window.innerText('#rule'), /No Auto here, so it asks/);
+  assert.match(await window.textContent('#rules'), /Stand-in has no Auto here, so it asks/);
   await see('7 no auto');
   await app.close();
   // The site cannot be reached, and Creator has a copy of its page from before.

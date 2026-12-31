@@ -13,6 +13,8 @@ import { BridgeClient } from '@noacg/cli/dist/bridgeClient.js';
 import { closeBrowser, launchBrowser } from '@noacg/cli/dist/browser.js';
 import { readPackageInput, unzipTo } from '@noacg/cli/dist/workspace.js';
 import { studioActions } from '../app/studio.mjs';
+import { joined, stayingAs } from '../src/backup.mjs';
+import { aboutLayers } from '../src/layers.mjs';
 import { noacg } from '../src/check.mjs';
 import { getPage } from '../src/page.mjs';
 import { KEYS, rowsInStudio } from '../src/show.mjs';
@@ -146,13 +148,15 @@ function inStudio(show) {
 
 /** The same of a package, whose rundown is a list of cues beside its graphics. */
 async function inPackage(file, templates) {
-  const { graphics, cues } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { graphics, cues, folders = [], pins = [] } = JSON.parse(fs.readFileSync(file, 'utf8'));
   return {
     templates: Object.fromEntries((await bridge.packGraphics(fs.readFileSync(file, 'utf8'))).map((one) => [one.name, one])),
     cues: cues.map(({ graphic, label, values }) => ({ graphic, label, values: { ...defaults(templates[graphic]), ...values } })),
     notes: cues.map(({ note }) => note),
     'how long cues stay': cues.map(({ duration }) => duration),
     order: cues.map(({ label }) => label),
+    folders: folders.map(({ name, mode, cues: labels }) => ({ name, together: mode === 'together', cues: labels })),
+    pins: pins.map((pin) => Object.entries(pin)[0].join(' ')).toSorted(),
     'shared values': shared({}),
     layers: ranks(Object.fromEntries(graphics.map(({ name, layer }) => [name, layer]))),
   };
@@ -184,6 +188,8 @@ function lost(before, after) {
   const other = {
     templates: () => after.templates && Object.entries(before.templates).some(([name, one]) => LOOK.some((key) => !alike({ [key]: one[key] }, { [key]: after.templates[name]?.[key] }))),
     order: () => !alike(before.order.filter((label) => after.order.includes(label)), after.order),
+    // Without the rows that are no graphic's: those have a name of their own in what is said.
+    folders: () => !alike(before.folders.map((one) => ({ ...one, cues: one.cues.filter((label) => after.order.includes(label)) })).filter(({ cues }) => cues.length), after.folders ?? []),
   };
   return Object.keys(before).filter((part) => (other[part] ?? (() => before[part]?.length !== 0 && !alike(before[part], after[part] ?? nothing(before[part]))))());
 }
@@ -300,14 +306,15 @@ try {
     assert.ok(plan.id, plan.error ?? JSON.stringify(plan.held));
     const studio = inStudio(stored());
     assert.deepEqual(lost(before, studio), [], `${name}: a new rundown in NoaCG Studio`);
-    const pack = path.join(root, await actions.pack());
-    const zip = path.join(root, await actions.spx(false));
+    const titles = graphics.map((one) => one.folder);
+    const pack = path.join(root, await actions.pack(titles));
+    const zip = path.join(root, await actions.spx(false, titles));
     const spxFolder = path.join(root, 'played', name, 'spx');
     await unzipTo(fs.readFileSync(zip), spxFolder);
     const spx = inSpx(spxFolder);
-    assert.deepEqual(lost(before, await inPackage(pack, before.templates)).toSorted(), (await actions.behind(null)).toSorted(), `${name}: the package`);
-    assert.deepEqual(lost(before, spx).toSorted(), (await actions.behind(false)).toSorted(), `${name}: the file for SPX`);
-    said(`${name}: whole in a new rundown, and what the package and the file for SPX leave out is named`);
+    assert.deepEqual(lost(before, await inPackage(pack, before.templates)).toSorted(), (await actions.behind(null, titles)).toSorted(), `${name}: the backup`);
+    assert.deepEqual(lost(before, spx).toSorted(), (await actions.behind(false, titles)).toSorted(), `${name}: the file for SPX`);
+    said(`${name}: whole in a new rundown, and what the backup and the file for SPX leave out is named`);
 
     // Played in the project, from what Studio stored and from the folder for SPX.
     fs.cpSync(folder, path.join(root, 'played', name, 'before'), { recursive: true });
@@ -329,7 +336,7 @@ try {
     said(`${name}: ${runs[0].length} cues taken one after the other, each one seen and with the same words everywhere`);
 
     // Into another project, from each file.
-    for (const [file, whole] of [[pack, true], [zip, true], [path.join(root, await actions.ograf(graphics[0].folder)), false]]) {
+    for (const [file, whole] of [[pack, true], [zip, true], [path.join(root, await actions.zip('casparcg', titles)), true], [path.join(root, await actions.zip('ograf', titles.slice(0, 1))), false]]) {
       const into = fs.mkdtempSync(path.join(root, 'into-'));
       const found = await readPackage(file);
       const folders = await write(into, found.graphics, { make: async () => makes });
@@ -337,8 +344,20 @@ try {
       for (const one of folders) { const template = await read(path.join(into, one)); come[template.name] = template; }
       const wanted = whole ? before.templates : { [graphics[0].name]: before.templates[graphics[0].name] };
       assert.deepEqual([Object.keys(come).toSorted(), lost({ templates: wanted }, { templates: come })], [Object.keys(wanted).toSorted(), []], `${name}: ${path.basename(file)} in another project`);
+      if (file !== pack) continue;
+      // The backup brings its running order too, and what it does not bring was named before it was written.
+      const { show, left } = found.backup;
+      const order = joined(null, show, new Map(folders.map((_, i) => [found.graphics[i].name, found.graphics[i].name])), []);
+      assert.deepEqual([left, order.left], [[], []], name);
+      const all = folders.map((one, i) => [one, found.graphics[i].name]).sort(([a], [b]) => (a < b ? -1 : 1));
+      const about = await aboutLayers(all.map(([one]) => path.join(into, one)), all.map(([one]) => one), all.map(([, title]) => title));
+      const laid = stayingAs(order.rundown, about, found.backup, new Map(all.map(([, title]) => [title, title])));
+      assert.equal(laid.over, true, `${name}: the layers of the backup`);
+      fs.writeFileSync(path.join(into, 'rundown.json'), JSON.stringify(laid.rundown));
+      const again = await held(into, graphics.map((one) => ({ ...one, folder: folders[found.graphics.findIndex((it) => it.name === one.name)] })));
+      assert.deepEqual(lost(before, again).toSorted(), (await actions.behind(null, titles)).toSorted(), `${name}: the running order of the backup`);
     }
-    said(`${name}: the package, the file for SPX and an OGraf file come into another project as they were`);
+    said(`${name}: the backup, the file for SPX, all graphics in one ZIP and one as OGraf come into another project as they were`);
     if (!second) continue;
 
     // The show changes after it went, and goes again.

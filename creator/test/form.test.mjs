@@ -44,6 +44,10 @@ test('faults are told in plain words, whichever way an agent names them', () => 
   const kind = (error) => plainly('Codex', error).kind;
   assert.equal(kind({ message: 'Internal error', data: { codexErrorInfo: 'usageLimitExceeded' } }), 'limit');
   assert.equal(kind({ code: -32003, message: 'x' }), 'limit');
+  // A plan without Codex is not one that is used up.
+  const without = plainly('Codex', { message: 'Internal error', data: { codexErrorInfo: 'usageLimitExceeded', message: 'To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.' } });
+  assert.deepEqual([without.kind, without.text], ['plan', 'Your plan does not include Codex. It needs ChatGPT Plus or a larger plan. The project is safe. Change the plan, or go on with another agent.']);
+  assert.equal(kind({ message: "You've hit your usage limit. Upgrade to Plus to continue using Codex.", data: { codexErrorInfo: 'usageLimitExceeded' } }), 'limit');
   assert.equal(kind({ code: -32000, message: 'Authentication required' }), 'sign-in');
   assert.equal(kind({ message: 'x', data: { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } } } }), 'offline');
   // As Claude Code names a connection that is cut in the middle of an answer.

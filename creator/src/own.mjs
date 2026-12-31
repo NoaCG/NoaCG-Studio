@@ -5,18 +5,23 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { setValues, valuesOf } from './handedit.mjs';
+import { joined, leftBehind, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
+import { setValues, valuesOf, withName } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
+import { aboutLayers } from './layers.mjs';
 import { BASICS } from './basics.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf, usesOfLayers } from './material.mjs';
 import { isPhotoshop, keepLayers, Photoshop, until } from './photoshop.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown } from './show.mjs';
+import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
 import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, gave, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, meantBy, nameIn, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, withoutColumn, xlsxFile } from './tables.mjs';
+
+/** A page without a name of its own goes by its folder's. */
+const calledIn = (html, name) => (/<title>/i.test(html) ? withName(html, name) : html);
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -281,6 +286,11 @@ export class Own {
   async take(project) {
     const [given, ask] = [this.#given, this.#ask];
     this.#clear();
+    return this.pack(project, given, ask);
+  }
+
+  /** @param {object[]} given what is beside a message @param {boolean} ask whether the agent asks first */
+  async pack(project, given, ask) {
     const all = await brought(project.folder);
     const kept = (await this.#tables(project)).filter(({ again }) => again).map(({ name }) => name);
     const filled = this.bench.graphics.filter(({ name }) => project.sheets?.[name]).map(({ title }) => title);
@@ -303,6 +313,24 @@ export class Own {
     this.#given = [...given, ...this.#given];
     this.#ask ||= ask;
     this.bench.onChange();
+  }
+
+  /** What was beside a message that waits again, without what is gone.
+   *  @param {{ given?: string[], brought?: { given: object[], ask: boolean } }} entry an older one has only the names
+   *  @returns {Promise<{ given: object[], ask: boolean, names: string[], gone: string[] }>} */
+  async again(project, { given: names = [], brought: had }) {
+    const all = had ? had.given : (await brought(project.folder)).filter(({ name, kind }) => names.includes(name) && kind !== 'table');
+    const given = await this.#there(project, all);
+    const labels = given.map(({ name, label = name }) => label);
+    return { given, ask: had?.ask ?? false, names: labels, gone: names.filter((name) => !labels.includes(name)) };
+  }
+
+  /** What came back from a message that no agent got goes with that one again, and stays beside no other.
+   *  @param {{ given: object[], ask: boolean }[]} those what these messages have now */
+  freed({ id }, those) {
+    const free = ([given, ask]) => [given.filter(({ name }) => !those.some((one) => one.given.some((had) => had.name === name))), ask && !those.some((one) => one.ask)];
+    if (this.bench.project?.id === id) [this.#given, this.#ask] = free([this.#given, this.#ask]);
+    else if (this.#left.has(id)) this.#left.set(id, free(this.#left.get(id)));
   }
 
   /** Undo can take away a file that is beside the message. */
@@ -1392,20 +1420,56 @@ export class Own {
     if (note && done) this.bench.say(note);
   }
 
-  async #build(label, graphics, { tables = [], note, workbook } = {}) {
+  async #build(label, all, { tables = [], note, workbook, backup } = {}) {
     let done = false;
+    let said = note;
     try {
       await this.bench.step(label, async ({ project }) => {
         const file = workbook && await this.#newFile(`${project.name} ${workbook.name}`, workbook.bytes);
+        const there = backup && { graphics: [...this.bench.graphics], ...await readRundown(project.folder).then((rundown) => ({ rundown }), () => ({ rundown: null, broken: true })) };
+        const names = backup && namesFor(all.map(({ name }) => name), there.graphics.map(({ title }) => title), there.rundown);
+        const graphics = backup ? all.map((one, i) => ({ ...one, name: names[i], template: { ...one.template, name: names[i], settings: { ...one.template.settings, description: names[i] }, html: calledIn(one.template.html, names[i]) } })) : all;
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
+        if (backup) said = await this.#showCame(project.folder, backup, there, all.map(({ name }) => name.trim()), names, made);
         done = true;
-        // What NoaCG makes is checked already. A package from elsewhere is not.
-        return made.filter((_, i) => graphics[i].files);
+        // What NoaCG makes is checked already. A package from elsewhere is not, and a backup can hold one with a fault.
+        return backup ? made : made.filter((_, i) => graphics[i].files);
       });
     } finally { this.#work(null); }
-    if (note && done) this.bench.say(note);
+    if (said && done) this.bench.say(said);
+  }
+
+  /** The running order of a backup file comes to the project's. Called inside a step, with the graphics there already.
+   *  @returns {Promise<string | undefined>} what the person has to know of it */
+  async #showCame(folder, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
+    const lost = [...left];
+    // Without a word in the file each of them stays up. Where the project names those that stay, they have to be named too.
+    const stays = said ?? (rundown?.stays ? Object.fromEntries(were.map((name) => [name, true])) : null);
+    let next = rundown;
+    if (broken && show) lost.push(`the running order, because ${RUNDOWN} in this project cannot be read`);
+    else if (show) {
+      const came = joined(rundown, show, new Map(were.map((name, i) => [name, names[i]])), graphics.map(({ title }) => title));
+      lost.push(...came.left);
+      next = came.rundown ?? rundown;
+    }
+    // One with a fault is for the person or the agent to repair, and stays as it is.
+    if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
+    else if (!broken) {
+      // Studio counts by the folders where nothing is said.
+      const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
+      const about = await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
+      const came = stayingAs(next, about, { stays, layers }, new Map(were.map((name, i) => [name, names[i]])));
+      next = came.rundown;
+      if (!came.over && !lost.includes(OVER)) lost.unshift(OVER);
+      if (!came.said) lost.push(REPLACE);
+    }
+    if (next !== rundown) await writeRundown(folder, next);
+    const other = names.filter((name, i) => name !== were[i]).map((name) => `“${name}”`);
+    const named = other.length === 1 ? `“${were[names.findIndex((name, i) => name !== were[i])]}” is ${other[0]} here, because the name was taken.`
+      : `Names that were taken got a number: ${new Intl.ListFormat('en').format([...other.slice(0, 3), ...(other.length > 3 ? [`${other.length - 3} more`] : [])])}.`;
+    return [other.length > 0 && named, leftBehind(lost)].filter(Boolean).join(' ') || undefined;
   }
 
   /** What each new graphic of a set keeps of its Excel file, for "Refresh".

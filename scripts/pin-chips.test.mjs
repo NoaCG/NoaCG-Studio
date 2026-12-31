@@ -157,6 +157,17 @@ test('a chip says what is known: on air only for what surely airs, off air only 
   assert.equal(pinState({ live: false, gone: CUE_GONE }, []), null);
 });
 
+test('a folder\'s chip says what its row says: how much of it is on air, an owed Out, a Take that missed', () => {
+  const m = (over = {}) => ({ up: false, known: true, ...over });
+  const state = (members, folder, live = false) => { const s = pinState({ live, gone: null }, members, { part: null, owed: false, missed: false, ...folder }); return [s.kind, s.short, s.words]; };
+  assert.deepEqual(state([m({ up: true }), m()], { part: '1 of 2' }), ['air', '1 of 2', '1 of 2 on air']);
+  assert.deepEqual(state([m({ up: true })], { owed: true }), ['air', 'On air', 'On air']);
+  assert.deepEqual(state([m()], { owed: true, missed: true }), ['up', 'Out owed', 'Its Out message is owed']);
+  assert.deepEqual(state([m()], { missed: true }), ['off', 'Not taken', 'Its last Take did not put all of it on air']);
+  assert.equal(state([m({ known: false })], { missed: true })[1], 'Checking');
+  assert.equal(state([m()], { owed: true }, true)[1], 'Sending');
+});
+
 test('a pinned cue or folder whose Take may be on air keeps its Out ready, and is not said to be on air (#5078)', () => {
   const inDoubt = (of) => of.some((c) => c.id === 'sponsor');
   const all = cues.map((c) => (c.id === 'sponsor' ? { ...c, folderId: 'one' } : c));

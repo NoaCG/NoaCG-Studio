@@ -126,6 +126,12 @@ export function fieldsOf(html) {
   try { return JSON.parse(LIST.exec(html)[2]).DataFields ?? []; } catch { return []; }
 }
 
+/** Whether a page has such a list with a mistake in it. NoaCG would write an empty one over it. */
+export function hasBrokenList(html) {
+  if (!/SPXGCTemplateDefinition\s*=\s*\{/.test(html)) return false;
+  try { JSON.parse(LIST.exec(html)[2]); return false; } catch { return true; }
+}
+
 /** The fields of a graphic, or null when its page does not hold them in a form that Creator reads. */
 export async function fieldsIn(folder) {
   const pages = (await fs.readdir(folder)).filter((name) => /\.html$/i.test(name) && name !== 'controlpanel.html');
@@ -203,13 +209,17 @@ export async function setColor(folder, selector, color) {
 /** The page's title is the graphic's name. `noacg validate` names the generated files after it. */
 export async function setName(folder, entry, name) {
   const file = path.join(folder, entry);
-  const html = await read(file);
+  await writeWhole(file, withName(await read(file), name));
+}
+
+/** The page with another name. */
+export function withName(html, name) {
   const title = /(<title>)[^<]*(<\/title>)/i.exec(html);
   if (!title) throw new Error('This graphic has no name in its page. Ask the agent to change it.');
   const next = html.slice(0, title.index) + title[1] + escaped(name) + title[2] + html.slice(title.index + title[0].length);
   // The name that SPX shows. It is the first one in its list, before the fields.
-  await writeWhole(file, next.replace(LIST, (all, before, list, after) => {
+  return next.replace(LIST, (all, before, list, after) => {
     const renamed = list.replace(/^(\{\s*"description"\s*:\s*)"(?:\\.|[^"\\])*"/, (_, start) => start + JSON.stringify(name).replace(/</g, '\\u003c'));
     return before + renamed + after;
-  }));
+  });
 }

@@ -4,7 +4,7 @@
 // THE FIRST-TIME TOUR AND A SHOW ON AIR (#5178): publishing during the tour goes on with it, also with a
 // rehearsal left up; going offline only hides it; a Take, here or on another page, ends it; and while
 // something is on air it never starts. The rules are scripts/first-tour.test.mjs.
-// covers: src/components/home/{FirstTour,ProductionShell,ProductionPage}.tsx, src/components/home/firstTour.ts
+// covers: src/components/home/{FirstTour,ProductionShell,ProductionPage}.tsx, src/components/home/tourNotes.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
@@ -74,8 +74,11 @@ test('publishing keeps the tour, and something on air ends it and keeps it away'
   await again(page);
   await parkFocusOffControls(page);
   await takeSettled(page);
+  // Answered before the reload below, which would cut a Take still on its way.
+  const taken = page.waitForResponse(/\/rest\/v1\/rpc\/control_send_seq(\?|$)/, { timeout: 15_000 });
   await page.keyboard.press('Space');
   await expect(page.getByTestId('verb-out')).toBeEnabled({ timeout: 30_000 });
+  await taken;
   await expect(card(page)).toHaveCount(0);
 
   // On air it cannot start, after a reload either.

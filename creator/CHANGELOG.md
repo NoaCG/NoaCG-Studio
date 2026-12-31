@@ -12,13 +12,18 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Change a color once, and it changes in every graphic that has the same one.
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Press “New chat” above the chat, and every agent starts fresh. Your graphics and files stay, a message that was cut off waits for your press, and the earlier chats are there to read.
+- A new graphic follows the look of the show, also in a new chat or with another agent.
+- See which model works and how long it thinks, and choose another level of reasoning beside the model.
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
-- What you type below a picture stays with the project, also after you close it.
+- What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works, a line above the message says for how long, and which graphic it changed last.
-- While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
+- While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
+- Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
+- The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
@@ -26,22 +31,24 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Before a whole show is made you normally see the list of its graphics first, and are asked once whether it is right.
 - Say a house rule once, such as "team names always in capitals", and every agent follows it in this project. The rules stand under Style, where you can change or remove them.
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
-- Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan (Codex not on the Free plan), and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
+- Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan, and the words on it stay live.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
 - Help beside Settings holds the guide, what is new, all keys, Report a problem, privacy, the licences, and the version with its build.
 - To report a problem, copy the details of your copy, and add the log if you like. It stays on your computer and holds no messages, names or files of yours.
 - Right-click to cut, copy and paste. Press Ctrl and + or − (⌘ on a Mac) to make everything in the window larger or smaller.
 - The window opens where you left it, and as large as it was. If it ever fails, it opens again by itself.
 - “Show folder” beside a project shows where its files are.
-- Closing while an agent works asks first.
+- Closing while an agent works asks first. When something could not be saved, as on a full disk, Creator says so before it closes, and you can try again.
+- Saving over an earlier file leaves that one as it was until the new one is complete.
 - Where you choose an agent, Creator says which company gets your messages, with a link to how it uses them.
 - When a new version is out, Creator says so and shows what is new in it. On Windows you press Update, and it installs when you close Creator. Settings has a switch that does this by itself. On a Mac the button opens the download page.
-- Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
+- Works with the Codex or Antigravity on your computer, on your own account.
 - Add a finished set to NoaCG Playout: to the rundown you used last, to another one or to a new one. Or add only the graphics to your own in NoaCG. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
 - Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
   adding to NoaCG need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.
+- It needs Google Chrome or Microsoft Edge to make graphics. Windows has Edge already. On a Mac, install one of them first.
 - It is not signed yet. Windows warns that it does not know the publisher, and Apple has not checked the Mac version. The guide says what to press.
 
 The guide, the known limits and how to report a fault: https://noacg.studio/creator

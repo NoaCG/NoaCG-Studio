@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Creator is ended by force while an agent works, as by the Task Manager. The real Claude Code and Codex
-// programs must end too, with what they had started. A pretend model stands behind them.
-//   node test/cut.mjs [claude] [codex]
+// Creator is ended by force while an agent works, as by the Task Manager. The real Codex program must
+// end too, with what it had started. A pretend model stands behind it.
+//   node test/cut.mjs
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -37,7 +37,7 @@ async function creator(id, project, address, message) {
   // until it is done. How fast GitHub answers is not what this test asks, so Git gets no answer at all here.
   // Codex takes Git's settings out of what it hands on, but not this one.
   const offline = { GIT_ALLOW_PROTOCOL: 'none' };
-  const env = { ...agentEnv().env, ...offline, ...start.env, ...pretendEnv(id, address, path.join(project, '..', 'home'), { ...codexProtection({ CODEX_HOME: path.join(project, '..', 'home') }), ...untrusted(project) }) };
+  const env = { ...agentEnv().env, ...offline, ...start.env, ...pretendEnv(address, path.join(project, '..', 'home'), { ...codexProtection({ CODEX_HOME: path.join(project, '..', 'home') }), ...untrusted(project) }) };
   const session = await AgentSession.start({
     agent, start, project, env, mcpServers: [toolServer(agent, project, env)], signIns: ['api_key', 'gateway'], answer: async () => 'allow',
     onEvent: ({ type }) => { if (type === 'text') console.log('answers'); },
@@ -69,11 +69,6 @@ async function cut(id, when) {
   const its = family(root, all).filter(({ pid }) => pid !== child.pid);
   // The part of Creator has the name of the script in its message.
   const own = command ? (await running(script)).filter((pid) => pid !== child.pid) : [];
-  // The command with its shells, up to the agent. On Windows Claude Code leaves it to end by itself when
-  // Claude Code is ended, with or without Creator. That is told, and everything else must end.
-  const chain = new Set(own);
-  for (const pid of chain) { const one = all.find((each) => each.pid === pid); const by = all.find((each) => each.pid === one?.parent); if (by && !/^(claude|codex)/i.test(by.name) && process.platform === 'win32') chain.add(by.pid); }
-  for (const { pid, parent, name } of all) if (chain.has(parent) && /^conhost/i.test(name)) chain.add(pid);
   its.push(...all.filter(({ pid }) => own.includes(pid) && !its.some((one) => one.pid === pid)));
   if (!its.length) throw new Error('nothing was started');
   child.kill('SIGKILL');
@@ -94,15 +89,12 @@ async function cut(id, when) {
     console.log(`Its folder is still in use: ${error.code}`);
     return false;
   }
-  const known = id === 'claude' && process.platform === 'win32' && left.every(({ pid }) => chain.has(pid));
-  if (left.length && known) console.log('Only the command itself went on, as Claude Code does it on Windows.');
-  return left.length === 0 || known;
+  return left.length === 0;
 }
 
 if (process.argv[2] === '--creator') await creator(...process.argv.slice(3));
 else {
-  const names = process.argv.length > 2 ? process.argv.slice(2) : ['claude', 'codex'];
   let good = true;
-  for (const id of names) for (const when of Object.keys(MESSAGES)) good = await cut(id, when) && good;
+  for (const when of Object.keys(MESSAGES)) good = await cut('codex', when) && good;
   process.exit(good ? 0 : 1);
 }

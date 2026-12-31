@@ -30,13 +30,14 @@ the plan until this comparison.
 | One switch, Ask permission or Auto, with each agent's own auto mode | 3 | agent test |
 | Pictures made by the agent's own image model, put into the graphic without a question | 3 | reference, owner |
 | The agent's own questions in the chat, with answer buttons | 3 | reference, Gui |
-| Choice of model, sign-in from the window, a fresh conversation | 3 | reference (sign-in), Gui |
+| Choice of model and of its reasoning level, sign-in from the window | 3 | reference (sign-in), Gui, request of 30 December |
+| "New chat": every agent starts fresh, graphics stay, unfinished messages wait, earlier chats stay readable | 3 | request of 30 December |
 | A message that waits while the agent works | 3 | Gui |
 | Pointing at several parts at once | 3 | reference, Gui |
 | Color of a text by hand | 3 | reference |
 | Rename and remove a project or a graphic | 3 | reference |
 | System message when done or waiting, no sleep while working | 3 | Gui |
-| While an agent works, a drawing on the canvas that turns into the first version: a wall of lights, building blocks or a pencil draft in turn, with one switch. It never says how far the work is, because nobody knows that | 3 | request of 27 December |
+| While an agent works, a drawing on the canvas that turns into the graphic when it is done: a wall of lights, building blocks or a pencil draft in turn, with one switch. It never says how far the work is, because nobody knows that | 3 | request of 27 December |
 | A used-up plan limit said plainly | 3 | brief, Gui |
 | Studio's keys for trying a graphic | 3 | reference |
 | Polished result from a short brief; basketball and quiz as fixed cases; time measured | 4 | brief |

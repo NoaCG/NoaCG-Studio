@@ -17,7 +17,7 @@ const [command = 'check', ...rest] = process.argv.slice(2);
 const names = rest.filter((word) => !word.startsWith('--'));
 const unknown = names.filter((name) => !AGENTS[name]);
 if (!['check', 'run'].includes(command) || unknown.length) {
-  say('Usage: node src/main.mjs check|run [claude] [codex] [antigravity] [--yes]');
+  say('Usage: node src/main.mjs check|run [codex] [antigravity] [--yes]');
   process.exit(2);
 }
 const chosen = names.length ? names.map((name) => AGENTS[name]) : Object.values(AGENTS);

@@ -2298,7 +2298,7 @@ span.pd-mv-name { cursor: default; }
 /* The Add door stays beside the title; both its menu and the existing server picker
    hang from it, so shortcuts remain visible without scrolling to the rail's foot. */
 .pd-rundown-add { flex: none; }
-.pd-rundown-add > button { font-size: 12px; padding: 5px 9px; }
+.pd-rundown-add > button { font-size: 12px; padding: 5px 9px; white-space: nowrap; }
 .pd-rundown-add-menu { width: min(270px, calc(100vw - 24px)); }
 .pd-rundown-add-menu button { white-space: normal; }
 .pd-rundown-add > .pd-picker { left: auto; width: min(360px, calc(100vw - 24px)); }
@@ -2824,6 +2824,7 @@ span.pd-mv-name { cursor: default; }
 /* The foot is how graphics get in: the library picker, a new graphic, pictures. */
 .pd-rail-foot { flex: none; border-top: 1px solid var(--border); padding: 9px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .pd-new-graphic { width: 100%; }
+.pd-rail-foot .row button { white-space: nowrap; }
 /* Adding again waits on Update's dropped-field question (home/CueRundown): the sentence wraps. */
 .pd-rail-foot .row button.armed { white-space: normal; color: var(--amber); }
 /* A community pack's credit (spec AC-5): the foot's last line, quiet. */

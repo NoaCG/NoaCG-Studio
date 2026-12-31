@@ -241,7 +241,7 @@
   "overrides": {
     "dompurify": "3.5.0",
     "path-to-regexp": "6.3.0",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "@vercel/cli-config": {
       "zod": "4.6.7"
     },

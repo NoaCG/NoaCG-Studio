@@ -35,10 +35,6 @@ on:
         description: 'Publish the release. Without it everything is only tried.'
         type: boolean
         default: false
-      without_claude:
-        description: 'Leave Claude Code out of this version'
-        type: boolean
-        default: false
       first_starts:
         description: 'Also time the very first start on ten fresh Windows computers'
         type: boolean
@@ -120,7 +116,7 @@ jobs:
       - name: Make the folder and the installer
         working-directory: creator
         run: |
-          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli ${{ inputs.without_claude && '--without-claude' || '' }}
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli
           node scripts/package-installer.mjs "$RUNNER_TEMP/NoaCG Creator" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v5
         with:
@@ -162,10 +158,10 @@ jobs:
       - run: (cd "$RUNNER_TEMP/out" && sha256sum -c ./*.sha256)
       - name: Windows' own virus scanner looks at the installer and at everything in it
         run: node test/scan.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe"
-      - name: The agent programs, the way a person installs them
-        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - name: Codex, the way a person installs it
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0
       - env:
-          GET_PART: ${{ !inputs.without_claude && '1' || '' }}
+          WITH_CODEX: '1'
         run: node test/installer.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
@@ -234,16 +230,14 @@ jobs:
           name: NoaCG-Creator-Setup
           path: ${{ runner.temp }}/out
       - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
-      - name: The agent programs, the way a person installs them
-        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - name: Codex, the way a person installs it
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0
       - name: Install it
         shell: pwsh
         run: |
           Start-Process -Wait -FilePath "$env:RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" -ArgumentList '/S'
           if (${{ matrix.computer }} % 2 -eq 0) { Add-Content "$env:SystemRoot/System32/drivers/etc/hosts" "`r`n127.0.0.1 noacg.studio" }
       - name: Start it for the first time
-        env:
-          GET_PART: ${{ !inputs.without_claude && '1' || '' }}
         run: node test/first-starts.mjs "$LOCALAPPDATA/Programs/NoaCG Creator/NoaCG Creator.exe" 3 "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
@@ -284,17 +278,20 @@ jobs:
           node-version: 24
       - name: Refuse packages with a known serious fault, or that are not signed as npm got them
         run: |
-          for part in creator cli; do
-            (cd "$part" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund && npm audit --omit=dev --audit-level=high && npm audit signatures)
-          done
-      # An installed Creator installs only what this proves, and compares the name of this very file and branch with
-      # what it knows (creator/src/ours.mjs). The proof leaves a line in Sigstore's public log.
-      - name: Have GitHub's word that this workflow made the installer signed
+          check() { npm ci "$@" --ignore-scripts --no-audit --no-fund && npm audit --omit=dev --audit-level=high && npm audit signatures; }
+          (cd cli && check --omit=optional)
+          # As on Windows, because the installer carries a part that npm installs only there.
+          cd creator && check --os=win32 --cpu=x64
+          test -f node_modules/@koromix/koffi-win32-x64/package.json || { echo "::error::The part for Windows was not checked."; exit 1; }
+      # An installed Creator for Windows installs only what this proves, and compares the name of this very file and
+      # branch with what it knows (creator/src/ours.mjs). The Mac file has the same proof, for whoever wants to look.
+      # Each proof leaves a line in Sigstore's public log. Without both nothing is published.
+      - name: Have GitHub's word that this workflow made both files signed
         working-directory: creator
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          node scripts/prove.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-Setup.exe"
+          node scripts/prove.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-Setup.exe" "$RUNNER_TEMP/out/NoaCG-Creator-${VERSION}-mac-arm64.zip"
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -305,8 +302,8 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false "$RUNNER_TEMP"/out/*
 
   # The Mac file is released with the Windows installer. Linux is only tried. Each is packed, installed and opened on
-  # a machine of its own. The real Claude Code and
-  # Codex work there with a pretend model behind them. Nobody has used it there with an account.
+  # a machine of its own. The real Codex works there with a pretend model behind it. Nobody has used it there with
+  # an account.
   elsewhere:
     name: Pack and open it on ${{ matrix.for }}
     needs: own-change
@@ -320,7 +317,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      GET_PART: ${{ !inputs.without_claude && '1' || '' }}
+      WITH_CODEX: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -333,9 +330,9 @@ jobs:
           node creator/scripts/build-shared.mjs
       - name: Pack
         working-directory: creator
-        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --for=${{ matrix.for }} ${{ inputs.without_claude && '--without-claude' || '' }}
-      - name: The agent programs, the way a person installs them
-        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --for=${{ matrix.for }}
+      - name: Codex, the way a person installs it
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0
       - name: Install the package for Ubuntu and open it, with its own protection on
         if: ${{ runner.os == 'Linux' }}
         working-directory: creator
@@ -344,7 +341,7 @@ jobs:
           sudo apt-get install -y "$RUNNER_TEMP"/out/*.deb
           # Never opened before, and noacg.studio cannot be reached: it checks with the page that came along.
           echo "127.0.0.1 noacg.studio" | sudo tee -a /etc/hosts
-          WITHOUT_SITE=1 GET_PART=$GET_PART xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          WITHOUT_SITE=1 WITH_CODEX=1 xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
           sudo sed -i.before '/noacg\.studio/d' /etc/hosts
           sudo apt-get remove -y noacg-creator
           test ! -e /opt/noacg-creator
@@ -361,7 +358,7 @@ jobs:
           echo "127.0.0.1 noacg.studio" | sudo tee -a /etc/hosts
           # As from Finder: without the folders of a terminal. Only the settings of the shell name the one of npm.
           echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zshrc
-          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART="$GET_PART" WITHOUT_SITE=1 \
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin WITH_CODEX=1 WITHOUT_SITE=1 \
             "$(command -v node)" test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
           sudo sed -i.before '/noacg\.studio/d' /etc/hosts
           node test/on-screen.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
@@ -371,13 +368,13 @@ jobs:
           ditto -x -k "$RUNNER_TEMP"/out/*.zip "$RUNNER_TEMP/unpacked"
           codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/NoaCG Creator/NoaCG Creator.app"
           test ! -e "$RUNNER_TEMP/unpacked/NoaCG Creator/try"
-      - name: Its own copy of everything works with the real agent programs and a pretend model
+      - name: Its own copy of everything works with the real Codex and a pretend model
         working-directory: creator
         run: |
           at="$RUNNER_TEMP/made/noacg-creator"; inside="$RUNNER_TEMP/made/resources/app"
           if [ "$RUNNER_OS" = macOS ]; then at="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"; inside="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/Resources/app"; fi
           mkdir "$inside/test" && cp test/programs.mjs test/pretend-model.mjs "$inside/test/"
-          ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs" ${{ inputs.without_claude && 'codex' || '' }}
+          ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:

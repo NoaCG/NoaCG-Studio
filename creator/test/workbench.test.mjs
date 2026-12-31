@@ -131,6 +131,22 @@ test('an edit that was undone before its check is checked when it comes back', a
   assert.deepEqual([undo, redo], ['Text: Anna', null]);
 });
 
+test('a change does not wait for the check of the changes before it, also when those came close together', async () => {
+  let running = 0;
+  await open({ checkAfter: 100, validate: (folder, signal) => new Promise((resolve) => {
+    checked.push(path.basename(folder));
+    running += 1;
+    const end = (ok) => { running -= 1; resolve({ ok, output: '' }); };
+    const long = setTimeout(end, 3000, true);
+    signal.addEventListener('abort', () => { clearTimeout(long); end(false); });
+  }) });
+  await Promise.all(['A', 'An', 'Ann'].map((text) => bench.setText({ graphic: 'strap', selector: '#f0', text })));
+  await until(async () => running === 1);
+  const from = Date.now();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  assert.ok(Date.now() - from < 1500, `it took ${Date.now() - from} ms`);
+});
+
 test('undo and redo keep what still waits for its check, also after a restart', async () => {
   await open({ validate: async () => ({ ok: false, away: 'studio', output: '' }), againAfter: 5000 });
   const { id } = bench.project;
@@ -679,7 +695,11 @@ test('the end tells when a message on its way could not be kept', async () => {
   go.resolve();
   assert.equal(await ended, false);
   await sent;
+  // Asked again, it is not saved only because its project was let go.
+  assert.equal(await bench.end(), false);
+  bench.projects.update = update;
   assert.equal(await bench.end(), true);
+  assert.deepEqual((await bench.projects.list())[0].later.map(({ text }) => text), ['Hello']);
 });
 
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
@@ -743,7 +763,7 @@ test('a message after "New conversation" belongs to the new one, also while the 
   const { connect } = make();
   await open({ connect: async (start) => { await gate.promise; const session = await connect(start); const { close } = session; session.close = async () => { await wait(200); return close.call(session); }; return session; } });
   const asked = bench.askModels();
-  const fresh = bench.newConversation();
+  const fresh = bench.newChat();
   const sent = bench.send('Which model');
   gate.resolve();
   await Promise.all([asked, fresh, sent]);
@@ -758,7 +778,7 @@ test('Stop and the end of the project count for a message that waits behind "New
     let started = 0;
     await open({ connect: async (start) => { started += 1; const session = await connect(start); const { close } = session; session.close = async () => { await closing.promise; return close.call(session); }; return session; } });
     await bench.send('Hello');
-    const fresh = bench.newConversation();
+    const fresh = bench.newChat();
     const sent = bench.send('Which model');
     await wait(100);
     const ends = way === 'stop' ? bench.stop() : bench.end();
@@ -806,7 +826,7 @@ test('an agent that is chosen while another one starts tells its models too', as
   await bench.pickAgent('other');
   await bench.askModels();
   // A new conversation waits its turn.
-  const fresh = bench.newConversation();
+  const fresh = bench.newChat();
   gate.resolve();
   await Promise.all([asked, fresh]);
   await until(async () => (await bench.view()).models?.length === 2);
@@ -821,7 +841,7 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await said(), ['large', 'large']);
   // The agent takes another one by itself now. A new conversation is told at once.
   usual({ own: 'small' });
-  await bench.newConversation();
+  await bench.newChat();
   assert.deepEqual(await said(), ['large', 'large']);
   await bench.close();
   bench = make();
@@ -831,22 +851,22 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await said(), ['large', 'large']);
   // Its row "Default" leads to another model. The project stays with the one that it had, under its own row.
   usual({ behind: 'Small' });
-  await bench.newConversation();
+  await bench.newChat();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
   assert.equal((await bench.view()).notice, null);
   // It is not offered at all for a while. The person is told, and has it again as soon as it is back.
   usual({ behind: 'Small', without: true });
-  await bench.newConversation();
+  await bench.newChat();
   await said();
   assert.match((await bench.view()).notice, /does not offer Large 3 now\. It goes on with Small until you choose/);
   usual({ behind: 'Small' });
-  await bench.newConversation();
+  await bench.newChat();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
   assert.equal((await bench.view()).notice, null);
   // Another project begins with what the agent recommends, also when its own program is set to another one.
   // Claude Code does so: "Default (recommended)" is Opus, and a new conversation can still begin with Fable.
   usual({ own: 'small' });
-  await bench.newConversation();
+  await bench.newChat();
   await bench.send('Hello');
   await bench.create('Second');
   await bench.send('Hello');
@@ -855,7 +875,7 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await said(), ['large', 'large']);
   // An agent that recommends none: the one that it takes by itself, and that is said beside its name.
   usual({ own: 'small', alone: true });
-  await bench.newConversation();
+  await bench.newChat();
   await bench.send('Hello');
   await bench.create('Third');
   await bench.send('Hello');
@@ -930,6 +950,147 @@ test('what was typed below a picture is kept with its project, also right before
   bench = make();
   await bench.open(id);
   assert.deepEqual(['strap', 'clock', 'bug', 'other'].map((name) => bench.typedIn(name).fields), [said('Dan'), { f0: { value: '9:00', was: '10:00' } }, {}, {}]);
+});
+
+test('an unsent message whose write failed is not lost, in the project or after closing', async () => {
+  const id = await open();
+  const back = fullDisk();
+  try {
+    bench.keepDraft(id, 'Make a lower');
+    await until(async () => (await bench.view()).notice === 'What you typed in the chat could not be saved. Is the disk full?');
+    assert.equal(await bench.end(), false);
+    assert.equal(await bench.end(), false);
+  } finally { back(); }
+  assert.equal(await bench.end(), true);
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, 'Make a lower');
+  // Left and opened again before anything could be written.
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  projects.update = async (of, change) => { if ('draft' in change) throw new Error('EBUSY'); return update(of, change); };
+  bench.keepDraft(id, 'Make a lower third');
+  await bench.close();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, 'Make a lower third');
+  bench.keepDraft(id, '');
+  projects.update = update;
+  assert.equal(await bench.end(), true);
+  assert.equal((await projects.list())[0].draft, '');
+});
+
+test('what was said is not lost when its file could not be written at the end', async () => {
+  const id = await open();
+  await bench.send('Hello');
+  const count = (await bench.view()).entries.length;
+  const { open: real } = files;
+  const file = path.join(root, 'data', 'projects', id, 'conversation.json');
+  files.open = async (at, ...more) => { if (String(at).startsWith(file)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(at, ...more); };
+  try {
+    await bench.send('And now this');
+    await bench.close();
+    // It is still there when the project is opened again, and still not saved.
+    await bench.open(id);
+    assert.ok((await bench.view()).entries.length > count);
+    assert.equal(await bench.end(), false);
+    assert.equal(await bench.end(), false);
+  } finally { files.open = real; }
+  assert.equal(await bench.end(), true);
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).some(({ text }) => text === 'And now this'));
+});
+
+test('a choice that could not be saved is tried again at the end', async () => {
+  await open();
+  const back = fullDisk();
+  try {
+    await assert.rejects(bench.setNews('sounds', false));
+    assert.equal(await bench.end(), false);
+  } finally { back(); }
+  assert.equal(await bench.end(), true);
+  bench = make();
+  assert.equal((await bench.choicesRead()).sounds, false);
+});
+
+test('a message that waited for the disk does not return when it was taken back since', async () => {
+  const id = await open();
+  const reached = Promise.withResolvers();
+  const go = Promise.withResolvers();
+  const { brand, take } = bench.own;
+  let taken = false;
+  bench.own.take = async (project) => { const material = await take.call(bench.own, project); taken = true; return material; };
+  bench.own.brand = async (project) => { if (taken) { reached.resolve(); await go.promise; } return brand.call(bench.own, project); };
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  const sent = bench.send('Hello');
+  await reached.promise;
+  const ended = bench.end();
+  await wait(20);
+  projects.update = async (of, change) => { if (change.later) throw new Error('ENOSPC'); return update(of, change); };
+  go.resolve();
+  await sent;
+  assert.equal(await ended, false);
+  Object.assign(bench.own, { brand, take });
+  await bench.open(id);
+  const [{ id: message, text }] = (await bench.view()).later;
+  assert.equal(text, 'Hello');
+  projects.update = update;
+  assert.equal(await bench.takeBack(message), 'Hello');
+  assert.equal(await bench.end(), true);
+  assert.deepEqual((await projects.list())[0].later, []);
+});
+
+test('a message that was sent just before the end is kept, also while what is beside it is read', async () => {
+  await open();
+  const { take } = bench.own;
+  const { promise: ready, resolve: read } = Promise.withResolvers();
+  bench.own.take = async (...of) => { await ready; return take.apply(bench.own, of); };
+  const { projects } = bench;
+  const sent = [bench.send('Hello'), bench.send('And this')];
+  let ended = false;
+  const end = bench.end().then((kept) => { ended = true; return kept; });
+  await wait(100);
+  assert.equal(ended, false);
+  read();
+  assert.equal(await end, true);
+  await Promise.all(sent);
+  assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello', 'And this']);
+});
+
+for (const slow of [false, true]) test(`a message that could not be taken back stays, also when its list waited for the disk${slow ? ' and was written slowly' : ''}`, async () => {
+  const id = await open();
+  const { projects } = bench;
+  await bench.stop();
+  const { take } = bench.own;
+  let read;
+  bench.own.take = async (...of) => { await new Promise((resolve) => { read = resolve; }); return take.apply(bench.own, of); };
+  const update = projects.update.bind(projects);
+  const sent = bench.send('Hello');
+  await until(() => read);
+  projects.update = async (of, change) => { if (change.later) throw new Error('ENOSPC'); return update(of, change); };
+  const end = bench.end();
+  await wait(20);
+  read();
+  assert.equal(await end, false);
+  await sent;
+  bench.own.take = take;
+  await bench.open(id);
+  const [{ id: message }] = (await bench.view()).later;
+  // Its write fails late, and another one goes well meanwhile.
+  let refuse;
+  const other = Promise.withResolvers();
+  const written = Promise.withResolvers();
+  if (!slow) other.resolve();
+  projects.update = async (of, change) => { if (!change.later) return update(of, change); if (refuse) { await other.promise; await update(of, change); return written.resolve(); } return new Promise((resolve, reject) => { refuse = () => reject(new Error('EBUSY')); }); };
+  const back = bench.takeBack(message);
+  await until(() => refuse);
+  bench.keepDraft(id, { text: 'More' });
+  await until(async () => (await projects.list())[0].draft?.text === 'More');
+  if (!slow) await written.promise;
+  refuse();
+  await assert.rejects(back, /EBUSY/);
+  other.resolve();
+  assert.equal(await bench.end(), true);
+  assert.deepEqual((await projects.list())[0].later.map(({ text }) => text), ['Hello']);
 });
 
 test('words whose write failed late never come over the newer ones', async () => {

@@ -36,7 +36,8 @@ export class Stage {
   get failed() { return [...this.#failed].map(([name, about]) => ({ name, ...about })); }
 
   /** Work on the files of a graphic whose picture shows the outcome already, so it does not load again for it:
-   *  not when the preview tells of the change while the work still writes, and not after it. */
+   *  not when the preview tells of the change while the work still writes, and not after it. Work that gives `false` found
+   *  that the picture does not show it, and then it does load again. */
   async shownAlready(name, work) {
     const one = this.#shown.get(name);
     if (!one) return work();
@@ -45,9 +46,9 @@ export class Stage {
     const behind = now() !== one.seen.graphic;
     one.waiting = true;
     try {
-      await work();
-      if (!behind) one.seen.graphic = now();
-      one.about.changes += 1;
+      const shows = await work() !== false;
+      if (!behind && shows) one.seen.graphic = now();
+      if (shows) one.about.changes += 1;
       this.onChange();
     } finally {
       one.waiting = false;

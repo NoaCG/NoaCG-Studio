@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import BridgeUpdate from './BridgeUpdate';
 import CopyPairingLink from './CopyPairingLink';
 import InfoLine from './InfoLine';
 import OgrafSettings from './OgrafSettings';
@@ -200,6 +201,7 @@ export default function BridgeConnectStep() {
       <h1 className="bridge-step" data-testid="bridge-pair-done">
         NoaCG Bridge is ready
       </h1>
+      <BridgeUpdate quiet />
       {found && (
         <ul className="bridge-found" data-testid="bridge-found">
           {connected && (

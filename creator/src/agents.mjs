@@ -1,11 +1,10 @@
-// The three agent programs: where the person's own copy is, whether it is new enough, and how it
+// The two agent programs: where the person's own copy is, whether it is new enough, and how it
 // is started. Nothing here reads, stores or passes on a sign-in; the agent program does that.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { partArgs, partEnv } from './part.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -16,53 +15,6 @@ export const VERSION = require('../package.json').version;
  *  needs a permission, and asks only when it is not sure. Never one that approves everything.
  *  `keys` are the settings of the person's own that lead to a paid account, when its program reads them. */
 export const AGENTS = {
-  claude: {
-    id: 'claude',
-    // Anthropic's rules for a product with an agent in it: the agent is "Claude", its program is Claude Code.
-    name: 'Claude',
-    program: 'Claude Code',
-    command: 'claude',
-    // Claude Code takes its tool servers at start only from this version on, and the adapter is
-    // built for the 2.1 line.
-    minVersion: '2.1.327',
-    line: '2.1',
-    mode: 'default',
-    auto: 'auto',
-    keys: /^(ANTHROPIC_|CLAUDE_CODE_USE_|AWS_BEARER_TOKEN_BEDROCK$)/i,
-    adapter: '@agentclientprotocol/claude-agent-acp',
-    // Its adapter needs a part of Anthropic's (part.mjs).
-    part: true,
-    pathVar: 'CLAUDE_CODE_EXECUTABLE',
-    // Git's settings in a folder can name programs, and "git status" is one of the commands it runs by itself.
-    usesGit: true,
-    needs: 'Needs a paid Claude plan or API billing',
-    company: 'Anthropic',
-    // Whether its maker learns from what a person sends, and where they change that.
-    uses: 'https://code.claude.com/docs/en/data-usage',
-    install: 'https://code.claude.com/docs/en/setup',
-    // The line of the makers for their own program, word for word from the page above. The person runs it.
-    get: { win32: 'irm https://claude.ai/install.ps1 | iex', other: 'curl -fsSL https://claude.ai/install.sh | bash' },
-    update: 'claude update',
-    signIn: 'Open a terminal, run "claude auth login" for a plan or "claude auth login --console" for API billing.',
-    // Both ways to pay stand side by side: neither may be held back.
-    ways: [
-      { name: 'Sign in with a plan', args: ['auth', 'login', '--claudeai'], is: true },
-      { name: 'Sign in with API billing', args: ['auth', 'login', '--console'], is: 'key' },
-    ],
-    signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/, key: /"apiKeySource":\s*"|"authMethod":\s*"(api_key|console|third_party)\w*"/ },
-    // Only the person's own settings. The ones in a project's folder can name commands, and those would
-    // run at the start without a question, also in a folder that came from somebody else.
-    // And it tells of its thinking in short, as its own window does. It thinks no more or less by that.
-    // A person can have every session of their own open to their phone. One in this window would then run
-    // in two places, and its questions could be answered where the window does not see it.
-    session: { _meta: { claudeCode: { options: { settingSources: ['user'], settings: { remoteControlAtStartup: false }, extraArgs: { 'thinking-display': 'summarized' } } } } },
-    asks: 'makes graphics without asking. It asks before it uses the web or runs most commands.',
-    unprotected: process.platform === 'win32'
-      ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
-      : 'A command that you allow can do everything your account can.',
-    advice: '- Your program has no image model, so you cannot make a photo or anything like one.',
-    more: `It runs simple commands that only read, such as a list of files, without asking. A command can do anything your account can, such as download files.${process.platform === 'win32' ? ' Claude Code has no shell protection on Windows.' : ''}`,
-  },
   codex: {
     id: 'codex',
     name: 'Codex',
@@ -77,7 +29,7 @@ export const AGENTS = {
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
     usesGit: true,
-    needs: 'Needs a ChatGPT account, free or paid',
+    needs: 'Needs ChatGPT Plus or a larger plan',
     company: 'OpenAI',
     uses: 'https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
@@ -91,9 +43,13 @@ export const AGENTS = {
     resumes: true,
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
+    levels: ['debug', 'models', '--bundled'],
+    // For a person who set no level anywhere: at a low one a scoreboard's Undo was wrong, and nobody saw its period change.
+    begins: 'medium',
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
+    brief: 'Asks before some steps.',
     asks: 'makes graphics, searches the web and runs protected commands without asking. It asks before a command goes outside that protection.',
     unprotected: 'Codex keeps its commands in a sandbox, which holds them back from the rest of your computer. A command that you allow runs outside it, and can do anything your account can.',
   },
@@ -126,15 +82,20 @@ export const AGENTS = {
     // Each conversation has a folder of its own in it. The others belong to other work of the person.
     pictures: () => path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
     picturesByConversation: true,
-    // It took the smallest sizes that the check lets through for the sizes to use. The other two do not.
+    // It took the smallest sizes that the check lets through for the sizes to use. The other one does not.
     advice: '- Television is watched from across a room and on phones. On the 1920 by 1080 picture, make names and headlines about 60 pixels or more, and the lines under them 34 or more. The size that the check lets through is the smallest that can be read, not a good one. Let a long text take a second line before it gets smaller. An opening, a closing screen and a list of results may fill the whole picture.',
+    brief: 'Asks before every command.',
     asks: 'makes graphics and searches the web without asking. It asks before every command.',
     unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell which kind of account it is signed in with.',
   },
 };
 
-/** What the window always says about an agent, and what it says when a person asks for more. */
+/** The names of agents that Creator worked with once. Their chats are still there. */
+export const FORMER = { claude: 'Claude' };
+
+/** What the window says about an agent: `brief` always, and the others when a person asks for more. */
 export const rules = (agent, auto = false) => ({
+  brief: auto ? 'Works by itself.' : agent.brief ?? 'Asks before some steps.',
   rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,
   more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.`.trim(),
 });
@@ -230,7 +191,7 @@ export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 
 
 function folders(env, home, windows) {
   const list = (env.PATH ?? env.Path ?? '').split(path.delimiter);
-  for (const dir of ['.local/bin', '.claude/local', '.npm-global/bin', '.bun/bin']) list.push(path.join(home, dir));
+  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin']) list.push(path.join(home, dir));
   if (windows) {
     if (env.APPDATA) list.push(path.join(env.APPDATA, 'npm'));
     // The makers' own installers add their folders to the PATH, which a program that runs already does not hear of.
@@ -272,10 +233,41 @@ export function codexProtection(env, { home = os.homedir(), windows = process.pl
   return chosen ? null : { windows: { sandbox: 'unelevated' } };
 }
 
+/** The level of reasoning that a person set for Codex itself: null when none, and undefined when that cannot be told, as when
+ *  only one of several profiles names one. */
+export function codexLevel(env = agentEnv().env, { home = os.homedir() } = {}) {
+  let settings;
+  try {
+    settings = fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8');
+  } catch (error) { return error.code === 'ENOENT' ? null : undefined; }
+  // What stands before the first table counts for all of it. A profile can also have a file of its own.
+  const [top] = settings.split(/^\s*\[/m);
+  if (/^\s*profile\s*=/m.test(top)) return undefined;
+  if (!settings.includes('model_reasoning_effort')) return null;
+  return /^\s*model_reasoning_effort\s*=\s*["']([\w-]+)["']\s*(#.*)?$/m.exec(top)?.[1];
+}
+
+/** The levels of each model and the one that it begins with, as the program itself lists them. It needs no account and no
+ *  network for that.
+ *  @returns {Promise<Record<string, { usual: string, choices: string[] }>|null>} by the model, or null when it does not say */
+export function readLevels(agent, file, env = agentEnv().env, timeout = 30_000) {
+  if (!agent.levels || !file) return Promise.resolve(null);
+  const start = startable(file, agent.levels);
+  return new Promise((resolve) => {
+    // Its warnings come on the other output.
+    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true, maxBuffer: 50e6 }, (error, stdout) => {
+      try {
+        const all = JSON.parse(stdout).models.map(({ slug, default_reasoning_level: usual, supported_reasoning_levels: levels = [] }) => [slug, { usual, choices: levels.map(({ effort }) => effort) }]);
+        resolve(all.length ? Object.fromEntries(all) : null);
+      } catch { resolve(null); }
+    });
+  });
+}
+
 /** Without this its adapter trusts the folder, and Codex then runs what the settings in it name. */
 export const untrusted = (project) => ({ projects: Object.fromEntries([...new Set([project, fs.realpathSync.native(project)])].map((place) => [place, { trust_level: 'untrusted' }])) });
 
-/** What to start for the connection. Claude Code and Codex are started by their adapter, which is
+/** What to start for the connection. Codex is started by its adapter, which is
  *  told to use the person's own copy.
  *  @param {string} project the folder it will work in */
 export function launch(agent, file, project, env = agentEnv().env) {
@@ -283,9 +275,7 @@ export function launch(agent, file, project, env = agentEnv().env) {
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
-  const start = { file: process.execPath, args: [...(agent.part ? partArgs() : []), entry], options: {}, env: { ...AS_NODE, ...(agent.part && partEnv()), [agent.pathVar]: file }, notes: [] };
-  // The way in which Anthropic asks a program to say what it is.
-  if (agent.id === 'claude') start.env.CLAUDE_AGENT_SDK_CLIENT_APP = `noacg-creator/${VERSION}`;
+  const start = { file: process.execPath, args: [entry], options: {}, env: { ...AS_NODE, [agent.pathVar]: file }, notes: [] };
   if (agent.id === 'codex') {
     start.env.INITIAL_AGENT_MODE = agent.mode;
     const protection = codexProtection(env);

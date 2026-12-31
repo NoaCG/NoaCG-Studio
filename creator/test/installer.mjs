@@ -35,8 +35,8 @@ if (hosts) fs.appendFileSync(hosts, '\r\n127.0.0.1 noacg.studio\r\n');
 execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 300_000, env: { ...process.env, ...(hosts && { WITHOUT_SITE: '1' }) } });
 if (hosts) fs.writeFileSync(hosts, before);
 if (pictures) execFileSync(process.execPath, [fileURLToPath(new URL('on-screen.mjs', import.meta.url)), program, pictures], { stdio: 'inherit', timeout: 180_000 });
-if (process.env.GET_PART) {
-  step('Its own copy of everything works with the real Claude Code and Codex, and a pretend model');
+if (process.env.WITH_CODEX) {
+  step('Its own copy of everything works with the real Codex and a pretend model');
   const inside = path.join(folder, 'resources', 'app', 'test');
   fs.mkdirSync(inside);
   for (const name of ['programs.mjs', 'pretend-model.mjs']) fs.copyFileSync(new URL(name, import.meta.url), path.join(inside, name));

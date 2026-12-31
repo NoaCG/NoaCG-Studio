@@ -10,8 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
-import { TAR } from '../src/part.mjs';
-import { sumOf } from '../src/speech-parts.mjs';
+import { sumOf, TAR } from '../src/speech-parts.mjs';
 
 const ENGINE = '2.0.4';
 const [model, out, from = null] = process.argv.slice(2);

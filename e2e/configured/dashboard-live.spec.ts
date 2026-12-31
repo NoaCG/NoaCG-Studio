@@ -1,0 +1,216 @@
+// THE DASHBOARD'S BUTTONS ON A PUBLISHED SHOW (docs/work-specs/dashboard-pages/board-rules.md B4 and
+// press-rules.md): two computers and an output on a real backend. Only there does a button wait for the
+// log after a reload or a hidden tab, follow another screen's cue, lose the answer of a Take, and share a folder's Take. The rules of
+// each state are scripts/button-press.test.mjs; here they are read off the button and the output.
+// covers: src/components/home/{Dashboard,ProductionPage}.tsx, src/components/home/useBoardPresses.ts, src/control/{buttonPress,takesOut,folderPlayout}.ts
+
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { installDoor } from '../_door';
+import { publishProduction } from '../_publish';
+import { clearPublishedShows, haveCreds, readyOf, signIn, watchLogReads } from './_helpers';
+import { shutStatusPanel } from './_panel';
+
+test.beforeEach(({ context }) => installDoor(context));
+test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
+
+const SEND = /\/rpc\/control_send/;
+const button = (page: Page, name: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(name, { exact: true }) });
+const looks = (page: Page, name: string, look: string, timeout = 15_000) => expect(button(page, name), `${name} on the button`).toHaveAttribute('data-look', look, { timeout });
+/** How often each layer of the output entered. */
+const plays = (air: Page) => air.evaluate(() => Number(document.body.getAttribute('data-plays') ?? 0));
+
+async function openOutput(browser: Browser, slug: string): Promise<Page> {
+  const air = await (await browser.newContext()).newPage();
+  await air.goto(`/output?production=${encodeURIComponent(slug)}`);
+  await expect.poll(async () => { const r = await readyOf(air); return !!r && r.of > 0 && r.n === r.of; }, { timeout: 60_000 }).toBe(true);
+  return air;
+}
+
+test('a button on air follows both computers and the output, waits for the log after a reload and a hidden tab, an Out beats a Take that got no answer, and a folder taken off by one never goes on from the other', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const logRead = await watchLogReads(page);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await page.goto('/app?dashboard#/new');
+  await page.reload();
+  await page.locator('[data-entry="template"]').click();
+  await page.locator('[data-build-mode="kit"]').click();
+  await page.locator('.wz-browse-search').fill('ice hockey');
+  await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
+  await page.getByTestId('create-home-ice-go').click();
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
+  // Two cues of one graphic that stays up until a press: this set's Goal cards leave by themselves.
+  await page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'League table' }).getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(14);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    const tables = m.loadShows().find((s) => s.id === id)!.cues!.filter((cue) => /^League table/.test(cue.label));
+    tables.forEach((cue, i) => m.updateShowCueChecked(id, cue.id, { label: `Table ${i + 1}` }));
+    // A folder that plays as one, its second graphic eight seconds behind the first.
+    const pair = ['Commentators', 'Score and clock'].map((label) => m.loadShows().find((s) => s.id === id)!.cues!.find((cue) => cue.label === label)!.id);
+    const made = m.addFolderFromSelection(id, pair, 'Welcome');
+    const error = m.setFolderMode(id, made.folderId!, 'together').error ?? m.setCueDelay(id, pair[1], 8_000).error;
+    if (error) throw new Error(error);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  });
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  const buttons = await page.getByTestId('dashboard-button').count();
+  expect(buttons).toBeGreaterThan(8);
+  // B2: an arrangement is no unpublished change.
+  await expect(page.locator('.pd-header')).not.toContainText(/unpublished|publish changes/i);
+  const slug = await page.evaluate(async () => {
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.id === id)!.outputSlug as string;
+  });
+  const air = await openOutput(browser, slug);
+  let sent = 0;
+  page.on('request', (r) => { if (SEND.test(r.url()) && r.method() === 'POST') sent += 1; });
+
+  // One press, one Take, and red once it is on air.
+  await button(page, 'Table 1').dblclick();
+  await looks(page, 'Table 1', 'air');
+  await expect.poll(() => plays(air)).toBe(1);
+  expect(sent, 'a double click is one press').toBe(1);
+
+  // Another computer: the same pages, the same red. Its Take of another cue turns this button off.
+  const there = await browser.newContext();
+  await installDoor(there);
+  const other = await there.newPage();
+  await signIn(other);
+  await other.goto(page.url());
+  await other.getByTestId('view-dashboard').click({ timeout: 60_000 });
+  await expect(other.getByTestId('dashboard-button')).toHaveCount(buttons, { timeout: 30_000 });
+  await looks(other, 'Table 1', 'air', 30_000);
+  await button(other, 'Table 2').click();
+  await looks(other, 'Table 2', 'air');
+  await looks(page, 'Table 2', 'air');
+  await looks(page, 'Table 1', 'off');
+  await expect.poll(() => plays(air)).toBe(2);
+
+  // A reload: nothing is offered until the log is read, and a press meanwhile sends nothing.
+  let letLog = () => {};
+  let logOpen = new Promise<void>((go) => { letLog = go; });
+  await page.route(/\/rpc\/control_(log_read|tail)/, async (route) => { await logOpen; await route.fallback(); });
+  sent = 0;
+  await page.reload();
+  await looks(page, 'Table 2', 'checking', 30_000);
+  await button(page, 'Table 2').click();
+  letLog();
+  await looks(page, 'Table 2', 'air', 30_000);
+  // A tab that was hidden asks again too: what was up reads "On air?" and what was off "Checking".
+  // The reload's own reads are in first: one still out would answer for the hidden tab's.
+  await logRead();
+  logOpen = new Promise<void>((go) => { letLog = go; });
+  const wake = () => page.evaluate(() => {
+    for (const now of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => now });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+  await wake();
+  await looks(page, 'Table 2', 'last');
+  await looks(page, 'Table 1', 'checking');
+  letLog();
+  await looks(page, 'Table 2', 'air');
+  // Only a read asked after it woke up counts: one that was out before, and is answered after, tells what was (#5252).
+  const gates: (() => void)[] = [];
+  let holding = true;
+  await page.route(/\/rpc\/control_tail/, async (route) => {
+    if (holding) await new Promise<void>((go) => { gates.push(go); });
+    await route.fallback();
+  });
+  await page.evaluate(async (outputSlug) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { readLogNow } = await __noacgImport('/src/control/hostedControl.ts');
+    readLogNow(loadShows().find((s) => s.outputSlug === outputSlug)!.hostedSlug!);
+  }, slug);
+  await expect.poll(() => gates.length).toBe(1);
+  await wake();
+  await looks(page, 'Table 1', 'checking');
+  gates[0]();
+  await expect.poll(() => gates.length, 'the read asked at the wake').toBe(2);
+  await page.waitForTimeout(500);
+  await looks(page, 'Table 1', 'checking', 1_000);
+  holding = false;
+  gates[1]();
+  await looks(page, 'Table 1', 'off');
+  await looks(page, 'Table 2', 'air');
+  expect(sent, 'a press while the page did not know').toBe(0);
+
+  // A Take whose answer is lost says so, and the Out pressed after it ends it at once.
+  await button(page, 'Table 2').click();
+  await looks(page, 'Table 2', 'off');
+  let drop = true;
+  await page.route(SEND, (route) => (drop ? route.abort('connectionreset') : route.fallback()));
+  await button(page, 'Table 1').click();
+  await looks(page, 'Table 1', 'sending');
+  drop = false;
+  await expect(button(page, 'Table 1')).toHaveAttribute('data-offer', 'out');
+  await page.waitForTimeout(600);
+  await button(page, 'Table 1').click();
+  await looks(page, 'Table 1', 'off');
+  await page.waitForTimeout(6_000);
+  await looks(page, 'Table 1', 'off', 1_000);
+  await looks(other, 'Table 1', 'off', 1_000);
+
+  // All out from here clears what the other computer took.
+  await button(other, 'Table 2').click();
+  await looks(page, 'Table 2', 'air');
+  await page.getByTestId('verb-out-all').click();
+  await looks(page, 'Table 2', 'off');
+  await looks(other, 'Table 2', 'off');
+
+  // A FOLDER ON ITS BUTTON (folder-rules.md). Red on both while a part of it is up, and Out on the other computer
+  // stops here what still waits: the second graphic never comes on.
+  await page.waitForTimeout(1_000);
+  await button(page, 'Welcome').click();
+  await looks(page, 'Welcome', 'air');
+  await looks(other, 'Welcome', 'air');
+  await expect(button(other, 'Welcome')).toContainText('1 of 2 on air');
+  await other.waitForTimeout(1_000);
+  const entered = await plays(air);
+  await button(other, 'Welcome').click();
+  await looks(other, 'Welcome', 'off');
+  await looks(page, 'Welcome', 'off');
+  await expect(page.getByTestId('production-note')).toContainText('another screen took it off, so');
+  await page.waitForTimeout(9_000);
+  await looks(page, 'Score and clock', 'off', 1_000);
+  expect(await plays(air)).toBe(entered);
+
+  // The same while this computer has no connection: what waited stays off, also once it is back.
+  await button(page, 'Welcome').click();
+  await looks(other, 'Welcome', 'air');
+  await page.context().setOffline(true);
+  await other.waitForTimeout(1_000);
+  await button(other, 'Welcome').click();
+  await looks(other, 'Welcome', 'off');
+  await page.waitForTimeout(8_500);
+  await expect(button(page, 'Welcome')).not.toHaveAttribute('data-look', 'off');
+  await page.context().setOffline(false);
+  // Its late Take got no answer here, so this button goes on offering Out (press-rules R4), and one press settles it.
+  await expect(button(page, 'Welcome')).toContainText('No reply', { timeout: 45_000 });
+  await looks(page, 'Commentators', 'off', 30_000);
+  await looks(other, 'Score and clock', 'off', 1_000);
+  await page.waitForTimeout(1_000);
+  await button(page, 'Welcome').click();
+  await looks(page, 'Welcome', 'off');
+  expect(await plays(air)).toBe(entered + 1);
+
+  // Nobody ends it: all of it comes on, and Out here takes all of it off.
+  await page.waitForTimeout(1_000);
+  await button(page, 'Welcome').click();
+  await expect(button(other, 'Welcome')).toHaveText('WelcomeOn air', { timeout: 20_000 });
+  await looks(other, 'Score and clock', 'air');
+  await button(page, 'Welcome').click();
+  for (const name of ['Welcome', 'Commentators', 'Score and clock']) await looks(other, name, 'off');
+  await there.close();
+});

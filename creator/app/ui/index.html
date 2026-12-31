@@ -15,9 +15,9 @@
   <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
   <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
   <div id="drawing" hidden><span role="status"></span><button type="button">Stop</button></div>
-  <button id="tostudio" popovertarget="studio" hidden>Export</button>
   <button id="help" class="quiet" title="Help" popovertarget="helps"><svg viewBox="0 0 16 16"><path d="M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM6.1 6.3a1.9 1.9 0 1 1 2.7 1.8c-.5.3-.8.6-.8 1.2M8 11.3v.1"/></svg><span>Help</span></button>
   <button id="settings" class="quiet" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
+  <button id="tostudio" class="first" popovertarget="studio" hidden>Export</button>
 </header>
 <div id="notice" role="status" hidden></div>
 <div id="release" role="status" hidden><span></span><button id="getnewer"></button><button id="newin" class="quiet">What’s new</button></div>
@@ -25,24 +25,24 @@
 <main id="needed" hidden>
   <h2>Sign in to begin</h2>
   <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
-  <div id="browser" hidden><p>Creator checks each graphic in Google Chrome or Microsoft Edge. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
+  <div id="browser" hidden><p>Creator needs Google Chrome or Microsoft Edge to make graphics. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
   <p id="tip" role="status" hidden></p>
   <button id="without" class="quiet"></button>
   <p id="reaches" hidden></p>
 </main>
 <main id="projects" hidden>
-  <button id="newproject" class="first"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New project</button>
+  <div class="row"><button id="newproject" class="first"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New project</button><button id="folder">Open a folder</button><button id="tosignin" hidden>Sign in to an agent</button></div>
   <form id="new" hidden><input id="name" placeholder="Name of the project" aria-label="Name of the project" maxlength="80" required><button class="first">Create</button><button type="button" id="notnew" class="quiet">Cancel</button></form>
   <ul id="list"></ul>
   <section id="earlier" aria-label="From an earlier test version" hidden><h2>From an earlier test version</h2><ul></ul></section>
-  <div class="row"><button id="folder">Open a folder</button><button id="tosignin" hidden>Sign in to an agent</button></div>
 </main>
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
+    <div id="chats" hidden><button type="button" id="old" class="quiet" aria-expanded="false" aria-controls="talk">Earlier chats</button><span class="space"></span><button type="button" id="anew" class="quiet"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New chat</button></div>
     <div id="talk"></div>
+    <div id="choose" role="group" aria-label="Choose an agent" hidden></div>
     <div id="noagent" hidden><p>With an agent, you say here what to make or change.</p><button type="button" id="nobody" class="first">Set up an agent</button></div>
-    <div id="now" role="status" hidden></div>
-    <small id="far" hidden></small>
+    <div id="doing"><div id="now" role="status" hidden></div><small id="far" hidden></small></div>
     <form id="write">
       <div id="given" hidden></div>
       <div id="points" hidden></div>
@@ -50,7 +50,7 @@
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-        <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
+        <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and reasoning"></button>
         <button type="button" id="style" class="chip" popovertarget="styles" title="Look, motion and house rules"></button>
         <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
         <span class="space"></span>
@@ -59,26 +59,28 @@
         <button id="send" class="first" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
       </div>
     </form>
-    <div id="how"><span id="steps" role="radiogroup" aria-label="Permission for the agent's steps"><button type="button" role="radio" id="ask" title="It asks for your permission before it runs a command">Ask permission</button><button type="button" role="radio" id="auto" title="It works by itself, and asks only when a step looks risky">Auto</button></span><details id="rules"><summary><span></span> <u>More</u></summary><p></p></details></div>
+    <div id="how"><span id="steps" role="radiogroup" aria-label="Permission for the agent's steps"><button type="button" role="radio" id="ask" title="It asks for your permission before some steps. “More” says which">Ask permission</button><button type="button" role="radio" id="auto" title="It works by itself, and asks only when a step looks risky">Auto</button></span><button type="button" id="morerules" class="quiet" popovertarget="rules">More</button><small id="rule"></small></div>
   </section>
   <div id="styles" popover><fieldset id="house"></fieldset></div>
   <div id="who" popover></div>
+  <div id="rules" popover></div>
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
-    <div class="row"><div id="state" hidden></div><span class="space"></span><button type="button" id="another" class="quiet" aria-label="New graphic" title="New graphic" hidden><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></div>
+    <div class="row"><div id="state" hidden></div><span class="space"></span><div id="choice" class="row" role="group" aria-label="Choose graphics" hidden></div></div>
     <div id="strip"></div>
     <div id="room">
       <div id="picture"><div id="glass" hidden></div><div id="marks"></div><div id="box" hidden></div></div>
+      <div id="ready" role="status" hidden></div>
       <form id="bar" hidden>
         <input id="text" aria-label="Text">
-        <select id="typeface" aria-label="Typeface"></select>
+        <select id="typeface" aria-label="Typeface"></select><span id="getting" role="status">Getting it…</span>
         <input type="color" id="color" aria-label="Text color" title="Text color">
         <button type="button" id="smaller" aria-label="Smaller text">A−</button>
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
     <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
-    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
+    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="freshly" class="quiet" hidden>New chat</button><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
 <form id="about" popover>
@@ -90,6 +92,8 @@
 <div id="studio" popover aria-label="Export">
   <div id="places" role="tablist" aria-orientation="vertical" aria-label="Where to"></div>
   <div id="place" role="tabpanel">
+    <h3 id="placename"></h3>
+    <fieldset id="whichones" aria-label="Which graphics"></fieldset>
     <section data-place="studio">
       <p id="signed" role="status"></p>
       <div id="account" hidden><span></span><button type="button" id="otheraccount">Change account</button><button type="button" id="signout">Sign out</button><small></small></div>
@@ -100,18 +104,18 @@
         <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
         <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
         <div id="rundowns" aria-live="polite" hidden></div>
-        <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
+        <label><input type="radio" name="where" value="library"><span>My graphics, no rundown</span></label>
       </fieldset>
       <div id="studioplan" aria-live="polite"></div>
       <button type="button" id="openstudio" hidden></button>
     </section>
-    <section data-place="asitcame" hidden><h3></h3><p id="asitwas"></p><button type="button" class="first" id="asitcame">Save the file</button></section>
-    <section data-place="spx" hidden><h3>SPX</h3><p>All graphics with their rundown, as a ready SPX project. The README in it says where it goes.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
-    <section data-place="casparcg" hidden><h3>CasparCG</h3><p><b class="which"></b> as a template for a CasparCG server. GETTING-ON-AIR.md in it says how to play it.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
-    <section data-place="ograf" hidden><h3>OGraf</h3><p><b class="which"></b> for other playout programs that play OGraf.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>
-    <section data-place="still" hidden><h3>Picture (PNG)</h3><p><b class="which"></b> as it stands now, with a transparent background. To show it to somebody, or as a still in OBS.</p><button type="button" class="first" id="still">Save the picture</button></section>
-    <section data-place="stinger" hidden><h3>Stinger</h3><p><b class="which"></b> as a transparent movie for OBS or CasparCG. It hides the cut from one picture to the next.</p><form id="sting"><div id="stingset"></div><div id="stingtold" role="status"></div></form></section>
-    <section data-place="pack" hidden><h3>NoaCG package</h3><p>All graphics and their cues in one file, as a backup or for somebody else to open in NoaCG Playout.</p><p id="packbehind" class="dim" role="status"></p><button type="button" class="first" id="pack">Save the package</button></section>
+    <section data-place="asitcame" hidden><p id="asitwas"></p><p id="asittyped" hidden>What you typed below the picture is only for looking at it here. The file keeps its own words.</p><button type="button" class="first" id="asitcame">Save the file</button></section>
+    <section data-place="spx" hidden><p>A ready SPX project: the graphics as templates, and their cues as a rundown.</p><p>You get one ZIP. README.md in it says where its two folders go.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
+    <section data-place="casparcg" hidden><p>HTML templates for a CasparCG server. GETTING-ON-AIR.md beside each says how to play it.</p><p class="zips">You get one ZIP, with a folder for each graphic.</p><p class="dim">Without the cues. To run cues on a CasparCG server, use NoaCG Playout with NoaCG Bridge.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
+    <section data-place="ograf" hidden><p>Graphics in the open OGraf format, for playout programs that open it.</p><p class="zips">You get one ZIP, with a folder for each graphic.</p><p class="dim">Without the cues: OGraf has no rundown.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>
+    <section data-place="still" hidden><p><b class="which"></b> as it stands now, with a transparent background. To show it to somebody, or as a still in OBS.</p><button type="button" class="first" id="still">Save the picture</button></section>
+    <section data-place="stinger" hidden><p><b class="which"></b> as a transparent movie for OBS or CasparCG. It hides the cut from one picture to the next.</p><form id="sting"><div id="stingset"></div><div id="stingtold" role="status"></div></form></section>
+    <section data-place="pack" hidden><p>The graphics with their cues, folders and pins in one file. It opens in Creator on another computer, and in NoaCG Playout.</p><p class="dim">The chat, the steps of undo, your own files and links to spreadsheets stay here.</p><p id="packbehind" class="dim" role="status"></p><button type="button" class="first" id="pack">Save the backup file</button></section>
     <div id="saved" role="status"></div>
   </div>
 </div>
@@ -156,9 +160,9 @@
 <dialog id="privacy" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
   <h3>What leaves this computer</h3>
-  <p>Your messages go to the company behind the agent you chose: <span class="claude">Anthropic for Claude, </span>OpenAI for Codex, Google for Antigravity. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
+  <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
   <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex and Antigravity can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. The agent’s own settings can allow it more.</p>
-  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <span class="claude"><a href="https://code.claude.com/docs/en/data-usage">Anthropic</a>, </span><a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>.</p>
+  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>.</p>
   <p>“Add to Playout” sends your graphics and the rundown, with its texts, values and notes, to NoaCG when you press the button. “Add to my graphics” sends only the graphics.</p>
   <p>The microphone writes what you say into your message. On Windows and Linux, Creator can do this by itself. It asks before it downloads what it needs, about 480 MB, and after that your voice stays on this computer. Creator does not keep the sound. The text goes to the agent when you send the message.</p>
   <p>You can also use your computer’s own dictation. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s, which can send it to Apple.</p>

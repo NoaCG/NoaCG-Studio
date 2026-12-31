@@ -37,9 +37,9 @@ export interface PracticeWays {
   /** Null when it had nothing to take off or to send. */
   out: (cue: ShowCue) => Promise<Done | null>;
   server: (cue: ShowCue, verb: 'update' | 'next') => Promise<Done | null>;
-  takeFolder: (folder: ShowFolder) => Promise<void>;
+  takeFolder: (folder: ShowFolder) => Promise<unknown>;
   stepFolder: (folder: ShowFolder) => Promise<void>;
-  outFolder: (folder: ShowFolder) => Promise<void>;
+  outFolder: (folder: ShowFolder) => Promise<unknown>;
   /** The cue a One by one folder took last. */
   stepAt: (folder: ShowFolder) => StepMemory;
   /** Why the folder's last Take did not take this cue. */

@@ -1,6 +1,6 @@
 # NoaCG Creator
 
-A desktop window for making broadcast graphics with your own Claude Code, Codex or Antigravity. What it
+A desktop window for making broadcast graphics with your own Codex or Antigravity. What it
 is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
@@ -10,7 +10,7 @@ npm test                 # against a stand-in agent, no account and no browser
 npm run test:window      # the whole window with a stand-in agent
 npm run test:whole       # whole shows into NoaCG Studio, the package and SPX, compared and played cue by cue
 npm run test:stranger    # what a folder from somebody else may start, with the real programs
-npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
+npm run test:programs    # the real Codex program with a pretend model, no account
 ```
 
 ## The window
@@ -42,7 +42,6 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/trouble.mjs` | What went wrong with an agent, in plain words |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
 | `src/shell-path.mjs` | On a Mac and Linux, the folders of programs that only the person's shell knows |
-| `src/part.mjs`, `src/part-hook.mjs` | Gets Anthropic's own part for Claude Code from npm when a person asks for it, and shows it to the adapter |
 | `src/looks.mjs` | Which graphic the agent saw a picture of |
 | `src/programs.mjs` | Ends every program that an agent left running |
 | `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
@@ -119,12 +118,22 @@ agent made.
 ## The log
 
 `log.txt` in Creator's own folder, and `log-before.txt` when it was full, for a person who reports a fault. Nothing
-sends it. The privacy text promises that it holds no messages, names or files, so `src/log.mjs` takes only single
-words and numbers. Give it what Creator itself named, such as the kind of an agent or of a fault: a project
-called "Cup" is one word too. Of an error it keeps the kind and the places in Creator's own code, not the words.
+sends it. The privacy text promises that it holds no messages, names or files, so `src/log.mjs` writes a value only
+when it is in its list for that place, `KNOWN`. Everything else becomes `?`, also one short word: a project can be
+called "Cup". A new value has to be added there. Of an error it keeps the kind and the places in Creator's own code,
+not the words.
 
 When the page of the window dies, it loads again. The trial start of an update never does that, and it reads and
 writes neither the log nor the place of the window: a version that fails has to fail there.
+
+## Closing, and files that a person keeps
+
+What the disk refuses waits in `src/workbench.mjs` and goes along with the next write. `end()` tries it once more, can
+be asked again, and says whether everything is saved. Until then `src/closing.mjs` asks "Try again" or "Close anyway".
+A computer that shuts down is never held up.
+
+An export goes through `replaceWhole` in `src/history.mjs`, or through `cli/src/wholeFile.ts` when the command writes it:
+whole beside the earlier file, then in its place. Never write straight to a path that a person chose.
 
 ## Updates
 
@@ -157,12 +166,12 @@ program again after every change, and the Linux package belongs to the computer'
   answer as the next message.
 - In Auto an agent reviews its own steps and sends no question for most of them, so nothing may depend on
   Creator being asked. The agent's shell gets a `NOACG_CREDENTIALS_DIR` that can never hold a sign-in.
-- Claude Code can fall back from its auto mode to one that accepts every edit, and tells it only as a mode
+- An agent can fall back from its auto mode to one that accepts every edit, and tell it only as a mode
   change. The session sets the asking mode then, and the window says that this agent has no Auto here.
-- A project's folder can hold programs for an agent to start: hooks, tool servers, plugins. Claude Code
-  gets the person's own settings only, and Codex hears that the folder is not trusted. Antigravity has no
-  such choice, so the person is asked first. The same goes for Git's settings, which an agent uses by looking. `npm run test:stranger` tries it with the real programs. Inside
-  another agent's session those programs leave out hooks, so the test makes a clean environment.
+- A project's folder can hold programs for an agent to start: hooks, tool servers, plugins. Codex
+  hears that the folder is not trusted. Antigravity has no
+  such choice, so the person is asked first. The same goes for Git's settings, which an agent uses by looking. `npm run test:stranger` tries it with the real Codex. Inside
+  another agent's session that program leaves out hooks, so the test makes a clean environment.
 - The graphic and its fields load again when files change, in any order. `app/frames.mjs` puts the graphic
   back on air when it was on air before.
 - On Windows, Codex asks before every command, even to read a project file, until its own protection
@@ -175,7 +184,7 @@ program again after every change, and the Linux package belongs to the computer'
 - Electron has no speech recognition of its own: the one of Chrome needs Google's keys.
 - On Linux a file that replaced another one can escape the preview's watcher, so `src/stage.mjs` looks too.
 - npm installs the ready part of `koffi` only on its own system. `package-window.mjs` unpacks it by hand.
-- Claude Code reports its sign-in a moment after the start.
+- An adapter can report the sign-in a moment after the start.
 - What the program says during a press of the mouse is drawn after it (`app/ui/bridge.mjs`). Otherwise the
   button can move away between down and up, and the press is lost.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
@@ -183,9 +192,17 @@ program again after every change, and the Linux package belongs to the computer'
 
 - The previews differ only in their port, so all graphics would share one process. `app/watch.mjs` asks for one each.
 
+## Which agents
+
+Creator works with Codex and Antigravity. A program by somebody else may not offer Claude sign-in or run on a
+person's Claude plan, so there is no Claude in it: `test/agents.test.mjs` keeps the list, the packages and the
+source so, and `package-window.mjs` refuses to pack what could do it. A project that worked with Claude in an
+earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`). `policy.mjs`, `explain.mjs`,
+`looks.mjs` and `pictures.mjs` still know how its adapter names a step.
+
 ## The agent test
 
-A program without an interface that checks whether Claude Code, Codex and Antigravity can make and
+A program without an interface that checks whether Codex and Antigravity can make and
 change a graphic in a lasting conversation.
 
 ```sh

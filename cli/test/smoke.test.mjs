@@ -38,6 +38,18 @@ async function run(args, env = {}) {
 const up = await bridgeUp();
 const skip = up ? false : `no NoaCG bridge at NOACG_URL=${url ?? '(unset)'} - start a dev server and set NOACG_URL`;
 
+/** An earlier file with a second name. The second name keeps its content only when the new file took its place whole:
+ *  what is written into the earlier one shows under both. */
+const earlier = async (file) => {
+  await fs.writeFile(file, 'the good one');
+  await fs.link(file, `${file}.kept`);
+  return async () => {
+    assert.equal(await fs.readFile(`${file}.kept`, 'utf8'), 'the good one', `${path.basename(file)} was written into the earlier file`);
+    assert.notEqual((await fs.readFile(file)).toString(), 'the good one');
+    await fs.rm(`${file}.kept`);
+  };
+};
+
 test('help prints usage', async () => {
   const r = await run(['--help']);
   assert.match(r.stdout, /Usage: noacg <command>/);
@@ -190,7 +202,9 @@ test('scaffold -> validate -> inspect -> screenshot on a neutral scoreboard', { 
   assert.deepEqual(once.filter((f) => f.endsWith('.ograf.json')), ['football_scoreboard.ograf.json'], `manifests after validate: ${once.join(', ')}`);
   assert.deepEqual(once.filter((f) => f.endsWith('.html') && f !== 'controlpanel.html'), ['football_scoreboard.html'], `html after validate: ${once.join(', ')}`);
   const zip = path.join(dir, 'football.zip');
+  const zipReplaced = await earlier(zip);
   const again = await run(['validate', pkg, '--json', '--no-bench', '--zip', zip]);
+  await zipReplaced();
   assert.equal(again.code, 0, again.stderr);
   // The one file to hand over is what the folder holds: an OGraf Graphic and the sources in one.
   const handed = Object.keys((await JSZip.loadAsync(await fs.readFile(zip))).files).filter((f) => !f.endsWith('/')).map((f) => f.slice(f.indexOf('/') + 1));
@@ -203,7 +217,9 @@ test('scaffold -> validate -> inspect -> screenshot on a neutral scoreboard', { 
   assert.equal(ij.inspection.descriptors.length, 4);
 
   const png = path.join(dir, 'onair.png');
+  const pngReplaced = await earlier(png);
   const sh = await run(['screenshot', pkg, '--state', 'onair', '--out', png, '--json']);
+  await pngReplaced();
   assert.equal(sh.code, 0, sh.stderr);
   const stat = await fs.stat(png);
   assert.ok(stat.size > 1024, `png too small: ${stat.size}`);
@@ -318,7 +334,9 @@ test('pack reads a spreadsheet rundown with the studio\'s own import', { skip },
   const file = path.join(dir, 'show.noacgpack.json');
   const pack = () => run(['pack', strap, '--name', 'Guests', '--rundown', sheet, '--out', file, '--json']);
   await fs.writeFile(sheet, 'Name;Title\nÄnna;Host\nBo;\n');
+  const packReplaced = await earlier(file);
   const r = await pack();
+  await packReplaced();
   assert.equal(r.code, 0, r.stdout + r.stderr);
   const cues = JSON.parse(await fs.readFile(file, 'utf8')).cues;
   assert.deepEqual(cues.map((c) => [c.graphic, c.label, Object.values(c.values)]), [['Guest strap', 'Änna', ['Änna', 'Host']], ['Guest strap', 'Bo', ['Bo', '']]]);
@@ -345,7 +363,9 @@ test('pack --for spx writes the graphics and an SPX project with the rundown', {
   assert.notEqual(unnamed.code, 0);
   assert.match(unnamed.stdout + unnamed.stderr, /--for spx needs --out <file\.zip>/);
   const file = path.join(dir, 'talk.zip');
+  const spxReplaced = await earlier(file);
   const wrote = await run(['pack', strap, bug, '--name', 'Evening talk', '--rundown', cues, '--for', 'spx', '--out', file, '--json']);
+  await spxReplaced();
   assert.equal(wrote.code, 0, wrote.stdout + wrote.stderr);
   assert.equal(JSON.parse(wrote.stdout).spx, file);
   const zip = await JSZip.loadAsync(await fs.readFile(file));

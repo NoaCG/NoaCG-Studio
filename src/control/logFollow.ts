@@ -97,6 +97,15 @@ const MARK_EVERY_MS = 1_000;
  */
 export const REJOIN_REFILL_SPREAD_MS = 5_000;
 
+let asks = 0;
+/**
+ * WHAT CAME FIRST, A READ OR WHAT THE PAGE WENT THROUGH: each call is higher than every one before.
+ * A read that was asked before a tab woke up can be answered after it, with the log as it was then, so
+ * a level carries the turn its read was asked at. A turn and not a time: a clock can be set while a
+ * computer sleeps.
+ */
+export const askTurn = (): number => (asks += 1);
+
 export interface LogFollower<R extends { id: number }> {
   /** A row off the live channel, in whatever order it arrived. */
   offer(row: R): void;
@@ -123,8 +132,9 @@ export function createLogFollower<R extends { id: number }>(opts: {
   /** A walk started (true) or the last one in flight ended (false). */
   onWalk?: (walking: boolean) => void;
   /** A walk read the log to its end: every row up to the head as that read saw it is applied. A
-   *  walk that failed or stopped at the page ceiling does not call it (#1698). */
-  onLevel?: () => void;
+   *  walk that failed or stopped at the page ceiling does not call it (#1698). `asked`: the walk's
+   *  turn (`askTurn`). */
+  onLevel?: (asked: number) => void;
   /** A rejoin's edge (true, at each one), and later the level of a walk that re-read the window
    *  behind the cursor and started after the latest edge, normally that rejoin's own walk (false).
    *  Until then the rows the channel missed may still be on their way (#3292). */
@@ -194,6 +204,7 @@ export function createLogFollower<R extends { id: number }>(opts: {
     // A walk that started before the latest rejoin edge may have read the log before the rows the
     // channel missed were there: its level says nothing about them (#3292).
     const edge = rejoins;
+    const asked = askTurn();
     walks += 1;
     if (walks === 1) opts.onWalk?.(true);
     try {
@@ -209,7 +220,7 @@ export function createLogFollower<R extends { id: number }>(opts: {
             rejoinPending = false;
             opts.onRejoin?.(false);
           }
-          opts.onLevel?.();
+          opts.onLevel?.(asked);
           return;
         }
         after = rows[rows.length - 1].id;

@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { COMMAND } from '../../app/commandKey';
 import { ownerOf, type TimelineView } from './timelineView';
 import { animatedProps } from '../../blocks/animEval';
 import type { SpxTemplate } from '../../model/types';
@@ -110,7 +111,7 @@ function Inspector({ reveal, seek, view, template, selection, select, session, l
           <LoopControls template={template} view={view} selector={part.selector} time={time} inspectedCue={cue} execute={execute} preview={previewLoop} pause={pause} />
           <label className="ef-link"><input type="checkbox" checked={linked} onChange={event => setLinked(event.target.checked)} /> Link proportions</label></>}
         <div className="ef-edit-actions">
-          <button title="Duplicate artwork (Ctrl/Cmd+D)" onClick={() => execute({ kind: 'layer.duplicate', selector: part.selector })} disabled={selection.length !== 1}>Duplicate</button>
+          <button title={`Duplicate artwork (${COMMAND}D)`} onClick={() => execute({ kind: 'layer.duplicate', selector: part.selector })} disabled={selection.length !== 1}>Duplicate</button>
           <button onClick={() => execute({ kind: 'layer.delete', selector: part.selector })} disabled={selection.length !== 1}>Delete</button>
           <button onClick={() => execute({ kind: 'layer.reorder', selector: part.selector, direction: 'backward' })} disabled={selection.length !== 1}>Send backward</button>
           <button onClick={() => execute({ kind: 'layer.reorder', selector: part.selector, direction: 'forward' })} disabled={selection.length !== 1}>Bring forward</button>

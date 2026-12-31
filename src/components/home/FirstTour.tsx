@@ -4,7 +4,7 @@ import { useTemplateStore } from '../../store/templateStore';
 import { getSyncState, onSyncState } from '../../backend/syncController';
 import { loadShows } from '../../model/shows';
 import { holdPlaceOf } from './strayPress';
-import { firstNote, placeCard, tourNow, tourStarts, TOUR_KEY, TOUR_STEPS, type Box, type TourFacts, type TourNote } from './firstTour';
+import { firstNote, placeCard, tourNow, tourStarts, TOUR_KEY, TOUR_STEPS, type Box, type TourFacts, type TourNote } from './tourNotes';
 import './FirstTour.css';
 
 // Unreadable storage is "seen": the tour could not remember that it was.
@@ -46,7 +46,7 @@ const boxOf = (el: Element): Box => {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
 };
 /** What the card never lies over: every control that sends to air, and the page's alerts. */
-const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all"], [data-sends-first], [role="alert"]';
+const KEEP_CLEAR = '[data-testid="production-verbs"], [data-testid="verb-out-all"], [data-sends-first], [data-board-button], [role="alert"]';
 
 /** The tour, for the production page: it decides by itself whether it is open. `asked` counts the presses
  *  of Setup, Show me around. */

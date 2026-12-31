@@ -14,8 +14,8 @@ what should change, undoes a bad turn and hands the result to a production.
 ## Goal
 
 A desktop window with a chat, a canvas, the graphic's own controls, simple hand edits, undo and one
-clear way into Studio. The agent is the one the person already uses: Claude Code, Codex or
-Antigravity. It works with its own tools on real files.
+clear way into Studio. The agent is the one the person already uses: Codex or Antigravity. (Claude was a third until 2026-12-30. A program
+by somebody else may not run on a person's Claude plan, so what is said about it below is history.) It works with its own tools on real files.
 
 ## Owner requirements
 
@@ -68,7 +68,7 @@ Where every idea for Creator stands, with the reasons for what is left out, is i
 - **New and small, on current `main`.** The branch `codex/noacg-creator` stays as a reference. Single
   parts may be brought over; the branch is never merged.
 - **ACP for all three agents** (Agent Client Protocol: an app talks to an agent program over its
-  standard input and output). Claude Code and Codex through their maintained adapters, Antigravity
+  standard input and output). Codex through its maintained adapter, Antigravity
   through its own support. The open source app [Gui](https://github.com/brijr/gui) (Apache-2.0)
   connects the same way. Code taken from it keeps its notice. Gui is not forked: most of it serves
   websites and phone apps.
@@ -222,7 +222,7 @@ of the wording with operators and newcomers.
   cues in their order, through `noacg pack --for spx`.
 - A transition graphic can be saved as a stinger for OBS or CasparCG, through `noacg stinger`. The window shows the
   command's own setup steps and its own refusal, and never works out the cut itself.
-  The NoaCG package can be downloaded from the menu.
+  The graphics and their running order can be saved as a backup file from the menu.
 - The person sets the order, folders and pins of the set in the summary, or asks the agent for them.
 - The result says "Added. Nothing is on air until you press Take." and has "Open in Studio".
 - The summary shows how much of the account's storage is used and what the set adds.
@@ -567,10 +567,33 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   is behind its default, its own word stays. A new project begins with the model that the agent recommends, also when
   the agent's own conversations begin with another one, and with that one when the agent recommends none. From the
   first message on the project stays with it until the person chooses another.
+- **"New chat" (30 December).** It stands above the chat and on the empty canvas, and renews every agent of the project at
+  once. It can be pressed when no work goes on and no message is on its way.
+  - A message that was cut off by a closed window, a fault or a lost connection, or that never reached the agent, becomes a
+    waiting message first, with its files and with what the person answered meanwhile. It goes only when the person sends
+    it, and tells the agent that it was asked before. A message that was stopped, finished or undone does not come back.
+  - The project is written before the chat, in one step, with a mark. When Creator ends in between, the next opening
+    finishes the new chat, and nothing is doubled. When the project cannot be written, nothing has changed.
+  - The earlier text stays in the same file. "Earlier chats" shows it.
+  - The plus button starts no new chat. It makes another graphic in this one.
+- **One look for a show (30 December).** With a message from the empty canvas, and with the first message of an agent that
+  has no conversation here, goes a note that names the project's graphics and one of them to look at: the first that went to
+  Studio, else the first whose check passed. It stays the same one. The message, the brand file, the house rules and the
+  chosen look come first. A graphic made elsewhere, an untouched start and an undecided version are never that one.
+- **The reasoning level (30 December).** The button under the message shows the model and how long it thinks, and its menu
+  holds the levels that the agent offers for that model. A choice is kept for the project and model, and new projects begin
+  with it. Without a choice the level that the person set for the agent stays. Who set none begins every new conversation
+  with Codex at Medium, which the menu calls "suggested for graphics"; a conversation that runs keeps its level. After
+  Creator changed the model itself it sends the level in the agent's settings file, else Medium for Codex and the model's
+  default for others. Where that file cannot be read or names a profile it sends none. It writes no settings of an agent.
+  "Ultra" and "Persistent" are offered only to a person who has them set already. Each finished message keeps its model
+  and level, and the log has them.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
-- **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
-  work ends. Before that the window says that the first version is on its way.
+- **No bare templates.** A new graphic comes on the picture when it is done: when the agent's work ends, or, of several
+  in one message, when the agent has looked at it and goes on with another. Until then it has a place of its own in
+  the row, with the drawing, and so has every message for a new graphic that waits. The person can go from one to the
+  other, and what they chose stays on the picture until all of it is done.
 - **Less thinking at a time.** One or two whole sentences, each long enough to read. All of it still opens afterwards.
 - **A spreadsheet for many values.** The agent offers one, makes it with the values that are there, connects it, and
   says what goes where. "Open" beside the table makes an Excel file of the person's own from it, in "Spreadsheets"
@@ -592,10 +615,19 @@ Three versions and upright video worked. The repairs after it:
   empty cell: Creator took every difference for a change by hand. Now it writes down what a person really wrote into a
   connected graphic (`hand` in `material/data.json`), and only that stays.
 - **Export** is the one button for everything that leaves Creator. It opens a panel with the places at the side: NoaCG
-  Studio, SPX, CasparCG, OGraf, a picture, a stinger for a transition, and the NoaCG package. A place that has nothing
-  to take is not there, only NoaCG Studio stays and says why a graphic made elsewhere cannot go. The panel opens where
-  something went last, in every project. An adding that Studio has not confirmed and a stinger with news come before
-  that. Studio is asked about the account only when its place is open.
+  Playout, then the other playout programs (SPX, CasparCG, OGraf), then files (a picture, a stinger for a transition, the
+  backup file). A place that has nothing to take is not there, only NoaCG Playout stays and says why a graphic made
+  elsewhere cannot go. The panel opens where something went last, in every project, unless that was one picture or movie.
+  An adding that has no answer yet and a stinger with news come before that. Studio is asked about the account only when
+  its place is open.
+- **Which graphics** go is one choice, shown in the row above the picture and at the top of Export: all, only the one on
+  the picture, or some. A tick chooses, and so does a click with Ctrl or ⌘. A chosen picture has a blue border and a filled
+  tick. The amber line means only that it is on the picture. "Show together" puts the chosen ones on the picture at once.
+- Several graphics for CasparCG or OGraf are one ZIP with a folder for each. Each one gets the whole check first. One
+  with a fault is repaired, left out, or goes all the same, as the person says. SPX and Playout take none with a fault.
+- **Backup file**: the graphics, their cues, folders and pins, in the format that NoaCG Playout opens. Creator opens it
+  too, and puts its running order behind the one of the project. A name that is taken gets a number. The panel and the
+  import name what is not in it, such as shared data and equipment cues.
 - **Picture (PNG)**, under "Export": the graphic as it stands on the picture, with the values that
   were typed and the buttons that were pressed since the last Play, in its full size and with a transparent background. It
   is a backup without NoaCG, and something to show for an approval. It is `noacg screenshot --background transparent`, so
@@ -639,8 +671,7 @@ Three versions and upright video worked. The repairs after it:
 - **Fields as a table.** The control panel that NoaCG Studio writes shows rows of fields as a table with "Clear all" and
   "Undo clear". In Creator it has the whole width, and Play, Stop and Update stay in sight below it.
 - **Installing.** One Setup file for Windows, without administrator rights and without a signature, so Windows warns about it.
-  Anthropic's own part for Claude Code does not come with Creator: "Get it" in the list of agents fetches the fixed
-  version, about 1 MB. Codex and Antigravity need nothing more. The start tells when there is a newer version.
+  Codex and Antigravity need nothing more. The start tells when there is a newer version.
 - **The same test on Windows, 26 December.** An agent asked a second question instead of making the bracket: it now asks
   in one message and makes the graphic after the answer. Numbers typed into the Excel file got warning marks: the cells of
   number fields are numbers now, and a score is such a field. What was stopped before it had a graphic is named by the

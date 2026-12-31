@@ -268,7 +268,8 @@ Phase 1 is built - manual, local, no API.
   draws from it (`useDrawnDraft`, compared by value): whether something is unsent, and the
   countdown chip's cue label, so renaming a counting cue does render it. A verb reads the part
   when it sends, so a Take pressed between a keystroke and a render airs the keystroke. A Take
-  path sends first and saves after (live-publishing W1); an Update or a snap awaits
+  path sends first and saves after (live-publishing W1), except a cue with typed OGraf data, whose
+  Take waits for its save (`typedFirst`, `control/graphicVerbs.ts`); an Update or a snap awaits
   `cueDraft.flush` first.
   `e2e/playout-air-contract.spec.ts` counts the renders.
   The server's verbs and what the page believes is up on the server are `control/serverPlayout.ts`,

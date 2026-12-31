@@ -170,6 +170,19 @@ test('stop ends an open question without a yes', async () => {
   assert.ok(!fs.existsSync(path.join(root, 'outside.txt')));
 });
 
+test('a step on a new graphic that ends after the stop is still heard', async () => {
+  const heard = [];
+  const real = await talk();
+  const { connect } = real;
+  const conversation = await talk('', { connect: (options) => connect({ ...options, auto: true, onEvent: (event) => { try { options.onEvent(event); } catch (error) { heard.push(error.message); } if (event.type === 'tool') heard.push(conversation.state); } }) });
+  const sent = conversation.send(agent, 'Go on after the stop', { auto: true });
+  await until(() => last(conversation, 'agent'));
+  await conversation.stop();
+  await sent;
+  assert.equal(fs.readFileSync(path.join(project, 'board', 'index.html'), 'utf8'), '<b>LATE</b>');
+  assert.deepEqual(heard, ['working', 'checking']);
+});
+
 test('stop while the agent is starting sends nothing', async () => {
   const conversation = await talk();
   const turn = conversation.send(agent, MAKE);
@@ -186,7 +199,7 @@ test('advice for one agent goes to that agent only, once', async () => {
   assert.match(memory()[0], /^You work in NoaCG Creator[^]*\n- Larger, please\.$/);
   await conversation.send({ ...agent, advice: '- Larger, please.' }, 'Hello again');
   assert.equal(memory().filter((text) => text.includes('Larger')).length, 1);
-  await conversation.renew(agent);
+  await conversation.renew(async () => {});
   await conversation.send(agent, 'Hello');
   assert.doesNotMatch(memory().findLast((text) => text.startsWith('You work in')), /Larger|undefined/);
 });
@@ -321,7 +334,7 @@ test('what was asked before the window closed is told again only while it still 
   // A new conversation knows nothing of the old one.
   await cut('A red clock, please');
   next = await talk();
-  await next.renew(agent);
+  await next.renew(async () => {});
   await next.send(agent, 'Hello again');
   assert.doesNotMatch(heard(), /A red clock, please/);
 });
@@ -435,9 +448,9 @@ test('a chosen model is used, and a new conversation knows nothing of the old on
   await conversation.send(agent, 'Which model', { model: 'gone' });
   assert.match(last(conversation, 'trouble').text, /does not offer this model any more/);
   const before = memory().length;
-  await conversation.renew(agent);
+  await conversation.renew(async () => {});
   await conversation.send(agent, 'Hello');
-  assert.equal(last(conversation, 'fresh').agent, 'stand-in');
+  assert.equal(last(conversation, 'fresh').all, true);
   assert.match(memory()[before], /You work in NoaCG Creator/);
 });
 
@@ -694,8 +707,10 @@ test('what the program of an agent says about itself is not taken for the agent,
 
 test('what an agent starts from is not shown before the agent looks at its own version', async () => {
   const seen = [];
+  const forming = new Set();
   let conversation = null;
   conversation = await talk('', { onChange: () => {
+    if (conversation?.state === 'working' && fs.existsSync(path.join(project, 'bracket')) && !conversation.begun.length) forming.add(conversation.forming.join());
     const file = path.join(project, 'bracket', 'index.html');
     const now = !conversation || !fs.existsSync(file) ? null : `${fs.readFileSync(file, 'utf8')} ${conversation.begun.length ? 'hidden' : 'shown'}`;
     if (now && now !== seen.at(-1)) seen.push(now);
@@ -706,6 +721,8 @@ test('what an agent starts from is not shown before the agent looks at its own v
   assert.equal(seen.find((one) => one.startsWith('<')), '<b>BLAND</b> hidden');
   assert.deepEqual(seen.filter((one) => one.endsWith('shown')), ['<b>OWN</b> shown']);
   assert.equal(seen.at(-1), '<b>OWN</b> shown');
+  // The person sees it when it is done, not when the agent looked at it once.
+  assert.ok(forming.has('bracket'));
 });
 
 test('what an agent thinks is shown as it comes, and never as its answer', async () => {

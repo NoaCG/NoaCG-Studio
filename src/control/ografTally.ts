@@ -81,12 +81,18 @@ const land = (parts: ServerParts, onAir: ServerOwnership['onAir'], ograf: Places
 });
 
 /** A press on its way: its number on this place, handed back with its answer. `takes` is the item a Take
- *  puts up. */
-export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, verb: OgrafPress['verb'], takes?: string): { parts: ServerParts; press: number } {
+ *  puts up, and its cue. */
+export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, verb: OgrafPress['verb'], takes?: { item: string; cue?: string }): { parts: ServerParts; press: number } {
   const own = parts.ownership;
   const place = placeOf(own, server, slot);
   const press = place.presses + 1;
-  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(verb === 'take' ? { lastTake: press } : verb === 'out' || verb === 'clear' ? { lastOff: press } : {}), ...(takes ? { taking: { press, item: takes } } : {}) } }) };
+  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(verb === 'take' ? { lastTake: press } : verb === 'out' || verb === 'clear' ? { lastOff: press } : {}), ...(takes ? { taking: { press, ...takes } } : {}) } }) };
+}
+
+/** A Take pressed here left for the Bridge. */
+export function ografLeft(parts: ServerParts, server: string, slot: OgrafSlot, press: number): ServerParts {
+  const own = parts.ownership;
+  return land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...placeOf(own, server, slot), leftTake: press } });
 }
 
 export interface OgrafPress {
@@ -110,6 +116,7 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
   const changed = r.state === 'ok' || !!r.uncertain || !!r.ograf?.cleared || !!r.ograf?.loaded;
   const place: OgrafPlaceState = { ...was, out: Math.max(0, was.out - 1), answered: changed ? Math.max(was.answered, p.press) : was.answered };
   if (place.taking?.press === p.press) delete place.taking;
+  if (p.verb === 'take' && changed) place.wentTake = Math.max(place.wentTake ?? 0, p.press);
   const onAir: OnAir = { ...own.onAir };
   const mine = p.item ? onAir[p.item.id] : undefined;
   const mineHere = mine && isUpAt(mine, p.server, address) ? mine : undefined;

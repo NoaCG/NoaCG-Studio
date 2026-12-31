@@ -1,4 +1,4 @@
-// covers: src/components/{SettingsDialog,BridgePairPage,BridgeConnectStep,RecentServers,InfoLine,CopyPairingLink,MediaFolderSetting}.tsx
+// covers: src/components/{SettingsDialog,BridgePairPage,BridgeConnectStep,RecentServers,BridgeUpdate,InfoLine,CopyPairingLink,MediaFolderSetting}.tsx
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts, src/control/bridgeOffer.ts
@@ -38,7 +38,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { fakeBridge as slotBridge, fakeVmix, type FakeVmixRequest } from './_fakeBridge';
-import { VMIX_OUTPUT_TOKEN_PREFIX, type RememberedServer, type StudioSetup } from '../src/control/playoutProtocol';
+import { VMIX_OUTPUT_TOKEN_PREFIX, type BridgeUpdateRequest, type BridgeUpdateWire, type RememberedServer, type StudioSetup } from '../src/control/playoutProtocol';
 
 // NoaCG Bridge (docs/BRIDGE.md). There is no CasparCG on a test machine and there is no Bridge
 // either, so both are FAKED at the network layer: `page.route` answers the Bridge's own HTTP
@@ -119,6 +119,8 @@ interface FakeBridge {
   /** With `media-folder`: each server's linked folder, by host. A folder whose path names
    *  `offline` reads as unreachable, one naming `elsewhere` as another server's. */
   mediaFolders?: Record<string, string>;
+  /** What a Bridge with `update` says about a newer version of itself. */
+  update?: BridgeUpdateWire;
   /** Every action the page sent, in order. */
   actions: unknown[];
   /** Every pairing code presented. */
@@ -221,6 +223,13 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
       const code = `${state.openCodes.length}`.padStart(32, 'c');
       state.openCodes.push(code);
       await json(route, 200, { ok: true, v: 2, code, expiresIn: 120 });
+      return;
+    }
+    if (path === '/update' && state.update) {
+      const asked = body as unknown as BridgeUpdateRequest;
+      if (asked.do === 'get') state.update = { ...state.update, step: 'fetching', percent: 40 };
+      if (asked.do === 'auto') state.update = { ...state.update, auto: asked.on };
+      await json(route, 200, { ok: true, v: 2, update: state.update });
       return;
     }
     if (path === '/companion/look' && has('companion')) {
@@ -772,6 +781,34 @@ test('a change typed while the Bridge is still being asked is kept, not replaced
   await expect(section.getByTestId('caspar-channel-name').first()).toHaveValue('Program');
   await expect.poll(() => bridge.servers?.[0].studio?.channels[0].name, { timeout: 10_000 }).toBe('Program');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}').studioPending ?? null)).toBeNull();
+});
+
+test('a newer NoaCG Bridge is got by a press, or by itself with the switch, and an older Bridge shows none of it', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, { features: [], update: { version: '0.20.0', opened: '0.20.0', newer: '0.21.0', withdrawn: false, step: 'offered', auto: false } });
+  await openPlayoutSettings(page);
+  await expect(page.getByTestId('bridge-paired')).toHaveText('Paired');
+  expect(bridge.routes).not.toContain('/update');
+  await expect(page.getByTestId('bridge-update-auto')).toHaveCount(0);
+
+  bridge.features = ['update'];
+  await page.reload();
+  await reopenPlayoutSettings(page);
+  const line = page.getByTestId('bridge-update');
+  await expect(line).toHaveText('NoaCG Bridge 0.21.0 is out. Update What’s new');
+  await page.getByTestId('bridge-update-get').click();
+  await expect(line).toHaveText('Getting NoaCG Bridge 0.21.0… 40 % What’s new');
+  bridge.update = { ...bridge.update!, step: 'ready', percent: undefined };
+  await expect(line).toHaveText('NoaCG Bridge 0.21.0 is ready. It is used the next time you start NoaCG Bridge. What’s new');
+  const auto = page.getByTestId('bridge-update-auto');
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+  await expect(auto).toBeChecked();
+  expect(bridge.update.auto).toBe(true);
+  bridge.update = { ...bridge.update, newer: null, withdrawn: true, step: 'link' };
+  await page.reload();
+  await reopenPlayoutSettings(page);
+  await expect(line).toHaveText('NoaCG Bridge 0.20.0 was withdrawn because of a fault. Download');
 });
 
 test('with a Bridge older than 0.8.0 the setup stays in this browser, and it says so', async ({ page }) => {
