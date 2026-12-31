@@ -444,6 +444,184 @@ test('a conversion stops between two lists once something may be on air', async 
   assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
 });
 
+// ── The way back to one text ─────────────────────────────────────────────────
+const quietly = async (tab) => { await tab.store.settleLibraryFormat(() => false, copyOf); await settled(tab); };
+/** Three productions with a design each, stored by record, open in `a` and in `b`, which hears nothing. */
+async function twoOnRecords() {
+  data.set(SHOWS, JSON.stringify(['x', 'y', 'z'].map((id) => ({ id, name: id.toUpperCase(), graphics: [{ id: `${id}-g`, html: `<b>${id}</b>` }] }))));
+  const a = await tab();
+  await quietly(a);
+  assert.equal(await a.store.storeLibraryByRecord(), true);
+  const b = await tab();
+  await quietly(b);
+  b.deafen();
+  return [a, b];
+}
+const back = async (tab) => { const all = await tab.store.storeLibraryAsText(); await settled(tab); return all; };
+const designs = async () => Object.fromEntries((await tab()).list().map((show) => [show.id, show.graphics.map((g) => g.html)]));
+const DESIGNS = { x: ['<b>x</b>'], y: ['<b>y</b>'], z: ['<b>z</b>'] };
+
+for (const how of ['edit', 'guarded']) {
+  test(`a tab that saves as it closes, after another wrote the library back, costs nothing: ${how}`, async () => {
+    const [a, b] = await twoOnRecords();
+    assert.equal(await back(a), true);
+    a.edit('y', to('Y in the text'));
+    await settled(a);
+    b.close();
+    b[how]('x', to('X as B closed'));
+    await settled(b, a);
+    const all = { x: 'X as B closed', y: 'Y in the text', z: 'Z' };
+    a.edit('z', to('Z after'));
+    await settled(a);
+    assert.deepEqual(a.shows(), { ...all, z: 'Z after' });
+    assert.deepEqual(await stored(), { ...all, z: 'Z after' });
+    // Asked again, as at the next visit to Home.
+    assert.equal(await back(a), true);
+    assert.equal(data.has(`${SHOWS}//index`), false);
+    assert.deepEqual(await stored(), { ...all, z: 'Z after' });
+    assert.deepEqual(await designs(), DESIGNS);
+    assert.deepEqual(JSON.parse(data.get(SHOWS)).map((show) => show.id).sort(), ['x', 'y', 'z']);
+  });
+}
+
+test('the same, with no edit by the open tab before the library is written back again', async () => {
+  const [a, b] = await twoOnRecords();
+  await back(a);
+  a.edit('y', to('Y in the text'));
+  await settled(a);
+  b.close();
+  b.edit('x', to('X as B closed'));
+  await settled(b, a);
+  assert.equal(await back(a), true);
+  assert.deepEqual(await stored(), { x: 'X as B closed', y: 'Y in the text', z: 'Z' });
+  assert.deepEqual(await designs(), DESIGNS);
+});
+
+test('the same, when the closing tab saved in the middle of a second conversion', async () => {
+  const [a, b] = await twoOnRecords();
+  await back(a);
+  a.edit('y', to('Y in the text'));
+  await settled(a);
+  // Refused after its first copy: some records are the new ones, some still from before.
+  let puts = 0;
+  faults.refusePut = (key) => key.startsWith(`${SHOWS}/`) && ++puts > 2;
+  assert.equal(await a.store.storeLibraryByRecord(), false);
+  faults.refusePut = null;
+  b.close();
+  b.edit('x', to('X as B closed'));
+  await settled(b, a);
+  const next = await tab();
+  await quietly(next);
+  assert.deepEqual(next.shows(), { x: 'X as B closed', y: 'Y in the text', z: 'Z' });
+  assert.deepEqual(await designs(), DESIGNS);
+});
+
+test('the same record edited in the text and by the closing tab is kept twice, and once only', async () => {
+  const [a, b] = await twoOnRecords();
+  await back(a);
+  a.edit('x', to('X in the text'));
+  await settled(a);
+  b.close();
+  b.edit('x', to('X as B closed'));
+  await settled(b, a);
+  assert.equal(await back(a), true);
+  const all = { x: 'X as B closed', 'copy-x': 'X in the text', y: 'Y', z: 'Z' };
+  assert.deepEqual(await stored(), all);
+  await a.store.storeLibraryByRecord();
+  assert.equal(await back(a), true);
+  assert.deepEqual(await stored(), all);
+});
+
+test('there and back again, with an edit in each form, keeps every edit and no leftover', async () => {
+  const [a] = await twoOnRecords();
+  for (let round = 0; round < 3; round++) {
+    a.edit('x', add(` r${round}`));
+    a.edit(`new${round}`, to(`New ${round}`));
+    await settled(a);
+    assert.equal(await back(a), true);
+    a.edit('y', add(` t${round}`));
+    await settled(a);
+    assert.equal(await a.store.storeLibraryByRecord(), true);
+  }
+  const all = { x: 'X r0 r1 r2', y: 'Y t0 t1 t2', z: 'Z', new0: 'New 0', new1: 'New 1', new2: 'New 2' };
+  assert.deepEqual(a.shows(), all);
+  assert.deepEqual(await stored(), all);
+  a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((show) => show.id !== 'z')));
+  await settled(a);
+  await back(a);
+  await a.store.storeLibraryByRecord();
+  assert.deepEqual([...data.keys()].filter((key) => key.startsWith(`${SHOWS}/z`)), []);
+});
+
+test('what an older build wrote is merged as the library is written back', async () => {
+  const [a] = await twoOnRecords();
+  a.edit('y', to('Y ours'));
+  await settled(a);
+  const old = JSON.parse(data.get(SHOWS));
+  old.find((show) => show.id === 'x').name = 'X theirs';
+  data.set(SHOWS, JSON.stringify(old));
+  assert.equal(await back(a), true);
+  assert.deepEqual(a.shows(), { x: 'X theirs', y: 'Y ours', z: 'Z' });
+  assert.deepEqual(await stored(), a.shows());
+});
+
+test('a text that cannot be merged is not written over', async () => {
+  const [a] = await twoOnRecords();
+  data.set(SHOWS, '[{"id":"x","na');
+  assert.equal(await back(a), false);
+  assert.equal(data.get(SHOWS), '[{"id":"x","na');
+  assert.deepEqual(await stored(), { x: 'X', y: 'Y', z: 'Z' });
+});
+
+test('a record that does not read keeps its list as it is, and holds up no other', async () => {
+  data.set('spx-gfx-looks', JSON.stringify([{ id: 'l', name: 'L' }]));
+  const [a] = await twoOnRecords();
+  data.set(`${SHOWS}/y`, '{not a record');
+  const b = await tab();
+  await quietly(b);
+  assert.equal(await back(b), false);
+  assert.equal(data.get(`${SHOWS}/y`), '{not a record');
+  assert.equal(data.has('spx-gfx-looks//index'), false, 'the looks went back');
+  assert.equal(b.store.libraryStoredByRecord('spx-gfx-looks'), false);
+  // Set aside because its name was used again, it stays there and back.
+  b.edit('y', to('Made again'));
+  await settled(b);
+  const aside = `${SHOWS}//unread/y`;
+  assert.equal(data.get(aside), '{not a record');
+  const c = await tab();
+  await quietly(c);
+  assert.equal(await back(c), true);
+  assert.equal(await c.store.storeLibraryByRecord(), true);
+  assert.equal(data.get(aside), '{not a record');
+  await settled(a);
+});
+
+test('a write back that is refused leaves the records, and is made later', async () => {
+  const [a] = await twoOnRecords();
+  faults.refusePut = (key) => key === SHOWS;
+  assert.equal(await back(a), false);
+  faults.refusePut = null;
+  a.edit('x', to('Edited'));
+  await settled(a);
+  assert.equal(await back(a), true);
+  assert.deepEqual(await stored(), { x: 'Edited', y: 'Y', z: 'Z' });
+});
+
+for (let wait = 0; wait < 40; wait += 3) test(`a workspace taken over ${wait} steps into a conversion leaves nothing under its old name`, async () => {
+  const a = await tab();
+  await quietly(a);
+  const converting = a.store.storeLibraryByRecord();
+  for (let i = 0; i < wait; i++) await tick();
+  assert.equal(await a.store.adoptSignedOutLibrary('someone'), true);
+  await converting;
+  a.edit('x', to('Afterwards'));
+  await settled(a);
+  assert.deepEqual([...data.keys()].filter((key) => key === SHOWS || key.startsWith(`${SHOWS}/`)), []);
+  assert.deepEqual(a.shows(), { x: 'Afterwards', y: 'Y' });
+  settings.set('spx-gfx-account', 'someone');
+  assert.deepEqual(await stored(), { x: 'Afterwards', y: 'Y' });
+});
+
 // ── A set of graphics saved as one production (#5006) ─────────────────────────
 const template = (name) => ({ name, type: 'lower-third', html: '', css: '', js: '', assets: [], fields: [], resolution: { width: 1920, height: 1080 }, fps: 50 });
 const kit = (tab, name, opts) => tab.store.templateSet.saveTemplateSetToProduction(['One', 'Two', 'Three'].map(template), 'Set', { kind: 'new', name }, undefined, opts);
