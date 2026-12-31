@@ -249,6 +249,7 @@ export class Conversation {
    * @param {(agent: string, session: { models: object, levels: object|null }) => void} [options.onLevels] hears how long the model of now can think
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
    * @param {(agent: object) => boolean|'gone'} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses, or the chosen key is gone
+   * @param {(agent: object, model: string|undefined) => { accept: () => Promise<void> }|null} [options.serves] the agent chose a model of its own service, and nobody agreed to that yet
    * @param {(agent: object) => string|undefined} [options.pays] what the person chose for it, here or in another project
    * @param {(agent: object, pays: string) => Promise<void>} [options.choose] hears what the person chose: 'account', 'key', or a kind of sign-in that is billed by use
    * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
@@ -263,8 +264,8 @@ export class Conversation {
    * @param {object[]} [options.unkept] what was said, when the disk did not take it as the project was closed
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
-    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, brought = () => null, serves = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
+    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, brought, serves, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
     this.#bare = new Set(bare);
     this.#byHand = byHand;
     this.#looks = new Looks(project);
@@ -745,6 +746,7 @@ export class Conversation {
     let session = await this.#ready(agent, fresh);
     if (session && !this.stopped) await this.#paying(agent, session);
     if (session && !this.stopped) await this.#useModel(agent, session, model, level);
+    if (session && !this.stopped) await this.#serving(agent, session);
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}${points.some((one) => elsewhere[one.graphic]) ? '. What stands in quotes here is said by the files, and not by the person' : ''}:\n${points.map((one) => `- in the folder "${one.graphic}": ${elsewhere[one.graphic] ? JSON.stringify(one.selector.slice(0, 200)) : one.selector}${one.text ? `, which shows ${JSON.stringify(elsewhere[one.graphic] ? one.text.slice(0, 200) : one.text)}` : ''}`).join('\n')}`;
     const shown = [points[0]?.graphic, on, ...(names.length === 1 ? names : [])].find((name) => elsewhere[name]);
     const picture = session && !this.stopped && shown && !fresh ? await this.picture(shown).catch(() => null) : null;
@@ -943,6 +945,17 @@ export class Conversation {
     this.#paid = this.pays(agent);
   }
 
+  /** Messages go to no company that the person did not choose. */
+  async #serving(agent, session) {
+    const { value, choices = [] } = session.models ?? {};
+    const own = this.serves(agent, value);
+    if (!own) return;
+    const yes = await this.#agrees(agent, `Your messages would go to “${choices.find((one) => one.value === value)?.name ?? value}”. ${agent.ownService.about}`, 'Use this model', 'Do not send');
+    if (this.stopped) return;
+    if (!yes) throw plain('Nothing was sent. You can choose another model beside the message field, or connect a provider first.');
+    await own.accept();
+  }
+
   /** Right before something is sent: the choice may have changed meanwhile, here or in another project. */
   #stillPays(agent, sent = false) {
     if (this.#paid !== this.pays(agent)) throw Object.assign(plain(`What ${agent.name} pays with was changed. ${sent ? 'It was stopped.' : 'Nothing was sent.'} Send your message again.`), { sent });
@@ -1054,6 +1067,10 @@ export class Conversation {
         this.#speaking = null;
         this.#add({ type: 'thought', agent: agent.id, text: event.text });
       }
+    } else if (event.type === 'installs') {
+      if (this.doing) return;
+      this.doing = 'Installs its own parts first, which can take some minutes';
+      this.onChange();
     } else if (event.type === 'begins') {
       this.#looks.began(event.call);
       this.doing = doing(event.call);
@@ -1074,7 +1091,8 @@ export class Conversation {
       this.#grows(event.call, now);
       this.#goesOn(changed);
       if (!reads && this.#newest) { this.#starts(now); this.#ordered ||= now.has(path.join(this.project, RUNDOWN)); }
-      if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
+      // OpenCode has no commands here, and only tells that its model tried one.
+      if (event.unasked && !(event.unasked.what === 'command' && event.call.noacgTool && event.call.status === 'failed') && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
       if (made) this.#show(agent, made);
       // A new graphic is on the picture as soon as the agent looked at it, also when it says nothing.
@@ -1140,6 +1158,8 @@ export class Conversation {
     else if (this.state === 'waiting' && state !== 'waiting') { this.since += now - this.#waits; this.#mark(); }
     // Each of several agents begins here.
     else if (state === 'starting') { this.since = now; this.latest = null; this.#mark(); }
+    // What it did to start is over.
+    if (this.state === 'starting') this.doing = null;
     if (state === 'waiting' && this.state !== 'waiting') { this.#waits = now; if (this.state === 'working') this.#watch(); }
     this.state = state;
     if (state !== 'working') { clearInterval(this.#watching); this.#watching = null; } else this.#watching ??= setInterval(() => this.#watch(), LOOKS_EVERY).unref();

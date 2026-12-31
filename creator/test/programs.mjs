@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// The whole test with a real agent program, Codex or Grok, and the real NoaCG tools, and a
+// The whole test with a real agent program, Codex, Grok or OpenCode, and the real NoaCG tools, and a
 // pretend model behind them. No account is used. Needs it on the PATH and a browser.
-//   node test/programs.mjs [codex|grok]
+//   node test/programs.mjs [codex|grok|opencode]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { AGENTS, codexProtection, findAgent, untrusted } from '../src/agents.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
-import { pretendEnv, pretendGrok, pretendModel } from './pretend-model.mjs';
+import { pretendEnv, pretendGrok, pretendModel, pretendOpenCode } from './pretend-model.mjs';
 
 // Not the temporary folder: Codex lets commands write there without a question.
 const root = fs.mkdtempSync(path.join(os.homedir(), 'noacg agent test '));
@@ -42,7 +42,7 @@ async function run(id, name) {
   fs.mkdirSync(home, { recursive: true });
   const model = await pretendModel(path.join(folder, 'project'));
   fs.mkdirSync(path.join(folder, 'project'));
-  const extraEnv = id === 'grok' ? pretendGrok(model.address, home) : pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
+  const extraEnv = id === 'grok' ? pretendGrok(model.address, home) : id === 'opencode' ? pretendOpenCode(model.address, home) : pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
   const lines = [];
   const result = await runTrial({
     agent, file: found.file, folder, extraEnv,
