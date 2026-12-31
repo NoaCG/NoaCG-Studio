@@ -382,7 +382,8 @@ export interface GraphicPage {
    *  graphics a waiting folder could still send, and the message its rows carry. */
   endFolders?: (clears: readonly string[]) => Ending | null;
   /** `cut`: the slots, by address, that All out has cut already. */
-  outUnnamed: (cut?: ReadonlySet<string>) => Promise<void>;
+  /** False when one of them did not clear. */
+  outUnnamed: (cut?: ReadonlySet<string>) => Promise<boolean | void>;
   /** Clear this rundown's places on an OGraf server, all at once (control/ografVerbs.ts `clearOgraf`):
    *  each that did not clear, in words. Never waited for: one clear there may take 7 s. */
   clearOgraf?: () => Promise<string[]>;
@@ -541,7 +542,8 @@ export interface GraphicVerbs {
   /** An agent's All out where a folder may have members waiting: these graphics off and the folders of
    *  every page ended, in one press as the page's own (./folderPlayout.ts `endAll`). */
   outAll: (graphics: readonly string[], ending: Ending) => Promise<DockOutcome>;
-  allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<void>;
+  /** Whether all of it surely went off, as far as this waited: false with any failure or doubt that it says. */
+  allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<boolean>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
    *  own cue is, for a layer whose cue the selection could not draw. `limit`: shared figures not taken by
    *  then are given up. */
@@ -2306,7 +2308,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  plays on a slot this rundown uses that no cue names, then every graphic this page or the
    *  server's heads say is up, in one send. */
   const allOut: GraphicVerbs['allOut'] = async (server, takes) => {
-    if (!session.alive()) return;
+    if (!session.alive()) return false;
     const doubt = takesUnanswered();
     const s = sender();
     // What another page puts on air from here on is newer than this All out (#5092).
@@ -2330,6 +2332,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const cutFailures: string[] = [];
     let lastCutNote = '';
     const beside: Promise<string | null>[] = [];
+    /** A cut that failed, said by its own sender. */
+    let unsure = false;
     for (const layer of p.livePlayoutLayers) {
       const how = takes?.of(layer.cue);
       if (how === 'cut') continue;
@@ -2338,7 +2342,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         continue;
       }
       if (!server) {
-        await p.playoutVerb(layer.cue, 'out', 'All out', { cut: true });
+        if (await p.playoutVerb(layer.cue, 'out', 'All out', { cut: true }) !== true) unsure = true;
         continue;
       }
       const cut = await server.cut(layer.cue);
@@ -2356,6 +2360,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const said = [...cutFailures, ...takeFailures, ...oscFailures, ...ografFailures, graphicSaid, leftSaid].filter(Boolean).join(' ');
       const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
+      return !said && !unloaded && !unsure;
     };
     void ografCleared?.then((failures) => {
       ografFailures = failures;
@@ -2370,7 +2375,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       cutFailures.push(failure);
       return report();
     });
-    await p.outUnnamed(takes?.slots);
+    if (await p.outUnnamed(takes?.slots) === false) unsure = true;
     // WHAT THE SERVER SAYS IS ON, not only what this page believes (AC-13): a graphic whose cue
     // marker went missing, or one a renderer kept across a republish, is cleared too, and so is one a
     // Take of this page may have put up, whatever the Take came to (#5089).
@@ -2416,7 +2421,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       bridged = p.clearThroughBridge(slow).then((said) => {
         if (said === slow) return;
         unloaded = said;
-        return report();
+        void report();
       });
     };
     try {
@@ -2441,14 +2446,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       settleOuts(sent);
       if (!sent.ok) {
         await report(await p.clearThroughBridge(sent.note));
-        return;
+        return false;
       }
       // A graphic this page pressed again while the All out was on its way stays as that later
       // press left it (the server skipped it, protocol 2): the heads are not asked about it.
       const off = cleared.filter((g) => !leftAlone(sent).includes(g));
       // Clearing… until the heads say each is off; one still on is named, never assumed gone.
       const still = s.published ? await io.headsStillOn(s.published, off, ALL_OUT_CONFIRM_MS) : [];
-      await report(still.length > 0 ? await p.clearThroughBridge(`All out did not clear ${io.nameList(still)}`) : undefined);
+      return await report(still.length > 0 ? await p.clearThroughBridge(`All out did not clear ${io.nameList(still)}`) : undefined);
     } finally {
       // Released already at 4 s: a later All out may be clearing now.
       if (!bridged) p.clearing(false);

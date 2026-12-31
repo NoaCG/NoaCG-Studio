@@ -804,13 +804,16 @@ export class PanelClient {
 		if (once && this.#tapped?.button === once && now - this.#tapped.at < DOUBLE_TAP_MS)
 			return { ok: false, sentence: PRESSED_TWICE }
 		const send = this.#sender({ verb: ACTION_VERB, row: 'none' in at ? '' : rowOf(key, at) })
+		const changed = !!deck && !('none' in at) && deck.justChanged(key, at, now)
+		// Before anything refuses it: the Take after this press is for this cue, and never for the one before.
+		if (deck && !('none' in at) && at.button.picks) deck.picks(at.button.picks, now)
+		else if (deck && ('none' in at || (changed && !at.button.verb))) deck.picks('', now)
 		if (this.#status !== 'ok' || !this.#state || !this.#relay) return send.refused(this.#note)
 		if ('none' in at || !deck) return send.refused('none' in at ? at.none : NO_PAGES)
 		if (this.#actions && !this.#actions.relay) return send.refused('Graphic actions wait for a NoaCG server update')
-		if (deck.justChanged(key, at, now)) return send.refused(JUST_CHANGED)
+		if (changed) return send.refused(JUST_CHANGED)
 		// A cue key and Take right after it: the page has the cue in Preview before it reads the Take, and this key says so later.
 		if (at.button.refused && !deck.behind(at.button, now)) return send.refused(at.button.refused)
-		if (at.button.picks) deck.picks(at.button.picks, now)
 		if (once) this.#tapped = { button: once, at: now }
 		return send.go({
 			v: ACTIONS_PROTOCOL,

@@ -250,7 +250,7 @@ export class Deck {
 		const rest = { about: '', refused: '' }
 		return was.about !== b.about && readAs({ ...b, ...rest }) === readAs({ ...was, ...rest })
 	}
-	/** This deck pressed a key that puts `target` in Preview. */
+	/** This deck pressed a key that puts `target` in Preview, whatever comes of it; '' when nobody can say which. */
 	picks(target: string, now: number): void {
 		this.#picked = { target, at: now }
 	}

@@ -544,3 +544,31 @@ test('Out that names another cue is another key, also just after a pick, and so 
 	await clock.advance(CHANGED_MS)
 	assert.equal((await panel.pressButton(at(3))).ok, true)
 })
+
+test('a cue key that the module refuses is still what Take is for, and one that is gone leaves Take for nothing', async () => {
+	const start = first(pick('anna', { preview: true }), pick('ben'), take('anna'))
+	const cases: [string, Json, string | undefined][] = [
+		['renamed just now', first(pick('anna'), pick('ben', { name: 'BENJAMIN' }), take('anna')), 'cue-ben'],
+		['refused', first(pick('anna'), pick('ben', { refused: 'This cue was deleted' }), take('anna')), 'cue-ben'],
+		[
+			'another button now',
+			first(pick('anna'), { id: 'x', kind: 'control', name: 'Goal', look: 'off' }, take('anna')),
+			undefined,
+		],
+		['gone', first(pick('anna'), take('anna')), undefined],
+	]
+	for (const [what, then, about] of cases) {
+		const { relay, clock, panel, sent } = await deck(whole([start]))
+		relay.emit('pages', change(then, 3_000_002, 3_000_001, ['match']))
+		// Not the wait of a key that changed: what is asked here is what Take is for.
+		if (what === 'refused') await clock.advance(CHANGED_MS)
+		assert.equal((await panel.pressButton(what === 'gone' ? at(9) : at(2))).ok, false, what)
+		if (what === 'gone') await clock.advance(CHANGED_MS)
+		await panel.pressButton(what === 'gone' ? at(2) : at(3))
+		assert.deepEqual(
+			sent().map((p) => [p.cap, p.args]),
+			[['event:take', about ? { about } : {}]],
+			what,
+		)
+	}
+})

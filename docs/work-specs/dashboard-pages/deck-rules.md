@@ -42,7 +42,7 @@ Two decks on one connection are one deck here, as in K2.
 - A list that cannot be sure asks: the first press is refused with the question, the second one is the answer. The question belongs to the panel that was asked, and a tap within a second of it only gets the question again.
 - *Out* is never held back by a question.
 
-**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. A verb is said to be done when its own send was answered, and *All out* when this page has nothing up that it takes off. One that is not known is never sent again; the Take of a clip or of a device message that got no answer is one of those.
+**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. A verb is said to be done when its own send was answered, and *All out* when nothing it sent failed, the outputs say that all of it is off, and this page has nothing up that it takes off. One that is not known is never sent again; the Take of a clip or of a device message that got no answer is one of those.
 
 **K8. Older parts.** An older module ignores the pages and works as before. A newer module on an older page has no pages and says so. No key that exists changes. Nothing is stored in the show, and the database is not changed.
 
@@ -65,5 +65,5 @@ Two decks on one connection are one deck here, as in K2.
 13. A list moves to another row under the finger: refused.
 14. An older module with a new page, and a new module with an older page.
 15. A *Preview first* page: a cue key and *Take* sent together air that cue, somebody else's cue on PREVIEW sends nothing, and *Take* of what is up already takes nothing off.
-16. A cue key that the page refuses, that is lost or that somebody undoes, and *Take* right after it: nothing goes on air.
+16. A cue key that the page or the module refuses, that is lost or that somebody undoes, and *Take* right after it: nothing goes on air.
 17. *Out* changes to another cue just after a cue key: a press within half a second sends nothing.

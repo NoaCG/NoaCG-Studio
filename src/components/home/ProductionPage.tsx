@@ -5708,6 +5708,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!pageCanDispatch()) return;
     bridgeWatch.current?.wake();
     if (failed.length) setNote(`All out: ${failed.join(' ')}`);
+    return !failed.length;
   };
   /** A cue as a record holds it, else as the newest render does, else as pressed. */
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
@@ -7549,7 +7550,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       if (b.kind === 'verb' && b.target !== 'take') {
         const did = onVerb(b.target as PlayoutVerb, { repeat: false, panel: 'page' });
         if (typeof did === 'string') return did;
-        const settled = b.target === 'all-out' ? Promise.resolve(did).then(() => (stillUp() ? null : { ok: true, note: '' })) : Promise.resolve(did);
+        const settled = b.target === 'all-out' ? Promise.resolve(did).then((cleared) => (cleared === true && !stillUp() ? { ok: true, note: '' } : null)) : Promise.resolve(did);
         return settled.then((came) => verbDone(b.target, came));
       }
       const page = show.dashboardPages?.find((p) => p.groups.some((g) => g.buttons.includes(b)));
