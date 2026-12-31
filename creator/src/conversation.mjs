@@ -194,6 +194,16 @@ export class Conversation {
   /** What the person had chosen to pay with when it was started, and whether it has the NoaCG tools. */
   #paid;
   #tools = true;
+  /** For an agent that is paid by the person's own key: how many messages were sent, the one that its program counts for,
+   *  what that one may cost, and what it has cost. */
+  #sends = 0;
+  #counts = -1;
+  #most;
+  #used = 0;
+  /** What its program told last since it started, or null. */
+  #told = null;
+  /** Its program ends after each message. */
+  #ends = null;
   #late = null; // the end of an agent that was stopped while it was starting
   #agent = null;
   #by = null;
@@ -254,6 +264,10 @@ export class Conversation {
    * @param {(agent: string, session: { models: object, levels: object|null }) => void} [options.onLevels] hears how long the model of now can think
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
    * @param {(agent: object) => boolean|'gone'} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses, or the chosen key is gone
+   * @param {(agent: object) => { text: string, yes: string, accept: () => Promise<void> }|null} [options.bills] what the person has to agree to once before their own key pays, or null when they did
+   * @param {Record<string, { amount: number, more?: boolean }>} [options.costs] by the agent's own conversation: what it has cost so far, in US dollars, and whether some of it was never told
+   * @param {(costs: object) => void} [options.onCost] keeps `costs`
+   * @param {(agent: object) => number|undefined} [options.limit] what one message may cost, for an agent that is paid by the person's own key
    * @param {(agent: object, model: string|undefined) => { accept: () => Promise<void> }|null} [options.serves] the agent chose a model of its own service, and nobody agreed to that yet
    * @param {(agent: object) => string|undefined} [options.pays] what the person chose for it, here or in another project
    * @param {(agent: object, pays: string) => Promise<void>} [options.choose] hears what the person chose: 'account', 'key', or a kind of sign-in that is billed by use
@@ -269,8 +283,8 @@ export class Conversation {
    * @param {object[]} [options.unkept] what was said, when the disk did not take it as the project was closed
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, brought = () => null, serves = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, apart = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
-    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, brought, serves, undecided, pays, choose, shrink, titles, look, keepBare, apart, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, onCost = () => {}, bills = () => null, costs = {}, limit = () => undefined, brought = () => null, serves = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, apart = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
+    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, onCost, bills, costs, limit, brought, serves, undecided, pays, choose, shrink, titles, look, keepBare, apart, onChange });
     this.#bare = new Set(bare);
     this.#byHand = byHand;
     this.#looks = new Looks(project);
@@ -363,7 +377,7 @@ export class Conversation {
    *  @param {Promise<unknown>} [about.listed] what its program lists of these, which `level` goes by */
   async prepare(agent, auto, { model, level, listed } = {}) {
     // The question comes with the first message.
-    if (this.undecided(agent)) return undefined;
+    if (this.undecided(agent) || (agent.ownKey && !this.pays(agent))) return undefined;
     return this.#run(async (halted) => {
       if (halted || this.#closed) return;
       this.auto = auto;
@@ -433,6 +447,13 @@ export class Conversation {
   /** The agent is started again before its next message, as after a sign-in. */
   restart() { this.#agent = null; }
 
+  /** Ends an agent at once, whatever it does: what paid for it was taken away. */
+  async cutOff(id) {
+    if (this.state !== 'idle' && this.#by === id) await this.stop();
+    // Its own agent counts: `restart` forgets which one is meant.
+    if (this.#session?.agent.id === id) await this.#session.close();
+  }
+
   /** @param {(halted: boolean) => Promise<void>} work hears whether Stop was pressed before it could begin */
   #run(work, halted = false) {
     // Neither says so in its state. What comes after waits its turn, and belongs to the new conversation.
@@ -458,13 +479,14 @@ export class Conversation {
   async #send(agent, text, about) {
     const { id, points = [], versions, makers, fresh, like, base, on, material, again, halted = false, auto = false, kept = async () => {} } = about;
     this.auto = auto;
+    this.#sends += 1;
     this.#begin(makers?.[0].agent ?? agent);
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
     const said = { ...(id && { id }), type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(like && { like }), ...(base && { base }), ...(on && { on }), ...(material?.names.length && { given: material.names }), ...(again && { again }), ...((material?.given?.length || material?.ask) && { brought: { given: material.given, ask: material.ask } }) };
-    let told = false;
+    let told = false; let mine;
     try {
       const noticed = await this.history.notice();
       // An agent's program can finish what it had begun a moment after it was stopped.
@@ -502,6 +524,7 @@ export class Conversation {
       this.#trouble(agent, error, this.#sent);
     } finally {
       this.#speaking = null;
+      mine = this.#session;
       this.#set('idle');
     }
     try {
@@ -512,6 +535,8 @@ export class Conversation {
       // The next message keeps it. Said once, and the message is not to be sent again for it.
       if (this.entries.at(-1).type !== 'trouble') this.#trouble(agent, error, true);
     }
+    // What it left running could begin to work by itself later, billed, and nobody would see it.
+    if (mine?.agent.ownKey) await (this.#ends = mine.close());
   }
 
   /** What a message asked for and did not bring: versions by their numbers, or everything. Each with the reason, in the
@@ -803,7 +828,7 @@ export class Conversation {
       this.onLevels(agent.id, session);
       const { models, levels } = session;
       // The level of the model before can have stayed with this one.
-      const hard = levels && level({ model: models?.value, levels, moved: models?.value !== was, begins: !this.sessions[agent.id] });
+      const hard = levels && level({ model: models?.value, levels, moved: models?.value !== was || Boolean(agent.forgetsLevel && !session.spent), begins: !this.sessions[agent.id] });
       if (hard && hard !== levels.value) {
         this.untaken = hard;
         await session.useLevel(hard);
@@ -946,7 +971,10 @@ export class Conversation {
     // A new graphic can take more than one message.
     const tools = fresh || !names.length || names.some((name) => !elsewhere[name]) || this.entries.some((entry) => entry.fresh);
     // One that began with another choice of what pays is started anew.
-    const runs = () => this.#session && this.#agent === agent.id && this.#session.state === 'ready' && this.#paid === this.pays(agent) && this.#tools === tools;
+    const runs = () => this.#session && this.#agent === agent.id && this.#session.state === 'ready' && this.#paid === this.pays(agent) && this.#tools === tools
+      // What one message may cost is counted from the start of its program, and before each start everything is looked at
+      // again. All that follows from one press of Send is one message.
+      && !(agent.ownKey && this.#counts !== this.#sends);
     // Files can come into the folder while it runs, too.
     const own = this.brought(agent);
     if (own) {
@@ -954,6 +982,15 @@ export class Conversation {
       if (this.stopped) return null;
       if (!yes) throw plain(`${runs() ? 'Nothing' : `${agent.name} was not started, and nothing`} was sent. Another agent can work in this folder without its settings.`);
       await own.accept();
+    }
+    if (agent.ownKey) {
+      if (!this.pays(agent)) throw plain(`${agent.name} needs your Anthropic API key. Nothing was sent.`, 'sign-in');
+      // Only starting it costs nothing.
+      const about = this.#prepares ? null : this.bills(agent);
+      const yes = !about || await this.#agrees(agent, about.text, about.yes, 'Cancel');
+      if (this.stopped) return null;
+      if (!yes) throw plain('Nothing was sent.');
+      await about?.accept();
     }
     const undecided = this.undecided(agent);
     if (undecided === 'gone') {
@@ -969,7 +1006,10 @@ export class Conversation {
     }
     if (!runs()) await this.#start(agent, tools);
     // The choice was changed while it started.
-    if (this.#session && this.#paid !== this.pays(agent)) return this.#ready(agent, fresh);
+    if (this.#session && this.#paid !== this.pays(agent)) {
+      if (agent.ownKey) await this.#session.close();
+      return this.#ready(agent, fresh);
+    }
     // The person can have changed it while the agent was starting.
     if (this.#session && this.#session.auto !== this.auto) await this.#session.useAuto(this.auto);
     return this.#session;
@@ -977,9 +1017,12 @@ export class Conversation {
 
   async #start(agent, tools) {
     await this.#session?.close();
+    await this.#ends;
     this.#session = null;
+    this.#told = null;
     this.#tools = tools;
     this.#agent = agent.id;
+    if (this.#counts !== this.#sends) [this.#counts, this.#most, this.#used] = [this.#sends, this.limit(agent), 0];
     const connect = async (resume) => {
       const stop = new AbortController();
       this.#paid = this.pays(agent);
@@ -989,6 +1032,7 @@ export class Conversation {
         signal: stop.signal,
         auto: this.auto,
         tools,
+        ...(agent.ownKey && { limit: this.#most - this.#used }),
         known: this.known,
         answer: async (request, call) => {
           const about = explain(agent.name, request, call);
@@ -1007,7 +1051,11 @@ export class Conversation {
     };
     const earlier = this.sessions[agent.id]?.id;
     if (earlier) {
-      try { this.#session = await connect(earlier); if (this.#session || this.stopped) return; } catch { /* the agent may have thrown its conversation away */ }
+      try { this.#session = await connect(earlier); if (this.#session || this.stopped) return; } catch (error) {
+        // The agent may have thrown its conversation away. What Creator itself says no to stays a no.
+        // One that starts anew for each message can fail once and still have it.
+        if (error.plain || error.kept) throw error;
+      }
     }
     this.#session = this.stopped ? null : await connect(null);
     if (this.#session && earlier) {
@@ -1018,6 +1066,8 @@ export class Conversation {
 
   /** What is billed by use is never used without a word, also when the agent changed to it by itself. */
   async #paying(agent, session) {
+    // Nothing but its own key pays for that one. The session refuses everything else itself.
+    if (agent.ownKey) return;
     if (session.signInFits() || [null, 'none'].includes(session.signIn)) return;
     const yes = await this.#agrees(agent, `${agent.name} is signed in with an API key. Messages are billed by use.`, 'Use the API key', 'Do not send');
     if (this.stopped) return;
@@ -1123,8 +1173,16 @@ export class Conversation {
     return `From Creator, not from the person: since your last message files were changed or changes were undone${which}. Read them again before you change anything, and keep those changes.`;
   }
 
+  /** What a conversation cost. `more`: some of it was never told. `open`: it is costing something now. */
+  #costs(id, change) {
+    const { amount, more, open } = { amount: 0, ...this.costs[id], ...change };
+    this.costs = { ...this.costs, [id]: { amount, ...(more && { more }), ...(open && { open }) } };
+    this.onCost(this.costs);
+  }
+
   #hear(agent, event) {
     this.#heard = Date.now();
+    if (['cost', 'spends', 'spent'].includes(event.type) && !agent.ownKey) return;
     if (event.type === 'text') {
       this.#silent = false;
       this.doing = null;
@@ -1137,6 +1195,23 @@ export class Conversation {
         const asked = this.entries.indexOf(this.#questions[0]?.entry);
         if (asked >= 0) this.entries.splice(asked, 0, this.entries.pop());
       }
+    } else if (event.type === 'cost') {
+      const was = this.costs[event.id] ?? { amount: 0 };
+      // Its program tells the sum of the whole conversation. A new one counts on from what the last one noted, and one
+      // that was broken off noted less than it told.
+      const from = this.#told ?? event.before ?? Math.min(was.amount, event.amount);
+      const more = event.amount - (event.amount < from ? 0 : from);
+      this.#told = event.amount;
+      this.#used += more;
+      this.#costs(event.id, { amount: was.amount + more, ...((event.amount < from || event.before === null) && { more: true }) });
+    } else if (event.type === 'spends') {
+      // Still open from before: Creator ended in the middle of a message.
+      const { open, more } = this.costs[event.id] ?? {};
+      this.#costs(event.id, { open: true, more: open || more });
+    } else if (event.type === 'spent') {
+      // Nobody knows what it was, so this message gets no more.
+      if (!event.known) this.#used = Infinity;
+      this.#costs(event.id, { open: false, ...(!event.known && { more: true }) });
     } else if (event.type === 'thought') {
       // As its program gives it: one after another is one entry, and the newest of it is what counts.
       const last = this.#lately('thought', agent);
@@ -1265,7 +1340,7 @@ export class Conversation {
 
   /** @param {boolean} [through] the agent has the message, so it must not be offered to send it again */
   #trouble(agent, error, through = false) {
-    const { kind, text, details } = plainly(agent.name, error);
+    const { kind, text, details } = plainly(agent.name, error, agent.ownKey);
     // Its next message starts the program again, which then knows the new sign-in.
     if (['sign-in', 'pays'].includes(kind)) this.restart();
     this.#add({ type: 'trouble', agent: agent.id, text, ...(kind && !(through && kind === 'disk') && { kind }), ...(details && { details }) });
