@@ -16,7 +16,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { dropSvg, intoExistingProduction, intoProduction, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
-import { settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 
@@ -664,6 +664,7 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
   const hold = () => { const held = Promise.withResolvers<void>(); fake.gate = (a) => (a.verb === 'take' ? held.promise : undefined); answer = () => { fake.gate = () => {}; held.resolve(); }; };
   const sent = () => fake.actions.map((a) => [a.verb, (a.item as { name?: string } | undefined)?.name].filter(Boolean).join(' '));
   await page.goto('/app');
+  await awaitDurableReady(page);
   const id = await evaluateInPage(page, async () => {
     const m = await __noacgImport('/src/model/shows.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
