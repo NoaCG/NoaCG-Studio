@@ -446,17 +446,7 @@ async function dragsButtons(page: Page) {
   // A finger: held, it drags. One that moves at once scrolls, and one held and let go chooses.
   const cdp = await page.context().newCDPSession(page);
   const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
-  for (const held of [true, false]) {
-    const [from, to] = [await middle(keys.nth(0)), await middle(keys.nth(2), 30)];
-    await finger('touchStart', from);
-    if (held) await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
-    for (let i = 1; i <= 5; i++) await finger('touchMove', { x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 });
-    if (held) await expect(line).toBeVisible();
-    await finger('touchEnd');
-    await expect.poll(ids).toEqual(held ? [[b, c, a], []] : [[a, b, c], []]);
-    if (held) await undo.click();
-  }
-  // Its button goes with the page that turns, and the finger is still followed.
+  // Over an arrow its button goes with the page that turns, and the finger is still followed.
   await finger('touchStart', await middle(keys.nth(0)));
   await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
   await finger('touchMove', await middle(page.getByTestId('dashboard-next')));
@@ -468,6 +458,17 @@ async function dragsButtons(page: Page) {
   await undo.click();
   await page.getByTestId('dashboard-prev').click();
   await expect.poll(ids).toEqual([[a, b, c], []]);
+  // Last the one that scrolls: a finger put down while the page still glides cannot drag.
+  for (const held of [true, false]) {
+    const [from, to] = [await middle(keys.nth(0)), await middle(keys.nth(2), 30)];
+    await finger('touchStart', from);
+    if (held) await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+    for (let i = 1; i <= 5; i++) await finger('touchMove', { x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 });
+    if (held) await expect(line).toBeVisible();
+    await finger('touchEnd');
+    await expect.poll(ids).toEqual(held ? [[b, c, a], []] : [[a, b, c], []]);
+    if (held) await undo.click();
+  }
   await finger('touchStart', await middle(keys.nth(1)));
   await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
   await finger('touchEnd');

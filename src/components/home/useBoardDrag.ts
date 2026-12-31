@@ -219,13 +219,15 @@ function createDrag(parts: Parts, io: { current: Io }) {
   };
   const click = (e: MouseEvent) => {
     // A finger's press gives the focus only now, after its up. A key's own click has no count.
-    const pressed = io.current.on && e.detail > 0 ? (e.target as Element).closest<HTMLElement>(DRAGS) : null;
-    if (pressed) letGo(pressed);
+    const pressed = (e.target as Element).closest<HTMLElement>(DRAGS);
+    if (pressed && io.current.on && e.detail > 0) letGo(pressed);
     if (performance.now() - endedAt > OWN_CLICK_MS) return;
     // A drag starts on the board, so its click lands there or on what holds the board: never on TAKE or All out.
     const [board, on] = [parts.surface.current, e.target as Node];
     if (!board || !(board.contains(on) || on.contains(board))) return;
     endedAt = -Infinity;
+    // Arrange may have ended under the finger: Space must not press what was held.
+    if (pressed) letGo(pressed);
     e.preventDefault();
     e.stopPropagation();
   };

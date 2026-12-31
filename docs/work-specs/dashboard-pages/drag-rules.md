@@ -11,7 +11,7 @@ The rules of the sixth step of [the plan](spec.md). A drag is another way to mak
 ## G2. How it starts
 
 - Mouse: down and 6 px away. Less is a press, which chooses.
-- Finger or pen: held still for a quarter of a second. One that moves before that scrolls the page. Held and let go without moving is a press.
+- Finger or pen: held still for a quarter of a second. One that moves before that scrolls the page. Held and let go without moving is a press. While the page still glides from a scroll, a finger put down stops it and cannot drag.
 - One finger. A second one down anywhere ends the drag, and nothing moves. What that one presses goes.
 
 ## G3. While it lasts
