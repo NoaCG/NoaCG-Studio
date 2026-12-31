@@ -201,6 +201,8 @@ export interface FolderPlayoutIo {
 /** The Out that a cue's own dashboard button offers now (docs/work-specs/dashboard-pages/folder-rules.md F6). */
 export interface OwnOut {
   cue: ShowCue;
+  /** The place it takes a file with no name off, by address (./serverMember.ts `nameless`). */
+  at?: string;
   send: () => Promise<DockOutcome>;
 }
 
@@ -413,8 +415,16 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     return failed;
   };
 
-  const clearMisses = (ids: readonly string[]) =>
+  /** A Play-through folder's miss is the whole folder's, kept on its first cue: any cue of it ends it. */
+  const clearMisses = (cueIds: readonly string[]) => {
+    const p = page();
+    const whole = [...p.folders.values()].filter((f) => folderMode(f) === 'through').flatMap((f) => {
+      const members = (p.members.get(f.id) ?? []).map((c) => c.id);
+      return members.some((id) => cueIds.includes(id)) ? members : [];
+    });
+    const ids = [...cueIds, ...whole];
     misses((m) => (ids.some((id) => id in m) ? Object.fromEntries(Object.entries(m).filter(([id]) => !ids.includes(id))) : m));
+  };
 
   /** After a reload: a folder holding an OSC cue stands where its step stood, unless this page
    *  already moved it. */
@@ -781,7 +791,16 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const openTakes = (p.members.get(folder.id) ?? []).filter((c) => isServerCue(c) && p.itemOf(c)?.adapter === 'casparcg')
       .flatMap((cue) => p.openTakes(cue.id).filter((take) => take.unconfirmed || run?.sending !== cue.id).map((take) => ({ cue, take, sentTo: take.slot() })));
     // What nothing below takes off: the clip that the stopped run waits for is that run's.
-    const alone = own.filter(({ cue }) => !onAirNow(p, cue) && run?.sending !== cue.id && !doubt.off.some((d) => d.cue.id === cue.id) && !openTakes.some((o) => o.cue.id === cue.id));
+    // One Out for one graphic or one place, however many of the cues ask for it.
+    const reached = new Set([...doubt.off.map((d) => d.graphic), ...(p.members.get(folder.id) ?? []).filter((c) => isGraphicCue(c) && onAirNow(p, c)).map((c) => p.graphicOf(c))]);
+    const alone = own.filter(({ cue, at }) => {
+      if (onAirNow(p, cue) || run?.sending === cue.id || openTakes.some((o) => o.cue.id === cue.id)) return false;
+      const target = isGraphicCue(cue) ? p.graphicOf(cue) : at;
+      if (!target) return true;
+      if (reached.has(target)) return false;
+      reached.add(target);
+      return true;
+    });
     const isAlone = (cue: ShowCue) => alone.some((o) => o.cue.id === cue.id);
     const aloneOff = Promise.all(alone.map(({ cue, send }) => send().catch((e: unknown): DockOutcome => ({ ok: false, note: `Out of ${cue.label} failed: ${(e as Error)?.message ?? 'unknown error'}` }))));
     let doubtOpen = doubt.off.length > 0;
@@ -844,10 +863,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (openTakes.length || alone.length) {
       p.note((waiting = `Out: ${p.folderName(folder)}. Waiting for its Take to end.`));
       notes.push(...(await late).flat());
-      for (const { ok, note } of await aloneOff) if (note) (ok ? asides : notes).push(note);
+      for (const { ok, note, leftOn } of await aloneOff) if (note) (ok || leftOn ? asides : notes).push(note);
       if (!session.alive()) return SILENT;
     }
-    for (const [at, cue] of unmarked) if (!isEmptied(cue, at) && !isAlone(cue)) notes.push(`${cue.label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);
+    for (const [at, cue] of unmarked) if (!isEmptied(cue, at) && !alone.some((o) => o.at === at)) notes.push(`${cue.label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);
     notes.push(...(await outs));
     const name = p.folderName(folder);
     const said = () => (notes.length ? `Out: ${name} did not take all of it off. ${notes.join(' ')}` : '');

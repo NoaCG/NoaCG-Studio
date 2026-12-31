@@ -10,7 +10,7 @@ server function, table or timer that sends.
 ## F1. Which folders
 
 - **Play through** and **All together**, delays included, can be buttons.
-- **One by one** cannot: each press would mean another cue. The list in Arrange shows such a folder with the words "One by one", and a press there says "Add its cues instead: each press of this folder would play another one."
+- **One by one** cannot: each press would mean another cue. The list in Arrange shows such a folder with the words "One by one", and a press there says "… plays one by one, so each press of it would play another cue. Add its cues instead."
 - A folder that is made One by one after it got a button keeps the button. While something of it is up it offers Out. Otherwise Take is greyed, and a press says why.
 - An empty folder's Take is greyed: "This folder has no cues yet."
 
@@ -43,7 +43,7 @@ The first line that fits. *A cue* here is a graphic or a cue on a playout server
 - A cue that is up by a press of its own counts, as in the row and the pin: Out takes the whole folder off. There is no second Take of a folder that is partly up.
 - A button is red only once a cue is heard up. The row turns red at the press, before the answer, as it does for a single cue.
 - "2 of 3" counts cues that can be on air. A light in the folder is not one of them, so two graphics and a light read "On air" once both graphics are up. The row says the same from now on; today it reads "2 OF 3 ON AIR" for good.
-- A Play through folder's failed Take is kept as missed, as an All together folder's is, so that its row and button say "Not taken".
+- A Play through folder's failed Take is kept as missed, as an All together folder's is, so that its row and button say "Not taken". It is the whole folder's: a Take or an Out of any cue in it ends it.
 - Take is refused for what the pin's Play is refused for (`folderPlayRefusal`), and says it. Out is never greyed.
 - Out of a folder from another page: this page knows of a run elsewhere only by what is up. Before anything is up its button says "Off air", and All out stops the run.
 
@@ -72,7 +72,8 @@ A cue can have an Out to offer that the folder's Out does not know of. This butt
 - a cue on OBS, vMix or an OGraf server whose Take has no answer, however it was taken. The one that the folder's own run still waits for is left out: the run takes it off itself;
 - a file that nobody claims (clip-rules C2 line 4), on the clip's own place or the folder's.
 
-What the folder's Out handles itself is never sent twice. The answers of these count: "✓ Out" is said only when they went too. The row, the pin and TAKE send what they send today.
+What the folder's Out handles itself is never sent twice, and one graphic or one place gets one Out however many cues of the folder ask for it. The answers of these count: "✓ Out" is said only when they went too. An Out left out because a cue
+outside the folder is up on that graphic by now is no failure: it is said behind "✓ Out". A clip whose unclaimed file is on two places goes off one of them, and the other is named as still on. The row, the pin and TAKE send what they send today.
 
 ## F7. Arrange and Fill
 

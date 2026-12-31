@@ -48,10 +48,10 @@ test('a button on air follows both computers and the output, waits for the log a
     const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
     const tables = m.loadShows().find((s) => s.id === id)!.cues!.filter((cue) => /^League table/.test(cue.label));
     tables.forEach((cue, i) => m.updateShowCueChecked(id, cue.id, { label: `Table ${i + 1}` }));
-    // A folder that plays as one, its second graphic four seconds behind the first.
+    // A folder that plays as one, its second graphic eight seconds behind the first.
     const pair = ['Commentators', 'Score and clock'].map((label) => m.loadShows().find((s) => s.id === id)!.cues!.find((cue) => cue.label === label)!.id);
     const made = m.addFolderFromSelection(id, pair, 'Welcome');
-    const error = m.setFolderMode(id, made.folderId!, 'together').error ?? m.setCueDelay(id, pair[1], 4_000).error;
+    const error = m.setFolderMode(id, made.folderId!, 'together').error ?? m.setCueDelay(id, pair[1], 8_000).error;
     if (error) throw new Error(error);
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
@@ -155,7 +155,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await looks(other, 'Welcome', 'off');
   await looks(page, 'Welcome', 'off');
   await expect(page.getByTestId('production-note')).toContainText('another screen took it off, so');
-  await page.waitForTimeout(5_000);
+  await page.waitForTimeout(9_000);
   await looks(page, 'Score and clock', 'off', 1_000);
   expect(await plays(air)).toBe(entered);
 
@@ -166,7 +166,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await other.waitForTimeout(1_000);
   await button(other, 'Welcome').click();
   await looks(other, 'Welcome', 'off');
-  await page.waitForTimeout(4_500);
+  await page.waitForTimeout(8_500);
   await expect(button(page, 'Welcome')).not.toHaveAttribute('data-look', 'off');
   await page.context().setOffline(false);
   // Its late Take got no answer here, so this button goes on offering Out (press-rules R4), and one press settles it.
@@ -181,7 +181,7 @@ test('a button on air follows both computers and the output, waits for the log a
   // Nobody ends it: all of it comes on, and Out here takes all of it off.
   await page.waitForTimeout(1_000);
   await button(page, 'Welcome').click();
-  await expect(button(other, 'Welcome')).toHaveText('WelcomeOn air', { timeout: 15_000 });
+  await expect(button(other, 'Welcome')).toHaveText('WelcomeOn air', { timeout: 20_000 });
   await looks(other, 'Score and clock', 'air');
   await button(page, 'Welcome').click();
   for (const name of ['Welcome', 'Commentators', 'Score and clock']) await looks(other, name, 'off');

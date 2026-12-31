@@ -855,6 +855,9 @@ test('Out of a folder\'s button sends its cues\' own Outs only where the folder\
   assert.ok(!r.log.some((l) => /send Out .*Bug/.test(l)), 'never the graphic under another cue');
   const failed = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'Out of BUG was not sent: ELSE is on Bug now.' })]);
   assert.deepEqual(failed, { ok: false, note: 'Out: Opening did not take all of it off. Out of BUG was not sent: ELSE is on Bug now.' });
+  // ELSE came up while it waited: nothing of the folder is up, so that is no failure.
+  const left = await r.fp.out(TOGETHER, [own('bug', { ok: false, note: 'ELSE is on Bug now.', leftOn: 'elsewhere' })]);
+  assert.deepEqual(left, { ok: true, note: '✓ Out: Opening. ELSE is on Bug now.' });
   const told = await r.fp.out(TOGETHER, [own('bug', { ok: true, note: 'Out of BUG went, though its Take had no answer.' })]);
   assert.deepEqual(told, { ok: true, note: '✓ Out: Opening. Out of BUG went, though its Take had no answer.' });
   // An own Out that breaks is said, and stops nothing of the rest.
@@ -876,6 +879,41 @@ test('Out of a folder\'s button sends its cues\' own Outs only where the folder\
   while (r.calls.some((c) => !c.done)) { r.answer(''); await settle(); }
   await Promise.all([run, off]);
   assert.deepEqual(outs, []);
+});
+
+test('Out of a folder\'s button sends one Out for one graphic and one place, and names the place its own Outs leave', async () => {
+  const outs = [];
+  const own = (c, at) => ({ cue: c, at, send: async () => (outs.push(c.id), { ok: true, note: '' }) });
+  // Two cues of one graphic: the marked one's Out takes the graphic off for both.
+  const pair = [graphic('a', 'A'), graphic('b', 'A')];
+  const table = folderRig({ folders: [TOGETHER], cues: pair });
+  table.page.graphicOf = () => 'Table';
+  table.live({ Table: 'b' });
+  await table.fp.out(TOGETHER, pair.map((c) => own(c)));
+  assert.deepEqual([outs, table.log.filter((l) => l.startsWith('send'))], [[], ['send Out Table']]);
+  // Heard up with another cue pressed on it, both of them: still one Out.
+  table.live({ Table: 'elsewhere' });
+  await table.fp.out(TOGETHER, pair.map((c) => own(c)));
+  assert.deepEqual(outs, ['a']);
+  // One clip in two cues, its file with no name on its own place and on the folder's.
+  outs.length = 0;
+  const clips = [cue('x1', 'vt', 'T'), cue('x2', 'vt', 'T')];
+  const r = folderRig({ folders: [THROUGH], cues: clips });
+  r.page.airsAt = () => '2-20';
+  const file = r.page.itemOf(clips[0]).name;
+  r.page.unmarked = () => [{ at: '2-10', file, stoppedCue: 'x1' }, { at: '2-20', file }];
+  const came = await r.fp.out(THROUGH, clips.map((c) => own(c, '2-10')));
+  assert.deepEqual(outs, ['x1']);
+  assert.equal(came.ok, false);
+  assert.match(came.note, /is still on 2-20/);
+  assert.doesNotMatch(came.note, /still on 2-10/);
+});
+
+test('a Play-through folder\'s miss ends with a Take of any cue in it', async () => {
+  const r = folderRig({ folders: [THROUGH], cues: throughCues });
+  r.session.apply((p) => ({ ...p, folders: { ...p.folders, takeMisses: { [throughCues[0].id]: 'refused', other: 'kept' } } }));
+  r.fp.clearMisses([throughCues[1].id]);
+  assert.deepEqual(r.folders().takeMisses, { other: 'kept' });
 });
 
 test('a Play-through folder taken again, then Out or All out: one press takes it off, and the late Out adds nothing (#4692)', async () => {

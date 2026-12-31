@@ -18,6 +18,8 @@ export interface ServerMember extends PinMember {
   read: boolean;
   /** Its file is there with no name, on its folder's place and not its own: an Out must name that place. */
   loose?: Slot;
+  /** The place its file is on with no name, by address: the one place that its Out takes it off. */
+  nameless?: string;
 }
 
 export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
@@ -58,6 +60,7 @@ export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
     ...(unheard && !up ? { unheard: true } : {}),
     ...(nameless ? { held: 'unsure' as const } : up && live?.offProgram ? { held: 'offProgram' as const } : up && !ografSure(live) ? { held: 'unsure' as const } : {}),
     ...(nameless && nameless !== env.slots[0] ? { loose: nameless } : {}),
+    ...(nameless ? { nameless: slotAddress(nameless) } : {}),
     ...(taking ? { taking } : {}),
   };
 }

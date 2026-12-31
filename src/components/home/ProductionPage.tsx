@@ -7168,7 +7168,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!answered) askedPress(action, { folderId: folder.id });
     if (action === 'take') return takeFolder(folder);
     const members = (rundown.members.get(folder.id) ?? []).filter((c) => !isControlCue(c) && buttonState(cueFacts(c.id, false)).offer === 'out');
-    return outFolder(folder, members.map((cue) => ({ cue, send: () => (isServerCue(cue) ? outServer(cue) : outGraphicCue(cue)) })));
+    return outFolder(folder, members.map((cue) => ({ cue, at: isServerCue(cue) ? serverMemberOf(cue)?.nameless : undefined, send: () => (isServerCue(cue) ? outServer(cue) : outGraphicCue(cue)) })));
   };
   const pressBoard = async (cueId: string, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
     const folder = folders.find((f) => f.id === cueId);
