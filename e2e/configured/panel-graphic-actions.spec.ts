@@ -28,7 +28,7 @@
 //
 // A PAGE OF THE DASHBOARD ON A DECK (docs/work-specs/dashboard-pages/deck-rules.md, protocol.md §11), the last test: while the
 // page itself shows the rundown, its buttons are pressed by their ids: a cue on and off, a figure on and off air,
-// one that asks first, and what is refused because it changed since the key was drawn.
+// one that asks first, what is refused because it changed since the key was drawn, and a page whose presses go to Preview.
 // covers: src/control/deckPages.ts
 
 import { test, expect, type Page } from '@playwright/test';
@@ -409,6 +409,8 @@ test('a deck runs a page of the dashboard while the rundown is open: each button
         dashboardPages: [{ id: 'match', name: 'Match', groups: [
           { id: 'g1', name: '', size: 'N' as const, buttons: [button('anna', 'cue', cue('Anna')), button('ben', 'cue', cue('Ben'))] },
           { id: 'g2', name: '', size: 'N' as const, buttons: [button('home', 'control', s.graphics[0].id, { control: 'step:f1', by: 2 }), button('goal', 'control', s.graphics[0].id, { control: 'event:goalA' })] },
+        ] }, { id: 'first', name: 'Preview first', press: 'preview', groups: [
+          { id: 'g3', name: '', size: 'N' as const, buttons: [button('p-anna', 'cue', cue('Anna')), button('p-ben', 'cue', cue('Ben')), ...['take', 'out'].map((verb) => ({ id: verb, kind: 'verb' as const, target: verb }))] },
         ] }],
       };
     }).error;
@@ -465,5 +467,30 @@ test('a deck runs a page of the dashboard while the rundown is open: each button
   expect((await push('event:anna', now.seen)).settled).toMatchObject({ outcome: 'accepted' });
   const down = await drawn('anna', (b) => b.offer === 'take' && b.look === 'off', 'Anna off air again');
   expect(key(down.page, 'home').refused, 'two cues use the graphic').toMatch(/Several cues use/);
+
+  // A page where a press goes to Preview (preview-rules.md O2): a cue key and Take sent together, both as the keys were drawn before.
+  const push2 = (cap: string, seen: number) => deck.action({ target: 'page:first', cap, instance: '', seen });
+  const second = (id: string, pred: (b: Key) => boolean, what: string) => deck.deckPage('first', (p) => pred(key(p, id)), what);
+  await (await push2('event:p-ben', down.seen)).settled;
+  const ready = await second('take', (b) => b.value === 'Ben', 'Take of Ben');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing');
+  expect(await push2('event:take', ready.seen)).toMatchObject({ outcome: 'not-allowed', note: 'Asks first: answer on the page' });
+  const [, both] = await Promise.all([push2('event:p-anna', ready.seen), push2('event:take', ready.seen)]);
+  expect(both.settled).toMatchObject({ outcome: 'accepted' });
+  await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
+  // A press of what is on air sends nothing, and Take takes nothing off.
+  const live = await second('take', (b) => /up already/.test(b.refused ?? ''), 'Take with Anna up');
+  expect(key(live.page, 'p-anna')).toMatchObject({ look: 'air', picks: expect.any(String), preview: true });
+  expect((await push2('event:p-anna', live.seen)).settled).toMatchObject({ outcome: 'accepted' });
+  expect((await push2('event:take', live.seen)).outcome).toBe('not-allowed');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
+  // Preview moved on the screen: a Take from before that is for nothing.
+  await push2('event:out', live.seen);
+  const free = await second('take', (b) => !b.refused, 'Take free again');
+  await page.waitForTimeout(2_100);
+  await page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Ben' }).getByTestId('select-cue').click();
+  await second('take', (b) => b.value === 'Ben', 'Take of Ben again');
+  expect((await push2('event:take', free.seen)).outcome).toBe('stale');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing');
   await deck.close();
 });

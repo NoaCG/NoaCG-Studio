@@ -808,7 +808,9 @@ export class PanelClient {
 		if ('none' in at || !deck) return send.refused('none' in at ? at.none : NO_PAGES)
 		if (this.#actions && !this.#actions.relay) return send.refused('Graphic actions wait for a NoaCG server update')
 		if (deck.justChanged(key, at, now)) return send.refused(JUST_CHANGED)
-		if (at.button.refused) return send.refused(at.button.refused)
+		// A cue key and Take right after it: the page has the cue in Preview before it reads the Take, and this key says so later.
+		if (at.button.refused && !deck.behind(at.button, now)) return send.refused(at.button.refused)
+		if (at.button.picks) deck.picks(at.button.picks, now)
 		if (once) this.#tapped = { button: once, at: now }
 		return send.go({
 			v: ACTIONS_PROTOCOL,

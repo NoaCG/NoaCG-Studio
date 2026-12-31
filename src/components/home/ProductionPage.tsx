@@ -180,6 +180,7 @@ import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, turnedNote, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import { BUTTON_GONE, NO_DECK, deckPages, type DeckOffer } from '../../control/deckPages';
+import { NOTHING_IN_PREVIEW, boardVerbState } from '../../control/boardVerbs';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
 import { OGRAF_STEPS_READER, actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
@@ -399,7 +400,7 @@ import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists, type BoardP
 import { useDashboard } from './useDashboard';
 import { buttonState, ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
-import type { DashboardButton } from '../../model/dashboardPages';
+import { previewsFirst, type DashboardButton } from '../../model/dashboardPages';
 import { readDashboardView } from '../../model/dashboardView';
 import { editDashboardPages, makeCueButtons, setDashboard, setOnlyPressed, takeBackDashboard } from '../../model/shows';
 import type { MadeStep, NewCue } from '../../model/buttonCue';
@@ -7542,25 +7543,41 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** THE PAGES ON A STREAM DECK (docs/work-specs/dashboard-pages/deck-rules.md): the same facts and the same sends as the
    *  board's, whether it is open here or not. */
   deckNow.current = !show.dashboard ? null : {
-    read: () => deckPages(show.dashboardPages ?? [], { facts: (b) => boardFacts(b, true), quick: quickGraphic, list: stateOfList, live: started && practised === null }),
+    read: () => deckPages(show.dashboardPages ?? [], { facts: (b) => boardFacts(b, true), quick: quickGraphic, list: stateOfList, verb: verbOfBoard, preview: boardPreview.on, live: started && practised === null }),
     act: ({ button, half }, panel) => {
       const b = show.dashboardPages?.flatMap((p) => p.groups.flatMap((g) => g.buttons)).find((own) => own.id === button);
       if (!b) return BUTTON_GONE;
       if (b.kind === 'list') return updateList(b, panel);
-      if (b.kind === 'control') return quickPart(quickGraphic(b.target), b, half, (what) => runQuick(b.target, what)).run();
-      const { offer, word } = buttonState(boardFacts(b, true));
-      if (!offer) return word;
-      const folder = b.kind === 'folder' ? folders.find((f) => f.id === b.target) : undefined;
-      const cue = b.kind === 'cue' ? boardCue(b.target) : undefined;
-      const takes = offer === 'out' ? null : folder ? folderTarget(folder, 'folder') : cue ? cueTarget(cue, 'play') : null;
-      if (gateTake(takes, undefined, { panel: true }) === 'held') return PANEL_ASKS;
-      const named = takes ? samplesIn(takes.cueIds) : [];
-      // `true`: what a panel turns is a surprise to who sits here, as with its other keys.
-      return pressBoard(b.target, offer, true).then((did): PressDone => {
-        sayPanelAired(named);
-        return did.ok ? { outcome: 'accepted' } : { outcome: did.uncertain || did.unheard ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
-      });
+      if (b.kind === 'control') return quickPart(quickGraphic(b.target), b, half, (what) => runQuick(b.target, what)).run(performance.now());
+      if (b.kind === 'verb' && b.target !== 'take') {
+        const did = onVerb(b.target as PlayoutVerb, { repeat: false, panel: true });
+        if (did === PANEL_ASKS) return PANEL_ASKS;
+        return Promise.resolve(did).then((): PressDone => ({ outcome: 'accepted' }));
+      }
+      const page = show.dashboardPages?.find((p) => p.groups.some((g) => g.buttons.includes(b)));
+      if (page && previewsFirst(page) && (b.kind === 'cue' || b.kind === 'folder')) {
+        boardPreview.put({ kind: b.kind, target: b.target });
+        return Promise.resolve({ outcome: 'accepted' });
+      }
+      if (b.kind !== 'verb') return sendForDeck(b);
+      return boardPreview.on ? sendForDeck(boardPreview.on, 'take') : NOTHING_IN_PREVIEW;
     },
+  };
+  /** A cue's or a folder's own Take or Out, for a panel. */
+  const sendForDeck = (b: Pick<DashboardButton, 'kind' | 'target'>, verb?: 'take'): Promise<PressDone> | string => {
+    const { offer, word } = buttonState(boardFacts(b, true));
+    // *Take* takes nothing off.
+    if (!offer || (verb && offer !== verb)) return word;
+    const folder = b.kind === 'folder' ? folders.find((f) => f.id === b.target) : undefined;
+    const cue = b.kind === 'cue' ? boardCue(b.target) : undefined;
+    const takes = offer === 'out' ? null : folder ? folderTarget(folder, 'folder') : cue ? cueTarget(cue, 'play') : null;
+    if (gateTake(takes, undefined, { panel: true }) === 'held') return PANEL_ASKS;
+    const named = takes ? samplesIn(takes.cueIds) : [];
+    // `true`: what a panel turns is a surprise to who sits here, as with its other keys.
+    return pressBoard(b.target, offer, true).then((did): PressDone => {
+      sayPanelAired(named);
+      return did.ok ? { outcome: 'accepted' } : { outcome: did.uncertain || did.unheard ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
+    });
   };
   const switchDashboard = (on: boolean) => {
     const { kept, shows: next, error } = keptWrite(() => setDashboard(show.id, on));
@@ -7643,6 +7660,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
     facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
     run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
+  };
+  /** A verb as its button on a page says it, for a panel. */
+  const verbOfBoard = (verb: string) => {
+    const { on } = boardPreview;
+    const of = on && boardFacts(on, true);
+    return boardVerbState(verb, { ...boardPreview.facts, preview: of && { id: of.cueId, label: of.name, state: buttonState(of) } });
   };
   const board = dashboard?.view === 'dashboard' && (
     <PanelBoundary name="dashboard">

@@ -20,6 +20,8 @@ A page of the dashboard is laid on a Stream Deck once, key by key: "button 3 of 
 | A figure | Its name and its figure, on two keys: plus on the button's own place, minus on a second key that says so | Its own colour |
 | Another control of a graphic | Its name | Green for the option that is on air |
 | A list | Its name and what waits; a press is its *Update* | Its own colour |
+| A cue or folder of a *Preview first* page | Its name, and "Preview" or its word | Red on air, green on PREVIEW. Its own colour else |
+| *Take*, *Out* or another verb | The verb and what it is about | *Take* that can go is white. Its own colour else |
 
 Red stays for what is live, also when nobody answered the press that put it there. Only the button's own colour is sent, not the edge that the rundown's colour gives it on the page. A key that the page would not run now has grey words.
 
@@ -28,6 +30,8 @@ Red stays for what is live, also when nobody answered the press that put it ther
 **K5. A key that changed under the finger.** For half a second after a key has become another button, or its Take has become Out or the reverse, the module refuses it with "changed just now". So neither a page that is arranged during a show nor a second tap can press what nobody has read. For a list, its row and what waits are part of what the key showed; a text that changed under the same row is caught by K4.
 
 A double tap goes once, as on the board: a second press of the same button within 400 ms is dropped by the module without a word, so the key goes on saying what the first came to, and by the page if it still arrives. Plus and minus, and an action that counts, count every press.
+
+For a verb, what it is about is part of it too. One case is let through, since it is the point of the key: a cue key and *Take* right after it. For two seconds after a deck put a cue on PREVIEW, a *Take* key of the same deck that still names another cue is judged as naming that one, and the change of its words does not start the half second. Any other cue there sends nothing.
 
 **K6. What runs is the button's own.** The same functions as for a click: a direct Take, the cue's own Out, a folder's, the graphic's own action for a step where it has one, a figure that counts off air, a list's *Update*. The rundown's selection stays.
 
@@ -58,3 +62,4 @@ A double tap goes once, as on the board: a second press of the same button withi
 12. A double tap on a list that must ask, on *Next* and on a device cue: one press, and no answer to a question that nobody read.
 13. A list moves to another row under the finger: refused.
 14. An older module with a new page, and a new module with an older page.
+15. A *Preview first* page: a cue key and *Take* sent together air that cue, somebody else's cue on PREVIEW sends nothing, and *Take* of what is up already takes nothing off.

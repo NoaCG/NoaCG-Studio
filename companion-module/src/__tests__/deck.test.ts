@@ -411,3 +411,79 @@ test('a payload that is not one, or that this module cannot read whole, breaks n
 	)
 	assert.match((await panel.pressButton(at(1))).sentence, /Changed just now|Update the NoaCG module/)
 })
+
+const pick = (id: string, over: Json = {}): Json => ({
+	id,
+	kind: 'cue',
+	name: id.toUpperCase(),
+	look: 'off',
+	picks: `cue-${id}`,
+	...over,
+})
+const take = (about: string | null, over: Json = {}): Json => ({
+	id: 'take',
+	kind: 'verb',
+	verb: 'take',
+	name: 'Take',
+	look: 'off',
+	...(about ? { about: `cue-${about}`, value: about.toUpperCase() } : { refused: 'Nothing in preview.' }),
+	...over,
+})
+const first = (...buttons: Json[]): Json => ({ id: 'match', name: 'Match', buttons })
+
+test('a page where a press goes to Preview: the cue is green, and Take is the lightest key and says what it takes', async () => {
+	const { panel } = await deck(
+		whole([
+			first(pick('anna', { preview: true }), pick('ben', { look: 'air' }), take('anna'), take(null, { id: 'grey' })),
+		]),
+	)
+	assert.deepEqual(
+		[1, 2, 3, 4].map((n) => pageButtonStyle(panel, at(n)).bgcolor),
+		[GREEN, RED, WHITE, BLACK],
+	)
+	assert.deepEqual(pageButtonStyle(panel, at(3)), { text: 'Take\\nANNA', color: BLACK, bgcolor: WHITE })
+})
+
+test('a cue and Take right after it both go, before the key says so and just after', async () => {
+	const { relay, clock, panel, sent } = await deck(whole([first(pick('anna'), pick('ben'), take(null))]))
+	assert.equal((await panel.pressButton(at(3))).ok, false, 'nothing is in Preview')
+	assert.equal((await panel.pressButton(at(1))).ok, true)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+	assert.deepEqual(
+		sent().map((p) => p.cap),
+		['event:anna', 'event:take'],
+	)
+	// Its own pick is drawn: Take is no new button.
+	await clock.advance(CHANGED_MS)
+	await panel.pressButton(at(2))
+	relay.emit(
+		'pages',
+		change(first(pick('anna'), pick('ben', { preview: true }), take('ben')), 3_000_002, 3_000_001, ['match']),
+	)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+	// Somebody else moved it: that is one.
+	relay.emit(
+		'pages',
+		change(first(pick('anna', { preview: true }), pick('ben'), take('anna')), 3_000_003, 3_000_002, ['match']),
+	)
+	await clock.advance(CHANGED_MS - 1)
+	assert.equal((await panel.pressButton(at(3))).sentence, JUST_CHANGED)
+	await clock.advance(1)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+})
+
+test('Take that turned grey for the cue this deck picked is refused with its words', async () => {
+	const { relay, panel, sent } = await deck(whole([first(pick('anna'), take(null))]))
+	await panel.pressButton(at(1))
+	relay.emit(
+		'pages',
+		change(
+			first(pick('anna', { preview: true }), take('anna', { refused: 'ANNA is up already.' })),
+			3_000_002,
+			3_000_001,
+			['match'],
+		),
+	)
+	assert.equal((await panel.pressButton(at(2))).sentence, 'ANNA is up already.')
+	assert.equal(sent().length, 1)
+})

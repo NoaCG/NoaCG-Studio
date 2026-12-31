@@ -12,6 +12,7 @@ What to do: import the new file. Your pairing and keys stay as they are. This ne
 
 - The pages of your dashboard are keys. The presets have a new section, **Dashboard pages**: every button of every page, and one set of keys for the page that is open on the deck, with two keys that turn it. A key shows what its button shows, a figure included, and a press of it is a press of that button.
 - Arrange a page in NoaCG and the keys follow. For half a second after a key became another button, a press of it is refused, so nothing goes out that nobody has read.
+- On a page that is *Preview first*, a key puts its cue in Preview and turns green. **Take**, **Out**, **Update**, **Next**, **Re-take** and **All out** are buttons of a page too, so a Take key can send what you have looked at.
 
 ## 0.5.0 - 2026-12-26
 
