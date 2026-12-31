@@ -513,8 +513,9 @@ const exported = async (place, ...what) => {
   }
   // The window says why, and nothing is on its way any more.
   if (!told) return void tell();
-  if (opens() === place) tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(told)));
-  if (typeof told === 'string' && LAST.includes(place)) used(place);
+  const saved = told.saved ?? told;
+  if (opens() === place) tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(saved)), told.live && line(`${named(told.live)} ${told.live.length > 1 ? 'play' : 'plays'} only in live programs. DaVinci Resolve would show nothing.`));
+  if (typeof saved === 'string' && LAST.includes(place)) used(place);
 };
 /** The places that the panel opens at again. The others are about one graphic, and seldom the next thing too. */
 const LAST = ['spx', 'casparcg', 'ograf', 'pack'];

@@ -14,7 +14,7 @@ const KIND = 0o170000;
 const quoted = (name) => JSON.stringify(name.length > 60 ? `${name.slice(0, 59)}…` : name);
 
 /** Names that Windows cannot hold, or holds as another file: "CLAUDE.md::$DATA" and "CLAUDE.md." are CLAUDE.md there. */
-const NOT_ON_WINDOWS = /[<>:"|?*]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
+export const NOT_ON_WINDOWS = /[<>:"|?*]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
 /** The letters above 127 of the old computers, which many programs still write into a ZIP. */
 const OLD = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';

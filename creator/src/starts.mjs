@@ -115,6 +115,13 @@ function oldTables({ tables = [], graphics }) {
 
 const fromOld = (raw) => ({ title: raw.title, graphics: raw.graphics.map(({ template }) => ({ name: template.name, template: templateOf(template) })), tables: oldTables(raw) });
 
+/** The page that a manifest of NoaCG's was made from: it says so, and an older one is called like it. */
+function pageOf(bytes, name) {
+  let said;
+  try { said = JSON.parse(bytes.toString('utf8')).v_noacg.source.html; } catch { /* not in it */ }
+  return typeof said === 'string' ? said : name.replace(/\.ograf\.json$/i, '.html');
+}
+
 function fromJson(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -170,8 +177,11 @@ export async function readPackage(file) {
       const title = folder.split('/').at(-1) || name.replace(/\.zip$/i, '');
       const inside = names.filter((one) => !folder || one.startsWith(`${folder}/`)).map((one) => [folder ? one.slice(folder.length + 1) : one, files.get(one)]);
       const top = inside.map(([one]) => one).filter((one) => /^[^/]+\.html?$/i.test(one) && one !== 'controlpanel.html');
-      const manifest = inside.map(([one]) => one).find((one) => /^[^/]+\.ograf\.json$/i.test(one))?.replace(/\.ograf\.json$/i, '');
-      if (top.length > 1 && !top.some((one) => one.replace(/\.html?$/i, '') === manifest)) throw new Error(`"${title}" has several pages (${top.join(', ')}), and nothing in it says which one is the graphic. Keep only that page and try again.`);
+      const manifest = inside.map(([one]) => one).find((one) => /^[^/]+\.ograf\.json$/i.test(one));
+      // A file for OGraf calls it after the graphic. In a project it has the name of its page again, as NoaCG writes it.
+      const page = manifest && pageOf(inside.find(([one]) => one === manifest)[1], manifest);
+      const stem = (one) => one.replace(/\.html?$/i, '');
+      if (top.length > 1 && !top.some((one) => stem(one) === stem(page ?? ''))) throw new Error(`"${title}" has several pages (${top.join(', ')}), and nothing in it says which one is the graphic. Keep only that page and try again.`);
       const all = inside.map(([one]) => one);
       const asKnown = (one, data) => {
         if (!top.includes(one)) return data;
@@ -181,7 +191,7 @@ export async function readPackage(file) {
         const page = withPictures(html, all);
         return page === html ? data : Buffer.from(page);
       };
-      return { name: title, files: new Map(inside.map(([one, data]) => [/^[^/]+\.htm$/i.test(one) ? `${one}l` : one, asKnown(one, data)])) };
+      return { name: title, files: new Map(inside.map(([one, data]) => [one === manifest && top.includes(page) ? `${stem(page)}.ograf.json` : /^[^/]+\.htm$/i.test(one) ? `${one}l` : one, asKnown(one, data)])) };
     }) };
   }
   // Saved projects: the newest state of each.

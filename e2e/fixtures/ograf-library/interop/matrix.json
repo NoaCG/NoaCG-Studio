@@ -579,11 +579,11 @@
       },
       "shape": {
         "realTime": true,
-        "nonRealTime": false,
+        "nonRealTime": true,
         "stepCount": 1,
         "customActions": 0,
         "types": ["single-line"],
-        "vendor": ["v_noacg", "v_spx"],
+        "vendor": ["v_bmd", "v_noacg", "v_spx"],
         "thumbnails": 1,
         "code": [
           "graphic.mjs",

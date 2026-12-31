@@ -185,11 +185,19 @@ if (site) {
     await click(test('settings-nav-playout'));
     await find(test('settings-playout'));
   };
-  /** What "Test connection" comes to, and how long it took. */
+  /** What "Test connection" comes to. What the Bridge answers makes the panel above the button grow, and the
+   *  driver presses where the button stood a moment ago: it is pressed once it has stood still. */
   const asks = async () => {
+    await find(test('playout-test'));
+    const place = () => js((css) => { const { top } = document.querySelector(css).getBoundingClientRect(); return top; }, test('playout-test'));
+    for (let still = 0, last = await place(), tries = 0; still < 4 && tries < 40; tries += 1) {
+      await wait(200);
+      const now = await place();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
     await click(test('playout-test'));
-    await wait(1500);
-    return js((css) => document.querySelector(css)?.getAttribute('data-state'), test('playout-result'));
+    return call('GET', `${S}/element/${await find(test('playout-result'), 5000)}/attribute/data-state`);
   };
   await step('Safari keeps a secure page from the Bridge', async () => {
     await go(`${site}/tools.html`);

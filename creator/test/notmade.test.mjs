@@ -273,7 +273,8 @@ test('keeping one version ends the note about another, and Undo brings it back',
 test('another agent can be picked while one works, and takes the next message', async () => {
   await start();
   void bench.send('Explain in about a thousand words');
-  await until(async () => (await view()).state === 'working');
+  // The workbench says that it works before the agent is there. This is once the agent has the message.
+  await until(async () => heard().length === 1 && (await view()).state === 'working');
   await bench.pickAgent('two');
   const now = await view();
   assert.deepEqual([now.agent, now.by, now.state], ['two', 'one', 'working']);

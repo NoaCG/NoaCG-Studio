@@ -452,7 +452,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   } });
   /** Graphics as one ZIP for a CasparCG server or for programs that play OGraf.
    *  @param {'casparcg' | 'ograf'} place @param {string[]} names @param {string} [anyway] the `key` of the faults that the person read
-   *  @returns {Promise<string | false | { stopped: true } | { held: object }>} */
+   *  @returns {Promise<string | false | { stopped: true } | { held: object } | { saved: string, live: string[] }>} `live`: the titles that an editing program cannot play */
   const zipped = async (place, names, anyway) => {
     if (making) throw new Error('Another file is being made. Wait for it, or stop it.');
     const { project } = bench;
@@ -468,7 +468,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     try {
       let key;
       const made = await studio.onCopy(project.folder, own.map(({ name }) => name), (folders) => zip(folders, {
-        signal: mine.stop.signal, progress: (done) => { mine.done = done; onChange(); },
+        ograf: place === 'ograf', signal: mine.stop.signal, progress: (done) => { mine.done = done; onChange(); },
         // Only with the very faults that the person read about.
         anyway: async (faults) => { key = await faultKey(faults.map((at) => folders[at])); return key === anyway; },
       }));
@@ -482,7 +482,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         return { held: { ...held, unreadable: lost.map(({ title }) => seen(title)) } };
       }
       await replaceWhole(file, (name) => fs.writeFile(name, made.bytes));
-      return written(file);
+      const live = (made.live ?? []).map((at) => seen(own[at].title));
+      return live.length ? { saved: written(file), live } : written(file);
     } finally { making = null; onChange(); }
   };
   /** The layers of the graphics for a package, the same as in a new rundown. */

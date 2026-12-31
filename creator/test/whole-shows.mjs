@@ -336,7 +336,10 @@ try {
     said(`${name}: ${runs[0].length} cues taken one after the other, each one seen and with the same words everywhere`);
 
     // Into another project, from each file.
-    for (const [file, whole] of [[pack, true], [zip, true], [path.join(root, await actions.zip('casparcg', titles)), true], [path.join(root, await actions.zip('ograf', titles.slice(0, 1))), false]]) {
+    // Those that only live programs can play are named beside the file.
+    const ograf = await actions.zip('ograf', titles.slice(0, 1));
+    if (ograf.saved) assert.deepEqual(ograf.live, [graphics[0].name], `${name}: another graphic is named`);
+    for (const [file, whole] of [[pack, true], [zip, true], [path.join(root, await actions.zip('casparcg', titles)), true], [path.join(root, ograf.saved ?? ograf), false]]) {
       const into = fs.mkdtempSync(path.join(root, 'into-'));
       const found = await readPackage(file);
       const folders = await write(into, found.graphics, { make: async () => makes });
