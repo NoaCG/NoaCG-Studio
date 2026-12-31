@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { COMMAND } from '../../app/commandKey';
 import { useTemplateStore } from '../../store/templateStore';
 import { saveCurrentGraphic, useSaveUi } from '../../store/saveActions';
 import { useRouter } from '../../app/router';
@@ -121,7 +122,7 @@ export default function SaveControls() {
         className={saved.dirty || !saved.graphicId ? 'primary save-btn' : 'save-btn'}
         onClick={save}
         data-testid="save-graphic"
-        title={saved.graphicId ? 'Save changes to this graphic (Ctrl+S)' : 'Save this graphic (Ctrl+S)'}
+        title={`${saved.graphicId ? 'Save changes to this graphic' : 'Save this graphic'} (${COMMAND}S)`}
       >
         💾 Save
       </button>

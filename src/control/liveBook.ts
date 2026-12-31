@@ -369,7 +369,7 @@ const README = {
   file: [
     'What you save in this file goes to the graphics at once, also to one that is on air.',
     '1. Open it in Excel. If a yellow bar shows, press Enable Editing in it. Turn AutoSave off.',
-    '2. Each graphic has a tab. Type in the cells with a border, then press Ctrl+S.',
+    '2. Each graphic has a tab. Type in the cells with a border, then press Ctrl+S (on a Mac ⌘S).',
     '3. A graphic keeps what it had while something in its tab is not right.',
     'The NoaCG tab is what the graphics read. Do not type in it or rename it.',
     'A graphic whose cues have words of their own is not here. Those words have a file of their own: in the rundown of NoaCG, + Add, Cues in a spreadsheet.',

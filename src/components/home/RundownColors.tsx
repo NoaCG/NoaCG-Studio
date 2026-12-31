@@ -27,7 +27,7 @@ function ColorRow({ label, aria, testid, resetLabel, own, fallback, write, onPre
 
 /** The cue's own colour: the override for the one special cue. */
 export function CueAccentControl({ show, cue, setShows, fallback, onPreview }: { show: Show; cue: ShowCue; setShows: (s: Show[]) => void; fallback: string; onPreview: (color: string | null) => void }) {
-  return <ColorRow key={`${show.id}:${cue.id}`} label="Colour for this cue" aria="Cue highlight color" testid="cue-highlight" resetLabel="Reset to default"
+  return <ColorRow key={`${show.id}:${cue.id}`} label="Color for this cue" aria="Cue highlight color" testid="cue-highlight" resetLabel="Reset to default"
     own={accentColor(cue.accentColor)} fallback={fallback} onPreview={onPreview}
     write={color => setShows(setCueAccentColor(show.id, cue.id, color))} />;
 }
