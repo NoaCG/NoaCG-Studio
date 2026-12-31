@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { BUTTON_GONE, DECK_BUTTONS_MAX, deckChanged, deckPages, isDeckPress, judgeDeck, NO_DECK, wireDeck } = await import('../src/control/deckPages.ts');
+const { BUTTON_GONE, DECK_BUTTONS_MAX, createTaps, deckChanged, deckPages, isDeckPress, judgeDeck, NO_DECK, wireDeck } = await import('../src/control/deckPages.ts');
 
 const cueFacts = (id, over = {}) => ({ kind: 'graphic', cueId: id, name: `Cue ${id}`, target: 'Strap', refused: null, read: true, known: true, live: null, heardUp: null, next: null, ...over });
 const upOf = (id) => ({ live: id, heardUp: id, next: id });
@@ -72,7 +72,8 @@ test('only the pages that changed are sent, and all of them when asked, in parts
   const wide = Array.from({ length: 40 }, (_, i) => ({ ...PAGES[0], id: `w${i}`, groups: [{ ...PAGES[0].groups[0], buttons: Array.from({ length: 100 }, (_, n) => ({ id: `${i}-${n}`, kind: 'cue', target: 'A' })) }] }));
   const parts = wireDeck(null, read({ pages: wide }), m);
   assert.ok(parts.length > 1);
-  assert.deepEqual(parts.map((p) => p.base), [null, ...parts.slice(1).map(() => 8)], 'each part goes on from the one before');
+  assert.deepEqual(parts.map((p) => [p.base, p.part, p.parts]), parts.map((_, i) => [null, i, parts.length]), 'a panel can tell whether it has them all');
+  assert.equal('parts' in change, false);
   assert.equal(parts.flatMap((p) => p.pages).length, 40);
   assert.ok(parts.every((p) => JSON.stringify(p.pages).length <= 66_000));
   assert.deepEqual(wireDeck(was, NO_DECK, m).map((p) => [p.order, p.pages]), [[[], []]], 'the dashboard was turned off');
@@ -87,11 +88,30 @@ test('a change that no key shows is a new version all the same: its press is ano
 
 test('a press is for what the key showed: a Take, one half of a figure, an action, an Update', () => {
   const deck = read();
-  assert.deepEqual(judgeDeck(press('event:b1'), deck, deck), { run: { button: 'b1', half: 0, takes: 'A' } });
+  assert.deepEqual(judgeDeck(press('event:b1'), deck, deck), { run: { button: 'b1', half: 0, once: 'A', takes: 'A' } });
   assert.deepEqual(judgeDeck(press('step:b2', { delta: -1 }), deck, deck), { run: { button: 'b2', half: -1 } });
-  assert.deepEqual(judgeDeck(press('event:b3'), deck, deck), { run: { button: 'b3', half: 0 } });
+  const { once, ...option } = judgeDeck(press('event:b3'), deck, deck).run;
+  assert.deepEqual(option, { button: 'b3', half: 0 });
+  assert.ok(once, 'an action that does not count');
   const up = read({ cues: { A: upOf('A') } });
-  assert.deepEqual(judgeDeck(press('event:b1'), up, up), { run: { button: 'b1', half: 0 } }, 'an Out');
+  assert.deepEqual(judgeDeck(press('event:b1'), up, up), { run: { button: 'b1', half: 0, once: 'A' } }, 'an Out');
+});
+
+test('a double tap goes once, unless every press of the button counts', () => {
+  const deck = read({ quick: { list: QUICK.list.map((c) => (c.option ? { ...c, counts: true } : c)) } });
+  assert.equal(button(deck, 'b3').counts, true);
+  const run = (cap, args) => judgeDeck(press(cap, args), deck, deck).run;
+  const taps = createTaps();
+  for (const [cap, args] of [['step:b2', { delta: 1 }], ['event:b3']]) {
+    taps.sent(run(cap, args).once, 0);
+    assert.equal(taps.twice(run(cap, args).once, 1), false, cap);
+  }
+  for (const cap of ['event:b1', 'event:b4']) {
+    assert.equal(taps.twice(run(cap).once, 0), false, cap);
+    taps.sent(run(cap).once, 0);
+    assert.equal(taps.twice(run(cap).once, 399), true, cap);
+    assert.equal(taps.twice(run(cap).once, 400), false, cap);
+  }
 });
 
 test('anything that changed since sends nothing', () => {

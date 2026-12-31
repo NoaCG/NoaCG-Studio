@@ -269,16 +269,24 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
   };
 }
 
+/** A question on a key takes this long to arrive and be read. */
+const ASK_READ_MS = 1000;
+
 /** The question that a list's Update asked, kept as long as its page. `press`: what a first press says instead of
- *  sending, or null when it goes: nothing is unsure, or just the same was asked less than ten seconds ago (L4). */
+ *  sending, or null when it goes: nothing is unsure, or just the same was asked less than ten seconds ago (L4).
+ *  `panel`: a key of that panel. Its question is its own, and a second tap that comes before anybody can have read
+ *  the question is no answer to it (deck-rules.md K6). */
 export function createListAsk() {
-  let asked: { what: string; at: number } | null = null;
+  const asked = new Map<string, { what: string; at: number }>();
   return {
-    press: (listId: string, { waits, question }: Pick<ListState, 'waits' | 'question'>, at = performance.now()): string | null => {
+    press: (listId: string, { waits, question }: Pick<ListState, 'waits' | 'question'>, at = performance.now(), panel = ''): string | null => {
       const what = JSON.stringify([listId, waits, question]);
-      const answered = asked?.what === what && at - asked.at < ASK_MS;
-      asked = question && !answered ? { what, at } : null;
-      return answered ? null : question;
+      const last = asked.get(panel);
+      const same = last?.what === what && at - last.at < ASK_MS;
+      if (same && panel && at - last.at < ASK_READ_MS) return question;
+      if (question && !same) asked.set(panel, { what, at });
+      else asked.delete(panel);
+      return same ? null : question;
     },
   };
 }

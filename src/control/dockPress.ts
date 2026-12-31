@@ -30,6 +30,8 @@ export interface DockOutcome {
   note: string;
   /** No answer came: it may still commit. */
   uncertain?: true;
+  /** The same, where the cue's own state goes on saying it: the mark reads as not sent. */
+  unheard?: true;
   /** Late, with the server out of reach: not sent on (#4830). */
   dropped?: true;
   /** Nothing to say: a later press took its place (#4878). */

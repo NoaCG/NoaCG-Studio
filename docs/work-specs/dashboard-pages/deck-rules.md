@@ -10,7 +10,7 @@ A page of the dashboard is laid on a Stream Deck once, key by key: "button 3 of 
 
 **K1. A key is a place.** It holds the page's id and a number, counted in the page's reading order: the groups from the first, each from its first button. A page that was renamed or moved keeps its keys. A place with no button is dark, and so is every key of a page that was removed; a press of one says so and sends nothing.
 
-**K2. The page that is open on the deck.** A key may hold "the open page" in place of one page. Which one that is belongs to the connection in Companion and to nobody else: no turn on a deck turns the page of a screen. Two keys turn it, back and on, and they stop at the ends. A page that is removed leaves its neighbour open.
+**K2. The page that is open on the deck.** A key may hold "the open page" in place of one page. Which one that is belongs to the connection in Companion and to nobody else: no turn on a deck turns the page of a screen. Two decks on one connection turn together; a second connection has its own. Two keys turn it, back and on, and they stop at the ends. A page that is removed leaves its neighbour open.
 
 **K3. What a key shows** comes from the page, as the button has it:
 
@@ -21,24 +21,26 @@ A page of the dashboard is laid on a Stream Deck once, key by key: "button 3 of 
 | Another control of a graphic | Its name | Green for the option that is on air |
 | A list | Its name and what waits; a press is its *Update* | Its own colour |
 
-Red stays for what is live. A key that the page would not run now has grey words.
+Red stays for what is live, also when nobody answered the press that put it there. Only the button's own colour is sent, not the edge that the rundown's colour gives it on the page. A key that the page would not run now has grey words.
 
 **K4. A press is for what the key showed.** The press names the button by its id and the version of the pages that its key was drawn from. The page compares that button then with that button now: what it points at, whether a press takes it or takes it off, which cue is on air there, its option and its step. Any difference sends nothing and says that the button changed. A button that only stands somewhere else now is the same button.
 
-**K5. A key that changed under the finger.** For half a second after a key has become another button, or its Take has become Out or the reverse, the module refuses it with "changed just now". So neither a page that is arranged during a show nor a second tap can press what nobody has read. Plus and minus count every press.
+**K5. A key that changed under the finger.** For half a second after a key has become another button, or its Take has become Out or the reverse, the module refuses it with "changed just now". So neither a page that is arranged during a show nor a second tap can press what nobody has read. For a list, its row and what waits are part of what the key showed; a text that changed under the same row is caught by K4.
+
+A double tap goes once, as on the board: a second press of the same button within 400 ms is dropped by the module, and again by the page. Plus and minus, and an action that counts, count every press.
 
 **K6. What runs is the button's own.** The same functions as for a click: a direct Take, the cue's own Out, a folder's, the graphic's own action for a step where it has one, a figure that counts off air, a list's *Update*. The rundown's selection stays.
 
 - A cue that asks first is asked about on the page, and the key shows as refused with "Asks first: answer on the page".
 - A Take with our sample name in it goes, and the page says what aired, as with every panel key today.
-- A list that cannot be sure asks: the first press is refused with the question, the second one is the answer.
+- A list that cannot be sure asks: the first press is refused with the question, the second one is the answer. The question belongs to the panel that was asked, and a tap within a second of it only gets the question again.
 - *Out* is never held back by a question.
 
-**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. One that is not known is never sent again.
+**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. One that is not known is never sent again; a clip or a device message that got no answer is one of those.
 
 **K8. Older parts.** An older module ignores the pages and works as before. A newer module on an older page has no pages and says so. No key that exists changes. Nothing is stored in the show, and the database is not changed.
 
-**K9. Load.** The page works out what keys show only while a panel is answered here and the show has a dashboard, and never while a click is being handled. Only the pages that changed are sent.
+**K9. Load.** The page works out what keys show only while a panel is answered here and the show has a dashboard, and never while a click is being handled. Only the pages that changed are sent. A change that needs several messages is taken in whole or not at all.
 
 ## Failure cases to test
 
@@ -50,7 +52,9 @@ Red stays for what is live. A key that the page would not run now has grey words
 6. The dashboard is not open on the answering page: every kind of button works.
 7. A cue that asks first: nothing on air, the question on the page.
 8. The page is removed, and the dashboard is turned off: dark keys, nothing sent.
-9. A message with a change is lost: the next beat brings the whole pages, and a press from before is judged by what it showed.
+9. A message with a change, or one part of several, is lost: the next beat brings the whole pages, and a press from before is judged by what it showed.
 10. A folder that plays one by one, a graphic off air, a clip with the Bridge down: grey, refused with the page's own words.
 11. The operator page is moved to another computer: keys go on there, and a press from before the move sends nothing.
-12. An older module with a new page, and a new module with an older page.
+12. A double tap on a list that must ask, on *Next* and on a device cue: one press, and no answer to a question that nobody read.
+13. A list moves to another row under the finger: refused.
+14. An older module with a new page, and a new module with an older page.

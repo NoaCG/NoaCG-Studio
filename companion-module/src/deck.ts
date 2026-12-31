@@ -6,6 +6,8 @@ import { isObject, num } from './protocol.js'
 
 /** The page option's special value: the page that is open on this deck. */
 export const OPEN_PAGE = '__open__'
+/** Two presses of a button within this are one, except where every press counts: the same as on the page. */
+export const DOUBLE_TAP_MS = 400
 /** How long a key that became another button is refused: nobody has read it yet (K5). */
 export const CHANGED_MS = 500
 const PAGES_MAX = 100
@@ -27,6 +29,8 @@ export interface DeckButton {
 	offer?: 'take' | 'out'
 	refused?: string
 	by: number
+	/** Every press counts: a second one at once is no double tap. */
+	counts?: true
 }
 
 export interface DeckPage {
@@ -43,6 +47,9 @@ export interface DeckMessage {
 	page: string
 	claim: number
 	order: string[]
+	/** Which message of how many the change is in. */
+	part: number
+	parts: number
 	pages: DeckPage[]
 }
 
@@ -68,6 +75,7 @@ function readButton(b: unknown): DeckButton | null {
 		...(b.offer === 'take' || b.offer === 'out' ? { offer: b.offer } : {}),
 		...(refused ? { refused } : {}),
 		by: num(b.by) ?? 1,
+		...(b.counts === true || b.kind === 'figure' ? { counts: true as const } : {}),
 	}
 }
 
@@ -93,6 +101,8 @@ export function readPages(p: unknown): DeckMessage | null {
 		page: p.page,
 		claim: num(p.claim) ?? 0,
 		order: (Array.isArray(p.order) ? p.order : []).filter(id).slice(0, PAGES_MAX),
+		part: num(p.part) ?? 0,
+		parts: num(p.parts) ?? 1,
 		pages,
 	}
 }
@@ -101,10 +111,12 @@ const UNREADABLE = 'Update the NoaCG module to press this button'
 export const NO_PAGES = 'No dashboard pages from the operator page'
 export const PAGE_GONE = 'That page was removed'
 export const NO_BUTTON = 'No button is there on the page'
+export const PRESSED_TWICE = 'Pressed twice at once: it went once'
 export const JUST_CHANGED = 'Changed just now: look at the key and press again'
 
-/** What a press of a key is, as somebody reads it: another text is another button. */
-const readAs = (b: DeckButton | undefined) => (b ? [b.id, b.kind, b.name, b.of, b.offer, b.by].join('\n') : '')
+/** What a press of a key is, as somebody reads it: another text is another button. A list's row and what waits is what it sends. */
+const readAs = (b: DeckButton | undefined) =>
+	b ? [b.id, b.kind, b.name, b.of, b.offer, b.by, ...(b.kind === 'list' ? [b.value, b.word] : [])].join('\n') : ''
 
 /** What a key holds: its page (or the open one), its place counted from 1, and which half of a figure. */
 export interface PageKey {
@@ -118,6 +130,8 @@ export type KeyAt = { button: DeckButton; page: DeckPage } | { none: string }
 
 export class Deck {
 	#held: { pagesVer: number; claim: number; order: string[]; pages: Map<string, DeckPage> } | null = null
+	/** A change in several messages, until all of them are here: it is taken in whole or not at all. */
+	#arriving: { m: DeckMessage; got: Map<number, DeckPage[]> } | null = null
 	/** When each place, `<page>\n<number>`, last became another button, and when another page was opened. */
 	readonly #changed = new Map<string, number>()
 	#turned = -Infinity
@@ -149,9 +163,27 @@ export class Deck {
 		if (held && (m.claim < held.claim || (m.claim === held.claim && m.base !== null && m.pagesVer < held.pagesVer)))
 			return true
 		if (m.base !== null && (!held || held.claim !== m.claim || m.base !== held.pagesVer)) return false
+		let sent = m.pages
+		if (m.parts > 1) {
+			const a = this.#arriving
+			const goesOn =
+				a &&
+				a.m.claim === m.claim &&
+				a.m.pagesVer === m.pagesVer &&
+				a.m.base === m.base &&
+				a.m.parts === m.parts &&
+				!a.got.has(m.part)
+			const got = goesOn ? a.got : new Map<number, DeckPage[]>()
+			got.set(m.part, m.pages)
+			this.#arriving = { m, got }
+			// Until the last one is here the version stays the old one, so a lost part is asked for at the next beat.
+			if (got.size < m.parts) return true
+			sent = [...got.values()].flat()
+		}
+		this.#arriving = null
 		const was = this.pages
 		const pages = new Map(m.base === null ? [] : held!.pages)
-		for (const p of m.pages) pages.set(p.id, p)
+		for (const p of sent) pages.set(p.id, p)
 		for (const id of pages.keys()) if (!m.order.includes(id)) pages.delete(id)
 		this.#held = { pagesVer: m.pagesVer, claim: m.claim, order: m.order, pages }
 		this.#note(was, now)

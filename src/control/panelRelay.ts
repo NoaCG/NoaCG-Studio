@@ -46,7 +46,7 @@ import {
   type PanelOffer,
   type PressDone,
 } from './panelActions';
-import { DECK_PAGE, NO_DECK, deckChanged, isDeckPress, judgeDeck, wireDeck, type DeckOffer, type DeckPages } from './deckPages';
+import { createTaps, DECK_PAGE, NO_DECK, PRESSED_TWICE, deckChanged, isDeckPress, judgeDeck, wireDeck, type DeckOffer, type DeckPages } from './deckPages';
 
 // ── The page's calls ───────────────────────────────────────────────────────────────────────────
 
@@ -282,6 +282,7 @@ export function answerPanel(opts: {
   let shownActionsJson = '';
   /** The pages as last published, which count like the offer. */
   const deckRing = new VersionRing<DeckPages>();
+  const deckTaps = createTaps();
   let pagesVer = 0;
   let shownDeck: DeckPages | null = null;
   let deckSoon: (() => void) | null = null;
@@ -443,11 +444,13 @@ export function answerPanel(opts: {
     let ran: Promise<PressDone> | null = null;
     if (run && deck) {
       if (run.takes !== undefined && taking.has(run.takes)) verdict = TAKE_CHANGED;
+      else if (deckTaps.twice(run.once, now)) verdict = { outcome: 'stale', note: PRESSED_TWICE };
       else {
-        const did = deck.act(run);
+        const did = deck.act(run, press.panel.id);
         if (typeof did === 'string') verdict = { outcome: 'not-allowed', note: did };
         else {
           ran = did;
+          deckTaps.sent(run.once, now);
           if (run.takes !== undefined) guardTake(run.takes, shown?.live.includes(run.takes) ?? false, did);
         }
       }

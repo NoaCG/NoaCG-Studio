@@ -71,6 +71,8 @@ export function pageButtonStyle(panel: PanelClient, key: PageKey): { text?: stri
 	const text = keyText(key, b)
 	const outcome = panel.pageOutcome(key, at)
 	if (outcome === 'failed') return { text, color: BLACK, bgcolor: AMBER }
+	// On air by the page's own word: red, and still marked as a press nobody answered.
+	if (outcome === 'unknown' && b.look === 'air') return { text: `${text}\\n?`, color: WHITE, bgcolor: RED }
 	if (outcome === 'unknown') return { text: `${text}\\n?`, color: BLACK, bgcolor: AMBER }
 	if (outcome === 'running') return { text, color: WHITE, bgcolor: DARK_AMBER }
 	if (b.look === 'gone') return { text, color: GREY, bgcolor: DIM }

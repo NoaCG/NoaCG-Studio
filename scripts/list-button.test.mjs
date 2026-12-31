@@ -240,3 +240,14 @@ test('a question is answered by the same press within ten seconds, and by nothin
   assert.equal(ask.press('l2', { ...other, question: null }, 20_003), null, 'nothing is unsure');
   assert.equal(ask.press('l2', other, 20_004), 'Sure?');
 });
+
+test('a question on a key is that panel\'s own, and a double tap is no answer to it', () => {
+  const unsure = { waits: [{ graphic: 'G', cueId: 'x', label: 'X', texts: { f1: '40' }, same: ['f0'] }], question: 'Sure?' };
+  const ask = createListAsk();
+  assert.equal(ask.press('l1', unsure, 0, 'deck'), 'Sure?');
+  assert.equal(ask.press('l1', unsure, 450, 'deck'), 'Sure?', 'nobody has read it yet');
+  assert.equal(ask.press('l1', unsure, 1_200, 'other'), 'Sure?', 'another panel is asked itself');
+  assert.equal(ask.press('l1', unsure, 1_200), 'Sure?', 'and so is who sits at the page');
+  assert.equal(ask.press('l1', unsure, 1_300, 'deck'), null, 'the one who was asked answers');
+  assert.equal(ask.press('l1', unsure, 1_400), null);
+});

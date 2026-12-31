@@ -33,6 +33,8 @@ import {
 	type DeckPage,
 	type KeyAt,
 	type PageKey,
+	DOUBLE_TAP_MS,
+	PRESSED_TWICE,
 } from './deck.js'
 import { RelayError, type ListenStatus, type Relay } from './relay.js'
 
@@ -171,6 +173,8 @@ export class PanelClient {
 	#actionsNewer = false
 	/** The pages of the dashboard (protocol §11). */
 	readonly #deck = new Deck()
+	/** The last press of a button that does not count each press. */
+	#tapped: { button: string; at: number } | null = null
 	/** Graphic actions that ran and have not said what they came to. */
 	#unsettled = new Map<string, number>()
 	/** What graphic actions came to, by press id, once said: a press whose own answers come late
@@ -800,6 +804,12 @@ export class PanelClient {
 		if (this.#actions && !this.#actions.relay) return send.refused('Graphic actions wait for a NoaCG server update')
 		if (deck.justChanged(key, at, this.#clock.now())) return send.refused(JUST_CHANGED)
 		if (at.button.refused) return send.refused(at.button.refused)
+		const now = this.#clock.now()
+		const tapped = `${at.page.id}\n${at.button.id}`
+		if (!at.button.counts) {
+			if (this.#tapped?.button === tapped && now - this.#tapped.at < DOUBLE_TAP_MS) return send.refused(PRESSED_TWICE)
+			this.#tapped = { button: tapped, at: now }
+		}
 		return send.go({
 			v: ACTIONS_PROTOCOL,
 			verb: ACTION_VERB,

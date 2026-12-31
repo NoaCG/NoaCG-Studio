@@ -6800,7 +6800,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // A refused press is a note in the activity feed, not a command row: nothing was sent.
     (text) => logHere([(id) => noteEntry(id, text)]),
     panelOffer(),
-    { read: () => deckNow.current?.read() ?? NO_DECK, act: (run) => deckNow.current?.act(run) ?? BUTTON_GONE },
+    { read: () => deckNow.current?.read() ?? NO_DECK, act: (run, panel) => deckNow.current?.act(run, panel) ?? BUTTON_GONE },
   );
   /** Every cue and folder, for an agent on a page that practises and on no other
    *  (docs/work-specs/practice-run/spec.md Q16): a cue as its shortcut plays it, a folder as its row does. */
@@ -7466,15 +7466,15 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!fillCues(back)) listChoices.set(b.id, choice);
   };
   /** A press of a list's Update. Where the page cannot be sure, the first one only asks (L4). */
-  const updateList = async (b: DashboardButton): Promise<PressDone> => {
+  const updateList = async (b: DashboardButton, panel?: string): Promise<PressDone> => {
     const now = listState(...listNow.current(b), airKnown.current, listChoices.get(b.id));
-    const question = listAsk.press(b.id, now);
+    const question = listAsk.press(b.id, now, undefined, panel);
     return question ? { outcome: 'refused', note: question, asks: true } : verbs.updateTexts(now.waits, now.beside);
   };
   listNow.current = listFacts;
   const lists: BoardLists = {
     state: stateOfList,
-    update: updateList,
+    update: (b) => updateList(b),
     rows: (b, find) => { const [table, own, side] = listFacts(b); return table ? listRows(table, own, side, find) : { rows: [], more: 0 }; },
     choose: (b, rowId) => void chooseRow(b, rowId),
     undo: (b) => (choiceBack(listChoices.get(b.id), listFacts(b)[1]) ? () => undoRow(b) : null),
@@ -7493,8 +7493,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return cue ? gateTake(cueTarget(cue, 'play'), at) : 'go';
   };
   /** For the board: a press with no answer says so once, and its button goes on saying it from its own facts. */
-  const heardAs = (done: { ok: boolean; note: string } | null): DockOutcome =>
-    done ? { ok: done.ok, note: done.note } : { ok: false, note: 'Take was not sent: this page cannot send now.' };
+  const heardAs = (done: { ok: boolean; note: string; uncertain?: true } | null): DockOutcome =>
+    done ? { ok: done.ok, note: done.note, ...(done.uncertain ? { unheard: true } : {}) } : { ok: false, note: 'Take was not sent: this page cannot send now.' };
   const outServer = (cue: ShowCue, went?: (note: string) => void): Promise<DockOutcome> => {
     const done = outServerCue(cue.id, {
       takes: outTakes,
@@ -7543,10 +7543,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  board's, whether it is open here or not. */
   deckNow.current = !show.dashboard ? null : {
     read: () => deckPages(show.dashboardPages ?? [], { facts: (b) => boardFacts(b, true), quick: quickGraphic, list: stateOfList, live: started && practised === null }),
-    act: ({ button, half }) => {
+    act: ({ button, half }, panel) => {
       const b = show.dashboardPages?.flatMap((p) => p.groups.flatMap((g) => g.buttons)).find((own) => own.id === button);
       if (!b) return BUTTON_GONE;
-      if (b.kind === 'list') return updateList(b);
+      if (b.kind === 'list') return updateList(b, panel);
       if (b.kind === 'control') return quickPart(quickGraphic(b.target), b, half, (what) => runQuick(b.target, what)).run();
       const { offer, word } = buttonState(boardFacts(b, true));
       if (!offer) return word;
@@ -7558,7 +7558,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // `true`: what a panel turns is a surprise to who sits here, as with its other keys.
       return pressBoard(b.target, offer, true).then((did): PressDone => {
         sayPanelAired(named);
-        return did.ok ? { outcome: 'accepted' } : { outcome: did.uncertain ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
+        return did.ok ? { outcome: 'accepted' } : { outcome: did.uncertain || did.unheard ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
       });
     },
   };

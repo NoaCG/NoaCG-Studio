@@ -183,7 +183,7 @@ test("the open page is this deck's own: it turns, stops at the ends, and its key
 })
 
 test('a lost change asks for the whole set, by the next change and by the beat', async () => {
-	const { relay, clock, panel, text } = await deck()
+	const { relay, text } = await deck()
 	const hellos = relay.count('hello')
 	relay.emit('pages', change({ ...MATCH, buttons: [goal] }, 3_000_003))
 	await settle()
@@ -198,14 +198,55 @@ test('a lost change asks for the whole set, by the next change and by the beat',
 	relay.emit('beat', { ...beat, pagesVer: 3_000_004 })
 	await settle()
 	assert.equal(relay.count('hello'), hellos + 2)
-	// The whole set in two messages: the second goes on from the first.
-	relay.emit('pages', { ...whole([MATCH], 3_000_004), order: ['match', 'studio'] })
-	relay.emit('pages', change(STUDIO, 3_000_004, 3_000_004))
-	assert.deepEqual(
-		panel.deck!.pages!.map((p) => p.id),
-		['match', 'studio'],
-	)
-	await clock.advance(1)
+})
+
+test('a change in several messages is taken in whole: one that is lost leaves the keys and their version as they were', async () => {
+	const { relay, clock, panel, sent, text } = await deck()
+	panel.turnPage(1)
+	await clock.advance(CHANGED_MS)
+	const order = ['match', 'studio']
+	const up = { ...STUDIO, buttons: [cue('ben', { look: 'air', offer: 'out' })] }
+	const parts = (base: number | null, ver: number) =>
+		[MATCH, up].map((p, part) => ({ ...whole([p], ver), base, order, part, parts: 2 }))
+	const [one, two] = parts(3_000_001, 3_000_002)
+	relay.emit('pages', one)
+	await panel.pressButton(at(1, 'studio'))
+	assert.equal(sent()[0].seen, 3_000_001, 'the key still shows Take, and its press says so')
+	const hellos = relay.count('hello')
+	const beat = { v: 1, page: 'page0000page0000', claim: 3, ver: 5, rowsVer: 1, actionsVer: 3_000_010 }
+	relay.emit('beat', { ...beat, pagesVer: 3_000_002 })
+	await settle()
+	assert.equal(relay.count('hello'), hellos + 1, 'the beat finds the loss')
+	// The whole set again, its first message twice: the open page stays open.
+	const [first, second] = parts(null, 3_000_002)
+	for (const m of [first, first, second]) relay.emit('pages', m)
+	assert.equal(panel.deck!.version, 3_000_002)
+	assert.equal(panel.deck!.open?.id, 'studio')
+	assert.equal(pageButtonStyle(panel, at(1, 'studio')).bgcolor, DARK_AMBER, 'its press is still out')
+	relay.emit('pages', { ...two, base: 3_000_002, pagesVer: 3_000_003 })
+	assert.equal(panel.deck!.version, 3_000_002)
+	assert.equal(text(at(1)), 'ANNA')
+})
+
+test('a double tap goes once; a list that moved to another row is another button', async () => {
+	const list = { id: 'list', kind: 'list', name: 'Regions', value: 'North', word: '1 to update', look: 'off' }
+	const next = { id: 'next', kind: 'control', name: 'Next', look: 'off' }
+	const page = (over: Json = {}) => ({ ...MATCH, buttons: [{ ...list, ...over }, next, { ...goal, counts: true }] })
+	const { relay, clock, panel, sent } = await deck(whole([page(), STUDIO]))
+	const press = async (n: number) => (await panel.pressButton(at(n))).ok
+	for (const n of [1, 2]) {
+		assert.equal(await press(n), true)
+		assert.equal(await press(n), false)
+		await clock.advance(400)
+		assert.equal(await press(n), true)
+	}
+	assert.deepEqual([await press(3), await press(3)], [true, true], 'every one of these counts')
+	assert.equal(sent().length, 6)
+	await clock.advance(CHANGED_MS)
+	relay.emit('pages', change(page({ value: 'South' }), 3_000_002))
+	assert.equal(await press(1), false)
+	await clock.advance(CHANGED_MS)
+	assert.equal(await press(1), true)
 })
 
 test("another operator page takes over: its pages count, and an older one's do not", async () => {
@@ -268,6 +309,17 @@ test('a page that is running, failed or not known shows it on the key that was p
 	relay.emit('settled', { av: 2, id: sent()[1].id, panel: 'k1', outcome: 'refused', note: 'BUG is off air' })
 	assert.equal(pageButtonStyle(panel, at(2)).bgcolor, AMBER)
 	assert.equal(panel.lastPress, 'BUG is off air')
+	await panel.pressButton(at(1))
+	relay.emit('settled', { av: 2, id: sent()[2].id, panel: 'k1', outcome: 'unknown' })
+	relay.emit(
+		'pages',
+		change({ ...MATCH, buttons: [cue('anna', { look: 'air', offer: 'out' }), home, goal] }, 3_000_002),
+	)
+	assert.deepEqual(
+		[pageButtonStyle(panel, at(1)).bgcolor, pageButtonStyle(panel, at(1)).text],
+		[RED, 'ANNA\\n?'],
+		'what is on air is red, whatever the press came to',
+	)
 })
 
 test('ready keys: each page, a minus for a figure, and one set that turns', async () => {

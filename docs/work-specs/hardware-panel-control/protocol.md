@@ -468,7 +468,8 @@ that predates it sends none, and a newer module says "No dashboard pages from th
 | Field | Meaning |
 |---|---|
 | `pagesVer` | counts like `ver`, from the claim's million; a press names the one its key was drawn from |
-| `base` | the version this message changes. `null`: it starts the whole set anew. Equal to `pagesVer`: a further part of the same set. A module that does not hold `base` calls `panel_hello`, and the page sends all of them |
+| `base` | the version this message changes. `null`: it starts the whole set anew. A module that does not hold `base` calls `panel_hello`, and the page sends all of them |
+| `part`, `parts` | only where one change needs several messages: which this is, from 0, and of how many. The module takes them in together, and keeps its version until it has them all, so a lost part is found by the next beat |
 | `order` | every page there is, in order; a page that is not in it is gone |
 | `pages[]` | the pages that changed, each whole: at most 100 pages of 128 buttons (`more` on a page that has more), and at most 64 KiB of pages in one message, or one page |
 | `buttons[]` | in reading order: the place in the list is the key's number |
@@ -477,6 +478,7 @@ that predates it sends none, and a newer module says "No dashboard pages from th
 | `offer` | a cue or a folder: what a press does, `take` or `out` |
 | `refused` | why a press would do nothing now |
 | `by` | a figure's step |
+| `counts` | `true` on an action where every press counts, as a figure's does |
 
 Published 60 ms after a change, once for all that changes meanwhile; at once and whole on `want` and after joining. The page's `beat` carries `pagesVer`,
 and a module that holds an older one asks again. A change that no key shows, such as another cue on air under a figure, is a new version with no pages in it.
@@ -489,6 +491,8 @@ and a module that holds an older one asks again. A change that no key shows, suc
 The page, after the claim and the press id: `stale` when `seen` is gone (a ring of 64), the button is no longer on any page, or what a press of it is
 changed since `seen` (what it points at, `offer`, the cue on air under it, its option, its step, what a list has waiting); `invalid` for a press of
 another shape; `not-allowed` with the button's own words when it is `refused`, or for a cue that asks first; `stale` while a panel's Take of the same cue
-still runs. Otherwise the button's own function runs, and `result` and `settled` follow as in §10.4.
+still runs, and for a second press within 400 ms of a button that does not count. A list that must ask answers `ran` and settles `refused` with its question; the
+same panel's next press, a second or more later and within ten, is the answer. Otherwise the button's own function runs, and `result` and `settled` follow as in §10.4.
 
-The module refuses a key by itself for half a second after it became another button or its `offer` turned.
+The module refuses a key by itself for half a second after it became another button, its `offer` turned, a list's row or count changed, or the open page turned,
+and a second tap within 400 ms of a button that does not count.

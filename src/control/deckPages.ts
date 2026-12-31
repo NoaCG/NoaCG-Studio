@@ -15,8 +15,10 @@ import type { ListState } from './listButton';
 import type { ActionPress, PressDone } from './panelActions';
 import { quickPart, quickState, type QuickGraphic } from './quickButton.ts';
 import { stepOfButton } from './quickControls.ts';
+import { TAKE_BOUNCE_MS } from './takeBounce.ts';
 
 export const DECK_PAGE = 'page:';
+export const PRESSED_TWICE = 'pressed twice at once, so it went once';
 export const BUTTON_GONE = 'that button is no longer on the page';
 /** At most this many pages, and buttons of one page, go to a panel (`more` says so). */
 export const DECK_PAGES_MAX = 100;
@@ -45,6 +47,8 @@ export interface DeckButton {
   refused?: string;
   /** A figure's step. */
   by?: number;
+  /** Every press of it counts, as a figure's does: a second one at once is no double tap. */
+  counts?: true;
 }
 
 export interface DeckPage {
@@ -61,9 +65,11 @@ export interface DeckPages {
   does: ReadonlyMap<string, string>;
   /** What each points at. Never sent. */
   targets: ReadonlyMap<string, string>;
+  /** What a double tap on a button that does not count would do twice. Never sent. */
+  once: ReadonlyMap<string, string>;
 }
 
-export const NO_DECK: DeckPages = { pages: [], does: new Map(), targets: new Map() };
+export const NO_DECK: DeckPages = { pages: [], does: new Map(), targets: new Map(), once: new Map() };
 
 export interface DeckReaders {
   facts: (b: Pick<DashboardButton, 'kind' | 'target'>) => ButtonFacts;
@@ -78,13 +84,13 @@ const part = <K extends string>(key: K, value: string | null | undefined): { [P 
 const nothing = async (): Promise<PressDone> => ({ outcome: 'refused' });
 
 /** One button, and what a press of it is. */
-function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; does: string } {
+function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; does: string; once: string | null } {
   const own = b.color ? { color: BUTTON_COLORS[b.color] } : {};
   if (b.kind === 'control') {
     const g = r.quick(b.target);
     const s = quickState(g, b);
     const figure = s.kind === 'figure';
-    const { key, about, set } = quickPart(g, b, figure ? 1 : 0, nothing);
+    const { key, about, set, counts } = quickPart(g, b, figure ? 1 : 0, nothing);
     return {
       shows: {
         id: b.id,
@@ -96,9 +102,10 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
         look: s.kind === 'gone' ? 'gone' : s.on ? 'on' : 'off',
         ...(s.kind === 'gone' ? {} : own),
         ...part('refused', s.refused),
-        ...(figure ? { by: stepOfButton(b.by) } : {}),
+        ...(figure ? { by: stepOfButton(b.by) } : counts ? { counts: true as const } : {}),
       },
       does: JSON.stringify([s.kind, key, about, set ?? null]),
+      once: counts ? null : key,
     };
   }
   if (b.kind === 'list') {
@@ -116,6 +123,7 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
         ...part('refused', s.refused),
       },
       does: JSON.stringify(['list', pointKey(b), s.waits]),
+      once: pointKey(b),
     };
   }
   const f = r.facts(b);
@@ -133,12 +141,13 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
       ...part('refused', s.refused ?? (s.offer ? null : s.word)),
     },
     does: JSON.stringify([b.kind, b.target, f.target, s.offer]),
+    once: b.target,
   };
 }
 
 /** Every page as a panel's keys show it, its buttons in reading order (K1). */
 export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): DeckPages {
-  const does = new Map<string, string>(), targets = new Map<string, string>();
+  const does = new Map<string, string>(), targets = new Map<string, string>(), once = new Map<string, string>();
   return {
     pages: pages.slice(0, DECK_PAGES_MAX).map((p) => {
       const all = p.groups.flatMap((g) => g.buttons);
@@ -146,12 +155,14 @@ export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): Deck
         const made = deckButton(b, r);
         does.set(b.id, made.does);
         targets.set(b.id, b.target);
+        if (made.once !== null) once.set(b.id, made.once);
         return made.shows;
       });
       return { id: p.id, name: cut(p.name || 'Untitled page'), buttons, ...(all.length > buttons.length ? { more: true as const } : {}) };
     }),
     does,
     targets,
+    once,
   };
 }
 
@@ -167,6 +178,9 @@ export interface DeckMessage {
   claim: number;
   /** Every page there is, in order. */
   order: string[];
+  /** Where one change needs several messages: which this is, from 0, and of how many. A panel takes them in together. */
+  part?: number;
+  parts?: number;
   pages: DeckPage[];
 }
 
@@ -188,11 +202,20 @@ export function wireDeck(was: DeckPages | null, now: DeckPages, m: { pagesVer: n
     bytes += size;
   }
   const order = now.pages.map((p) => p.id);
-  return parts.map((pages, i) => ({ av: 2, pagesVer: m.pagesVer, base: i ? m.pagesVer : was ? m.base : null, page: m.page, claim: m.claim, order, pages }));
+  return parts.map((pages, i) => ({ av: 2, pagesVer: m.pagesVer, base: was ? m.base : null, page: m.page, claim: m.claim, order, ...(parts.length > 1 ? { part: i, parts: parts.length } : {}), pages }));
 }
 
 export const deckChanged = (was: DeckPages | null, now: DeckPages): boolean =>
   !was || JSON.stringify(was.pages) !== JSON.stringify(now.pages) || was.does.size !== now.does.size || [...now.does].some(([id, does]) => was.does.get(id) !== does);
+
+/** THE DOUBLE TAP on a key (deck-rules.md K5), as the board drops one: whether the same thing went less than `TAKE_BOUNCE_MS` ago. */
+export function createTaps() {
+  const went = new Map<string, number>();
+  return {
+    twice: (once: string | undefined, now: number): boolean => once !== undefined && now - (went.get(once) ?? -Infinity) < TAKE_BOUNCE_MS,
+    sent: (once: string | undefined, now: number): void => { if (once !== undefined) went.set(once, now); },
+  };
+}
 
 // ── A press ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -202,13 +225,16 @@ export interface DeckRun {
   half: -1 | 1 | 0;
   /** The cue or the folder that it takes. */
   takes?: string;
+  /** The same text, the same thing: sent again within a double tap's time, it is not a second press. */
+  once?: string;
 }
 
 /** What a page hands the relay of its pages. */
 export interface DeckOffer {
   /** As they are now. */
   read: () => DeckPages;
-  act: (run: DeckRun) => Promise<PressDone> | string;
+  /** `panel`: who pressed, by the panel's id. A question is answered by the one who was asked. */
+  act: (run: DeckRun, panel: string) => Promise<PressDone> | string;
 }
 
 /** The press is for a page of the dashboard, not for a graphic: no graphic may be called so by accident, as the
@@ -227,5 +253,6 @@ export function judgeDeck(press: Pick<ActionPress, 'cap' | 'args'>, now: DeckPag
   const half = kind === 'step' ? (delta === 1 || delta === -1 ? delta : null) : kind === 'event' ? 0 : null;
   if (half === null || (half !== 0) !== (shown.kind === 'figure')) return { refused: 'invalid', note: `${shown.name} is not pressed like that` };
   if (shown.refused) return { refused: 'not-allowed', note: shown.refused };
-  return { run: { button, half, ...(shown.offer === 'take' ? { takes: now.targets.get(button) } : {}) } };
+  const once = now.once.get(button);
+  return { run: { button, half, ...(once !== undefined ? { once } : {}), ...(shown.offer === 'take' ? { takes: now.targets.get(button) } : {}) } };
 }

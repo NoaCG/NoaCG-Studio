@@ -93,14 +93,16 @@ A graphic's key also shows what its last press came to:
 - **Graphic action**: one live control of one graphic, as its block on the production page draws it. It acts on the cue on air on that graphic, never on the selected cue. Choose the **Graphic** and the **Action**; a pick also takes its **Option**, a number its **Step** (+1 or -1). An OGraf action sends the on-air cue's arguments, as the button on the page does, unless you type your own into **Arguments** as JSON, like `{"team": 2}`. Empty, or `{}`, means the cue's.
 
 - **Button of a dashboard page**: the button that stands at a place of a dashboard page, counted in reading order. Choose the **Page** and the **Button**; a figure also has its **Minus**.
-- **Turn the page open on this deck**: the page before or the next one. Only this deck turns.
+- **Turn the page open on this deck**: the page before or the next one. All decks on this connection turn together; for a deck that turns by itself, add a second NoaCG connection. The page on your screen stays.
 
 ### Dashboard page keys
 
 - A key is a place, such as button 3 of Match. Arrange the page in NoaCG, and the key shows and presses what stands there now. A place with no button is dark.
 - **The page open on this deck** is one set of keys for all your pages, with two keys that turn them. Companion's own pages stay where they are.
-- A key is red only while its cue is on air. It has its button's own colour while it is off, light grey words when the page would not run it now, and turns amber when a press was refused. The `last_press` variable says why.
-- For half a second after a key became another button, or its press changed between Take and Out, a press of it is refused. A figure's plus and minus count every press.
+- A key is red only while its cue is on air, and green for a choice that is on air. Dark amber means that it is being sent or that nobody can say. It has its button's own colour while it is off, and grey words when the page would not run it now.
+- It turns amber when a press was refused, and shows a **?** when nobody answered. The `last_press` variable says why.
+- A list's key is its Update. When the page is not sure, the key turns amber and `last_press` holds the question: press again within ten seconds to send.
+- For half a second after a key became another button, or its press changed between Take and Out, a press of it is refused. A double tap goes once. A figure's plus and minus count every press.
 - A cue that asks first is not taken from a key: the production page asks, and somebody answers there.
 
 ### Graphic keys
