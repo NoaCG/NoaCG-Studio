@@ -275,6 +275,37 @@ test('compact shared Sounds preserves substantial quiz fields and actions, swaps
   await exported.evaluate('noacgSoundPrepare()');expect(await exported.evaluate('noacgSoundStatus()')).toBeNull();
 });
 
+test('a sound attached, changed and removed is a step of Undo, never a change made elsewhere (#5257)',async({page})=>{
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto('/app'); const name=await page.evaluate(async()=> (await __noacgImport('/src/templates/catalog.ts')).variantById('lt01')!.name);
+  await bootstrapGraphic(page,name); const id=await openProductionWithCurrent(page,'Sound steps');
+  const sounds=page.getByTestId('production-sounds'), summary=sounds.locator('summary'), label=page.getByTestId('cue-label');
+  const undo=async(keys='Control+z')=>{ await page.evaluate(()=>(document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press(keys); };
+  const level=()=>page.evaluate(async sid=>{const {loadShows}=await __noacgImport('/src/model/shows.ts');const visuals=loadShows().find(s=>s.id===sid)!.graphics[0].soundConfig?.visuals;return Object.values(visuals?.graphic?.bindings ?? {}).map(b=>b.levelDb);},id);
+  const before=await label.inputValue();
+  await label.fill('Renamed first'); await label.blur();
+  await summary.click(); await sounds.getByRole('button',{name:'Add sound',exact:true}).click();
+  await sounds.getByLabel('Upload graphic sound').setInputFiles({name:'intro.wav',mimeType:'audio/wav',buffer:Buffer.from(wave(),'base64')});
+  await expect(summary).toHaveText('Sounds · 1 attached'); await expect.poll(level).toEqual([0]);
+  await sounds.getByLabel('Sound level dB').fill('-6'); await sounds.getByLabel('Sound level dB').blur(); await expect.poll(level).toEqual([-6]);
+  await expect(page.getByText('changed elsewhere')).toHaveCount(0);
+
+  await undo(); await expect.poll(level).toEqual([0]);
+  await expect(sounds.getByLabel('Sound level dB')).toHaveValue('0');
+  await undo(); await expect(summary).toHaveText('Sounds · None');
+  await undo(); await expect(label).toHaveValue(before);
+  await undo('Control+y'); await expect(label).toHaveValue('Renamed first');
+  await undo('Control+y'); await expect(summary).toHaveText('Sounds · 1 attached');
+  await sounds.getByRole('button',{name:'Remove attachment'}).click(); await expect(summary).toHaveText('Sounds · None');
+  await undo(); await expect(summary).toHaveText('Sounds · 1 attached');
+
+  // A sound another page attached still clears the history.
+  await page.evaluate(async sid=>{const m=await __noacgImport('/src/model/shows.ts');const g=m.loadShows().find(s=>s.id===sid)!.graphics[0],next=structuredClone(g.soundConfig!);
+    Object.values(next.visuals.graphic.bindings)[0].levelDb=-20;m.setGraphicSounds(sid,g.id,next,JSON.stringify(g.soundConfig));},id);
+  await expect(page.getByTestId('rundown-note')).toContainText('changed elsewhere');
+  await undo(); expect(await level()).toEqual([-20]);
+});
+
 test('stalled preparation retries and restores the current countdown loop once without replaying its missed In',async({page})=>{
   await page.goto('/app');await awaitDurableReady(page);await page.clock.install();
   await page.evaluate(`(async(b64)=>{ ${HARNESS}
