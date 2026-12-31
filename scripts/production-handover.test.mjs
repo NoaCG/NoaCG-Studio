@@ -346,6 +346,8 @@ test('a pack cue whose timing cannot be read refuses the file, naming the cue', 
   assert.match(foldered([{ ...open, ends: next }, mark], []), /lists no cue after it, but installed it would be “Bug”/);
   const kept = store.parsePack(JSON.stringify({ ...file, cues: [{ ...open, ends: next }, mark, { ...open, label: 'Last' }] }));
   assert.deepEqual([kept.error, kept.pack.rundown.map((c) => c.onlyPressed)], [null, [undefined, true, undefined]]);
+  const asks = store.parsePack(JSON.stringify({ ...file, cues: [{ ...open, askFirst: true }, { ...close, askFirst: 'later' }, { ...open, label: 'Last' }] }));
+  assert.deepEqual([asks.error, asks.pack.rundown.map((c) => c.askFirst)], [null, [true, true, undefined]], 'an unknown value asks too');
   const own = (cue) => store.parsePack(JSON.stringify({ ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', ...cue }] }] })).error;
   assert.match(own({ ends: next }), /“Own”: `ends` needs the top-level rundown/);
   assert.match(own({ delayMs: 300 }), /“Own”: `delayMs` needs the top-level rundown/);
