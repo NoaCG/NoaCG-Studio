@@ -4,6 +4,7 @@ import type { DashboardColor, DashboardPage, DashboardSize } from '../../model/d
 import { buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { isGraphicCue } from '../../model/controlCue';
 import { uuid } from '../../model/id';
+import { useDeferredEdits } from './useDeferredEdits';
 import { BUTTON_COLORS } from '../../control/buttonPress';
 
 export type Chosen = { kind: 'group' | 'button'; id: string } | null;
@@ -137,23 +138,22 @@ function Colors({ value, onPick, label }: { value: DashboardColor | undefined; o
   );
 }
 
-/** A name, saved when it is left or on Enter. Escape puts the saved one back. */
+/** A name, saved when it is left, also by the page or the board going away, or on Enter; never half typed. Escape
+ *  puts the saved one back. */
 export function NameBox({ value, label, testid, onCommit }: { value: string; label: string; testid: string; onCommit: (name: string) => void }) {
-  const [text, setText] = useState<string | null>(null);
+  const edits = useDeferredEdits((_, text) => { if (text.trim() !== value) onCommit(text.trim()); }, { settle: false });
   return (
     <label className="pd-side-part">
       <span>{label}</span>
       <input
-        value={text ?? value}
+        value={edits.text('name', value)}
+        data-dirty={edits.dirty('name') || undefined}
         maxLength={40}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          if (text !== null && text.trim() !== value) onCommit(text.trim());
-          setText(null);
-        }}
+        onChange={(e) => edits.type('name', e.target.value)}
+        onBlur={edits.flush}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape') { e.stopPropagation(); setText(null); }
+          if (e.key === 'Escape') { e.stopPropagation(); edits.type('name', value); edits.flush(); }
         }}
         data-testid={testid}
       />
