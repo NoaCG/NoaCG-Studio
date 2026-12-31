@@ -11,12 +11,12 @@ Step 4 in [the plan](spec.md). A press makes Companion move a camera, a mixer or
 - While it is open and its tab is in view it reads the page again every second and a half. An answer for a page or an address that is not shown any more is dropped.
 - What is chosen is the button that stood there then. The cue takes the name it had then, and a button that was renamed or swapped since is refused at its press, as any renamed one is. When the page has another name, another page stands there by now, so what was chosen on it is let go of, as is a button that is gone. A button without text is named by its place.
 
-**B3. A button whose words change by themselves**, such as a clock, would be refused by the name check. One whose words changed twice or more in one view of its page is made with that check off, so its place and its page's name are checked. The picker says so before *Add*. Once is no proof: somebody may be giving it its right name. One that was not found out so is refused, says *Renamed*, and its form has the tick for it.
+**B3. A button whose words change by themselves**, such as a clock, would be refused by the name check. One whose words changed twice or more in one view of its page is made with that check off, so its place and its page's name are checked. The picker says so before *Add*, with the name it was chosen by and what it says now. Once is no proof: somebody may be giving it its right name. One that was not found out so is refused, says *Renamed*, and its form has the tick for it.
 
 **B4. What the button on the page says.** The name that it has in NoaCG. Under it, while nothing else is said:
 - *No Companion*, *No button*, *Renamed* or *Device fault*, from the look every three seconds that the rundown's row uses, with the reason as its tooltip. An OBS scene's button says the same of its scene.
 - Else the words Companion has on it now, where they are others than its name. They are Companion's and prove nothing about the device.
-- A press that is on its way or was not sent says that first. *Sent* gives way at once to a warning that a press does nothing, and to Companion's words after a moment. With a *Device fault* the press goes, so *Sent* stays, in the warning's colour: a second press of a switch would undo the first.
+- A press that is on its way or was not sent says that first. *Sent* gives way at once to a warning that a press does nothing, and after a moment to the words of a button that changes by itself. With a *Device fault* the press goes, so *Sent* stays, in the warning's colour: a second press of a switch would undo the first.
 Never red: red is for what NoaCG has on air.
 
 **B5. A warning never stops a press.** The last look may be old. The Bridge looks again at the press and refuses there.

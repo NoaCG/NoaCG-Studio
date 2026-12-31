@@ -33,7 +33,8 @@ test('one whose words go on changing while it is in view is checked by its place
   pick = read(pick, clock('00:13'));
   assert.deepEqual(pickChanging(pick), [], 'once may be somebody naming it');
   pick = read(read(pick, clock('00:13')), clock('00:14'));
-  assert.deepEqual(pickChanging(pick), ['00:12']);
+  assert.deepEqual(pickChanging(pick), ['00:12 (now 00:14)']);
+  assert.deepEqual(pickChanging(read(pick, clock('00:14'), false)), ['00:12 (now 00:14)'], 'after a turn of the page too');
   assert.deepEqual(controls(pick), [['00:12', 'Clock', true], ['Start', 'Clock', false]]);
 });
 
@@ -42,6 +43,9 @@ test('a name that was put right, once or between two visits, stays checked', () 
   let pick = read(NO_PICK, wide('Wdie'), false);
   for (const text of ['Wied', 'Wide', 'Wide 1']) pick = read(pick, wide(text), false);
   assert.deepEqual(controls(pickToggle(pick, '1/0/0')), [['Wide 1', 'Cameras', false]]);
+  pick = read(read(NO_PICK, wide('Wdie'), false), wide('Wied'));
+  pick = read(read(pick, wide('Wied'), false), wide('Wide'));
+  assert.deepEqual(controls(pickToggle(pick, '1/0/0')), [['Wide', 'Cameras', false]], 'once in each of two visits');
 });
 
 test('what was chosen never becomes another button', () => {
@@ -57,7 +61,7 @@ test('a button says what is wrong, else what Companion has on it where that is a
   assert.deepEqual(deviceSays(cue(), {}, null), {}, 'nobody has looked yet');
   assert.deepEqual(deviceSays(cue(), looks('Wide'), null), { shows: 'Wide' });
   assert.deepEqual(deviceSays(cue({}, 'Wide'), looks('Wide'), null), {});
-  assert.deepEqual(deviceSays(cue({ anyName: true }), looks('00:12'), null), { shows: '00:12' });
+  assert.deepEqual(deviceSays(cue({ anyName: true }), looks('00:12'), null), { shows: '00:12', alters: true });
   const word = (l) => deviceSays(cue(), l, null).warns?.word;
   assert.deepEqual([word(looks('Tight')), word(looks(null)), word(looks('Wide', true)), word({ [A]: { detail: 'It does not answer.' } })], ['Renamed', 'No button', 'Device fault', 'No Companion']);
   const scene = { label: 'Guests', source: 'control', control: { v: 1, kind: 'obs-scene', scene: 'Guests', transition: '' } };

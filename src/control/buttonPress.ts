@@ -79,8 +79,9 @@ export interface DeviceFacts extends CommonFacts {
   mark?: OscMark;
   /** Why its Take may do nothing, from the last look at Companion or OBS (deviceSays.ts). It stops no press. */
   warns?: { word: string; title: string; /** Companion presses its button all the same: that it went is said. */ goes?: true };
-  /** What Companion has on its button now, where that is not the cue's name. */
+  /** What Companion has on its button now, where that is not the cue's name. `alters`: it changes by itself. */
   shows?: string;
+  alters?: true;
 }
 
 /** Of a cue's own button. */
@@ -202,14 +203,14 @@ function folderState(f: FolderFacts, state: Say): ButtonState {
 
 const MARK_WORDS = { sent: 'Sent', refused: 'Not sent', uncertain: 'No reply', failed: 'Failed' } as const;
 
-function deviceState({ owed, mark, warns, shows }: DeviceFacts, state: Say): ButtonState {
+function deviceState({ owed, mark, warns, shows, alters }: DeviceFacts, state: Say): ButtonState {
   if (mark?.state === 'sending') return state(null, 'sending', 'Sending');
   if (owed) return state('out', 'owed', 'Out owed');
   const off = state('take', 'off', '');
   const over = mark?.which !== 'take' || mark.state === 'sent';
   if (warns && over && !(warns.goes && mark?.which === 'take')) return { ...off, under: { word: warns.word, title: warns.title } };
-  // Its press has been seen to go: what Companion has on it now, such as a clock, says more.
-  if (mark?.which !== 'take' || (shows && over && !warns && !mark.fresh)) return shows ? { ...off, under: { word: shows } } : off;
+  // Its press has been seen to go: what a clock says now says more.
+  if (mark?.which !== 'take' || (alters && over && !warns && !mark.fresh)) return shows ? { ...off, under: { word: shows } } : off;
   const said = state('take', 'sent', mark.state === 'sent' ? `Sent ${clockText(mark.at).slice(0, 5)}` : MARK_WORDS[mark.state]);
   return warns && over ? { ...said, under: { word: said.word, title: warns.title } } : said;
 }
