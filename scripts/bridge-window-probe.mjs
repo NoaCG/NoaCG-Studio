@@ -8,8 +8,9 @@ addEventListener('message',async e=>{if(e.source!==opener||!o.includes(e.origin)
  const r=await fetch('/echo',{method:'POST',body:JSON.stringify(e.data)});const t=await r.json();
  opener.postMessage({id:e.data.id,sent:e.data.sent,got,t,vis:document.visibilityState,focus:document.hasFocus()},e.origin)});
 const hi=()=>{for(const x of o)try{opener&&opener.postMessage({hi:++n,at:Date.now()},x)}catch(e){}};hi();setInterval(hi,1000);
-addEventListener('pagehide',()=>opener&&opener.postMessage({bye:1},o[0]));
-setInterval(()=>fetch('/note?closed='+(opener?opener.closed:'none')+'&vis='+document.visibilityState,{method:'POST'}),1000);
+
+const wk=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),1000)'])));wk.onmessage=()=>opener&&opener.postMessage({tick:Date.now(),vis:document.visibilityState,focus:document.hasFocus()},o[0]);
+addEventListener('message',e=>{const p=e.ports[0];if(!p)return;p.onmessage=m=>p.postMessage({pong:m.data});p.addEventListener('close',()=>fetch('/note?port-close-event',{method:'POST'}));});
 </script>`;
 let notes = [];
 createServer((q, s) => {
@@ -28,7 +29,7 @@ const step = async (name, run) => { try { say(name, await run()); } catch (e) { 
 await call('POST', `${S}/timeouts`, { script: 400_000 });
 const setup = () => js(() => {
   window.hi = []; window.bye = 0; window.open_ = {}; window.w = window.w || null;
-  addEventListener('message', (e) => { if (e.origin !== 'http://127.0.0.1:8899') return; if (e.data.hi) { window.hi.push([Date.now(), e.data.at]); window.w = e.source; } else if (e.data.bye) window.bye = Date.now(); else window.open_[e.data.id]?.({ ...e.data, back: Date.now() }); });
+  addEventListener('message', (e) => { if (e.origin !== 'http://127.0.0.1:8899') return; if (e.data.tick) { (window.ticks ||= []).push([Date.now(), e.data.tick, e.data.vis, e.data.focus]); window.w ||= e.source; } else if (e.data.hi) { window.hi.push([Date.now(), e.data.at]); window.w = e.source; } else if (e.data.bye) window.bye = Date.now(); else window.open_[e.data.id]?.({ ...e.data, back: Date.now() }); });
   const b = document.createElement('button'); b.id = 'go'; b.textContent = 'open'; b.style.cssText = 'position:fixed;top:0;left:0;z-index:99999;width:200px;height:60px';
   b.onclick = () => { window.w = window.open('http://127.0.0.1:8899/window', 'noacg-bridge', 'popup,width=380,height=220'); window.opened = !!window.w; }; document.body.append(b); return navigator.userAgent;
 });
@@ -49,19 +50,15 @@ await step('open without a press', () => js(() => { const x = window.open('http:
 const press = async () => { const el = Object.values(await call('POST', `${S}/element`, { using: 'css selector', value: '#go' }))[0]; await call('POST', `${S}/element/${el}/click`, {}); await wait(3000); return js(() => ({ opened: window.opened, hi: window.hi.length, closed: window.w?.closed })); };
 await step('open with a press', press);
 await step('handles', async () => (await handles()).length);
-await step('popup in front', () => run(15, 200));
-await call('POST', `${S}/window`, { handle: main });
-await step('page over the window', async () => { await call('POST', `${S}/window/rect`, { x: 0, y: 0, width: 1500, height: 1000 }); await js(() => window.focus()); return run(90, 500); });
 const other = (await handles()).find((h) => h !== main);
-await step('window minimised', async () => { await call('POST', `${S}/window`, { handle: other }); await call('POST', `${S}/window/minimize`, {}).catch((e) => say('minimise', e.message)); await call('POST', `${S}/window`, { handle: main }); return run(60, 500); });
-await step('after two quiet minutes', async () => { await wait(120_000); return run(3, 300); });
-await step('hello gaps in that time', () => js(() => window.hi.slice(-130).map((x, i, a) => i ? x[1] - a[i - 1][1] : 0).filter((g) => g > 1100)));
-await step('reload', async () => { await call('POST', `${S}/refresh`, {}); const t = Date.now(); await setup(); const r = await js(async () => { const s = Date.now(); while (!window.w && Date.now() - s < 40000) await new Promise((k) => setTimeout(k, 20)); return { found: !!window.w, ms: Date.now() - s }; }); return { ...r, since: Date.now() - t }; });
-await step('works after reload', () => run(3, 200));
-await step('another site and back', async () => { await call('POST', `${S}/url`, { url: 'https://github.com/about' }); await wait(4000); say('notes', notes.slice(-3)); await call('POST', `${S}/url`, { url: 'https://noacg.studio/docs.html' }); await setup(); const f = await js(async () => { const s = Date.now(); while (!window.w && Date.now() - s < 40000) await new Promise((k) => setTimeout(k, 20)); return { found: !!window.w, ms: Date.now() - s }; }); return f; });
-await step('open by name without a press', () => js(() => { const x = window.open('', 'noacg-bridge'); return { got: !!x, same: x === window.w }; }));
-await step('window closed', async () => { const h = (await handles()).find((x) => x !== main); await call('POST', `${S}/window`, { handle: h }); await call('DELETE', `${S}/window`); const at = Date.now(); await call('POST', `${S}/window`, { handle: main }); return js((t) => ({ closed: window.w.closed, byeAfter: window.bye ? window.bye - t : null }), at); });
-await step('open again', press);
-await step('page closed', async () => { await call('POST', `${S}/window`, { handle: main }); await call('DELETE', `${S}/window`); notes = []; await wait(6000); return notes.map((x) => x[1]); });
+const mini = async () => { await call('POST', `${S}/window`, { handle: other }); await call('POST', `${S}/window/minimize`, {}).catch((e) => say('minimise', e.message)); await call('POST', `${S}/window`, { handle: main }); };
+await step('minimise', mini);
+await step('worker ticks minimised', async () => { await js(() => { window.ticks = []; }); await wait(150_000); return js(() => { const g = window.ticks.map((x, i, a) => i ? x[1] - a[i - 1][1] : 0); return { n: g.length, max: Math.max(...g), last: window.ticks.at(-1) }; }); });
+await step('port', () => js(() => new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = (e) => ok(e.data); window.keep = c; window.w.postMessage({ id: 1 }, 'http://127.0.0.1:8899', [c.port2]); setTimeout(() => ok('silent'), 3000); c.port1.postMessage('ping'); })));
+notes = [];
+await step('reload', async () => { await call('POST', `${S}/refresh`, {}); await setup(); return js(async () => { window.w = null; const s = Date.now(); while (!window.w && Date.now() - s < 40000) await new Promise((k) => setTimeout(k, 20)); return { found: !!window.w, ms: Date.now() - s, state: window.ticks?.at(-1), pageFocus: document.hasFocus() }; }); });
+say('port close seen', notes.map((x) => x[1]));
+await step('by name', () => js(async () => { const x = window.open('', 'noacg-bridge'); const r = { got: !!x, same: x === window.w }; window.ticks = []; await new Promise((k) => setTimeout(k, 4000)); return { ...r, after: window.ticks.at(-1), pageFocus: document.hasFocus(), page: document.visibilityState }; }));
+await step('by name again after closing it', async () => { await call('POST', `${S}/window`, { handle: other }); await call('DELETE', `${S}/window`); await call('POST', `${S}/window`, { handle: main }); return js(async () => { const x = window.open('', 'noacg-bridge'); let at; try { at = x && x.location.href; } catch (e) { at = String(e); } if (x) x.close(); return { got: !!x, at }; }); });
 await call('DELETE', S).catch(() => undefined);
 process.exit(0);
