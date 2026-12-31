@@ -1,0 +1,56 @@
+# Rules for a dashboard page on a Stream Deck
+
+Step 3 in [the plan](spec.md), second half. High risk: a key on a Companion surface puts things on air. The wire is in [the panel protocol](../hardware-panel-control/protocol.md) §11, and everything it says about pairing, the lease, the order of presses and a repeated press id holds here.
+
+## What it is
+
+A page of the dashboard is laid on a Stream Deck once, key by key: "button 3 of Match". The page is then arranged in NoaCG only, and the keys follow. A key shows what its button shows, and a press of it is a press of that button, run by the page that answers the panel, whether that page has the dashboard open or not. The module decides nothing.
+
+## Rules
+
+**K1. A key is a place.** It holds the page's id and a number, counted in the page's reading order: the groups from the first, each from its first button. A page that was renamed or moved keeps its keys. A place with no button is dark, and so is every key of a page that was removed; a press of one says so and sends nothing.
+
+**K2. The page that is open on the deck.** A key may hold "the open page" in place of one page. Which one that is belongs to the connection in Companion and to nobody else: no turn on a deck turns the page of a screen. Two keys turn it, back and on, and they stop at the ends. A page that is removed leaves its neighbour open.
+
+**K3. What a key shows** comes from the page, as the button has it:
+
+| Button | Words | Lit |
+|---|---|---|
+| A cue, a folder | Its name, and its word when that is not "Off air" | Red on air. Amber while it is being sent or nobody can say. Its own colour else |
+| A figure | Its name and its figure, on two keys: plus on the button's own place, minus on a second key that says so | Its own colour |
+| Another control of a graphic | Its name | Green for the option that is on air |
+| A list | Its name and what waits; a press is its *Update* | Its own colour |
+
+Red stays for what is live. A key that the page would not run now has grey words.
+
+**K4. A press is for what the key showed.** The press names the button by its id and the version of the pages that its key was drawn from. The page compares that button then with that button now: what it points at, whether a press takes it or takes it off, which cue is on air there, its option and its step. Any difference sends nothing and says that the button changed. A button that only stands somewhere else now is the same button.
+
+**K5. A key that changed under the finger.** For half a second after a key has become another button, or its Take has become Out or the reverse, the module refuses it with "changed just now". So neither a page that is arranged during a show nor a second tap can press what nobody has read. Plus and minus count every press.
+
+**K6. What runs is the button's own.** The same functions as for a click: a direct Take, the cue's own Out, a folder's, the graphic's own action for a step where it has one, a figure that counts off air, a list's *Update*. The rundown's selection stays.
+
+- A cue that asks first is asked about on the page, and the key shows as refused with "Asks first: answer on the page".
+- A Take with our sample name in it goes, and the page says what aired, as with every panel key today.
+- A list that cannot be sure asks: the first press is refused with the question, the second one is the answer.
+- *Out* is never held back by a question.
+
+**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. One that is not known is never sent again.
+
+**K8. Older parts.** An older module ignores the pages and works as before. A newer module on an older page has no pages and says so. No key that exists changes. Nothing is stored in the show, and the database is not changed.
+
+**K9. Load.** The page works out what keys show only while a panel is answered here and the show has a dashboard, and never while a click is being handled. Only the pages that changed are sent.
+
+## Failure cases to test
+
+1. One press of a cue key takes it; a second within half a second is refused; a later one takes it off.
+2. A plus key pressed five times quickly: five points, on air and off air.
+3. The button is moved on the page between the drawing and the press: the button that the key showed is pressed, and the key then shows the new one. Within half a second after that, the key is refused.
+4. The cue goes on air by the rundown between the drawing and the press of its Take: nothing is sent.
+5. The same press sent twice by the network runs once.
+6. The dashboard is not open on the answering page: every kind of button works.
+7. A cue that asks first: nothing on air, the question on the page.
+8. The page is removed, and the dashboard is turned off: dark keys, nothing sent.
+9. A message with a change is lost: the next beat brings the whole pages, and a press from before is judged by what it showed.
+10. A folder that plays one by one, a graphic off air, a clip with the Bridge down: grey, refused with the page's own words.
+11. The operator page is moved to another computer: keys go on there, and a press from before the move sends nothing.
+12. An older module with a new page, and a new module with an older page.

@@ -97,6 +97,13 @@ export async function panelModule(code: string) {
       const settled = r.payload.outcome === 'ran' ? (await until(() => last('settled', (m) => m.id === id, from), `settled for ${id}`)).payload : null;
       return { outcome: r.payload.outcome as string, note: r.payload.note as string | undefined, id, settled };
     },
+    /** The newest page of the dashboard by this id, with the version its keys are drawn from (protocol §11.2). */
+    deckPage: (id: string, pred: (p: Json) => boolean = () => true, what = `page ${id}`) => until(() => {
+      const told = last('pages', (m) => (m.pages as Json[]).some((p) => p.id === id));
+      const page = (told?.payload.pages as Json[] | undefined)?.find((p) => p.id === id);
+      const seen = last('pages')?.payload;
+      return page && seen && (seen.order as string[]).includes(id) && pred(page) ? { page, seen: seen.pagesVer as number, order: seen.order as string[] } : undefined;
+    }, what),
     /** Milliseconds from the page sending each state to this client hearing it: the page stamps
      *  `at` as it sends, and both clocks are this machine's. */
     stateLags: () => heard.filter((m) => m.event === 'state' && typeof m.payload.at === 'number').map((m) => m.at - (m.payload.at as number)),

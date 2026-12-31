@@ -21,6 +21,7 @@ import {
   PressOrder,
   SnapshotRing,
   TAKE_CHANGED,
+  VersionRing,
   judgePress,
   readPress,
   rowsChanged,
@@ -40,10 +41,12 @@ import {
   judgeAction,
   readActionPress,
   wireActions,
+  type ActionPress,
   type PanelActions,
   type PanelOffer,
   type PressDone,
 } from './panelActions';
+import { DECK_PAGE, NO_DECK, deckChanged, isDeckPress, judgeDeck, wireDeck, type DeckOffer, type DeckPages } from './deckPages';
 
 // ── The page's calls ───────────────────────────────────────────────────────────────────────────
 
@@ -144,6 +147,9 @@ export interface PanelAnswer {
 /** The longest a panel Take holds its cue's later panel Takes when it never settles. */
 export const TAKE_GUARD_MAX_MS = RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS;
 
+/** How long a change of the pages waits for others before it goes to the panels. */
+const DECK_GAP_MS = 60;
+
 /** One call of `fn` on a timer a hidden tab cannot starve (./workerTicker.ts). */
 const afterUnstarved = workerTimeout;
 
@@ -193,6 +199,7 @@ interface HandedOn {
   ver: number;
   rowsVer: number;
   actionsVer?: number;
+  pagesVer?: number;
 }
 
 const handKey = (slug: string) => `noacg-panel-counts:${slug}`;
@@ -212,7 +219,7 @@ function handedOn(slug: string): HandedOn | null {
     pageSession().removeItem(handKey(slug));
     const counts = raw ? (JSON.parse(raw) as Partial<HandedOn>) : null;
     return counts && typeof counts.claim === 'number' && typeof counts.ver === 'number' && typeof counts.rowsVer === 'number'
-      ? { claim: counts.claim, ver: counts.ver, rowsVer: counts.rowsVer, ...(typeof counts.actionsVer === 'number' ? { actionsVer: counts.actionsVer } : {}) }
+      ? { claim: counts.claim, ver: counts.ver, rowsVer: counts.rowsVer, ...(typeof counts.actionsVer === 'number' ? { actionsVer: counts.actionsVer } : {}), ...(typeof counts.pagesVer === 'number' ? { pagesVer: counts.pagesVer } : {}) }
       : null;
   } catch {
     return null;
@@ -257,6 +264,8 @@ export function answerPanel(opts: {
    *  at every press; null on a page that runs none, which publishes an empty list so a panel drops
    *  what an earlier page offered, and refuses a press `not-here`. */
   actions?: () => PanelOffer | null;
+  /** The pages of the dashboard (control/deckPages.ts), read at publish and at every press; null where there are none. */
+  deck?: () => DeckOffer | null;
   /** Whether the database relays graphic actions, once known. */
   onRelay?: (relays: boolean) => void;
   onStatus: (status: AnswerStatus) => void;
@@ -271,6 +280,11 @@ export function answerPanel(opts: {
   /** The offer last published, and its JSON, which the next one is compared with. */
   let shownActions: PanelActions | null = null;
   let shownActionsJson = '';
+  /** The pages as last published, which count like the offer. */
+  const deckRing = new VersionRing<DeckPages>();
+  let pagesVer = 0;
+  let shownDeck: DeckPages | null = null;
+  let deckSoon: (() => void) | null = null;
   /** Whether `panel_press` relays graphic actions; null until asked. */
   let relays: boolean | null = null;
   let claim = 0;
@@ -322,10 +336,28 @@ export function answerPanel(opts: {
     } else if (!force) return;
     send('actions', wireActions(shownActions ?? next, { actionsVer, page, claim }));
   };
+  const deckNow = (): DeckPages => opts.deck?.()?.read() ?? NO_DECK;
+  /** Publish the pages that changed, or every page when `force` (protocol §11.2). */
+  const publishDeck = (force: boolean) => {
+    deckSoon?.();
+    deckSoon = null;
+    if (stopped || !claim) return;
+    const next = deckNow();
+    const base = pagesVer;
+    if (deckChanged(shownDeck, next)) deckRing.put(++pagesVer, next);
+    else if (!force) return;
+    const was = force ? null : shownDeck;
+    shownDeck = next;
+    for (const message of wireDeck(was, next, { pagesVer, base, page, claim })) send('pages', message);
+  };
+  /** A page of many buttons is worked out after what is being handled, once for all that changes meanwhile (K9). */
+  const deckLater = () => { if (opts.deck) deckSoon ??= afterUnstarved(DECK_GAP_MS, () => publishDeck(false)); };
   /** Publish the state (and the rows) when they changed, or always when `force`. */
   const publish = (force = false) => {
     if (stopped || !claim) return;
     publishActions(force);
+    if (force) publishDeck(true);
+    else deckLater();
     const snap = opts.snapshot();
     if (rowsChanged(shownRows, snap.rows) || force) {
       if (rowsChanged(shownRows, snap.rows)) rowsVer++;
@@ -366,6 +398,10 @@ export function answerPanel(opts: {
     const press = readActionPress(payload);
     const now = Date.now();
     if (!press || !admit(press, now)) return;
+    if (!('invalid' in press) && press.target.startsWith(DECK_PAGE)) {
+      const deck = opts.deck?.() ?? null, pages = deck?.read() ?? NO_DECK, drawn = deckRing.get(press.seen);
+      if (isDeckPress(press, pages, drawn)) return onDeckPress(press, deck, pages, drawn, now);
+    }
     const offer = opts.actions?.() ?? null;
     // The offer as it stands, read once for the judgement and the words.
     const current = actionsNow();
@@ -384,6 +420,11 @@ export function answerPanel(opts: {
     const report: PanelPressReport = { panel: press.panel.label, verb: ACTION_VERB, action: words, verdict, at: now };
     opts.onPress(report);
     if (!('run' in judged) || !offer) return;
+    settles(press, report, offer.act(judged.run));
+  };
+
+  /** Say what a press that ran came to, to the panel and in the page's own record. */
+  const settles = (press: { pressId: string; panel: { id: string } }, report: PanelPressReport, ran: Promise<PressDone>) => {
     const settle = (d: PressDone) => {
       if (!stopped) send('settled', { av: ACTIONS_PROTOCOL, id: press.pressId, panel: press.panel.id, outcome: d.outcome, ...(d.note ? { note: d.note } : {}) });
       // The page's own record says what it came to too, a refusal after the wait included.
@@ -391,7 +432,51 @@ export function answerPanel(opts: {
       // The press moved what the keys show.
       setTimeout(() => publish(), 0);
     };
-    offer.act(judged.run).then(settle, (err: unknown) => settle({ outcome: 'failed', note: (err as Error)?.message ?? 'failed' }));
+    ran.then(settle, (err: unknown) => settle({ outcome: 'failed', note: (err as Error)?.message ?? 'failed' }));
+  };
+
+  /** A press of a button of a page (protocol §11.3), as a graphic action is: judged, answered, run once, and settled. */
+  const onDeckPress = (press: ActionPress, deck: DeckOffer | null, pages: DeckPages, drawn: DeckPages | undefined, now: number) => {
+    const judged = judgeDeck(press, pages, drawn);
+    const run = 'run' in judged ? judged.run : null;
+    let verdict: PressVerdict = 'run' in judged ? { outcome: 'ran' } : { outcome: judged.refused, note: judged.note };
+    let ran: Promise<PressDone> | null = null;
+    if (run && deck) {
+      if (run.takes !== undefined && taking.has(run.takes)) verdict = TAKE_CHANGED;
+      else {
+        const did = deck.act(run);
+        if (typeof did === 'string') verdict = { outcome: 'not-allowed', note: did };
+        else {
+          ran = did;
+          if (run.takes !== undefined) guardTake(run.takes, shown?.live.includes(run.takes) ?? false, did);
+        }
+      }
+    }
+    answer(press, verdict, now);
+    const at = pages.pages.find((p) => p.id === press.target.slice(DECK_PAGE.length));
+    const button = pages.pages.flatMap((p) => p.buttons).find((b) => b.id === press.cap.slice(press.cap.indexOf(':') + 1));
+    const report: PanelPressReport = { panel: press.panel.label, verb: ACTION_VERB, action: [button?.name ?? 'A button', at && `on ${at.name}`].filter(Boolean).join(' '), verdict, at: now };
+    opts.onPress(report);
+    if (ran) settles(press, report, ran);
+    if (verdict.outcome === 'ran') setTimeout(() => publish(), 0);
+  };
+
+  /** While a panel's Take of this cue runs, another panel's Take of it is refused (`taking`). */
+  const guardTake = (id: string, live: boolean, took: Promise<unknown>) => {
+    const running = { live };
+    taking.set(id, running);
+    // Let go a draw gap after it settles, so the page draws what it came to first.
+    const release = () => {
+      if (taking.get(id) === running) taking.delete(id);
+    };
+    // A Take that never settles must not lock this cue's panel Takes until a reload: let go
+    // after the longest a press is ever owed an answer (graphicVerbs' own bound).
+    const bound = afterUnstarved(TAKE_GUARD_MAX_MS, release);
+    const settled = () => {
+      bound();
+      afterUnstarved(PRESS_DRAW_MS, release);
+    };
+    took.then(settled, settled);
   };
 
   const runPress = (payload: unknown) => {
@@ -412,22 +497,7 @@ export function answerPanel(opts: {
     if (verdict.outcome === 'ran') {
       const took = opts.run(press.verb, press.target);
       if (typeof took === 'string') verdict = { outcome: 'not-allowed', note: took };
-      else if (takes && took instanceof Promise) {
-        const running = { live: snap.live.includes(press.target) };
-        taking.set(press.target, running);
-        // Let go a draw gap after it settles, so the page draws what it came to first.
-        const release = () => {
-          if (taking.get(press.target) === running) taking.delete(press.target);
-        };
-        // A Take that never settles must not lock this cue's panel Takes until a reload: let go
-        // after the longest a press is ever owed an answer (graphicVerbs' own bound).
-        const bound = afterUnstarved(TAKE_GUARD_MAX_MS, release);
-        const settled = () => {
-          bound();
-          afterUnstarved(PRESS_DRAW_MS, release);
-        };
-        took.then(settled, settled);
-      }
+      else if (takes && took instanceof Promise) guardTake(press.target, snap.live.includes(press.target), took);
     }
     answer(press, verdict, now);
     opts.onPress({ panel: press.panel.label, verb: press.verb, verdict, at: now });
@@ -469,6 +539,7 @@ export function answerPanel(opts: {
     stopped = true;
     beat?.();
     order.stop();
+    deckSoon?.();
     void leave(pressChannel);
     void leave(feedChannel);
     opts.onStatus({ kind: 'replaced', by });
@@ -518,6 +589,7 @@ export function answerPanel(opts: {
     if (same) rowsVer = before.rowsVer;
     // The graphic actions count the same way, for the same reason.
     actionsVer = resumed(before?.actionsVer);
+    pagesVer = resumed(before?.pagesVer);
     // Where each panel's presses start, before the first of them can arrive (issue #2140).
     if (Array.isArray(answer.last_presses)) order.counted(answer.last_presses);
     const ch = sb.channel(answer.press_topic, { config: { private: true } });
@@ -572,8 +644,8 @@ export function answerPanel(opts: {
       }
     };
     beat = workerInterval(PANEL_BEAT_MS, () => {
-      // `actionsVer` too, so a panel that missed an offer asks again (an older module ignores it).
-      send('beat', { v: PANEL_PROTOCOL, page, claim, ver, rowsVer, actionsVer });
+      // `actionsVer` and `pagesVer` too, so a panel that missed an offer asks again (an older module ignores it).
+      send('beat', { v: PANEL_PROTOCOL, page, claim, ver, rowsVer, actionsVer, pagesVer });
       void renew();
       // Not answered yet (offline at the start): asked again on the beat.
       askRelay();
@@ -607,6 +679,7 @@ export function answerPanel(opts: {
     stopped = true;
     beat?.();
     order.stop();
+    deckSoon?.();
     window.removeEventListener('pagehide', onHide);
     if (release) releaseNow(claim);
     void leave(pressChannel);
@@ -614,7 +687,7 @@ export function answerPanel(opts: {
   };
   const onHide = () => {
     // Handed to the next document of this tab, which resumes the lease (L4) and its counts.
-    if (claim) handOn(opts.slug, { claim, ver, rowsVer, actionsVer });
+    if (claim) handOn(opts.slug, { claim, ver, rowsVer, actionsVer, pagesVer });
     stop(false);
   };
   window.addEventListener('pagehide', onHide);

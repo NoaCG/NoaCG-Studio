@@ -24,6 +24,7 @@ import {
   type CompanionHealth,
 } from '../../control/companionHealth';
 import type { PanelOffer } from '../../control/panelActions';
+import type { DeckOffer } from '../../control/deckPages';
 import { COMPANION_SETUP_URL, DOWNLOADS_COMPANION_URL } from '../../downloads/links';
 import { useModalGate } from '../spaceKey';
 import './panel.css';
@@ -66,6 +67,8 @@ export interface PanelAnswerState {
     note?: (text: string) => void,
     /** The graphic actions the page offers a panel and how it runs one (control/panelActions.ts). */
     actions?: PanelOffer,
+    /** The pages of its dashboard, for a panel's keys (control/deckPages.ts). */
+    deck?: DeckOffer | null,
   ) => void;
   /**
    * Publish now if what a key shows changed, for a change that does not re-render the page: the
@@ -122,6 +125,7 @@ export function usePanelAnswer(opts: {
   const run = useRef<(verb: PanelVerb, target: string) => string | undefined | Promise<unknown>>(() => undefined);
   const note = useRef<((text: string) => void) | undefined>(undefined);
   const actions = useRef<PanelOffer | undefined>(undefined);
+  const deck = useRef<DeckOffer | null>(null);
   const [oldRelay, setOldRelay] = useState(false);
   const answer = useRef<PanelAnswer | null>(null);
   const { slug, where, label, runs, auto } = opts;
@@ -196,6 +200,7 @@ export function usePanelAnswer(opts: {
       run: (verb, target) => run.current(verb, target),
       // A page that feeds no actions (the hosted control page) runs none.
       actions: () => actions.current ?? null,
+      deck: () => deck.current,
       onRelay: (relays) => setOldRelay(!relays),
       onStatus: (s) => {
         setStatus(s);
@@ -240,9 +245,10 @@ export function usePanelAnswer(opts: {
       setWant('move');
     }, []),
     refresh: useCallback(() => lookNow.current(), []),
-    feed: useCallback((snap: () => PanelSnapshot, dispatch: (verb: PanelVerb, target: string) => string | undefined | Promise<unknown>, write?: (text: string) => void, offered?: PanelOffer) => {
+    feed: useCallback((snap: () => PanelSnapshot, dispatch: (verb: PanelVerb, target: string) => string | undefined | Promise<unknown>, write?: (text: string) => void, offered?: PanelOffer, pages?: DeckOffer | null) => {
       note.current = write;
       actions.current = offered;
+      deck.current = pages ?? null;
       snapshot.current = snap;
       run.current = dispatch;
     }, []),

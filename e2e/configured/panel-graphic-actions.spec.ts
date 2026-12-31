@@ -25,6 +25,11 @@
 // fourth test: an imported score board, its controls pinned, hidden and renamed on the block, the
 // production reopened and the artwork reimported under the same name. The panel is offered the
 // arrangement, and its press of the renamed control reaches the same field on the live cue.
+//
+// A PAGE OF THE DASHBOARD ON A DECK (docs/work-specs/dashboard-pages/deck-rules.md, protocol.md §11), the last test: while the
+// page itself shows the rundown, its buttons are pressed by their ids: a cue on and off, a figure on and off air,
+// one that asks first, and what is refused because it changed since the key was drawn.
+// covers: src/control/deckPages.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -387,4 +392,78 @@ test('a panel press on a renamed control of a reimported score board reaches the
   await deck.close();
   await clearPublishedShows(page);
   await wipeMyGraphics(page);
+});
+
+test('a deck runs a page of the dashboard while the rundown is open: each button by its id, once, and nothing that changed since', async ({ page }) => {
+  test.setTimeout(150_000);
+  await publishTwoCues(page, `Deck pages ${Date.now()}`, GRAPHIC);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    const error = m.setDashboard(id, true).error ?? m.writeShowChange(id, (s) => {
+      const cue = (label: string) => s.cues!.find((c) => c.label === label)!.id;
+      const button = (id: string, kind: 'cue' | 'control', target: string, more = {}) => ({ id, kind, target, ...more });
+      return {
+        ...s,
+        cues: s.cues!.map((c) => (c.label === 'Ben' ? { ...c, askFirst: true as const } : c)),
+        dashboardPages: [{ id: 'match', name: 'Match', groups: [
+          { id: 'g1', name: '', size: 'N' as const, buttons: [button('anna', 'cue', cue('Anna')), button('ben', 'cue', cue('Ben'))] },
+          { id: 'g2', name: '', size: 'N' as const, buttons: [button('home', 'control', s.graphics[0].id, { control: 'step:f1', by: 2 }), button('goal', 'control', s.graphics[0].id, { control: 'event:goalA' })] },
+        ] }],
+      };
+    }).error;
+    if (error) throw new Error(error);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  });
+  await page.reload();
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2, { timeout: 20_000 });
+  await shutStatusPanel(page);
+  const deck = await pairPanel(page);
+  await answerPanel(page);
+  await page.getByTestId('panel-close').click();
+  await expect(page.getByTestId('dashboard')).toHaveCount(0);
+  await deck.hello();
+
+  type Key = { id: string; look: string; offer?: string; value?: string; refused?: string };
+  const key = (p: Json, id: string) => (p.buttons as Key[]).find((b) => b.id === id)!;
+  const drawn = (id: string, pred: (b: Key) => boolean, what: string) => deck.deckPage('match', (p) => pred(key(p, id)), what);
+  const push = (cap: string, seen: number, args?: Json, id?: string) => deck.action({ target: 'page:match', cap, instance: '', seen, ...(args ? { args } : {}), ...(id ? { id } : {}) });
+  const program = page.frameLocator('[data-testid="program-stage"] iframe').first();
+
+  const off = await drawn('anna', (b) => b.offer === 'take', 'Anna off air');
+  expect((off.page.buttons as Key[]).map((b) => b.id)).toEqual(['anna', 'ben', 'home', 'goal']);
+  expect(key(off.page, 'goal').refused).toBe(`${GRAPHIC} is off air`);
+  expect(await push('event:goal', off.seen)).toMatchObject({ outcome: 'not-allowed', note: `${GRAPHIC} is off air` });
+
+  // One press takes it; the same key pressed again as it was drawn, and the same press again, do nothing.
+  const took = await push('event:anna', off.seen);
+  expect(took.settled).toMatchObject({ outcome: 'accepted' });
+  await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
+  const up = await drawn('anna', (b) => b.look === 'air', 'Anna on air');
+  expect(await push('event:anna', off.seen)).toMatchObject({ outcome: 'stale' });
+  expect((await push('event:anna', off.seen, undefined, took.id)).outcome).toBe('duplicate');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
+
+  // Five quick presses of plus count five times its step, and the graphic's own action once.
+  await expect(program.locator('#f1')).toHaveText(/^\d+$/, { timeout: 20_000 });
+  const base = Number(await program.locator('#f1').textContent());
+  const five = await Promise.all(Array.from({ length: 5 }, () => push('step:home', up.seen, { delta: 1 })));
+  expect(five.map((r) => r.outcome)).toEqual(Array(5).fill('ran'));
+  await expect(program.locator('#f1')).toHaveText(String(base + 10), { timeout: 20_000 });
+  const counted = await drawn('home', (b) => b.value === String(base + 10), 'the new figure');
+  expect((await push('event:goal', counted.seen)).settled).toMatchObject({ outcome: 'accepted' });
+  await expect(program.locator('#f1')).toHaveText(String(base + 11), { timeout: 20_000 });
+
+  // One that asks first is asked about on the page.
+  const asks = await drawn('ben', (b) => b.offer === 'take', 'Ben off air');
+  expect(await push('event:ben', asks.seen)).toMatchObject({ outcome: 'not-allowed', note: 'Asks first: answer on the page' });
+  await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
+
+  // Out by the same key. Two cues use the graphic, so its figure off air belongs to neither, and the key says so.
+  const now = await drawn('anna', (b) => b.offer === 'out', 'Anna offers Out');
+  expect((await push('event:anna', now.seen)).settled).toMatchObject({ outcome: 'accepted' });
+  const down = await drawn('anna', (b) => b.offer === 'take' && b.look === 'off', 'Anna off air again');
+  expect(key(down.page, 'home').refused, 'two cues use the graphic').toMatch(/Several cues use/);
+  await deck.close();
 });
