@@ -98,6 +98,15 @@ for (const [lang, safari] of [['en-US', ''], ['fi', ''], ['de', ''], ['en-US', S
         await expect(box, `${put} pasted over`).toHaveValue('52.3');
         await expect(note(p), put).toContainText(`${put} is not used`);
       }
+      // Composed text cannot be stopped on its way in, so it is answered once it stands.
+      const input = await p.context().newCDPSession(p);
+      for (const [text, used] of [['39.4', '39.4'], ['1.2.3', '52.3']]) {
+        await stands('52.3', all);
+        for (let n = 1; n <= text.length; n++) await input.send('Input.imeSetComposition', { text: text.slice(0, n), selectionStart: n, selectionEnd: n });
+        await input.send('Input.insertText', { text });
+        await expect(box, `${text} composed`).toHaveValue(used);
+        await expect(note(p), text).toHaveCount(used === text ? 0 : 1);
+      }
       await over('1,234');
       await expect(note(p)).toContainText('1,234 is not used');
       await expect(note(p)).toContainText('1234 or 1.234');
