@@ -386,7 +386,7 @@ import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
 import Dashboard, { type BoardHandle } from './Dashboard';
 import { useDashboard } from './useDashboard';
-import { buttonState, ownColor, type ButtonFacts, type ButtonOffer, type FolderFacts } from '../../control/buttonPress';
+import { ownColor, type ButtonFacts, type ButtonOffer, type FolderFacts } from '../../control/buttonPress';
 import { isBoardFolder, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
 import { editDashboardPages } from '../../model/shows';
@@ -403,7 +403,7 @@ import {
 import { createCueArmWire, type CueArmWire } from '../../control/cueArmWire';
 import { workerTimeout } from '../../control/workerTicker';
 import type { OwedTakes } from '../../control/failedSends';
-import { createFolderPlayout, takesInDoubt, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
+import { createFolderPlayout, ownOuts, takesInDoubt, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
 import { startCueArmEngine, writeArms, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
 import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type CueTypedForm, type CueTypedSwitch, type OwnReader } from './CueEditor';
@@ -7168,8 +7168,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
     if (!answered) askedPress(action, { folderId: folder.id });
     if (action === 'take') return takeFolder(folder);
-    const members = (rundown.members.get(folder.id) ?? []).filter((c) => !isControlCue(c) && buttonState(cueFacts(c.id, false)).offer === 'out');
-    return outFolder(folder, members.map((cue) => ({ cue, at: isServerCue(cue) ? serverMemberOf(cue)?.nameless : undefined, send: () => (isServerCue(cue) ? outServer(cue) : outGraphicCue(cue)) })));
+    return outFolder(folder, ownOuts(rundown.members.get(folder.id) ?? [], { facts: (id) => cueFacts(id, false), server: outServer, graphic: outGraphicCue }));
   };
   const pressBoard = async (cueId: string, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
     const folder = folders.find((f) => f.id === cueId);

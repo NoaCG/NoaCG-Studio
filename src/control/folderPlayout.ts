@@ -46,6 +46,7 @@ import { controlReadOnly, isControlCue, isGraphicCue, isServerCue } from '../mod
 import { hasOscOut } from './oscSend.ts';
 import { namesItem } from './serverState.ts';
 import { storePart, type StorePart } from './storePart.ts';
+import { buttonState, type ButtonFacts } from './buttonPress.ts';
 import { leftOnNote } from './liveControls.ts';
 import { notTakenNote } from './offOutputs.ts';
 import { slotAddress } from './playoutSlots.ts';
@@ -205,6 +206,18 @@ export interface OwnOut {
   at?: string;
   send: () => Promise<DockOutcome>;
 }
+
+/** The Outs that a folder's cues offer on their own buttons at a press, each with the verb that sends it. */
+export const ownOuts = (members: readonly ShowCue[], io: {
+  facts: (cueId: string) => ButtonFacts;
+  server: (cue: ShowCue) => Promise<DockOutcome>;
+  graphic: (cue: ShowCue) => Promise<DockOutcome>;
+}): OwnOut[] => members.flatMap((cue) => {
+  const facts = io.facts(cue.id);
+  // A device's Out message is the folder's to send.
+  if (facts.kind === 'device' || buttonState(facts).offer !== 'out') return [];
+  return facts.kind === 'server' ? [{ cue, at: facts.nameless, send: () => io.server(cue) }] : [{ cue, send: () => io.graphic(cue) }];
+});
 
 export interface FolderPlayout {
   /** Take a Play-through or All-together folder. What it came to is said already; `ok`: every cue went. */

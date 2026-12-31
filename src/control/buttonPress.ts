@@ -66,6 +66,8 @@ export interface ServerFacts extends CommonFacts, Omit<PinMember, 'taking'> {
   read: boolean;
   /** A Play through folder is running it: its Out takes that folder off. */
   folder?: string;
+  /** The place its file is on with no name (./serverMember.ts). */
+  nameless?: string;
 }
 
 /** A message to a device, or an OBS scene: never on air. */

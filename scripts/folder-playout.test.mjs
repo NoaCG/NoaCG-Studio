@@ -485,7 +485,7 @@ test('a folder lists every child\'s own outcome, and All together names the cues
 // wait is recorded in one ordered log and answered only when the test says so, so an answer can come
 // late, out of order, after Out or All out, or after the session's end.
 
-const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
+const { createFolderPlayout, ownOuts } = await import('../src/control/folderPlayout.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { serverTakesOut } = await import('../src/control/serverTakesOut.ts');
 
@@ -913,6 +913,24 @@ test('Out of a folder\'s button sends one Out for one graphic and one place, and
   assert.equal(came.ok, false);
   assert.match(came.note, /is still on 2-20/);
   assert.doesNotMatch(came.note, /still on 2-10/);
+});
+
+test('the own Outs of a folder are those its cues\' buttons offer, each by its own verb, a device\'s never', async () => {
+  const sent = [];
+  const verb = (name) => async (c) => (sent.push(`${name} ${c.id}`), { ok: true, note: '' });
+  const graphicUp = { kind: 'graphic', target: 'Bug', read: true, known: true, live: 'bug', heardUp: 'bug', next: 'bug', mayBeUp: true };
+  const facts = {
+    bug: graphicUp,
+    strap: { ...graphicUp, live: null, heardUp: null, next: null, mayBeUp: false },
+    vt: { kind: 'server', target: 'vt', up: true, known: true, read: true, held: 'unsure', nameless: '2-20' },
+    bed: { kind: 'server', target: 'bed', up: false, known: true, read: true },
+    light: { kind: 'device', target: 'light', owed: true },
+  };
+  const cues = [cue('vt', 'vt', 'A'), cue('bed', 'bed', 'A'), graphic('strap', 'A'), graphic('bug', 'A'), { id: 'light', source: 'control' }];
+  const outs = ownOuts(cues, { facts: (id) => ({ cueId: id, name: id, practice: false, refused: null, ...facts[id] }), server: verb('server'), graphic: verb('graphic') });
+  assert.deepEqual(outs.map((o) => [o.cue.id, o.at]), [['vt', '2-20'], ['bug', undefined]]);
+  for (const o of outs) await o.send();
+  assert.deepEqual(sent, ['server vt', 'graphic bug']);
 });
 
 test('a Play-through folder\'s miss ends with a Take of any cue in it', async () => {
