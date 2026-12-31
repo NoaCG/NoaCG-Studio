@@ -41,6 +41,8 @@ export interface LiveBlockView {
   out?: { live: boolean; press: () => void };
   actions: LiveActions;
   card: LiveCardFacts;
+  /** Its controls onto the dashboard, where the production has one and none of them is there yet. */
+  onBoard?: () => void;
   /** The card's own Plays (control/pinChips.ts), and their press. */
   plays?: { list: readonly CardPlay[]; press: (cueId: string) => void };
 }

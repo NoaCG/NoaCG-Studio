@@ -69,6 +69,36 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key:is(.is-owed, .is-missed), .pd-key:is(.is-owed, .is-missed):hover { background: #181d27; border-color: #cfd8e6; }
 .pd-key.said > i { text-decoration: underline; text-underline-offset: 2px; }
 .pd-key:is(.is-off, .is-sent).said { border-color: #cfd8e6; }
+/* A graphic's own controls (quick-rules.md). A figure stands between its two halves, each a whole press wide. */
+.pd-quick { font-family: inherit; }
+.pd-key > .pd-quick-says { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; justify-content: space-between; align-self: stretch; }
+.pd-quick-says > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pd-quick-says > i { font-style: normal; font-size: 12px; font-weight: 700; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-quick.is-idle .pd-quick-says { color: #a3adbd; }
+.pd-quick.is-button.refused { color: #a3adbd; }
+.pd-quick.is-on, .pd-quick.is-on:hover { border-color: #fff; }
+.pd-quick.said { border-color: #cfd8e6; }
+.pd-quick.is-figure { width: 232px; padding: 0; flex-direction: row; }
+.pd-quick.is-figure.pd-key-S { width: 178px; }
+.pd-quick.is-figure.pd-key-L { width: 344px; }
+.pd-quick.is-figure > button { flex: none; width: 56px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: rgba(255, 255, 255, 0.1); color: #f2f4f8; font-size: 24px; font-weight: 600; line-height: 1; touch-action: manipulation; }
+.pd-quick.is-figure > button:hover { background: rgba(255, 255, 255, 0.18); }
+.pd-quick.is-figure > button:active { background: rgba(255, 255, 255, 0.3); }
+.pd-quick.is-figure.pd-key-S > button { width: 44px; font-size: 20px; }
+.pd-quick.is-figure.pd-key-L > button { width: 88px; font-size: 36px; }
+.pd-key.is-figure > .pd-quick-says { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; align-items: center; text-align: center; padding: 3px 5px; font-size: 12px; }
+.pd-quick.is-figure .pd-quick-says > span { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-quick.is-figure .pd-quick-says > b { font-size: 24px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pd-quick.is-figure .pd-quick-says > b.small { font-size: 19px; }
+.pd-quick.is-figure .pd-quick-says > b.tiny { font-size: 14px; }
+.pd-quick.is-figure .pd-quick-says > i { font-size: 11px; line-height: 13px; }
+.pd-key.is-figure.pd-key-S > .pd-quick-says { grid-template: auto minmax(0, 1fr) / auto auto; gap: 0 6px; font-size: 11px; }
+.pd-quick.is-figure.pd-key-S .pd-quick-says > span { grid-column: 1 / -1; }
+.pd-quick.is-figure.pd-key-S .pd-quick-says > b { font-size: 18px; }
+.pd-quick.is-figure.pd-key-S .pd-quick-says > b.tiny { font-size: 13px; }
+.pd-key.is-figure.pd-key-L > .pd-quick-says { font-size: 16px; }
+.pd-quick.is-figure.pd-key-L .pd-quick-says > b { font-size: 40px; }
+.pd-quick.is-figure.pd-key-L .pd-quick-says > b.tiny { font-size: 22px; }
 .pd-board-empty { width: 100%; padding: 22px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--text-dim); font-size: 14px; }
 .pd-board-empty p { width: 100%; margin: 0; font-size: 16px; color: var(--text); }
 p.pd-board-empty { margin: 0; }
@@ -83,6 +113,7 @@ p.pd-board-empty { margin: 0; }
 .pd-drag-line, .pd-drag-name { position: fixed; left: 0; top: 0; z-index: var(--z-popover); pointer-events: none; }
 .pd-drag-line { width: 4px; margin-left: -2px; border-radius: 2px; background: var(--amber); }
 .pd-drag-name { max-width: 220px; padding: 7px 11px; border-radius: 7px; background: #e8ecf3; color: #0b0d11; font-size: 14px; font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-key-add { flex: none; min-width: 118px; min-height: 46px; background: none; border: 2px dashed #465064; color: var(--text-dim); font-size: 13px; }
 .pd-group-add { min-width: 140px; min-height: 90px; margin-top: 9px; background: none; border: 2px dashed #465064; color: var(--text-dim); }
 
 /* What stands over the rundown's column: Arrange, or the cue's text. */
@@ -99,6 +130,9 @@ p.pd-board-empty { margin: 0; }
 .pd-side-list button { display: flex; align-items: center; gap: 8px; text-align: left; }
 .pd-side-list button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-side-list button em { font-style: normal; color: var(--text-dim); white-space: nowrap; }
+.pd-side-graphic { display: grid; gap: 5px; margin-bottom: 8px; }
+.pd-side-graphic h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+.pd-side-graphic h3 span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-side-list p { margin: 4px 0; color: var(--text-dim); font-size: 13px; }
 
 /* The board in the place of the cue editor. Both stay mounted: turning to it, or folding the rundown
@@ -109,7 +143,8 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-folded] { grid-template-columns: minmax(0, 1fr); }
   .pd-body[data-folded] > :is(.pd-rail, .pd-rail-resizer) { display: none; }
   .pd-body[data-view='dashboard'] .pd-stagehead { padding: 8px 14px 6px; }
-  .pd-body[data-view='dashboard'] .pd-status-slot { height: 22px; }
+  /* The line that says what the preview overlaps stands over it. */
+  .pd-body[data-view='dashboard'] .pd-status-slot { height: 22px; margin-top: 10px; }
   /* A question (a delete, our sample name) takes the whole line while it stands: the note comes back after
      it, and no button of the board moves under a finger. */
   .pd-body[data-view='dashboard'] .pd-status-msgs:has(.pd-removal-ask) > p { display: none; }
@@ -119,6 +154,13 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-view='dashboard'] .pd-status-slot:not(:hover, :focus-visible) .pd-status-msgs p { -webkit-line-clamp: 1; line-clamp: 1; }
   .pd-body[data-view='dashboard'] :is(.pd-side, .pd-control-area) { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: var(--pd-rail-w, 380px); box-sizing: border-box; background: var(--bg); border-left: 1px solid var(--border); }
   .pd-body[data-view='dashboard'] .pd-control-area { padding-top: 12px; }
+}
+/* The bar over the board keeps its one line whatever is on air: a second one would move every button. */
+@media (min-width: 901px) and (max-width: 1365px) {
+  .pd-body[data-view='dashboard'] .pd-verb-take { min-width: 186px; }
+  .pd-body[data-view='dashboard'] .pd-verb-aside { flex: 1 1 0; min-width: 0; }
+  .pd-body[data-view='dashboard'] .pd-onair-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .pd-body[data-view='dashboard'] .pd-onair-line > :is(.pd-up-here-part, .pd-maybe-air) { display: inline; }
 }
 @media (max-width: 900px) {
   .pd-board { order: 2; min-height: 0; }

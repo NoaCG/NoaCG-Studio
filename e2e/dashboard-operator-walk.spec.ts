@@ -8,8 +8,8 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
-// covers: src/components/home/{Dashboard,DashboardArrange,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/control/{buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
+// covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
@@ -581,6 +581,14 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(page.getByTestId('dashboard-button')).toHaveCount(0);
   await page.getByTestId('dashboard-redo').click();
   await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
+  // It filled each graphic's own controls too. They have a walk of their own, and this one is about cues.
+  const groups = page.getByTestId('dashboard-group');
+  await expect(groups).toHaveCount(3);
+  for (const left of [2, 1]) {
+    await page.getByTestId('dashboard-group-name').last().click();
+    await page.getByTestId('arrange-remove-group').click();
+    await expect(groups).toHaveCount(left);
+  }
   await page.getByTestId('dashboard-arrange').click();
   await settle();
   await score1.click();
@@ -846,6 +854,137 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(quiz).toHaveAttribute('data-look', 'up');
   await quiz.click();
   await expect(quiz).toHaveAttribute('data-look', 'off');
+  expect(errors).toEqual([]);
+});
+
+// ── A GRAPHIC'S OWN CONTROLS AS BUTTONS (docs/work-specs/dashboard-pages/quick-rules.md) ──────────────
+
+test('a graphic\'s own controls run from the dashboard: a score counts off air and on, every press of it, and a choice, an action and Next press as on the card', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await page.goto('/app');
+  await dropSvg(page, QUIZ_SVG);
+  await intoProduction(page, 'Quiz board', 'Friday Quiz');
+  await settleDurableWrites(page);
+  await page.goto('/app');
+  await dropSvg(page, SCOREBUG_SVG);
+  await intoExistingProduction(page, 'Team score', 'Friday Quiz');
+  await settleDurableWrites(page);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+
+  const rows = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const group = (name: string) => page.getByTestId('dashboard-group').and(page.getByLabel(name, { exact: true }));
+  const cue = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const control = (label: string) => page.getByTestId('dashboard-control').filter({ has: page.getByText(label, { exact: true }) });
+  const figures = group('Team score').getByTestId('dashboard-figure');
+  const home = figures.first();
+  const plus = home.getByTestId('dashboard-plus');
+  const minus = home.getByTestId('dashboard-minus');
+  const cueText = (field: string) => page.evaluate(async (field) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows()[0].cues!.find((c) => c.label === 'Team score')!.values[field];
+  }, field);
+
+  // ── Off air: the figure that the next Take shows ──
+  await expect(home).toContainText('Off air');
+  const start = Number(await home.locator('b').textContent());
+  await shot(page, 'quick-1-off-air');
+  await plus.click();
+  await plus.click();
+  await minus.click();
+  await plus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 2));
+  expect(await rows.count(), 'counting off air sends nothing').toBe(0);
+  expect(await cueText('f1')).toBe(String(start + 2));
+  await control('Lock it in').click();
+  await expect(note).toContainText('Quiz board');
+  expect(await rows.count(), 'an action of a graphic that is off air sends nothing').toBe(0);
+
+  // ── On air: every press counts, also three quick ones ──
+  const toTop = () => page.getByTestId('dashboard-buttons').evaluate((el) => { el.scrollTop = 0; });
+  await toTop();
+  const stood = (await cue('Team score').boundingBox())!.y;
+  await cue('Team score').click();
+  await expect(score(page).getByText(String(start + 2), { exact: true }).first()).toBeVisible();
+  await expect(home).not.toContainText('Off air');
+  await plus.click({ clickCount: 3 });
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await expect(score(page).getByText(String(start + 5), { exact: true }).first()).toBeVisible();
+  // A finger that slides from plus to minus presses neither.
+  const [from, to] = [(await plus.boundingBox())!, (await minus.boundingBox())!];
+  await page.mouse.move(from.x + 10, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 10, to.y + 10);
+  await page.mouse.up();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+
+  // ── A choice, and the actions in their order ──
+  await cue('Quiz board').click();
+  await expect(control('Lock it in')).not.toHaveClass(/refused/);
+  await toTop();
+  expect((await cue('Team score').boundingBox())!.y, 'what is on air moves no button').toBe(stood);
+  await shot(page, 'quick-2-on-air');
+  const before = await rows.count();
+  await control('Lock it in').click();
+  await expect(quiz(page).locator('[data-noacg-role~="locked"]')).toHaveClass(/imported-design-on/);
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+
+  // ── Arrange: nothing counts, a step of its own, another use, and one step back each ──
+  await page.getByTestId('dashboard-arrange').click();
+  const tile = group('Team score').getByTestId('dashboard-control').first();
+  await tile.click();
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  await shot(page, 'quick-3-arrange');
+  await page.getByTestId('arrange-step').fill('3');
+  await page.getByTestId('arrange-step').press('Enter');
+  await page.getByTestId('arrange-back').click();
+  await group('Team score').getByTestId('dashboard-add-buttons').click();
+  await page.getByTestId('arrange-quick-part').click();
+  await shot(page, 'quick-4-list');
+  const count = () => page.getByTestId('dashboard-control').count();
+  const had = await count();
+  await page.getByTestId('arrange-add-quick').first().click();
+  expect(await count()).toBe(had + 1);
+  await page.getByTestId('dashboard-undo').click();
+  expect(await count()).toBe(had);
+  await page.getByTestId('arrange-add-all').last().click();
+  expect(await count()).toBeGreaterThan(had + 1);
+  await page.getByTestId('dashboard-undo').click();
+  await page.getByTestId('dashboard-arrange').click();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await plus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 8));
+  await expect(score(page).getByText(String(start + 8), { exact: true }).first()).toBeVisible();
+
+  // ── Taken off, it goes on counting for the next Take ──
+  await page.waitForTimeout(800);
+  await cue('Team score').click();
+  await expect(home).toContainText('Off air');
+  await minus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await shot(page, 'quick-5-after');
+
+  // ── From the live card, where none of its controls is on a page ──
+  await page.getByTestId('dashboard-arrange').click();
+  await group('Team score').getByTestId('dashboard-group-name').click();
+  await page.getByTestId('arrange-remove-group').click();
+  await expect(home).toHaveCount(0);
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('view-rundown').click();
+  await selectCue(page, 'Team score');
+  const card = page.locator('[data-testid="live-block"][data-graphic="Team score"]');
+  await expect(card.getByTestId('live-to-dashboard')).toBeVisible();
+  await shot(page, 'quick-6-card');
+  await card.getByTestId('live-to-dashboard').click();
+  await expect(note).toHaveText('✓ Team score is on the dashboard, Page 1.');
+  await expect(card.getByTestId('live-to-dashboard')).toHaveCount(0);
+  await page.getByTestId('view-dashboard').click();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
   expect(errors).toEqual([]);
 });
 
