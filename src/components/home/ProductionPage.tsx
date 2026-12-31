@@ -55,7 +55,7 @@ import {
   type ShowFolder,
 } from '../../model/shows';
 import { dataChangeCount } from '../../model/dataChanges';
-import { folderMode } from '../../model/showFolders';
+import { BUTTONS_FOLDER, folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
@@ -397,7 +397,8 @@ import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
 import { readDashboardView } from '../../model/dashboardView';
-import { editDashboardPages, setDashboard } from '../../model/shows';
+import { editDashboardPages, makeCueButtons, setDashboard, setOnlyPressed, takeBackDashboard } from '../../model/shows';
+import type { MadeStep, NewCue } from '../../model/buttonCue';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
@@ -427,6 +428,7 @@ import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
+import { cueHeldOnAir } from '../../control/madeCueAir';
 import { choiceBack, createListAsk, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -7465,6 +7467,51 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     void kept.then((failure) => failure && setNote(`The dashboard was not saved: ${failure}`));
     return { step, error: null };
   };
+  /** A Play through folder refused the cue of a button. */
+  const outsideButtons = (next: Show[]) => {
+    const folder = next.find((s) => s.id === show.id)?.folders?.find((f) => f.id === BUTTONS_FOLDER);
+    return folder ? `${folderName(folder)} plays through and cannot hold this cue, so it stands outside it.` : null;
+  };
+  /** A new button and its cue (new-button-rules.md N3). It is a step of Arrange, so the rundown's own earlier steps end here,
+   *  and nobody else changed anything: that is not said. */
+  const makeBoardCue = async (make: NewCue, place: (cueIds: readonly string[]) => PagesEdit) => {
+    if (!(await flushDraft())) return { step: null, error: 'The cue being typed was not saved.' };
+    const { kept, shows: next, step, error, loose } = keptWrite(() => makeCueButtons(show.id, make, place));
+    if (error) return { step: null, error };
+    setShows(next);
+    setRundownNote(null);
+    const failure = await kept;
+    // Refused by the browser's storage, it is taken off this page again: nothing was made.
+    if (failure) return { step: null, error: `The button was not saved: ${failure}` };
+    setNote(loose ? outsideButtons(next) : null);
+    return { step, error: null };
+  };
+  /** Why Undo leaves this cue in the rundown: what viewers see of it, or may. */
+  const boardCueHeld = (cueId: string): string | null => {
+    const cue = cuesRef.current.find((c) => c.id === cueId);
+    if (!cue) return null;
+    return cueHeldOnAir(cue, {
+      taking: takingCue(cueId) || takesUnderWay(oscMarks.part.get()).includes(cueId),
+      up: cueOnAirNow(cue),
+      heard: !hostedSlug || airKnown.current,
+      owesOut: folderPlayout.owedOuts.get().has(cueId),
+      server: serverPlayout.ownership.get(),
+    });
+  };
+  const takeBoardCueBack = async (last: MadeStep) => {
+    const none = { step: null, lost: false, stays: [] };
+    if (!(await flushDraft())) return { ...none, error: 'The cue being typed was not saved.' };
+    const { kept, shows: next, step, error, lost, stays, loose } = keptWrite(() => takeBackDashboard(show.id, last, boardCueHeld));
+    if (error) return { ...none, error };
+    dropDraft();
+    setShows(next);
+    setRundownNote(null);
+    // Refused by the browser's storage, it is as it was: the step stays, with the only copy of what was typed.
+    const failure = await kept;
+    if (failure) return { ...none, error: `The dashboard was not saved: ${failure}` };
+    setNote(loose ? outsideButtons(next) : null);
+    return { step, error: null, lost, stays };
+  };
   /** The colour somebody gave the cue or its graphic, never the one every cue has by its channel. */
   const boardColor = (cue: ShowCue) => {
     const color = accentColor(cue.accentColor) ?? accentColor(show.graphicColors?.[cue.sourceId]);
@@ -7485,6 +7532,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         quickOffers={quickOffers}
         note={setNote}
         edit={editDashboard}
+        makeCue={makeBoardCue}
+        takeBackMade={takeBoardCueBack}
+        servers={{ library: designLibrary, settings: playoutSettings, casparOn, vmixOn, vmixMediaReady, vmixMediaRev }}
+        onRemoveCue={(cueId) => { const cue = cues.find((c) => c.id === cueId); if (cue) void removeCue(cue); }}
         colorOf={boardColor}
         readOnly={!authoringAllowed}
         live={started && practised === null}
@@ -9099,6 +9150,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         removalAsks={removalAsks}
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
+        onOnlyPressed={(cueIds, on) => void writeRundown(() => setOnlyPressed(show.id, cueIds, on), 'Only when pressed')}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
         fillingRef={fillingRef}

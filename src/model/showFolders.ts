@@ -254,9 +254,15 @@ export function foldSelection<T extends FolderMember>(cues: readonly T[], ids: R
 // ── EACH WRITER'S CUE-ORDER STEP. ./shows.ts runs these inside its writes, and
 // scripts/show-folders.test.mjs pins that each keeps every folder whole. ──
 
-/** An append: at the end, in no folder, so it never lands inside one. */
+/** The folder that the cues made for a button go to (docs/work-specs/dashboard-pages/new-button-rules.md N4). One id, so
+ *  that two people who make their first at the same moment get one folder. */
+export const BUTTONS_FOLDER = 'buttons';
+
+/** An append: at the end, in no folder, so it never lands inside one; before the buttons' folder while that stands last. */
 export function appendCue<T extends FolderMember>(cues: readonly T[], cue: T): T[] {
-  return [...cues, withFolder(cue, undefined)];
+  let at = cues.length;
+  while (at > 0 && cues[at - 1].folderId === BUTTONS_FOLDER) at -= 1;
+  return [...cues.slice(0, at), withFolder(cue, undefined), ...cues.slice(at)];
 }
 
 /** Right after the cue `afterId`, in that cue's folder, so the folder's run goes on through it; at

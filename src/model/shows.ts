@@ -44,7 +44,8 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import type { DashboardPage } from './dashboardPages';
-import type { PagesEdit, PagesStep } from './dashboardEdit';
+import { takeBack, type PagesEdit, type PagesStep } from './dashboardEdit.ts';
+import { comingBack, putBackMade, takeOutMade, type CueStays, type MadeCues, type MadeStep, type NewCue } from './buttonCue.ts';
 import { uuid } from './id';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
@@ -64,6 +65,7 @@ import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup
 import { loadTeamShow, loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
 import {
   appendCue,
+  BUTTONS_FOLDER,
   folderMode,
   foldSelection,
   MAX_TOGETHER_DELAY_MS,
@@ -86,7 +88,7 @@ import {
 import { cutPlaceRefusal, copyClip, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { handOrderedMember, putHandOrdered } from './handOrdered.ts';
-import { onlyPressedMember } from './onlyPressed.ts';
+import { onlyPressed, onlyPressedMember } from './onlyPressed.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
@@ -1257,7 +1259,7 @@ export function addGraphicToShow(
       // A graphic an audience pick adds records its cue, so a retry after a failed stage fills it
       // (#2683, SavedGraphic.pickSeed).
       show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seeds[0].id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
-      show.cues = [...(show.cues ?? []), ...seeds];
+      for (const seed of seeds) show.cues = appendCue(show.cues ?? [], seed);
       cueId = seeds[0].id;
       if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
@@ -1364,7 +1366,7 @@ export function addSavedEntryCues(showId: string, sourceId: string, into?: strin
     if (!added.length) return false;
     const refused = into === undefined ? null : newCueIntoRefusal(show, added[0], into);
     if (refused) return refused;
-    show.cues = [...(show.cues ?? []), ...added];
+    for (const cue of added) show.cues = appendCue(show.cues ?? [], cue);
     cueIds = added.map((c) => c.id);
     if (into !== undefined) landCuesOfGraphicInto(show, added, into);
     return true;
@@ -1440,11 +1442,90 @@ export function editDashboardPages(showId: string, edit: PagesEdit): { shows: Sh
     if (!now) return DASHBOARD_CHANGED;
     if (JSON.stringify(now) === JSON.stringify(was)) return false;
     step = { was: structuredClone(was), now: structuredClone(now) };
-    if (now.length) show.dashboardPages = now;
-    else delete show.dashboardPages;
+    setPages(show, now);
     return true;
   });
   return { shows, error, step: error ? null : step };
+}
+const setPages = (show: Show, pages: Show['dashboardPages']) => {
+  if (pages?.length) show.dashboardPages = pages;
+  else delete show.dashboardPages;
+};
+
+/**
+ * NEW BUTTON (docs/work-specs/dashboard-pages/new-button-rules.md N2, N3): the cues `make` is of, marked *Only when pressed*,
+ * in the folder *Buttons*, and what `place` makes of them on the pages, all in one write or none. `loose`: the folder could
+ * not hold them, so they stand in none.
+ */
+export function makeCueButtons(showId: string, make: NewCue, place: (cueIds: readonly string[]) => PagesEdit): { shows: Show[]; error: string | null; step: MadeStep | null; loose: boolean } {
+  const ids = make.kind === 'items' ? make.items.map(() => uuid()) : [uuid()];
+  const refusal = make.kind === 'ograf' ? ografManifestRefusal(make.graphic.manifest) : null;
+  if (refusal) return { shows: loadShows(), error: refusal, step: null, loose: false };
+  const ograf = make.kind === 'ograf' ? ografCue(make.graphic, uuid(), ids[0]) : null;
+  const first = ograf && readEditable().find((s) => s.id === showId && !s.deleted);
+  const planned = ograf && first ? ograf.plan(first) : null;
+  let step: MadeStep | null = null;
+  let loose = false;
+  const { shows, error } = patchShowChecked(showId, (show) => {
+    const items = new Set(show.playoutItems?.map((i) => i.id));
+    if (make.kind === 'graphic') {
+      const added = putNewCue(show, ids[0], make.sourceId, undefined, undefined, undefined);
+      if (added !== true) return added || 'This graphic was removed.';
+    } else if (make.kind === 'control') {
+      show.cues = appendCue(show.cues ?? [], { id: ids[0], sourceId: '', source: 'control', label: make.label, values: {}, control: structuredClone(make.control) });
+    } else if (make.kind === 'items') {
+      make.items.forEach((item, i) => { show.cues = appendCue(show.cues ?? [], pickedCue(playoutItemEntry(show, item, make.output), ids[i])); });
+    } else ograf!.land(show, planned!);
+    for (const cue of show.cues ?? []) if (ids.includes(cue.id)) cue.onlyPressed = true;
+    if (!show.folders?.some((f) => f.id === BUTTONS_FOLDER)) show.folders = [...(show.folders ?? []), { id: BUTTONS_FOLDER, name: 'Buttons', mode: 'manual', empty: true }];
+    loose = placeRefusal(show, { cueIds: ids }, { into: BUTTONS_FOLDER }) !== null;
+    if (!loose) landNewCueInto(show, ids, BUTTONS_FOLDER);
+    const was = show.dashboardPages ?? [];
+    const now = place(ids)(was);
+    if (!now) return DASHBOARD_CHANGED;
+    step = { was: structuredClone(was), now: structuredClone(now), made: { cues: ids, items: (show.playoutItems ?? []).filter((i) => !items.has(i.id)).map((i) => i.id) } };
+    setPages(show, now);
+    return true;
+  }, false, undefined, planned ? typedBytes(planned.typed) : undefined, undefined, undefined, undefined, make.kind === 'control' ? new Map([[ids[0], JSON.stringify(make.control)]]) : undefined);
+  return { shows, error, step: error ? null : step, loose };
+}
+
+/**
+ * Take one step of Arrange back on the newest show, and with it the cues it made (N5): those that are on air (`held` says
+ * why) or that something else uses stay, and are named in `stays`. The step it answers with puts all of it back.
+ */
+export function takeBackDashboard(showId: string, last: MadeStep, held: (cueId: string) => string | null): { shows: Show[]; error: string | null; step: MadeStep | null; lost: boolean; stays: CueStays[]; loose: boolean } {
+  let step: MadeStep | null = null;
+  let loose = false;
+  let stays: CueStays[] = [];
+  const { made } = last;
+  const { edit, lost } = takeBack(last);
+  const saved = loadShows().find((s) => s.id === showId);
+  const back = saved && made ? comingBack(saved, made).map(({ cue }) => cue) : [];
+  const allowed = <T>(of: (cue: ShowCue) => unknown, as: (value: unknown) => T) => new Map(back.filter((c) => of(c) !== undefined).map((c) => [c.id, as(of(c))] as const));
+  const { shows, error } = patchShowChecked(showId, (show) => {
+    const was = show.dashboardPages ?? [];
+    const now = edit(was);
+    if (!now) return DASHBOARD_CHANGED;
+    setPages(show, now);
+    let after: MadeCues | undefined = made;
+    if (made?.gone) {
+      const done = putBackMade(show, made);
+      if (done.refused) return done.refused;
+      ({ loose } = done);
+      after = { cues: made.cues, items: made.items };
+      show.cues = [...settleFolders(show.cues ?? [], show.folders).cues];
+      pruneShowFolders(show);
+    } else if (made) {
+      const out = takeOutMade(show, made, held);
+      ({ stays } = out);
+      after = { ...made, gone: out.gone };
+      pruneShowFolders(show);
+    }
+    step = { was: structuredClone(was), now: structuredClone(now), ...(after ? { made: after } : {}) };
+    return !!after || JSON.stringify(now) !== JSON.stringify(was);
+  }, false, { cues: allowed((c) => c.selection, (v) => JSON.stringify(v)) }, allowed((c) => c.typed, (v): string | null => JSON.stringify(v)), undefined, undefined, undefined, allowed((c) => c.control, (v) => JSON.stringify(v)));
+  return { shows, error, step: error ? null : step, lost: lost(), stays, loose };
 }
 /** Add the dashboard to a production, or turn it off for everybody. Its pages stay either way. */
 export function setDashboard(showId: string, on: boolean): { shows: Show[]; error: string | null } {
@@ -1965,13 +2046,36 @@ function addControlCue(showId: string, label: string, control: ControlRecord, af
     const cue: ShowCue = { id, sourceId: '', source: 'control', label, values: {}, control: structuredClone(control) };
     const refused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
     if (refused) return refused;
-    show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
+    // The cue of a button that was made last is still the selected one: this one is not for a button.
+    const beside = show.cues?.find((c) => c.id === after)?.folderId === BUTTONS_FOLDER ? undefined : after;
+    show.cues = beside === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], beside, cue);
     if (into !== undefined) landNewCueInto(show, [id], into);
     cueId = id;
     return true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[id, JSON.stringify(control)]]));
   return { shows, cueId: error ? null : cueId, error };
 }
+
+/** What a new cue of each device starts as: its name and its message, from the show it goes to. */
+export const newControl: Record<'osc' | 'http' | 'midi' | 'companion' | 'obsScene', (show?: Pick<Show, 'oscDestinations' | 'cues'>) => { label: string; control: ControlRecord }> = {
+  osc: (show) => ({ label: 'OSC cue', control: emptyOscControl(show?.oscDestinations?.[0]?.id ?? '') }),
+  http: () => ({ label: 'HTTP cue', control: emptyHttpControl() }),
+  midi: () => ({ label: 'MIDI cue', control: emptyMidiControl() }),
+  companion: (show) => {
+    const addresses = (show?.cues ?? []).flatMap((c) => {
+      const control = shownControl(c.control);
+      return control?.kind === 'companion' ? [control.address] : [];
+    });
+    return { label: 'Companion cue', control: emptyCompanionControl(addresses[addresses.length - 1]) };
+  },
+  obsScene: (show) => {
+    const transitions = (show?.cues ?? []).flatMap((c) => {
+      const control = shownControl(c.control);
+      return control?.kind === 'obs-scene' ? [control.transition] : [];
+    });
+    return { label: 'OBS scene change', control: emptyObsSceneControl(transitions[transitions.length - 1]) };
+  },
+};
 
 /** Append an OSC cue (docs/work-specs/osc-control-cues/spec.md D2), sending to `destinationId`
  *  ('' while the production has none). */
@@ -1981,32 +2085,26 @@ export function addOscCue(showId: string, destinationId: string, after?: string,
 
 /** Append an HTTP cue (issue #3151): one request through NoaCG Bridge. */
 export function addHttpCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after, into);
+  return addControlCue(showId, newControl.http().label, newControl.http().control, after, into);
 }
 
 /** Append a MIDI cue (issue #3151): one message through NoaCG Bridge. */
 export function addMidiCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  return addControlCue(showId, 'MIDI cue', emptyMidiControl(), after, into);
+  return addControlCue(showId, newControl.midi().label, newControl.midi().control, after, into);
 }
 
 /** Append a Companion cue (docs/work-specs/companion-cues/spec.md D2), for the Companion the
  *  production's last such cue presses. */
 export function addCompanionCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  const addresses = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
-    const control = shownControl(c.control);
-    return control?.kind === 'companion' ? [control.address] : [];
-  });
-  return addControlCue(showId, 'Companion cue', emptyCompanionControl(addresses[addresses.length - 1]), after, into);
+  const { label, control } = newControl.companion(loadShows().find((s) => s.id === showId));
+  return addControlCue(showId, label, control, after, into);
 }
 
 /** Append an OBS scene cue (docs/work-specs/obs-scene-cues/spec.md D1), with the transition of the
  *  production's last such cue. */
 export function addObsSceneCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  const transitions = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
-    const control = shownControl(c.control);
-    return control?.kind === 'obs-scene' ? [control.transition] : [];
-  });
-  return addControlCue(showId, 'OBS scene change', emptyObsSceneControl(transitions[transitions.length - 1]), after, into);
+  const { label, control } = newControl.obsScene(loadShows().find((s) => s.id === showId));
+  return addControlCue(showId, label, control, after, into);
 }
 
 /** Move Companion: every cue of the production that presses a button of the Companion at `from` presses
@@ -2228,6 +2326,15 @@ export function fillWantedFile(
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, 'null']]));
 }
 
+/** A picked item's new cue. */
+const pickedCue = (entry: PlayoutItem, id: string): ShowCue => ({
+  id,
+  sourceId: entry.id,
+  source: cueSourceOf(entry),
+  label: entry.name.split('/').pop() || entry.name,
+  values: seedPlayoutValues(entry),
+});
+
 /** Append a picker batch in one production edit, reusing each file's stable pool entry. `into` puts
  *  the batch's cues last in that folder, the one held, in the batch's order (#3398); a batch any of
  *  whose cues a drop there would refuse is refused whole, with that drop's sentence. */
@@ -2240,15 +2347,8 @@ export function addPlayoutItems(
   const { shows, error } = patchShowChecked(showId, (show) => {
     if (!batch.length) return false;
     for (const item of batch) {
-      const entry = playoutItemEntry(show, item, output);
-      const cue: ShowCue = {
-        id: uuid(),
-        sourceId: entry.id,
-        source: cueSourceOf(entry),
-        label: entry.name.split('/').pop() || entry.name,
-        values: seedPlayoutValues(entry),
-      };
-      show.cues = [...(show.cues ?? []), cue];
+      const cue = pickedCue(playoutItemEntry(show, item, output), uuid());
+      show.cues = appendCue(show.cues ?? [], cue);
       cueIds.push(cue.id);
     }
     if (into !== undefined) {
@@ -2274,10 +2374,29 @@ function patchOgraf(showId: string, plan: (show: Show) => OgrafEdit | string | n
   const planned = first ? plan(first) : null;
   if (!planned) return { shows: loadShows(), error: null };
   if (typeof planned === 'string') return { shows: loadShows(), error: planned };
-  const bytes = new Map([...planned.typed].map(([id, typed]) => [id, typed && JSON.stringify(typed)] as const));
-  const { shows, error } = patchShowChecked(showId, (show) => land(show, planned) ?? true, false, undefined, bytes);
+  const { shows, error } = patchShowChecked(showId, (show) => land(show, planned) ?? true, false, undefined, typedBytes(planned.typed));
   return { shows: error ? loadShows() : shows, error };
 }
+
+/** An OGraf server's graphic with one new cue, planned on the stored show and then landed in its write. */
+const ografCue = (graphic: { id: string; name?: string; manifest: OgrafItemData['manifest']; place?: OgrafPlace }, itemId: string, cueId: string) => ({
+  plan: (show: Show): OgrafEdit => {
+    const there = show.playoutItems?.find((i) => isOgrafItem(i) && i.name === graphic.id);
+    const item: PlayoutItem = there
+      ? { ...there, ograf: { ...there.ograf, manifest: graphic.manifest } }
+      : { id: itemId, adapter: 'ograf', kind: 'template', name: graphic.id, layer: OGRAF_NO_LAYER, ograf: { ...graphic.place, manifest: graphic.manifest } };
+    const typed = there ? carriedCues(show, item, there) : new Map<string, TypedValues | null>();
+    return { item, typed: typed.set(cueId, ografStartValues(item)) };
+  },
+  land: (show: Show, { item, typed }: OgrafEdit): void => {
+    const items = show.playoutItems ?? [];
+    show.playoutItems = items.some((i) => i.id === item.id) ? items.map((i) => (i.id === item.id ? item : i)) : [...items, item];
+    show.cues = appendCue(show.cues ?? [], { id: cueId, sourceId: item.id, source: 'ograf', label: graphic.name?.trim() || graphic.id, values: {} });
+    landTyped(show, typed);
+  },
+});
+/** The typed writer's allowance for it. */
+const typedBytes = (typed: OgrafEdit['typed']) => new Map([...typed].map(([id, values]) => [id, values && JSON.stringify(values)] as const));
 
 /**
  * A GRAPHIC ON THE STUDIO'S OGRAF SERVER, put in the rundown with one cue on it
@@ -2292,20 +2411,10 @@ export function addOgrafGraphic(
 ): { shows: Show[]; cueId: string | null; error: string | null } {
   const refusal = ografManifestRefusal(graphic.manifest);
   if (refusal) return { shows: loadShows(), cueId: null, error: refusal };
-  const itemId = uuid();
   const cueId = uuid();
-  const done = patchOgraf(showId, (show) => {
-    const there = show.playoutItems?.find((i) => isOgrafItem(i) && i.name === graphic.id);
-    const item: PlayoutItem = there
-      ? { ...there, ograf: { ...there.ograf, manifest: graphic.manifest } }
-      : { id: itemId, adapter: 'ograf', kind: 'template', name: graphic.id, layer: OGRAF_NO_LAYER, ograf: { ...graphic.place, manifest: graphic.manifest } };
-    const typed = there ? carriedCues(show, item, there) : new Map<string, TypedValues | null>();
-    return { item, typed: typed.set(cueId, ografStartValues(item)) };
-  }, (show, { item, typed }) => {
-    const items = show.playoutItems ?? [];
-    show.playoutItems = items.some((i) => i.id === item.id) ? items.map((i) => (i.id === item.id ? item : i)) : [...items, item];
-    show.cues = [...(show.cues ?? []), { id: cueId, sourceId: item.id, source: 'ograf', label: graphic.name?.trim() || graphic.id, values: {} }];
-    landTyped(show, typed);
+  const { plan, land } = ografCue(graphic, uuid(), cueId);
+  const done = patchOgraf(showId, plan, (show, edit) => {
+    land(show, edit);
     if (into === undefined) return null;
     const refused = placeRefusal(show, { cueIds: [cueId] }, { into });
     if (refused) return refused === PLACE_GONE ? FOLDER_GONE : refused;
@@ -2860,6 +2969,24 @@ export function setShowSelections(
     for (const [id, selection] of selections) show.cues!.find((c) => c.id === id)!.selection = structuredClone(selection);
     return true;
   }, true, { cues, collections: JSON.stringify(collections) });
+}
+
+/** Whether these cues stand outside the running order (./onlyPressed.ts). */
+export function setOnlyPressed(showId: string, cueIds: readonly string[], on: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const cues = (show.cues ?? []).filter((c) => cueIds.includes(c.id) && onlyPressed(c) !== on);
+    for (const cue of cues) {
+      if (on) cue.onlyPressed = true;
+      else delete cue.onlyPressed;
+    }
+    // Back in the order, a clip joins the run of its Play through folder, on the conditions of any that joins.
+    for (const cue of on ? [] : cues) {
+      if (folderMode(show.folders?.find((f) => f.id === cue.folderId) ?? { mode: 'manual' }) !== 'through') continue;
+      const refused = throughRefusal(cue, show.playoutItems ?? [], show.cues!.filter((c) => c !== cue && c.folderId === cue.folderId));
+      if (refused) return refused;
+    }
+    return cues.length > 0;
+  });
 }
 
 /** Set or clear a cue's shortcut (model/cueShortcuts.ts). A key another cue holds is refused,

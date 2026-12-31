@@ -15,15 +15,15 @@ Step 2 in [the plan](spec.md), after [Only when pressed](pressed-rules.md) has b
 **N4. The folder.**
 - Its id is always `buttons`, so two people who make their first button at the same moment get one folder. Its name can be changed. It is found by its id, never by its name.
 - It stands at the end of the rundown when it is made. A cue added to the rundown's end later goes before it while it still stands last (`appendCue`, the one place that knows it). It is only tidiness: the mark is what keeps these cues out of the order, so a tab from before that adds after it does no harm. It can be moved like any folder.
-- If it was set to Play through and cannot hold the new cue, the cue goes to the end, in no folder. The mark keeps it out of the order there too. The status line says where it went.
+- If it was set to Play through and cannot hold the new cue, the cue stands outside it, in no folder. The mark keeps it out of the order there too. The status line says so. A cue that *Redo* brings back is asked the same.
 - Known and harmless: a show imported from a file can get a second folder named Buttons, since a pack gives new ids. When one person removes the folder while another adds to it, the new cue stands loose and keeps its mark.
 
-**N5. Undo** in Arrange takes back the button and the cue, and *Redo* puts both back, with what was typed into the cue meanwhile. The cue stays, and the status line says so, when it is on air, may be on air, is on its way, or owes an Out, when another button (a list's too), a pin or a shortcut uses it, or when it is the last cue of a graphic or item that was in the show before the button was made: removing that would remove the graphic itself and its quick buttons. An item made with the button goes and comes back with it.
+**N5. Undo** in Arrange takes back the button and the cue, and *Redo* puts both back, with what was typed into the cue meanwhile. The cue stays, and the status line says so, when it is on air, may be on air, is on its way, or owes an Out, when another button (a list's too), a pin or a shortcut uses it, or when it is the last cue of a graphic or item that was in the show before the button was made: removing that would remove the graphic itself and its quick buttons. An item made with the button goes and comes back with it. While a layer of the show plays something that nobody can name, which is how a clip looks after NoaCG Bridge started again, a clip's cue may be on air. An *Undo* or *Redo* that fails changes nothing and can be pressed again.
 - Making a button is a step of Arrange's own Undo only. The rundown's earlier steps end there, with no note that somebody changed the rundown.
 
 **N6. Remove button** removes the button. If its cue is marked and no other button, pin or shortcut uses it, one line stays in the panel: "Its cue is still in the rundown" with *Remove cue*. Nothing is asked in a dialog, and nothing is removed by not answering. *Remove cue* is the rundown's own Remove, with its question when something may be on air. When it is the last cue of its graphic, the line names what goes with it: "Also removes Scorebug and its 6 buttons".
 
-**N7. The mark in the rundown.** A marked cue has a small sign on its row. The cue's menu has *Only when pressed* with a tick, for any cue. Taking the tick off puts it in the order where it stands.
+**N7. The mark in the rundown.** A marked cue has a small sign on its row. The cue's menu has *Only when pressed* with a tick, for any cue. Taking the tick off puts it in the order where it stands. In a folder that plays through it then joins the run, so a clip of another player or server is refused with the reason, as when it is dropped there.
 - Changing it while a timed end is counting towards the cue works at once (P2 of the pressed rules).
 
 **N8. An empty page** offers *Fill from the rundown*, *Quick buttons* (when the show has a graphic with controls) and *New button*.
@@ -58,7 +58,7 @@ Step 2 in [the plan](spec.md), after [Only when pressed](pressed-rules.md) has b
 
 **A4.** A downloaded control page has the hold on TAKE, Re-take, a pin's Play, Space and `R`, with the same line after a short press.
 
-**A5.** Reading comes before setting here too: the version with part N already reads the mark and holds, and part A, a release later, lets people set it. Otherwise a page left open from before would stop a stream on one tap.
+**A5.** Reading comes before setting here too: a landing of its own after part N reads the mark and holds, and part A, a release later, lets people set it. Otherwise a page left open from before would stop a stream on one tap.
 
 ## S. Shy
 

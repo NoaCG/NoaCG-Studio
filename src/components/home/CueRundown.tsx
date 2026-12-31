@@ -25,6 +25,7 @@ import {
 import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
 import { practised } from '../../model/practicePage';
+import { onlyPressed } from '../../model/onlyPressed';
 import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
@@ -48,9 +49,7 @@ import {
   channelLabel,
   channelOf,
   channelTitle,
-  defaultChannelFor,
   itemSlot,
-  loadPlayoutSettings,
   playoutConfigured,
   vmixPairing,
   slotAddress,
@@ -78,6 +77,7 @@ import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
+import { obsItems, serverItems } from './pickedItems';
 import { ArmedTag, RowAutoChip } from './CueTiming';
 import { armedNext, armStands, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
@@ -252,6 +252,7 @@ export default function CueRundown({
   removalAsks,
   newFolder,
   newEmptyFolder,
+  onOnlyPressed,
   duplicateCues,
   importSheet,
   fillFile,
@@ -404,6 +405,8 @@ export default function CueRundown({
   newFolder: (cueIds: readonly string[]) => Promise<void>;
   /** A folder with no cue yet, after every cue (#3382). */
   newEmptyFolder: () => Promise<boolean>;
+  /** Put cues outside the running order, or back in it (model/onlyPressed.ts). */
+  onOnlyPressed: (cueIds: readonly string[], on: boolean) => void;
   /** Copies of the selected cues right after the last of them, selected when they land. */
   duplicateCues: (cueIds: readonly string[]) => Promise<void>;
   /** Take the selected cues out of their folders. */
@@ -1069,9 +1072,7 @@ export default function CueRundown({
             onAdd={async (items) => {
               if (!authoring) return false;
               // Retain the server picker's kind-specific channel and safe default layer.
-              const settings = loadPlayoutSettings();
-              const chosen = items.map((item) => (vmixOn ? { ...item, adapter: 'vmix' as const } : { ...item, adapter: 'casparcg' as const, channel: defaultChannelFor(settings, item.kind) }));
-              const output = { channel: settings.channel, layer: settings.layer };
+              const { items: chosen, output } = serverItems(items, !!vmixOn);
               if (filling) {
                 if (chosen.length !== 1 || chosen[0].kind !== 'media') { setRundownNote('Choose one file.'); return false; }
                 if (!(await fillFile(filling, chosen[0], output))) return false;
@@ -1094,10 +1095,9 @@ export default function CueRundown({
             library={library}
             onAdd={async (items) => {
               if (!authoring) return false;
-              // The scene the list was read from: the source is one of its own.
               const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
                 show.id,
-                items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
+                obsItems(items),
                 { into: heldFolderId ?? undefined },
               ));
               setShows(next);
@@ -1403,6 +1403,9 @@ export default function CueRundown({
                 aria-current={isSelected ? 'true' : undefined}
               >
                 <strong>{view.label}</strong>
+                {onlyPressed(cue) && (
+                  <span className="pd-cue-mark" role="img" aria-label="Only when pressed" title="Only when pressed" data-testid="cue-only-pressed-sign">◉</span>
+                )}
                 {cue.hotkey && <kbd className="pd-cue-hotkey" title={verbWords('trigger-cue')}>{cueShortcutLabel(cue.hotkey)}</kbd>}
                 <span className="pd-cue-type" data-testid="cue-type-text">{kind.name}</span>
                 {alsoScenes.has(cue.id) && (
@@ -1713,6 +1716,23 @@ export default function CueRundown({
                         {also.has(f.id) ? '✓ ' : ''}Also in ▤ {folderName(f)}
                       </button>
                     ));
+                  })()}
+                  {(() => {
+                    const on = onlyPressed(cue);
+                    return (
+                      <button
+                        role="menuitemcheckbox"
+                        aria-checked={on}
+                        title="Next, timed ends and its folder pass it by. Its own Take, its button and its shortcut still take it."
+                        data-testid="cue-only-pressed"
+                        onClick={() => {
+                          setMenuRowId(null);
+                          onOnlyPressed(takesRange ? [...range] : [cue.id], !on);
+                        }}
+                      >
+                        {on ? '✓ ' : ''}Only when pressed
+                      </button>
+                    );
                   })()}
                   <button role="menuitem" data-testid="cue-shortcut" onClick={() => { setMenuRowId(null); setShortcutCue(cue.id); }}>Keyboard shortcut…</button>
                   <button

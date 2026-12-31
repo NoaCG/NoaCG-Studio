@@ -59,7 +59,7 @@ they would change cues nobody sees.
 
 - Offered while no page has a button. A group for each folder with its cues, in the rundown's order, then the other cues.
 - Only a cue that this version cannot read is left out, and the status line says how many. A folder that plays as one gets a button of its own, first in its group ([folder rules](folder-rules.md) F7).
-- If somebody else has put a button on a page meanwhile, it changes nothing and theirs shows. Two at the same moment make one page, `first`, and the merge keeps the saved one.
+- If somebody else has put a button on a page meanwhile, it changes nothing and theirs shows. Two at the same moment make one page, `first`: the merge keeps the saved one, and adds only buttons of what it has none for ([New button](new-button-rules.md) N3), which of two *Fills* is nothing.
 
 ## Failure cases of this step
 
