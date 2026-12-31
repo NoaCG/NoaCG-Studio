@@ -200,3 +200,5 @@
 /* The question before our sample name airs: last, where the note stands, so it moves no control (K5). */
 .live-dock .pd-sample-ask { position: static; flex-wrap: wrap; padding: 6px; font-size: 12px; }
 .live-dock .pd-sample-ask span { flex-basis: 100%; }
+.live-dock .live-dock-update { position: relative; }
+.live-dock .live-dock-update .pd-sample-ask { position: absolute; align-content: center; }
