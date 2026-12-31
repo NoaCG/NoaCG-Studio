@@ -521,6 +521,23 @@ test('a starting page removes no design that another tab stores meanwhile', asyn
   }
 });
 
+test('a production that does not read is whole again once the account brings it back', async () => {
+  const [a] = await withTwoDesigns();
+  takeOut(a);
+  await settled(a);
+  const whole = JSON.stringify(a.list()[0]), named = data.get(`${SHOWS}/x`);
+  // As an earlier build could leave it: it names a design that is not stored.
+  data.set(`${SHOWS}/x`, JSON.stringify({ ...JSON.parse(named), r: 'closing', g: [['x-g', 'gone'], ['x-2', 'gone']] }));
+  data.delete(`${SHOWS}/x/x-2`);
+  const next = await tab();
+  await quietly(next);
+  assert.equal(next.store.durableStoreHealth().unreadable, 1);
+  next.store.durable.setItem(SHOWS, next.store.writeHeld(SHOWS, [...next.list(), JSON.parse(whole)]));
+  await settled(next);
+  assert.deepEqual(await designs(), { ...DESIGNS, x: ['<b>x</b>'] });
+  assert.equal((await tab()).store.durableStoreHealth().unreadable, 0);
+});
+
 test('while a production does not read, no design is removed', async () => {
   const [a] = await withTwoDesigns();
   takeOut(a);
