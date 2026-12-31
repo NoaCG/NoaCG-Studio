@@ -1463,7 +1463,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (byHand) for (const g of peers) outPressed(s.folder ?? order, g);
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(p.newRun(graphic) ? { newRun: true } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
-    const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
+    const press = s.folder ?? order;
+    const handLands = () => {
+      if (byHand && press >= (handLanded.get(graphic)?.press ?? 0)) handLanded.set(graphic, { press, cue: cue.id });
+    };
+    // A Take with no answer whose row is heard later landed after all.
+    const lateTake = (g: string) => {
+      if (g === graphic) handLands();
+      captured.find((x) => x.g === g)?.c.late?.();
+    };
     const batches = withPeersOff(peers, take);
     const sending = sendWith(s, batches, label, false, undefined, undefined, waited || behindOthers || s.dropLate ? pressedAt : undefined, lateTake);
     if (waited) {
@@ -1476,7 +1484,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     const latest = lookStands(graphic);
     const sent = await sending;
-    if (byHand && (sent.ok ? reachedOutput(sent, graphic) : sent.landed) && (s.folder ?? order) >= (handLanded.get(graphic)?.press ?? 0)) handLanded.set(graphic, { press: s.folder ?? order, cue: cue.id });
+    if (sent.ok ? reachedOutput(sent, graphic) : sent.landed) handLands();
     if (!sent.ok) {
       // The Take's own call landed and a later one of only Outs did not (more graphics up on the layer
       // than one call takes): it is taken, and what may still be up beside it is named.
