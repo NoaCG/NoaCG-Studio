@@ -10,14 +10,15 @@ const STAYS = 8000;
 let gone = null;
 
 /** @param {{ kind: 'done'|'waiting'|'failed', title: string, body?: string }} news
- *  @param {() => void} [open] what a click on it does */
-export function tell({ kind, title, body }, open) {
+ *  @param {() => void} [open] what a click on it does @param {{ name: string, press: () => void }} [more] a button in it */
+export function tell({ kind, title, body }, open, more) {
   const box = by('news');
   const away = () => { clearTimeout(gone); if (box.matches(':popover-open')) box.hidePopover(); };
   away();
   const [how, path] = MARKS[kind];
   const words = [make('span', { class: how }, icon(path)), make('span', {}, title, body && make('small', {}, body))];
   box.replaceChildren(open ? make('button', { class: 'quiet', onclick: () => { away(); open(); } }, words) : make('div', { class: 'row' }, words),
+    ...(more ? [make('button', { onclick: () => { away(); more.press(); } }, more.name)] : []),
     make('button', { class: 'quiet', ariaLabel: 'Close', onclick: away }, '×'));
   // An open window such as Settings lets nothing outside it be pressed.
   ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(box);

@@ -4,6 +4,7 @@
 <title>NoaCG Creator</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="show.css">
+<link rel="stylesheet" href="room.css">
 <body>
 <header>
   <button id="home" class="quiet" title="All projects"><img src="icon.png" alt="" width="24" height="24">Projects</button>
@@ -12,11 +13,11 @@
   <button id="which" class="quiet" title="Rename or remove this graphic" hidden></button>
   <div id="others"></div>
   <span class="space"></span>
-  <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
-  <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
+  <button id="undo" class="quiet" aria-label="Undo"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg><span>Undo</span></button>
+  <button id="redo" class="quiet" aria-label="Redo"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg><span>Redo</span></button>
   <div id="drawing" hidden><span role="status"></span><button type="button">Stop</button></div>
-  <button id="help" class="quiet" title="Help" popovertarget="helps"><svg viewBox="0 0 16 16"><path d="M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM6.1 6.3a1.9 1.9 0 1 1 2.7 1.8c-.5.3-.8.6-.8 1.2M8 11.3v.1"/></svg><span>Help</span></button>
-  <button id="settings" class="quiet" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
+  <button id="help" class="quiet" aria-label="Help" title="Help" popovertarget="helps"><svg viewBox="0 0 16 16"><path d="M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM6.1 6.3a1.9 1.9 0 1 1 2.7 1.8c-.5.3-.8.6-.8 1.2M8 11.3v.1"/></svg><span>Help</span></button>
+  <button id="settings" class="quiet" aria-label="Settings" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
   <button id="tostudio" class="first" popovertarget="studio" hidden>Export</button>
 </header>
 <div id="notice" role="status" hidden></div>
@@ -46,14 +47,16 @@
     <form id="write">
       <div id="given" hidden></div>
       <div id="points" hidden></div>
+      <div id="look" class="row" role="radiogroup" aria-label="Look of the new graphic" hidden><span>Look:</span><button type="button" role="radio" id="newlook" title="It gets a design of its own">New look</button><button type="button" role="radio" id="likelook" title="It takes over the typeface, colors and movement"></button><select id="likewhich" aria-label="Like which graphic" hidden></select></div>
       <div id="three" class="row" role="group" aria-label="Who makes each version" hidden></div>
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
-      <div class="row">
+      <div class="row" id="presses">
+        <div class="chips">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
         <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and reasoning"></button>
         <button type="button" id="style" class="chip" popovertarget="styles" title="Look, motion and house rules"></button>
         <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
-        <span class="space"></span>
+        </div>
         <button type="button" id="transcribe" class="quiet" aria-label="Transcribe" title="Transcribe" hidden><svg viewBox="0 0 16 16"><path d="M8 1.8a2 2 0 0 0-2 2v3.7a2 2 0 0 0 4 0V3.8a2 2 0 0 0-2-2ZM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.3"/></svg></button>
         <button type="button" id="stop" aria-label="Stop" title="Stop" hidden><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></svg></button>
         <button id="send" class="first" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
@@ -66,8 +69,10 @@
   <div id="rules" popover></div>
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
-    <div class="row"><div id="state" hidden></div><span class="space"></span><div id="choice" class="row" role="group" aria-label="Choose graphics" hidden></div></div>
+    <div class="row"><div id="state" hidden></div><span class="space"></span><div id="choice" class="row" role="group" aria-label="Choose graphics" hidden></div><button type="button" id="large" class="quiet" aria-pressed="false" aria-label="Large picture" title="Large picture"><svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5 9.5 6.5M6.5 13.5h-4v-4M2.5 13.5l4-4"/></svg></button></div>
     <div id="strip"></div>
+    <div id="attention" role="group" aria-label="Needs you" hidden></div>
+    <div id="stage">
     <div id="room">
       <div id="picture"><div id="glass" hidden></div><div id="marks"></div><div id="box" hidden></div></div>
       <div id="ready" role="status" hidden></div>
@@ -79,7 +84,8 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><button type="button" id="tuneback" class="quiet" title="Everything here back to how it was made. Undo brings your changes back" disabled>Reset all</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
+    </div>
     <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="freshly" class="quiet" hidden>New chat</button><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
@@ -87,6 +93,7 @@
   <input id="called" aria-label="Name" maxlength="80">
   <button type="button" id="upright">Make one for upright video</button>
   <button type="button" id="showfolder">Show folder</button>
+  <button type="button" id="onlythis">Keep only this version</button>
   <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
 </form>
 <div id="studio" popover aria-label="Export">
@@ -109,7 +116,7 @@
       <div id="studioplan" aria-live="polite"></div>
       <button type="button" id="openstudio" hidden></button>
     </section>
-    <section data-place="asitcame" hidden><p id="asitwas"></p><p id="asittyped" hidden>What you typed below the picture is only for looking at it here. The file keeps its own words.</p><button type="button" class="first" id="asitcame">Save the file</button></section>
+    <section data-place="asitcame" hidden><p id="asitwas"></p><p id="asittyped" hidden>What you typed in the fields is only for looking at it here. The file keeps its own words.</p><button type="button" class="first" id="asitcame">Save the file</button></section>
     <section data-place="spx" hidden><p>A ready SPX project: the graphics as templates, and their cues as a rundown.</p><p>You get one ZIP. README.md in it says where its two folders go.</p><p id="spxbehind" class="dim" role="status"></p><button type="button" class="first" id="spx">Save for SPX</button></section>
     <section data-place="casparcg" hidden><p>HTML templates for a CasparCG server. GETTING-ON-AIR.md beside each says how to play it.</p><p class="zips">You get one ZIP, with a folder for each graphic.</p><p class="dim">Without the cues. To run cues on a CasparCG server, use NoaCG Playout with NoaCG Bridge.</p><button type="button" class="first" id="casparcg">Save for CasparCG</button></section>
     <section data-place="ograf" hidden><p>For DaVinci Resolve, and for playout programs that open the OGraf format.</p><p class="zips">You get one ZIP, with a folder for each graphic.</p><p class="dim">Without the cues: OGraf has no rundown.</p><button type="button" class="first" id="ograf">Save as OGraf</button></section>
@@ -137,6 +144,10 @@
   <button type="button" id="tolicences">Licences</button>
   <button type="button" id="toabout">About NoaCG Creator</button>
 </div>
+<dialog id="sure" class="small" aria-labelledby="surewhat">
+  <h2 id="surewhat"></h2><p id="surehow"></p>
+  <form method="dialog" class="row"><span class="space"></span><button id="surenot" value="" autofocus>Cancel</button><button id="sureyes" class="first" value="yes"></button></form>
+</dialog>
 <dialog id="keys" class="small" aria-label="Keys">
   <form method="dialog" class="row"><h2>Keys</h2><span class="space"></span><button class="quiet">Close</button></form>
   <dl></dl>
@@ -160,7 +171,7 @@
 <dialog id="privacy" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
   <h3>What leaves this computer</h3>
-  <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity, xAI for Grok. With OpenCode they go to the company behind the model that you choose there, or stay on this computer when the model runs here. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
+  <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity, xAI for Grok. With OpenCode they go to the company behind the model that you choose there, or stay on this computer when the model runs here. So do the files the agent reads, what you add to a message, and pictures of your graphics. Creator adds short notes, for example with the names of the graphics in the project, your house rules, or what was not finished in an earlier chat.</p>
   <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex, Antigravity, Grok and OpenCode can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. The agent’s own settings can allow it more.</p>
   <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <a href="https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>, <a href="https://x.ai/legal/privacy-policy">xAI</a>, <a href="https://opencode.ai/docs/zen#privacy">OpenCode’s own models</a>. Free models in OpenCode may use what you send to improve themselves.</p>
   <p>If you show a picture or text that Grok itself made, xAI asks for a visible “Created with Grok”. Read more: <a href="https://x.ai/legal/brand-guidelines">xAI’s brand guidelines</a>.</p>
@@ -169,8 +180,8 @@
   <p>You can also use your computer’s own dictation. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s, which can send it to Apple.</p>
   <p>Creator also fetches a few things from the internet, such as the news of a new version. The <a href="https://noacg.studio/privacy#creator">Privacy Policy</a> lists them all.</p>
   <h3>What stays on this computer</h3>
-  <p>Your graphics are ordinary files in the folder of the project. Creator keeps your chats, a message that you have not sent yet, the steps of undo, your settings and its sign-in to NoaCG Studio in a folder of its own. It collects no statistics.</p>
-  <p>Creator also keeps a short log there of its starts, its updates, its faults and when agents worked, for when you want to report a problem. It holds no messages, names or files of yours, and Creator never sends it.</p>
+  <p>Your graphics are ordinary files in the folder of the project. Creator keeps your chats, with the model and the level of reasoning that each answer used, a message that you have not sent yet, the steps of undo, your settings and its sign-in to NoaCG Studio in a folder of its own. It collects no statistics.</p>
+  <p>Creator also keeps a short log there of its starts, its updates, its faults and when agents worked, with their model and level of reasoning, for when you want to report a problem. It holds no messages, names or files of yours, and Creator never sends it.</p>
   <p>You sign in to an agent in the agent’s own program or in your browser, and to NoaCG Studio in your browser. You never type those passwords in Creator.</p>
   <p>Taking a project off the list deletes nothing. If you delete the folder of a project, its chat and undo stay in Creator’s folder. To remove those too, close Creator and delete that folder. This removes them for every project, together with your settings and the sign-in to NoaCG Studio. What is in NoaCG Studio or with the agent has to be deleted there.</p>
   <p><button type="button" id="datafolder">Show Creator’s folder</button></p>

@@ -119,6 +119,7 @@ async function zips() {
   const ograf = await saveAs('ograf.zip');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as ograf.zip")', { timeout: 90_000 });
+  assert.ok(await window.isVisible('#saved button:has-text("Show in folder")'));
   const pack = await JSZip.loadAsync(fs.readFileSync(ograf));
   const manifests = await Promise.all(Object.keys(pack.files).filter((name) => name.endsWith('.ograf.json')).map(async (file) => ({ ...JSON.parse(await pack.file(file).async('string')), file })));
   assert.deepEqual(manifests.map(({ file }) => path.basename(file)).sort(), ['Strap upright.ograf.json', 'clock.ograf.json', 'score.ograf.json', 'strap.ograf.json']);
