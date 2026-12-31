@@ -1090,6 +1090,7 @@ test('an election night: a district chosen from a list changes nothing on air un
   console.log(`list choice drawn in ${took.map(Math.round).join(', ')} ms`);
 
   // ── The choice is the cues’ own, so a reload keeps it ──
+  await settleDurableWrites(page);
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(list).toContainText('District 2405');

@@ -13,6 +13,7 @@ import { accentColor, readOutputSetup, type ProductionOutputSetup, type RundownC
 import { showFetch } from '../backend/practiceGuard';
 import type { AppliedAppearance } from './cueAdjust';
 import type { CountState } from '../model/countRecovery';
+import { isUnlinkedBasics } from '../model/poolIdentity';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
@@ -433,7 +434,8 @@ export function buildPanelSpec(show: Show, library: GraphicDoc[] = loadGraphics(
         .map((a) => ({ value: a.path, label: a.path })),
       entries: resolveSavedGraphicDoc(g, library)
         ? entriesForSavedGraphic(g, library).map((e) => ({ id: e.id, label: e.label, values: e.values }))
-        : publishedEntries.get(g.name) ?? [],
+        // A Basics graphic has none, and must not take those of a graphic that had its name before.
+        : isUnlinkedBasics(g) ? [] : publishedEntries.get(g.name) ?? [],
       dataRows: cueDataRows(
         fieldDescriptors(template.fields).map((d) => ({ key: d.key, label: d.label })),
         show.datasets ?? [],
@@ -873,7 +875,7 @@ async function smallPublishedRead(sb: NonNullable<Awaited<ReturnType<typeof getS
   const { data, error } = await readPublishedKeys(sb, show.id, ['scenes']);
   if (error) throw new Error(error.message);
   if (!data) return null;
-  const missing = show.graphics.filter((g) => !resolveSavedGraphicDoc(g, library)).map((g) => g.name);
+  const missing = show.graphics.filter((g) => !isUnlinkedBasics(g) && !resolveSavedGraphicDoc(g, library)).map((g) => g.name);
   const panel: unknown = missing.length ? await publishedPanelEntries(sb, show.id, missing) : [];
   return { ver: data.ver, scenes: data.scenes, panel };
 }

@@ -11,7 +11,7 @@ export const SAMPLE_PEOPLE: readonly string[] = [
   'Clara Reyes', 'Dan Whitehead', 'Daniel Reyes', 'David Okafor', 'Dr Idris Bello',
   'Dr Lina Maren · Glaciologist', 'DR MAYA SINGH', 'Dr. Ada Fenwick · Main Stage',
   'Dr. Amara Okafor', 'Dr. Farah Nasser', 'Dr. Leena Virtanen', 'Dr. Yuki Tanaka',
-  'Eleanor Whitfield', 'Elena Marchetti', 'Elena Park', 'H. Reistad', 'Hana Okafor', 'Hana Yilmaz',
+  'Eleanor Whitfield', 'Elena Marchetti', 'Elena Park', 'Ellen Ashworth', 'H. Reistad', 'Hana Okafor', 'Hana Yilmaz',
   'Ida Novak', 'Ines Carvalho', 'Ingrid Sørensen', 'Isabella Fontaine', 'JAKE MORRISON',
   'JANE SMITH', 'Joe Ferguson', 'JOHN DOE', 'JONAS', 'JORDAN LEE', 'Juho-Pekka Hiltunen',
   'Karim Haddad · Northgate Esports', 'Kenji Sato', 'Lena Varga', 'Leo Ek', 'Leo Martinez',
@@ -20,5 +20,5 @@ export const SAMPLE_PEOPLE: readonly string[] = [
   'Nora Grant', 'Nora Nova', 'NOVA', 'OKONKWO', 'PRIYA', 'Priya N.', 'Priya Raghavan',
   'Prof. Ama Boateng', 'Rae Morgan', 'RAY OKONKWO', 'Rev. Miriam Adeyemi', 'RIVERA', 'Rosa Mbeki',
   'Ruth Okonjo', 'S. Solberg', 'SAM', 'Samir Khan', 'Sofia Lindqvist', 'Sofia Rossi',
-  'Theo Marchetti', 'TOM ADEYEMI', 'Tomas Reid', 'Vera Lindholm', 'Vivian Laine',
+  'Theo Marchetti', 'TOM ADEYEMI', 'Tomas Lindqvist', 'Tomas Reid', 'Vera Lindholm', 'Vivian Laine',
 ];

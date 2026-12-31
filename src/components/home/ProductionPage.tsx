@@ -427,8 +427,7 @@ import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
-import { ASK_MS } from '../../control/quickPress';
-import { choiceBack, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
+import { choiceBack, createListAsk, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -2861,7 +2860,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** What this page last chose with each list of the dashboard (control/listButton.ts), and the question its Update asked. */
   const [listChoices] = useState(() => new Map<string, Choice>());
   const [sameRow] = useState((): SameRow => new Map());
-  const listAsked = useRef<{ what: string; at: number } | null>(null);
+  const [listAsk] = useState(createListAsk);
   const [sourceStatus] = useState(createSourceStatusStore);
   const [readerTab] = useState(() => `tab-${Math.random().toString(36).slice(2, 10)}`);
   const sourcesRef = useRef(show?.sources);
@@ -7380,12 +7379,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   /** A press of a list's Update. Where the page cannot be sure, the first one only asks (L4). */
   const updateList = async (b: DashboardButton): Promise<PressDone> => {
-    const { waits, question } = listState(...listNow.current(b), airKnown.current, listChoices.get(b.id));
-    const what = JSON.stringify([b.id, waits, question]);
-    const answered = listAsked.current?.what === what && performance.now() - listAsked.current.at < ASK_MS;
-    listAsked.current = question && !answered ? { what, at: performance.now() } : null;
-    if (question && !answered) return { outcome: 'refused', note: question, asks: true };
-    return verbs.updateTexts(waits);
+    const now = listState(...listNow.current(b), airKnown.current, listChoices.get(b.id));
+    const question = listAsk.press(b.id, now);
+    return question ? { outcome: 'refused', note: question, asks: true } : verbs.updateTexts(now.waits);
   };
   listNow.current = listFacts;
   const lists: BoardLists = {

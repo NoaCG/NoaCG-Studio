@@ -1,0 +1,10 @@
+.title { position: absolute; left: 120px; bottom: 150px; opacity: 0; }
+.title-box { width: fit-content; max-width: 1680px; }
+.title-top { padding: S(52) S(64) S(41); }
+.title-low { padding: S(28) S(64) S(24); }
+.title-mask { max-width: 1480px; }
+.title-name { font-size: T(150); font-weight: 700; line-height: 1.04; letter-spacing: -0.03em; padding-bottom: 0.06em; }
+.title-line { color: var(--text-dim); font-size: T(50); font-weight: 500; line-height: 1.24; }
+.title-logo { width: fit-content; background: var(--panel-bg); padding: S(26) S(64); }
+.title-logo img { height: S(110); max-width: S(760); }
+.title.is-bare .title-line { font-weight: 600; }

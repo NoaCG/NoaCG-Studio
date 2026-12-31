@@ -509,8 +509,9 @@ export interface GraphicVerbs {
   update: (sel: VerbSelection) => Promise<PressDone>;
   /** The Live dock's Update (./dockUpdate.ts): exactly these saved texts to the cue on air, and nothing else of it. */
   updateText: (sel: VerbSelection, texts: Readonly<Record<string, string>>) => Promise<PressDone>;
-  /** A dashboard list's Update: exactly these fields of these cues, in one send. */
-  updateTexts: (asked: readonly { graphic: string; cueId: string; label: string; texts: Readonly<Record<string, string>> }[]) => Promise<PressDone>;
+  /** A dashboard list's Update: exactly these `texts` of these cues, in one send, while the list's other fields
+   *  (`same`) still hold on air what their cue holds. */
+  updateTexts: (asked: readonly { graphic: string; cueId: string; label: string; texts: Readonly<Record<string, string>>; same: readonly string[] }[]) => Promise<PressDone>;
   /** A row was chosen into these fields of the cue: a figure of another page still held for them ends here. */
   cueChosen: (cueId: string, fields: readonly string[]) => void;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
@@ -1801,7 +1802,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /**
    * A LIST'S UPDATE (docs/work-specs/dashboard-pages/list-rules.md L4): the fields that differed at the press, of
    * every graphic, as partial updates in ONE send. At its turn a graphic that shows another cue is left out and
-   * named. A text that changed meanwhile stops all of them, since they could show different rows. A place, size or
+   * named. A text that changed meanwhile stops all of them, since they could show different rows, and so does a figure
+   * that was the same in both rows and was counted on air by the press before this one. A place, size or
    * style that waits goes on waiting: the texts go with the look that is on air.
    */
   const updateTexts: GraphicVerbs['updateTexts'] = async (asked) => {
@@ -1818,12 +1820,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const left = asked.filter((a) => !on.includes(a)).map((a) => a.label);
       const leftNote = left.length ? `${io.nameList(left)} ${left.length === 1 ? 'is no longer on air, so it was' : 'are no longer on air, so they were'} not updated.` : '';
       if (on.length === 0) return refused(leftNote);
-      const stands = on.every(({ graphic, cueId, texts }) => {
+      const stands = on.every(({ graphic, cueId, texts, same }) => {
         const cue = p.cueById?.(cueId);
         if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
         const others = new Set([...Object.keys(p.boundFields(graphic)), ...p.candidateFields(cue), ...p.airedCandidateFields(graphic)]);
         const { values } = p.cueView(cue);
-        return Object.entries(texts).every(([key, text]) => !others.has(key) && (values[key] ?? '') === text);
+        return Object.entries(texts).every(([key, text]) => !others.has(key) && (values[key] ?? '') === text)
+          && same.every((key) => (values[key] ?? '') === (baseOf(graphic, key, undefined) ?? ''));
       });
       if (!stands) return refused('The text changed while this waited. Press again.');
       const looks = session.air.get().looks;

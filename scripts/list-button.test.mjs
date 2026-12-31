@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { choiceBack, CUES_GONE, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE } = await import('../src/control/listButton.ts');
+const { choiceBack, createListAsk, CUES_GONE, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE } = await import('../src/control/listButton.ts');
 
 const row = (id, name, votes, turnout) => ({ id, values: { c1: name, c2: votes, c3: turnout } });
 const table = (rows, columns = ['Name', 'Votes', 'Turnout']) => ({ id: 't1', name: 'Districts', kind: 'generic', columns: columns.map((label, i) => ({ key: `c${i + 1}`, label })), rows });
@@ -76,7 +76,7 @@ test('without a column that names it, only a whole match is a choice', () => {
 
 test('what waits is only the list’s own fields that differ, of the cues on air', () => {
   const s = state([up('x', { ...south, f9: 'typed' }, { ...north, f9: 'old' }), up('y', south, south), cue('z', south)]);
-  assert.deepEqual(s.waits, [{ graphic: 'G-x', cueId: 'x', label: 'X', texts: { f0: 'South', f1: '90' } }]);
+  assert.deepEqual(s.waits, [{ graphic: 'G-x', cueId: 'x', label: 'X', texts: { f0: 'South', f1: '90' }, same: [] }]);
   assert.deepEqual([s.count, s.refused, s.question, [...s.air]], [1, null, null, ['a', 'b']]);
 });
 
@@ -223,4 +223,18 @@ test('Undo gives no cue the figure of a row it did not hold (third look, 3)', ()
   assert.deepEqual([...choiceBack(first, [votes('90', '90')])], [['v', { f1: '40' }]], 'sent, then taken back');
   const waited = { was: new Map([['x', { ...north, f1: '55' }]]), wrote: new Map([['x', south]]), aired: new Map([['x', north]]) };
   assert.deepEqual([...choiceBack(waited, [up('x', south, { ...north, f1: '41' })])], [['x', { ...north, f1: '55' }]]);
+});
+
+test('a question is answered by the same press within ten seconds, and by nothing else', () => {
+  const unsure = { waits: [{ graphic: 'G', cueId: 'x', label: 'X', texts: { f1: '40' }, same: ['f0'] }], question: 'Sure?' };
+  const ask = createListAsk();
+  assert.equal(ask.press('l1', unsure, 0), 'Sure?');
+  assert.equal(ask.press('l1', unsure, 9_999), null, 'the second press sends');
+  assert.equal(ask.press('l1', unsure, 10_000), 'Sure?', 'and the question is over with it');
+  assert.equal(ask.press('l1', unsure, 20_000), 'Sure?', 'ten seconds later it is asked again');
+  assert.equal(ask.press('l2', unsure, 20_001), 'Sure?', 'another list');
+  const other = { ...unsure, waits: [{ ...unsure.waits[0], texts: { f1: '41' } }] };
+  assert.equal(ask.press('l2', other, 20_002), 'Sure?', 'another figure');
+  assert.equal(ask.press('l2', { ...other, question: null }, 20_003), null, 'nothing is unsure');
+  assert.equal(ask.press('l2', other, 20_004), 'Sure?');
 });

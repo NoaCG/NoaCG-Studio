@@ -67,6 +67,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - It takes its turn after every press, Take and Out of this page on those graphics. Then it is looked at again for each:
   - its cue is still the one on air: it goes. If it is not, that one is left out, the others go, and the status line says "<cue> is no longer on air, so it was not updated.";
   - the cue's values are no longer those of the press: nothing is sent at all, since the graphics could show different rows, and it says "The text changed while this waited. Press again.";
+  - a field that was the same in both rows was counted on air by a press before this one: nothing is sent, with the same words. It would leave the new name with the old row's figure. The next press sends that figure too;
   - its place, size or style also waits: the texts go with the look that is on air now, and the look goes on waiting.
 - Each graphic is judged by itself in the answer: one that the output did not get is named and goes on waiting.
 - **The Live dock**, which offers changed texts of a cue on air after three seconds and leaves figures out, does not offer them while the cue stages another row and a figure of the list differs too: one press would air the new name with
