@@ -242,7 +242,13 @@ async function wayBack(place, css) {
   const { undo: before } = await view();
   // In a small window the list scrolls. Both rows are in sight for what follows.
   const below = window.locator('#rows [data-key="@y:box"]');
-  const pressed = async () => { await below.scrollIntoViewIfNeeded(); const at = await window.locator('#rows [data-key="@x:range"]').boundingBox(); return [at.x + at.width * 0.8, at.y + at.height / 2]; };
+  // Both are looked up in one go: the rows can be drawn anew between two questions.
+  const pressed = async () => (await window.waitForFunction(() => {
+    const [slider, box] = ['@x:range', '@y:box'].map((key) => document.querySelector(`#rows [data-key="${key}"]`));
+    box?.scrollIntoView({ block: 'nearest' });
+    const { left, top, width, height } = slider?.getBoundingClientRect() ?? {};
+    return box && width > 0 && [left + width * 0.8, top + height / 2];
+  })).jsonValue();
   await window.mouse.dblclick(...await pressed());
   await until(() => place.inputValue(), at);
   await until(async () => (await view()).undo, 'Position: as it was made');
@@ -530,7 +536,7 @@ async function smallWindows() {
   await until(async () => (await looks()).wide > 900 && (await looks()).wide < 970, true);
   await fits(380, false);
   // The same window on Windows, whose frame takes some of it.
-  await size(944, 581, 1);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).setContentSize(944, 581));
   await until(async () => (await looks()).high === 581 && (await looks()).wide === 944, true);
   await fits(380, false);
   await window.evaluate(() => { document.getElementById('which').textContent = 'A name that goes on and on, as names of graphics in a real show sometimes do'; });
