@@ -102,7 +102,7 @@ function harness() {
     return { settled: true, change: { before: at(base), after: at(name) } };
   }; };
   /** A goal of this page: the score is written into cue a outside the history's edits. */
-  const goal = (score, id = 'a') => hook.cuePress(id, { score }, () => {
+  const goal = (score, id = 'a') => hook.cuePress([{ cueId: id, values: { score } }], () => {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, score } } : c) }]);
     return shows;
   });
@@ -539,7 +539,7 @@ test('a goal that was not stored changes no step (#4592)', async () => {
   h.goal('0');
   assert.equal(await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue'), true);
   await h.hook.settle();
-  h.hook.cuePress('a', { score: '1' }, () => h.shows());
+  h.hook.cuePress([{ cueId: 'a', values: { score: '1' } }], () => h.shows());
   h.dataChanged();
   assert.equal(await h.hook.restore('undo'), true); assert.equal(held(h), 'A 0');
   assert.equal(told(h), 0);

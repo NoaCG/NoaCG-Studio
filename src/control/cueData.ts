@@ -1,7 +1,7 @@
 // LOADING A DATA ROW INTO A CUE - the binding, written ONCE.
 //
 // A production dataset (the Data workspace) fills a cue's fields by matching column LABELS to
-// field TITLES (model/shows.ts `datasetValuesForFields`). The matching around that call is not
+// field TITLES (`datasetValuesForFields`). The matching around that call is not
 // trivial - the A/B side gesture below - and it lived inline on the production page, which is
 // why the hosted control page had no data loading at all: there was nothing to reuse without
 // copying sixty lines of matching into a second surface, and a copied matcher is a matcher that
@@ -12,7 +12,30 @@
 // `buildPanelSpec`), which is the same contract its cues and entries already have - what is
 // published is what an operator can reach, and editing a dataset means republishing.
 
-import { datasetValuesForFields, type ShowDataset } from '../model/shows';
+import type { DatasetRow, ShowDataset } from '../model/shows';
+
+/**
+ * The BINDING: which of a template's fields a dataset row can fill, by matching column LABELS
+ * to field TITLES (trimmed, case-insensitive). Returns fieldId -> value for the matches only —
+ * unmatched columns are skipped, unmatched fields keep their cue values. Deterministic and
+ * fully visible (rename a column or a field title and the match changes with it); loading is
+ * always a deliberate operator action into a CUE, never a live wire to air.
+ */
+export function datasetValuesForFields(
+  dataset: ShowDataset,
+  row: DatasetRow,
+  fields: { key: string; label: string }[],
+): Record<string, string> {
+  const byLabel = new Map(dataset.columns.map((c) => [c.label.trim().toLowerCase(), c.key] as const));
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    const columnKey = byLabel.get(f.label.trim().toLowerCase());
+    if (columnKey === undefined) continue;
+    const v = row.values[columnKey];
+    if (v !== undefined) out[f.key] = v;
+  }
+  return out;
+}
 
 /** A row an operator can load into the edited cue, with its values already resolved. */
 export interface CueDataRow {

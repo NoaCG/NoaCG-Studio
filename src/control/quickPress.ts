@@ -13,6 +13,8 @@ import { TAKE_BOUNCE_MS } from './takeBounce.ts';
 
 /** How long a button says why its press came to nothing. */
 export const SAID_MS = 6000;
+/** How long a question stands: a second press within it is the answer (list-rules.md L4). */
+export const ASK_MS = 10_000;
 
 /** One pressable part of a button, as it is at this moment. */
 export interface QuickPart {
@@ -21,8 +23,8 @@ export interface QuickPart {
   name: string;
   /** What a press of it moves: a place in the shared data, or the cue on air there. Another one by the up sends nothing. */
   about: string | null;
-  /** What the button is set to besides its control: its step. Another one by the up sends nothing. */
-  set?: number;
+  /** What the button is set to besides its control: its step, or what a list has waiting. Another one by the up sends nothing. */
+  set?: number | string;
   /** Every press of it counts, however quick. */
   counts: boolean;
   /** Why a press would do nothing, or null. */
@@ -35,6 +37,8 @@ export interface QuickMark {
   /** What was live on the graphic at the press (`about`): the mark goes with it. */
   about: string | null;
   note?: string;
+  /** It asks for the same press again. */
+  asks?: true;
 }
 
 export interface QuickPressIo {
@@ -60,7 +64,7 @@ export interface QuickPresses {
 
 export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const marks = storePart<Readonly<Record<string, QuickMark>>>({});
-  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number } | null>();
+  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number | string } | null>();
   /** When a press of a control that is no step was last sent. */
   const sentAt = new Map<string, number>();
   /** Presses of a control still out, and the newest of them that got no answer, until a later one does. */
@@ -111,7 +115,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     if (note) io.note(note);
     // A press that was refused is said even when a later one of the control went.
     if (outcome === 'refused' || outcome === 'failed') {
-      return mark(key, { state: 'said', about, note: note || 'Not sent' }, SAID_MS);
+      return mark(key, { state: 'said', about, note: note || 'Not sent', ...(done.asks ? { asks: true } : {}) }, done.asks ? ASK_MS : SAID_MS);
     }
     if (left > 0 || marks.get()[key]?.state === 'said') return;
     if (doubt.has(key)) mark(key, { state: 'unknown', about }, UNCONFIRMED_MS);

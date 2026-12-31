@@ -26,6 +26,7 @@ import {
   publishedReaderStops,
   productionsContaining,
   updateShowCueChecked,
+  updateShowCuesChecked,
   playoutItemOf,
   productionPlayoutSystem,
   fillPlayoutItemFacts,
@@ -389,7 +390,7 @@ import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
-import Dashboard, { groupOfOffer, type BoardHandle } from './Dashboard';
+import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists } from './Dashboard';
 import { useDashboard } from './useDashboard';
 import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
@@ -425,6 +426,8 @@ import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
+import { ASK_MS } from '../../control/quickPress';
+import { choiceBack, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -1319,6 +1322,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const waitingMarks = useStorePart(markWaits.part);
   /** The newest drawing's facts of a graphic's own controls, for a press that waited. */
   const quickNow = useRef<(poolId: string) => QuickGraphic | undefined>(() => undefined);
+  /** A dashboard list's table, cues and side by the newest drawing. */
+  const listNow = useRef<ListFacts>(() => [undefined, [], undefined]);
   /** What the WIRE said was live when this page resolved the production - null until it seeded,
    *  and never written by anything this operator does. The boot recovery below is keyed on it. */
   const bootLive = usePacedPart(session.air, bootLiveOf);
@@ -2859,6 +2864,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // Pause at every read, so connecting a field or pausing needs no new reader.
   // The route keys this page by production (S4, #1566), so both live exactly as long as it does.
   const [clearedCues] = useState(clearedStore);
+  /** What this page last chose with each list of the dashboard (control/listButton.ts), and the question its Update asked. */
+  const [listChoices] = useState(() => new Map<string, Choice>());
+  const listAsked = useRef<{ what: string; at: number } | null>(null);
   const [sourceStatus] = useState(createSourceStatusStore);
   const [readerTab] = useState(() => `tab-${Math.random().toString(36).slice(2, 10)}`);
   const sourcesRef = useRef(show?.sources);
@@ -5209,7 +5217,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
     phoneWrote.current = phone;
-    history.cuePress(cueId, values, () => {
+    history.cuePress([{ cueId, values }], () => {
       setShows(updateShowCueChecked(id, cueId, { values }).shows);
     });
   };
@@ -5662,6 +5670,33 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** A cue as a record holds it, else as the newest render does, else as pressed. */
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
     record?.cues?.find((c) => c.id === taken.id) ?? cuesRef.current.find((c) => c.id === taken.id) ?? taken;
+  /** The fields of a graphic that a press on air moves (a goal, a plus). */
+  const figuresOf = (m: PoolMachine) => new Set([...liveNumbersOf(m.descriptors, m.buttons).map((d) => d.key), ...eventMoves(m.buttons, m)]);
+  /** One cue as a list of the dashboard reads it (control/listButton.ts). */
+  const listCue = (cue: ShowCue): ListCue | null => {
+    const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+    const m = graphic === null ? undefined : poolMachines.get(graphic);
+    if (graphic === null || !m) return null;
+    const air = session.air.get();
+    const live = air.liveCue[graphic] === cue.id;
+    const candidate = live ? (verbPage.current?.airedCandidateFields(graphic) ?? []) : [];
+    return {
+      id: cue.id,
+      label: cue.label,
+      graphic,
+      fields: m.descriptors,
+      others: { ...neverUnsent(graphic, cue), ...Object.fromEntries(candidate.map((f) => [f, 'candidate'])) },
+      figures: figuresOf(m),
+      typed: cue.typed !== undefined || (live && !!air.typedAired?.[graphic]),
+      values: cueDraft.view(cue).values,
+      live,
+      aired: live ? (air.aired[graphic] ?? null) : null,
+    };
+  };
+  const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));
+  const listStaged = (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined): string[] =>
+    (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) =>
+      stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id)));
   verbPage.current = {
     takeOut: takesOut.follow,
     tookOff: takesOut.off,
@@ -5792,6 +5827,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       else practice.pressed(cueId, values);
     },
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
+    stagedFields: listStaged,
     showCues: () => cuesRef.current,
     airKnown: () => airKnown.current,
     saveTyped: async (cueId) => {
@@ -5812,7 +5848,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         // Drawn at once: the next press and a Take read the cue as this page draws it.
         flushSync(() => {
           phoneWrote.current = phone;
-          history.cuePress(cueId, values, () => {
+          history.cuePress([{ cueId, values }], () => {
             const written = keptWrite(() => updateShowCueChecked(id, cueId, { values }));
             ({ kept, error } = written);
             if (!error) setShows(written.shows);
@@ -7287,6 +7323,77 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const sel = liveSelection(graphic, cuesRef.current, session.air.get().liveCue);
     return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button, limit);
   };
+  /** LISTS (docs/work-specs/dashboard-pages/list-rules.md): what one shows is control/listButton.ts, on these facts. */
+  const listFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) =>
+    [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
+  const stateOfList = (b: DashboardButton) => listState(...listFacts(b), airKnown.current, listChoices.get(b.id));
+  /** The same values into every cue of a list, in one write, drawn before anything else can be pressed. */
+  const fillCues = (values: ReadonlyMap<string, Record<string, string>>): boolean => {
+    let error: string | null = null;
+    flushSync(() => {
+      if (practised !== null) return values.forEach((own, cueId) => practice.pressed(cueId, own));
+      history.cuePress([...values].map(([cueId, own]) => ({ cueId, values: own })), () => {
+        const written = keptWrite(() => updateShowCuesChecked(show.id, values));
+        ({ error } = written);
+        if (error) return;
+        setShows(written.shows);
+        void written.kept.then((failure) => failure && setNote(`Chosen on this page, but not saved: ${failure}`));
+      }, true);
+    });
+    if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
+    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, Object.keys(own)); }
+    return true;
+  };
+  /** Why nothing can be chosen here now, said once. */
+  const listPaused = () => {
+    if (practised !== null || canAuthorAccount()) return false;
+    setNote('Editing is paused on this page, so nothing was chosen.');
+    return true;
+  };
+  const chooseRow = async (b: DashboardButton, rowId: string) => {
+    if (listPaused()) return;
+    // A practice keeps what is typed apart from what is pressed: the typing is saved first.
+    const typedIn = session.draft.get()?.cueId;
+    if (practised !== null && typedIn !== undefined && b.cues?.includes(typedIn)) await flushDraft();
+    const [table, own, side] = listNow.current(b);
+    const values = rowValues(table, own, side, rowId);
+    if (!values) return setNote(table ? 'This row was removed.' : TABLE_GONE);
+    const chosen: Choice = {
+      was: new Map(own.map((c) => [c.id, c.values])),
+      wrote: values,
+      aired: new Map(own.map((c) => [c.id, c.aired])),
+    };
+    const before = listChoices.get(b.id);
+    listChoices.set(b.id, chosen);
+    if (fillCues(values)) return;
+    if (before) listChoices.set(b.id, before);
+    else listChoices.delete(b.id);
+  };
+  const undoRow = (b: DashboardButton) => {
+    if (listPaused()) return;
+    const choice = listChoices.get(b.id), back = choiceBack(choice, listNow.current(b)[1]);
+    if (!choice || !back) return;
+    listChoices.delete(b.id);
+    if (!fillCues(back)) listChoices.set(b.id, choice);
+  };
+  /** A press of a list's Update. Where the page cannot be sure, the first one only asks (L4). */
+  const updateList = async (b: DashboardButton): Promise<PressDone> => {
+    const { waits, question } = listState(...listNow.current(b), airKnown.current, listChoices.get(b.id));
+    const what = JSON.stringify([b.id, waits, question]);
+    const answered = listAsked.current?.what === what && performance.now() - listAsked.current.at < ASK_MS;
+    listAsked.current = question && !answered ? { what, at: performance.now() } : null;
+    if (question && !answered) return { outcome: 'refused', note: question, asks: true };
+    return verbs.updateTexts(waits);
+  };
+  listNow.current = listFacts;
+  const lists: BoardLists = {
+    state: stateOfList,
+    update: updateList,
+    rows: (b, find) => { const [table, own, side] = listFacts(b); return table ? listRows(table, own, side, find) : { rows: [], more: 0 }; },
+    choose: (b, rowId) => void chooseRow(b, rowId),
+    undo: (b) => (choiceBack(listChoices.get(b.id), listFacts(b)[1]) ? () => undoRow(b) : null),
+    offers: () => listOffers(show.datasets ?? [], cues.flatMap((c) => listCue(c) ?? [])),
+  };
   /** Every graphic of the show that has a control to offer, for Arrange. */
   const quickOffers = () => show.graphics.flatMap((g) => {
     const quick = quickGraphic(g.id);
@@ -7376,6 +7483,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         send={pressBoard}
         quick={quickGraphic}
         runQuick={runQuick}
+        lists={lists}
         quickOffers={quickOffers}
         note={setNote}
         edit={editDashboard}
@@ -7622,9 +7730,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       if (!cue || !m || !aired || typedAired[graphic]) return [];
       const keys = new Set(fieldsUnsent(cue.values, aired, neverUnsent(graphic, cue)));
       const fields = m.descriptors.filter((d) => keys.has(d.key)).map((d) => ({ key: d.key, label: d.label, value: cue.values[d.key] }));
-      const figures = new Set([...liveNumbersOf(m.descriptors, m.buttons).map((d) => d.key), ...eventMoves(m.buttons, m)]);
+      const figures = figuresOf(m);
+      const staged = listStaged(cue, aired);
       const place = pressAsksOtherwise(adjustStateOf(cue), appliedLooks[graphic]);
-      return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place }];
+      return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place, row: staged.some((key) => figures.has(key) && keys.has(key)) }];
     });
     const offered = dockUpdates(waiting ?? [], airKnown.current);
     /** Nothing lost yet: the live channel has not joined for the first time, or the dock still asks if the show is published. */

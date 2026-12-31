@@ -99,6 +99,36 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key.is-figure.pd-key-L > .pd-quick-says { font-size: 16px; }
 .pd-quick.is-figure.pd-key-L .pd-quick-says > b { font-size: 40px; }
 .pd-quick.is-figure.pd-key-L .pd-quick-says > b.tiny { font-size: 22px; }
+/* A list (list-rules.md): the chosen row, which opens the rows, and its Update. */
+.pd-key.pd-list { width: 312px; padding: 0; flex-direction: row; }
+.pd-key.pd-list.pd-key-S { width: 244px; }
+.pd-key.pd-list.pd-key-L { width: 460px; }
+button.pd-key.pd-list { padding: 6px 9px; }
+.pd-list-open, .pd-list-send { min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; touch-action: manipulation; }
+.pd-list-open { flex: 1; min-width: 0; padding: 6px 9px; display: flex; text-align: left; }
+.pd-list-open:hover { background: rgba(255, 255, 255, 0.08); }
+.pd-list .pd-quick-says { min-width: 0; flex: 1; display: grid; align-content: space-between; font-size: 12px; }
+.pd-list .pd-quick-says > span { -webkit-line-clamp: 1; line-clamp: 1; color: #cfd8e6; font-weight: 500; }
+.pd-list .pd-quick-says > b { font-size: 16px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-list.pd-key-S .pd-quick-says > b { font-size: 14px; }
+.pd-list.pd-key-S .pd-quick-says > i { display: none; }
+.pd-list.pd-key-L .pd-quick-says { font-size: 16px; }
+.pd-list.pd-key-L .pd-quick-says > b { font-size: 26px; }
+.pd-list-send { flex: none; width: 88px; padding: 4px 6px; display: grid; justify-items: center; align-content: center; gap: 2px; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pd-list-send > b { font-size: 18px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.pd-list-send[data-mark] > b { font-size: 12px; line-height: 20px; }
+.pd-list-send:hover { background: rgba(255, 255, 255, 0.18); }
+.pd-list-send:active { background: rgba(255, 255, 255, 0.3); }
+.pd-list-send.refused { color: #a3adbd; }
+.pd-list-send.asks, .pd-list-send.asks:hover { background: #e8ecf3; color: #0b0d11; }
+.pd-list-top .pd-list-send { width: 100%; min-height: 52px; border-radius: 7px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 12px; font-size: 15px; }
+.pd-list-rows button { min-height: 44px; }
+.pd-list-rows button span { white-space: normal; }
+.pd-list-rows small { display: block; font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-list-rows button.is-air { box-shadow: inset 5px 0 0 #ef4444; }
+.pd-list-rows button em { color: inherit; font-size: 12px; font-weight: 700; }
+.pd-side-tick { display: flex; align-items: center; gap: 9px; min-height: 34px; color: var(--text); font-size: 14px; }
+.pd-side-tick input { width: 18px; min-height: 18px; margin: 0; }
 .pd-board-empty { width: 100%; padding: 22px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--text-dim); font-size: 14px; }
 .pd-board-empty p { width: 100%; margin: 0; font-size: 16px; color: var(--text); }
 p.pd-board-empty { margin: 0; }
