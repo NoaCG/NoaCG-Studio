@@ -31,7 +31,9 @@ Red stays for what is live, also when nobody answered the press that put it ther
 
 A double tap goes once, as on the board: a second press of the same button within 400 ms is dropped by the module without a word, so the key goes on saying what the first came to, and by the page if it still arrives. Plus and minus, and an action that counts, count every press.
 
-For a verb, what it is about is part of it too. One case is let through, since it is the point of the key: a cue key and *Take* right after it. For two seconds after a deck put a cue on PREVIEW, a *Take* key of the same deck that still names another cue is judged as naming that one, and the change of its words does not start the half second. Any other cue there sends nothing.
+For a verb, what it is about is part of it too. One case is let through, since it is the point of the key: a cue key and *Take* right after it. A press of *Take* says which cue it is for. For two seconds after a cue key of the same connection in Companion was pressed, that is the cue of that key, whatever *Take* still says and whatever came of the press; else it is the cue that *Take* names. With any other cue on PREVIEW the page sends nothing. So a cue key that was refused, or that arrives late, never makes the *Take* after it air the cue before. The change of words to the cue just pressed does not start the half second; the same change on *Out* or another verb does, and so does a *Take* that was grey and can go now.
+
+Two decks on one connection are one deck here, as in K2.
 
 **K6. What runs is the button's own.** The same functions as for a click: a direct Take, the cue's own Out, a folder's, the graphic's own action for a step where it has one, a figure that counts off air, a list's *Update*. The rundown's selection stays.
 
@@ -40,7 +42,7 @@ For a verb, what it is about is part of it too. One case is let through, since i
 - A list that cannot be sure asks: the first press is refused with the question, the second one is the answer. The question belongs to the panel that was asked, and a tap within a second of it only gets the question again.
 - *Out* is never held back by a question.
 
-**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. One that is not known is never sent again; the Take of a clip or of a device message that got no answer is one of those.
+**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. A verb is said to be done when its own send was answered, and *All out* when this page has nothing up that it takes off. One that is not known is never sent again; the Take of a clip or of a device message that got no answer is one of those.
 
 **K8. Older parts.** An older module ignores the pages and works as before. A newer module on an older page has no pages and says so. No key that exists changes. Nothing is stored in the show, and the database is not changed.
 
@@ -63,3 +65,5 @@ For a verb, what it is about is part of it too. One case is let through, since i
 13. A list moves to another row under the finger: refused.
 14. An older module with a new page, and a new module with an older page.
 15. A *Preview first* page: a cue key and *Take* sent together air that cue, somebody else's cue on PREVIEW sends nothing, and *Take* of what is up already takes nothing off.
+16. A cue key that the page refuses, that is lost or that somebody undoes, and *Take* right after it: nothing goes on air.
+17. *Out* changes to another cue just after a cue key: a press within half a second sends nothing.

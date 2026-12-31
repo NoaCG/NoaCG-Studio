@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { boardVerbState } = await import('../src/control/boardVerbs.ts');
+const { boardVerbState, verbDone } = await import('../src/control/boardVerbs.ts');
 const { buttonState } = await import('../src/control/buttonPress.ts');
 
 const anna = { id: 'anna', label: 'Anna' };
@@ -53,4 +53,13 @@ test('case 17: with nothing to act on every verb is grey and says why', () => {
   assert.match(says('next', { view: view({ airCue: anna, selectedLayerLive: true }) }).refused, /last step/);
   assert.equal(says('all-out', { view: view({ allOutEnabled: true }) }).refused, null);
   assert.match(boardVerbState('later', { ...none, folder: null }).refused, /Reload the page/);
+});
+
+test('a panel is told what a verb came to, and never "done" where the page cannot say', () => {
+  assert.deepEqual(verbDone('update', { outcome: 'refused', note: 'Off air.' }), { outcome: 'refused', note: 'Off air.' });
+  assert.deepEqual(verbDone('out', { ok: true, note: '' }), { outcome: 'accepted' });
+  assert.deepEqual(verbDone('out', { ok: false, note: 'No answer.', uncertain: true }), { outcome: 'unknown', note: 'No answer.' });
+  assert.deepEqual(verbDone('out', { ok: false, note: '', replaced: true }), { outcome: 'refused', note: 'A later press took its place.' });
+  assert.deepEqual(['uncertain', 'failed', undefined].map((came) => verbDone('retake', came).outcome), ['unknown', 'failed', 'accepted']);
+  for (const verb of ['out', 'next', 'all-out']) assert.equal(verbDone(verb, undefined).outcome, 'unknown', verb);
 });

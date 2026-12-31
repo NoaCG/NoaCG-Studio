@@ -1688,7 +1688,7 @@ test('On Out: an OSC cue taken on its own owes its On Out to itself, sent by Out
   r.fp.oweOut(member);
   assert.deepEqual([...r.fp.owedOuts.get()].sort(), [['lights', true], ['member', true]], 'a cue with no On Out message owes nothing');
   assert.deepEqual(kept, { 'cue:lights': ['lights'], 'cue:member': ['member'] }, 'kept for the tab under the cue, not its All-together folder');
-  assert.equal(await r.fp.outCue(lights), '✓ LIGHTS: On Out OSC sent');
+  assert.deepEqual(await r.fp.outCue(lights), { ok: true, note: '✓ LIGHTS: On Out OSC sent' });
   assert.deepEqual(oscLog(r), ['osc out lights']);
   assert.equal(await r.fp.outCue(lights), null, 'a second Out owes nothing');
   await r.fp.out(TOGETHER);
@@ -2343,7 +2343,7 @@ test('On Out that surely was not sent stays owed; one with no answer does not', 
   assert.deepEqual(await r.fp.stopAll('all-out'), ['No Bridge.']);
   assert.equal(r.fp.owedOuts.get().get('lights'), true, 'nor does All out lose it');
   answer = { ok: false, uncertain: true, note: 'No answer.' };
-  assert.equal(await r.fp.outCue(lights), 'No answer.');
+  assert.deepEqual(await r.fp.outCue(lights), { ok: false, note: 'No answer.' });
   assert.equal(r.fp.owedOuts.get().size, 0);
 });
 

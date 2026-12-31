@@ -497,8 +497,9 @@ another shape; `not-allowed` with the button's own words when it is `refused`, o
 still runs, and for a second press within 400 ms of a button that does not count. A list that must ask answers `ran` and settles `refused` with its question; the
 same panel's next press, a second or more later and within ten, is the answer. Otherwise the button's own function runs, and `result` and `settled` follow as in §10.4.
 
-A `take` whose `about` changed goes all the same when what it is about now is what the same panel's press put on PREVIEW at most two seconds before.
-One that was `refused` as it was drawn is `stale` when it no longer is, except for that.
+A `take` carries `args: {"about": "<id>"}`: what the module's own last press of a `picks` button was for, at most two seconds before and whatever its answer,
+else the button's `about`. It is `stale` when that is not what is on PREVIEW now, or is missing; its `about` having changed since `seen` is no reason by itself.
+One that was `refused` as it was drawn and no longer is, about the same, is `stale`.
 
 The module refuses a key by itself for half a second after it became another button, its `offer` turned, a list's row or count changed, or the open page turned,
 and a second tap within 400 ms of a button that does not count.

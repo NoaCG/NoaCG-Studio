@@ -20,8 +20,6 @@ import { TAKE_BOUNCE_MS } from './takeBounce.ts';
 
 export const DECK_PAGE = 'page:';
 export const PRESSED_TWICE = 'pressed twice at once, so it went once';
-/** A verb's key says another cue just after this same panel picked it: that is its own doing for so long (preview-rules.md O2). */
-export const OWN_PICK_MS = 2000;
 export const BUTTON_GONE = 'that button is no longer on the page';
 /** At most this many pages, and buttons of one page, go to a panel (`more` says so). */
 export const DECK_PAGES_MAX = 100;
@@ -284,8 +282,6 @@ export interface DeckRun {
   half: -1 | 1 | 0;
   /** The cue or the folder that it takes. */
   takes?: string;
-  /** The cue or the folder that it puts on PREVIEW. */
-  picks?: string;
   /** The same text, the same thing: sent again within a double tap's time, it is not a second press. */
   once?: string;
 }
@@ -303,9 +299,9 @@ export interface DeckOffer {
 export const isDeckPress = (press: Pick<ActionPress, 'target'>, now: DeckPages, then: DeckPages | undefined): boolean =>
   press.target.startsWith(DECK_PAGE) && [now, then].some((d) => d?.pages.some((p) => p.id === press.target.slice(DECK_PAGE.length)));
 
-/** Judge a press against the button as it is and as its key showed it (K4). `picked`: what this same panel put on PREVIEW
- *  just now, which its key of *Take* may not say yet. */
-export function judgeDeck(press: Pick<ActionPress, 'cap' | 'args'>, now: DeckPages, then: DeckPages | undefined, picked?: string): { refused: 'stale' | 'not-allowed' | 'invalid'; note: string } | { run: DeckRun } {
+/** Judge a press against the button as it is and as its key showed it (K4). A *Take* says itself what it is for (`args.about`):
+ *  what its key said, or what the same deck picked since, whatever came of that pick. */
+export function judgeDeck(press: Pick<ActionPress, 'cap' | 'args'>, now: DeckPages, then: DeckPages | undefined): { refused: 'stale' | 'not-allowed' | 'invalid'; note: string } | { run: DeckRun } {
   const [kind, button] = [press.cap.slice(0, press.cap.indexOf(':')), press.cap.slice(press.cap.indexOf(':') + 1)];
   if (!then) return { refused: 'stale', note: 'the key was drawn too long ago' };
   const shown = now.pages.flatMap((p) => p.buttons).find((b) => b.id === button);
@@ -313,12 +309,12 @@ export function judgeDeck(press: Pick<ActionPress, 'cap' | 'args'>, now: DeckPag
   const changed = { refused: 'stale', note: `${shown.name} changed since the key was drawn` } as const;
   if (then.does.get(button) !== now.does.get(button)) return changed;
   const take = now.takes.get(button), drawn = then.takes.get(button);
-  // Grey as it was drawn, it was no Take that was pressed; about another cue, only this panel's own pick may be it.
-  if (take && (take.about !== drawn?.about ? take.about === null || take.about !== picked : drawn.grey && !take.grey && take.about !== picked)) return changed;
+  // Grey as it was drawn, it was no Take that was pressed.
+  if (take && ((take.about ?? undefined) !== press.args.about || (take.about === drawn?.about && drawn.grey && !take.grey))) return changed;
   const { delta } = press.args;
   const half = kind === 'step' ? (delta === 1 || delta === -1 ? delta : null) : kind === 'event' ? 0 : null;
   if (half === null || (half !== 0) !== (shown.kind === 'figure')) return { refused: 'invalid', note: `${shown.name} is not pressed like that` };
   if (shown.refused) return { refused: 'not-allowed', note: shown.refused };
   const once = now.once.get(button);
-  return { run: { button, half, ...(once !== undefined ? { once } : {}), ...(shown.offer === 'take' ? { takes: now.targets.get(button) } : take?.about ? { takes: take.about } : {}), ...(shown.picks ? { picks: shown.picks } : {}) } };
+  return { run: { button, half, ...(once !== undefined ? { once } : {}), ...(shown.offer === 'take' ? { takes: now.targets.get(button) } : take?.about ? { takes: take.about } : {}) } };
 }

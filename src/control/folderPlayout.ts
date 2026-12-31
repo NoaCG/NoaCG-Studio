@@ -138,7 +138,7 @@ export interface FolderPage {
   /** An OSC cue's On Out message, sent once; absent, nothing is sent on Out. */
   controlOut?: (cue: ShowCue) => Promise<MemberTake>;
   /** A cue's own Take, as its TAKE button runs it; 'uncertain' when a server cue's may still air. */
-  takeCue: (cue: ShowCue, press?: number) => Promise<'uncertain' | void>;
+  takeCue: (cue: ShowCue, press?: number) => Promise<'uncertain' | 'failed' | void>;
   /** The page's sender (`sendVerb`). */
   send: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** The same for the Outs of a One-by-one step that has a next cue: dropped when late and the server
@@ -264,7 +264,7 @@ export interface FolderPlayout {
   allOuts: () => number;
   /** Out on one OSC cue: send the On Out message it owes; the sentence to say, or null when it
    *  owed none. */
-  outCue: (cue: ShowCue) => Promise<string | null>;
+  outCue: (cue: ShowCue) => Promise<{ ok: boolean; note: string } | null>;
   /** The same for a cue's dashboard button, also when a folder owes the message: only this cue's. */
   outOwed: (cue: ShowCue) => Promise<{ ok: boolean; note: string } | null>;
   /** The OSC cues whose On Out message is owed: true for one that owes it itself (Out on the cue
@@ -475,11 +475,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       if (!r.uncertain) owe(ownKey(cue.id), cue);
     });
   };
-  const outCue = async (cue: ShowCue): Promise<string | null> => {
+  const outCue = async (cue: ShowCue): Promise<{ ok: boolean; note: string } | null> => {
     if (!owed[ownKey(cue.id)]?.length) return null;
     const said: string[] = [];
-    await sendOuts(page(), ownKey(cue.id), said);
-    return said.join(' ') || null;
+    const failed = await sendOuts(page(), ownKey(cue.id), said);
+    return { ok: failed.length === 0, note: said.join(' ') };
   };
   const outOwed = async (cue: ShowCue): Promise<{ ok: boolean; note: string } | null> => {
     const by = Object.keys(owed).find((key) => owed[key].includes(cue.id));

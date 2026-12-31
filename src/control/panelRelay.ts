@@ -46,7 +46,7 @@ import {
   type PanelOffer,
   type PressDone,
 } from './panelActions';
-import { createTaps, DECK_PAGE, NO_DECK, OWN_PICK_MS, PRESSED_TWICE, deckChanged, isDeckPress, judgeDeck, wireDeck, type DeckOffer, type DeckPages } from './deckPages';
+import { createTaps, DECK_PAGE, NO_DECK, PRESSED_TWICE, deckChanged, isDeckPress, judgeDeck, wireDeck, type DeckOffer, type DeckPages } from './deckPages';
 
 // ── The page's calls ───────────────────────────────────────────────────────────────────────────
 
@@ -283,8 +283,6 @@ export function answerPanel(opts: {
   /** The pages as last published, which count like the offer. */
   const deckRing = new VersionRing<DeckPages>();
   const deckTaps = createTaps();
-  /** What each panel put on PREVIEW last, and when. */
-  const picked = new Map<string, { target: string; at: number }>();
   let pagesVer = 0;
   let shownDeck: DeckPages | null = null;
   let deckSoon: (() => void) | null = null;
@@ -440,8 +438,7 @@ export function answerPanel(opts: {
 
   /** A press of a button of a page (protocol §11.3), as a graphic action is: judged, answered, run once, and settled. */
   const onDeckPress = (press: ActionPress, deck: DeckOffer | null, pages: DeckPages, drawn: DeckPages | undefined, now: number) => {
-    const pick = picked.get(press.panel.id);
-    const judged = judgeDeck(press, pages, drawn, pick && now - pick.at < OWN_PICK_MS ? pick.target : undefined);
+    const judged = judgeDeck(press, pages, drawn);
     const run = 'run' in judged ? judged.run : null;
     let verdict: PressVerdict = 'run' in judged ? { outcome: 'ran' } : { outcome: judged.refused, note: judged.note };
     let ran: Promise<PressDone> | null = null;
@@ -454,7 +451,6 @@ export function answerPanel(opts: {
         else {
           ran = did;
           deckTaps.sent(run.once, now);
-          if (run.picks !== undefined) picked.set(press.panel.id, { target: run.picks, at: now });
           if (run.takes !== undefined) guardTake(run.takes, shown?.live.includes(run.takes) ?? false, did);
         }
       }

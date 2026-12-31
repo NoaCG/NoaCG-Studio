@@ -180,7 +180,7 @@ import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, turnedNote, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import { BUTTON_GONE, NO_DECK, deckPages, type DeckOffer } from '../../control/deckPages';
-import { NOTHING_IN_PREVIEW, boardVerbState } from '../../control/boardVerbs';
+import { NOTHING_IN_PREVIEW, boardVerbState, NOTHING_WENT, settledAs, verbDone } from '../../control/boardVerbs';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
 import { OGRAF_STEPS_READER, actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
@@ -5916,8 +5916,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     oweOut: oweOscOut,
     allOuts: folderPlayout.allOuts,
     outControl: async (cue) => {
-      const said = await folderPlayout.outCue(cue);
-      if (said) setNote(said);
+      const done = await folderPlayout.outCue(cue);
+      if (done?.note) setNote(done.note);
+      return done;
     },
     clearMisses,
     noteStep,
@@ -6589,7 +6590,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    * 'preview-then-take' mode a cue taken off air LANDS ON PREVIEW - the mixer cut - and a cue
    * not yet on PREVIEW goes there first, airing nothing.
    */
-  const onVerb = (key: PlayoutVerb, press?: VerbPress, answered = false): typeof PANEL_ASKS | Promise<unknown> | undefined => {
+  const onVerb = (key: PlayoutVerb, press?: VerbPress, answered = false): string | Promise<unknown> | undefined => {
     // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
     if (key === 'find') {
       const box = document.getElementById('rundown-find');
@@ -6618,11 +6619,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       turned: turned.held,
       taking: serverTakes.has,
     });
+    if (press?.panel === 'page' && decision.do === 'none') return NOTHING_WENT;
     const target = decision.do === 'take' ? cueTarget(decision.cue, key === 'retake' ? 'retake' : 'take')
       : decision.do === 'trigger' && !decision.refused ? cueTarget(decision.cue, 'play')
       : decision.do === 'folder-take' || decision.do === 'folder-step' ? folderTarget(rundown.folders.get(decision.folderId)!, decision.do === 'folder-take' ? 'folder' : 'step')
       : null;
-    const asked = gateTake(target, press?.at, { panel: press?.panel, again: () => verbNow.current?.(key, press) });
+    const asked = gateTake(target, press?.at, { panel: !!press?.panel, again: () => verbNow.current?.(key, press) });
     if (asked === 'held') return press?.panel ? PANEL_ASKS : undefined;
     if (asked === 'yes') answered = true;
     if (decision.do === 'out' || decision.do === 'out-and-stage') outEndsSample({ graphic: selectedGraphic });
@@ -6656,8 +6658,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         toggleHold(chipGraphic);
         return;
       case 'all-out':
-        void outAll();
-        return;
+        return outAll();
       case 'select-folder':
         selectFolder(decision.folderId, decision.rowId);
         revealCue(decision.reveal);
@@ -6676,8 +6677,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         void stepFolder(rundown.folders.get(decision.folderId)!).then(sayAired);
         return;
       case 'folder-out':
-        void outFolder(rundown.folders.get(decision.folderId)!);
-        return;
+        return outFolder(rundown.folders.get(decision.folderId)!);
       case 'folder-take':
         void takeFolder(rundown.folders.get(decision.folderId)!).then(sayAired);
         return;
@@ -6699,14 +6699,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'update':
-        void updateLive();
-        return;
+        return verbs.update(view);
       case 'next':
-        void nextLive(!!press?.panel);
-        return;
+        return nextLive(!!press?.panel);
       case 'out':
-        void outLive();
-        return;
+        return outLive();
       case 'server':
         void playoutVerb(decision.cue, decision.verb, decision.label);
         return;
@@ -6826,8 +6823,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
     out: async (cue) => {
       if (!isControlCue(cue)) return serverVerb(cue, 'out', `Out of ${cue.label}`);
-      const note = await folderPlayout.outCue(cue);
-      return note === null ? null : { ok: true, note };
+      const done = await folderPlayout.outCue(cue);
+      return done?.note ? { ok: true, note: done.note } : null;
     },
     server: (cue, verb) => serverVerb(cue, verb, `${verb === 'next' ? 'Next' : 'Update'} of ${cue.label}`),
     takeFolder, stepFolder, outFolder,
@@ -7550,9 +7547,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       if (b.kind === 'list') return updateList(b, panel);
       if (b.kind === 'control') return quickPart(quickGraphic(b.target), b, half, (what) => runQuick(b.target, what)).run(performance.now());
       if (b.kind === 'verb' && b.target !== 'take') {
-        const did = onVerb(b.target as PlayoutVerb, { repeat: false, panel: true });
-        if (did === PANEL_ASKS) return PANEL_ASKS;
-        return Promise.resolve(did).then((): PressDone => ({ outcome: 'accepted' }));
+        const did = onVerb(b.target as PlayoutVerb, { repeat: false, panel: 'page' });
+        if (typeof did === 'string') return did;
+        const settled = b.target === 'all-out' ? Promise.resolve(did).then(() => (stillUp() ? null : { ok: true, note: '' })) : Promise.resolve(did);
+        return settled.then((came) => verbDone(b.target, came));
       }
       const page = show.dashboardPages?.find((p) => p.groups.some((g) => g.buttons.includes(b)));
       if (page && previewsFirst(page) && (b.kind === 'cue' || b.kind === 'folder')) {
@@ -7563,11 +7561,18 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return boardPreview.on ? sendForDeck(boardPreview.on, 'take') : NOTHING_IN_PREVIEW;
     },
   };
+  /** Whether this page still has something up that All out takes off: a scene's own graphics stay. */
+  const stillUp = () => {
+    const stays = sceneGraphicNames(show);
+    return Object.keys(session.air.get().liveCue).some((g) => !stays.has(g)) || Object.keys(serverPlayout.ownership.get().onAir).length > 0;
+  };
   /** A cue's or a folder's own Take or Out, for a panel. */
   const sendForDeck = (b: Pick<DashboardButton, 'kind' | 'target'>, verb?: 'take'): Promise<PressDone> | string => {
     const { offer, word } = buttonState(boardFacts(b, true));
     // *Take* takes nothing off.
     if (!offer || (verb && offer !== verb)) return word;
+    const stale = verb && boardPreview.turned(b.target, pressMade());
+    if (stale) return stale;
     const folder = b.kind === 'folder' ? folders.find((f) => f.id === b.target) : undefined;
     const cue = b.kind === 'cue' ? boardCue(b.target) : undefined;
     const takes = offer === 'out' ? null : folder ? folderTarget(folder, 'folder') : cue ? cueTarget(cue, 'play') : null;
@@ -7576,7 +7581,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // `true`: what a panel turns is a surprise to who sits here, as with its other keys.
     return pressBoard(b.target, offer, true).then((did): PressDone => {
       sayPanelAired(named);
-      return did.ok ? { outcome: 'accepted' } : { outcome: did.uncertain || did.unheard ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
+      return settledAs(did);
     });
   };
   const switchDashboard = (on: boolean) => {

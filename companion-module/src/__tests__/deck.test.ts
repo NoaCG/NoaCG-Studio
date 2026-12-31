@@ -4,7 +4,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PanelClient } from '../panel.js'
-import { CHANGED_MS, JUST_CHANGED, NO_BUTTON, NO_PAGES, OPEN_PAGE, PAGE_GONE, type PageKey } from '../deck.js'
+import {
+	CHANGED_MS,
+	DOUBLE_TAP_MS,
+	JUST_CHANGED,
+	NO_BUTTON,
+	NO_PAGES,
+	OPEN_PAGE,
+	OWN_PICK_MS,
+	PAGE_GONE,
+	type PageKey,
+} from '../deck.js'
 import type { ActionPress } from '../protocol.js'
 import {
 	AMBER,
@@ -486,4 +496,51 @@ test('Take that turned grey for the cue this deck picked is refused with its wor
 	)
 	assert.equal((await panel.pressButton(at(2))).sentence, 'ANNA is up already.')
 	assert.equal(sent().length, 1)
+})
+
+test('Take says what it is for: what this deck pressed last, also when that never got to Preview', async () => {
+	const { clock, panel, sent } = await deck(whole([first(pick('anna', { preview: true }), pick('ben'), take('anna'))]))
+	await panel.pressButton(at(3))
+	await clock.advance(DOUBLE_TAP_MS)
+	// The page refused it, it is late, or somebody put Anna back: the key says Anna all along.
+	await panel.pressButton(at(2))
+	await panel.pressButton(at(3))
+	await clock.advance(OWN_PICK_MS)
+	await panel.pressButton(at(3))
+	assert.deepEqual(
+		sent().map((p) => [p.cap, p.args]),
+		[
+			['event:take', { about: 'cue-anna' }],
+			['event:ben', {}],
+			['event:take', { about: 'cue-ben' }],
+			['event:take', { about: 'cue-anna' }],
+		],
+	)
+})
+
+test('Out that names another cue is another key, also just after a pick, and so is a Take that was grey', async () => {
+	const { relay, clock, panel, sent } = await deck(
+		whole([
+			first(
+				pick('anna'),
+				take('ben', { id: 'out', verb: 'out', name: 'Out' }),
+				take('anna', { refused: 'ANNA is up already.' }),
+			),
+		]),
+	)
+	await panel.pressButton(at(1))
+	relay.emit(
+		'pages',
+		change(
+			first(pick('anna'), take('anna', { id: 'out', verb: 'out', name: 'Out' }), take('anna')),
+			3_000_002,
+			3_000_001,
+			['match'],
+		),
+	)
+	assert.equal((await panel.pressButton(at(2))).sentence, JUST_CHANGED)
+	assert.equal((await panel.pressButton(at(3))).sentence, JUST_CHANGED)
+	assert.equal(sent().length, 1)
+	await clock.advance(CHANGED_MS)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
 })

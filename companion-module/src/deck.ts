@@ -10,7 +10,7 @@ export const OPEN_PAGE = '__open__'
 export const DOUBLE_TAP_MS = 400
 /** How long a key that became another button is refused: nobody has read it yet (K5). */
 export const CHANGED_MS = 500
-/** For this long after this deck put a cue in Preview, Take, Out and the other keys that name a cue follow it: that is no surprise here. */
+/** For this long after this deck put a cue in Preview, its Take is for that cue, whatever the key says. */
 export const OWN_PICK_MS = 2000
 const PAGES_MAX = 100
 const BUTTONS_MAX = 128
@@ -139,6 +139,8 @@ const readAs = (b: DeckButton | undefined) =>
 				b.offer,
 				b.picks,
 				b.about,
+				// A Take that was grey and goes now is another key; the others only say more or less.
+				b.verb === 'take' ? !!b.refused : '',
 				b.by,
 				...(b.kind === 'list' ? [b.value, b.word] : []),
 			].join('\n')
@@ -241,20 +243,25 @@ export class Deck {
 		this.#shape = JSON.stringify(pages.map((p) => [p.id, p.name, p.buttons.map((b) => [b.kind, b.name, b.by])]))
 	}
 
-	/** Only what a verb is about became another, as this deck's own press of a cue made it. Take must name that very cue. */
+	/** Take came to name the very cue that this deck put in Preview, and nothing else of it changed. */
 	#ownDoing(b: DeckButton | undefined, was: DeckButton | undefined, now: number): boolean {
-		if (!b?.verb || !was || now - this.#picked.at >= OWN_PICK_MS) return false
-		if (readAs({ ...b, about: '' }) !== readAs({ ...was, about: '' })) return false
-		return b.verb !== 'take' || b.about === this.#picked.target
+		if (b?.verb !== 'take' || !was || now - this.#picked.at >= OWN_PICK_MS || b.about !== this.#picked.target)
+			return false
+		const rest = { about: '', refused: '' }
+		return was.about !== b.about && readAs({ ...b, ...rest }) === readAs({ ...was, ...rest })
 	}
 	/** This deck pressed a key that puts `target` in Preview. */
 	picks(target: string, now: number): void {
 		this.#picked = { target, at: now }
 	}
 
-	/** This key of Take does not say yet what this deck put in Preview just now. */
+	/** What a press of this Take is for: what this deck put in Preview just now, also when that never got there, else what the key says. */
+	takes(b: DeckButton, now: number): string | undefined {
+		return now - this.#picked.at < OWN_PICK_MS ? this.#picked.target : b.about
+	}
+	/** This key of Take does not say yet what a press of it is for. */
 	behind(b: DeckButton, now: number): boolean {
-		return b.verb === 'take' && now - this.#picked.at < OWN_PICK_MS && b.about !== this.#picked.target
+		return b.verb === 'take' && this.takes(b, now) !== b.about
 	}
 
 	/** Open the page before or after; false at the end. */
@@ -296,12 +303,13 @@ export class Deck {
 export function pressOf(
 	key: PageKey,
 	{ button, page }: { button: DeckButton; page: DeckPage },
+	about?: string,
 ): { target: string; cap: string; args: Record<string, unknown> } {
 	const figure = button.kind === 'figure'
 	return {
 		target: `page:${page.id}`,
 		cap: `${figure ? 'step' : 'event'}:${button.id}`,
-		args: figure ? { delta: key.half === 'minus' ? -1 : 1 } : {},
+		args: figure ? { delta: key.half === 'minus' ? -1 : 1 } : button.verb === 'take' && about ? { about } : {},
 	}
 }
 

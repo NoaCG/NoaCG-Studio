@@ -6,6 +6,8 @@
 //
 // Pure. Runtime imports carry `.ts`, so scripts/board-verbs.test.mjs runs it in Node.
 
+import type { DockOutcome } from './dockPress';
+import type { PressDone } from './panelActions';
 import type { VerbView } from './verbView';
 import { NEWER_BUTTON, STILL_READING, type ButtonState } from './buttonPress.ts';
 
@@ -46,6 +48,7 @@ export interface BoardVerbState {
 }
 
 export const NOTHING_IN_PREVIEW = 'Nothing in preview.';
+export const NOTHING_WENT = 'Nothing was sent.';
 export const NOT_SELECTED = 'No cue is selected.';
 const ON_AIR = 'is up already. Press Out to take it off.';
 
@@ -81,4 +84,20 @@ export function boardVerbState(verb: string, { preview, view, folder }: BoardVer
     }
     default: return { text: NEWER_BUTTON, name: '', about: null, refused: `${NEWER_BUTTON}.` };
   }
+}
+
+/** What a panel is told of a send of the page: `null` where the page cannot say. */
+export function settledAs(did: Pick<DockOutcome, 'ok' | 'note' | 'uncertain' | 'unheard' | 'replaced'> | null): PressDone {
+  if (!did) return { outcome: 'unknown' };
+  if (did.ok) return { outcome: 'accepted' };
+  return { outcome: did.uncertain || did.unheard ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
+}
+
+/** The same of a verb of the bar, each with its own answer (./graphicVerbs.ts). */
+export function verbDone(verb: string, came: unknown): PressDone {
+  if (came === 'uncertain') return { outcome: 'unknown' };
+  if (came === 'failed') return { outcome: 'failed' };
+  if (came && typeof came === 'object') return 'outcome' in came ? (came as PressDone) : settledAs(came as DockOutcome);
+  // A Take answers only what went wrong.
+  return { outcome: verb === 'retake' ? 'accepted' : 'unknown' };
 }

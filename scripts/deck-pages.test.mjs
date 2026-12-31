@@ -157,21 +157,22 @@ test('preview-rules.md O2: a key of a Preview first page puts its cue in Preview
   assert.deepEqual(button(deck, 'b'), { id: 'b', kind: 'cue', name: 'Cue B', word: 'On air', look: 'air', picks: 'B' }, 'no Out, and no refusal');
   assert.deepEqual(button(deck, 't'), { id: 't', kind: 'verb', name: 'Take', value: 'Cue A', look: 'off', verb: 'take', about: 'A' });
   assert.equal(button(deck, 'n').counts, true);
-  assert.deepEqual(judgeDeck(press('event:b'), deck, read({ pages: FIRST })), { run: { button: 'b', half: 0, picks: 'B' } }, 'on air or not is no change');
-  assert.deepEqual(judgeDeck(press('event:t'), deck, deck).run.takes, 'A', 'another panel waits for it, as for the cue itself');
+  assert.deepEqual(judgeDeck(press('event:b'), deck, read({ pages: FIRST })), { run: { button: 'b', half: 0 } }, 'on air or not is no change');
+  assert.deepEqual(judgeDeck(press('event:t', { about: 'A' }), deck, deck).run.takes, 'A', 'another panel waits for it, as for the cue itself');
 });
 
-test('preview-rules.md O2: Take goes for what its key said, or for what this same deck picked just now', () => {
+test('preview-rules.md O2: Take goes for what the press says it is for, whatever is in Preview', () => {
   const at = (preview, cues) => read({ pages: FIRST, preview, cues });
-  const take = (now, then, picked) => { const j = judgeDeck(press('event:t'), now, then, picked); return j.run ? j.run.takes : j.refused; };
-  assert.equal(take(at('A'), at('A')), 'A');
-  assert.equal(take(at('B'), at('A')), 'stale', 'somebody else moved Preview');
+  const take = (now, then, about) => { const j = judgeDeck(press('event:t', about ? { about } : {}), now, then); return j.run ? j.run.takes : j.refused; };
+  assert.equal(take(at('A'), at('A'), 'A'), 'A');
+  assert.equal(take(at('B'), at('A'), 'A'), 'stale', 'somebody else moved Preview');
   assert.equal(take(at('B'), at('A'), 'B'), 'B', 'this deck did');
   assert.equal(take(at('B'), at(null), 'B'), 'B', 'the first pick of all');
-  assert.equal(take(at('B'), at('A'), 'A'), 'stale', 'and somebody else after it');
+  assert.equal(take(at('A'), at('A'), 'B'), 'stale', 'its cue B was refused, is late, or somebody put A back');
+  assert.equal(take(at('A'), at('A')), 'stale', 'it does not say');
   assert.equal(take(at(null), at('A'), 'A'), 'stale', 'it was removed');
-  assert.equal(take(at('A', { A: upOf('A') }), at('A')), 'not-allowed', 'on air it takes nothing off');
-  assert.equal(take(at('A'), at('A', { A: upOf('A') })), 'stale', 'grey as it was drawn');
+  assert.equal(take(at('A', { A: upOf('A') }), at('A'), 'A'), 'not-allowed', 'on air it takes nothing off');
+  assert.equal(take(at('A'), at('A', { A: upOf('A') }), 'A'), 'stale', 'grey as it was drawn');
   assert.equal(deckChanged(at('A'), at('B')), true);
 });
 

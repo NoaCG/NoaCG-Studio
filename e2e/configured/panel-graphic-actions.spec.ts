@@ -410,7 +410,7 @@ test('a deck runs a page of the dashboard while the rundown is open: each button
           { id: 'g1', name: '', size: 'N' as const, buttons: [button('anna', 'cue', cue('Anna')), button('ben', 'cue', cue('Ben'))] },
           { id: 'g2', name: '', size: 'N' as const, buttons: [button('home', 'control', s.graphics[0].id, { control: 'step:f1', by: 2 }), button('goal', 'control', s.graphics[0].id, { control: 'event:goalA' })] },
         ] }, { id: 'first', name: 'Preview first', press: 'preview', groups: [
-          { id: 'g3', name: '', size: 'N' as const, buttons: [button('p-anna', 'cue', cue('Anna')), button('p-ben', 'cue', cue('Ben')), ...['take', 'out'].map((verb) => ({ id: verb, kind: 'verb' as const, target: verb }))] },
+          { id: 'g3', name: '', size: 'N' as const, buttons: [button('p-anna', 'cue', cue('Anna')), button('p-ben', 'cue', cue('Ben')), ...['take', 'out', 'all-out'].map((verb) => ({ id: verb, kind: 'verb' as const, target: verb }))] },
         ] }],
       };
     }).error;
@@ -427,7 +427,7 @@ test('a deck runs a page of the dashboard while the rundown is open: each button
   await expect(page.getByTestId('dashboard')).toHaveCount(0);
   await deck.hello();
 
-  type Key = { id: string; look: string; offer?: string; value?: string; refused?: string };
+  type Key = { id: string; look: string; offer?: string; value?: string; refused?: string; picks?: string };
   const key = (p: Json, id: string) => (p.buttons as Key[]).find((b) => b.id === id)!;
   const drawn = (id: string, pred: (b: Key) => boolean, what: string) => deck.deckPage('match', (p) => pred(key(p, id)), what);
   const push = (cap: string, seen: number, args?: Json, id?: string) => deck.action({ target: 'page:match', cap, instance: '', seen, ...(args ? { args } : {}), ...(id ? { id } : {}) });
@@ -469,28 +469,40 @@ test('a deck runs a page of the dashboard while the rundown is open: each button
   expect(key(down.page, 'home').refused, 'two cues use the graphic').toMatch(/Several cues use/);
 
   // A page where a press goes to Preview (preview-rules.md O2): a cue key and Take sent together, both as the keys were drawn before.
-  const push2 = (cap: string, seen: number) => deck.action({ target: 'page:first', cap, instance: '', seen });
+  const push2 = (cap: string, seen: number, about?: string) => deck.action({ target: 'page:first', cap, instance: '', seen, ...(about ? { args: { about } } : {}) });
   const second = (id: string, pred: (b: Key) => boolean, what: string) => deck.deckPage('first', (p) => pred(key(p, id)), what);
+  const cueOf = (id: string) => key(first, `p-${id}`).picks!;
+  const first = (await second('take', () => true, 'the page')).page;
   await (await push2('event:p-ben', down.seen)).settled;
   const ready = await second('take', (b) => b.value === 'Ben', 'Take of Ben');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing');
-  expect(await push2('event:take', ready.seen)).toMatchObject({ outcome: 'not-allowed', note: 'Asks first: answer on the page' });
-  const [, both] = await Promise.all([push2('event:p-anna', ready.seen), push2('event:take', ready.seen)]);
+  expect(await push2('event:take', ready.seen, cueOf('ben'))).toMatchObject({ outcome: 'not-allowed', note: 'Asks first: answer on the page' });
+  const [, both] = await Promise.all([push2('event:p-anna', ready.seen), push2('event:take', ready.seen, cueOf('anna'))]);
   expect(both.settled).toMatchObject({ outcome: 'accepted' });
   await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
   // A press of what is on air sends nothing, and Take takes nothing off.
   const live = await second('take', (b) => /up already/.test(b.refused ?? ''), 'Take with Anna up');
   expect(key(live.page, 'p-anna')).toMatchObject({ look: 'air', picks: expect.any(String), preview: true });
   expect((await push2('event:p-anna', live.seen)).settled).toMatchObject({ outcome: 'accepted' });
-  expect((await push2('event:take', live.seen)).outcome).toBe('not-allowed');
+  expect((await push2('event:take', live.seen, cueOf('anna'))).outcome).toBe('not-allowed');
   await expect(page.getByTestId('live-cue-chip')).toContainText('Anna');
   // Preview moved on the screen: a Take from before that is for nothing.
-  await push2('event:out', live.seen);
+  expect((await push2('event:out', live.seen)).settled).toMatchObject({ outcome: 'accepted' });
   const free = await second('take', (b) => !b.refused, 'Take free again');
+  // This deck pressed Ben and Take, and Ben never got to Preview: Anna, whom the key still says, does not air.
+  expect((await push2('event:take', free.seen, cueOf('ben'))).outcome).toBe('stale');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing');
+  // For 0.7 s after a cue went off by another hand, Take does nothing (V5).
+  await page.waitForTimeout(1_000);
+  expect((await push2('event:take', free.seen, cueOf('anna'))).settled).toMatchObject({ outcome: 'accepted' });
+  const again = await second('all-out', () => true, 'Anna up again');
+  expect((await push2('event:all-out', again.seen)).settled).toMatchObject({ outcome: 'accepted' });
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing');
+  await second('take', (b) => !b.refused, 'Take free once more');
   await page.waitForTimeout(2_100);
   await page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Ben' }).getByTestId('select-cue').click();
   await second('take', (b) => b.value === 'Ben', 'Take of Ben again');
-  expect((await push2('event:take', free.seen)).outcome).toBe('stale');
+  expect((await push2('event:take', free.seen, cueOf('anna'))).outcome).toBe('stale');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing');
   await deck.close();
 });

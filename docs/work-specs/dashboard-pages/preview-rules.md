@@ -56,7 +56,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 
 **O2. A page on a Stream Deck** follows the page's choice, since a key is a press of that button (deck rules K6). It acts on the PREVIEW of the production page that answers the panel, and two decks there share it, as the panel's keys do today. A key of what is on PREVIEW has the module's green.
 - A cue key is drawn on the page before the panel's next press is judged, also when both arrive together.
-- K4 refuses a press for what its key no longer says. For *Take*, only what it is about may differ, only when that is what this same deck pressed last, and only while it still is a Take. K5 does not count that change either.
+- K4 refuses a press for what its key no longer says. For *Take*, only what it is about may differ, and the press itself says which cue it is for: what this same deck pressed last, else what the key says. Any other cue on PREVIEW sends nothing (K5).
 
 **O3. The phone page** has *Play* and *Out* as two buttons, a lock and no PREVIEW, so *Preview first* changes nothing there. Verb buttons are not drawn; the line "More on the computer." covers them.
 

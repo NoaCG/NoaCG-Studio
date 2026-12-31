@@ -818,7 +818,7 @@ export class PanelClient {
 			seen: deck.version,
 			id: `${this.#instance}:${++this.#counter}`,
 			instance: '',
-			...pressOf(key, at),
+			...pressOf(key, at, deck.takes(at.button, now)),
 		})
 	}
 

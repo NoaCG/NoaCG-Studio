@@ -366,7 +366,7 @@ export interface GraphicPage {
   /** How many All outs the session has had (control/folderPlayout.ts `allOuts`). */
   allOuts?: () => number;
   /** Out on an OSC cue: send the On Out message it owes, its outcome said on the note line. */
-  outControl?: (cue: ShowCue) => Promise<void>;
+  outControl?: (cue: ShowCue) => Promise<DockOutcome | null>;
   /** The folders' bookkeeping a Take of a cue does (control/folderPlayout.ts). */
   clearMisses: (ids: readonly string[]) => void;
   noteStep: (cue: ShowCue) => void;
@@ -499,8 +499,8 @@ export interface GraphicVerbs {
   sendsOf: (graphic: string) => number;
   /** A send of this page to this graphic is still out: what air holds of it may yet be taken back. */
   sendOut: (graphic: string) => boolean;
-  /** 'uncertain': a server cue's Take that may still air. */
-  take: (cue: ShowCue, press?: number) => Promise<'uncertain' | void>;
+  /** 'uncertain': a Take that may still air. 'failed': one that did not go. Its note says why. */
+  take: (cue: ShowCue, press?: number) => Promise<'uncertain' | 'failed' | void>;
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts).
    *  `made`: the press it is one command of, a scene's Ready (`pressed`). By 'lost': a button whose Take of this
    *  cue was sent here and never answered (./takesOut.ts), so its Out goes though the marker went back. */
@@ -532,7 +532,8 @@ export interface GraphicVerbs {
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
    *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
   step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
-  out: (sel: VerbSelection) => Promise<void>;
+  /** Null where there was nothing to take off. */
+  out: (sel: VerbSelection) => Promise<DockOutcome | null>;
   takeOff: (graphic: string) => Promise<void>;
   /** `say` hears its sentence in place of the note line (control/phoneVerbs.ts). `made`: the press it is
    *  part of (`allOutPressed`). */
@@ -1633,7 +1634,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const sent = await p.controlSend(cue, 'Take');
       if (sent === true) p.noteStep(cue);
       if (sent !== false) p.oweOut?.(cue, since);
-      return;
+      return sent === true ? undefined : sent === false ? 'failed' : 'uncertain';
     }
     if (isServerCue(cue)) {
       const went = await p.playoutVerb(cue, 'take', 'Take');
@@ -1641,12 +1642,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         p.clearMisses([cue.id]);
         p.noteStep(cue);
       }
-      return went === 'uncertain' ? went : undefined;
+      return went === true ? undefined : went || 'failed';
     }
     const taken = await takeGraphicWith({ ...s, dropLate: TAKE_AGAIN }, p, cue, 'Take');
-    if (!taken) return;
+    if (!taken) return 'failed' as const;
     if (taken.ok) p.noteStep(cue);
     else s.note(taken.note);
+    return taken.ok || taken.replaced ? undefined : taken.uncertain ? 'uncertain' as const : 'failed' as const;
   };
 
   const update = async (sel: VerbSelection): Promise<PressDone> => {
@@ -2237,21 +2239,21 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return notLanded(taken.note, taken);
   };
 
-  const out = async (sel: VerbSelection) => {
+  const out: GraphicVerbs['out'] = async (sel) => {
     const s = sender();
     const p = page();
     const { selectedCue, selectedGraphic: graphic } = sel;
     if (selectedCue && isControlCue(selectedCue)) {
-      await p.outControl?.(selectedCue);
-      return;
+      return await p.outControl?.(selectedCue) ?? null;
     }
     if (isServerCue(selectedCue)) {
-      if (sel.selectedPlayoutLive) await p.playoutVerb(selectedCue, 'out', 'Out');
-      return;
+      if (!sel.selectedPlayoutLive) return null;
+      const went = await p.playoutVerb(selectedCue, 'out', 'Out');
+      return went === true ? { ok: true, note: '' } : notLanded('', went ? { uncertain: true } : {});
     }
-    if (!graphic) return;
+    if (!graphic) return null;
     outPressed(s.press, graphic);
-    if (sel.selectedLayerLive) await clearOne(s, graphic);
+    return sel.selectedLayerLive ? clearOne(s, graphic) : null;
   };
 
   /** A named graphic's Out and what it came to, whichever cue holds it (a multiview card's row). */
