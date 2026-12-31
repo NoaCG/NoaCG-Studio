@@ -22,6 +22,8 @@ export const correctionKeptNote = (graphic: string) => `${graphic}: another page
 export const correctionReplacedNote = (graphic: string) => `${graphic}: another page's correction was never saved to this page, so what is shown here was sent.`;
 /** A live press on a graphic with nothing on its layer. */
 export const offAirNote = (graphic: string) => `${graphic} is off air`;
+/** A figure counted off air, where more than one cue could be the one it is for. */
+export const severalNote = (graphic: string) => `Several cues use ${graphic}. Take one, or connect the figure to Data.`;
 /** An Out made for one cue, whose graphic another cue holds by now. */
 export const leftOnNote = (label: string, graphic: string, other = 'another cue', later = false) =>
   `Out of ${label} was not sent: ${other} ${later ? `was taken on ${graphic} after it` : `is on ${graphic} now`}.`;

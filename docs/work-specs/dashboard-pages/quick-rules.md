@@ -33,7 +33,9 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 | Option | the option set and the action, in one send | nothing, the same words |
 | Next | the graphic's Next | nothing, the same words |
 
-- So plus is a goal with its animation where the graphic has one. While the graphic cannot take the action (its goal animation still runs), the figure counts alone: a point is never lost to an animation.
+- So plus is a goal with its animation where the graphic has one. The figure counts alone while the graphic cannot take the action (its goal animation still runs), while the page has not read where the
+  graphic stands, and from one of its actions until the graphic has said where it went: an action that arrives where the graphic does not take it is dropped with its figure. A point is never lost to an animation.
+- When a shared figure's own action is refused or fails, the figure is counted by itself. One that got no answer has already queued its figure, so nothing is added.
 - An action the graphic would not take where it stands is dim and a press says which one comes first, as the card does.
 - An option that is on already has a white frame, and a press of it does nothing. While the page waits for the graphic's answer no option is framed.
 - *Red* is never used here. A red button is a cue on air.
@@ -63,13 +65,22 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 A figure lives in one of two places, and the place decides.
 
 - **In the show's shared data** (the field is bound). The press goes to the same queue as on air (`pressBound`): plus one on that place, once, however often it is sent, and two people's presses both count.
-  It does not ask what is on air, so it also counts while the page is still reading that. If the graphic turns out to be on air, the server moves it there as it does today.
+  It asks neither what is on air nor what the figure is, so it also counts while the page is still reading them (the button shows a dash). If the graphic turns out to be on air, the server moves it there as it does today.
+  The queue is this page's memory: a press not yet taken is lost when the page closes, or after an hour without a connection, and the page says so, as it does today.
 - **In the graphic's cue.** The press changes the cue's saved figure, so its next Take shows it.
   - Only when the page knows that the graphic is off, and only when exactly one cue in the show plays it. With several nobody can say whose score it is: the button is dim and says "Several cues use <graphic>. Take one, or connect the figure to Data."
-  - It waits for every press of this page still out on the graphic. If the graphic is on air after that, by a Take or because an Out failed, the press goes on air as `bump`.
-  - It counts from the newest of the saved figure and what is typed in the editor, and writes that figure alone. The button moves when it is written; a save that is refused is said.
-  - Two people who count at the same moment can lose one: the later save is merged, and the page that lost says so. The way to be sure is the shared data. Accepted, since one person keeps most scores.
+  - It takes its turn after every press, Take and Out of this page on the graphic, and after the figures that those still write into the cue. Then it asks again what is on air. If the graphic is there by then, by a Take or
+    because an Out failed, the press goes on air as `bump`.
+  - Text typed in the editor of that cue is saved first; if that save fails nothing is counted, and the button says so. The press then counts from the stored figure, not from a drawing, and writes that figure alone,
+    so ten presses at once are ten. The button moves when it is written, and a save that is refused is said.
+  - A press on air that got no answer leaves its figure in doubt. When its row is heard, the figure goes into the cue. Until then the first press off air sends nothing and says "The last press on air got no answer. The figure
+    is now 3. Press again to count from it." The next one counts.
+  - Two people who count at the same moment can lose one: the later save is merged as every cue edit is, so the whole cue text of one of them stands, and the page that lost says which cue. A Take that somebody else presses
+    in the second before a save arrives airs the older figure. The way to be sure is the shared data. Accepted, since one person keeps most scores.
+  - A practice run counts in the practice, and the cue keeps its own figure.
 - The graphic's own action is never used off air: nothing can play it.
+- So a score is not set to zero from here off air: New game and Reset need the graphic on air, or the cue's text.
+- One score in two graphics is two figures, unless both are connected to Data. The guide says so.
 - A figure that a live candidate or a source gives does not count, on air or off, and says why. Nor does one of a cue with typed OGraf data.
 - The button shows the figure that the next Take would show, dimmed, with "Off air".
 
@@ -109,7 +120,10 @@ A show on air when it deploys: nothing is sent, and nothing changes on a page un
 | 2 | A double click on New game, on an option, on Next: once. On plus: twice | Node |
 | 3 | The cue on air changes, goes off, comes on between down and up, for a shared figure and for one of a cue | Node |
 | 4 | Take, then plus before the Take's answer; Out, then plus before the Out's answer; an Out that fails | Node, on the real verbs |
-| 5 | Off air: one cue, several cues, none; a typed figure not yet saved; a refused save | Node |
+| 5 | Off air: one cue, several cues, none; a typed figure not yet saved, and one whose save fails; a refused save; ten presses with no drawing between, then a Take | Node, and browser for the ten and the Take |
+| 5a | Plus on air, Out, plus off air, each before the answer of the one before | Node: two more |
+| 5b | Plus on air with no answer, Out, plus: said once, then counted; its row heard in between: counted at once | Node |
+| 5c | A shared figure whose action is refused, fails, or gets no answer | Node: one more each time |
 | 6 | Not read yet, connection lost, reloaded: a shared figure counts, one of a cue does not until it is known | Node |
 | 7 | Two people press plus at once, on air and off, shared and not | configured |
 | 8 | Plus during the goal animation: the figure counts | Node |

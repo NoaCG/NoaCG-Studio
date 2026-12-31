@@ -7293,3 +7293,156 @@ test('#5181: this page\'s later Out ends a waiting Take while the page catches u
   assert.deepEqual(plays(r), []);
   w.stop();
 });
+
+// ── A PLUS OR MINUS THAT ALSO COUNTS OFF AIR (docs/work-specs/dashboard-pages/quick-rules.md Q2, Q5) ──
+
+/** A rig with one stored cue per entry, counted into as the page does. */
+function countRig({ cues = [graphicCue('c1', 'Score', { home: '3' })], ...options } = {}) {
+  const saved = Object.fromEntries(cues.map((c) => [c.id, c.values]));
+  const r = rig({ saved, ...options });
+  r.page.showCues = () => cues;
+  r.page.writeCue = (cueId, values) => { saved[cueId] = { ...saved[cueId], ...values }; };
+  r.page.writeLive = r.page.writeCue;
+  r.page.countInto = async (cueId, field, delta) => {
+    saved[cueId] = { ...saved[cueId], [field]: String(Number(saved[cueId][field] ?? 0) + delta) };
+    return { kept: Promise.resolve(null) };
+  };
+  return { ...r, saved, home: () => saved.c1.home };
+}
+const scoreUp = { liveCue: { Score: 'c1' }, aired: { Score: { home: '3' } } };
+const outOf = (r) => r.verbs.outGraphic('Score');
+const lost = () => Object.assign(new Error('no answer'), { unanswered: true });
+
+test('count off air: ten presses at once are ten more in the graphic\'s one cue, and nothing is sent', async () => {
+  const r = countRig();
+  const done = await Promise.all(Array.from({ length: 10 }, () => r.verbs.count('Score', 'home', 1)));
+  assert.ok(done.every((d) => d.outcome === 'accepted'));
+  assert.equal(r.home(), '13');
+  assert.equal(r.sends.length, 0);
+});
+
+test('count off air says why it does not: several cues, no cue, not read yet, typed data, a live candidate, a refused save', async () => {
+  const said = async (r) => { const d = await r.verbs.count('Score', 'home', 1); assert.notEqual(d.outcome, 'accepted'); return d.note; };
+  assert.match(await said(countRig({ cues: [graphicCue('c1', 'Score'), graphicCue('c2', 'Score')] })), /Several cues use Score/);
+  assert.match(await said(countRig({ cues: [] })), /No cue uses Score/);
+  const unread = countRig();
+  unread.page.airKnown = () => false;
+  assert.match(await said(unread), /has not read yet/);
+  assert.match(await said(countRig({ candidates: { c1: ['home'] } })), /live candidate/);
+  const typed = countRig({ typedAiring: ['Score'] });
+  assert.match(await said(typed), /typed data/);
+  const full = countRig();
+  full.page.countInto = async () => ({ kept: Promise.resolve('the disk is full') });
+  assert.equal(await said(full), 'The figure was not saved: the disk is full');
+  const draft = countRig();
+  draft.page.countInto = async () => ({ note: 'not saved first' });
+  assert.equal(await said(draft), 'not saved first');
+});
+
+test('plus on air, Out, plus off air, each before the answer of the one before: two more (Q5)', async () => {
+  const r = countRig({ ...scoreUp, flushHeld: true });
+  const one = r.verbs.count('Score', 'home', 1);
+  await settle();
+  const out = outOf(r);
+  await settle();
+  const two = r.verbs.count('Score', 'home', 1);
+  await settle();
+  assert.equal(r.home(), '3', 'neither figure is in the cue yet');
+  for (const send of r.sends) send.answer.resolve({ ...noneLeft });
+  await one;
+  await out;
+  await settle();
+  assert.equal(r.home(), '3', 'the second waits for the first one\'s save');
+  for (const f of r.flushes) f.resolve();
+  assert.equal((await two).outcome, 'accepted');
+  assert.equal(r.home(), '5');
+});
+
+test('Out, then plus, and the Out fails: the plus goes on air', async () => {
+  const r = countRig(scoreUp);
+  const out = outOf(r);
+  await settle();
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.sends[0].answer.reject(new Error('refused'));
+  await out;
+  await settle();
+  assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '4' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await plus).outcome, 'accepted');
+});
+
+test('a plus on air with no answer leaves its figure in doubt: said once off air, then counted from the cue', async () => {
+  const r = countRig(scoreUp);
+  const one = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.sends[0].answer.reject(lost());
+  assert.equal((await one).outcome, 'unknown');
+  const out = outOf(r);
+  await settle();
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await out;
+  const asked = await r.verbs.count('Score', 'home', 1);
+  assert.equal(asked.outcome, 'refused');
+  assert.match(asked.note, /The figure is now 3\. Press again/);
+  assert.equal(r.home(), '3');
+  assert.equal((await r.verbs.count('Score', 'home', 1)).outcome, 'accepted');
+  assert.equal(r.home(), '4');
+});
+
+test('and when its row is heard, the figure goes into the cue and the next plus counts from it', async () => {
+  const r = countRig(scoreUp);
+  const one = r.verbs.count('Score', 'home', 1);
+  await settle();
+  const row = r.sends[0].batches[0][0];
+  r.sends[0].answer.reject(lost());
+  await one;
+  r.verbs.heard([row], () => true);
+  assert.equal(r.home(), '4');
+  const out = outOf(r);
+  await settle();
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await out;
+  assert.equal((await r.verbs.count('Score', 'home', 1)).outcome, 'accepted');
+  assert.equal(r.home(), '5');
+});
+
+test('a shared figure counts once whatever its own action comes to, on air or off, read or not (Q2)', async () => {
+  const goal = { event: 'goal', label: 'Goal', adjust: { home: 1 } };
+  const presses = (r) => r.log.filter(([k]) => k === 'press').map(([, what]) => what);
+  const shared = { bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '3' } } };
+  for (const [name, answer] of [
+    ['went', (a) => a.resolve({ ...noneLeft })],
+    ['failed', (a) => a.reject(new Error('boom'))],
+    ['stale', (a) => a.reject(Object.assign(new Error('stale'), { stale: true }))],
+    ['no answer', (a) => a.reject(lost())],
+  ]) {
+    const r = countRig({ ...scoreUp, ...shared });
+    const plus = r.verbs.count('Score', 'home', 1, () => goal);
+    await settle();
+    answer(r.sends[0].answer);
+    await plus;
+    assert.deepEqual(presses(r), ['match.home+1'], name);
+  }
+  const off = countRig(shared);
+  off.page.boundReady = () => false;
+  off.page.airKnown = () => false;
+  assert.equal((await off.verbs.count('Score', 'home', 1, () => goal)).outcome, 'accepted');
+  assert.deepEqual([presses(off), off.sends.length], [['match.home+1'], 0]);
+});
+
+test('Take, then plus before the Take\'s answer: the plus follows it on air', async () => {
+  const cue = graphicCue('c1', 'Score', { home: '3' });
+  const r = countRig({ cues: [cue] });
+  const take = r.verbs.press(cue, 'take', 'button');
+  await settle();
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  assert.equal(r.sends.length, 1);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await take;
+  await settle();
+  assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '4' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await plus).outcome, 'accepted');
+});
