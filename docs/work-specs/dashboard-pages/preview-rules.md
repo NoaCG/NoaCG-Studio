@@ -25,7 +25,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 
 **P5. PREVIEW belongs to one open production page.** Two people with the same page of buttons open each have their own, as today, and a Take airs what its own screen has there. What is on air is red for both. Only a panel that a screen answers moves that screen's PREVIEW, as today.
 
-**P6. Choosing it.** In Arrange, the strip has the two choices for the open page. Turning *Preview first* on while the page has no *Take* adds a last group with a large *Take* and an *Out*. The choice and the group are one step to undo. Changing it back removes nothing.
+**P6. Choosing it.** In Arrange, the strip has the two choices for the open page. Turning *Preview first* on while the page has no *Take* adds a first group with a large *Take* and an *Out*, where a full page does not hide it. The choice and the group are one step to undo. Changing it back removes nothing.
 - A page that changes its choice under somebody else, or by an Undo elsewhere: a finger that is down sends nothing, and for 0.7 s after it is drawn a press of a cue does nothing and says why.
 
 ## V. The verbs as buttons

@@ -75,7 +75,7 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key.previewed, .pd-key.previewed:hover { outline: 3px solid var(--amber); outline-offset: -1px; }
 .pd-key.previewed:is(.is-off, .is-sent) > i { color: #f8c675; }
 /* Take and the other verbs. Take is the light one, not red: red is what is on air. */
-.pd-verb-key { border-color: #5a6b88; }
+.pd-verb-key { border-color: #5a6b88; transition: none; }
 .pd-verb-key > i { font-weight: 500; }
 .pd-verb-key.refused { color: #a3adbd; border-color: #3a4456; }
 .pd-verb-key.is-take:not(.refused), .pd-verb-key.is-take:not(.refused):hover { background: var(--pd-own, #e8ecf3); border-color: #fff; }
