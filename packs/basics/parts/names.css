@@ -1,0 +1,11 @@
+.names { position: absolute; left: 120px; bottom: 108px; width: 1680px; opacity: 0; }
+.names-box { display: flex; align-items: flex-end; justify-content: space-between; }
+.names-one { max-width: 800px; }
+.names-right { margin-left: auto; text-align: right; }
+.names-right .names-plate { margin-left: auto; }
+.names-top { padding: S(16) S(36) S(14); }
+.names-low { padding: S(14) S(36) S(12); }
+.names-mask { max-width: 700px; }
+.names-who { font-size: T(58); font-weight: 700; line-height: 1.14; letter-spacing: -0.015em; }
+.names-what { color: var(--text-dim); font-size: T(32); font-weight: 500; line-height: 1.25; }
+.names.is-bare .names-what { font-weight: 600; }

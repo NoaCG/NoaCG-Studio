@@ -17,6 +17,7 @@
 //
 // It never writes the production record. Answers what the attempt came to (control/autoPublish.ts).
 
+import { isUnlinkedBasics } from '../model/poolIdentity';
 import { answeredFetch, getSupabase } from '../backend/supabase';
 import { loadBackendConfig } from '../backend/config';
 import { loadGraphics, resolveSavedGraphicDoc, type GraphicDoc } from '../model/library';
@@ -92,13 +93,14 @@ export async function readStamp(sb: Sb, id: string): Promise<StoredStamp> {
 /** The panel entries as published, read only when this publisher's library lacks a graphic's record
  *  (its saved entries live in its author's library, issue #779). */
 async function heldPanelIfNeeded(sb: Sb, show: Show, library: GraphicDoc[], stored: PayloadVersion | null): Promise<PanelGraphicSpec[]> {
-  if (show.graphics.every((g) => resolveSavedGraphicDoc(g, library))) return [];
+  const lacks = show.graphics.filter((g) => !isUnlinkedBasics(g) && !resolveSavedGraphicDoc(g, library));
+  if (!lacks.length) return [];
   // The panel this page last published is the stored one while the stamp is still that publish's:
   // its entries are already known, so the whole panel is not read again (live-publishing G4).
   const mine = ownPublish(show.id);
   if (mine && stored && stampKey(mine.ver) === stampKey(stored)) return mine.panel;
   // With parts on, only the entries of the graphics this library lacks (migration 0120).
-  if (await partialWritesOn()) return publishedPanelEntries(sb, show.id, show.graphics.filter((g) => !resolveSavedGraphicDoc(g, library)).map((g) => g.name));
+  if (await partialWritesOn()) return publishedPanelEntries(sb, show.id, lacks.map((g) => g.name));
   const { data, error } = await sb.from('control_shows').select('panel').eq('id', show.id).maybeSingle();
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return readPanel((data as { panel?: unknown } | null)?.panel);

@@ -22,11 +22,18 @@ interface PoolGraphicIdentity {
   graphicId?: string | null;
   /** An OBS scene's copy of another pool graphic (obs-scenes OS1b C3). */
   sceneCopyOf?: string;
+  /** It came from a Basics tile (./basics.ts). */
+  basics?: { id: string; v: number };
 }
 
 /** The production's own picture graphic: a picture graphic with no library link. */
 export function isOwnPictureGraphic(graphic: { type: string; graphicId?: string | null }): boolean {
   return graphic.type === 'picture' && !graphic.graphicId;
+}
+
+/** A graphic of a Basics tile with no library link: no library record is its own, whatever its name. */
+export function isUnlinkedBasics(graphic: { basics?: unknown; graphicId?: string | null }): boolean {
+  return !!graphic.basics && !graphic.graphicId;
 }
 
 /** `base`, or `base 2`, `base 3`... whichever is first not in `taken`. */
@@ -50,7 +57,8 @@ function otherRecord(a: PoolGraphicIdentity, b: PoolGraphicIdentity): boolean {
  * own copy under whatever name that copy has in the pool, and a DIFFERENT library graphic that
  * happens to share a name (two team members' "Lower third") is a second graphic under a free name,
  * never a replacement. A name match replaces only copies with no link to tell them apart, and only
- * when both are the production's own picture graphic or neither is.
+ * when both are the production's own picture graphic or neither is. A graphic of a Basics tile is never
+ * replaced by name: an unrelated library "Name" takes a free name beside it.
  */
 export function poolPlacement(
   pool: readonly PoolGraphicIdentity[],
@@ -63,7 +71,7 @@ export function poolPlacement(
     if (linked >= 0) return { replace: linked, name: pool[linked].name, rename: null };
   }
   const own = isOwnPictureGraphic(incoming);
-  const replace = pool.findIndex((g) => g.name === incoming.name && isOwnPictureGraphic(g) === own && !otherRecord(g, incoming));
+  const replace = pool.findIndex((g) => g.name === incoming.name && isOwnPictureGraphic(g) === own && !g.basics && !otherRecord(g, incoming));
   const holder = replace >= 0 ? -1 : pool.findIndex((g) => g.name === incoming.name);
   if (holder < 0) return { replace, name: incoming.name, rename: null };
   const free = freeName(pool.map((g) => g.name), incoming.name);
