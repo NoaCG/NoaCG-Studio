@@ -504,8 +504,9 @@ const until = async (what, wanted, seconds = 25) => {
 const shown = (selector) => () => graphicFrame().locator(selector).evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
 /** In low and narrow windows the picture keeps a size to work with, and what leads on stays in the window. */
 async function smallWindows() {
-  const size = (width, height, zoom) => app.evaluate(({ BrowserWindow }, [w, h, factor]) => { const own = BrowserWindow.getAllWindows().find((one) => one.isVisible()); own.setMinimumSize(600, 400); own.setBounds({ x: 0, y: 0, width: w, height: h }); own.webContents.setZoomFactor(factor); }, [width, height, zoom]);
-  const was = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).getBounds());
+  // The sizes are those of the page. 944 by 581 is what the smallest window leaves on Windows, less than on other systems.
+  const size = (width, height, zoom) => app.evaluate(({ BrowserWindow }, [w, h, factor]) => { const own = BrowserWindow.getAllWindows().find((one) => one.isVisible()); own.setMinimumSize(600, 400); own.setPosition(0, 0); own.setContentSize(w, h); own.webContents.setZoomFactor(factor); }, [width, height, zoom]);
+  const was = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).getContentBounds());
   const looks = () => window.evaluate(() => {
     const at = (id) => { const { left, top, right, bottom, width } = document.getElementById(id).getBoundingClientRect(); return { left, top, right, bottom, width }; };
     const strip = document.getElementById('strip');
@@ -518,7 +519,7 @@ async function smallWindows() {
     assert.equal(fields.left >= picture.right, beside, JSON.stringify([picture, fields]));
   };
   // A laptop: 1325 wide and 775 high for the page. The screen of a test can be smaller, so all is drawn smaller.
-  await size(1060, 620, 0.8);
+  await size(1044, 581, 0.8);
   await until(async () => { const { wide, high } = await looks(); return wide >= 1300 && high < 800; }, true);
   await fits(560, true);
   await see('9a small, a laptop');
@@ -532,16 +533,12 @@ async function smallWindows() {
   await window.click('#strip button:has-text("Starting soon")');
   assert.equal(await small.locator('.tick').evaluate((one) => getComputedStyle(one).opacity), '0');
   // The smallest window, then everything larger in it.
-  await size(960, 620, 1);
+  await size(944, 581, 1);
   await until(async () => (await looks()).wide > 900 && (await looks()).wide < 970, true);
-  await fits(380, false);
-  // The same window on Windows, whose frame takes some of it.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).setContentSize(944, 581));
-  await until(async () => (await looks()).high === 581 && (await looks()).wide === 944, true);
   await fits(380, false);
   await window.evaluate(() => { document.getElementById('which').textContent = 'A name that goes on and on, as names of graphics in a real show sometimes do'; });
   assert.ok((await looks()).more.right <= (await looks()).wide);
-  await size(960, 620, 1.5);
+  await size(944, 581, 1.5);
   await until(async () => (await looks()).wide < 660, true);
   await fits(280, false);
   assert.equal((await looks()).scrolls, true);
@@ -551,7 +548,7 @@ async function smallWindows() {
   assert.ok(Math.abs((await looks()).plus.left - before) < 8);
   assert.ok(await window.isVisible('#undo') && await window.isVisible('#large'));
   await see('9a small, larger letters');
-  await size(960, 620, 1);
+  await size(944, 581, 1);
   await until(async () => (await looks()).wide > 900, true);
   await window.click('#large');
   await until(async () => (await looks()).picture.width > 850, true);

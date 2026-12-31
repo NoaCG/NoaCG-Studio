@@ -55,5 +55,5 @@ header h1 { min-width: 60px; }
 /* Only the picture. The panels work on out of sight: they are what plays a graphic. */
 .large :is(#chat, #strip, #choice, #data) { display: none; }
 .large #fields { height: 0; overflow: hidden; visibility: hidden; width: 0; }
-.large #canvas { gap: 8px; padding: 8px 12px 12px; }
+.large #canvas { gap: 4px; padding: 4px 12px 8px; }
 .large #stage { gap: 0; }
