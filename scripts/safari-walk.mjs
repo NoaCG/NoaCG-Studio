@@ -11,7 +11,7 @@ import { join } from 'node:path';
 const [base = 'http://127.0.0.1:4173', out = 'safari-pictures'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const PORT = 4799;
-const child = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit' });
+const child = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit', windowsHide: true });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function call(method, path, body) {
@@ -42,7 +42,7 @@ const test = (id) => `[data-testid="${id}"]`;
 
 /** Paste `text` over what stands in `css`, with the keys a person uses. */
 async function paste(css, text) {
-  execFileSync('pbcopy', { input: text, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } });
+  execFileSync('pbcopy', { input: text, windowsHide: true, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } });
   await js((box) => { document.querySelector(box).focus(); document.querySelector(box).select(); }, css);
   const key = (type, value) => ({ type, value });
   await call('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'keys', actions: [key('keyDown', '\uE03D'), key('keyDown', 'v'), key('keyUp', 'v'), key('keyUp', '\uE03D')] }] });
