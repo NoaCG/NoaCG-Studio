@@ -7,7 +7,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, haveCreds, readyOf, signIn } from './_helpers';
+import { clearPublishedShows, haveCreds, readyOf, signIn, watchLogReads } from './_helpers';
 import { shutStatusPanel } from './_panel';
 
 test.beforeEach(({ context }) => installDoor(context));
@@ -28,6 +28,7 @@ async function openOutput(browser: Browser, slug: string): Promise<Page> {
 
 test('a button on air follows both computers and the output, waits for the log after a reload and a hidden tab, an Out beats a Take that got no answer, and a folder taken off by one never goes on from the other', async ({ page, browser }) => {
   test.setTimeout(300_000);
+  const logRead = await watchLogReads(page);
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -106,6 +107,8 @@ test('a button on air follows both computers and the output, waits for the log a
   letLog();
   await looks(page, 'Table 2', 'air', 30_000);
   // A tab that was hidden asks again too: what was up reads "On air?" and what was off "Checking".
+  // The reload's own reads are in first: one still out would answer for the hidden tab's.
+  await logRead();
   logOpen = new Promise<void>((go) => { letLog = go; });
   await page.evaluate(() => {
     for (const now of ['hidden', 'visible']) {

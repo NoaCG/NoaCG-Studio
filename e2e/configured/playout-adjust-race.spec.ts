@@ -117,7 +117,11 @@ async function scoreOnAir(page: Page, name: string) {
   // And once the page has read the log up to now. A press before that moves this page's own PROGRAM
   // only when its row comes back, and holds the presses right after it to the same (#3140).
   await logRead();
+  // The Take's rows are on the log before a walk goes on: a +1 that lands ahead of them makes the
+  // server follow the Take with the stored figure, over what the page shows for a later press.
+  const taken = page.waitForResponse(/\/rest\/v1\/rpc\/control_send_seq(\?|$)/, { timeout: 15_000 });
   await page.getByTestId('verb-take').click();
+  await taken;
   await expect(page.getByTestId('live-cue-chip')).toContainText('on air:');
   const program = page.frameLocator('[data-testid="program-stage"] iframe').first();
   await expect(program.locator('#f1')).toHaveText('2', { timeout: 20_000 });
