@@ -660,3 +660,21 @@ test('an ordinary Undo still takes an edit asked for before it, however late tha
   assert.equal(h.cue('b').label, 'Older');
   assert.ok(!h.notes.some(note => note?.includes('edited meanwhile')));
 });
+
+test('a row chosen for two cues is one press: no step, and an older step undoes what it did and not the row', async () => {
+  const h = harness();
+  h.goal('0'); h.goal('0', 'b');
+  assert.equal(await h.hook.write(h.setLabel('b', 'Edited'), 'Edit cue'), true);
+  await h.hook.settle();
+  let writes = 0;
+  h.hook.cuePress([{ cueId: 'a', values: { score: '40' } }, { cueId: 'b', values: { score: '40' } }], () => {
+    writes += 1;
+    h.elsewhere((show) => { for (const cue of show.cues) if (cue.id !== 'c') cue.values = { ...cue.values, score: '40' }; return show; });
+    return h.shows();
+  }, true);
+  h.dataChanged();
+  assert.deepEqual([writes, told(h), h.pressedInto.length], [1, 0, 2], 'both cues are told, once each');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.deepEqual([h.cue('b').label, h.cue('b').values.score, h.cue('a').values.score], ['B', '40', '40']);
+  assert.equal(await h.hook.restore('undo'), false, 'the row is no step');
+});

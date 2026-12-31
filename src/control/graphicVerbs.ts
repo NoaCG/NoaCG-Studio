@@ -2704,6 +2704,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (values.some(({ path }) => path) && !p.boundReady()) return refused('The production data is not read yet.');
       lastReset = null;
       const live = holds === cueId;
+      const staged = live ? stagedOf(p, graphic, cueId) : [];
       const saved = p.savedValues(cueId);
       const shared = p.boundNow(graphic);
       const stands = ({ key, set, was, path, cue }: ResetValue) => {
@@ -2711,7 +2712,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const is = (value: string | undefined) => value === set || (tried === true && value === was);
         if (path) return is(shared[key]);
         // The press's own write into the cue may still be on its way: the cue then reads as it did.
-        const kept = (written ? [set] : [set, was, ...cue]).includes(saved?.[key]);
+        // A field that holds the next row says nothing of this one.
+        const kept = staged.includes(key) || (written ? [set] : [set, was, ...cue]).includes(saved?.[key]);
         return live ? kept && is(baseOf(graphic, key, saved?.[key])) : saved?.[key] === set;
       };
       if (!values.every(stands)) return changed();

@@ -35,8 +35,8 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - Choosing the chosen row again fills the cues again, so newer figures in the table are taken in.
 - While editing is paused on this page nothing is chosen and the reason is said. A save that storage refuses later leaves the choice on this page and says "Chosen on this page, but not saved".
 - In a practice run the choice stays in the practice (Q5).
-- **Until *Update all*, what is pressed on air is about the row on air.** A cue *stages another row* when a text that the list fills differs from what its graphic was last sent. This is read from the cue, so it holds on every computer. While
-  it does:
+- **Until *Update all*, what is pressed on air is about the row on air.** A cue *stages another row* when a text that the list fills differs from what its graphic was last sent. This is read from the cue, so it holds on every computer. One
+  difference is no other row: a name put right by hand, which is no row's name in the table while the name on air is one, on a page that did not choose it. While a cue stages another row:
   - a figure counted on air (plus, a goal, a late answer, *Undo* of a new game) is not written into the fields of the cue that the list fills, since they are of the next row;
   - an action, *Back* or *Reset* sends the list's fields as they were last sent. So nothing but *Update all*, *Update* and a Take airs the choice.
   - With no record of what the graphic was last sent, the cue counts as staging another row, and an action leaves the list's fields out.
@@ -56,8 +56,8 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - **Asked first.** Where the page cannot be sure, the first press sends nothing and says what it would do, and a second press within ten seconds of just the same sends. It asks when:
   - **only figures differ**, so the row on air is the same: another computer may have just counted, and its save is late. "On air Votes is 41, in the cue 40. Press again to send 40." It does not ask on the page that chose the row, while
     the figure on air is still the one from the choice: the new figures of a district go in one press;
-  - a text and a figure differ, and the name on air is not the name of another row of the table: the same question. The name was corrected, or the row is gone, and the figure on air may be newer. The page that chose skips it only while
-    the figure on air is unchanged since the choice;
+  - a text and a figure differ, and the name on air and the name in the cue are not two different rows of the table: the same question. The name was corrected, or the row is gone, and the figure on air may be newer. The page that chose
+    skips it only while the figure on air is unchanged since the choice;
   - the list's cues hold different rows: "These hold different rows. Press again to send them as they are.";
   - the page has no record of what a graphic on air was last sent: "This page has not seen what <cue> shows. Press again to send it."
 - It takes its turn after every press, Take and Out of this page on those graphics. Then it is looked at again for each:
@@ -66,7 +66,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
   - its place, size or style also waits: the texts go with the look that is on air now, and the look goes on waiting.
 - Each graphic is judged by itself in the answer: one that the output did not get is named and goes on waiting.
 - **The Live dock**, which offers changed texts of a cue on air after three seconds and leaves figures out, does not offer them while the cue stages another row and a figure of the list differs too: one press would air the new name with
-  the old figures. It says "Another row is chosen. Use Update all."
+  the old figures. It says "Another row is chosen. Use Update all on the dashboard."
 - Nothing waits: the part is dim and a press says "Nothing waits to be sent." Nothing of the list is on air: "None of these is on air." The page does not hear what is on air: a dash, and "Cannot see what is on air."
 - No answer, refused, failed: Q4's marks on that part. A send without an answer is never repeated by itself, and the cues go on waiting.
 
@@ -88,7 +88,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 ## L7. Adding one
 
 - The add list has a third part, *Lists*: every table that fills a cue. A press adds the button with every cue the table fills, by the rundown's order. For a two-sided graphic there is one line for each side.
-- Selecting the button in *Arrange* shows its cues with a tick each.
+- Selecting the button in *Arrange* shows its cues under *Fills*, with a tick each.
 - *Fill from the rundown* adds none: a table of teams would fill cues nobody means.
 
 ## L8. Who meets it

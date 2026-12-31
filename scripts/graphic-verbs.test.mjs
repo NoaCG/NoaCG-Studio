@@ -7741,3 +7741,233 @@ test('a point never goes to another cue: a Take with no answer, a deleted cue, a
   assert.equal((await two).note, changed);
   assert.equal(c.sends.length, 1);
 });
+
+// ── A list of the dashboard (docs/work-specs/dashboard-pages/list-rules.md) ─────────────────────────
+
+const { stagedFields: stagedOfList } = await import('../src/control/listButton.ts');
+const district = (id, name, votes) => ({ id, values: { name, votes } });
+const DISTRICTS = { id: 't', name: 'Districts', kind: 'generic', columns: [{ key: 'name', label: 'Name' }, { key: 'votes', label: 'Votes' }], rows: [district('a', 'North', '40'), district('b', 'South', '90')] };
+const NORTH = { name: 'North', votes: '40' };
+const SOUTH = { name: 'South', votes: '90' };
+/** A strap (c1) and a board (c2) that one list fills, both on air with North unless a test says otherwise. */
+function listRig({ holds = [NORTH, NORTH], airs = { Strap: NORTH, Board: NORTH }, looks, ...options } = {}) {
+  const graphics = ['Strap', 'Board'];
+  const cues = graphics.map((graphic, i) => graphicCue(`c${i + 1}`, graphic, holds[i]));
+  const r = countRig({ cues, liveCue: { Strap: 'c1', Board: 'c2' }, aired: airs, ...options });
+  const now = (id) => { const cue = cues.find((c) => c.id === id); return cue && { ...cue, values: r.saved[id] }; };
+  r.page.cueById = now;
+  r.page.cueView = (cue) => ({ values: { ...(r.saved[cue.id] ?? cue.values) } });
+  r.page.stagedFields = (cue, aired) => stagedOfList(DISTRICTS, cues.map((c) => ({
+    id: c.id, label: c.label, graphic: c.graphic, fields: [{ key: 'name', label: 'Name' }, { key: 'votes', label: 'Votes' }], others: {}, figures: new Set(['votes']), typed: false,
+    values: r.saved[c.id], live: true, aired: c.id === cue.id ? aired ?? null : null,
+  })), undefined, cue.id);
+  if (looks) r.session.apply((parts) => ({ ...parts, air: { ...parts.air, looks } }));
+  const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values }));
+  const sentData = (i) => r.sends[i].batches.flat().map((item) => [item.graphic, item.msg.t, item.msg.data]);
+  const on = (graphic) => { const cue = now(graphic === 'Strap' ? 'c1' : 'c2'); return sel({ selectedGraphic: graphic, selectedLayerLive: true, airCue: cue, editingCue: cue, editingIsLive: true }); };
+  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, Object.keys(values)); } };
+  return { ...r, cues, asked, sentData, on, choose };
+}
+
+test('Update all is one send of exactly the asked fields, on every graphic', async () => {
+  const r = listRig({ holds: [{ ...SOUTH, note: 'typed' }, SOUTH] });
+  const press = r.verbs.updateTexts(r.asked());
+  await settle();
+  assert.equal(r.sends.length, 1);
+  assert.deepEqual(r.sentData(0), [['Strap', 'update', SOUTH], ['Board', 'update', SOUTH]]);
+  assert.ok(r.sends[0].batches.flat().every((item) => !('appearance' in item.msg)));
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.deepEqual(await press, { outcome: 'accepted' });
+  assert.equal((await r.verbs.updateTexts([])).note, 'Nothing waits to be sent.');
+});
+
+test('Update all waits for the presses before it on each graphic, and the next press there waits for it', async () => {
+  const r = listRig({ holds: [SOUTH, SOUTH] });
+  const off = r.verbs.outGraphic('Board');
+  await settle();
+  const press = r.verbs.updateTexts(r.asked());
+  await settle();
+  assert.equal(r.sends.length, 1, 'the Out is still out');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await off;
+  await settle();
+  assert.deepEqual(r.sentData(1), [['Strap', 'update', SOUTH]], 'the one that went off is left out');
+  const next = r.verbs.bump(r.on('Strap'), 'votes', 1);
+  await settle();
+  assert.equal(r.sends.length, 2, 'a plus waits for it');
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.deepEqual(await press, { outcome: 'accepted', note: 'C2 is no longer on air, so it was not updated.' });
+  await settle();
+  r.sends[2].answer.resolve({ ...noneLeft });
+  await next;
+  const gone = r.verbs.outGraphic('Strap');
+  await settle();
+  r.sends[3].answer.resolve({ ...noneLeft });
+  await gone;
+  assert.equal((await r.verbs.updateTexts(r.asked())).outcome, 'refused', 'none is left on air');
+  assert.equal(r.sends.length, 4);
+});
+
+test('Update all sends nothing at all when a text changed while it waited, a field got another source, or its cue is gone', async () => {
+  const cases = {
+    changed: (r) => { r.saved.c2 = NORTH; },
+    connected: (r) => { r.page.boundFields = (graphic) => (graphic === 'Board' ? { votes: 'votes.n' } : {}); },
+    candidate: (r) => { r.page.airedCandidateFields = (graphic) => (graphic === 'Board' ? ['name'] : []); },
+    typed: (r) => { r.page.typedAiring = (graphic) => graphic === 'Board'; },
+    gone: (r) => { const { cueById } = r.page; r.page.cueById = (id) => (id === 'c2' ? undefined : cueById(id)); },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const r = listRig({ holds: [SOUTH, SOUTH] });
+    change(r);
+    assert.deepEqual(await r.verbs.updateTexts(r.asked()), { outcome: 'refused', note: 'The text changed while this waited. Press again.' }, name);
+    assert.equal(r.sends.length, 0, name);
+  }
+});
+
+test('Update all: a look that waits goes on waiting, and the one on air goes with the texts', async () => {
+  const at = (dx, place) => ({ v: 1, frame: { dx, dy: 0, s: 1, ox: 0, oy: 0 }, from: { place, frame: { width: 100, height: 50 }, stage: { width: 1920, height: 1080 } } });
+  const airs = at(0, 'left');
+  const r = listRig({ holds: [SOUTH, SOUTH], looks: { Strap: airs } });
+  r.page.appearanceOf = async (_cue, graphic) => (graphic === 'Strap' ? at(900, 'right') : undefined);
+  const press = r.verbs.updateTexts(r.asked());
+  await settle();
+  assert.deepEqual(r.sends[0].batches.flat().map((item) => item.msg.appearance), [airs, undefined]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await press).outcome, 'accepted');
+});
+
+test('Update all: refused, no answer, and one graphic that the output left out', async () => {
+  const failing = listRig({ holds: [SOUTH, SOUTH] });
+  const failed = failing.verbs.updateTexts(failing.asked());
+  await settle();
+  failing.sends[0].answer.reject(new Error('boom'));
+  assert.deepEqual([(await failed).outcome, (await failed).note], ['failed', 'Update failed: boom']);
+
+  const silent = listRig({ holds: [SOUTH, SOUTH] });
+  const unknown = silent.verbs.updateTexts(silent.asked());
+  await settle();
+  silent.sends[0].answer.reject(lost());
+  assert.equal((await unknown).outcome, 'unknown');
+  assert.equal(silent.sends.length, 1, 'never repeated by itself');
+
+  const part = listRig({ holds: [SOUTH, SOUTH] });
+  const missed = part.verbs.updateTexts(part.asked());
+  await settle();
+  part.sends[0].answer.resolve({ ...noneLeft, skipped: ['Board'] });
+  assert.deepEqual(await missed, { outcome: 'accepted', note: 'C2 did not take it. Press again.' });
+});
+
+test('a row chosen, then plus and a goal on the row on air: the cue keeps the chosen row’s own figure', async () => {
+  const goal = { event: 'goal', label: 'Goal', adjust: { votes: 1 }, payload: ['name'] };
+  // As a real button does: an action carries the figure it moved.
+  const pressSend = (_button, _bound, valueOf) => { const votes = String(Number(valueOf('votes')) + 1); return { payload: { name: valueOf('name'), votes }, fields: { votes } }; };
+  for (const press of [(r) => r.verbs.bump(r.on('Strap'), 'votes', 1), (r) => r.verbs.event(r.on('Strap'), goal)]) {
+    const r = listRig({ ioWith: { pressSend } });
+    r.choose();
+    const done = press(r);
+    await settle();
+    const data = JSON.stringify(r.sends[0].batches);
+    assert.ok(data.includes('"votes":"41"'), `counted from air: ${data}`);
+    assert.ok(!data.includes('South'), 'an action carries the row on air');
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await done;
+    await settle();
+    assert.deepEqual(r.saved.c1, SOUTH);
+  }
+});
+
+test('a plus pressed before the row was chosen, answered after it, is not written over the row', async () => {
+  const r = listRig();
+  const plus = r.verbs.bump(r.on('Strap'), 'votes', 1);
+  await settle();
+  r.choose();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await plus;
+  await settle();
+  assert.deepEqual(r.saved.c1, SOUTH);
+});
+
+test('without a list’s other row a plus is written into the cue as before', async () => {
+  const r = listRig();
+  const plus = r.verbs.bump(r.on('Strap'), 'votes', 1);
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await plus;
+  await settle();
+  assert.equal(r.saved.c1.votes, '41');
+});
+
+test('an action where nobody knows what is on air leaves the list’s fields out', async () => {
+  const r = listRig({ airs: {} });
+  r.choose();
+  const done = r.verbs.event(r.on('Strap'), { event: 'flash', label: 'Flash', payload: ['name', 'votes'] });
+  await settle();
+  assert.ok(!/South|90/.test(JSON.stringify(r.sends[0].batches)), JSON.stringify(r.sends[0].batches));
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await done;
+});
+
+test('the Live dock does not send a new name with the old row’s figures', async () => {
+  const r = listRig();
+  r.choose();
+  const said = await r.verbs.updateText(r.on('Strap'), { name: 'South' });
+  assert.deepEqual([said.outcome, said.note], ['refused', 'C1: Another row is chosen. Use Update all on the dashboard.']);
+  assert.equal(r.sends.length, 0);
+  // The figure is the same in both rows: the name alone is all there is to send.
+  const same = listRig();
+  same.choose({ name: 'South' });
+  const press = same.verbs.updateText(same.on('Strap'), { name: 'South' });
+  await settle();
+  assert.equal(same.sends.length, 1);
+  same.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await press).outcome, 'accepted');
+});
+
+test('Back and Reset after a row was chosen keep the row on air', async () => {
+  for (const to of [{ reveal: 'shown' }, null]) {
+    const r = listRig();
+    r.choose();
+    const back = r.verbs.snap(r.on('Strap'), to);
+    await settle();
+    const sent = JSON.stringify(r.sends[0].batches);
+    assert.ok(!/South|90/.test(sent) && sent.includes('North'), sent);
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await back;
+    assert.deepEqual(r.saved.c1, SOUTH);
+  }
+});
+
+test('Undo of a New game after a row was chosen puts the figure back on air, and not into the cue', async () => {
+  const r = listRig({ ioWith: {
+    movedKeys: (button) => Object.keys(button.set ?? {}),
+    pressSend: (button) => ({ payload: { ...button.set }, fields: { ...button.set } }),
+  } });
+  const reset = r.verbs.event(r.on('Strap'), { event: 'new', label: 'New game', set: { votes: '0' } });
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await reset;
+  await settle();
+  r.choose();
+  const undoing = r.verbs.undoReset();
+  await settle();
+  assert.deepEqual(r.sentData(1), [['Strap', 'update', { votes: '40' }]]);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await undoing;
+  await settle();
+  assert.deepEqual(r.saved.c1, SOUTH);
+});
+
+test('a row chosen ends another page’s figure that was still held for the cue', async () => {
+  for (const chosen of [true, false]) {
+    const r = correctedRig();
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
+    if (chosen) r.verbs.cueChosen('c1', ['f0']);
+    r.draft.c1 = { f0: 'South' };
+    const updating = r.update();
+    await settle();
+    const { f0 } = figuresSent(r)[0];
+    assert.equal(f0, chosen ? 'South' : 'Corrected');
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await updating;
+  }
+});
