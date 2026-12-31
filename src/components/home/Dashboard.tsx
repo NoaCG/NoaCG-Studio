@@ -5,7 +5,7 @@ import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '..
 import { asksFirst } from '../../model/askFirst';
 import { onlyPressed } from '../../model/onlyPressed';
 import { buttonKey, pointKey, previewsFirst, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
-import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
+import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, setPress, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
@@ -32,6 +32,8 @@ import './Dashboard.css';
 
 const NO_PAGES: readonly DashboardPage[] = [];
 const NO_CUES: readonly ShowCue[] = [];
+/** What a press of a cue does on a page. */
+const PRESS_WORDS = ['Straight to air', 'Preview first'] as const;
 const ARRANGING = 'Arranging: nothing was sent.';
 const CHANGED_SINCE = 'Some of it was changed on another screen since, and stays as it is there.';
 
@@ -529,7 +531,11 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-turns={1} data-testid="dashboard-next">›</button>
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
-        {anyFirst && page && <span className={`pd-strip-press${first ? ' previews' : ''}`} data-testid="dashboard-press">{first ? 'Preview first' : 'Straight to air'}</span>}
+        {page && arranging && !readOnly ? (
+          <span className="pd-strip-choice" role="group" aria-label="A press of a cue goes" data-testid="dashboard-press-choice">
+            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={first === to} onClick={() => { if (first !== to) change(setPress(page.id, to, uuid)); }}>{PRESS_WORDS[to ? 1 : 0]}</button>)}
+          </span>
+        ) : anyFirst && page && <span className={`pd-strip-press${first ? ' previews' : ''}`} data-testid="dashboard-press">{PRESS_WORDS[first ? 1 : 0]}</span>}
         <span className="pd-strip-space" />
         {arranging ? (
           <>

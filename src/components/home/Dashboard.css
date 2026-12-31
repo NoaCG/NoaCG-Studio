@@ -32,6 +32,9 @@
 .pd-strip-name small { color: var(--text-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .pd-strip-press { flex: none; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 28px; white-space: nowrap; }
 .pd-strip-press.previews { border-color: var(--amber); color: #f8c675; font-weight: 600; }
+.pd-strip-choice { display: inline-flex; flex: none; }
+.pd-strip-choice button:first-child { border-radius: 6px 0 0 6px; }
+.pd-strip-choice button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
 .pd-strip-fold { width: 118px; }
 .pd-strip-arrange { width: 84px; }
 .pd-airs::after { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
@@ -172,6 +175,8 @@ p.pd-board-empty { margin: 0; }
 .pd-side-list button { display: flex; align-items: center; gap: 8px; text-align: left; }
 .pd-side-list button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-side-list button em { font-style: normal; color: var(--text-dim); white-space: nowrap; }
+.pd-side-verbs { display: flex; flex-wrap: wrap; gap: 5px; }
+.pd-side-verbs em { font-style: normal; color: var(--text-dim); }
 .pd-side-new { position: relative; }
 .pd-side-new > .pd-picker { top: 0; }
 .pd-side-left { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
