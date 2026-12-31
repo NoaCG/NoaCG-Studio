@@ -1,8 +1,9 @@
 // focus
-// covers: {src/model/{durableStore,recordStore,heldRecords,library,shows,packets}.ts,src/main.tsx}
+// covers: {src/model/{durableStore,recordStore,heldRecords,library,shows,packets}.ts,src/backend/libraryForm.ts,src/components/home/useProductionOpen.ts,src/main.tsx}
 //
 // THE LIBRARY STORED ONE VALUE PER RECORD (src/model/recordStore.ts), beside a library stored as one
-// text per list. No browser is converted by the app itself: these specs ask for it.
+// text per list. A browser changes over where it was asked to (src/backend/libraryForm.ts): most of these specs
+// ask for it themselves. In Firefox and WebKit: .github/workflows/library-form.yml.
 
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { armStorageFailure, durableValue, fillStorage, freeStorage } from './_storage';
@@ -47,8 +48,8 @@ async function seed(page: Page): Promise<void> {
 }
 
 const convert = (page: Page) => page.evaluate(async () => {
-  const { storeLibraryByRecord } = await __noacgImport('/src/model/durableStore.ts');
-  return storeLibraryByRecord();
+  const { moveLibrary } = await __noacgImport('/src/model/durableStore.ts');
+  return moveLibrary('records');
 });
 const byRecord = (page: Page) => page.evaluate(async () => {
   const { libraryStoredByRecord } = await __noacgImport('/src/model/durableStore.ts');
@@ -106,7 +107,7 @@ test('a converted library reads the same, stores only what an edit changed, and 
   await seed(page);
   const before = await library(page), text = await durableValue(page, SHOWS);
   expect(await byRecord(page), 'nobody is converted unasked').toBe(false);
-  expect(await convert(page)).toBe(true);
+  expect(await convert(page)).toBe('done');
   expect(await byRecord(page)).toBe(true);
   expect(await library(page)).toBe(before);
 
@@ -244,7 +245,7 @@ for (const hears of [true, false]) {
     await open(page);
     await seed(page);
     const b = await fresh(context), guarded = await fresh(context);
-    expect(await convert(page)).toBe(true);
+    expect(await convert(page)).toBe('done');
     await label(page, 'Friday', 0, 'After the switch');
     await settleDurableWrites(page);
     if (hears) await expect.poll(() => byRecord(b)).toBe(true);
@@ -259,8 +260,8 @@ for (const hears of [true, false]) {
     expect(await labels(c, 'Saturday')).toEqual(['From the older form', 'And again']);
     // The text the tab wrote before it knew is its own work, not an older build's to merge.
     await c.evaluate(async () => {
-      const { settleLibraryFormat } = await __noacgImport('/src/model/durableStore.ts');
-      await settleLibraryFormat(() => false, (record) => ({ ...record, id: 'copy' }));
+      const { settleLibrary } = await __noacgImport('/src/model/durableStore.ts');
+      await settleLibrary((record) => ({ ...record, id: 'copy' }));
     });
     expect(await library(c)).toBe(all);
   });
@@ -327,12 +328,12 @@ test('a conversion that is refused leaves the library as it was, and completes l
       return put.call(this, value, key);
     };
   });
-  expect(await convert(page)).toBe(false);
+  expect(await convert(page)).toBe('no-room');
   await freeStorage(page);
   expect(await library(await fresh(context))).toBe(before);
   await label(page, 'Friday', 0, 'Meanwhile');
   await settleDurableWrites(page);
-  expect(await convert(page)).toBe(true);
+  expect(await convert(page)).toBe('done');
   const c = await fresh(context);
   expect(await byRecord(c)).toBe(true);
   expect((await labels(c, 'Friday'))[0]).toBe('Meanwhile');
@@ -342,10 +343,10 @@ test('an edit made while the library is being converted is in it', async ({ page
   await open(page);
   await seed(page);
   await page.evaluate(async () => {
-    const { storeLibraryByRecord } = await __noacgImport('/src/model/durableStore.ts');
+    const { moveLibrary } = await __noacgImport('/src/model/durableStore.ts');
     const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
     let done = false, n = 0;
-    const converting = storeLibraryByRecord().then(() => { done = true; });
+    const converting = moveLibrary('records').then(() => { done = true; });
     const show = loadShows().find((s) => s.name === 'Friday')!;
     while (!done) { updateShowCue(show.id, show.cues![0].id, { label: `Edit ${++n}` }); await new Promise((r) => setTimeout(r, 1)); }
     await converting;
@@ -365,7 +366,7 @@ test('the library goes back to one text per list with every later edit, and a ta
   const b = await fresh(context);
   await label(page, 'Friday', 0, 'On records');
   await settleDurableWrites(page);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryAsText())).toBe(true);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('text'))).toBe('done');
   expect(await byRecord(page)).toBe(false);
   expect(await durableValue(page, SHOWS)).toContain('On records');
   await label(b, 'Saturday', 0, 'Did not know');
@@ -374,7 +375,7 @@ test('the library goes back to one text per list with every later edit, and a ta
   expect(await byRecord(c)).toBe(false);
   expect((await labels(c, 'Friday'))[0]).toBe('On records');
   expect((await labels(c, 'Saturday'))[0]).toBe('Did not know');
-  expect(await convert(c), 'and forward again').toBe(true);
+  expect(await convert(c), 'and forward again').toBe('done');
   expect((await labels(await fresh(context), 'Saturday'))[0]).toBe('Did not know');
 });
 
@@ -384,8 +385,8 @@ test('a tab still on records that saves as it closes, after the library went bac
   await seed(page);
   await convert(page);
   const b = await fresh(context), before = JSON.parse(await library(page)) as { graphics: unknown; shows: { name: string; graphics: unknown }[] };
-  const back = () => page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryAsText());
-  expect(await back()).toBe(true);
+  const back = () => page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('text'));
+  expect(await back()).toBe('done');
   await label(page, 'Saturday', 0, 'In the text');
   await settleDurableWrites(page);
   await b.evaluate(async () => {
@@ -405,7 +406,7 @@ test('a tab still on records that saves as it closes, after the library went bac
   await label(page, 'Friday', 1, 'Later', true);
   await settleDurableWrites(page);
   await after(page);
-  await expect.poll(back).toBe(true);
+  await expect.poll(back, 'nothing is left to move').toBe(null);
   const c = await fresh(context);
   expect(await byRecord(c)).toBe(false);
   await after(c);
@@ -557,4 +558,47 @@ test('a cue draft owed by a closed page is recovered onto what is stored', async
   expect(recovered.settled).toBe(true);
   expect(recovered.receipt).toMatchObject({ revision: 1, text: { label: 'Owed' } });
   expect(await labels(await fresh(context), 'Friday')).toEqual(['Owed', 'Other tab']);
+});
+
+test('the library takes the form it was asked for on Home, there and back, and waits for an open production', async ({ page, context }) => {
+  await open(page);
+  await seed(page);
+  const before = await library(page);
+  const friday = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.name === 'Friday')!.id);
+  const locks = (tab: Page) => tab.evaluate(async () => (await navigator.locks.query()).held!.filter((l) => l.name === 'noacg-library-format').length);
+  const other = await context.newPage();
+  await other.goto(`/app#/production/${friday}`);
+  await expect(other.getByTestId('production-page')).toBeVisible();
+  await expect.poll(() => locks(other)).toBe(1);
+
+  await page.evaluate(() => localStorage.setItem('noacg-library-format', 'records'));
+  // What a person at Home sees of it: nothing. So the page is asked itself, as it is when Home is shown.
+  const follow = (tab: Page) => tab.evaluate(async () => {
+    const { ASK_EVERY_MS, followLibraryForm } = await __noacgImport('/src/backend/libraryForm.ts');
+    const w = window as unknown as { __later?: number };
+    w.__later = (w.__later ?? Date.now()) + 2 * ASK_EVERY_MS;
+    await followLibraryForm(() => location.hash.startsWith('#/home'), w.__later);
+  });
+  await follow(page);
+  expect(await byRecord(page)).toBe(false);
+
+  // Left for Home in the same tab, the production lets go.
+  await other.evaluate(() => { location.hash = '#/home'; });
+  await expect(other.getByTestId('production-page')).toHaveCount(0);
+  await expect.poll(() => locks(other)).toBe(0);
+  await follow(page);
+  await expect.poll(() => byRecord(page)).toBe(true);
+  expect(await library(page)).toBe(before);
+  await expect.poll(() => byRecord(other)).toBe(true);
+  await label(other, 'Friday', 0, 'By record');
+  await settleDurableWrites(other);
+
+  // The page does it by itself as it opens.
+  await page.evaluate(() => localStorage.setItem('noacg-library-format', 'text'));
+  await other.close();
+  await page.reload();
+  await awaitDurableReady(page);
+  await expect.poll(() => byRecord(page)).toBe(false);
+  expect(await labels(page, 'Friday')).toEqual(['By record', 'Design 1']);
+  expect(await library(await fresh(context))).toBe(await library(page));
 });

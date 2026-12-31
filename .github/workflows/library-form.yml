@@ -1,0 +1,33 @@
+# Move a library there and back in Firefox and WebKit (e2e/library-format.spec.ts). The browser suite proves it
+# in Chromium on every change it selects, and safari.yml in the real Safari once a week; this runs only for a
+# pull request that changes how a library is stored, or by hand.
+name: Library form
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/model/durableStore.ts'
+      - 'src/model/recordStore.ts'
+      - 'src/backend/libraryForm.ts'
+      - 'src/components/home/useProductionOpen.ts'
+      - 'e2e/library-format.spec.ts'
+      - 'playwright.engines.config.ts'
+      - '.github/workflows/library-form.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npx playwright test -c playwright.engines.config.ts library-format
