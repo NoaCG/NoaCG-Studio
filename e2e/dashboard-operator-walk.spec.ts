@@ -9,7 +9,7 @@
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
 // covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/components/home/{NewButtonPart,DashboardList,ListKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData}.ts
+// covers: src/components/home/{NewButtonPart,DashboardList,ListKey,VerbKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData,boardVerbs}.ts
 // covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
@@ -1379,5 +1379,165 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
   await row.getByTestId('cue-only-pressed').click();
   await expect(row.getByTestId('cue-only-pressed-sign')).toHaveCount(0);
   await expect.poll(async () => (await saved()).cues).toEqual(['Red wash', 'Turnout*']);
+  expect(errors).toEqual([]);
+});
+
+test('a page where a press goes to Preview: it never sends, Take airs what is there and never takes it off, and the verbs name what they are about (preview-rules P2 to P4, V2 to V6)', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc'] });
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { id: showId } = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    m.setShowOutputSetup(showId, { v: 1, destinations: [], caspar: true });
+    m.saveOscDestination(showId, { id: 'desk', name: 'Desk', host: '192.168.1.40', port: 8830 });
+    const now = () => m.loadShows().find((s) => s.id === showId)!;
+    const cue = (label: string) => now().cues!.find((c) => c.label === label)!;
+    m.addShowCue(showId, cue('Name').sourceId, { label: 'Second name', values: { ...cue('Name').values } });
+    // On the rundown it would go on to the next cue after a moment.
+    m.setCueAuto(showId, cue('Second name').id, { after: 1.5, then: 'next' });
+    for (const [name, layer] of [['ALPHA', 10], ['ECHO', 30], ['FOXTROT', 31]] as const) m.addPlayoutItem(showId, { adapter: 'casparcg', kind: 'media', channel: 2, layer, name, mediaKind: 'movie', frames: 5000, fps: 25 } as never);
+    const { cueId } = m.addOscCue(showId, 'desk');
+    m.setCueControl(showId, cueId!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/red', args: [] });
+    const { folderId } = m.addFolderFromSelection(showId, [cue('ECHO').id, cue('FOXTROT').id], 'Opening');
+    m.setFolderMode(showId, folderId!, 'together');
+    m.setDashboard(showId, true);
+    const of = (label: string) => ({ id: `b-${label}`, kind: 'cue' as const, target: cue(label).id });
+    const verb = (target: string) => ({ id: `v-${target}`, kind: 'verb' as const, target });
+    const group = (gid: string, name: string, buttons: object[]) => ({ id: gid, name, size: 'N' as const, buttons });
+    const cues = [of('Name'), of('Second name'), of('Turnout'), of('ALPHA'), { ...of('OSC cue'), id: 'b-light' }, { id: 'b-folder', kind: 'folder' as const, target: folderId! }];
+    m.editDashboardPages(showId, () => [
+      { id: 'first', name: 'Show', press: 'preview', groups: [group('g1', 'Next', cues), group('g2', 'Air', ['take', 'update', 'next', 'out', 'retake', 'all-out'].map(verb))] },
+      { id: 'p2', name: 'Quick', groups: [group('g3', 'At once', [{ ...of('Turnout'), id: 'b2-turnout' }, { ...verb('out'), id: 'v2-out' }])] },
+    ] as never);
+    await commitDurableWrites();
+    return showId;
+  });
+  await page.goto(`/app#/production/${id}`);
+  const spaceFirst = page.getByTestId('space-mode');
+  await page.getByTestId('view-dashboard').click();
+  const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const verb = (of: string) => page.locator(`[data-testid="dashboard-verb"][data-verb="${of}"]`);
+  const [name, second, turnout, alpha, light, folder] = ['Name', 'Second name', 'Turnout', 'ALPHA', 'OSC cue', 'Opening'].map(button);
+  const [take, out] = ['take', 'out'].map(verb);
+  const logRows = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const pause = () => page.waitForTimeout(600);
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Preview first');
+  await expect(verb('update')).toHaveClass(/refused/);
+
+  // ── Whatever is pressed, and however often: nothing leaves ──
+  await expect(second).toHaveAttribute('data-look', 'off');
+  await second.dblclick();
+  await second.click();
+  await expect(second).toHaveClass(/previewed/);
+  await expect(second).toContainText('Preview');
+  await expect(take).toHaveText('TakeSecond name');
+  for (const [of, says] of [[alpha, 'ALPHA'], [light, 'OSC cue'], [folder, 'Opening']] as const) {
+    await of.click();
+    await expect(take).toHaveText(`Take${says}`);
+    await expect(of).toHaveClass(/previewed/);
+  }
+  await expect(page.locator('.pd-key.previewed')).toHaveCount(1);
+  await shot(page, 'preview-1-folder');
+  expect([await logRows.count(), fake.actions.length, fake.osc.length]).toEqual([0, 0, 0]);
+
+  // ── A cue and Take as fast as they can follow: that cue, in both SPACE modes. A second Take takes nothing off ──
+  for (const mode of [false, true]) {
+    await spaceFirst.setChecked(mode);
+    await turnout.click();
+    await evaluateInPage(page, () => {
+      const tap = (el: Element) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+      };
+      tap(document.querySelector('[data-board-button="b-Name"]')!);
+      tap(document.querySelector('[data-board-button="v-take"]')!);
+    });
+    await expect(name).toHaveAttribute('data-look', 'up');
+    await expect(turnout).toHaveAttribute('data-look', 'off');
+    await pause();
+    await take.click();
+    await expect(note).toContainText('is up already. Press Out');
+    await expect(name).toHaveAttribute('data-look', 'up');
+    if (!mode) await shot(page, 'preview-2-on-air');
+    await out.click();
+    await expect(name).toHaveAttribute('data-look', 'off');
+    await pause();
+  }
+
+  // ── Another cue of the graphic that is up: Take names the new one, Out the one on air. The Take plays it alone ──
+  await name.click();
+  await take.click();
+  await expect(name).toHaveAttribute('data-look', 'up');
+  await pause();
+  await second.click();
+  await expect(name).toHaveAttribute('data-look', 'up');
+  await expect(take).toHaveText('TakeSecond name');
+  await expect(out).toHaveText('OutName');
+  await expect(verb('retake')).toHaveClass(/refused/);
+  await shot(page, 'preview-3-next-one');
+  await take.click();
+  await expect(second).toHaveAttribute('data-look', 'up');
+  await expect(name).toHaveAttribute('data-look', 'off');
+  await page.waitForTimeout(2_500);
+  await expect(second, 'no timed next').toHaveAttribute('data-look', 'up');
+  // A press on what is on air selects it, and that is all.
+  await second.click();
+  await pause();
+  await expect(second).toHaveAttribute('data-look', 'up');
+  await verb('retake').click();
+  await expect(logRows.filter({ hasText: 'Took “Second name”' })).toHaveCount(2);
+  await expect(second).toHaveAttribute('data-look', 'up');
+
+  // ── A light waits for Take; a folder with one of its cues up is no Take ──
+  await light.click();
+  await take.click();
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/red']);
+  await folder.click();
+  await pause();
+  await take.click();
+  await expect(folder).toHaveAttribute('data-look', 'air');
+  await pause();
+  await take.click();
+  await expect(note).toContainText('Opening is up already. Press Out');
+  await out.click();
+  await expect(folder).toHaveAttribute('data-look', 'off');
+
+  // ── A finger on a cue, and another on Take: nothing is sent ──
+  await turnout.click();
+  const rows = await logRows.count();
+  await evaluateInPage(page, () => {
+    const at = (of: string, type: string, pointerId: number) => {
+      const el = document.querySelector(`[data-board-button="${of}"]`)!;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, isPrimary: pointerId === 1, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+    };
+    at('b-ALPHA', 'pointerdown', 1);
+    at('v-take', 'pointerdown', 2);
+    at('v-take', 'pointerup', 2);
+    at('b-ALPHA', 'pointerup', 1);
+  });
+  await expect(note).toContainText('still down');
+  await expect(take).toHaveText('TakeALPHA');
+  expect(await logRows.count()).toBe(rows);
+
+  // ── The other page goes straight to air, says so, and leaves PREVIEW where it was ──
+  await page.getByTestId('dashboard-next').click();
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Straight to air');
+  await button('Turnout').click();
+  await expect(button('Turnout')).toHaveAttribute('data-look', 'up');
+  await page.getByTestId('dashboard-prev').click();
+  await expect(take).toHaveText('TakeALPHA');
+  await expect(turnout).toHaveAttribute('data-look', 'up');
+  await verb('all-out').click();
+  await expect(turnout).toHaveAttribute('data-look', 'off');
+  await expect(second).toHaveAttribute('data-look', 'off');
   expect(errors).toEqual([]);
 });

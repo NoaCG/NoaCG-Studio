@@ -18,7 +18,7 @@ const says = (verb, facts = {}) => boardVerbState(verb, { preview: graphic(anna)
 test('case 2 and 5: Take airs what is on PREVIEW and never takes anything off', () => {
   assert.deepEqual(says('take'), { text: 'Take', name: 'Anna', about: 'anna', refused: null });
   const up = { live: 'anna', heardUp: 'anna', next: 'anna' };
-  assert.match(says('take', { preview: graphic(anna, up) }).refused, /^Anna is on air\. Press Out/);
+  assert.match(says('take', { preview: graphic(anna, up) }).refused, /^Anna is up already\. Press Out/);
   assert.match(says('take', { preview: graphic(anna, { taking: 'sending' }) }).refused, /still being sent/);
   assert.match(says('take', { preview: graphic(anna, { ...up, next: null }) }).refused, /still being sent/, 'its Out has no answer yet');
   assert.equal(says('take', { preview: null }).refused, 'Nothing in preview.');
@@ -30,7 +30,7 @@ test('case 2 and 5: Take airs what is on PREVIEW and never takes anything off', 
 test('case 8: a folder that is partly on air is no Take', () => {
   const members = ['a', 'b', 'c'].map((id) => ({ kind: 'graphic', cueId: id, name: id, target: id, refused: null, read: true, known: true, live: id === 'c' ? null : id, heardUp: id === 'c' ? null : id, next: id === 'c' ? null : id }));
   const state = buttonState({ kind: 'folder', cueId: 'f', name: 'Opening', target: 'together a b c', refused: null, members, running: false, owed: false, outs: false, missed: false });
-  assert.match(says('take', { preview: { id: 'f', label: 'Opening', state } }).refused, /^Opening is on air/);
+  assert.match(says('take', { preview: { id: 'f', label: 'Opening', state } }).refused, /^Opening is up already/);
   const folder = { id: 'f', label: 'Opening' };
   assert.equal(says('out', { folder, view: view({ allowed: { ...nothing, out: true } }) }).refused, null);
   assert.equal(says('out', { folder, view: view({ allowed: { ...nothing, out: true } }) }).about, 'f');

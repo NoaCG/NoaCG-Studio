@@ -33,7 +33,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 **V1. Which.** *Take*, *Update*, *Next*, *Out*, *Re-take* and *All out*. A button has the kind `verb` and the verb as its target. They stand first in Arrange's list. Size and colour as other buttons.
 
 **V2. *Take* airs what is on PREVIEW, and never takes anything off.** It is one press of that cue's or folder's own button on a page that is Straight to air: the same direct Take, which plays this cue and nothing after it (no *Play next*, no timed next cue; the rundown's order is for the bar and SPACE), with the same refusals and the same question about a sample name. One that asks first is held for a second.
-- With what is on PREVIEW on air already, wholly or in part, or on its way: grey, "On air. Press Out to take it off." So "cue, then Take" cannot take off what a colleague aired a moment before, and neither can a second tap.
+- With what is on PREVIEW on air already, wholly or in part, or on its way: grey, "It is up already. Press Out to take it off." So "cue, then Take" cannot take off what a colleague aired a moment before, and neither can a second tap.
 - With nothing on PREVIEW: grey, "Nothing in preview."
 - A folder that plays one by one is taken by its cues, or by the bar.
 - The bar's TAKE and SPACE keep their three faces.
