@@ -197,11 +197,14 @@ if (site) {
     await call('POST', `${S}/window`, { handle: small });
     await call('DELETE', `${S}/window`);
     await call('POST', `${S}/window`, { handle: page });
+    const closed = Date.now();
+    await find(test('bridge-window-open'));
+    const offered = Date.now() - closed;
     const without = await asks();
     await click(test('bridge-window-open'));
     await wait(2500);
-    return [without, await asks()];
-  }, ['permission', 'ok']);
+    return { offered, without, again: await asks() };
+  }, ({ offered, without, again }) => offered < 5000 && without === 'permission' && again === 'ok');
 }
 
 writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 1));
