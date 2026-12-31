@@ -7,7 +7,7 @@
 .pd-views button:last-child { border-radius: 0 6px 6px 0; }
 .pd-views button[aria-pressed='true'],
 .pd-strip button[aria-pressed='true'],
-.pd-side button[aria-pressed='true']:not(.pd-swatch) { background: #e8ecf3; border-color: #e8ecf3; color: #0b0d11; font-weight: 600; }
+.pd-side button[aria-pressed='true']:not(.pd-swatch, .pd-picker-select) { background: #e8ecf3; border-color: #e8ecf3; color: #0b0d11; font-weight: 600; }
 /* A narrower header has one of the two, the view to go to, in the place of + New graphic (the rundown
    has that too): ■ All out is never what gives way. */
 @media (max-width: 1365px) {

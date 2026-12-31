@@ -137,10 +137,10 @@ test('Undo keeps a cue that is on air, used elsewhere, or the last of a graphic 
   m.editDashboardPages(show.id, points(step.made.cues));
   assert.deepEqual(stays(step), ['another button uses it']);
   step = made();
-  m.setCueShortcut(show.id, step.made.cues[0], 'Alt+Digit4');
+  m.setCueShortcut(show.id, step.made.cues[0], 'v');
   assert.deepEqual(stays(step), ['it has a shortcut']);
   step = made();
-  edit((s) => { s.profile = { version: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: step.made.cues[0] }] }; });
+  edit((s) => { s.profile = { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: step.made.cues[0] }] }; });
   assert.deepEqual(stays(step), ['it is pinned']);
 
   const { sourceId, id: first } = now().cues[0];

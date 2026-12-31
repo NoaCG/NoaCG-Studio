@@ -58,7 +58,7 @@ Step 2 in [the plan](spec.md), after [Only when pressed](pressed-rules.md) has b
 
 **A4.** A downloaded control page has the hold on TAKE, Re-take, a pin's Play, Space and `R`, with the same line after a short press.
 
-**A5.** Reading comes before setting here too: the version with part N already reads the mark and holds, and part A, a release later, lets people set it. Otherwise a page left open from before would stop a stream on one tap.
+**A5.** Reading comes before setting here too: a landing of its own after part N reads the mark and holds, and part A, a release later, lets people set it. Otherwise a page left open from before would stop a stream on one tap.
 
 ## S. Shy
 

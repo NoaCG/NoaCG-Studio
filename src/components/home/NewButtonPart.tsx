@@ -69,7 +69,8 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
   const picked = async (make: NewCue) => (await onMake(make)) === null;
   const common = { triggerRef: at as RefObject<HTMLElement | null>, onClose: () => setOpen(null) };
   return (
-    <div className="pd-side-list pd-side-new" data-testid="new-button-list">
+    <div className="pd-side-new">
+    <div className="pd-side-list" data-testid="new-button-list">
       {devices.map(([of, label, help]) => row(of, label, () => void onMake({ kind: 'control', ...newControl[of](loadShows().find((s) => s.id === show.id)) }), { help }))}
       {shown.map((p) => row(p.id, p.label, press(p.id), p))}
       {graphics.length > 0 && (
@@ -84,6 +85,7 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
         </div>
       )}
       {graphics.length + shown.length + devices.length === 0 && <p>Nothing matches.</p>}
+    </div>
       {(open === 'server' || open === 'audio') && <PlayoutItemPicker
         key={vmixOn ? JSON.stringify([vmixPairing(settings), servers.vmixMediaRev]) : open}
         open
