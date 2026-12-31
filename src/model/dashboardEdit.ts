@@ -119,8 +119,11 @@ export const groupToPage = (groupId: string, pageId: string, newId: NewId): Page
 
 export const addButton = (groupId: string, point: ButtonPoint, id: string): PagesEdit => (pages) =>
   editGroup(pages, groupId, (g) => ({ ...g, buttons: [...g.buttons, { id, ...point }] }));
+/** A group to be made: a graphic's name and its controls. */
+export interface GroupOf { name: string; points: readonly ButtonPoint[] }
+
 /** A new group of these buttons, last on the page, or in the place of `into` while that one has none. */
-export const addGroupOf = (pageId: string, name: string, points: readonly ButtonPoint[], into: string | null, newId: NewId): PagesEdit => (pages) => {
+export const addGroupOf = (pageId: string, { name, points }: GroupOf, into: string | null, newId: NewId): PagesEdit => (pages) => {
   const buttons = points.map((point) => ({ id: newId(), ...point }));
   return inPlace(pages, pageId, (p) => {
     const empty = p.groups.find((g) => g.id === into && g.buttons.length === 0);
@@ -130,7 +133,7 @@ export const addGroupOf = (pageId: string, name: string, points: readonly Button
 /** The button is for something else now. Its place, size and colour stay. */
 export const pointButton = (buttonId: string, point: ButtonPoint): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, { control: undefined, option: undefined, by: undefined, ...point })));
-export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size'>>): PagesEdit => (pages) =>
+export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size' | 'by'>>): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, patch)));
 export const stepButton = (buttonId: string, by: Step): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => stepped(buttons, buttonId, by));
 export const removeButton = (buttonId: string): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => buttons.filter((b) => b.id !== buttonId));
@@ -168,8 +171,9 @@ export const isBoardCue = (cue: ShowCue): boolean => !controlReadOnly(cue) || re
 export const isBoardFolder = (folder: Pick<ShowFolder, 'mode'>): boolean => folderMode(folder) !== 'manual';
 
 /** B6: the rundown's cues as buttons, a group for each folder that has any, its own button first, then the other ones.
+ *  Last come `controls`: a group for each graphic that has controls of its own (quick-rules.md Q7).
  *  Two people's Fill at one moment names the page alike, and the merge keeps the saved one. */
-export function fillFromRundown(cues: readonly ShowCue[], folders: readonly ShowFolder[] | undefined, open: string | null, newId: NewId): Fill {
+export function fillFromRundown(cues: readonly ShowCue[], folders: readonly ShowFolder[] | undefined, open: string | null, newId: NewId, controls: readonly GroupOf[] = []): Fill {
   const usable = cues.filter(isBoardCue);
   const byFolder = membersByFolder(usable, folders);
   const inFolder = new Set([...byFolder.values()].flat().map((c) => c.id));
@@ -185,6 +189,7 @@ export function fillFromRundown(cues: readonly ShowCue[], folders: readonly Show
   // The map is in the order each folder's first member stands in the rundown.
   const groups = [...byFolder].filter(([, members]) => members.length > 0).map(([id, members]) => group(byId.get(id)?.name ?? '', members, byId.get(id)));
   if (others.length) groups.push(group(groups.length ? 'Other cues' : 'Cues', others));
+  for (const { name, points } of controls) groups.push({ ...newGroup(newId(), name), buttons: points.map((point) => ({ id: newId(), ...point })) });
   return {
     left: cues.length - usable.length,
     edit: (pages) => {

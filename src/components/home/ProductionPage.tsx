@@ -7272,7 +7272,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** Every graphic of the show that has a control to offer, for Arrange. */
   const quickOffers = () => show.graphics.flatMap((g) => {
     const quick = quickGraphic(g.id);
-    return quick?.list.length ? [{ id: g.id, name: g.name, list: quick.list }] : [];
+    return quick?.list.length ? [{ id: g.id, name: g.name, list: quick.list, played: quick.cues > 0 }] : [];
   });
   /** A Take of our sample name asks first, as a pin's does. */
   const askBoard = (cueId: string, at: number) => {

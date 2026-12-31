@@ -11,7 +11,7 @@ import { actionButtons } from './actionButtons.ts';
 import { cardWords } from './cardWords.ts';
 import type { ControlButton } from './controlModel';
 import type { PressDone } from './panelActions';
-import type { QuickPart } from './quickPress.ts';
+import type { QuickMark, QuickPart } from './quickPress.ts';
 import { offAirNote, severalNote, unheldNote } from './liveControls.ts';
 import { findQuick, stepAction, stepOfButton, type QuickControl } from './quickControls.ts';
 
@@ -109,6 +109,12 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
             ? g.legal(own.event) ? null : actionButtons.illegalEventTitle(c.name, g.first(own.event))
             : g.advances ? null : `${g.name} is on its last step.`;
   return { kind: 'button', name: c.name, graphic: c.of ? `${g.name}, ${c.of}` : g.name, word, refused, on };
+}
+
+/** What the button says with the mark of its last press (Q4). A press without an answer keeps the last figure, marked. */
+export function quickWords(s: QuickState, mark: QuickMark['state'] | null): { word: string; value: string } {
+  const value = s.figure ? `${s.figure.value}${mark === 'unknown' ? ' ?' : ''}` : '';
+  return { word: mark === 'sending' ? '…' : mark === 'said' ? 'Not sent' : mark === 'unknown' ? 'No answer' : s.word, value };
 }
 
 /** The graphic's own action for this step of a figure, where the graphic would take it now (Q2): else the figure

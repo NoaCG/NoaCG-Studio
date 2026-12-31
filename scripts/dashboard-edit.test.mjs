@@ -225,15 +225,15 @@ test('any run of edits, then as many Undos, gives the first pages again; as many
 
 test('a group of controls lands in one step, in the empty group it is aimed at or as a new one', () => {
   const points = [{ kind: 'control', target: 'bug', control: 'step:f1' }, { kind: 'control', target: 'bug', control: 'event:vote', option: 'B' }];
-  const made = E.addGroupOf('p1', 'Scores', points, null, ids())(BASE);
+  const made = E.addGroupOf('p1', { name: 'Scores', points }, null, ids())(BASE);
   assert.deepEqual(said(made), ['p1: g1[a b] g2[c] new3[new1 new2]', 'p2: g3[d]']);
   assert.deepEqual(find(made, 'new2'), { id: 'new2', ...points[1] });
   const empty = E.addGroup('p1', 'e')(BASE);
-  assert.deepEqual(said(E.addGroupOf('p1', 'Scores', points, 'e', ids())(empty)), ['p1: g1[a b] g2[c] e[new1 new2]', 'p2: g3[d]']);
-  assert.equal(find(E.addGroupOf('p1', 'Scores', points, 'e', ids())(empty), 'e').name, 'Scores');
+  assert.deepEqual(said(E.addGroupOf('p1', { name: 'Scores', points }, 'e', ids())(empty)), ['p1: g1[a b] g2[c] e[new1 new2]', 'p2: g3[d]']);
+  assert.equal(find(E.addGroupOf('p1', { name: 'Scores', points }, 'e', ids())(empty), 'e').name, 'Scores');
   // Aimed at one with buttons, it takes no place from them.
-  assert.deepEqual(said(E.addGroupOf('p1', 'Scores', points, 'g1', ids())(BASE)), ['p1: g1[a b] g2[c] new3[new1 new2]', 'p2: g3[d]']);
-  assert.equal(E.addGroupOf('gone', 'Scores', points, null, ids())(BASE), null);
+  assert.deepEqual(said(E.addGroupOf('p1', { name: 'Scores', points }, 'g1', ids())(BASE)), ['p1: g1[a b] g2[c] new3[new1 new2]', 'p2: g3[d]']);
+  assert.equal(E.addGroupOf('gone', { name: 'Scores', points }, null, ids())(BASE), null);
 });
 
 test('pointing a button at something else keeps its place, size and colour, and leaves nothing of what it was', () => {
