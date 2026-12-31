@@ -24,12 +24,14 @@ const hearWidth = (heard: () => void) => { wide.addEventListener('change', heard
 
 /** How this computer looks at one production (docs/work-specs/dashboard-pages/board-rules.md B2, B3), or
  *  null where the dashboard is not offered. `added`: the production has one (`Show.dashboard`); undefined
- *  while the production is not read. */
+ *  while the production is not read. Turned off on another screen, an open board stays until the operator here
+ *  leaves it: no button goes from under a hand. */
 export function useDashboard(showId: string, added: boolean | undefined): DashboardState | null {
-  const [state, setState] = useState(() => ({ showId, side: null as DashboardSide, ...readDashboardView(showId) }));
+  const [state, setState] = useState(() => ({ showId, seen: false, side: null as DashboardSide, ...readDashboardView(showId) }));
   const editKeyRef = useRef<((key: RundownEditKey) => void) | null>(null);
   // Another production's place is its own.
-  const now = state.showId === showId ? state : { showId, side: null, ...readDashboardView(showId) };
+  const place = state.showId === showId ? state : { showId, seen: false, side: null, ...readDashboardView(showId) };
+  const now = added && !place.seen ? { ...place, seen: true } : place;
   if (now !== state) setState(now);
   const change = useCallback((patch: Partial<Place>) => setState((s) => {
     const next = { ...s, ...patch, ...(patch.view === 'rundown' ? { side: null } : {}) };
@@ -37,11 +39,12 @@ export function useDashboard(showId: string, added: boolean | undefined): Dashbo
     return next;
   }), []);
   const setSide = useCallback((side: DashboardSide) => setState((s) => ({ ...s, side })), []);
-  // Turned off, here or on another screen: added again, it opens on the rundown (AC-12).
+  const staysOpen = added === false && now.seen && now.view === 'dashboard';
+  // Turned off while it was not open here: added again, it opens on the rundown (AC-12).
   useEffect(() => {
-    if (added === false && now.view === 'dashboard') change({ view: 'rundown' });
-  }, [added, now.view, change]);
+    if (added === false && !staysOpen && now.view === 'dashboard') change({ view: 'rundown' });
+  }, [added, staysOpen, now.view, change]);
   const fits = useSyncExternalStore(hearWidth, () => wide.matches);
-  if (!added || !fits) return null;
+  if (!(added || staysOpen) || !fits) return null;
   return { ...now, change, setSide, editKeyRef };
 }

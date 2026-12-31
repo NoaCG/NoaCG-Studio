@@ -746,7 +746,16 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   // ── Edit cue, the fold, and the graphic on PROGRAM the same one all along (B2) ──
   await page.getByTestId('dashboard-edit-cue').click();
   await expect(page.getByTestId('control-area')).toBeVisible();
+  await shot(page, 'board-3-edit-cue');
   await page.getByTestId('dashboard-edit-cue').click();
+  // Setup's Look opens in the same place, not behind the board.
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await expect(page.getByTestId('production-look')).toBeVisible();
+  await shot(page, 'board-3-look');
+  await page.getByTestId('production-look').getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('dashboard-edit-cue').click();
+  await expect(page.getByTestId('control-area')).toBeHidden();
   await page.getByTestId('dashboard-fold').click();
   await expect(page.getByTestId('select-cue').first()).toBeHidden();
   await shot(page, 'board-3-folded');

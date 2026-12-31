@@ -95,7 +95,7 @@ Derived choices, open to the owner's overrule.
 **D1. Three words: page, group, button.** The Playout view gets one switch, *Rundown* and *Dashboard*. It
 is remembered per computer. There is one dashboard, which has pages; "a new dashboard" does not exist.
 **Opt-in** (the owner, 30 December 2026): once it opens to everybody, a production has no dashboard until somebody adds one from the *Setup* menu. Only then does
-the switch appear, and the rundown stays the first view. Until that phase the switch shows only at the unlisted address.
+the switch appear, and the rundown stays the first view.
 
 **D2. The page strip** stands above the buttons and never moves: `‹`, the page's name with "2 of 5", `›`, `+`.
 Pressing the name always lists all pages, to jump to one; in Arrange each page in that list also has rename, earlier, later and delete. Page Up and Page Down turn the page unless text is being
@@ -367,7 +367,7 @@ Phase 6. The example takes and clears cues of a published show with only what is
 ### AC-12: Nobody meets it who did not ask
 
 Phase 3. A production with no dashboard has the same Playout view, Setup menu aside, as before the phase (pictures compared), at the plain address. *Add a dashboard* makes the
-switch appear there and on a second computer, both still on the rundown. Turning it off with a graphic on air sends nothing, brings both back to the rundown, and
+switch appear there and on a second computer, both still on the rundown. Turning it off with a graphic on air sends nothing and brings that computer back to the rundown; the other keeps an open board until it is left there, and
 turning it on again shows the same pages.
 
 Environments: AC-1, 3, 4, 6, 7, 8 and 12 on a cloud machine; AC-2 on the local server stack in the cloud; AC-5 and AC-10 people; AC-9 real phones

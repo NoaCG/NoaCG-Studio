@@ -1810,6 +1810,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // A dashboard is pressed without looking at the rundown, so after a hidden tab or a computer that slept its
   // buttons say that what is on air is not known until the log is read again.
   const boardOpen = dashboard?.view === 'dashboard';
+  const boardTurnedOff = boardOpen && !!show && !show.dashboard;
+  useEffect(() => {
+    if (boardTurnedOff) setNote('The dashboard was turned off on another screen. It stays here until you open the rundown.');
+  }, [boardTurnedOff]);
   /** The rundown is folded away or covered: no key adds, moves or removes a cue nobody sees. */
   const rundownHidden = boardOpen && (dashboard.folded || dashboard.side !== null);
   useEffect(() => {
@@ -7236,6 +7240,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const switchDashboard = (on: boolean) => {
     const { kept, shows: next, error } = keptWrite(() => setDashboard(show.id, on));
     if (error) return setNote(`The dashboard was not ${on ? 'added' : 'turned off'}: ${error}`);
+    if (!on) dashboard?.change({ view: 'rundown' });
     setShows(next);
     void kept.then((failure) => setNote(failure ? `The dashboard was not saved: ${failure}` : on ? '✓ Dashboard added. Open it at the top of the page.' : '✓ Dashboard turned off. Its pages are kept.'));
   };
@@ -8003,7 +8008,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={(backendConfigured || hostedSlug) && inStudio ? () => setLinksOpen(true) : undefined}
-      onLook={() => setLookOpen(true)}
+      onLook={() => { setLookOpen(true); if (boardOpen) dashboard.setSide('cue'); }}
       onDashboard={inStudio && authoringAllowed ? switchDashboard : undefined}
       views={views}
       onExport={() => setExportOpen(true)}

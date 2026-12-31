@@ -6,7 +6,7 @@ The rules of the third step of [the plan](spec.md). The presses keep [their own 
 
 Whoever adds it: *Setup*, *Add a dashboard* (`Show.dashboard`). Until then nothing else on the page names it, and nothing else changes. It counts for everybody who works on the production.
 Every computer stays on the rundown until somebody there presses *Dashboard*. *Turn off the dashboard* takes the switch away on every computer, keeps the pages and sends nothing.
-A computer that sees it turned off goes back to the rundown, also for the next time it is added; one that was shut meanwhile opens where it was. Neither press asks for Publish. The item is not offered while editing is paused or in a practice.
+A computer with the board open keeps it until somebody there leaves it, and says why: no button goes from under a hand. Every other one is on the rundown, also for the next time it is added; one that was shut meanwhile opens where it was. Neither press asks for Publish, except in a tab still open on the version before, which shows *Publish changes* for it until it is reloaded. The item is not offered while editing is paused or in a practice.
 What clips, OGraf servers
 and devices change for everybody stands at the end of [their rules](clip-rules.md). For graphics it is when a Take that got no answer counts as over: also when an Out, an All out, this page's Take of another graphic in its place or another screen's cue landed
 since, instead of the 30 seconds alone. It lasts longer in one case: the cue is marked on air while this page's Out of it has no answer yet. Read by it: Play on a live card

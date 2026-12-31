@@ -258,5 +258,29 @@ test('a button on air follows both computers and the output, waits for the log a
   await looks(other, 'Score and clock', 'air');
   await button(page, 'Welcome').click();
   for (const name of ['Welcome', 'Commentators', 'Score and clock']) await looks(other, name, 'off');
+
+  // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
+  const setup = async (press: string) => {
+    await page.getByTestId('production-setup').click();
+    await expect(page.getByTestId('setup-dashboard')).toHaveText(new RegExp(press));
+    await page.getByTestId('setup-dashboard').click();
+  };
+  await button(other, 'Table 1').click();
+  await looks(other, 'Table 1', 'air');
+  sent = 0;
+  await setup('Turn off the dashboard');
+  await expect(page.getByTestId('dashboard')).toHaveCount(0);
+  await expect(page.getByTestId('view-dashboard')).toHaveCount(0);
+  await expect(other.getByTestId('production-note')).toContainText('turned off on another screen', { timeout: 30_000 });
+  await button(other, 'Table 1').click();
+  await looks(other, 'Table 1', 'off');
+  await other.getByTestId('view-rundown').click();
+  await expect(other.getByTestId('view-dashboard')).toHaveCount(0);
+  // Added again, the switch comes to the page that is open there, still on the rundown.
+  await setup('Add a dashboard');
+  await expect(other.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+  await other.getByTestId('view-dashboard').click();
+  await expect(other.getByTestId('dashboard-button')).toHaveCount(buttons);
+  expect(sent, 'neither press sends anything').toBe(0);
   await there.close();
 });
