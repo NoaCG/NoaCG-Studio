@@ -433,6 +433,27 @@ and draw what they did. No migration in phases 1 to 3.
 2. Phase 1 is tried first behind an address on the owner's own shows.
 3. Copying pages to another show comes in phase 3.
 
+## Decided by the owner (31 December 2026)
+
+The dashboard becomes the one screen a show is run from, in five steps after the opt-in. Each is complete and useful alone, and each that touches air gets its rules and a second opinion first.
+
+1. **Quick buttons** ([rules](quick-rules.md)): a graphic's own controls as buttons of a page. Phase 2 without its lists, and as buttons instead of a card.
+2. **New button:** a cue is made on the page, for a graphic, a light or another device, a clip or an OBS scene, with the forms that exist. It is a normal cue, in one folder at the end of the rundown that Next, timed ends and
+   stepping never reach. *Ask first* for a button that must not be pressed by mistake. With it, *Shy* cues (below).
+3. **Companion:** buttons of Bitfocus Companion on a page, with their name and, where Companion gives it, their state. Then phase 2's lists with *Update all*.
+4. **Several things in one press:** phase 5's trial first.
+5. **The same pages on a phone and a Stream Deck:** phase 4.
+
+Also decided:
+
+- Figures count while their graphic is off air.
+- A page may be slower than 40 ms when it is very full. Arrange says at each further ten buttons how much, from a measurement, and never refuses a button.
+- A cue made for a button is seen in the rundown. Nothing is hidden by itself.
+- *Shy*, as in After Effects: a mark that the operator puts on any cue, and one switch at the top of the rundown that hides the marked ones and shows them again. The mark is the show's and is saved; the switch is each person's own and
+  sends nothing. A shy cue shows while it is on air, on its way there or owes an Out. Hiding changes nothing that happens: Next, TAKE's step and timed ends take a hidden cue as they would a shown one, and one that is next is shown.
+  Search finds it. A folder whose cues are all hidden stays as its own row. The switch says how many are hidden. The exact rules come with step 2.
+- The first full pages for testing are an election night, then ice hockey.
+
 ## Phase notes
 
 Phase 1, step 1, 28 December 2026. The record, its merge and the publish check; nothing makes a page yet.
