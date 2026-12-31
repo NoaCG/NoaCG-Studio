@@ -235,8 +235,11 @@ export interface SessionWirePage {
   unresolved?: () => void;
   /** The seed is done: what air holds is known here, and each graphic's reported machine state. */
   recovered: (resolved: ResolvedControlShow) => void;
-  /** A read of the log reached its end. */
+  /** A read of the log reached its end, and it was asked after the page last woke up (`wokeAt`). */
   level?: () => void;
+  /** The turn (./logFollow.ts `askTurn`) at which the page last woke up: a read asked before it says
+   *  what was on air before the sleep. */
+  wokeAt?: () => number;
   /** The rundown's cues, for a live layer no renderer has reported. */
   cues: () => readonly { id: string; values: Record<string, string> }[];
   /** The clocks the production's graphics carry. */
@@ -570,10 +573,10 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         }
         rejoining = now;
       },
-      onLevel: () => {
+      onLevel: (asked) => {
         walked = true;
         if (!rejoining) levelSinceJoin = true;
-        if (live()) page().level?.();
+        if (live() && asked > (page().wokeAt?.() ?? 0)) page().level?.();
         if (live()) level();
         handOver();
       },

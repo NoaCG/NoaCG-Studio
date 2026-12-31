@@ -14,7 +14,7 @@ import { NO_AIR, createPlayoutSession } from '../src/control/playoutSession.ts';
 import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_SPAN, SEEN_EVERY_MS, bootOnAir, bootRead, startSessionWire } from '../src/control/sessionWire.ts';
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
-import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
+import { REORDER_WINDOW_MS, askTurn } from '../src/control/logFollow.ts';
 import { fastRoadHeld, heldPressLanded, heldRowsHave, resolvedOrAfter, resolving } from '../src/control/commandRoads.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -1595,11 +1595,46 @@ test('the hand-over waits for a join read that reached the end of the log, not o
   assert.deepEqual(wire.pings, [], 'the join read failed: nothing was read, so no ping yet');
   assert.equal(page.said.includes('level'), false, 'nor does the page hear that it knows what is on air');
   follow.opts.onBusy(true);
-  follow.opts.onLevel();
+  follow.opts.onLevel(askTurn());
   follow.opts.onBusy(false);
   await flush();
   assert.equal(wire.pings.length, 1, 'a read reached the end: the one ping goes');
   assert.equal(page.said.filter((s) => s === 'level').length, 1, 'and the page hears it');
+  stop();
+});
+
+test('a tab that wakes up: a read asked before it is not the page having read the log, the next one is', async () => {
+  let wokeAt = 0;
+  const page = fakePage({ level: () => page.said.push('level'), wokeAt: () => wokeAt });
+  const wire = scriptedWire();
+  const { stop } = start(wire, page);
+  await boot(wire, { ...RESOLVED, seq: { epoch: 'e1', from: 7 } });
+  wire.follows[0].answer.resolve(() => {});
+  await flush();
+  const { opts } = wire.follows[0];
+  const levels = () => page.said.filter((s) => s === 'level').length;
+
+  // The follow's own reader on a slow line, so the order is the real one: asked, woken, answered.
+  const reads = [];
+  const reader = createSeqFollower({
+    from: 7,
+    epoch: 'e1',
+    tail: () => new Promise((resolve) => reads.push(() => resolve({ epoch: 'e1', rows: [], head: null }))),
+    onRows: () => {},
+    onLevel: opts.onLevel,
+  });
+  void reader.refill();
+  wokeAt = askTurn();
+  void reader.refill();
+  assert.equal(reads.length, 1, 'one read at a time: the one the wake asks for waits');
+  reads[0]();
+  await flush();
+  assert.equal(levels(), 0, 'its answer is from before the sleep');
+  assert.equal(reads.length, 2);
+  reads[1]();
+  await flush();
+  assert.equal(levels(), 1, 'the read asked after the wake counts');
+  reader.stop();
   stop();
 });
 

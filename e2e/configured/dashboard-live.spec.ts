@@ -7,7 +7,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, haveCreds, readyOf, signIn } from './_helpers';
+import { clearPublishedShows, haveCreds, readyOf, signIn, watchLogReads } from './_helpers';
 import { shutStatusPanel } from './_panel';
 
 test.beforeEach(({ context }) => installDoor(context));
@@ -28,6 +28,7 @@ async function openOutput(browser: Browser, slug: string): Promise<Page> {
 
 test('a button on air follows both computers and the output, waits for the log after a reload and a hidden tab, an Out beats a Take that got no answer, and a folder taken off by one never goes on from the other', async ({ page, browser }) => {
   test.setTimeout(300_000);
+  const logRead = await watchLogReads(page);
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -106,16 +107,42 @@ test('a button on air follows both computers and the output, waits for the log a
   letLog();
   await looks(page, 'Table 2', 'air', 30_000);
   // A tab that was hidden asks again too: what was up reads "On air?" and what was off "Checking".
+  // The reload's own reads are in first: one still out would answer for the hidden tab's.
+  await logRead();
   logOpen = new Promise<void>((go) => { letLog = go; });
-  await page.evaluate(() => {
+  const wake = () => page.evaluate(() => {
     for (const now of ['hidden', 'visible']) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => now });
       document.dispatchEvent(new Event('visibilitychange'));
     }
   });
+  await wake();
   await looks(page, 'Table 2', 'last');
   await looks(page, 'Table 1', 'checking');
   letLog();
+  await looks(page, 'Table 2', 'air');
+  // Only a read asked after it woke up counts: one that was out before, and is answered after, tells what was (#5252).
+  const gates: (() => void)[] = [];
+  let holding = true;
+  await page.route(/\/rpc\/control_tail/, async (route) => {
+    if (holding) await new Promise<void>((go) => { gates.push(go); });
+    await route.fallback();
+  });
+  await page.evaluate(async (outputSlug) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { readLogNow } = await __noacgImport('/src/control/hostedControl.ts');
+    readLogNow(loadShows().find((s) => s.outputSlug === outputSlug)!.hostedSlug!);
+  }, slug);
+  await expect.poll(() => gates.length).toBe(1);
+  await wake();
+  await looks(page, 'Table 1', 'checking');
+  gates[0]();
+  await expect.poll(() => gates.length, 'the read asked at the wake').toBe(2);
+  await page.waitForTimeout(500);
+  await looks(page, 'Table 1', 'checking', 1_000);
+  holding = false;
+  gates[1]();
+  await looks(page, 'Table 1', 'off');
   await looks(page, 'Table 2', 'air');
   expect(sent, 'a press while the page did not know').toBe(0);
 

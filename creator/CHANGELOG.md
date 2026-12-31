@@ -12,6 +12,9 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Change a color once, and it changes in every graphic that has the same one.
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Press “New chat” above the chat, and every agent starts fresh. Your graphics and files stay, a message that was cut off waits for your press, and the earlier chats are there to read.
+- A new graphic follows the look of the show, also in a new chat or with another agent.
+- See which model works and how long it thinks, and choose another level of reasoning beside the model.
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
 - What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.

@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { CONTROL_TAIL_PAGE, LATE_COMMIT_WINDOW_MS, REJOIN_REFILL_SPREAD_MS, REORDER_WINDOW_MS, SEEN_MAX, controlLogPage, createLogFollower } =
+const { CONTROL_TAIL_PAGE, LATE_COMMIT_WINDOW_MS, REJOIN_REFILL_SPREAD_MS, REORDER_WINDOW_MS, SEEN_MAX, askTurn, controlLogPage, createLogFollower } =
   await import('../src/control/logFollow.ts');
 const { realtimeReconnectAfterMs } = await import('../src/backend/realtimeReconnect.ts');
 
@@ -285,6 +285,20 @@ test('a failed read (null) ends the walk where it stands and is not level; a sho
   await follower.refill('ahead');
   assert.deepEqual(levels, ['level']);
   assert.deepEqual(applied, [1, 2]);
+});
+
+test('a level says when its walk was asked: two walks at once, answered in either order', async () => {
+  const levels = [];
+  const answers = [];
+  const follower = createLogFollower({ from: 0, tail: () => new Promise((resolve) => answers.push(resolve)), onRow: () => {}, onLevel: (asked) => levels.push(asked) });
+  const before = follower.refill('behind');
+  const woke = askTurn();
+  const after = follower.refill('behind');
+  answers[1]([]);
+  await after;
+  answers[0]([]);
+  await before;
+  assert.deepEqual(levels.map((asked) => asked > woke), [true, false]);
 });
 
 test('control_log_read answers as a page: null is not known, complete from the head or a short page (#1698)', () => {

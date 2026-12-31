@@ -763,7 +763,7 @@ test('a message after "New conversation" belongs to the new one, also while the 
   const { connect } = make();
   await open({ connect: async (start) => { await gate.promise; const session = await connect(start); const { close } = session; session.close = async () => { await wait(200); return close.call(session); }; return session; } });
   const asked = bench.askModels();
-  const fresh = bench.newConversation();
+  const fresh = bench.newChat();
   const sent = bench.send('Which model');
   gate.resolve();
   await Promise.all([asked, fresh, sent]);
@@ -778,7 +778,7 @@ test('Stop and the end of the project count for a message that waits behind "New
     let started = 0;
     await open({ connect: async (start) => { started += 1; const session = await connect(start); const { close } = session; session.close = async () => { await closing.promise; return close.call(session); }; return session; } });
     await bench.send('Hello');
-    const fresh = bench.newConversation();
+    const fresh = bench.newChat();
     const sent = bench.send('Which model');
     await wait(100);
     const ends = way === 'stop' ? bench.stop() : bench.end();
@@ -826,7 +826,7 @@ test('an agent that is chosen while another one starts tells its models too', as
   await bench.pickAgent('other');
   await bench.askModels();
   // A new conversation waits its turn.
-  const fresh = bench.newConversation();
+  const fresh = bench.newChat();
   gate.resolve();
   await Promise.all([asked, fresh]);
   await until(async () => (await bench.view()).models?.length === 2);
@@ -841,7 +841,7 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await said(), ['large', 'large']);
   // The agent takes another one by itself now. A new conversation is told at once.
   usual({ own: 'small' });
-  await bench.newConversation();
+  await bench.newChat();
   assert.deepEqual(await said(), ['large', 'large']);
   await bench.close();
   bench = make();
@@ -851,22 +851,22 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await said(), ['large', 'large']);
   // Its row "Default" leads to another model. The project stays with the one that it had, under its own row.
   usual({ behind: 'Small' });
-  await bench.newConversation();
+  await bench.newChat();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
   assert.equal((await bench.view()).notice, null);
   // It is not offered at all for a while. The person is told, and has it again as soon as it is back.
   usual({ behind: 'Small', without: true });
-  await bench.newConversation();
+  await bench.newChat();
   await said();
   assert.match((await bench.view()).notice, /does not offer Large 3 now\. It goes on with Small until you choose/);
   usual({ behind: 'Small' });
-  await bench.newConversation();
+  await bench.newChat();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
   assert.equal((await bench.view()).notice, null);
   // Another project begins with what the agent recommends, also when its own program is set to another one.
   // Claude Code does so: "Default (recommended)" is Opus, and a new conversation can still begin with Fable.
   usual({ own: 'small' });
-  await bench.newConversation();
+  await bench.newChat();
   await bench.send('Hello');
   await bench.create('Second');
   await bench.send('Hello');
@@ -875,7 +875,7 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await said(), ['large', 'large']);
   // An agent that recommends none: the one that it takes by itself, and that is said beside its name.
   usual({ own: 'small', alone: true });
-  await bench.newConversation();
+  await bench.newChat();
   await bench.send('Hello');
   await bench.create('Third');
   await bench.send('Hello');

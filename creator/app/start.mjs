@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
-import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
+import { agentEnv, AGENTS, codexLevel, keepSignInIn, readLevels, readSignedIn } from '../src/agents.mjs';
 import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
 import { saveAll } from '../src/closing.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
@@ -214,6 +214,8 @@ export async function start(options = {}) {
     connect: async (request) => { await ready; return connect(request); },
     signIn,
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
+    levels: (agent, file) => readLevels(agent, file),
+    ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : undefined),
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     tryOut: async (graphic) => { const { ok, output } = await templates.tryOut(graphic); return { ok, output }; },
     picture: (graphic) => templates.picture(graphic),
@@ -309,7 +311,8 @@ export async function start(options = {}) {
     agent: (id) => bench.pickAgent(String(id)),
     models: () => bench.askModels(),
     model: (value) => bench.pickModel(String(value)),
-    fresh: () => bench.newConversation(),
+    level: (value) => bench.pickLevel(String(value)),
+    fresh: async () => { await bench.newChat(); return true; },
     signin: (id, way = 0) => bench.signInTo(id && String(id), Number(way)),
     renameproject: (id, name) => bench.renameProject(String(id), String(name)),
     removeproject: (id) => bench.removeProject(String(id)),
@@ -369,8 +372,8 @@ export async function start(options = {}) {
     rule: (was, rule) => bench.house.set(was === null ? null : String(was), String(rule)),
     rules: (text, follow) => bench.house.take(String(text), follow === true),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: async (text, points = [], versions = false, { fresh = false, on = null } = {}, project) => {
-      return await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project)) !== false;
+    send: async (text, points = [], versions = false, { fresh = false, on = null, again = null } = {}, project) => {
+      return await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on), again: again && String(again) }, project === undefined ? undefined : String(project)) !== false;
     },
     draft: (id, text) => bench.keepDraft(String(id), String(text)),
     back: (id) => bench.takeBack(String(id)),

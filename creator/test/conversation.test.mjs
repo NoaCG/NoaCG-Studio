@@ -199,7 +199,7 @@ test('advice for one agent goes to that agent only, once', async () => {
   assert.match(memory()[0], /^You work in NoaCG Creator[^]*\n- Larger, please\.$/);
   await conversation.send({ ...agent, advice: '- Larger, please.' }, 'Hello again');
   assert.equal(memory().filter((text) => text.includes('Larger')).length, 1);
-  await conversation.renew(agent);
+  await conversation.renew(async () => {});
   await conversation.send(agent, 'Hello');
   assert.doesNotMatch(memory().findLast((text) => text.startsWith('You work in')), /Larger|undefined/);
 });
@@ -334,7 +334,7 @@ test('what was asked before the window closed is told again only while it still 
   // A new conversation knows nothing of the old one.
   await cut('A red clock, please');
   next = await talk();
-  await next.renew(agent);
+  await next.renew(async () => {});
   await next.send(agent, 'Hello again');
   assert.doesNotMatch(heard(), /A red clock, please/);
 });
@@ -448,9 +448,9 @@ test('a chosen model is used, and a new conversation knows nothing of the old on
   await conversation.send(agent, 'Which model', { model: 'gone' });
   assert.match(last(conversation, 'trouble').text, /does not offer this model any more/);
   const before = memory().length;
-  await conversation.renew(agent);
+  await conversation.renew(async () => {});
   await conversation.send(agent, 'Hello');
-  assert.equal(last(conversation, 'fresh').agent, 'stand-in');
+  assert.equal(last(conversation, 'fresh').all, true);
   assert.match(memory()[before], /You work in NoaCG Creator/);
 });
 
