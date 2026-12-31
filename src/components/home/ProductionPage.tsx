@@ -390,7 +390,7 @@ import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
 import Dashboard, { type BoardHandle } from './Dashboard';
 import { useDashboard } from './useDashboard';
-import { ownColor, type ButtonFacts, type ButtonOffer, type FolderFacts } from '../../control/buttonPress';
+import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
 import { editDashboardPages, setDashboard } from '../../model/shows';
@@ -7139,7 +7139,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md). What one shows is control/buttonPress.ts, on
    *  these facts; what it sends is a shortcut's own Play and the Live dock's own Out. */
   const boardCues = dashboard?.view === 'dashboard' ? new Map(cues.map((c) => [c.id, c])) : null;
-  const cueFacts = (cueId: string, judged: boolean): Exclude<ButtonFacts, FolderFacts> => {
+  const cueFacts = (cueId: string, judged: boolean): CueFacts => {
     const cue = boardCues?.get(cueId);
     const common = { cueId, name: cue?.label ?? 'This cue', practice: practised !== null, refused: judged && cue ? cuePlayRefusal(cue) : null };
     if (cue && isServerCue(cue)) {
@@ -7165,6 +7165,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   const boardFacts = (of: Pick<DashboardButton, 'kind' | 'target'>, judged: boolean): ButtonFacts => {
     if (of.kind === 'cue') return cueFacts(of.target, judged);
+    if (of.kind !== 'folder') return { kind: 'newer', cueId: of.target, name: 'This button', target: null, refused: null };
     const folder = folders.find((f) => f.id === of.target);
     const members = folder ? (rundown.members.get(folder.id) ?? []) : [];
     const outs = folderPlayout.outsUnderWay();

@@ -77,7 +77,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
     const at = holder.buttons.indexOf(button);
     const cue = show.cues?.find((c) => c.id === button.target);
     const folder = button.kind === 'folder' ? show.folders?.find((f) => f.id === button.target) : undefined;
-    return shell(cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : 'Cue deleted'), (
+    return shell(cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
       <>
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
         <Part label="Size">

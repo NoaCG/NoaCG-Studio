@@ -450,4 +450,6 @@ Phase 3, the opt-in, 31 December 2026. `Show.dashboard`, set and cleared from *S
 
 - It is no part of `dashboardPages`: turning it off must keep the pages, and no pages must not turn it off.
 - Not in this step: pages in packs and handovers, and copying a page to another production (AC-8). A production file loses its pages and this mark, as before.
+- A button of a kind that this version does not know is grey, says to reload the page and sends nothing. So a later kind of button never looks like a deleted cue or
+  a removed folder in a tab that was open before it.
 - The production's card on Home said "Open dashboard" and opens the whole production page. It says "Open production".
