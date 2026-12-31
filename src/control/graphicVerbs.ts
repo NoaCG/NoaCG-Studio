@@ -58,6 +58,7 @@ import type { SelectionTake, SendFailure } from './selectionAir';
 import type { Came } from './ownPicture';
 import type { PlayoutSession } from './playoutSession';
 import type { BoundPress } from './productionDataSession';
+import { sourceIdOf } from '../model/productionData.ts';
 import type { createSendDebts } from './failedSends';
 import { ALL_OUT_CONFIRM_MS, allOutTargets } from './allOut.ts';
 import { createAirCorrections } from './airCorrections.ts';
@@ -78,7 +79,7 @@ import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleError, staleSentence } from './seqSend.ts';
 import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
-import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, leftOnNote, liveSelection, namedOnce, offAirNote, severalNote, unheldNote } from './liveControls.ts';
+import { SHARED_NOT_MOVED, SOURCE_FIGURE, changedNote, correctionKeptNote, correctionReplacedNote, leftOnNote, liveSelection, namedOnce, offAirNote, severalNote, unheldNote } from './liveControls.ts';
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { AiredFirst } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
@@ -100,6 +101,15 @@ export type Sent = ({ ok: true } & VerbSent) | ({ ok: false; note: string; lande
 interface Queued {
   done: PressDone;
   landed: Promise<boolean>;
+  /** What gives them up, for a press that has a limit of its own. */
+  limit?: AbortSignal;
+}
+
+/** How a plus or minus of a dashboard button counts (`GraphicVerbs.count`). */
+export interface CountHow {
+  own?: () => ControlButton | null;
+  limit?: AbortSignal;
+  cue?: string | null;
 }
 
 /** A graphic cue's Take, as one cue's or a folder's whole Take says it. */
@@ -503,8 +513,9 @@ export interface GraphicVerbs {
   bump: (sel: VerbSelection, fieldKey: string, delta: number, named?: string) => Promise<PressDone>;
   /** A plus or minus of a dashboard button (docs/work-specs/dashboard-pages/quick-rules.md Q2 and Q5): it counts
    *  on air and off. `own`: the graphic's own action for this step, asked again once the press before it is
-   *  answered: null when it would not go now. `limit`: a shared figure not taken by then is given up. */
-  count: (graphic: string, fieldKey: string, delta: number, own?: () => ControlButton | null, limit?: AbortSignal) => Promise<PressDone>;
+   *  answered: null when it would not go now. `limit`: a shared figure not taken by then is given up. `cue`: the cue
+   *  the button drew on air, null for none: a figure of a cue never goes to another one. */
+  count: (graphic: string, fieldKey: string, delta: number, how?: CountHow) => Promise<PressDone>;
   next: (sel: VerbSelection) => Promise<PressDone>;
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
    *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
@@ -519,8 +530,9 @@ export interface GraphicVerbs {
   outAll: (graphics: readonly string[], ending: Ending) => Promise<DockOutcome>;
   allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<void>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
-   *  own cue is, for a layer whose cue the selection could not draw. */
-  event: (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>) => Promise<PressDone>;
+   *  own cue is, for a layer whose cue the selection could not draw. `limit`: shared figures not taken by
+   *  then are given up. */
+  event: (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>, limit?: AbortSignal) => Promise<PressDone>;
   /** Put back what the newest reset press ("New game") replaced; null when there is none. */
   undoReset: () => Promise<PressDone> | null;
   /** When that press was made (`io.now`), or null. */
@@ -1774,7 +1786,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** A press whose shared values are queued (#2617): what it came to once they land. The press
    *  order (`afterPress`) is released at the queueing; only the press's own outcome waits. */
   const outcomeOf = async (ran: PressDone | Queued): Promise<PressDone> =>
-    'landed' in ran ? ((await ran.landed) ? ran.done : { outcome: 'failed', note: SHARED_NOT_MOVED }) : ran;
+    'landed' in ran ? ((await ran.landed) ? ran.done : notMoved(ran.limit)) : ran;
+  /** Given up while it was on its way, a shared figure may still count. */
+  const notMoved = (limit: AbortSignal | undefined): PressDone =>
+    limit?.aborted ? { outcome: 'unknown', note: 'No answer, so this point may not have counted. Check the figure.' } : { outcome: 'failed', note: SHARED_NOT_MOVED };
   /** What a live press's send came to: taken by the server for its graphic, overtaken there by a
    *  later press, refused as stale, unanswered (it may still commit), or failed. */
   const doneOf = (sent: Sent, graphic: string): PressDone =>
@@ -1866,11 +1881,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * graphic's one cue while it is not: after every press of this page there, so the two never count from the
    * same figure.
    */
-  const count: GraphicVerbs['count'] = async (graphic, fieldKey, delta, own, limit) => {
+  const count: GraphicVerbs['count'] = async (graphic, fieldKey, delta, how = {}) => {
     // One action at a time: whether the graphic takes the next one is known once this one is answered.
-    if (!own?.()) return countNow(graphic, fieldKey, delta, undefined, limit);
+    if (!how.own?.()) return countNow(graphic, fieldKey, delta, { ...how, own: undefined });
     const before = actions.get(graphic);
-    const run = (before ? within(before, COUNT_WAIT_MS) : Promise.resolve()).then(() => countNow(graphic, fieldKey, delta, own, limit));
+    const run = (before ? within(before, COUNT_WAIT_MS) : Promise.resolve()).then(() => countNow(graphic, fieldKey, delta, how));
     const ended = run.then(() => undefined, () => undefined);
     actions.set(graphic, ended);
     void ended.then(() => { if (actions.get(graphic) === ended) actions.delete(graphic); });
@@ -1886,23 +1901,27 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       new Promise<boolean>((resolve) => { timer = io.setTimeout(() => resolve(false), ms); }),
     ]).finally(() => io.clearTimeout(timer));
   };
-  const countNow = async (graphic: string, fieldKey: string, delta: number, own: (() => ControlButton | null) | undefined, limit: AbortSignal | undefined, turns = 0): Promise<PressDone> => {
+  const countNow = async (graphic: string, fieldKey: string, delta: number, how: CountHow, turns = 0): Promise<PressDone> => {
+    const { own, limit, cue: drawn } = how;
     const s = sender();
     const p = page();
     const cues = () => p.showCues?.() ?? [];
     const onAir = () => liveSelection(graphic, cues(), session.air.get().liveCue);
+    /** Another cue took the graphic since the button was drawn. */
+    const another = () => typeof drawn === 'string' && holding(graphic) !== drawn;
     const path = p.boundFields(graphic)[fieldKey];
     if (path) {
-      const action = holding(graphic) ? own?.() : null;
-      const done = action ? await event(onAir(), action) : null;
+      if (sourceIdOf(path)) return refused(SOURCE_FIGURE);
+      const action = holding(graphic) && !another() ? own?.() : null;
+      const done = action ? await event(onAir(), action, undefined, undefined, limit) : null;
       // An action that went, or may have, queued its own figure.
       if (done && (done.outcome === 'accepted' || done.outcome === 'unknown' || done.note === SHARED_NOT_MOVED)) return done;
       const landed = await pressBound(p, [{ path, by: delta, ...least(p.pressMin?.(graphic, fieldKey)) }], limit ?? s.limit);
       if (landed) return { outcome: 'accepted', ...(done ? { note: 'Counted, without its animation.' } : {}) };
-      // Given up while it was on its way, it may still count.
-      return limit?.aborted ? { outcome: 'unknown', note: 'No answer, so this point may not have counted. Check the figure.' } : { outcome: 'failed', note: SHARED_NOT_MOVED };
+      return notMoved(limit);
     }
-    const pressUp = () => {
+    const pressUp = (): Promise<PressDone> => {
+      if (another()) return Promise.resolve(refused(changedNote(graphic)));
       const action = own?.();
       return action ? event(onAir(), action) : bump(onAir(), fieldKey, delta);
     };
@@ -1942,7 +1961,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return 'note' in wrote ? { outcome: 'failed', note: wrote.note } : wrote;
     });
     // A Take pressed since this one's turn began is still on its way: the press waits for it as a new one would.
-    if (turn === 'up') return holding(graphic) ? pressUp() : turns < 2 ? countNow(graphic, fieldKey, delta, own, limit, turns + 1) : refused(changedNote(graphic));
+    if (turn === 'up') return holding(graphic) ? pressUp() : turns < 2 ? countNow(graphic, fieldKey, delta, how, turns + 1) : refused(changedNote(graphic));
     if (!('kept' in turn)) return turn;
     const failure = await turn.kept;
     return { outcome: 'accepted', ...(failure ? { note: `Counted on this page, but not saved: ${failure}` } : {}) };
@@ -2341,7 +2360,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return Object.keys(data).length > 0 ? [{ graphic, msg: { t: 'update' as const, data } }] : [];
   };
 
-  const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean, reset: Reset | null, writes: (write: Promise<void>) => void): Promise<PressDone | Queued> => {
+  const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean, reset: Reset | null, writes: (write: Promise<void>) => void, limit: AbortSignal | undefined): Promise<PressDone | Queued> => {
     const candidateKeys = () => [...(sel.airCue ? p.candidateFields(sel.airCue) : []), ...p.airedCandidateFields(graphic)];
     // A countdown's minute counts by itself, so it goes without its length where a live candidate
     // gives the length, or where this page knows neither the cue on air nor the length. A shared
@@ -2456,10 +2475,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       }
     }
     // An agent's press given up moves nothing more (`under`).
-    const landed = presses.length > 0 && !(unknown && s.limit?.aborted) ? pressBound(p, presses, s.limit) : null;
+    const landed = presses.length > 0 && !(unknown && s.limit?.aborted) ? pressBound(p, presses, limit ?? s.limit) : null;
     if (!went) return doneOf(outcome, graphic);
     const done: PressDone = { ...doneOf(outcome, graphic), ...(payload ? { sent: payload } : {}) };
-    return landed ? { done, landed } : done;
+    return landed ? { done, landed, limit } : done;
   };
 
   /**
@@ -2490,7 +2509,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
 
   /** Fire a machine event on the live graphic, after the live press before it on its graphic. */
-  const event = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>): Promise<PressDone> => {
+  const event = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>, limit?: AbortSignal): Promise<PressDone> => {
     const s = sender();
     const p = page();
     const graphic = sel.selectedGraphic;
@@ -2512,7 +2531,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (reset) lastReset = reset;
     if (before) before.before = null;
     return untilWritten(p, graphic, (writes) => afterPress(graphic, () =>
-      pressEvent(s, p, sel, button, graphic, bound, moved, still, reset, writes).finally(() => {
+      pressEvent(s, p, sel, button, graphic, bound, moved, still, reset, writes, limit).finally(() => {
         // Refused, or it had nothing to replace: the reset before it stands.
         if (reset && !reset.values && !reset.unknown && lastReset === reset) lastReset = before?.values || before?.unknown ? before : null;
       }),

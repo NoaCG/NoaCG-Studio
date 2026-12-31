@@ -38,6 +38,9 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 - When a shared figure's own action is refused or fails, the figure is counted by itself, and the status line ends with "Counted, without its animation." One that got no answer has already queued its figure, so nothing is added. While the
   shared data is not read, the figure goes alone.
 - Whether the action goes is asked again once the action before it is answered, so two quick goals are never two actions where the graphic takes one.
+- A figure of a cue belongs to the cue that the button showed at the press. If another cue is on the graphic when the press gets its turn, nothing is sent: "Nothing sent: the cue on <graphic> changed." So a plus made after a Take of
+  another cue, while the button still shows the old one, is not counted on the new one. Off air at the press, it counts wherever its cue is by then.
+- The ten seconds of a shared figure (Q5) hold for it whatever counts it: plus, the graphic's own action, or an action button.
 - Accepted: another computer that moves the graphic in the last second can make an action arrive where it is not taken, and a figure of a cue is dropped with it.
 - An action the graphic would not take where it stands is dim and a press says which one comes first, as the card does.
 - An option that is on already has a white frame, and a press of it does nothing. While the page waits for the graphic's answer no option is framed.
@@ -74,7 +77,7 @@ A figure lives in one of two places, and the place decides.
   - Only when the page knows that the graphic is off (after a Take with no answer it does not: "The last Take got no answer. Take it again or take it out first."), and only when exactly one cue in the show plays it. With several nobody can say whose score it is: the button is dim and says "Several cues use <graphic>. Take one, or connect the figure to Data."
   - It takes its turn after every press, Take and Out of this page on the graphic, and after the figures that those still write into the cue. Then it asks again what is on air. If the graphic is there by then, by a Take or
     because an Out failed, the press goes on air as `bump`.
-  - Text typed in the editor of that cue is saved first; if that save fails, or takes more than four seconds, nothing is counted, and the button says so. Then it asks once more what is on air, and counts at once from the stored figure, not from a drawing, and writes that figure alone,
+  - Text typed in the editor of that cue is saved first, a save already on its way included; if one fails, or takes more than four seconds, nothing is counted, and the button says so. Then it asks once more what is on air, and counts at once from the stored figure, not from a drawing, and writes that figure alone,
     so ten presses at once are ten. The button moves when it is written. A save that storage refuses later leaves the point on this page, and it says "Counted on this page, but not saved".
   - A press on air that got no answer leaves its figure in doubt. When its row is heard, the figure goes into the cue. Until then the first press off air sends nothing and says "The last press on air got no answer. The figure
     is now 3. Press again to count from it." The next one counts, however many had no answer. A row that is heard for an older press never replaces a newer figure.

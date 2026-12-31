@@ -7420,7 +7420,7 @@ test('a shared figure counts once whatever its own action comes to, on air or of
     ['no answer', (a) => a.reject(lost())],
   ]) {
     const r = countRig({ ...scoreUp, ...shared });
-    const plus = r.verbs.count('Score', 'home', 1, () => goal);
+    const plus = r.verbs.count('Score', 'home', 1, { own: () => goal });
     await settle();
     answer(r.sends[0].answer);
     await plus;
@@ -7429,7 +7429,7 @@ test('a shared figure counts once whatever its own action comes to, on air or of
   const off = countRig(shared);
   off.page.boundReady = () => false;
   off.page.airKnown = () => false;
-  assert.equal((await off.verbs.count('Score', 'home', 1, () => goal)).outcome, 'accepted');
+  assert.equal((await off.verbs.count('Score', 'home', 1, { own: () => goal })).outcome, 'accepted');
   assert.deepEqual([presses(off), off.sends.length], [['match.home+1'], 0]);
 });
 
@@ -7544,8 +7544,8 @@ test('the graphic\'s own action is asked again once the one before it is answere
   const goal = { event: 'goal', label: 'Goal', adjust: { home: 1 } };
   const r = countRig(scoreUp);
   let takes = true;
-  const one = r.verbs.count('Score', 'home', 1, () => (takes ? goal : null));
-  const two = r.verbs.count('Score', 'home', 1, () => (takes ? goal : null));
+  const one = r.verbs.count('Score', 'home', 1, { own: () => (takes ? goal : null) });
+  const two = r.verbs.count('Score', 'home', 1, { own: () => (takes ? goal : null) });
   await settle();
   assert.deepEqual(r.sends.map((x) => x.batches[0][0].msg.t), ['event']);
   takes = false;
@@ -7561,8 +7561,72 @@ test('a shared point given up at its limit says that it may not have counted', a
   const r = countRig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '3' } } });
   r.page.pressBound = (_presses, limit) => new Promise((resolve) => limit.addEventListener('abort', () => resolve(false)));
   const stop = new AbortController();
-  const plus = r.verbs.count('Score', 'home', 1, undefined, stop.signal);
+  const plus = r.verbs.count('Score', 'home', 1, { limit: stop.signal });
   await settle();
   stop.abort();
   assert.equal((await plus).outcome, 'unknown');
+});
+
+test('a point waiting for the one before it never goes to a cue taken meanwhile, and still counts after a Take of its own', async () => {
+  const goal = { event: 'goal', label: 'Goal', adjust: { home: 1 } };
+  const [a, b] = [graphicCue('c1', 'Score', { home: '3' }), graphicCue('c2', 'Score', { home: '0' })];
+  const r = countRig({ cues: [a, b], ...scoreUp });
+  const how = { own: () => goal, cue: 'c1' };
+  const one = r.verbs.count('Score', 'home', 1, how);
+  const two = r.verbs.count('Score', 'home', 1, how);
+  await settle();
+  const take = r.verbs.press(b, 'take', 'button');
+  // Pressed while the button still draws the cue before it.
+  const three = r.verbs.count('Score', 'home', 1, { cue: 'c1' });
+  await settle();
+  for (let i = 0; i < 6; i += 1) {
+    for (const send of r.sends) send.answer.resolve({ ...noneLeft });
+    await settle();
+  }
+  await take;
+  assert.equal((await one).outcome, 'accepted');
+  for (const late of [await two, await three]) assert.deepEqual([late.outcome, late.note], ['refused', 'Nothing sent: the cue on Score changed.']);
+  assert.equal(r.saved.c2.home, '0');
+  assert.equal(r.sends.length, 2, 'the goal and the Take');
+
+  const alone = countRig({ cues: [a] });
+  const again = alone.verbs.press(a, 'take', 'button');
+  await settle();
+  const plus = alone.verbs.count('Score', 'home', 1, { cue: null });
+  alone.sends[0].answer.resolve({ ...noneLeft });
+  await again;
+  await settle();
+  alone.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await plus).outcome, 'accepted');
+});
+
+test('the limit of a point holds when the graphic\'s own action counts it, and for an action pressed by itself', async () => {
+  const goal = { event: 'goal', label: 'Goal', adjust: { home: 1 } };
+  for (const press of [
+    (r, limit) => r.verbs.count('Score', 'home', 1, { own: () => goal, limit, cue: 'c1' }),
+    (r, limit) => r.verbs.event(r.sel, goal, undefined, undefined, limit),
+  ]) {
+    const r = countRig({ ...scoreUp, bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '3' } } });
+    r.sel = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue: graphicCue('c1', 'Score', { home: '3' }) });
+    const limits = [];
+    r.page.pressBound = (_presses, limit) => { limits.push(limit); return new Promise((resolve) => limit?.addEventListener('abort', () => resolve(false))); };
+    const stop = new AbortController();
+    const plus = press(r, stop.signal);
+    await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await settle();
+    assert.deepEqual(limits, [stop.signal]);
+    stop.abort();
+    assert.equal((await plus).outcome, 'unknown');
+    assert.equal(limits.length, 1, 'not counted a second time');
+  }
+});
+
+test('a figure that a source gives does not count, and nor does one whose cue is gone', async () => {
+  const sheet = countRig({ ...scoreUp, bound: { Score: { home: 'sheet.s1.home' } }, tree: { Score: { home: '3' } } });
+  assert.equal((await sheet.verbs.count('Score', 'home', 1)).note, 'This figure comes from its source.');
+  assert.deepEqual([sheet.sends.length, sheet.log.filter(([k]) => k === 'press').length], [0, 0]);
+  const gone = countRig();
+  gone.page.countInto = () => ({ note: 'The cue is no longer in this production.' });
+  assert.deepEqual(await gone.verbs.count('Score', 'home', 1), { outcome: 'failed', note: 'The cue is no longer in this production.' });
 });

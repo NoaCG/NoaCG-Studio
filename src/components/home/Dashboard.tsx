@@ -57,7 +57,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
   quick: (graphicId: string) => QuickGraphic | undefined;
   runQuick: (graphicId: string, what: QuickRun) => Promise<PressDone>;
   quickOffers: () => QuickOffer[];
-  note: (text: string) => void;
+  note: (text: string | ((now: string | null) => string | null)) => void;
   /** Run one edit on the newest saved pages. `error`: why nothing was changed. */
   edit: (change: PagesEdit) => { step: PagesStep | null; error: string | null };
   /** The cue's own colour in the rundown, where one was chosen that could not be taken for live. */
@@ -324,7 +324,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
             <button type="button" className="pd-strip-fold" onClick={() => remember({ folded: !state.folded })} data-testid="dashboard-fold">{state.folded ? 'Show rundown' : 'Hide rundown'}</button>
           </>
         )}
-        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); if (arranging) note(''); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
+        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); if (arranging) note((now) => (now === ARRANGING ? '' : now)); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
       </header>
       <div
         ref={drag.surface}

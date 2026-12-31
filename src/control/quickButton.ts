@@ -12,7 +12,8 @@ import { cardWords } from './cardWords.ts';
 import type { ControlButton } from './controlModel';
 import type { PressDone } from './panelActions';
 import type { QuickMark, QuickPart } from './quickPress.ts';
-import { offAirNote, severalNote, unheldNote } from './liveControls.ts';
+import { sourceIdOf } from '../model/productionData.ts';
+import { offAirNote, severalNote, SOURCE_FIGURE, unheldNote } from './liveControls.ts';
 import { findQuick, stepAction, stepOfButton, type QuickControl } from './quickControls.ts';
 
 /** What the page knows of one graphic now. */
@@ -81,10 +82,10 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
   if (c.kind === 'figure') {
     const { key, defaultValue } = c.field;
     const shared = !!g.bound[key];
-    const refused = shared
-      ? null
-      : g.fixed(key)
-        ? 'This figure comes from its source.'
+    const refused = sourceIdOf(g.bound[key]) || (!shared && g.fixed(key))
+      ? SOURCE_FIGURE
+      : shared
+        ? null
         : !g.known
           ? READING
           : g.typed
@@ -101,7 +102,7 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
     ? READING
     : !g.live
       ? offAirNote(g.name)
-      : g.typed && !own?.typed
+      : g.typed && own && !own.typed
         ? 'Live controls do not reach typed data yet.'
         : own?.typed && !g.held
           ? unheldNote(g.name)

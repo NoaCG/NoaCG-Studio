@@ -30,6 +30,8 @@ export const leftOnNote = (label: string, graphic: string, other = 'another cue'
 /** A live press on a layer airing a cue this page does not hold: there is no cue to count from. */
 export const unheldNote = (graphic: string) => `The cue on ${graphic} is not one this page holds`;
 /** A press's shared-value write that did not land (control/productionDataSession.ts). */
+/** A plus or minus of a figure that its source gives. */
+export const SOURCE_FIGURE = 'This figure comes from its source.';
 export const SHARED_NOT_MOVED = 'The shared value did not move';
 
 /** D5: a pick group draws at most this many option buttons; above it the control stays one

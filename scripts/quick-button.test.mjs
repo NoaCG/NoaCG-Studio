@@ -40,6 +40,7 @@ test('a figure nobody can say is a dash and says why it does not count; a shared
   assert.match(dash({ fixed: () => true })[1], /its source/);
   assert.match(dash({ typed: true, values: null })[1], /typed data/);
   assert.notEqual(dash({ held: false })[1], null);
+  assert.match(dash({ bound: { f1: 'sheet.s1.home' }, shared: { f1: '7' } })[1], /its source/);
   const shared = { bound: { f1: 'match.home' } };
   assert.deepEqual(dash({ ...shared, shared: null, known: false, live: null, cues: 3 }), ['–', null]);
   assert.deepEqual(dash({ ...shared, shared: { f1: '7' }, live: null, cues: 3 }), ['7', null]);
@@ -69,6 +70,8 @@ test('an action, an option and Next go only on air, and an option that is on doe
   const win = point('event:win', { option: 'a' });
   assert.equal(quickState(graphic(), win).on, true);
   assert.deepEqual(await pressed(graphic(), win), []);
+  const typed = (b) => quickState(graphic({ typed: true }), b).refused;
+  assert.deepEqual([typed(point('next')), typed(point('event:start'))], [null, 'Live controls do not reach typed data yet.'], 'Next carries no figure');
   assert.equal(quickState(graphic({ settled: false }), win).on, false);
   assert.equal((await pressed(graphic({ settled: false }), win)).length, 1);
   assert.match(quickState(graphic({ advances: false }), point('next')).refused, /last step/);

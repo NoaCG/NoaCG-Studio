@@ -5794,11 +5794,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
     showCues: () => cuesRef.current,
     airKnown: () => airKnown.current,
-    saveTyped: async (cueId) => (await flushDraft()) || session.draft.get()?.cueId !== cueId,
+    saveTyped: async (cueId) => {
+      if (!(await flushDraft()) && session.draft.get()?.cueId === cueId) return false;
+      await cueDraft.stored(cueId);
+      return true;
+    },
     countInto: (cueId, field, delta, min) => {
-      const cue = cuesRef.current.find((c) => c.id === cueId);
-      if (!cue) return { note: 'The cue is no longer in this production.' };
-      const from = practised === null ? storedCue(cue) : cue;
+      const from = (practised === null ? loadShows().find((s) => s.id === id)?.cues : cuesRef.current)?.find((c) => c.id === cueId);
+      if (!from) return { note: 'The cue is no longer in this production.' };
       const values = { [field]: adjustedValue(from.values[field] ?? '0', delta, min) };
       clearedCues.wrote(cueId, [field]);
       let kept: Promise<string | null> = Promise.resolve(null);
@@ -6339,20 +6342,20 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
 
   /** A ⚡ press, marked on its button while out and with what it came to, for the cue on air at the
    *  press (control/pressFeedback.ts, E2.2): from the selected block and a pinned one alike. */
-  const pressMarked = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>) => {
+  const pressMarked = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>, limit?: AbortSignal) => {
     const graphic = sel.selectedGraphic;
-    if (!graphic) return verbs.event(sel, button, named, args);
+    if (!graphic) return verbs.event(sel, button, named, args, limit);
     // The instance is the session's, as the press's own check reads it. Unpublished, the press
     // moves this page's PROGRAM and nothing else; published, a press taken with no output
     // reporting reads so, never as sent.
-    return pressMarks.press(graphic, button.event, session.air.get().liveCue[graphic] ?? null, () => verbs.event(sel, button, named, args), () => !hostedSlugRef.current || usableOutputRef.current);
+    return pressMarks.press(graphic, button.event, session.air.get().liveCue[graphic] ?? null, () => verbs.event(sel, button, named, args, limit), () => !hostedSlugRef.current || usableOutputRef.current);
   };
   const marksOf = (graphic: string | null) => (graphic ? { part: pressMarks.part, graphic } : undefined);
 
   /** `pressMarked` from a button on this page, under its operator's own hand. */
-  const pressHere = (sel: VerbSelection, button: ControlButton) => {
+  const pressHere = (sel: VerbSelection, button: ControlButton, limit?: AbortSignal) => {
     if (sel.selectedGraphic) notePressEnds(sel.selectedGraphic, button.event);
-    return pressMarked(sel, button);
+    return pressMarked(sel, button, undefined, undefined, limit);
   };
   /** Fire a machine event on the live graphic, or snap it straight to a state (control/graphicVerbs.ts
    *  `event`, `snap`): payload values ride from the ON-AIR cue, and a press moving a bound field
@@ -7279,9 +7282,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const runQuick = (poolId: string, what: QuickRun): Promise<PressDone> => {
     const graphic = graphicByPoolId.get(poolId)?.name;
     if (graphic === undefined) return Promise.resolve({ outcome: 'refused', note: GRAPHIC_GONE });
-    if (what.is === 'count') return verbs.count(graphic, what.field, what.delta, () => ownAction(quickNow.current(poolId), what.field, what.delta), AbortSignal.timeout(POINT_LIMIT_MS));
+    const limit = AbortSignal.timeout(POINT_LIMIT_MS);
+    if (what.is === 'count') return verbs.count(graphic, what.field, what.delta, { own: () => ownAction(quickNow.current(poolId), what.field, what.delta), limit, cue: quickNow.current(poolId)?.live });
     const sel = liveSelection(graphic, cuesRef.current, session.air.get().liveCue);
-    return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button);
+    return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button, limit);
   };
   /** Every graphic of the show that has a control to offer, for Arrange. */
   const quickOffers = () => show.graphics.flatMap((g) => {
