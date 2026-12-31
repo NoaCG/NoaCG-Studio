@@ -240,8 +240,10 @@ export function reconcile(
     if (l.updatedAt === r.updatedAt) {
       // Same version - already in sync. A kind that MERGES can carry one time over two different
       // contents (two edits in one millisecond, two merges of different pairs), so a version this
-      // side has not seen in the cloud before is pulled once and merged; the merge is idempotent.
-      if (MERGED_ON_PULL.includes(l.kind) && !l.deleted && !r.deleted && pending?.cloud?.get(key) !== r.updatedAt) plan.toLocal.push(r);
+      // side has not seen in the cloud before, or still owes, is pulled once and merged; the merge is
+      // idempotent.
+      const unseen = pending?.cloud?.get(key) !== r.updatedAt || pending?.pull?.has(key) === true;
+      if (MERGED_ON_PULL.includes(l.kind) && !l.deleted && !r.deleted && unseen) plan.toLocal.push(r);
       continue;
     }
 
@@ -305,13 +307,20 @@ export function reconcile(
 /** How many whole records one fetch asks for. Bodies average about 100 KB and reach 3 MB, so a
  *  batch stays a few megabytes, and a fresh device holding 160 graphics pays 8 requests, not 160. */
 const FETCH_BATCH = 20;
+/** How many of those fetches run at once (#5218): on a slow connection their number is what a first
+ *  opening waits for. On a narrow one the downloads can take turns so long that one of them reads as
+ *  unanswered, so after a fetch nobody answered this page asks for one at a time. */
+let fetchesAtOnce = 3;
 
 /**
- * The pulls with every SUMMARY replaced by its whole record, fetched a batch at a time so a pass
- * never asks the database for everything at once. This is still READING the remote side, so a
+ * The pulls with every SUMMARY replaced by its whole record, fetched a few batches at a time so a
+ * pass never asks the database for everything at once. This is still READING the remote side, so a
  * failed fetch fails the pass exactly as a failed list() does and the bookmark stays put: nothing
- * has been applied yet, so there is nothing for the bookmark to vouch for. A summary the backend no
- * longer holds has nothing to pull and is dropped.
+ * has been applied yet, so there is nothing for the bookmark to vouch for. The first failure ends the
+ * other fetches before the pass fails, so the next pass never reads beside them.
+ *
+ * A summary the backend did not answer stays a summary, and its pull is owed (runSync). It may be
+ * gone, but a request that went out without a session is answered with nothing at all (#5219).
  */
 async function withWholeRecords(remote: StorageProvider, pulls: StoredRecord[]): Promise<StoredRecord[]> {
   const byKind = new Map<SyncKind, StoredRecord[]>();
@@ -324,13 +333,31 @@ async function withWholeRecords(remote: StorageProvider, pulls: StoredRecord[]):
   if (byKind.size === 0) return pulls;
   if (!remote.getMany) throw new Error('This storage lists summaries but cannot fetch whole records.');
   const whole = new Map<string, StoredRecord>();
+  const batches: { kind: SyncKind; ids: string[] }[] = [];
   for (const [kind, records] of byKind) {
     for (let i = 0; i < records.length; i += FETCH_BATCH) {
-      const ids = records.slice(i, i + FETCH_BATCH).map((r) => r.id);
-      for (const r of await remote.getMany(kind, ids)) whole.set(recordKey(r), r);
+      batches.push({ kind, ids: records.slice(i, i + FETCH_BATCH).map((r) => r.id) });
     }
   }
-  return pulls.flatMap((r) => (r.summary ? (whole.get(recordKey(r)) ?? []) : [r]));
+  const cancel = new AbortController();
+  const failed: unknown[] = [];
+  const fetchBatches = async (): Promise<void> => {
+    for (let batch = batches.shift(); batch && failed.length === 0; batch = batches.shift()) {
+      try {
+        for (const r of await remote.getMany!(batch.kind, batch.ids, cancel.signal)) whole.set(recordKey(r), r);
+      } catch (error) {
+        failed.push(error);
+        cancel.abort();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: fetchesAtOnce }, fetchBatches));
+  if (failed.length > 0) {
+    // The first is the cause; the others were ended by it.
+    if (remote.stoppedAnswering?.(failed[0])) fetchesAtOnce = 1;
+    throw failed[0];
+  }
+  return pulls.map((r) => (r.summary ? (whole.get(recordKey(r)) ?? r) : r));
 }
 
 /**
@@ -508,22 +535,26 @@ export async function runSync(
   const skipPull = new Set<string>();
   const restored = new Map<string, StoredRecord>();
   const losers = new Set(plan.conflicts.map(recordKey));
+  const owePull = (r: StoredRecord, e: unknown): void => {
+    fail('pull', r, e);
+    skipPull.add(recordKey(r));
+    if (losers.has(recordKey(r))) pendingConflict.add(recordKey(r));
+  };
+  const notThere = () => new Error('The cloud did not return this record. The next pass asks again.');
+  for (const r of plan.toLocal) if (r.summary) owePull(r, notThere());
   const unfilled = plan.toLocal.filter((r) => hasStorageSentinel(r.body));
   const filled = remote.withFiles && unfilled.length > 0
     ? await remote.withFiles(unfilled).catch((error: unknown): FilledRecord[] => unfilled.map(() => ({ error })))
     : null;
   for (const [i, r] of unfilled.entries()) {
-    const key = recordKey(r);
     try {
       const answer = filled?.[i];
       if (answer && 'error' in answer) throw answer.error;
       const whole = answer ? answer.record : await askCloud(() => remote.get(r.kind, r.id));
-      if (!whole) throw new Error('The cloud no longer holds this record. The next pass looks again.');
-      restored.set(key, whole);
+      if (!whole) throw notThere();
+      restored.set(recordKey(r), whole);
     } catch (e) {
-      fail('pull', r, e);
-      skipPull.add(key);
-      if (losers.has(key)) pendingConflict.add(key);
+      owePull(r, e);
     }
   }
 

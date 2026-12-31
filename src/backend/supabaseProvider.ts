@@ -197,9 +197,9 @@ export class SupabaseProvider implements StorageProvider {
     }));
   }
 
-  async getMany(kind: SyncKind, ids: string[]): Promise<StoredRecord[]> {
+  async getMany(kind: SyncKind, ids: string[], signal: AbortSignal): Promise<StoredRecord[]> {
     const sb = await this.client();
-    const { data, error } = await sb.from(TABLE).select('id, kind, name, body, deleted').eq('kind', kind).in('id', ids);
+    const { data, error } = await sb.from(TABLE).select('id, kind, name, body, deleted').eq('kind', kind).in('id', ids).abortSignal(signal);
     if (error) throw new Error(`Cloud get(${kind}) failed: ${error.message}`);
     // Not rehydrated: the engine asks for the files of all the records of a pass together
     // (`withFiles`), so one that many records use is fetched once.

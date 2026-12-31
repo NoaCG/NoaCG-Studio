@@ -116,9 +116,10 @@ export interface StorageProvider {
   list(kind: SyncKind): Promise<StoredRecord[]>;
   get(kind: SyncKind, id: string): Promise<StoredRecord | null>;
   /** Whole records for several ids of one kind, in one request, bodies as stored (externalized
-   *  assets still referenced, not restored). An id the backend no longer holds is simply absent.
+   *  assets still referenced, not restored). An id that is absent from the answer is not known to be
+   *  gone (a request without a session is answered with nothing). `signal` ends the request.
    *  Required of a provider whose list() returns summaries. */
-  getMany?(kind: SyncKind, ids: string[]): Promise<StoredRecord[]>;
+  getMany?(kind: SyncKind, ids: string[], signal: AbortSignal): Promise<StoredRecord[]>;
   /** The files of records already fetched (`getMany`), filled in from the backend's file store:
    *  what `get` adds to a record, without reading the record again. One answer per record, in the
    *  order asked: the whole record, or why it could not be completed. A pass reads its records
