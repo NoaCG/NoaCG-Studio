@@ -67,21 +67,29 @@ let mode = 'build';
 const settings = () => [{ id: 'mode', name: 'Mode', type: 'select', category: 'mode', currentValue: mode, options: ['build', 'plan', ...(wrong ? [] : [ours])].map((value) => ({ value, name: value })) }];
 const told = (update) => send({ method: 'session/update', params: { sessionId: 'one', update } });
 let prompt;
-const step = (command, late, running) => {
-  if (!running) told({ sessionUpdate: 'tool_call', toolCallId: 'same', title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {} });
-  send({ id: command, method: 'session/request_permission', params: { sessionId: 'one', toolCall: { toolCallId: 'same', title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {}, locations: [] }, options: [{ optionId: 'once', kind: 'allow_once', name: 'a' }, { optionId: 'reject', kind: 'reject_once', name: 'b' }] } });
-  if (late) setTimeout(() => told({ sessionUpdate: 'tool_call_update', toolCallId: 'same', status: 'in_progress', rawInput: { command } }), 100);
+let number = 'same';
+const step = (command, late, running, id = command) => {
+  if (!running) told({ sessionUpdate: 'tool_call', toolCallId: number, title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {} });
+  send({ id, method: 'session/request_permission', params: { sessionId: 'one', toolCall: { toolCallId: number, title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {}, locations: [] }, options: [{ optionId: 'once', kind: 'allow_once', name: 'a' }, { optionId: 'reject', kind: 'reject_once', name: 'b' }] } });
+  if (late) setTimeout(() => told({ sessionUpdate: 'tool_call_update', toolCallId: number, status: 'in_progress', rawInput: { command } }), 100);
 };
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params, result } = JSON.parse(line);
   fs.appendFileSync(log, JSON.stringify({ id, method, params, result }) + '\\n');
   if (!method) {
-    told({ sessionUpdate: 'tool_call_update', toolCallId: 'same', status: 'completed' });
+    told({ sessionUpdate: 'tool_call_update', toolCallId: number, status: 'completed' });
     if (id === 'types') step('pack', true); else if (id === 'pack') step('silent'); else if (id === 'silent') {
-      told({ sessionUpdate: 'tool_call', toolCallId: 'same', title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {} });
-      for (const rawInput of [{ command: 'pack' }, {}, { command: 'types' }]) told({ sessionUpdate: 'tool_call_update', toolCallId: 'same', status: 'in_progress', rawInput });
+      told({ sessionUpdate: 'tool_call', toolCallId: number, title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {} });
+      for (const rawInput of [{ command: 'pack' }, {}, { command: 'types' }]) told({ sessionUpdate: 'tool_call_update', toolCallId: number, status: 'in_progress', rawInput });
       step('mixed', false, true);
-    } else send({ id: prompt, result: { stopReason: 'end_turn' } });
+    } else if (id === 'mixed') {
+      number = 'other';
+      for (const command of ['pack', 'types']) {
+        told({ sessionUpdate: 'tool_call', toolCallId: number, title: 'noacg_noacg', kind: 'other', status: 'pending', rawInput: {} });
+        told({ sessionUpdate: 'tool_call_update', toolCallId: number, status: 'in_progress', rawInput: { command } });
+      }
+      step('begun twice', false, true);
+    } else if (id === 'begun twice') step('types', true, false, 'third'); else send({ id: prompt, result: { stopReason: 'end_turn' } });
   } else if (method === 'session/prompt') { prompt = id; step('types', true); }
   else if (method === 'session/set_mode') { mode = params.modeId; send({ id, result: {} }); }
   else if (id !== undefined) send({ id, result: method === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true } } : { ...(method === 'session/new' && { sessionId: 'one' }), configOptions: settings() } });
@@ -108,8 +116,9 @@ test('OpenCode works only in the mode that Creator brought, and its question wai
       assert.match(told.findLast(({ method }) => method === 'session/set_mode').params.modeId, /^noacg-\w{12}$/);
       assert.equal(session.mode, session.agent.mode);
       await session.prompt('hello', 10_000);
-      // The second one has the number of the first, the third never says what it is for, and the last are two at once.
-      assert.deepEqual(session.requests.map(({ by, answer }) => [by, answer]), [['rule', 'allow'], ['person', 'refuse'], ['person', 'refuse'], ['rule', 'refuse']]);
+      // The second one has the number of the first, the third never says what it is for, and the fourth are two at once.
+      // Two that both began come next. One of them can still run when the other has ended, so the last is refused too.
+      assert.deepEqual(session.requests.map(({ by, answer }) => [by, answer]), [['rule', 'allow'], ['person', 'refuse'], ['person', 'refuse'], ['rule', 'refuse'], ['rule', 'refuse'], ['rule', 'refuse']]);
     } finally { await session.close(); }
   }
 });

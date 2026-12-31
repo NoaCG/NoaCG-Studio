@@ -360,10 +360,16 @@ export class AgentSession {
     const hear = ({ method, params }) => {
       const told = params?.update;
       if (method !== 'session/update' || !told?.toolCallId || this.#notNow(params.sessionId)) return;
-      // Some models give a later call the number of an earlier one.
-      if (this.agent.noacgTool && told.sessionUpdate === 'tool_call' && this.#calls.get(told.toolCallId)?.begun) this.#calls.delete(told.toolCallId);
+      if (this.agent.noacgTool && told.sessionUpdate === 'tool_call') {
+        // Some models give a later call the number of an earlier one. They can also give two calls that run side by
+        // side one number. Then nobody knows which of them is asked about, or which one ended, until the turn is over.
+        const before = this.#calls.get(told.toolCallId);
+        if (before?.begun) {
+          if (before.turn === this.#turns && (before.mixed || !before.done)) before.mixed = true;
+          else this.#calls.delete(told.toolCallId);
+        }
+      }
       const call = this.#know({ toolCallId: told.toolCallId });
-      // It can also give two calls that run side by side one number, and then nobody knows which of them is asked about.
       if (this.agent.noacgTool && says(told) && !isDeepStrictEqual(call.first ??= told.rawInput, told.rawInput)) call.mixed = true;
       call.raw = { ...call.raw, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)) };
       Object.assign(call.raw, { variant: this.#variantOf(call.raw), noacgTool: call.noacgTool });
