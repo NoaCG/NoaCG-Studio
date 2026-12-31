@@ -39,6 +39,7 @@ they would change cues nobody sees.
 
 ## B5. Arrange
 
+- What dragging does has [its own rules](drag-rules.md).
 - While it is on, a press on the board chooses the button to change, sends nothing and says "Arranging: nothing was sent."
 - Each edit is made on the newest saved pages, not on those of the drawing. One that no longer fits (its page, group or button is gone) changes nothing and says so.
 - Undo and Redo go back over this Arrange only. A step is taken back by the merge that two people's edits take (`mergeDashboardPages`): what somebody else changed since stays theirs, and that is said.

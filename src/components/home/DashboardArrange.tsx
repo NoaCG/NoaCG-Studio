@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Show } from '../../model/shows';
 import type { DashboardButton, DashboardColor, DashboardPage, DashboardSize } from '../../model/dashboardPages';
-import { isBoardCue, isBoardFolder, buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
+import { isBoardCue, isBoardFolder, buttonToPage, groupToPage, moveButton, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { canAuthorAccount } from '../../model/durableStore';
 import { uuid } from '../../model/id';
 import { folderName } from '../../model/rundownRows';
@@ -88,6 +88,11 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
           <button type="button" disabled={at === 0} onClick={() => onChange(stepButton(button.id, -1))}>← Left</button>
           <button type="button" disabled={at === holder.buttons.length - 1} onClick={() => onChange(stepButton(button.id, 1))}>Right →</button>
         </Part>
+        {page.groups.length > 1 && (
+          <Part label="Move to group">
+            {page.groups.map((g, i) => g.id !== holder.id && <button key={g.id} type="button" onClick={() => onChange(moveButton(button.id, g.id, null))} data-testid="arrange-to-group">{nameOf(i)}</button>)}
+          </Part>
+        )}
         {toPage((pageId) => buttonToPage(button.id, pageId))}
         <Part label="">
           {cue && <button type="button" onClick={() => onEditCue(cue.id)} data-testid="arrange-edit-cue">Edit cue</button>}

@@ -2,12 +2,13 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
 import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
-import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
+import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
 import { pressIdentities } from '../../model/cueShortcuts';
 import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
+import { useBoardDrag } from './useBoardDrag';
 import { useBoardPresses } from './useBoardPresses';
 import type { DashboardState } from './useDashboard';
 import DashboardArrange, { NameBox, type Chosen } from './DashboardArrange';
@@ -180,6 +181,11 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, []);
+  const drag = useBoardDrag({
+    on: arranging,
+    turn,
+    drop: (what, to) => { if (what.kind === 'button') change(moveButton(what.id, to.group!, to.before)); else if (openId) change(moveGroup(what.id, openId, to.before, uuid)); },
+  });
   const plus = () => {
     const id = uuid();
     const step = run(addPage(openId, id, uuid));
@@ -222,7 +228,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     <section className={`pd-board${arranging ? ' arranging' : ''}`} aria-label="Dashboard" data-testid="dashboard" data-page={openId ?? undefined}>
       <header className="pd-strip">
         <div className="pd-strip-pages">
-          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(0, Math.max(at, 0)))}`} disabled={at <= 0} onClick={() => turn(-1)} aria-label={`Previous page${dotted(pages.slice(0, Math.max(at, 0))) && ', on air there'}`} title="Previous page (Page Up)" data-testid="dashboard-prev">‹</button>
+          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(0, Math.max(at, 0)))}`} disabled={at <= 0} onClick={() => turn(-1)} aria-label={`Previous page${dotted(pages.slice(0, Math.max(at, 0))) && ', on air there'}`} title="Previous page (Page Up)" data-turns={-1} data-testid="dashboard-prev">‹</button>
           <div className="pd-strip-host">
             <button type="button" className={`pd-strip-name${page && onAir(page) ? ' pd-airs' : ''}`} aria-label={page ? `${nameOf(page)}, ${at + 1} of ${pages.length}${onAir(page) ? ', on air' : ''}` : undefined} aria-haspopup="menu" aria-expanded={listed} disabled={!page} onClick={() => setListed((o) => !o)} data-testid="dashboard-page">
               <span>{page ? nameOf(page) : 'No page yet'}</span>
@@ -248,7 +254,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
               </div>
             </LibMenu>
           </div>
-          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-testid="dashboard-next">›</button>
+          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-turns={1} data-testid="dashboard-next">›</button>
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
         <span className="pd-strip-space" />
@@ -267,9 +273,10 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
         {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
       </header>
       <div
+        ref={drag.surface}
         className="pd-board-page"
         data-testid="dashboard-buttons"
-        onPointerDown={arranging ? undefined : presses.onPointerDown}
+        onPointerDown={arranging ? drag.onPointerDown : presses.onPointerDown}
         onKeyDown={arranging ? chooseBySpace : presses.onKeyDown}
         onClick={arranging ? undefined : presses.onClick}
       >
@@ -282,11 +289,12 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
               className={`pd-group${chosenHere ? ' chosen' : ''}`}
               style={group.color ? ({ '--pd-group': BUTTON_COLORS[group.color] } as CSSProperties) : undefined}
               aria-label={group.name || `Group ${g + 1}`}
+              data-group={group.id}
               data-testid="dashboard-group"
               onClick={arranging ? () => { choose({ kind: 'group', id: group.id }); setInto(group.id); } : undefined}
             >
               {name && (arranging
-                ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-testid="dashboard-group-name">{name}</button>
+                ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-group-name={group.id} data-testid="dashboard-group-name">{name}</button>
                 : <h3 className="pd-group-name">{name}</h3>)}
               <div className="pd-group-buttons">
                 {group.buttons.map((b) => (
@@ -317,6 +325,8 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
         )}
         {!empty && page && !arranging && page.groups.every((g) => g.buttons.length === 0) && <p className="pd-board-empty">This page is empty.</p>}
       </div>
+      <div ref={drag.line} className="pd-drag-line" hidden data-testid="dashboard-drag-line" />
+      <div ref={drag.name} className="pd-drag-name" hidden aria-hidden="true" data-testid="dashboard-drag-name" />
       {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}

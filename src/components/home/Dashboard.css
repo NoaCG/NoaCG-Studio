@@ -77,6 +77,12 @@ p.pd-board-empty { margin: 0; }
 .pd-board.arranging .pd-board-page { outline: 2px dashed var(--amber); outline-offset: -2px; }
 .pd-board.arranging .pd-group { cursor: pointer; }
 .pd-group.chosen, .pd-key.chosen { box-shadow: 0 0 0 3px var(--amber); }
+.pd-board.arranging :is(.pd-key, .pd-group-name) { cursor: grab; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pd-board [data-dragged] { opacity: 0.4; }
+.pd-dragging, .pd-dragging * { cursor: grabbing !important; }
+.pd-drag-line, .pd-drag-name { position: fixed; left: 0; top: 0; z-index: var(--z-popover); pointer-events: none; }
+.pd-drag-line { width: 4px; margin-left: -2px; border-radius: 2px; background: var(--amber); }
+.pd-drag-name { max-width: 220px; padding: 7px 11px; border-radius: 7px; background: #e8ecf3; color: #0b0d11; font-size: 14px; font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-group-add { min-width: 140px; min-height: 90px; margin-top: 9px; background: none; border: 2px dashed #465064; color: var(--text-dim); }
 
 /* What stands over the rundown's column: Arrange, or the cue's text. */
