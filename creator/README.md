@@ -1,7 +1,8 @@
 # NoaCG Creator
 
-A desktop window for making broadcast graphics with your own Codex, Antigravity, Grok or OpenCode. What it
-is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+A desktop window for making broadcast graphics with your own Codex, Antigravity, Grok or OpenCode, or with Claude and your
+own API key. What it is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed:
+[CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 npm ci --omit=optional   # without the copies of the agents that the adapters bring
@@ -216,11 +217,24 @@ program again after every change, and the Linux package belongs to the computer'
 
 ## Which agents
 
-Creator works with Codex, Antigravity, Grok and OpenCode. A program by somebody else may not offer Claude sign-in or run on a
-person's Claude plan, so there is no Claude in it: `test/agents.test.mjs` keeps the list, the packages and the
-source so, and `package-window.mjs` refuses to pack what could do it. A project that worked with Claude in an
-earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`). `policy.mjs`, `explain.mjs`,
-`looks.mjs` and `pictures.mjs` still know how its adapter names a step.
+Creator works with Codex, Antigravity, Grok and OpenCode on the person's own account, and with Claude on the person's own
+Anthropic API key. A program by somebody else may not offer Claude sign-in or run on a person's Claude plan, so nothing here
+does. `test/agents.test.mjs` keeps the source so. A project that worked with Claude in an earlier build opens whole and asks
+who goes on (`choose` in `src/workbench.mjs`).
+
+Claude with a key:
+
+- `src/own-key.mjs` keeps the key and checks it with a free request. `src/claude.mjs` starts Claude Code with a short list
+  of variables, folders of its own and none of the settings of the person or the project. The start stops when Claude Code
+  reports any other sign-in than that key.
+- Settings of a company count in Claude Code whatever Creator does. `src/company.mjs` reads them and lets only a short list
+  of harmless ones through. `src/claude-first.mjs` looks again with Anthropic's own reader, in the process of the adapter.
+- Anthropic's own packages may not come with Creator, so `package-window.mjs` takes them out, and `src/part.mjs` gets them
+  at the person's press, with the version and checksum of `package-lock.json`.
+- The limit counts from the start of Claude Code, so each message gets a new start of the same conversation.
+- Claude Code has no way to hide the key from commands on Linux without another program.
+- Try it at each new version: `node test/claude-program.mjs <folder>` runs the real Claude Code against a stand-in for
+  Anthropic, with a made-up key.
 
 ## The agent test
 

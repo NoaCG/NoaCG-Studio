@@ -59,6 +59,23 @@ test('Play through plays the others, loops past it, and plays it alone on its ow
   assert.deepEqual([...throughPlaces(cues, items, [folder('through')])].map(([id, p]) => [id, p.role]), [['a', 'middle'], ['c', 'last']]);
 });
 
+test('the player of a Play through folder is that of the clips it plays, not of a marked one', async () => {
+  const { throughPlayer, throughRefusal } = await import('../src/model/showFolders.ts');
+  const media = (id, mediaKind, adapter = 'vmix') => ({ id, kind: 'media', mediaKind, adapter });
+  const items = [media('song', 'audio'), media('v1', 'movie'), media('v2', 'movie'), media('caspar', 'movie', 'casparcg')];
+  const on = (id, more) => ({ id, label: id, source: 'playout', sourceId: id, folderId: 'F', ...more });
+  const videos = [on('v1'), on('v2')];
+  assert.equal(throughPlayer([on('song', { onlyPressed: true }), ...videos], items), 'clips');
+  assert.equal(throughPlayer([on('caspar', { onlyPressed: true }), ...videos], items), 'clips');
+  assert.equal(throughPlayer([on('v1', { onlyPressed: true }), on('caspar')], items), null);
+  assert.equal(throughPlayer([on('song'), ...videos], items), 'audio', 'unmarked, the first still decides');
+  assert.equal(throughRefusal(on('v2'), items, [on('song', { onlyPressed: true }), ...videos]), null, 'a video may still join');
+  const song = on('song', { onlyPressed: true });
+  assert.equal(throughPlayer([song], items), 'audio', 'a folder of only such clips shows their own player');
+  assert.equal(throughRefusal(on('v1'), items, [song]), null);
+  assert.equal(throughRefusal(song, items, videos), null, 'and what may join is never what Undo or a change of mode refuses');
+});
+
 test('All together goes without it, also when it would have shared a layer', () => {
   const plan = togetherPlan([graphic('a', 'F'), graphic('b', 'F', pressed)], rundown([]));
   assert.deepEqual([plan.ok, plan.graphics.map((g) => g.cue.id)], [true, ['a']]);

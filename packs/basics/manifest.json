@@ -4,7 +4,18 @@
   "assemble": "parts/assemble.mjs",
   "each": true,
   "graphics": [
+    { "slug": "ticker", "name": "Ticker", "type": "ticker", "layer": 40 },
+    { "slug": "text", "name": "Text", "type": "info-card", "layer": 42 },
+    { "slug": "list", "name": "List", "type": "infographic", "layer": 44 },
+    { "slug": "topic", "name": "Topic", "type": "lower-third", "layer": 46 },
+    { "slug": "names", "name": "Two names", "type": "lower-third", "layer": 48 },
     { "slug": "name", "name": "Name", "type": "lower-third", "layer": 50 },
-    { "slug": "countdown", "name": "Countdown", "type": "countdown", "layer": 54 }
+    { "slug": "title", "name": "Title", "type": "infographic", "layer": 52 },
+    { "slug": "countdown", "name": "Countdown", "type": "countdown", "layer": 54 },
+    { "slug": "timer", "name": "Timer", "type": "countdown", "layer": 56 },
+    { "slug": "score", "name": "Score", "type": "scoreboard", "layer": 58 },
+    { "slug": "corner", "name": "Corner logo", "type": "bug", "layer": 60 },
+    { "slug": "end", "name": "Thank you", "type": "starting-soon", "layer": 70 },
+    { "slug": "start", "name": "Starting soon", "type": "starting-soon", "layer": 72 }
   ]
 }

@@ -179,6 +179,39 @@ export const AGENTS = {
   },
 };
 
+// Another number than the one in FORMER: what a project did with a person's plan never goes on with a key by itself.
+AGENTS['claude-key'] = {
+  id: 'claude-key',
+  // Anthropic's rules for a product with an agent in it: the agent is "Claude", its program is Claude Code.
+  name: 'Claude',
+  program: 'Claude Code',
+  // Only the person's own API key pays, and Creator gets the program itself (src/claude.mjs, src/part.mjs).
+  ownKey: true,
+  // It looks for one in the last part of a message, whatever comes before.
+  hasCommands: 'last',
+  mode: 'default',
+  auto: 'auto',
+  adapter: '@agentclientprotocol/claude-agent-acp',
+  // Git's settings in a folder can name programs, and "git status" is one of the commands it runs by itself.
+  usesGit: true,
+  // A new start of its program forgets the level of the conversation.
+  forgetsLevel: true,
+  // The level that Anthropic says to start with, for these two.
+  begins: { level: 'medium', models: /\b(opus|sonnet)\b/i },
+  suggests: /\bopus\b/i,
+  needs: 'Needs your own Anthropic API key',
+  company: 'Anthropic',
+  uses: 'https://code.claude.com/docs/en/data-usage',
+  install: 'https://platform.claude.com/keys/api-keys',
+  signIn: 'Add your API key in Settings.',
+  ways: [{ name: 'Add your API key', is: 'key' }],
+  brief: 'Asks before some steps.',
+  asks: 'makes graphics without asking. It asks before it uses the web or runs most commands.',
+  unprotected: 'A command that you allow can do anything your account can.',
+  more: `Each message is billed by use to your Anthropic account. It runs simple commands that only read, such as a list of files, without asking. A command that you allow can do anything your account can.${process.platform === 'win32' ? ' Claude Code has no shell protection on Windows.' : ''}${process.platform === 'linux' ? ' On Linux, a command that it runs can also read your API key.' : ''} Your own skills and settings for Claude Code are not used here.`,
+  advice: '- Your program has no image model, so you cannot make a photo or anything like one.',
+};
+
 /** The names of agents that Creator worked with once. Their chats are still there. */
 export const FORMER = { claude: 'Claude' };
 
@@ -186,7 +219,7 @@ export const FORMER = { claude: 'Claude' };
 export const rules = (agent, auto = false) => ({
   brief: auto ? 'Works by itself.' : agent.brief ?? 'Asks before some steps.',
   rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,
-  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.${agent.credit ? ` ${agent.credit}` : ''}`.trim(),
+  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}${agent.ownKey ? '' : 'Its own settings can let it do more without asking. '}${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.${agent.credit ? ` ${agent.credit}` : ''}`.trim(),
 });
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
