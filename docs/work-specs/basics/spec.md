@@ -176,7 +176,9 @@ within half a second of roll, before and after a change of speed, and after the 
 
 ### AC-8: Points are counted once
 
-A press on +1 adds one, on air and off air, also ten fast ones. A press sends the new total today, so of
+A press on +1 adds one, also ten fast ones: on air from the graphic's card, and from a dashboard button
+also off air (dashboard-pages/quick-rules.md Q5). Off air the card refuses it, as for every graphic, and
+the number is changed in the cue. A press sends the new total today, so of
 two people pressing in the same instant one can be lost. That is accepted here, for one scorer, and
 written in the show's guide; when a press becomes a true addition elsewhere, Score follows.
 
@@ -235,4 +237,7 @@ Publishing and the output's address are part of it. What it finds becomes work o
 ## Phase notes
 
 A possible later step: "Check my show", one list of outputs, missing devices and sample names left in.
+Phase 3: the word in front of the ticker stands at the foot of the picture, below the title-safe line, so
+`noacg validate` warns about it. That is the look that was chosen; Adjust moves it up where a screen crops.
+
 Working examples of the seven new or changed graphics are in `packs/basics/parts`.

@@ -67,7 +67,7 @@ export const GRAPHICS = [
     out: [0.4, { '.name-low': closes(0, 0.3), '.name-top': closes(0.08, 0.4) }],
   },
   {
-    id: 'text', name: 'Text', type: 'info-card', layer: 42, description: 'A box that grows with its words',
+    id: 'text', name: 'Text', type: 'info-card', layer: 42, tall: true, description: 'A box that grows with its words',
     fields: [text('Heading', 'Good to know'), lines('Text', 'The bridge is closed until six o\u2019clock.\nUse the north entrance.'), pick('Place', 'Left', 'Left', 'Middle', 'Right'), behind],
     place: 'f2',
     in: [1, { '.text-top': opens(0, 0.55), '.text-low': drops(0.18, 0.85), '#f0': rises(0.2, 0.75) }],
@@ -128,7 +128,7 @@ export const GRAPHICS = [
     out: [0.35, { '.corner-low': closesLeft(0, 0.28), '.corner-top': closesLeft(0.12, 0.35) }],
   },
   {
-    id: 'title', name: 'Title', type: 'infographic', layer: 52, description: 'Name of the show, large over the picture',
+    id: 'title', name: 'Title', type: 'infographic', layer: 52, tall: true, description: 'Name of the show, large over the picture',
     fields: [text('Title', 'The Harbour Hour'), text('Line below', 'Live from the old customs house'), logo, behind],
     in: [1.2, { '.title-top': opens(0, 0.75), '.title-low': opens(0.22, 0.9), '#f0': rises(0.25, 0.95), '#f1': rises(0.5, 1.2), '.title-logo': cut(0.45, 0.95, '100% 0 0 0', '0% 0 0 0') }],
     out: [0.5, { '.title-logo': cut(0, 0.22, '0% 0 0 0', '100% 0 0 0'), '.title-low': closes(0, 0.36), '.title-top': closes(0.1, 0.5) }],
