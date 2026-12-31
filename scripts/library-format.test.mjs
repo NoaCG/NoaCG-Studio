@@ -218,7 +218,7 @@ beforeEach(() => {
 for (const form of ['text', 'records']) {
   test(`an undo a newer edit cancels says so, stored as ${form}`, async () => {
     const a = await tab();
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     const undo = a.store.conditionalDurableWrite(SHOWS, (current) => ({ value: current }), () => true);
     await page();
     await tick();
@@ -231,7 +231,7 @@ for (const form of ['text', 'records']) {
   for (let wait = 0; wait < 8; wait++) {
     test(`a refused edit stays taken back when the next one is saved, ${wait} steps later, stored as ${form}`, async () => {
       const a = await tab();
-      if (form === 'records') await a.store.storeLibraryByRecord();
+      if (form === 'records') await a.store.moveLibrary('records');
       faults.refuse = true;
       a.edit('x', to('Refused'));
       faults.refuse = false;
@@ -246,7 +246,7 @@ for (const form of ['text', 'records']) {
 
 test('a tab that edits before it has read another tab\'s edit reads it afterwards', async () => {
   const a = await tab();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   const b = await tab(), hear = a.channel.onmessage;
   a.channel.onmessage = (event) => { hear(event); a.channel.onmessage = hear; a.edit('y', to('From A')); };
   b.edit('x', to('From B'));
@@ -259,7 +259,7 @@ test('a tab that edits before it has read another tab\'s edit reads it afterward
 
 test('a tab that hears nothing reads what its own save found', async () => {
   const a = await tab();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   const b = await tab();
   a.deafen();
   b.edit('x', to('From B'));
@@ -272,7 +272,7 @@ test('a tab that hears nothing reads what its own save found', async () => {
 test('two edits by a tab still on the text both reach the records, in order', async () => {
   const a = await tab(), b = await tab();
   b.deafen();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   b.edit('x', to('First'));
   b.guarded('x', add(' and second'));
   await settled(b);
@@ -281,7 +281,7 @@ test('two edits by a tab still on the text both reach the records, in order', as
   assert.ok(b.store.libraryStoredByRecord(), 'the tab follows the new form');
   // The text it stored on the way is its own, and no older build's.
   const next = await tab();
-  await next.store.settleLibraryFormat(() => true, copyOf);
+  await next.store.settleLibrary(copyOf);
   await settled(next);
   assert.deepEqual(next.shows(), b.shows());
 });
@@ -289,7 +289,7 @@ test('two edits by a tab still on the text both reach the records, in order', as
 test('an edit by a tab still on the text that finds no room takes back only itself', async () => {
   const a = await tab(), b = await tab();
   b.deafen();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   a.edit('y', to('From A'));
   await settled(a);
   faults.refuse = true;
@@ -302,7 +302,7 @@ test('an edit by a tab still on the text that finds no room takes back only itse
 
 test('a page that saves as it closes takes no record from the tabs still open', async () => {
   const a = await tab();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   const b = await tab();
   a.deafen();
   b.edit('new', to('From B'));
@@ -321,8 +321,8 @@ test('a page that saves as it closes takes no record from the tabs still open', 
 test('a page shown again after it closed keeps what it saved, though the library was converted meanwhile', async () => {
   const a = await tab(), b = await tab();
   b.deafen();
-  await b.store.settleLibraryFormat(() => true, copyOf);
-  await a.store.storeLibraryByRecord();
+  await b.store.settleLibrary(copyOf);
+  await a.store.moveLibrary('records');
   b.close();
   b.edit('x', to('While closing'));
   await settled(b);
@@ -352,14 +352,14 @@ for (const form of ['text', 'records']) {
 
   test(`a guarded edit dropped as the page closes is taken in by the next page, stored as ${form} (#3908)`, async () => {
     const a = await tab();
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     a.guarded('x', to('Paused'));
     assert.deepEqual((await dropped(a)).shows, { x: 'Paused', y: 'Y' });
   });
 
   test(`a cue's text and an edit on top of it leave no closing note, stored as ${form}`, async () => {
     const a = await tab();
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     a.guarded('x', to('Typed'), cueText);
     a.guarded('x', add(' and paused'));
     assert.deepEqual(await dropped(a), { note: null, shows: { x: 'X', y: 'Y' } });
@@ -367,7 +367,7 @@ for (const form of ['text', 'records']) {
 
   test(`an edit made before a cue's text is noted without that text, stored as ${form}`, async () => {
     const a = await tab();
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     a.guarded('x', to('Paused'));
     a.guarded('x', add(' and typed'), cueText);
     assert.deepEqual((await dropped(a)).shows, { x: 'Paused', y: 'Y' });
@@ -375,7 +375,7 @@ for (const form of ['text', 'records']) {
 
   for (const edit of ['edit', 'guarded']) test(`a save refused after the page is shown again does not come back at the next start: ${edit}, stored as ${form}`, async () => {
     const a = await tab();
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     faults.refuse = true;
     a[edit]('x', to('Refused'));
     a.close();
@@ -403,7 +403,7 @@ test('a page shown again takes back its own closing note and no other page\'s', 
 
 test('an account that could not take the workspace over leaves it as it was', async () => {
   const a = await tab();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   a.edit('x', to('Edited'));
   await settled(a);
   data.set(`${SHOWS}/broken`, '{not a record');
@@ -417,14 +417,14 @@ test('an account that could not take the workspace over leaves it as it was', as
   await settled(b);
   assert.equal(data.get(`${SHOWS}/broken`), '{not a record', 'what did not read is kept');
   const c = await tab();
-  await c.store.settleLibraryFormat(() => true, copyOf);
+  await c.store.settleLibrary(copyOf);
   await settled(c);
   assert.deepEqual(c.shows(), { x: 'Edited', y: 'Y', new: 'From A' });
 });
 
 test('an index that does not read costs no record', async () => {
   const a = await tab();
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   data.set(`${SHOWS}//index`, '{"v":1,"t":');
   const b = await tab();
   assert.equal(b.store.durableStoreHealth().degraded, null);
@@ -438,26 +438,26 @@ test('a conversion stops between two lists once something may be on air', async 
   data.set('spx-gfx-graphics', JSON.stringify([{ id: 'g', name: 'G' }]));
   const a = await tab();
   let asked = 0;
-  assert.equal(await a.store.storeLibraryByRecord(() => ++asked < 2), false);
+  assert.equal(await a.store.moveLibrary('records', () => ++asked < 4), 'busy');
   assert.equal(data.has('spx-gfx-graphics//index'), true);
   assert.equal(data.has(`${SHOWS}//index`), false);
   assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
   assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
 });
 
-const quietly = async (tab) => { await tab.store.settleLibraryFormat(() => false, copyOf); await settled(tab); };
+const quietly = async (tab) => { await tab.store.settleLibrary(copyOf); await settled(tab); };
 /** Three productions with a design each, stored by record, open in `a` and in `b`, which hears nothing. */
 async function twoOnRecords() {
   data.set(SHOWS, JSON.stringify(['x', 'y', 'z'].map((id) => ({ id, name: id.toUpperCase(), graphics: [{ id: `${id}-g`, html: `<b>${id}</b>` }] }))));
   const a = await tab();
   await quietly(a);
-  assert.equal(await a.store.storeLibraryByRecord(), true);
+  assert.equal(await a.store.moveLibrary('records'), 'done');
   const b = await tab();
   await quietly(b);
   b.deafen();
   return [a, b];
 }
-const back = async (tab) => { const all = await tab.store.storeLibraryAsText(); await settled(tab); return all; };
+const back = async (tab) => { const how = await tab.store.moveLibrary('text'); await settled(tab); return how; };
 const designs = async () => Object.fromEntries((await tab()).list().map((show) => [show.id, show.graphics.map((g) => g.html)]));
 const DESIGNS = { x: ['<b>x</b>'], y: ['<b>y</b>'], z: ['<b>z</b>'] };
 
@@ -510,7 +510,7 @@ test('a design taken out is gone from the disk once a page starts, and nothing e
 test('a starting page removes no design that another tab stores meanwhile', async () => {
   for (let wait = 0; wait < 30; wait += 2) {
     const [a] = await withTwoDesigns();
-    const next = await tab(), sweeping = next.store.settleLibraryFormat(() => false, copyOf);
+    const next = await tab(), sweeping = next.store.settleLibrary(copyOf);
     for (let i = 0; i < wait; i++) await tick();
     change(a, 'x', (show) => { show.graphics.push({ id: 'x-3', html: '<b>three</b>' }); });
     await sweeping;
@@ -545,7 +545,7 @@ for (const what of ['production', 'design']) {
     for (let at = 0; at < 60; at += 3) for (const gap of [0, 6, 40]) {
       const [a, c] = await withTwoDesigns();
       const add = () => what === 'production' ? a.edit('n', to('New')) : change(a, 'x', (show) => { show.graphics.push({ id: 'x-3', html: '<b>three</b>' }); });
-      const next = await tab(), sweeping = next.store.settleLibraryFormat(() => false, copyOf);
+      const next = await tab(), sweeping = next.store.settleLibrary(copyOf);
       for (let i = 0; i < at; i++) await tick();
       add();
       for (let i = 0; i < gap; i++) await tick();
@@ -577,7 +577,7 @@ test('while a production does not read, no design is removed', async () => {
 for (const how of ['edit', 'guarded']) {
   test(`a tab that saves as it closes, after another wrote the library back, costs nothing: ${how}`, async () => {
     const [a, b] = await twoOnRecords();
-    assert.equal(await back(a), true);
+    assert.equal(await back(a), 'done');
     a.edit('y', to('Y in the text'));
     await settled(a);
     b.close();
@@ -589,7 +589,7 @@ for (const how of ['edit', 'guarded']) {
     assert.deepEqual(a.shows(), { ...all, z: 'Z after' });
     assert.deepEqual(await stored(), { ...all, z: 'Z after' });
     // Asked again, as at the next visit to Home.
-    assert.equal(await back(a), true);
+    assert.equal(await back(a), how === 'edit' ? 'done' : null);
     assert.equal(data.has(`${SHOWS}//index`), false);
     assert.deepEqual(await stored(), { ...all, z: 'Z after' });
     assert.deepEqual(await designs(), DESIGNS);
@@ -605,7 +605,7 @@ test('the same, with no edit by the open tab before the library is written back 
   b.close();
   b.edit('x', to('X as B closed'));
   await settled(b, a);
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   assert.deepEqual(await stored(), { x: 'X as B closed', y: 'Y in the text', z: 'Z' });
   assert.deepEqual(await designs(), DESIGNS);
 });
@@ -618,7 +618,7 @@ test('the same, when the closing tab saved in the middle of a second conversion'
   // Refused after its first copy: some records are the new ones, some still from before.
   let puts = 0;
   faults.refusePut = (key) => key.startsWith(`${SHOWS}/`) && ++puts > 2;
-  assert.equal(await a.store.storeLibraryByRecord(), false);
+  assert.equal(await a.store.moveLibrary('records'), 'no-room');
   faults.refusePut = null;
   b.close();
   b.edit('x', to('X as B closed'));
@@ -637,11 +637,11 @@ test('the same record edited in the text and by the closing tab is kept twice, a
   b.close();
   b.edit('x', to('X as B closed'));
   await settled(b, a);
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   const all = { x: 'X as B closed', 'copy-x': 'X in the text', y: 'Y', z: 'Z' };
   assert.deepEqual(await stored(), all);
-  await a.store.storeLibraryByRecord();
-  assert.equal(await back(a), true);
+  await a.store.moveLibrary('records');
+  assert.equal(await back(a), 'done');
   assert.deepEqual(await stored(), all);
 });
 
@@ -651,10 +651,10 @@ test('there and back again, with an edit in each form, keeps every edit and no l
     a.edit('x', add(` r${round}`));
     a.edit(`new${round}`, to(`New ${round}`));
     await settled(a);
-    assert.equal(await back(a), true);
+    assert.equal(await back(a), 'done');
     a.edit('y', add(` t${round}`));
     await settled(a);
-    assert.equal(await a.store.storeLibraryByRecord(), true);
+    assert.equal(await a.store.moveLibrary('records'), 'done');
   }
   const all = { x: 'X r0 r1 r2', y: 'Y t0 t1 t2', z: 'Z', new0: 'New 0', new1: 'New 1', new2: 'New 2' };
   assert.deepEqual(a.shows(), all);
@@ -662,7 +662,7 @@ test('there and back again, with an edit in each form, keeps every edit and no l
   a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((show) => show.id !== 'z')));
   await settled(a);
   await back(a);
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   assert.deepEqual([...data.keys()].filter((key) => key.startsWith(`${SHOWS}/z`)), []);
 });
 
@@ -673,7 +673,7 @@ test('what an older build wrote is merged as the library is written back', async
   const old = JSON.parse(data.get(SHOWS));
   old.find((show) => show.id === 'x').name = 'X theirs';
   data.set(SHOWS, JSON.stringify(old));
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   assert.deepEqual(a.shows(), { x: 'X theirs', y: 'Y ours', z: 'Z' });
   assert.deepEqual(await stored(), a.shows());
 });
@@ -684,13 +684,13 @@ for (const added of [false, true]) test(`what a write back merged is still there
   if (added) old.push({ id: 'n', name: 'Theirs', graphics: [] });
   else old.find((show) => show.id === 'y').name = 'Theirs';
   data.set(SHOWS, JSON.stringify(old));
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   b.close();
   b.edit('x', to('X as B closed'));
   await settled(b, a);
   const all = { x: 'X as B closed', y: added ? 'Y' : 'Theirs', z: 'Z', ...(added ? { n: 'Theirs' } : {}) };
   assert.deepEqual(await stored(), all);
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   assert.deepEqual(await stored(), all);
 });
 
@@ -710,7 +710,7 @@ test('two tabs that close one after the other, each after a write back, cost not
   await settled(c, a);
   const all = { x: 'X as B closed', y: 'Y in the text', z: 'Z as C closed' };
   assert.deepEqual(await stored(), all);
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   assert.deepEqual(await stored(), all);
 });
 
@@ -738,7 +738,7 @@ for (const how of ['edit', 'guarded', 'undo']) test(`an edit made in the text is
 test('a text that cannot be merged is not written over', async () => {
   const [a] = await twoOnRecords();
   data.set(SHOWS, '[{"id":"x","na');
-  assert.equal(await back(a), false);
+  assert.equal(await back(a), 'cannot');
   assert.equal(data.get(SHOWS), '[{"id":"x","na');
   assert.deepEqual(await stored(), { x: 'X', y: 'Y', z: 'Z' });
 });
@@ -749,7 +749,7 @@ test('a record that does not read keeps its list as it is, and holds up no other
   data.set(`${SHOWS}/y`, '{not a record');
   const b = await tab();
   await quietly(b);
-  assert.equal(await back(b), false);
+  assert.equal(await back(b), 'cannot');
   assert.equal(data.get(`${SHOWS}/y`), '{not a record');
   assert.equal(data.has('spx-gfx-looks//index'), false, 'the looks went back');
   assert.equal(b.store.libraryStoredByRecord('spx-gfx-looks'), false);
@@ -760,8 +760,8 @@ test('a record that does not read keeps its list as it is, and holds up no other
   assert.equal(data.get(aside), '{not a record');
   const c = await tab();
   await quietly(c);
-  assert.equal(await back(c), true);
-  assert.equal(await c.store.storeLibraryByRecord(), true);
+  assert.equal(await back(c), 'done');
+  assert.equal(await c.store.moveLibrary('records'), 'done');
   assert.equal(data.get(aside), '{not a record');
   await settled(a);
 });
@@ -769,18 +769,18 @@ test('a record that does not read keeps its list as it is, and holds up no other
 test('a write back that is refused leaves the records, and is made later', async () => {
   const [a] = await twoOnRecords();
   faults.refusePut = (key) => key === SHOWS;
-  assert.equal(await back(a), false);
+  assert.equal(await back(a), 'no-room');
   faults.refusePut = null;
   a.edit('x', to('Edited'));
   await settled(a);
-  assert.equal(await back(a), true);
+  assert.equal(await back(a), 'done');
   assert.deepEqual(await stored(), { x: 'Edited', y: 'Y', z: 'Z' });
 });
 
 for (let wait = 0; wait < 40; wait += 3) test(`a workspace taken over ${wait} steps into a conversion leaves nothing under its old name`, async () => {
   const a = await tab();
   await quietly(a);
-  const converting = a.store.storeLibraryByRecord();
+  const converting = a.store.moveLibrary('records');
   for (let i = 0; i < wait; i++) await tick();
   assert.equal(await a.store.adoptSignedOutLibrary('someone'), true);
   await converting;
@@ -795,7 +795,7 @@ for (let wait = 0; wait < 40; wait += 3) test(`a workspace taken over ${wait} st
 for (let wait = 0; wait < 40; wait += 3) test(`a workspace taken over by one tab ${wait} steps into another's conversion leaves nothing under its old name`, async () => {
   const a = await tab(), c = await tab();
   await quietly(a);
-  const converting = c.store.storeLibraryByRecord();
+  const converting = c.store.moveLibrary('records');
   for (let i = 0; i < wait; i++) await tick();
   assert.equal(await a.store.adoptSignedOutLibrary('someone'), true);
   await converting;
@@ -815,7 +815,7 @@ for (const form of ['text', 'records']) {
   const start = async () => {
     data.set('spx-gfx-graphics', '[]');
     const a = await tab(setCode);
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     return a;
   };
 
@@ -886,7 +886,7 @@ test('editing paused between the two writes of a kit stores no production, and s
 for (const form of ['text', 'records']) {
   for (const labels of [['What about schools?'], ['One', 'Two']]) test(`edits (${labels.length}) another tab stored from this page's closing note are not made again, stored as ${form} (#5032)`, async () => {
     const a = await tab(setCode), other = globalThis.window;
-    if (form === 'records') await a.store.storeLibraryByRecord();
+    if (form === 'records') await a.store.moveLibrary('records');
     const mine = a.store.shows.createShowNamed('Mine');
     a.store.shows.addGraphicToShow(mine.id, template('Card'));
     await settled(a);
@@ -933,7 +933,7 @@ const save = (each, key, change) => {
 /** Two tabs, of which the second does not hear the first. */
 async function twoTabs(form, source) {
   const a = await tab(source);
-  if (form === 'records') await a.store.storeLibraryByRecord();
+  if (form === 'records') await a.store.moveLibrary('records');
   const b = await tab(source);
   b.deafen();
   return [a, b];
@@ -1178,12 +1178,12 @@ test('a tab still on the text after a conversion keeps to the text it stored, so
   const [a, b] = await twoTabs('text');
   a.edit('x', to('From A'));
   await settled(a);
-  await a.store.storeLibraryByRecord();
+  await a.store.moveLibrary('records');
   b.edit('y', to('From B'));
   await settled(b);
   assert.deepEqual(b.shows(), { x: 'From A', y: 'From B' });
   const next = await tab();
-  await next.store.settleLibraryFormat(() => true, copyOf);
+  await next.store.settleLibrary(copyOf);
   await settled(next);
   assert.deepEqual(next.shows(), b.shows());
 });
@@ -1366,7 +1366,7 @@ test('an older build that deletes an old production is believed after another on
   await settled(a);
   put(SHOWS, text.map((show) => (show.id === 'x' ? { ...show, deleted: true, graphics: [], updatedAt: '2026-12-29T00:00:00.000Z' } : show)));
   const next = await tab(setCode);
-  await next.store.settleLibraryFormat(() => true, copyOf);
+  await next.store.settleLibrary(copyOf);
   await settled(next);
   const [x] = next.store.shows.loadAllShows();
   assert.equal(x.deleted, true);

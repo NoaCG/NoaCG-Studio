@@ -212,6 +212,7 @@ import {
   type SpaceMode,
   type VerbPress,
 } from '../playoutKeys';
+import { useProductionOpen } from './useProductionOpen';
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { handOrdered } from '../../model/handOrdered';
@@ -985,6 +986,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const runsOnly = operate || phone;
   /** The cards' presses run under the phone page's limit and are drawn without tools (obs-scene-operations AC-11). */
   const compact = phone || dock;
+  useProductionOpen();
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
   /** The changes announced before the first read, taken with it. */

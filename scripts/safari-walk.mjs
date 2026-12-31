@@ -133,6 +133,23 @@ await step('a production with four graphics', async () => {
 });
 await step('take the first cue', async () => { await click('.pd-cue'); await click(test('verb-take')); await wait(2500); return js(() => document.querySelectorAll('.pd-cue.on-air, .pd-cue.up-here').length); }, 1);
 await step('reload keeps the production', async () => { await call('POST', `${S}/refresh`, {}); await find(test('cue-list')); await wait(1500); return js(() => document.querySelectorAll('.pd-cue').length); }, 4);
+for (const form of ['records', 'text', 'records', 'text']) await step(`the library moves to ${form} and is the same after a reload`, async () => {
+  const library = () => js(async () => {
+    const { loadAllShows } = await window.__noacgImport('/src/model/shows.ts');
+    const { loadAllGraphics } = await window.__noacgImport('/src/model/library.ts');
+    const { libraryStoredByRecord } = await window.__noacgImport('/src/model/durableStore.ts');
+    return { text: JSON.stringify([loadAllShows(), loadAllGraphics()]), byRecord: libraryStoredByRecord() };
+  });
+  await go(`${base}/app#/home`);
+  await call('POST', `${S}/refresh`, {});
+  await wait(1500);
+  const before = await library();
+  const moved = await js(async (wanted) => (await window.__noacgImport('/src/model/durableStore.ts')).moveLibrary(wanted), form);
+  await call('POST', `${S}/refresh`, {});
+  await wait(1500);
+  const after = await library();
+  return { moved, same: after.text === before.text && after.text.length > 1000, byRecord: after.byRecord };
+}, { moved: 'done', same: true, byRecord: form === 'records' });
 await step('editor', async () => { await go(`${base}/app?editor=foundation#/editor-foundation`); await find('.ef-shell'); return true; });
 for (const page of ['', 'tools.html', 'docs.html', 'templates.html', 'whats-new.html']) await step(`website ${page || 'front page'}`, async () => { await go(`${base}/${page}`); await wait(1500); return js(() => document.documentElement.scrollWidth <= innerWidth); }, true);
 

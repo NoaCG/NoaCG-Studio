@@ -134,7 +134,7 @@ test('a word typed as the page closes is kept while another tab is still reading
   const third = await page.context().newPage();
   await third.goto('/app#/home');
   await awaitDurableReady(third);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
   await expect.poll(() => data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord())).toBe(true);
   await hold(page);
   await cell.fill('Full time');
@@ -179,7 +179,7 @@ test('a Pause pressed as the page closes is kept, in a library stored as text an
   };
   await press(true);
   await press(false);
-  expect(await data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  expect(await data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
   await press(true);
 });
 

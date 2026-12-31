@@ -174,7 +174,7 @@ test('typing across idle saves is one step, native text undo owns focus, and no 
 
 test('text typed without a pause is stored while the typing goes on, the caret stays, and it is one step (#4629)', async ({ page }) => {
   const ids = await seed(page), before = await snapshot(page, ids.show);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
   // What a crash would leave: the stored record itself, read past the page.
   const stored = () => page.evaluate(({ show, cue }) => new Promise<string>((resolve, reject) => {
     const open = indexedDB.open('noacg-studio');

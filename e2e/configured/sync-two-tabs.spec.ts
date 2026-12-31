@@ -12,8 +12,8 @@ const ROUNDS = 12;
 type Format = 'text' | 'records';
 
 const store = (page: Page, format: Format) => page.evaluate(async (wanted) => {
-  const { storeLibraryAsText, storeLibraryByRecord } = await __noacgImport('/src/model/durableStore.ts');
-  return wanted === 'records' ? storeLibraryByRecord() : storeLibraryAsText();
+  const { moveLibrary } = await __noacgImport('/src/model/durableStore.ts');
+  return moveLibrary(wanted);
 }, format);
 
 /** Edit one cue, wait until it is stored, and run this tab's pass. */
@@ -70,14 +70,14 @@ for (const [title, formats] of [
     }, name);
     let b: Page | undefined;
     try {
-      expect(await store(a, formats[0])).toBe(true);
+      expect([null, 'done'], 'null: it was in that form').toContain(await store(a, formats[0]));
       await settleSync(a);
       b = await context.newPage();
       await b.goto('/app');
       await settleSync(b);
       for (let round = 0; round < ROUNDS; round++) {
         // The other tab has not heard of the change of form when it writes.
-        if (formats.length > 1) expect(await store(a, formats[round % 2])).toBe(true);
+        if (formats.length > 1) expect(await store(a, formats[round % 2])).toBe('done');
         await Promise.all([editAndSync(a, id, 0, `A ${round}`), editAndSync(b!, id, 1, `B ${round}`)]);
       }
       const wanted = [{ name, labels: [`A ${ROUNDS - 1}`, `B ${ROUNDS - 1}`] }];

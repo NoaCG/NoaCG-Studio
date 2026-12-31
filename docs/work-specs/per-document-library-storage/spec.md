@@ -292,7 +292,7 @@ the localStorage fallback needed no change in `durableStore.ts`. For step 2:
 
 `src/model/recordStore.ts` is the stored form, one value per record and per design; `durableStore.ts` reads either
 form and writes the one it finds. The index of a list being there is what marks it as converted, so nothing else
-has to agree. `storeLibraryByRecord` and `storeLibraryAsText` convert there and back. No surface calls them: a
+has to agree. `moveLibrary` converts there and back. No surface calls them: a
 browser opts in with `noacg-library-format` in localStorage. For step 3:
 
 - **Ten times the library is just over AC-2's limit** (about 9 ms, limit 8). The model's edit functions copy the list of

@@ -70,7 +70,7 @@ test('a captured authoring operation retains every receipt including a reentrant
 for (const form of ['one text', 'one value per production']) {
   test(`a refused production save is its own answer beside a slower save, stored as ${form}`, async ({ page }) => {
     const ids = await seed(page);
-    if (form !== 'one text') expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+    if (form !== 'one text') expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
     /** One edit and what `wait` answers about it, asked in the same step, with the label it leaves. */
     const edit = (label: string, wait: 'own write' | 'productions') => page.evaluate(async ({ id, label, wait }) => {
       const d = await __noacgImport('/src/model/durableStore.ts'), m = await __noacgImport('/src/model/shows.ts');
