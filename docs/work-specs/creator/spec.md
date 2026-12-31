@@ -372,7 +372,7 @@ window, and checked only with a stand-in agent:
 Not tried with real agents or a real computer: how the graphics look in Studio, the import of a package
 there, Stop in the middle of making a graphic, whether the message that an agent is done is seen, an
 agent's own sign-in to its end and Transcribe, a drawing or a spreadsheet with Codex and Antigravity,
-dragging files in, the motion of the Cinematic look, several parts pointed at in one message, a used-up
+dragging files in, whether an agent keeps a small change small while a style is on, several parts pointed at in one message, a used-up
 plan limit, a clean computer and macOS. The owner's own walk is also still to come.
 
 For the phases after it:

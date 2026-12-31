@@ -418,6 +418,7 @@ test('the style goes to the agent with every message, for new design work only, 
   assert.deepEqual((await bench.view()).style, { strength: 'Normal' });
   assert.deepEqual(styleFrom({ look: 'Super Hot', motion: 'Alive' }), { strength: 'Normal' });
   assert.equal(styleNote({ look: 'Super Hot' }), null);
+  assert.match(styleNote({ strength: 'Extra' }), /not finished yet[^]*better or livelier movement[^]*A transition keeps[^]*EXTRA SPICY/);
   // The words that were tried. Whoever changes them tries them again with an agent.
   assert.deepEqual(['Extra', 'Over the top'].map((strength) => createHash('sha256').update(styleNote({ strength }).split('\n\n').slice(1).join('\n\n')).digest('hex').slice(0, 12)), ['37b3f358606b', '56625157d00b']);
 });
