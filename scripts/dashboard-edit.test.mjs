@@ -1,4 +1,4 @@
-// guards: src/model/dashboardEdit.ts, src/model/dashboardPages.ts
+// guards: src/model/dashboardEdit.ts, src/model/dashboardPages.ts, src/model/dashboardDrag.ts
 //
 // ARRANGING THE PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md B3, B5, B6). A page is
 // written as text here: `first: g1[a b] g2[c]` is one page of two groups.
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const E = await import('../src/model/dashboardEdit.ts');
+const { landAmong, landButton } = await import('../src/model/dashboardDrag.ts');
 const { FIRST_PAGE_ID, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
 
 const pages = (...lines) => lines.map((line) => {
@@ -41,6 +42,40 @@ test('each edit changes its own thing, and every id stays', () => {
   is(E.buttonToPage('a', 'p2'), 'p1: g1[b] g2[c]', 'p2: g3[d a]');
   assert.equal(find(E.renamePage('p1', 'Show')(BASE), 'p1').name, 'Show');
   assert.deepEqual(find(E.addButton('g2', 'cue-9', 'x')(BASE), 'x'), { id: 'x', kind: 'cue', target: 'cue-9' });
+});
+
+test('a button or group goes before another one, on its page or another, and last where that one is gone', () => {
+  is(E.moveButton('a', 'g1', null), 'p1: g1[b a] g2[c]', 'p2: g3[d]');
+  is(E.moveButton('b', 'g1', 'a'), 'p1: g1[b a] g2[c]', 'p2: g3[d]');
+  is(E.moveButton('a', 'g2', 'c'), 'p1: g1[b] g2[a c]', 'p2: g3[d]');
+  is(E.moveButton('a', 'g3', 'd'), 'p1: g1[b] g2[c]', 'p2: g3[a d]');
+  is(E.moveButton('a', 'g2', 'gone'), 'p1: g1[b] g2[c a]', 'p2: g3[d]');
+  is(E.moveGroup('g2', 'p1', 'g1', ids()), 'p1: g2[c] g1[a b]', 'p2: g3[d]');
+  is(E.moveGroup('g1', 'p1', null, ids()), 'p1: g2[c] g1[a b]', 'p2: g3[d]');
+  is(E.moveGroup('g1', 'p2', 'g3', ids()), 'p1: g2[c]', 'p2: g1[a b] g3[d]');
+  is(E.moveGroup('g3', 'p1', 'gone', ids()), 'p1: g1[a b] g2[c] g3[d]', 'p2: new1[]');
+  is(E.moveGroup('g3', 'p2', null, ids()), 'p1: g1[a b] g2[c]', 'p2: g3[d]');
+  // Case 5: what it is, or where it goes, was removed on another screen meanwhile.
+  for (const edit of [E.moveButton('x', 'g1', null), E.moveButton('a', 'x', null), E.moveGroup('x', 'p1', null, ids()), E.moveGroup('g1', 'x', null, ids())]) assert.equal(edit(BASE), null);
+  const large = E.patchButton('a', { color: 'blue', size: 'L' })(BASE);
+  assert.deepEqual(find(E.moveButton('a', 'g3', null)(large), 'a'), find(large, 'a'), 'its colour and size go with it');
+});
+
+test('where a dragged thing lands: before or after the nearest in its row, and nowhere where it would stay', () => {
+  // Two rows of 100 x 50 with 10 between: a b c, then d e.
+  const box = (col, row) => ({ left: col * 110, top: row * 60, right: col * 110 + 100, bottom: row * 60 + 50 });
+  const items = [['a', 0, 0], ['b', 1, 0], ['c', 2, 0], ['d', 0, 1], ['e', 1, 1]].map(([id, col, row]) => ({ id, box: box(col, row) }));
+  const at = (x, y, dragged = 'x') => { const to = landAmong({ x, y }, items, dragged); return to && [to.before, to.line.x, to.line.top]; };
+  assert.deepEqual(at(20, 20), ['a', -5, 0]);
+  assert.deepEqual(at(80, 20), ['b', 105, 0]);
+  assert.deepEqual(at(400, 20), ['d', 325, 0], 'after the last of a row is before the first of the next, shown where the hand is');
+  assert.deepEqual(at(20, 70), ['d', -5, 60]);
+  assert.deepEqual(at(400, 500), [null, 215, 60]);
+  assert.deepEqual([at(20, 20, 'a'), at(80, 20, 'a'), at(20, 20, 'b'), at(400, 500, 'e')], [null, null, ['a', -5, 0], null]);
+  assert.equal(landAmong({ x: 0, y: 0 }, [], 'x'), null);
+  const groups = [{ id: 'g1', box: { left: 0, top: 0, right: 330, bottom: 110 }, buttons: items }, { id: 'g2', box: { left: 340, top: 0, right: 480, bottom: 80 }, buttons: [] }];
+  const land = (x, y) => { const to = landButton({ x, y }, groups, 'a'); return to && [to.group, to.before]; };
+  assert.deepEqual([land(300, 20), land(338, 20), land(400, 40), land(600, 40), land(400, 95)], [['g1', 'd'], ['g2', null], ['g2', null], null, null]);
 });
 
 test('a page always has a group', () => {

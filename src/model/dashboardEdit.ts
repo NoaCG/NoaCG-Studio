@@ -53,6 +53,10 @@ const stepped = <T extends { id: string }>(list: readonly T[], id: string, by: S
   [next[at], next[at + by]] = [next[at + by], next[at]];
   return next;
 };
+const putBefore = <T extends { id: string }>(list: readonly T[], item: T, before: string | null): T[] => {
+  const at = list.findIndex((x) => x.id === before);
+  return at < 0 ? [...list, item] : [...list.slice(0, at), item, ...list.slice(at)];
+};
 /** `patch` over `item`; a member set to undefined goes, so that nothing is saved for it. */
 const patched = <T extends object, P extends Partial<T>>(item: T, patch: P): T =>
   Object.fromEntries(Object.entries({ ...item, ...patch }).filter(([, v]) => v !== undefined)) as T;
@@ -125,6 +129,20 @@ export const buttonToPage = (buttonId: string, pageId: string): PagesEdit => (pa
   const to = pages.find((p) => p.id === pageId)?.groups[0]?.id;
   const without = button && to ? removeButton(buttonId)(pages) : null;
   return without && editGroup(without, to!, (g) => ({ ...g, buttons: [...g.buttons, button!] }));
+};
+
+/** Into a group of any page, before `before`, or last where that is null or gone. */
+export const moveButton = (buttonId: string, groupId: string, before: string | null): PagesEdit => (pages) => {
+  const button = groupOfButton(pages, buttonId)?.buttons.find((b) => b.id === buttonId);
+  const without = button && removeButton(buttonId)(pages);
+  return without ? editGroup(without, groupId, (g) => ({ ...g, buttons: putBefore(g.buttons, button!, before) })) : null;
+};
+/** To a place among the groups of any page, as `moveButton`. */
+export const moveGroup = (groupId: string, pageId: string, before: string | null, newId: NewId): PagesEdit => (pages) => {
+  const from = pageOfGroup(pages, groupId);
+  const group = from?.groups.find((g) => g.id === groupId);
+  if (!group) return null;
+  return inPlace(from!.id === pageId ? pages : withoutGroup(pages, groupId, newId), pageId, (p) => ({ ...p, groups: putBefore(p.groups.filter((g) => g.id !== groupId), group, before) }));
 };
 
 export interface Fill {

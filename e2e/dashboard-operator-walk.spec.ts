@@ -8,13 +8,13 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
-// covers: src/components/home/{Dashboard,DashboardArrange}.tsx, src/components/home/{useBoardPresses,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/components/home/{Dashboard,DashboardArrange}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
 // covers: src/control/{buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardTrial,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { dropSvg, intoExistingProduction, intoProduction, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
@@ -374,6 +374,146 @@ test('a pinned cue airs and clears with one press and the selection and its edit
 // The same two graphics run from the dashboard: filled from the rundown, pressed by mouse, key and
 // screen reader, pages turned under a finger, and arranged. What was sent is read from the activity log.
 
+/** DRAGGING IN ARRANGE (drag-rules.md), on a page of one group of three buttons and a second page. It leaves the
+ *  pages as they were. */
+async function dragsButtons(page: Page) {
+  const undo = page.getByTestId('dashboard-undo');
+  const line = page.getByTestId('dashboard-drag-line');
+  const ids = () => page.getByTestId('dashboard-group').evaluateAll((groups) => groups.map((g) => [...g.querySelectorAll('[data-board-button]')].map((b) => b.getAttribute('data-board-button'))));
+  const middle = async (what: Locator, dx = 0) => { const b = (await what.boundingBox())!; return { x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 }; };
+  const go = (to: { x: number; y: number }) => page.mouse.move(to.x, to.y, { steps: 6 });
+  const keys = page.getByTestId('dashboard-button');
+  const [[a, b, c]] = await ids();
+  await page.getByTestId('dashboard-add-group').click();
+  await page.getByTestId('arrange-back').click();
+  await expect.poll(ids).toEqual([[a, b, c], []]);
+
+  // Along its row, into another group, and back by Undo. The click at the end chooses nothing.
+  await go(await middle(keys.nth(2)));
+  await page.mouse.down();
+  await go(await middle(keys.nth(0), -30));
+  await expect(line).toBeVisible();
+  await shot(page, 'board-6-drag');
+  await page.mouse.up();
+  await expect.poll(ids).toEqual([[c, a, b], []]);
+  await expect(line).toBeHidden();
+  await expect(page.getByTestId('arrange-button')).toHaveCount(0);
+  await go(await middle(keys.nth(0)));
+  await page.mouse.down();
+  await go(await middle(page.getByTestId('dashboard-group').nth(1)));
+  await page.mouse.up();
+  await expect.poll(ids).toEqual([[a, b], [c]]);
+  await undo.click();
+  await undo.click();
+  await expect.poll(ids).toEqual([[a, b, c], []]);
+
+  // Where it would stay, beside the groups, and after Escape: nothing, not even a step of Undo.
+  for (const end of ['stay', 'off', 'escape']) {
+    await go(await middle(keys.nth(0)));
+    await page.mouse.down();
+    await go(end === 'stay' ? await middle(keys.nth(0), 20) : end === 'off' ? { x: 5, y: 5 } : await middle(keys.nth(2), 30));
+    await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+    if (end === 'escape') await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.getByTestId('dashboard-drag-name')).toBeHidden();
+    await expect(page.getByTestId('arrange-button'), end).toHaveCount(0);
+  }
+  await expect.poll(ids).toEqual([[a, b, c], []]);
+
+  // A group by its name, then a button to the other page over the arrow, with everything it is.
+  await go(await middle(page.getByTestId('dashboard-group-name').nth(1)));
+  await page.mouse.down();
+  await go(await middle(keys.nth(0), -40));
+  await page.mouse.up();
+  await expect.poll(ids).toEqual([[], [a, b, c]]);
+  await undo.click();
+  const looks = await keys.nth(0).getAttribute('class');
+  await go(await middle(keys.nth(0)));
+  await page.mouse.down();
+  await go(await middle(page.getByTestId('dashboard-next')));
+  await expect(page.getByTestId('dashboard-page')).toContainText('2 of 2');
+  await go(await middle(keys.nth(0), 30));
+  await expect(line).toBeVisible();
+  await page.mouse.up();
+  await expect(keys).toHaveCount(2);
+  expect((await ids())[0][1]).toBe(a);
+  await expect(keys.nth(1)).toHaveClass(looks!);
+  await undo.click();
+  await expect(keys).toHaveCount(1);
+  await page.getByTestId('dashboard-prev').click();
+  await expect.poll(ids).toEqual([[a, b, c], []]);
+
+  // A finger: held, it drags. One that moves at once scrolls, and one held and let go chooses.
+  const cdp = await page.context().newCDPSession(page);
+  const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+  // Over an arrow its button goes with the page that turns, and the finger is still followed.
+  await finger('touchStart', await middle(keys.nth(0)));
+  await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+  await finger('touchMove', await middle(page.getByTestId('dashboard-next')));
+  await expect(page.getByTestId('dashboard-page')).toContainText('2 of 2');
+  await finger('touchMove', await middle(keys.nth(0), 30));
+  await expect(line).toBeVisible();
+  await finger('touchEnd');
+  await expect(keys).toHaveCount(2);
+  await undo.click();
+  await page.getByTestId('dashboard-prev').click();
+  await expect.poll(ids).toEqual([[a, b, c], []]);
+  // Last the one that scrolls: a finger put down while the page still glides cannot drag.
+  for (const held of [true, false]) {
+    const [from, to] = [await middle(keys.nth(0)), await middle(keys.nth(2), 30)];
+    await finger('touchStart', from);
+    if (held) await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+    for (let i = 1; i <= 5; i++) await finger('touchMove', { x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 });
+    if (held) await expect(line).toBeVisible();
+    await finger('touchEnd');
+    await expect.poll(ids).toEqual(held ? [[b, c, a], []] : [[a, b, c], []]);
+    if (held) await undo.click();
+  }
+  await finger('touchStart', await middle(keys.nth(1)));
+  await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+  await finger('touchEnd');
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  // A tap chooses too, and leaves Space to TAKE.
+  await page.getByTestId('arrange-back').click();
+  await finger('touchStart', await middle(keys.nth(1)));
+  await finger('touchEnd');
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-board-button]'))).toBe(false);
+
+  // The same without a drag, and Arrange left under one: the up on a board that sends is no press.
+  await page.getByTestId('arrange-to-group').click();
+  await expect.poll(ids).toEqual([[a, c], [b]]);
+  await undo.click();
+  await go(await middle(keys.nth(0)));
+  await page.mouse.down();
+  await go(await middle(keys.nth(0), 20));
+  await expect(page.getByTestId('dashboard-drag-name')).toBeVisible();
+  await page.getByTestId('dashboard-arrange').evaluate((el: HTMLElement) => el.click());
+  await expect(page.getByTestId('dashboard-drag-name')).toBeHidden();
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  await page.getByTestId('dashboard-arrange').click();
+  // The window was left with the mouse down, and its up was never heard: All out goes at the first press.
+  const allOut = page.getByRole('button', { name: 'All out' });
+  await go(await middle(keys.nth(0)));
+  await page.mouse.down();
+  await page.evaluate(() => {
+    window.dispatchEvent(new FocusEvent('blur'));
+    document.querySelector('.pd-header')!.addEventListener('click', (e) => { (window as { heard?: boolean }).heard = true; e.stopPropagation(); }, { once: true, capture: true });
+  });
+  const out = await middle(allOut);
+  await page.evaluate(([x, y]) => {
+    const all = document.elementFromPoint(x, y)!;
+    for (const type of ['pointerdown', 'pointerup'] as const) all.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: x, clientY: y }));
+    all.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  }, [out.x, out.y]);
+  expect(await page.evaluate(() => (window as { heard?: boolean }).heard)).toBe(true);
+  await page.mouse.up();
+  await page.getByTestId('dashboard-group-name').nth(1).click();
+  await page.getByTestId('arrange-remove-group').click();
+  await expect.poll(ids).toEqual([[a, b, c]]);
+}
+
 test('a show runs from pages of buttons: each press sends what its button said, and turning, arranging and opening send nothing (AC-1)', async ({ page, context }) => {
   test.setTimeout(150_000);
   page.setDefaultTimeout(15_000);
@@ -557,7 +697,9 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(score1).toHaveClass(/pd-key-N/);
   await page.keyboard.press('Control+y');
   await expect(score1).toHaveClass(/pd-key-L/);
+  await dragsButtons(page);
   await page.keyboard.press('Delete');
+  await score1.click();
   await page.getByTestId('arrange-remove-button').click();
   await expect(page.getByTestId('dashboard-button')).toHaveCount(2);
   await page.getByTestId('dashboard-undo').click();
