@@ -47,6 +47,7 @@
 // (control/hostedControl.ts, control/controlModel.ts) arrive through `io`. Runtime imports carry `.ts`
 // so Node resolves them (scripts/graphic-verbs.test.mjs); everything else is a type.
 
+import type { ListWait } from './listButton';
 import type { TakesCut } from './serverTakesOut';
 import type { ShowCue } from '../model/shows';
 import type { ControlButton, PressSend } from './controlModel';
@@ -510,8 +511,8 @@ export interface GraphicVerbs {
   /** The Live dock's Update (./dockUpdate.ts): exactly these saved texts to the cue on air, and nothing else of it. */
   updateText: (sel: VerbSelection, texts: Readonly<Record<string, string>>) => Promise<PressDone>;
   /** A dashboard list's Update: exactly these `texts` of these cues, in one send, while the list's other fields
-   *  (`same`) still hold on air what their cue holds. */
-  updateTexts: (asked: readonly { graphic: string; cueId: string; label: string; texts: Readonly<Record<string, string>>; same: readonly string[] }[]) => Promise<PressDone>;
+   *  (`same`) still hold on air what their cue holds, also in its cues that nothing is sent of (`beside`). */
+  updateTexts: (asked: readonly ListWait[], beside?: readonly ListWait[]) => Promise<PressDone>;
   /** A row was chosen into these fields of the cue: a figure of another page still held for them ends here. */
   cueChosen: (cueId: string, fields: readonly string[]) => void;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
@@ -1806,10 +1807,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * that was the same in both rows and was counted on air by the press before this one. A place, size or
    * style that waits goes on waiting: the texts go with the look that is on air.
    */
-  const updateTexts: GraphicVerbs['updateTexts'] = async (asked) => {
+  const updateTexts: GraphicVerbs['updateTexts'] = async (asked, beside = []) => {
     const s = sender();
     if (asked.length === 0) return refused('Nothing waits to be sent.');
-    return afterAll(asked.map((a) => a.graphic), async (): Promise<PressDone> => {
+    return afterAll([...asked, ...beside].map((a) => a.graphic), async (): Promise<PressDone> => {
       const p = page();
       const own = new Map(await Promise.all(asked.map(async (a) => {
         const cue = p.cueById?.(a.cueId);
@@ -1820,13 +1821,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const left = asked.filter((a) => !on.includes(a)).map((a) => a.label);
       const leftNote = left.length ? `${io.nameList(left)} ${left.length === 1 ? 'is no longer on air, so it was' : 'are no longer on air, so they were'} not updated.` : '';
       if (on.length === 0) return refused(leftNote);
-      const stands = on.every(({ graphic, cueId, texts, same }) => {
+      const asCue = ({ graphic, cueId, same }: ListWait) => {
+        const cue = p.cueById?.(cueId);
+        return !!cue && same.every((key) => (p.cueView(cue).values[key] ?? '') === (baseOf(graphic, key, undefined) ?? ''));
+      };
+      const stands = beside.every((a) => holding(a.graphic) !== a.cueId || asCue(a)) && on.every((a) => {
+        const { graphic, cueId, texts } = a;
         const cue = p.cueById?.(cueId);
         if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
         const others = new Set([...Object.keys(p.boundFields(graphic)), ...p.candidateFields(cue), ...p.airedCandidateFields(graphic)]);
         const { values } = p.cueView(cue);
-        return Object.entries(texts).every(([key, text]) => !others.has(key) && (values[key] ?? '') === text)
-          && same.every((key) => (values[key] ?? '') === (baseOf(graphic, key, undefined) ?? ''));
+        return Object.entries(texts).every(([key, text]) => !others.has(key) && (values[key] ?? '') === text) && asCue(a);
       });
       if (!stands) return refused('The text changed while this waited. Press again.');
       const looks = session.air.get().looks;
