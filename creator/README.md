@@ -35,7 +35,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/conversation.mjs` | What the window shows of a conversation: messages, what the agent did, checks and open questions |
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
-| `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/style.mjs` | How far the look and movement of a new graphic may go, chosen beside the message |
 | `src/house.mjs` | The house rules of a project: what counts for everything in it, whoever the agent is |
 | `src/versions.mjs` | Several versions of one design: how an agent makes them, and which graphics belong together |
 | `src/form.mjs` | An agent's own question to the person, and the answer in its form |

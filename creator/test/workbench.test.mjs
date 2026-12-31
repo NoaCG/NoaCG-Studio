@@ -1,5 +1,6 @@
 // What the window can do, without the window: a stand-in agent and a check that only renews a file.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import files from 'node:fs/promises';
 import os from 'node:os';
@@ -10,6 +11,7 @@ import { cutShort, lastOn } from '../app/ui/ends.mjs';
 import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
 import { marked } from '../src/layers.mjs';
 import { Stage } from '../src/stage.mjs';
+import { styleFrom, styleNote } from '../src/style.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
 import { until as waitUntil } from './until.mjs';
 
@@ -393,25 +395,32 @@ test('a message says in plain words that the folder of the project is gone', asy
   await bench.send('Hello');
 });
 
-test('look and motion guide the agent, and "Auto" says nothing', async () => {
+test('the style goes to the agent with every message, for new design work only, and "Normal" says nothing', async () => {
   const id = await open();
   const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
   await bench.send('Hello');
-  assert.doesNotMatch(heard(), /Look "|Motion "/);
-  await bench.setStyle({ look: 'Super Hot' });
-  await bench.setStyle({ motion: 'nonsense', else: 'x' });
+  assert.doesNotMatch(heard(), /only for new design work/);
+  await bench.setStyle({ strength: 'Extra', else: 'x' });
   await bench.send('Hello again');
-  assert.match(heard(), /Look "Super Hot"/);
-  assert.doesNotMatch(heard(), /Motion "|nonsense/);
-  // Meant to be quiet, and the graphic says so: `noacg validate` then gives no hint about its movement.
-  assert.doesNotMatch(heard(), /motion: quiet/);
-  await bench.setStyle({ motion: 'Essential' });
+  assert.match(heard(), /only for new design work[^]*For a small change[^]*do just that[^]*EXTRA SPICY/);
+  assert.doesNotMatch(heard(), /OVER THE TOP/);
+  await bench.setStyle({ strength: 'Over the top' });
   await bench.send('And now');
-  assert.match(heard(), /Motion "Essential": short fades, nothing more\. Write "motion: quiet" in a comment of its stylesheet\./);
-  await bench.setStyle({ motion: 'Auto' });
+  assert.match(heard(), /TOTALLY OVER THE TOP/);
   await bench.close();
   await bench.open(id);
-  assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
+  assert.deepEqual((await bench.view()).style, { strength: 'Over the top' });
+  await bench.setStyle({ strength: 'Normal' });
+  await bench.send('And back');
+  assert.match(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).at(-2), /no style is chosen now/);
+  // A choice that is not known is Normal, and so is one from before this menu.
+  await bench.setStyle({ strength: 'nonsense' });
+  assert.deepEqual((await bench.view()).style, { strength: 'Normal' });
+  assert.deepEqual(styleFrom({ look: 'Super Hot', motion: 'Alive' }), { strength: 'Normal' });
+  assert.equal(styleNote({ look: 'Super Hot' }), null);
+  assert.match(styleNote({ strength: 'Extra' }), /not finished yet[^]*better or livelier movement[^]*A transition keeps[^]*EXTRA SPICY/);
+  // The words that were tried. Whoever changes them tries them again with an agent.
+  assert.deepEqual(['Extra', 'Over the top'].map((strength) => createHash('sha256').update(styleNote({ strength }).split('\n\n').slice(1).join('\n\n')).digest('hex').slice(0, 12)), ['37b3f358606b', '56625157d00b']);
 });
 
 test('a project that is being left does not say that its graphics are gone', async () => {

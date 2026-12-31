@@ -107,9 +107,11 @@
 .pd-card.band :is(.pd-card-play, .pd-card-out) { flex: 1 1 0; }
 .pd-card.band .pd-card-body { padding-left: 11px; border-left: 1px solid var(--border); }
 .pd-card-body > .pd-card-now { flex: 0 0 100%; height: 16px; line-height: 16px; }
-.pd-card.band .pd-card-tools { display: grid; grid-template-columns: 1fr auto auto; gap: 3px 4px; padding-top: 19px; align-self: stretch; align-content: start; }
-.pd-card.band .pd-pin-toggle { grid-column: 3; }
-.pd-card.band .pd-card-board { grid-column: 2; }
+.pd-card.band .pd-card-tools { display: grid; grid-template-columns: 1fr auto; gap: 3px 4px; padding-top: 19px; align-self: stretch; align-content: start; }
+.pd-card.band .pd-pin-toggle { grid-column: 2; }
+/* Only where it is there: an empty column would take its gap from every other card. */
+.pd-card.band .pd-card-tools:has(.pd-card-board) { grid-template-columns: 1fr auto auto; }
+.pd-card.band .pd-card-board ~ .pd-pin-toggle { grid-column: 3; }
 .pd-card.band .pd-card-edit { grid-column: 1 / -1; }
 @container (min-width: 900px) {
   /* A clock beside the teams, two lines high. The names give way first, by the room there is and never by their own length. */

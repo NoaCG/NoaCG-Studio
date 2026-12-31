@@ -7400,6 +7400,7 @@ test('and when its row is heard, the figure goes into the cue and the next plus 
   r.sends[0].answer.reject(lost());
   await one;
   r.verbs.heard([row], () => true);
+  await settle();
   assert.equal(r.home(), '4');
   const out = outOf(r);
   await settle();
@@ -7492,6 +7493,66 @@ test('a save that hangs does not hold the graphic: the plus gives up and says so
   assert.equal((await r.verbs.count('Score', 'home', 1)).outcome, 'accepted');
 });
 
+test('a plus whose row is heard before its own save landed goes into the cue after the save, before the lost answer or after it', async () => {
+  for (const heardFirst of [true, false]) {
+    const r = countRig({ ...scoreUp, flushHeld: true });
+    // Typed and not saved yet: the press counts from what is on air, and saves the text after its send.
+    r.page.unsavedValues = () => ({ home: '7' });
+    const one = r.verbs.count('Score', 'home', 1);
+    await settle();
+    const row = r.sends[0].batches[0][0];
+    if (heardFirst) r.verbs.heard([row], () => true);
+    r.sends[0].answer.reject(lost());
+    assert.equal((await one).outcome, heardFirst ? 'accepted' : 'unknown');
+    if (!heardFirst) r.verbs.heard([row], () => true);
+    await settle();
+    assert.equal(r.home(), '3', 'not before the save');
+    r.saved.c1 = { home: '7' };
+    for (const f of r.flushes) f.resolve();
+    await settle();
+    assert.equal(r.home(), '4', 'the figure that is on air');
+  }
+});
+
+test('two pluses heard after their answers were lost leave the newer figure, whichever is heard or saved first', async () => {
+  for (const order of [[0, 1], [1, 0]]) for (const saves of [[0, 1], [1, 0]]) {
+    const r = countRig({ ...scoreUp, flushHeld: true });
+    const rows = await lostPluses(r, 2);
+    for (const i of order) r.verbs.heard([rows[i]], () => true);
+    for (const i of saves) { r.flushes[i].resolve(); await settle(); }
+    assert.equal(r.home(), '5', `heard ${order}, saved ${saves}`);
+  }
+});
+
+test('a plus off air that waits for the typed text also waits for a press heard meanwhile', async () => {
+  const r = countRig({ ...scoreUp, flushHeld: true });
+  const [row] = await lostPluses(r, 1);
+  await outLands(r);
+  const typed = held();
+  r.page.saveTyped = () => typed.promise;
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.verbs.heard([row], () => true);
+  typed.resolve(true);
+  await settle();
+  assert.equal(r.home(), '3');
+  for (const f of r.flushes) f.resolve();
+  assert.equal((await plus).outcome, 'accepted');
+  assert.equal(r.home(), '5');
+});
+
+test('a plus off air that waited for a save writes nothing once its production is closed', async () => {
+  const r = countRig();
+  const typed = held();
+  r.page.saveTyped = () => typed.promise;
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.session.dispose();
+  typed.resolve(true);
+  assert.equal((await plus).outcome, 'refused');
+  assert.equal(r.home(), '3');
+});
+
 /** Pluses on air whose answers are lost, and an Out that lands. */
 async function lostPluses(r, n) {
   const rows = [];
@@ -7526,6 +7587,7 @@ test('several pluses with no answer ask once, and an older row heard after a new
   assert.deepEqual([first.msg.data.home, second.msg.data.home], ['4', '5']);
   late.verbs.heard([second], () => true);
   late.verbs.heard([first], () => true);
+  await settle();
   assert.equal(late.home(), '5');
 });
 
