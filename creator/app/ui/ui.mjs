@@ -229,7 +229,7 @@ function done(entry, open, last) {
   if (asksOnly(entry)) { if (last && view.state === 'idle') lines.push(did(NOTE, `${name} waits for your answer`, 'ask')); }
   // Closed by the person, and still not made.
   else if (entry.end === 'end_turn' && !entry.left && (last ? view.state === 'idle' : changed.length + rows.length || lost)) {
-    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : missing.length || lost || (lacking.length && !entry.maker) ? [WARN, 'Not finished', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
+    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : missing.length || lost || (lacking.length && !(entry.maker && changed.length)) ? [WARN, 'Not finished', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
     lines.push(did(mark, entry.asks && last ? `${text}. ${name} also has a question for you` : text, kind));
     told = !bad.length && !missing.length && !lost && !lacking.length;
   }

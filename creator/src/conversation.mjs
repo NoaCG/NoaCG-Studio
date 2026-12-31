@@ -560,7 +560,9 @@ export class Conversation {
   async letGo(id, number = null) {
     const entry = this.entries.find((one) => one.id === id);
     if (!entry) return;
-    this.#tell(entry, number === null ? { nothing: undefined, left: true } : { unmade: entry.unmade?.filter((one) => one.number !== number) });
+    if (number === null) this.#tell(entry, { nothing: undefined, left: true });
+    // It can have been tried before, and each of those answers has a note of it.
+    else for (const one of this.entries.filter(({ base, unmade }) => unmade && base === entry.base)) this.#tell(one, { unmade: one.unmade.filter((lack) => lack.number !== number), ...(!one.changed?.length && { left: true }) });
     await this.#save();
   }
 

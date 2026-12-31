@@ -101,6 +101,13 @@ test('a note is closed by the person, and stays closed', async () => {
   await again();
   assert.deepEqual(await unmade(), []);
   assert.equal(await bench.resend(entry, { number }), false);
+  // Also when another try failed before.
+  await bench.send('A second strap, but you cannot make 3', [], BY);
+  await bench.resend((await view()).unmade[0].entry, { number: 3 });
+  const [{ entry: newest }] = (await view()).unmade;
+  assert.equal((await last('done')).id, newest);
+  await bench.letGo(newest, 3);
+  assert.deepEqual([await unmade(), (await last('done')).left], [[], true]);
 });
 
 test('an agent that cannot begin, or fails, leaves its version and not the others', async () => {
