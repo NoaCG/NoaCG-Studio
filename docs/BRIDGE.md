@@ -111,10 +111,9 @@ Two consequences the UI is built around:
   before telling a school to click through a security prompt.
 
 Since Chrome 147 the same permission also gates a WebSocket from a public page to loopback, so a
-push channel later costs no second prompt. Safari blocks `https` -> `http://localhost` outright
-with no permission to grant. Not measured here (no Safari on this machine) and stated as a limit,
-not a claim: the Settings panel and the Tools page name Safari as not supported for this one
-feature and say so rather than looking broken.
+push channel later costs no second prompt. Safari blocks `https` -> `http://127.0.0.1` outright
+with no permission to grant (measured in 27.2, 30 December 2026). It goes through a small window
+instead: §1e.
 
 ### 1b-ff. Firefox has the same gate, and on a machine that forgets, it asks again
 
@@ -183,9 +182,38 @@ it (§3).
 
 **Not ugly. Build it.** The constraint is one local process (already the price of every
 comparable product) plus one browser permission the user grants once, whose state the app can
-read and explain. There is no behaviour here that will not sit still. The one honest limit -
-Safari, and any embedded browser with no way to show a prompt - has a terminal route around it
-that needs no browser at all (`noacg caspar play`, §4).
+read and explain. There is no behaviour here that will not sit still. The one honest limit - an
+embedded browser with no way to show a prompt - has a terminal route around it that needs no
+browser at all (`noacg caspar play`, §4). Safari has its own way in (§1e).
+
+### 1e. Safari goes through a small window
+
+Safari refuses the request, but it lets a page talk to a window that it opened, whatever that window's
+address. So the Bridge serves one small page, `GET /window` (feature `window`, issue #5250, which holds the
+rules one by one). The page opens it with a press and hands it each request over a channel of their own; the
+window sends the request to its own Bridge and hands the answer back. The two halves are
+`src/control/bridgeWindow.ts` and `cli/src/playout/pageWindow.ts`. No other browser uses them, and neither
+does a Safari page on a local address or one that learns the permission.
+
+- **Who gets in.** The window answers only the page that opened it, and only when the browser says that its
+  origin is exactly one this Bridge was started for (`--origin`). Local addresses that the Bridge otherwise
+  allows are not let in this way. Every request carries that origin in `X-NoaCG-Page`, and the Bridge checks it
+  again: its own address as `Origin` without that header is refused. The token still decides everything else.
+  The window keeps nothing, runs only its own script (Content Security Policy with hashes), cannot be framed,
+  and sends to plain routes of its own Bridge alone.
+- **Never late, never twice.** The window starts a request within one second of the asking or drops it, and
+  tells the page at the start. A request that never left the page is "Not sent". One that was handed over and
+  then lost with its window may have happened, and the page says so and does not send it again.
+- **What a person sees.** Pairing opens the window. It can be minimised and has to stay open. After a reload
+  the page finds it again by itself. Closed, it is asked for in the Playout settings and on the production page,
+  where one press brings it back. A page without it leaves the automatic reload of an output to a tab that has
+  one. It has seen nothing of the server either, so it notes no outage: an output cleared meanwhile stays
+  cleared. The window closes itself about three seconds after its page has gone.
+- **Measured in Safari 27.2 on macOS:** 5 ms there and back in the middle, 8 ms for 95 of 100, also minimised
+  and after two quiet minutes. Safari slows a minimised window's own timers to one in 40 seconds but neither
+  its messages nor a worker's timer, so the once-a-second greeting comes from a worker.
+- **Limits.** One window for each tab. A page may not send `Cross-Origin-Opener-Policy` and may not open the
+  window with `noopener`, or the two are parted.
 
 ---
 
@@ -196,8 +224,9 @@ that needs no browser at all (`noacg caspar play`, §4).
    page in your browser; one click pairs the browser with the Bridge. The link carries a one-time
    code that lives two minutes; the token never travels in a URL. On the hosted studio that click
    is also where Chrome asks whether the site may reach your local network, and the page says so
-   first. In Safari, which cannot reach the Bridge from the hosted studio (§1b), the page says so at
-   once and gives the link for another browser.
+   first. In Safari the same click opens the small window of §1e. The link says `&window=1` when the
+   Bridge has one; without that the page says at once that Safari cannot connect and gives the link for
+   another browser.
    **The same page then says what NoaCG Bridge found** and asks nothing, because everything the Bridge
    can do works without being chosen: OBS, vMix (Windows) and Companion on this computer, the OGraf
    server set up in this browser, and CasparCG. Each is asked what it is and nothing more. A program that
@@ -374,7 +403,7 @@ packaged (§6). In code it is the playout agent (`cli/src/playout/`); to a perso
 |---|---|
 | Loopback only | Binds `127.0.0.1`. `--host` with anything but a loopback address is refused at startup, with the reason. |
 | Token required | A stored per-machine token (`%APPDATA%\noacg\caspar-agent.json`, the file the first agent used, so nobody re-pairs for a rename), in `Authorization: Bearer`. Compared in constant time. `/health` and `/pair` are the routes without it. |
-| Origin allowlist | Only the configured NoaCG origin (`--origin`, default `https://noacg.studio` plus `localhost`/`127.0.0.1` dev ports). Any other origin gets 403 and **no** CORS headers, so a stray tab cannot read a reply even if it guessed the token. `/health` is the deliberate exception - see below. |
+| Origin allowlist | Only the configured NoaCG origin (`--origin`, default `https://noacg.studio` plus `localhost`/`127.0.0.1` dev ports). Any other origin gets 403 and **no** CORS headers, so a stray tab cannot read a reply even if it guessed the token. `/health` is the deliberate exception - see below. A request from the Bridge's own address must name the page it is for in `X-NoaCG-Page`, exactly on the list (§1e). |
 | No DNS rebinding | The `Host` header must itself be loopback. A name that resolves to `127.0.0.1` from a page's own domain does not get in. |
 | One-time pairing | `/pair` spends a code the Bridge minted: the one it printed and carried in the link it opened, or one a paired page asked for with `/pair-link` or Enter in its window printed (0.8.0). Two minutes, first use only, origin-checked; at most eight open at once. |
 | No AMCP of unknown shape from the page | The page never composes AMCP text. It sends a target, an item, a slot and a verb (§3a); the adapter writes the one line. `/amcp` takes one raw line for the terminal route and refuses an embedded CR or LF; every quoted argument is escaped the way the server's tokenizer reads it, and a reply is capped at 8 MB. |
@@ -520,6 +549,7 @@ Routes, all JSON:
 | Route | Token | Does |
 |---|---|---|
 | `GET /health` | no | `{ ok, agent: 'noacg-bridge', v: 2, version, adapters, features }` - presence, protocol version, what this Bridge understands, nothing about the studio |
+| `GET /window` | no | The small window that Safari needs (§1e): one fixed page, the same for everybody, with the origins this Bridge was started for in it. No CORS headers. |
 | `POST /pair` | code | `{ code }` -> `{ token }`, once |
 | `POST /status` | yes | `{ target }` -> the server's version (`VERSION`) and what that server can do (`capabilities`); remembers nothing |
 | `POST /connect` | yes | 0.7.0: `/status`, and on success the server goes first in the remembered list; the reply adds `servers` |
@@ -995,7 +1025,7 @@ files of their own, apart from the sockets, the MIDI driver and Node:
 ## 4. The route with no browser in it
 
 Every browser-side constraint in §1b disappears if the operator is in a terminal, so the same
-commands exist there and are the honest answer for Safari, for a locked-down browser, and for a
+commands exist there and are the honest answer for a locked-down browser and for a
 machine where clicking a permission prompt is not going to happen:
 
 ```bash
@@ -1294,8 +1324,8 @@ both, and needs Node.
 - **Not checked yet:** a real Mac and a real Linux desktop, once each: start, pair in Chrome and
   Firefox, a CasparCG server on another computer, OBS, a media folder under `/Volumes`, a long run with the
   window hidden, and an update over an older version. A Linux desktop also needs a file it can start,
-  because a double-click there opens no terminal window. Safari cannot reach the Bridge (§1b), so a Mac
-  operator uses Chrome, Edge or Firefox.
+  because a double-click there opens no terminal window. In Safari the Bridge
+  is reached through its small window (§1e).
 - **The Tools page** resolves one file per release now. It would offer the file for the visitor's
   system, with the others beside it.
 
@@ -1402,7 +1432,7 @@ with each other and most of them are the user's to fix:
 |---|---|---|
 | `permission` | `navigator.permissions` reports `prompt` for `loopback-network` (or `local-network-access`) | Your browser is asking - answer the prompt at the top of the window. In Firefox, the sentence quotes Firefox's own words: "access other apps and services on this device". |
 | `permission` | it reports `denied` | Allow "local network access" for this site, in the icon left of the address. |
-| `permission` | no name is known AND the browser is Safari | Safari will not do it at all. Use Chrome, Edge or Firefox, or `noacg caspar play`. |
+| `permission` | no name is known AND the browser is Safari | Safari needs the small window (§1e), and it is not open. With it open, the rows below apply. |
 | `bridge` | no name is known, not Safari (a browser without the gate) | Start NoaCG Bridge: nothing stands in the way, so the Bridge is simply not answering. |
 | `bridge` | `/health` unreachable with the permission not in the way | Start NoaCG Bridge on this machine (double-click the NoaCG Bridge file you downloaded; Settings -> Playout links the download). |
 | `bridge` | `/health` answered, then a route came back 403 | The Bridge is running for a **different** deployment. Restart it with `--origin <this site>`. |
@@ -1529,7 +1559,7 @@ Stated plainly, because this doc's whole purpose is to not overstate.
     than the Bridge does.
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
-  prompt on that laptop; Safari;
+  prompt on that laptop; Safari's own pop-up blocking, which its automation turns off;
   SmartScreen on a machine that never saw the exe; a genuine 2.3.3; the level heard on an audio
   output (it was measured on a recording and the peak meter); phase 3 driven from the page itself on
   the real server, which is the owner's check.

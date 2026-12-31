@@ -148,6 +148,7 @@ import { cueOnAir, folderAir, partOnAir } from '../../control/folderAir';
 import { folderLineOver, type FolderLine } from '../../control/folderLine';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
+import { bridgeWindowMissing, watchBridgeWindows } from '../../control/bridgeWindow';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
@@ -613,6 +614,8 @@ const BRIDGE_IO: BridgeWatchIo = {
   },
   now: () => Date.now(),
   hidden: () => document.visibilityState === 'hidden',
+  cutOff: () => bridgeWindowMissing(loadPlayoutSettings().agentUrl),
+  onCutOff: watchBridgeWindows,
   onHidden: (run) => {
     const onHidden = () => {
       if (document.visibilityState === 'hidden') run();
