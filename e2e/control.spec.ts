@@ -10,7 +10,7 @@
 // pack's answer boards.
 // covers: src/templates/quiz/**
 
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openExportWindow, openWorkingGraphicInEditor } from './_create';
 import JSZip from 'jszip';
 import { editorPreview } from './_frame';
@@ -387,6 +387,28 @@ test('round-trip: the exported control panel drives the exported graphic over th
   await scoreA.getByRole('button', { name: '+' }).click();
   await expect(box).toHaveValue('1');
   await expect(graphic.locator('#f1')).toHaveText('1');
+
+  // Enter held on + runs on; held on Play it is one press, and the next press counts (#4988).
+  const hold = async (button: Locator) => {
+    await button.focus();
+    for (let n = 0; n < 4; n++) await panel.keyboard.down('Enter');
+    await panel.keyboard.up('Enter');
+    await panel.waitForTimeout(200);
+  };
+  await hold(scoreA.getByRole('button', { name: '+' }));
+  await expect(box).toHaveValue('5');
+  await expect(graphic.locator('#f1')).toHaveText('5');
+  await graphic.evaluate(() => {
+    const page = window as unknown as { play: () => void; plays: number };
+    const play = page.play;
+    page.plays = 0;
+    page.play = () => { page.plays++; play(); };
+  });
+  const plays = () => graphic.evaluate(() => (window as unknown as { plays: number }).plays);
+  await hold(panel.getByRole('button', { name: '▶ Play' }));
+  expect(await plays()).toBe(1);
+  await hold(panel.getByRole('button', { name: '▶ Play' }));
+  expect(await plays()).toBe(2);
 
   // Type a score, then Play.
   await box.fill('7');

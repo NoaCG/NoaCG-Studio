@@ -233,7 +233,7 @@ export default function CueAdjust({
                 />
               ))}
             </div>
-            <span className="pd-adjust-arrows">
+            <span className="pd-adjust-arrows" data-held-runs="">
               {(
                 [
                   ['◀', 'Left', -1, 0],
@@ -266,12 +266,12 @@ export default function CueAdjust({
           </div>
           <div className="pd-adjust-row">
             <span className="pd-adjust-label">Size</span>
-            <button type="button" aria-label="Smaller" title="5 %, Shift 1 %" disabled={sizeOff} onClick={(e) => resize(e.shiftKey ? -0.01 : -0.05)} data-testid="adjust-smaller">
+            <button type="button" data-held-runs="" aria-label="Smaller" title="5 %, Shift 1 %" disabled={sizeOff} onClick={(e) => resize(e.shiftKey ? -0.01 : -0.05)} data-testid="adjust-smaller">
               −
             </button>
             <NumberBox label="" key={`size ${cueId}`} edits={edits} name={`size ${cueId}`} value={Math.round(s * 100)} disabled={sizeOff} testId="adjust-size" />
             <span className="muted">%</span>
-            <button type="button" aria-label="Larger" title="5 %, Shift 1 %" disabled={sizeOff} onClick={(e) => resize(e.shiftKey ? 0.01 : 0.05)} data-testid="adjust-larger">
+            <button type="button" data-held-runs="" aria-label="Larger" title="5 %, Shift 1 %" disabled={sizeOff} onClick={(e) => resize(e.shiftKey ? 0.01 : 0.05)} data-testid="adjust-larger">
               +
             </button>
             {floor && (

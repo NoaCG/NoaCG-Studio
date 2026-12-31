@@ -94,8 +94,8 @@ export function ListTable({ label, columns, shape, value, onChange, testId, orde
               <td className="ctl-list-end" onMouseDown={(e) => e.preventDefault()}>
                 {row < rows.length && (
                   <>
-                    <button type="button" title="Move up" aria-label={`Move row ${row + 1} up`} data-cell={`${row}-up`} disabled={row === 0} onClick={(e) => move(row, -1, byKey(e))}>↑</button>
-                    <button type="button" title="Move down" aria-label={`Move row ${row + 1} down`} data-cell={`${row}-down`} disabled={row === rows.length - 1} onClick={(e) => move(row, 1, byKey(e))}>↓</button>
+                    <button type="button" data-held-runs="" title="Move up" aria-label={`Move row ${row + 1} up`} data-cell={`${row}-up`} disabled={row === 0} onClick={(e) => move(row, -1, byKey(e))}>↑</button>
+                    <button type="button" data-held-runs="" title="Move down" aria-label={`Move row ${row + 1} down`} data-cell={`${row}-down`} disabled={row === rows.length - 1} onClick={(e) => move(row, 1, byKey(e))}>↓</button>
                     <button type="button" title="Remove this row" aria-label={`Remove row ${row + 1}`} data-cell={`${row}-remove`} onClick={(e) => remove(row, byKey(e))}>✕</button>
                   </>
                 )}

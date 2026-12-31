@@ -46,6 +46,7 @@ import { CARD_WORDS_PAGE_JS } from './cardWords';
 import { CONTROLLER_CARDS_CSS, CONTROLLER_CARDS_JS } from './controllerCardsPageJs';
 import type { ControllerCard } from './liveCard';
 import { TAKE_BOUNCE_MS, TAKE_BOUNCE_PAGE_JS } from './takeBounce';
+import { HELD_ENTER_PAGE_JS } from './heldEnter';
 import { TAKE_TURNED_PAGE_JS, TURN_TIMES } from './takeTurned';
 import {
   CONTROLLER_SPACE_MODE_KEY,
@@ -566,6 +567,8 @@ function cueRow(cue, stream, take) {
 // one read are one change. ──
 ${TAKE_TURNED_PAGE_JS}
 ${TAKE_BOUNCE_PAGE_JS}
+// Enter held on a button is one press (#4988).
+${HELD_ENTER_PAGE_JS}
 var pageNow = function () { return performance.now(); };
 var turned = takeTurned(pageNow, ${jsonForScript(TURN_TIMES)});
 var bounce = takeBounce(pageNow, ${TAKE_BOUNCE_MS});
@@ -2672,6 +2675,7 @@ function paintEditor() {
         };
         // The bumping pair's enabled state and words are painted from the tally, every poll.
         if (bumpsAir) stepButtons.push({ el: sb, label: c.label });
+        else sb.setAttribute('data-held-runs', '');
         return sb;
       };
       numRow.appendChild(makeStep(-1, '−'));

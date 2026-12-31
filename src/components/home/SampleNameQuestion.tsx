@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { sampleQuestion } from '../../control/sampleName';
 
 /**
@@ -8,14 +8,6 @@ import { sampleQuestion } from '../../control/sampleName';
  */
 export default function SampleNameQuestion({ name, onDrawn, onYes, onNo }: { name: string; onDrawn: (at: number) => void; onYes: () => void; onNo: () => void }) {
   useLayoutEffect(() => onDrawn(performance.now()));
-  // A browser clicks a focused button again and again while Enter is held on it. That is no answer.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.repeat && e.key === 'Enter' && (e.target as Element | null)?.closest?.('button')) e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
   const text = sampleQuestion(name);
   return (
     <div className="pd-removal-ask pd-sample-ask" role="alert" data-testid="sample-ask">

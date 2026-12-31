@@ -163,9 +163,9 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
   return (
     <div className="row">
       <div className="ctl-stepper">
-        <button className="ctl-step" title="Down" onClick={() => bump(-1)}>−</button>
+        <button className="ctl-step" data-held-runs="" title="Down" onClick={() => bump(-1)}>−</button>
         {input}
-        <button className="ctl-step" title="Up" onClick={() => bump(1)}>+</button>
+        <button className="ctl-step" data-held-runs="" title="Up" onClick={() => bump(1)}>+</button>
       </div>
       {d.step == null && (
         // SAID OUT LOUD, not left to a tooltip. Styled like the value box and sitting right

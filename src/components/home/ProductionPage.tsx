@@ -173,6 +173,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
+import { dropHeldEnter } from '../../control/heldEnter';
 import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
@@ -1212,6 +1213,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [lockedTests] = useState(heldTests);
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
+  // On every tab of the page, the dock and the phone page: their buttons press too.
+  useEffect(() => dropHeldEnter(window), []);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** What the Take button means, as each render draws it, and when something else changed that (#4835). */

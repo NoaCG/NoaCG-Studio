@@ -72,7 +72,7 @@ function nameBox(c, key, text, value, write, held) {
     }
   };
   [[-1, '\\u2212', 'Previous name'], [1, '+', 'Next name']].forEach(function (d) {
-    var press = tableElement('button', d[1], { type: 'button', 'class': 'step', title: d[2] });
+    var press = tableElement('button', d[1], { type: 'button', 'class': 'step', 'data-held-runs': '', title: d[2] });
     press.onclick = function () { step(d[0]); };
     wrap.appendChild(press);
     if (d[0] < 0) wrap.appendChild(input);
