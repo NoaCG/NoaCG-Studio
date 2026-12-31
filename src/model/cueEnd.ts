@@ -5,6 +5,7 @@
 import type { CueAuto, CueEnd, ShowCue } from './shows';
 import { isGraphicCue } from './controlCue.ts';
 import { cleanAfter } from './cueLength.ts';
+import { onlyPressed } from './onlyPressed.ts';
 import { preparedCue } from './productionData.ts';
 
 /** A cue's timed end as the engine counts it, or null for a manual cue (or a record an older or
@@ -33,11 +34,12 @@ export function playsOut(then: CueEnd): boolean {
  * which is also the last cue's case. Resolved when the cue is armed, so reordering after the Take
  * does not change it. A next cue showing a live candidate is null too: a timed end takes it with
  * no candidate check, here or on the server, so it is never taken that way (E7.1). Nor is one carrying
- * typed data (E1.1), which would air as its native strings.
+ * typed data (E1.1), which would air as its native strings. A cue that goes only when pressed is
+ * looked past, and takes no next cue itself: it is outside the order (./onlyPressed.ts).
  */
-export function nextGraphicCue(cues: readonly Pick<ShowCue, 'id' | 'source' | 'selection' | 'typed'>[], cueId: string): string | null {
+export function nextGraphicCue(cues: readonly Pick<ShowCue, 'id' | 'source' | 'selection' | 'typed' | 'onlyPressed'>[], cueId: string): string | null {
   const at = cues.findIndex((c) => c.id === cueId);
-  if (at < 0) return null;
-  const next = cues.slice(at + 1).find(isGraphicCue);
+  if (at < 0 || onlyPressed(cues[at])) return null;
+  const next = cues.slice(at + 1).find((c) => isGraphicCue(c) && !onlyPressed(c));
   return next && preparedCue(next) ? next.id : null;
 }

@@ -137,3 +137,11 @@ test('sameRundown gives the verdict the ordered key comparison gave, on every fi
   check('nothing changed', () => {});
   assert.ok(verdicts.includes(true) && verdicts.includes(false), 'the cases hold both verdicts');
 });
+
+test('Undo and Redo carry the mark that a cue goes only when pressed', () => {
+  const marked = { ...show, cues: [{ ...show.cues[0], onlyPressed: true }] };
+  const plain = rundownSlice(show), set = rundownSlice(marked);
+  assert.equal(sameRundown(plain, set), false, 'it is an edit');
+  assert.equal(replaceRundown(marked, set, plain).show.cues[0].onlyPressed, undefined);
+  assert.equal(replaceRundown(show, plain, set).show.cues[0].onlyPressed, true);
+});

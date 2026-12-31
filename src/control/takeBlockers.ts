@@ -14,6 +14,7 @@ import type { PlayoutSettings } from './playoutLink';
 import type { CasparSlot, Slot, VmixPlayerSlot } from './playoutProtocol';
 import type { PlaybackAbility } from './cuePlayback';
 import type { ServerOwnership } from './serverState';
+import { inOrder } from '../model/onlyPressed.ts';
 import { folderMode } from '../model/showFolders.ts';
 import { folderRun, sequenceMembers, takeBlocker, type ThroughRole } from './serverPlayout.ts';
 import { airClash } from './serverState.ts';
@@ -74,7 +75,7 @@ export interface TakeContext {
  *  stranger's OGraf package this build cannot act on, or with a live candidate that is not ready; or
  *  an OGraf server's cue whose data does not fit its graphic. */
 const selectionRefusal = (target: ShowCue | ShowFolder, ctx: TakeContext): string | null => {
-  const cues = 'sourceId' in target ? [target] : (ctx.members.get(target.id) ?? []);
+  const cues = 'sourceId' in target ? [target] : inOrder(ctx.members.get(target.id) ?? []);
   for (const cue of cues) {
     const why = isGraphicCue(cue)
       ? ctx.graphicOf(cue)?.foreignRefusal || (ctx.selectionBlocker?.(cue) ?? null)
@@ -121,7 +122,7 @@ export const takePlans = (target: ShowCue | ShowFolder, ctx: TakeContext): { slo
   const addressOfItem = addressOf(ctx);
   const folderSlotOf = (folder: ShowFolder) => slotAddress(ctx.slots.folderSlot(ctx.settings, folder, ctx));
   if (!('sourceId' in target)) {
-    const members = ctx.members.get(target.id) ?? [];
+    const members = inOrder(ctx.members.get(target.id) ?? []);
     if (folderMode(target) === 'through') return [{ slot: folderSlotOf(target), cueIds: () => members.map((c) => c.id), folderId: target.id }];
     return members.flatMap((c) => {
       const item = ctx.itemOf(c);
@@ -167,7 +168,7 @@ export const takeBlockerFor = (target: ShowCue | ShowFolder | null, ctx: TakeCon
   const off = 'sourceId' in target ? serverCueOffRefusal(target, ctx.casparOn, ctx.vmixOn, ctx.itemOf(target), ctx.obsOn, ctx.ografOn) : null;
   if (off) return off;
   if (!('sourceId' in target) && folderMode(target) === 'through') {
-    for (const cue of ctx.members.get(target.id) ?? []) {
+    for (const cue of inOrder(ctx.members.get(target.id) ?? [])) {
       const reason = serverCueAdapterMismatch(cue, ctx);
       if (reason) return `${cue.label}: ${reason}`;
     }

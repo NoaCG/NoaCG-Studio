@@ -14,7 +14,7 @@ const { clockRank, folderRun, folderRunBlocker, folderTakeBlocker, playNextTarge
 const { asFolderMember, takePlayback } = await import('../src/control/cuePlayback.ts');
 const { NO_OWNERSHIP, airClash, applyAccepted, applyReading, clipClock, clockedClip, unmarkedFiles } = await import('../src/control/serverState.ts');
 const { folderAir, folderAirWords, partOnAir } = await import('../src/control/folderAir.ts');
-const { folderStep, stepFace } = await import('../src/control/folderStep.ts');
+const { folderStep, stepFace, stepMembers } = await import('../src/control/folderStep.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
 /** A movie of `seconds` on 2-10, unless told otherwise. */
@@ -528,7 +528,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     get folderSteps() {
       return session.folders.get().folderSteps;
     },
-    stepMembers: (folderId) => cues.filter((c) => c.folderId === folderId).map((c) => (itemOf(c) ? { id: c.id, graphic: itemOf(c).kind === 'template', replaces: `item:${c.sourceId}` } : { id: c.id, graphic: true, replaces: `pool:${c.sourceId}` })),
+    stepMembers: (folderId) => stepMembers(cues.filter((c) => c.folderId === folderId), itemOf),
     folderName: (f) => f.name,
     takeBlocker: () => null,
     stepBlocker: () => null,
@@ -1243,6 +1243,32 @@ test('a step: the graphic up goes off first, its answer moves liveCue, then the 
   r.answer('take vt');
   await next;
   assert.deepEqual(r.folders().folderSteps, { M: 'vt' });
+});
+
+test('a cue that goes only when pressed: the step passes it by, leaves it up and stands where it was; Out takes it off', async () => {
+  const cues = [graphic('g1', 'M'), { ...graphic('g2', 'M'), onlyPressed: true }, graphic('strap', 'M')];
+  const r = folderRig({ folders: [MANUAL], cues });
+  await r.fp.step(MANUAL);
+  // Taken by hand: the step does not move with it.
+  await r.page.takeCue(cues[1]);
+  assert.deepEqual([r.folders().folderSteps, r.liveCue()], [{ M: 'g1' }, { One: 'g1', Two: 'g2' }]);
+  await r.fp.step(MANUAL);
+  assert.deepEqual([r.folders().folderSteps, r.liveCue()], [{ M: 'strap' }, { Two: 'g2', Hairline: 'strap' }]);
+  await r.fp.out(MANUAL);
+  assert.deepEqual(r.liveCue(), {});
+  const only = folderRig({ folders: [MANUAL], cues: [cues[1]] });
+  await only.fp.step(MANUAL);
+  assert.deepEqual([only.log, only.notes], [[], ['Take was not sent: Its cues go on air only when they are pressed.']]);
+});
+
+test('an All-together Take leaves out a cue that goes only when pressed; Out takes it off with the rest', async () => {
+  const cues = [graphic('strap', 'A'), { ...graphic('g2', 'A'), onlyPressed: true }];
+  const r = folderRig({ folders: [TOGETHER], cues });
+  await r.fp.take(TOGETHER);
+  assert.deepEqual(r.liveCue(), { Hairline: 'strap' });
+  r.live({ Two: 'g2' });
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(r.liveCue(), {});
 });
 
 test('a step dropped with its Outs, or after them, stays where it stood: pressed again it takes the same cue (#4830)', async () => {

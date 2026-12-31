@@ -30,6 +30,7 @@ import { connectSheets, hasDeliveredData, type DeliveredData, type DeliveredSour
 import type { JsonObject, ProductionBindings } from './productionData.js';
 import { deliveredControl, deliveredDestinations, type DeliveredDevice, type ShowRow } from './deliveredCues.js';
 import type { HeldControlV1, OscDestination, WantedFileV1 } from './controlCue.js';
+import { onlyPressed } from './onlyPressed.js';
 
 // The record's shapes, written out: model/shows.ts `Show`, `ShowCue` and packets.ts `SavedGraphic`,
 // narrowed to what this record holds. They are not imported because the server typechecks this
@@ -354,7 +355,7 @@ export function addedToProduction(input: {
   }
   const first = request.first === true;
   if (!first) {
-    const lastGraphic = [...rows].reverse().find((c) => c && isGraphicCue(c));
+    const lastGraphic = [...rows].reverse().find((c) => c && isGraphicCue(c) && !onlyPressed(c));
     const then = lastGraphic?.auto?.then;
     if (lastGraphic && typeof lastGraphic.auto?.after === 'number' && (then === 'next' || then === 'out-next')) {
       const label = typeof lastGraphic.label === 'string' && lastGraphic.label.trim() ? `"${lastGraphic.label.trim()}"` : 'its last graphic cue';

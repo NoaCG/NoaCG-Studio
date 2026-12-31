@@ -11,6 +11,7 @@
 import type { FieldDescriptor } from '../model/fieldModel';
 import type { PlayoutItem, Show, ShowCue, ShowFolder } from '../model/shows';
 import { cueKind } from '../model/controlCue.ts';
+import { inOrder } from '../model/onlyPressed.ts';
 import { nextGraphicCue, readAuto, takesNext } from '../model/cueEnd.ts';
 import { alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard } from '../model/obsScenes.ts';
 import { graphicLayer, sceneCopyLayer, seedValues } from '../model/poolGraphic.ts';
@@ -306,7 +307,7 @@ function followers(show: Show, addressOf: ChangeHow['addressOf']): Map<string, {
   }
   for (const f of folders) {
     if (folderMode(f) !== 'through') continue;
-    const members = cues.filter((c) => c.folderId === f.id);
+    const members = inOrder(cues).filter((c) => c.folderId === f.id);
     members.forEach((c, i) => out.set(`in a folder ${c.id}`, { id: c.id, next: members[i + 1]?.id ?? (f.end === 'loop' ? members[0].id : null) }));
   }
   return out;
