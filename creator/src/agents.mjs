@@ -1,4 +1,4 @@
-// The two agent programs: where the person's own copy is, whether it is new enough, and how it
+// The agent programs: where the person's own copy is, whether it is new enough, and how it
 // is started. Nothing here reads, stores or passes on a sign-in; the agent program does that.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -88,6 +88,47 @@ export const AGENTS = {
     asks: 'makes graphics and searches the web without asking. It asks before every command.',
     unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell which kind of account it is signed in with.',
   },
+  grok: {
+    id: 'grok',
+    name: 'Grok',
+    program: 'Grok Build',
+    command: 'grok',
+    minVersion: '1.0.122',
+    mode: 'ask',
+    auto: 'auto',
+    // It names no modes over ACP, and takes them in a way of its own. `yoloMode` is the one that approves everything:
+    // it is ruled out by name each time, because a person's own settings can start every conversation in it.
+    ownModes: {
+      // With the last one it waits for NoaCG's tools before the first message, for up to two minutes and not for two seconds.
+      start: (auto) => ({ yoloMode: false, autoMode: auto, startupHints: { deliveryTools: ['noacg__noacg'] } }),
+      change: (auto) => ['_x.ai/yolo_mode_changed', { yolo_mode: false, auto_mode: auto, permission_mode: auto ? 'auto' : 'ask' }],
+    },
+    // No `keys`: with a sign-in and a key it pays with the sign-in, so a choice of the key would not hold.
+    usesGit: true,
+    namesVariant: true,
+    hasCommands: true,
+    // Not the program that a terminal of the person's may share, whose settings are not known here.
+    args: ['--no-auto-update', 'agent', '--no-leader', 'stdio'],
+    // Hooks and outside tools that a project's folder brings along stay off unless the person trusted that folder in Grok.
+    // Without the second one the settings of Claude Code on this computer count too, and one of them approves everything.
+    // Its own way to make a plan first, and its own questions, need answers that Creator cannot give.
+    env: { GROK_FOLDER_TRUST: '1', _GROK_CLAUDE_MARKER_OVERRIDE: '1', GROK_ASK_USER_QUESTION: '0' },
+    needs: 'Needs a Grok account. The free plan is enough for about one graphic',
+    company: 'xAI',
+    uses: 'https://x.ai/legal/privacy-policy',
+    // https://x.ai/legal/brand-guidelines, of 14 February 2025. It names text and images, and not graphics that Grok makes as code.
+    credit: 'The free Grok plan is enough for about one graphic. If you show a picture or text that Grok itself made, xAI asks for a visible “Created with Grok”.',
+    install: 'https://docs.grok.com/build/overview',
+    get: { win32: 'irm https://x.ai/cli/install.ps1 | iex', other: 'curl -fsSL https://x.ai/cli/install.sh | bash' },
+    update: 'grok update',
+    signIn: 'Open a terminal and run "grok login".',
+    ways: [{ name: 'Sign in', args: ['login'], is: true }],
+    // It ends with 0 in both cases, so its words count. It also says no when a sign-in only has to be renewed, which it
+    // does by itself: a no is sure only where no sign-in is kept.
+    signedIn: { args: ['models'], yes: /You are logged in with/i, no: /not authenticated/i, kept: (env) => path.join(env.GROK_HOME || path.join(os.homedir(), '.grok'), 'auth.json'), key: /XAI_API_KEY|its own API key|deployment key/i },
+    asks: 'makes graphics, searches the web and runs harmless commands, such as looking around or making a folder, without asking. It asks before other commands.',
+    unprotected: 'A command that you allow can do anything your account can.',
+  },
 };
 
 /** The names of agents that Creator worked with once. Their chats are still there. */
@@ -97,7 +138,7 @@ export const FORMER = { claude: 'Claude' };
 export const rules = (agent, auto = false) => ({
   brief: auto ? 'Works by itself.' : agent.brief ?? 'Asks before some steps.',
   rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,
-  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.`.trim(),
+  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.${agent.credit ? ` ${agent.credit}` : ''}`.trim(),
 });
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
@@ -105,11 +146,12 @@ export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' }
 
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
  *  another server, without a word. They reach an agent only when the person chose that for it. */
-export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AGY_ADC_AUTH|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
+export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AGY_ADC_AUTH|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK|XAI_API_KEY|GROK_\w*(API_KEY|DEPLOYMENT_KEY|EXTRA_AUTH_KEY|BASE_URL|MODELS_LIST_URL|WS_URL|GATEWAY_URL|PROXY_URL)|GROK_AUTH_PROVIDER_\w+)$/i;
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
-/** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
-const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG)$/i;
+/** What a surrounding agent session or Node leaves behind and would change how the agent runs. Of Grok all of it but the
+ *  folder with its sign-in and what a company's network needs: its variables can hold whole settings, another sign-in or another server. */
+const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG|_?GROK_(?!(HOME|EXTRA_CA_BUNDLE)$)\w+)$/i;
 
 /** Creator signs in to NoaCG Studio by itself, in a folder of its own. */
 let signIns = null;
@@ -176,7 +218,7 @@ export function readVersion(file, env, timeout = 90_000) {
  *  @returns {Promise<boolean|'key'|null>} */
 export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
   if (!agent.signedIn || !file) return null;
-  const { args, since, yes, no, key } = agent.signedIn;
+  const { args, since, yes, no, key, kept } = agent.signedIn;
   if (since && fits({ minVersion: since }, await readVersion(file, env, timeout)) !== 'ok') return null;
   const start = startable(file, args);
   return new Promise((resolve) => {
@@ -184,14 +226,14 @@ export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 
       if (!yes) return resolve(!error ? true : error.code === 1 ? false : null);
       const said = `${stdout}${stderr}`;
       // With both, the program takes the key.
-      resolve(key?.test(said) ? 'key' : no.test(said) ? false : yes.test(said) ? true : null);
+      resolve(key?.test(said) ? 'key' : no.test(said) ? (kept && fs.existsSync(kept(env)) ? null : false) : yes.test(said) ? true : null);
     });
   });
 }
 
 function folders(env, home, windows) {
   const list = (env.PATH ?? env.Path ?? '').split(path.delimiter);
-  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin']) list.push(path.join(home, dir));
+  for (const dir of ['.local/bin', '.npm-global/bin', '.bun/bin', '.grok/bin']) list.push(path.join(home, dir));
   if (windows) {
     if (env.APPDATA) list.push(path.join(env.APPDATA, 'npm'));
     // The makers' own installers add their folders to the PATH, which a program that runs already does not hear of.
@@ -271,7 +313,7 @@ export const untrusted = (project) => ({ projects: Object.fromEntries([...new Se
  *  told to use the person's own copy.
  *  @param {string} project the folder it will work in */
 export function launch(agent, file, project, env = agentEnv().env) {
-  if (!agent.adapter) return { ...startable(file, agent.args), env: {}, notes: [] };
+  if (!agent.adapter) return { ...startable(file, agent.args), env: agent.env ?? {}, notes: [] };
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);

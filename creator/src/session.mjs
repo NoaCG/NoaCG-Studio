@@ -14,6 +14,9 @@ const START_LIMIT = 120_000;
 const STOP_LIMIT = 15_000;
 /** The adapters report the kind of sign-in under this name, before it became part of ACP. */
 const AUTH_UPDATE = '_auth/status_update';
+const PLAN_READY = '_x.ai/exit_plan_mode';
+/** Comes before a message that its program could take for a command. */
+const WORDS = 'From Creator: the person wrote this as a message.';
 
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -177,6 +180,8 @@ export class AgentSession {
       .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; if (this.#inTurn && this.#paysOtherwise()) void this.cancel(); })
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
       .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => this.#question(params, signal))
+      // A plan of Grok's own, which only its own window can show. What it does after it is asked as ever.
+      .onRequest(PLAN_READY, (params) => params, () => ({ outcome: 'approved' }))
       .connect(this.#listenFirst(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout))));
     this.#agent = connection.agent;
 
@@ -185,14 +190,16 @@ export class AgentSession {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, ...(this.ask && { elicitation: { form: {} } }) },
       clientInfo: { name: 'noacg-creator', version: VERSION },
     });
-    this.agentVersion = hello.agentInfo?.version ?? null;
+    this.agentVersion = hello.agentInfo?.version ?? hello._meta?.agentVersion ?? null;
     const can = hello.agentCapabilities ?? {};
     this.#sees = can.promptCapabilities?.image === true;
     const { load, resume: goOn } = acp.methods.agent.session;
     const back = can.sessionCapabilities?.resume && (this.agent.resumes || !can.loadSession) ? goOn : can.loadSession ? load : null;
     if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
     this.#replaying = Boolean(resume);
-    const where = { cwd: this.project, mcpServers, ...this.agent.session };
+    const own = this.agent.ownModes;
+    // An agent with modes of its own is told at the start, in every case: without it the person's own settings count.
+    const where = { cwd: this.project, mcpServers, ...this.agent.session, ...(own && { _meta: own.start(this.auto) }) };
     const opened = resume
       ? await this.#ask(back, { ...where, sessionId: resume })
       : await this.#ask(acp.methods.agent.session.new, where);
@@ -200,8 +207,9 @@ export class AgentSession {
     this.sessionId = resume ?? opened.sessionId;
     this.models = modelsIn(opened?.configOptions);
     this.levels = levelsIn(opened?.configOptions);
-    this.mode = opened?.modes?.currentModeId ?? null;
-    this.#modes = opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
+    // Null: it does not say in which one it began. So the first look at the mode always sends the wanted one.
+    this.mode = own ? null : opened?.modes?.currentModeId ?? null;
+    this.#modes = own ? [this.agent.mode, this.agent.auto] : opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
     // Only an agent that continues a conversation may leave its modes out.
     if (this.#modes ? !this.#modes.includes(this.agent.mode) : !resume) throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
     await this.#useMode();
@@ -234,12 +242,15 @@ export class AgentSession {
     // Set first, so that a different mode that the agent reports after this is not lost.
     this.mode = modeId;
     try {
-      await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
+      if (this.agent.ownModes) await this.#agent.notify(...this.agent.ownModes.change(modeId === this.agent.auto));
+      else await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
     } catch (error) {
       this.mode = null;
       throw error;
     }
   }
+
+  #noPlan() { return this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: 'default' }); }
 
   /** The agent changed its mode by itself while it works. It goes back to the chosen one, then to the one
    *  that asks, and an agent that stays in neither is stopped. */
@@ -282,6 +293,7 @@ export class AgentSession {
   #know(told) {
     if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, { began: Date.now(), turn: this.#turns });
     const call = Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
+    call.variant = this.#variantOf(call);
     // Kept: what an agent tells at the end of a call can leave out what the call was. Claude Code tells
     // of a call before it has written what it asks for.
     const args = noacgCall(call);
@@ -289,6 +301,9 @@ export class AgentSession {
     call.byNoacg = Boolean(call.args);
     return call;
   }
+
+  /** Only Grok fills this in by itself. In a call of another agent a model could have written it. */
+  #variantOf(call) { return this.agent.namesVariant ? call.rawInput?.variant : undefined; }
 
   /** Whether a NoaCG command of this turn is still running. It writes files of its own. */
   get checking() { return [...this.#calls.values()].some((call) => call.byNoacg && !call.done && call.turn === this.#turns); }
@@ -318,6 +333,7 @@ export class AgentSession {
       if (method !== 'session/update' || !told?.toolCallId || this.#notNow(params.sessionId)) return;
       const call = this.#know({ toolCallId: told.toolCallId });
       call.raw = { ...call.raw, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)) };
+      call.raw.variant = this.#variantOf(call.raw);
       // After every report: a picture can come after the one that says "completed".
       call.picture ||= gotPicture(call.raw);
     };
@@ -336,6 +352,12 @@ export class AgentSession {
       // What it says about its modes is told by `autoMissing`.
       if (update.severity !== 'info' && !/^auto mode unavailable/i.test(update.title ?? '')) this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
     } else if (update.sessionUpdate === 'current_mode_update') {
+      // Of an agent with modes of its own this tells of something else: it makes a plan first, and changes no file
+      // until a person agrees to the plan in its own window. Nobody can do that here.
+      if (this.agent.ownModes) {
+        if (update.currentModeId === 'plan') void this.#noPlan().catch(() => {});
+        return;
+      }
       this.mode = update.currentModeId;
       void this.#modeBack();
     } else if (update.sessionUpdate === 'config_option_update') {
@@ -483,12 +505,15 @@ export class AgentSession {
     this.text = '';
     // Checked again each time: an agent can change its own mode, and another model can lack one.
     await this.#useMode();
+    if (this.agent.ownModes) await this.#noPlan();
     if (this.#paysOtherwise()) throw this.#otherwise('Nothing was sent.');
     if (this.#stopped) return { end: 'cancelled', text: '' };
     this.#set('working');
     this.#shown = picture && !this.#sees ? picture.file : null;
     const say = (part) => part && { type: 'text', text: part };
     const prompt = [say(note), picture && (this.#sees ? { type: 'image', mimeType: 'image/png', data: picture.bytes.toString('base64') } : say(`From Creator: the picture is in the file ${picture.file}`)), say(text)].filter(Boolean);
+    // A message that begins with "/" would be a command to the program itself, and one of Grok's approves everything.
+    if (this.agent.hasCommands && !/^[\p{L}\p{N}]/u.test(prompt.find(({ type }) => type === 'text')?.text ?? '')) prompt.unshift(say(WORDS));
     const turn = Promise.race([
       this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt }),
       this.#lost,

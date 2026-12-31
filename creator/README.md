@@ -1,6 +1,6 @@
 # NoaCG Creator
 
-A desktop window for making broadcast graphics with your own Codex or Antigravity. What it
+A desktop window for making broadcast graphics with your own Codex, Antigravity or Grok. What it
 is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
@@ -177,6 +177,14 @@ program again after every change, and the Linux package belongs to the computer'
 - On Windows, Codex asks before every command, even to read a project file, until its own protection
   is set up. Without a choice by the person, the test turns on the light form for its conversation.
 - What a person's own agent settings allow never reaches this program. The receipt counts such calls.
+- Grok names no modes over ACP. Creator tells it at the start, and at each change, that it may not approve everything
+  (`ownModes` in `src/agents.mjs`). Without that a person's own settings count, which can approve everything. It also
+  reads the settings of Claude Code, one of which approves everything in spite of that, so those are left out (`env`).
+- Grok can decide by itself to make a plan first. It then changes no file until the plan is approved in its own window,
+  also in later turns. Creator approves it, and takes it out of that when it begins and before each turn.
+- A message to Grok that begins with "/" is a command to its program, and `/always-approve` turns all questions off.
+  Creator puts words of its own before such a message (`hasCommands`).
+- Grok reports every tool of a tool server as `UseTool`, and gives its model the pictures of a tool.
 - Antigravity reports every tool of a tool server as the command `call_mcp_tool`.
 - Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
   it opens the file, so the name alone does not count as a look.
@@ -194,7 +202,7 @@ program again after every change, and the Linux package belongs to the computer'
 
 ## Which agents
 
-Creator works with Codex and Antigravity. A program by somebody else may not offer Claude sign-in or run on a
+Creator works with Codex, Antigravity and Grok. A program by somebody else may not offer Claude sign-in or run on a
 person's Claude plan, so there is no Claude in it: `test/agents.test.mjs` keeps the list, the packages and the
 source so, and `package-window.mjs` refuses to pack what could do it. A project that worked with Claude in an
 earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`). `policy.mjs`, `explain.mjs`,
@@ -202,7 +210,7 @@ earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`)
 
 ## The agent test
 
-A program without an interface that checks whether Codex and Antigravity can make and
+A program without an interface that checks whether Codex, Antigravity and Grok can make and
 change a graphic in a lasting conversation.
 
 ```sh
