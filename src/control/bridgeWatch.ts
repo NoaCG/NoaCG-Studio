@@ -142,6 +142,10 @@ export interface BridgeWatchIo {
   onHidden: (run: () => void) => () => void;
   /** The tab is out of view now. */
   hidden: () => boolean;
+  /** This tab reaches no Bridge at all, whatever the Bridge does: in Safari, without its small window
+   *  (./bridgeWindow.ts); and `changed` at each change of that. */
+  cutOff?: () => boolean;
+  onCutOff?: (changed: () => void) => () => void;
 }
 
 /** A Load this browser made: the slot (control/playoutStatus.ts `casparOutputTarget`), its stamp,
@@ -432,7 +436,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     lead = null;
   };
   const followLead = (target: string) => {
-    if (!armedFor(target) || !showId) return dropLead();
+    // A tab that reaches no Bridge leaves the reload to one that does.
+    if (!armedFor(target) || !showId || io.cutOff?.()) return dropLead();
     // Still waiting, in view, at each reading, lost or not (one comes on coming into view): tell
     // the holder again, as it may have been busy, or a tab queued ahead may hold it now.
     if (lead) {
@@ -483,6 +488,10 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const stopHidden = io.onHidden(() => {
     if (reloads.inFlight) handOver = true;
     else handLeadOver();
+  });
+  const stopCutOff = io.onCutOff?.(() => {
+    if (reloads.inFlight) handOver = true;
+    else if (inputs) followLead(inputs.casparTarget);
   });
   /** The server or the Bridge stopped answering, or the slot could not be read, since the slot last
    *  held ours: only then is an empty slot a restart, not another browser's Unload or a client's
@@ -1147,6 +1156,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       if (reloads.inFlight && sending) void sending.finally(() => held?.release());
       else held?.release();
       stopHidden();
+      stopCutOff?.();
       stopPairing?.();
       for (const poll of [status, slot, files, pending, state, obs, ograf]) poll.end();
     },

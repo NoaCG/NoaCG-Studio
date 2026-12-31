@@ -45,6 +45,7 @@ import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../downloads/links';
 import OgrafSettings from './OgrafSettings';
 import BridgeUpdate from './BridgeUpdate';
+import BridgeWindow from './BridgeWindow';
 import CopyPairingLink from './CopyPairingLink';
 import RecentServers from './RecentServers';
 
@@ -354,6 +355,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
               testId="playout-pair-another"
             />
           )}
+          {paired && <BridgeWindow address={settings.agentUrl} className="bridge-copy" />}
           {paired && <BridgeUpdate />}
         </div>
 
@@ -610,7 +612,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
           href="/tools#browsers"
           target="_blank"
           rel="noopener"
-          title="noacg caspar status in a terminal makes the same call without a browser. Chrome, Edge and Firefox work; Safari refuses a secure page reaching a local address."
+          title="noacg caspar status in a terminal makes the same call without a browser. Chrome, Edge and Firefox work; Safari works through a small window."
         >
           Troubleshooting
         </a>
