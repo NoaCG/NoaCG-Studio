@@ -700,7 +700,8 @@ test('pictures that all have one name are told apart by their folders', () => {
 
 test('the line to install an agent is the one of its makers, for Windows and for the others', () => {
   // OpenCode has no such script, and names npm for Windows.
-  const { opencode, ...others } = AGENTS;
+  // Creator gets Claude's program itself.
+  const { opencode, 'claude-key': _, ...others } = AGENTS;
   assert.deepEqual(opencode.get, { win32: 'npm install -g opencode-ai', other: 'curl -fsSL https://opencode.ai/install | bash' });
   for (const [id, { get }] of Object.entries(others)) {
     assert.match(get.win32, /irm https:\/\/\S+\/install\.ps1 \| iex/, id);

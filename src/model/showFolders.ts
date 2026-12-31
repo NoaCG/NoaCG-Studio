@@ -13,7 +13,7 @@
 // lands at the end of the list. Once a cue joins it loses the mark and is a folder like any other,
 // which goes with its last cue.
 //
-// PURE, AND IMPORTING NOTHING BUT TYPES AND THE PURE ./controlCue.ts, so both ./shows.ts and
+// PURE, AND IMPORTING NOTHING BUT TYPES AND PURE MODULES, so both ./shows.ts and
 // ./teamShowMerge.ts can import it and scripts/team-show-merge.test.mjs and
 // scripts/show-folders.test.mjs run it in Node without a browser.
 // Keep it that way: shows.ts brings the durable store with it. Only what is erasable TypeScript, and
@@ -22,6 +22,7 @@
 import type { PlayoutItem, ShowCue, ShowFolder } from './shows';
 import { isControlCue, isGraphicCue, isServerCue, readWanted } from './controlCue.ts';
 import { shownControl } from './heldCue.ts';
+import { inOrder, onlyPressed } from './onlyPressed.ts';
 
 /** What these rules need of a cue: its id and the folder it names. */
 export type FolderMember = Pick<ShowCue, 'id' | 'folderId'>;
@@ -176,16 +177,18 @@ export function settleFolders<T extends FolderMember, F extends Pick<ShowFolder,
  * has not given yet may join; the folder's Take waits for its kind (control/serverPlayout.ts).
  * `others` are the folder's cues in order, which decide where it plays (`throughPlayer`),
  * and a clip that plays elsewhere - on the other server, or on the other vMix player - is refused.
+ * One only for a press plays on its own place, so it neither meets this nor decides it.
  */
 export function throughRefusal(
-  cue: Pick<ShowCue, 'label' | 'source' | 'sourceId'>,
+  cue: Pick<ShowCue, 'label' | 'source' | 'sourceId'> & { onlyPressed?: unknown },
   items: readonly ThroughItem[],
-  others: readonly Pick<ShowCue, 'source' | 'sourceId' | 'control'>[] = [],
+  others: readonly (Pick<ShowCue, 'source' | 'sourceId' | 'control'> & { onlyPressed?: unknown })[] = [],
 ): string | null {
   const what = throughMisfit(cue, items);
   if (what) return `${cue.label} is ${what}, and a folder that plays through plays clips and audio files only.`;
+  if (onlyPressed(cue)) return null;
   const own = playsOn(items.find((i) => i.id === cue.sourceId));
-  const folder = throughPlayer(others, items);
+  const folder = throughPlayer(inOrder(others), items);
   return folder === undefined || own === folder
     ? null
     : `${cue.label} plays on ${PLACE_WORDS[own ?? 'server']}, and this folder plays on ${PLACE_WORDS[folder ?? 'server']}. A folder that plays through keeps to one of them.`;
@@ -203,12 +206,14 @@ const playsOn = (item: ThroughItem | undefined): 'clips' | 'audio' | null =>
 
 /** The vMix player a Play-through folder of these cues plays on, by the first that plays through; null
  *  when any plays on CasparCG, so a vMix clip an older record or a merge left there changes nothing of
- *  that folder's run; and undefined when none plays through. */
+ *  that folder's run; and undefined when none plays through. A cue only for a press is not in the run,
+ *  so it decides only where a folder holds no other. */
 export function throughPlayer(
-  members: readonly Pick<ShowCue, 'source' | 'sourceId' | 'control'>[],
+  members: readonly (Pick<ShowCue, 'source' | 'sourceId' | 'control'> & { onlyPressed?: unknown })[],
   items: readonly ThroughItem[],
 ): 'clips' | 'audio' | null | undefined {
-  const places = members.filter((c) => !throughMisfit(c, items)).map((c) => playsOn(items.find((i) => i.id === c.sourceId)));
+  const run = inOrder(members);
+  const places = (run.length ? run : members).filter((c) => !throughMisfit(c, items)).map((c) => playsOn(items.find((i) => i.id === c.sourceId)));
   return places.includes(null) ? null : places[0];
 }
 
