@@ -140,7 +140,7 @@ for (const width of [1600, 390]) {
     await add.click();
     const menu = page.getByTestId('rundown-add-menu');
     await expect(menu.getByRole('menuitem')).toHaveText([
-      'Name', 'Countdown',
+      'Name', 'Title', 'Countdown', 'Timer', 'Text', 'Ticker', 'Score', 'Corner logo', 'Starting soon', 'More basics…',
       'Cue on selected graphic', 'Graphic from library…', 'New graphic…', 'Upload image…',
       'CasparCG files…', 'Audio / effect…', 'OSC cue', 'HTTP cue', 'MIDI cue', 'Companion cue', 'OBS scene change', 'New folder', 'Folder from selected cues',
       'Cues in a spreadsheet…',
@@ -344,4 +344,35 @@ test('a Basics tile leaves what is on air and the cue chosen for the next Take a
   await expect(rows.nth(3)).toHaveClass(/up-here|on-air/);
   await expect(basics).toHaveText('Nora Test');
   expect(await basics.evaluate((el) => (el.ownerDocument.defaultView as unknown as { stayed?: boolean }).stayed), 'the graphic on air was loaded again').toBe(true);
+});
+
+test('More basics opens by keyboard, and its graphics are kept although the menu closed at once', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).createShowNamed('More').id);
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${id}`);
+  const more = page.getByTestId('basics-more');
+  await page.getByTestId('rundown-add').click();
+  await expect(page.getByTestId('basics-topic')).toHaveCount(0);
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('basics-names')).toBeFocused();
+  await expect(more).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('rundown-add-menu')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => {
+    const { basicsTemplate } = await __noacgImport('/src/packs/basicsFiles.ts');
+    return ['names', 'topic', 'list', 'end'].filter((tile) => basicsTemplate(tile));
+  }), { timeout: 20_000 }).toEqual(['names', 'topic', 'list', 'end']);
+
+  // From here a press needs no connection.
+  await page.route('**/packs/basics/*', (route) => route.abort());
+  await page.getByTestId('rundown-add').click();
+  await more.click();
+  await page.getByTestId('basics-topic').click();
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Topic');
 });

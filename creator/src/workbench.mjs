@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { FORMER, rules } from './agents.mjs';
+import { wipeKey } from './claude.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
@@ -53,6 +54,14 @@ const STARTING = 'Starting. The first time can take a minute';
 /** What was typed below the pictures, as a project's record holds it, without what no panel could read. */
 const typedOf = (kept) => Object.fromEntries(Object.entries(Object(kept)).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(Object(fields)).filter(([, one]) => typeof one === 'object' && one && 'value' in one && 'was' in one))]));
 
+/** What one message may cost with the person's own key, in US dollars. The second is the first choice. */
+const LIMITS = [2, 5, 10, 20, 50];
+const BILLED = 'Anthropic bills each message to your API key. In our tests, a request for a new graphic cost about $1 to $4.';
+/** What a project has cost with such a key. `more`: some of it was never told. Null when it cost nothing. */
+function costOf(costs) {
+  const all = Object.values(costs);
+  return all.length ? { dollars: all.reduce((sum, { amount }) => sum + amount, 0), more: all.some(({ more, open }) => more || open) } : null;
+}
 /** What undo puts back into the boxes, as a project's record holds it. */
 const boxesOf = (kept) => new Map(Object.entries(Object(kept)).filter(([, box]) => typeof box?.graphic === 'string' && typeof box.field === 'string' && (!box.then || ('value' in Object(box.then) && 'was' in box.then))));
 
@@ -105,6 +114,10 @@ export class Workbench {
    *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export".
    *  `instead`: the agent for new projects, from a person who was asked for one. */
   #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, updates: false, look: null, place: null, noAuto: {} };
+  /** How much of such a program is here, from 0 to 1, while it is fetched. */
+  #getting = null;
+  /** The agent of the project on the screen is one whose program has to be got first. */
+  #lacks = false;
   #keeping = Promise.resolve();
   /** What the disk did not take yet, beside `#drafts`: whether it is the choices, the projects with a message that waits,
    *  and the conversations of projects that were closed. */
@@ -123,6 +136,7 @@ export class Workbench {
    * @param {(agent: object, file: string|null, key: boolean) => Promise<boolean|'key'|null>} [options.signedIn] what the agent's program says of it
    * @param {(agent: object, file: string|null) => Promise<Record<string, { usual: string, choices: string[] }>|null>} [options.levels] how long each model can think, as the agent's program says
    * @param {(agent: object) => string|null|undefined} [options.ownLevel] what the person set for that program: null for nothing, undefined when it is not known
+   * @param {{ key: import('./own-key.mjs').OwnKey, folder: string, get: (options: { onProgress: (part: number) => void }) => Promise<void> }} [options.keyed] for an agent that is paid by the person's own key: that key, the folder of its program, and what gets the program
    * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
    * @param {(about: object) => Promise<{ ok: boolean, output: string }>} [options.tryOut] the check of a graphic that was made elsewhere
    * @param {(about: object) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now
@@ -177,16 +191,17 @@ export class Workbench {
         const autoMissing = auto && !(this.#about(one.id).auto && (talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? '')));
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
-        const { needs, unknown, during, company, uses, credit, ways = [] } = this.#about(one.id);
-        return { ...one, needs, unknown, during, company, uses, credit, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id] ? this.#ranked(one.id).map(({ value, name, old }) => ({ value, name, ...(old && { old }) })) : null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
+        const { needs, unknown, during, company, uses, credit, ownKey, ways = [] } = this.#about(one.id);
+        return { ...one, needs, unknown, during, company, uses, credit, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, ...(ownKey ? { key: { ...this.keyed?.key.about, limit: this.#limit, limits: LIMITS }, getting: this.#getting, pays: pays && 'key' } : { pays }), asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id] ? this.#ranked(one.id).map(({ value, name, old }) => ({ value, name, ...(old && { old }) })) : null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
       // The person has to choose who goes on, and `name` is the agent that this project worked with. With `cut` there are
       // messages that it did not answer.
-      choose: open && !this.#agent && this.#left ? this.#formerOf(open) : null,
+      choose: open && this.#mustChoose() ? this.#formerOf(open) : null,
       former: FORMER,
       // Several agents can make the versions of one message.
       by: works ? talk.by : null,
+      cost: open ? costOf(talk.costs) : null,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
@@ -324,14 +339,14 @@ export class Workbench {
     let late = false;
     const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
     await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, get = '', version, file = null, note = null, hasKey = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, get = '', version, file = null, note = null, hasKey = false, starting = false, part = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#listLevels(agent, file, version);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, starting } });
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, get, starting, part } });
       if (late) { show(); this.#takeFound(); }
     })).finally(() => clearTimeout(soon));
     show();
@@ -366,13 +381,27 @@ export class Workbench {
     const own = open && (this.#picked.get(open.project.id) ?? this.#workedWith(open));
     // Its chat alone can tell it.
     if (own && !this.#about(own)) this.#left = true;
-    if (!this.#left) return this.#agentOf(open?.project) ?? otherwise();
+    // An update of Creator can need a newer Claude, which the person gets with a press. Until then no other company gets
+    // this project's messages without a word.
+    this.#lacks = Boolean(own && this.#about(own)?.ownKey && this.#agents.some(({ id, part }) => id === own && part));
+    if (this.#lacks) return null;
+    if (!this.#left) {
+      const id = this.#agentOf(open?.project) ?? otherwise();
+      // Another one worked here, and this one bills each message.
+      return own && own !== id && this.#about(id)?.ownKey ? null : id;
+    }
     const id = own ?? this.#choices.instead;
     return id && this.#about(id) ? id : null;
   }
 
+  /** One that bills each message is never taken without a word, so with no other one there the person chooses it. */
+  #mustChoose() { return !this.#agent && (this.#left || (this.#lacks && this.#agents.some(({ problem }) => !problem)) || this.#agents.some(({ id, problem }) => !problem && this.#about(id).ownKey && this.#pays(id))); }
+
+  /** The one that goes on where no project says which. None that bills each message. */
+  #goesOn() { return this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem && !this.#about(agent.id).ownKey)?.id ?? null; }
+
   #takeFound() {
-    this.#take(this.#agentFor(this.#open, () => this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null));
+    this.#take(this.#agentFor(this.#open, () => this.#goesOn()));
     this.#takeSignedIn();
     this.onChange();
   }
@@ -385,7 +414,7 @@ export class Workbench {
 
   async #askSignedIn(agent, file) {
     const signing = this.#signing?.id === agent.id ? this.#signing : null;
-    const known = await this.signedIn?.(agent, file, !signing && this.#pays(agent.id) === 'key') ?? null;
+    const known = agent.ownKey ? (this.#pays(agent.id) ? 'key' : false) : await this.signedIn?.(agent, file, !signing && this.#pays(agent.id) === 'key') ?? null;
     if (known !== null) this.#knowSignedIn(agent.id, known);
     // Its sign-in was opened here and changed: that is the person's choice.
     if (signing && known === signing.is && ![null, known].includes(await signing.was) && signing === this.#signing) await this.#choose({ pays: { ...this.#choices.pays, [agent.id]: known === 'key' ? 'api_key' : 'account' } });
@@ -424,7 +453,7 @@ export class Workbench {
   #takeSignedIn(just) {
     const { project, talk, jobs, sending } = this.#open ?? {};
     if (this.#left || this.#signedIn[this.#agent] !== false || !['account', undefined].includes(this.#pays(this.#agent)) || project?.agent || talk?.entries.length || jobs || sending) return;
-    const other = just ?? this.#agents.find((one) => !one.problem && this.#signedIn[one.id])?.id;
+    const other = just ?? this.#agents.find((one) => !one.problem && this.#signedIn[one.id] && !this.#about(one.id).ownKey)?.id;
     if (other) this.#take(other);
   }
 
@@ -480,6 +509,7 @@ export class Workbench {
 
   /** What the person chose for an agent. The key on this computer counts only while it is there. */
   #pays(id) {
+    if (this.#about(id)?.ownKey) return this.keyed?.key.mark ? `own ${this.keyed.key.mark}` : undefined;
     const pays = this.#choices.pays[id];
     return pays === 'key' && !this.#agents.find((one) => one.id === id)?.hasKey ? undefined : pays;
   }
@@ -495,6 +525,62 @@ export class Workbench {
     this.#restart();
     const { file = null } = await this.look(agent).catch(() => ({}));
     await this.#askSignedIn(agent, file);
+  }
+
+  /** What one message to an agent may cost that is paid by the person's own key, in US dollars. */
+  get #limit() { return LIMITS.includes(this.#choices.limit) ? this.#choices.limit : LIMITS[1]; }
+  async setLimit(dollars) { if (LIMITS.includes(dollars)) await this.#choose({ limit: dollars }); }
+
+  /** What the person has to know once for each key, before it pays for the first message. */
+  #bills() {
+    const { mark } = this.keyed.key;
+    return this.#choices.billed === mark ? null : { text: BILLED, yes: 'Use my key', accept: () => this.#choose({ billed: mark }) };
+  }
+
+  /** @returns {Promise<string|null>} what the person should know about it, or null */
+  async saveKey(text) {
+    const { key } = this.keyed;
+    const [was, mark] = [key.secret, key.mark];
+    const unsure = await key.save(text);
+    if (mark !== key.mark) await this.#keyGone(was);
+    // With no other one here, this press says who is meant.
+    const own = this.agents.find(({ ownKey }) => ownKey)?.id;
+    if (!this.#agent && !this.#left && this.#usable(own)) this.#take(own);
+    return unsure;
+  }
+
+  /** What works with it stops at once. */
+  async removeKey() {
+    const { key } = this.keyed;
+    const was = key.secret;
+    try { key.remove(); } finally { await this.#keyGone(was); }
+  }
+
+  async #keyGone(was) {
+    const those = this.agents.filter(({ ownKey }) => ownKey);
+    for (const { id } of those) this.#knowSignedIn(id, this.#pays(id) ? 'key' : false);
+    await Promise.all([...this.#alive.values()].flatMap(({ talk }) => those.map(({ id }) => talk.cutOff(id))));
+    wipeKey(this.keyed.folder, was);
+    this.onChange();
+  }
+
+  /** Gets the program of such an agent. */
+  async getProgram() {
+    if (this.#getting !== null) return;
+    this.#getting = 0;
+    this.onChange();
+    try {
+      await this.keyed.get({ onProgress: (part) => {
+        const now = Math.floor(part * 100) / 100;
+        if (now === this.#getting) return;
+        this.#getting = now;
+        this.onChange();
+      } });
+    } finally {
+      this.#getting = null;
+      this.onChange();
+    }
+    await this.findAgents();
   }
 
   #restart() { for (const { talk } of this.#alive.values()) talk.restart(); }
@@ -632,6 +718,8 @@ export class Workbench {
     else if (running || project.sessions?.[agent.id]) value = past ?? (used && this.#levelFrom(agent, model));
     // A new conversation. One that the person chose or set and that this model does not have leaves it to the agent.
     else if (!chosen) value = own === undefined ? past : own && !offered(own) ? null : this.#levelFrom(agent, model);
+    // The program's word for its own level, which is none in the list.
+    if (value === 'default' && !offered(value)) value = null;
     value ??= null;
     const usual = this.#listed[agent.id]?.all?.[model]?.usual;
     return {
@@ -800,7 +888,7 @@ export class Workbench {
       history,
       file: this.#chatOf(id),
       unkept: unkept?.entries,
-      connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
+      connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id), ...(options.agent.ownKey && { own: this.keyed }) }),
       brought: (agent) => this.#brought(project, agent),
       serves: (agent, model) => (this.#isOwnService(agent, model) && !project.agreed?.includes(`${agent.id} service`) ? { accept: () => this.#agreeToService(project, agent) } : null),
       undecided: ({ id }) => {
@@ -809,6 +897,10 @@ export class Workbench {
         return !hasKey && this.#choices.pays[id] === 'key' ? 'gone' : hasKey && !this.#pays(id);
       },
       pays: ({ id }) => this.#pays(id),
+      bills: () => this.#bills(),
+      limit: () => this.#limit,
+      costs: project.costs,
+      onCost: (costs) => void this.rememberFor(id, { costs }).catch(() => { /* kept with the next message */ }),
       choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
       validate: (_folder, graphic) => this.#check(open, graphic),
       known: () => this.#knownOf(open),
@@ -845,13 +937,21 @@ export class Workbench {
   #show(open) {
     this.#open = open;
     this.own.enter(open.project.id);
-    this.#take(this.#agentFor(open, () => this.#agent));
+    // The project before this one can have had none.
+    const none = !this.#agent;
+    this.#take(this.#agentFor(open, () => this.#agent ?? this.#goesOn()));
+    if (none) this.#takeSignedIn();
     this.onChange();
   }
 
   #leaveOwn() {
     if (this.#open) this.own.leave(this.#open.project.id);
     this.#open = null;
+    this.#lacks = false;
+    if (!this.#agent && !this.#left) {
+      this.#take(this.#goesOn());
+      this.#takeSignedIn();
+    }
     this.#notice = null;
     this.onChange();
   }
@@ -1016,7 +1116,7 @@ export class Workbench {
 
   /** Nothing goes to an agent that nobody chose, or that Creator does not have any more. */
   #mustKnow(agent, versions) {
-    if (this.#left && !this.#about(agent)) throw new Error('Choose an agent first.');
+    if (!this.#about(agent) && this.#mustChoose()) throw new Error('Choose an agent first.');
     const gone = Array.isArray(versions) && versions.find((one) => !this.#about(one.agent));
     if (gone) throw new Error(FORMER[gone.agent] ? `One version was for ${FORMER[gone.agent]}, which Creator does not work with. Take the message back and choose again.` : 'One of the agents cannot be used yet.');
   }

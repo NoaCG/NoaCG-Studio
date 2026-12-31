@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell } from 'electron';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -13,7 +13,9 @@ import { saveAll } from '../src/closing.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
+import { KEYS_PAGE, OwnKey, SPENT_PAGE } from '../src/own-key.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
+import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
@@ -207,6 +209,10 @@ export async function start(options = {}) {
   });
   // Someone who signed in to an agent comes back to the window.
   window.on('focus', () => { notices.seen(); void bench.askAgain().catch(() => {}); });
+  keepPartsIn(path.join(data, 'parts'));
+  // On Linux without a keyring the words that it encrypts with are known to everybody.
+  const able = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
+  const key = new OwnKey({ file: path.join(data, 'claude-key'), fetch, crypt: { able, encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) } });
   const bench = new Workbench({
     data,
     documents: path.join(options.trial ? data : app.getPath('documents'), 'NoaCG Creator'),
@@ -216,7 +222,8 @@ export async function start(options = {}) {
     signIn,
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null, agent).env),
     levels: (agent, file) => readLevels(agent, file),
-    ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : undefined),
+    ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : agent.ownKey ? null : undefined),
+    keyed: { key, folder: path.join(data, 'claude'), get: (how) => getPart({ fetch, ...how }) },
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     tryOut: async (graphic) => { const { ok, output } = await templates.tryOut(graphic); return { ok, output }; },
     picture: (graphic) => templates.picture(graphic),
@@ -320,6 +327,12 @@ export async function start(options = {}) {
     model: (value) => bench.pickModel(String(value)),
     level: (value) => bench.pickLevel(String(value)),
     fresh: async () => { await bench.newChat(); return true; },
+    savekey: (text) => bench.saveKey(String(text)),
+    removekey: () => bench.removeKey(),
+    keylimit: (dollars) => bench.setLimit(Number(dollars)),
+    getprogram: () => bench.getProgram(),
+    keypage: () => shell.openExternal(KEYS_PAGE),
+    spentpage: () => shell.openExternal(SPENT_PAGE),
     signin: (id, way = 0) => bench.signInTo(id && String(id), Number(way)),
     renameproject: (id, name) => bench.renameProject(String(id), String(name)),
     removeproject: (id) => bench.removeProject(String(id)),
