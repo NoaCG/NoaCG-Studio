@@ -134,10 +134,12 @@ test('a question goes with an Out of its graphic or an All out, not with another
   t.asked.now.yes();
   assert.deepEqual(t.calls.map((c) => c.verb), ['out']);
   assert.equal(t.line.shown, 'Bug cue: its graphic still waits for the last press.');
-  t.phone.play('b1');
-  t.page.cues = [];
-  t.asked.now?.yes();
-  assert.deepEqual(t.calls.map((c) => c.verb), ['out']);
+  const gone = rig({ airKnown: false, airLate: 1 });
+  gone.phone.play('b1');
+  gone.page.cues = [];
+  gone.asked.now.yes();
+  assert.deepEqual(gone.calls, []);
+  assert.equal(gone.line.shown, 'Play: it can no longer be played from here.');
 });
 
 test('a yes while the wait has begun anew still sends; a locked phone is not asked', () => {
