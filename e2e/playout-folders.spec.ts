@@ -2731,10 +2731,10 @@ const TOGETHER_MEDIA = [
   { name: 'BED', mediaKind: 'audio', frames: 500, fps: 25 },
 ];
 /** Hold BED's take on its way to the server until the returned function is called. */
-function holdBed(fake: Awaited<ReturnType<typeof fakeBridge>>): () => void {
+function holdBed(fake: Awaited<ReturnType<typeof fakeBridge>>, verb: 'take' | 'out' = 'take'): () => void {
   let release: () => void = () => {};
   const held = new Promise<void>((r) => (release = r));
-  fake.gate = (a) => (a.verb === 'take' && a.slot.layer === 5 ? held : undefined);
+  fake.gate = (a) => (a.verb === verb && a.slot.layer === 5 ? held : undefined);
   return () => release();
 }
 
@@ -2813,6 +2813,32 @@ test('All together with no Bridge set up: a folder with a server cue waits with 
   await expect(page.getByTestId('verb-out-all')).toBeEnabled();
   await page.keyboard.press('0');
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
+});
+
+test('Out on a folder takes its graphics off at once, and a graphic taken again while a clip is slow to go stays (#4934)', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  await production(page, TOGETHER_MEDIA, {
+    graphics: [{ name: 'Strap' }],
+    folders: [{ labels: ['VT', 'BED', 'Strap'], name: 'Opening', mode: 'together' }],
+  });
+  await holdFolder(page, 'Opening');
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  await page.keyboard.press(' ');
+  const up = cue(page, 'Strap').getByTestId('cue-up-here');
+  await expect(up).toBeVisible();
+  const release = holdBed(fake, 'out');
+  await page.keyboard.press('0');
+  await expect(up).toHaveCount(0);
+  await expect(cue(page, 'BED')).toContainText('ON AIR');
+  await selectCue(page, 'Strap');
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(up).toBeVisible();
+  release();
+  await expect(cue(page, 'BED')).not.toContainText('ON AIR');
+  await expect(page.getByTestId('production-note')).toHaveText('✓ Out: Opening');
+  await expect(up).toBeVisible();
 });
 
 test("Out on a folder uses each clip's own fade out; All out cuts, as it always did", async ({ page }) => {

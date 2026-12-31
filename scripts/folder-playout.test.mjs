@@ -1164,7 +1164,7 @@ test('a step off a clip somebody else has replaced goes on to the next cue; one 
   assert.deepEqual(await step({ ok: false, note: 'refused', accepted: [] }), { went: false, notes: ['refused'] });
 });
 
-test('Out takes every server cue of the folder off, one after another, then its graphics in one send, and moves liveCue only after the answer', async () => {
+test('Out takes every server cue of the folder off, one after another, its graphics at the press in one send (#4934), and moves liveCue only after the answer', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
   r.up('vt', 'vt');
   r.up('bed', 'bed');
@@ -1175,13 +1175,12 @@ test('Out takes every server cue of the folder off, one after another, then its 
   assert.deepEqual(r.folders().folderSteps, { A: null });
   assert.deepEqual(r.folders().takeMisses, { elsewhere: 'y' });
   await settle();
-  assert.deepEqual(r.log, ['server out vt "Out of VT"']);
+  // Only STRAP is this folder's graphic on air (BUG's layer holds another cue).
+  assert.deepEqual(r.log, ['send Out Hairline', 'server out vt "Out of VT"']);
   r.answer('out vt', { ok: false, note: 'VT did not go off.', accepted: [] });
   await settle();
   r.answer('out bed');
   await settle();
-  // Only STRAP is this folder's graphic on air (BUG's layer holds another cue).
-  assert.equal(r.log.at(-1), 'send Out Hairline');
   assert.ok(!r.log.includes('fold liveCue'), 'liveCue does not move before the answer');
   r.answer('send Out', { ...SENT, pressedAgain: ['Hairline'] });
   await done;
@@ -2280,7 +2279,7 @@ test('#4878: a folder\'s Out and a step\'s Outs name their cues, and the step\'s
   await r.fp.step(MANUAL);
   assert.deepEqual(said.splice(0), [[['g1'], 1], ['g2', 1]]);
   await r.fp.out(MANUAL);
-  assert.deepEqual(said, [[manualCues.filter((c) => c.folderId === MANUAL.id).map((c) => c.id), undefined]]);
+  assert.deepEqual(said, [[manualCues.filter((c) => c.folderId === MANUAL.id).map((c) => c.id), 2]]);
 });
 
 test('#4878: an All-together folder gives its members the number of its press, and says nothing of one a later press took the place of', async () => {
@@ -2508,4 +2507,69 @@ test('#5078: an Out replaced by a second one, or whose graphic All out cleared, 
       assert.equal(r.notes.at(-1), '✓ Out: Opening');
     }
   }
+});
+
+// ── A late Out of a folder leaves a graphic taken since on air (#4934, evidence/fix-4934.md) ──────
+
+test('#4934: a folder\'s Out sends its graphics\' Outs before any clip answers, so a Take made meanwhile, here or elsewhere, stays', async () => {
+  for (const clip of [undefined, { ok: false, note: 'VT did not go off.', accepted: [] }]) {
+    for (const [again, by] of [['strap', 'here'], ['strap', 'another screen'], ['strap2', 'here']]) {
+      const cues = [cue('vt', 'vt', 'A'), cue('bed', 'bed', 'A'), graphic('strap', 'A'), { ...graphic('strap', 'A'), id: 'strap2', label: 'STRAP 2' }];
+      const r = folderRig({ folders: [TOGETHER], cues });
+      r.up('vt', 'vt');
+      r.up('bed', 'bed');
+      r.live({ Hairline: 'strap' });
+      r.hold();
+      const done = r.fp.out(TOGETHER);
+      assert.deepEqual(sends(r), ['send Out Hairline']);
+      r.answer('send Out Hairline');
+      await quiet();
+      if (by === 'here') {
+        void r.page.takeGraphic(cues.find((c) => c.id === again), 'Again');
+        r.answer('Again');
+      } else r.live({ Hairline: again });
+      await quiet();
+      r.answer('out vt', clip);
+      await quiet();
+      r.answer('out bed');
+      await done;
+      assert.deepEqual([sends(r), r.liveCue()], [['send Out Hairline'], { Hairline: again }], `${again} ${by}`);
+      assert.equal(r.notes.at(-1), clip ? 'Out: Opening did not take all of it off. VT did not go off.' : '✓ Out: Opening');
+    }
+  }
+});
+
+test('#4934: a graphic the page learns of only while the clips answer goes off, and a failed Out of a graphic is said after the clips\'', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  r.up('vt', 'vt');
+  r.live({ Bug: 'bug' });
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  r.answer('send Out Bug', { ok: false, note: 'BUG is still on.' });
+  await quiet();
+  r.live({ Hairline: 'strap' });
+  r.answer('out vt', { ok: false, note: 'VT did not go off.', accepted: [] });
+  await quiet();
+  assert.deepEqual(sends(r), ['send Out Bug', 'send Out Hairline']);
+  r.answer('send Out Hairline');
+  await done;
+  assert.equal(r.notes.at(-1), 'Out: Opening did not take all of it off. VT did not go off. BUG is still on.');
+});
+
+test('#4934: in a folder that can have members waiting each graphic still gets one Out, and the other pages hear the end', async () => {
+  const w = twoPages({ cues: [cue('vt', 'vt', 'A'), ...LATE] });
+  const strap = () => takeCueItems({ id: 'strap', graphic: 'Hairline', values: {} });
+  w.a.r.up('vt', 'vt');
+  w.server.commit(w.a, strap());
+  w.a.r.hold();
+  const done = w.a.r.fp.out(TOGETHER);
+  await quiet();
+  assert.equal(w.server.on.Hairline, null, 'off before the clip answers');
+  w.server.commit(w.b, strap());
+  w.a.r.answer('out vt');
+  await done;
+  await quiet();
+  assert.equal(w.server.on.Hairline, 'strap', 'the other page took it again');
+  const stops = w.server.rows.filter((row) => row.msg.t === 'stop').map((row) => [row.graphic, row.msg.ends?.of, !!row.msg.ends?.idle]);
+  assert.deepEqual(stops.sort(), [['Bug', 'A', true], ['Hairline', 'A', false]]);
 });
