@@ -72,8 +72,6 @@ test('the cues of a graphic for the screen, and what each puts on the picture', 
 
 test('one title for two graphics is told, and versions of one graphic are not two', () => {
   assert.deepEqual(doubles([{ title: 'Name' }, { title: 'Name ' }, { title: 'Title' }]), ['Name']);
-  assert.deepEqual(doubles([{ title: 'Name', set: 'one' }, { title: 'Name', set: 'one' }]), []);
-  assert.deepEqual(doubles([{ title: 'Name', set: 'one' }, { title: 'Name', set: 'one' }, { title: 'Name' }]), ['Name']);
 });
 
 test('the finished shows have no fault, and their equipment and clip are read', () => {

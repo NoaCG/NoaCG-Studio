@@ -4,7 +4,7 @@
 const NAMED = /^(.+)-version-(\d{1,2})$/;
 
 /** How an agent makes them, so that the window knows them again. */
-export const HOW = 'Make each version a complete graphic, in folders beside each other named "<name>-version-1", "<name>-version-2" and so on. For versions of a graphic that is there, <name> is its folder, and that graphic stays as it is. All get the same title, the same fields and the same texts. Each is a design idea of its own, with another composition, other shapes, type and motion, not one design in other colors. The window calls them Version 1, Version 2 and so on, and has a button that keeps one and removes the others. Say in one short line for each what is special about it.';
+export const HOW = 'Make each version a complete graphic, in folders beside each other named "<name>-version-1", "<name>-version-2" and so on. For versions of a graphic that is there, <name> is its folder, and that graphic stays as it is. All get the same title, the same fields and the same texts. Each is a design idea of its own, with another composition, other shapes, type and motion, not one design in other colors. The window calls them Version 1, Version 2 and so on, and gives those with the same title a number. Say in one short line for each what is special about it.';
 
 /** Goes with a message that is sent with "three versions" on. */
 export const NOTE = `From Creator: the person wants three versions of this to choose from. ${HOW}`;
@@ -15,7 +15,34 @@ export const NOTE = `From Creator: the person wants three versions of this to ch
 export function noteFor(numbers, base) {
   if (numbers.length === 3) return NOTE;
   const mine = numbers.length > 1 ? `versions ${numbers.join(' and ')}` : `version ${numbers[0]}`;
-  return `From Creator: the person wants three versions of this to choose from, and several agents make them, one after the other. Make only ${mine}. ${HOW}${base ? ` An earlier version is there already: <name> is "${base}". Take over its title, its fields and its texts, leave its files as they are, and make a design of your own.` : ''} Decide open points yourself instead of asking, because the next agent begins when you are done.`;
+  return `From Creator: the person wants three versions of this to choose from, and several agents make them, one after the other. Make only ${mine}. ${HOW}${base ? ` Another version is there already: <name> is "${base}". Take over its title, its fields and its texts, leave its files as they are, and make a design of your own. What stands in ${numbers.length > 1 ? 'the folders of your versions' : 'the folder of your version'} already is unfinished: make it whole.` : ''} Decide open points of the design yourself instead of asking, because the next agent begins when you are done.`;
+}
+
+/** The folder of one version. */
+export const nameFor = (base, number) => `${base}-version-${number}`;
+
+/** New versions that have the title of another one in their set, each with a title of its own. A title that was there
+ *  before stays, and of the new ones the lowest number keeps it: a cue of the running order means that one.
+ *  @param {{ name: string, title: string }[]} graphics all of them
+ *  @param {string[]} fresh the folders that are new @param {string[]} [taken] more names that mean something already
+ *  @returns {Map<string, string>} by folder */
+export function titlesApart(graphics, fresh, taken = []) {
+  const plain = (title) => title.trim().toLowerCase();
+  const sets = versionsOf(graphics.map(({ name }) => name));
+  const titles = new Map(graphics.map(({ name, title }) => [name, title]));
+  const used = new Set([...graphics.map(({ title }) => title), ...taken].map(plain));
+  const found = new Map();
+  for (const name of fresh.filter((one) => sets.get(one)?.number).sort((a, b) => sets.get(a).number - sets.get(b).number)) {
+    const { number, all } = sets.get(name);
+    const title = titles.get(name);
+    const twin = all.some((other) => other !== name && titles.has(other) && plain(found.get(other) ?? titles.get(other)) === plain(title) && (!fresh.includes(other) || sets.get(other).number < number));
+    if (!twin) continue;
+    let n = number;
+    while (used.has(plain(`${title} ${n}`))) n += 1;
+    found.set(name, `${title} ${n}`);
+    used.add(plain(`${title} ${n}`));
+  }
+  return found;
 }
 
 /** The name that a version shares with the others, or undefined for another graphic. */

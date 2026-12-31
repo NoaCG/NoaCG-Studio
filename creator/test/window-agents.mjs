@@ -137,15 +137,17 @@ async function whole() {
   const made = (await view()).graphics.filter((one) => one.version);
   note(`- Versions: ${made.map((one) => `${one.name} "${one.title}"`).join(', ') || 'none'}`);
   for (const { version } of made) {
-    await window.click(`#strip .set button:nth-of-type(${version.all.indexOf(made.find((one) => one.version.number === version.number).name) + 1})`);
+    await window.click(`#strip .set button:has-text("Version ${version.number}")`);
     await wait(4);
     note(`  picture: ${await see(`version ${version.number}`)}`);
   }
   if (made.length > 1) {
-    await window.click('#strip .set button:nth-of-type(2)');
-    await window.click('#strip .choose');
+    await window.click('#strip .set button:has-text("Version 2")');
+    await window.click('#which');
+    await window.click('#onlythis');
+    await window.click('#sureyes');
     await wait(8);
-    note(`- After "Use this one" at the second: ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('one version kept')})`);
+    note(`- After "Keep only this version" at the second: ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('one version kept')})`);
     await say('a change of the kept one', 'Make the player name a little larger.', { minutes: 10 });
     await say('upright', '', { press: async () => { await window.click('#which'); await window.click('#upright'); } });
     note(`- Sizes: ${(await view()).graphics.map((one) => `${one.name} ${one.width}x${one.height}`).join(', ')}`);

@@ -46,10 +46,15 @@ export const AGENTS = {
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
     levels: ['debug', 'models', '--bundled'],
     // For a person who set no level anywhere: at a low one a scoreboard's Undo was wrong, and nobody saw its period change.
-    begins: 'medium',
+    // Only tried with that model. The others begin with their own.
+    begins: { level: 'medium', models: /\bastra\b/i },
+    suggests: /\bastra\b/i,
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
+    // In the mode that asks, its program tells the model that it can only read files, and one took that for the end. An
+    // edit works all the same, and a command that writes brings the question (tried with 0.179.0).
+    whenAsking: 'From Creator: you can make and change files in this project, also where your session says that it only permits reading. Edit them with apply_patch, and use the noacg tool: both work here. For a command that has to write, ask for the permission with the parameter of that command, and the person gets the question. Do not stop because of read-only access.',
     brief: 'Asks before some steps.',
     asks: 'makes graphics, searches the web and runs protected commands without asking. It asks before a command goes outside that protection.',
     unprotected: 'Codex keeps its commands in a sandbox, which holds them back from the rest of your computer. A command that you allow runs outside it, and can do anything your account can.',
@@ -62,6 +67,7 @@ export const AGENTS = {
     minVersion: '1.5.0',
     mode: 'default',
     auto: 'auto',
+    suggests: /\bneon\b/i,
     // The last one makes it bill a Google Cloud project.
     keys: /^(GEMINI_|GOOGLE_|AGY_ADC_AUTH$)/i,
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).

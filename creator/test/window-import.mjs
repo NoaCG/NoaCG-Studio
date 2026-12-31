@@ -124,6 +124,9 @@ async function goesOut(button, how, name = 'out.zip') {
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
   await window.waitForSelector(`#saved:has-text("Saved as ${name}")`);
+  await app.evaluate(({ shell }) => { shell.showItemInFolder = (at) => { globalThis.showed = at; }; });
+  await window.click('#saved button:has-text("Show in folder")');
+  await until(() => app.evaluate(() => globalThis.showed), file);
   await window.keyboard.press('Escape');
   return fs.readFileSync(file);
 }
@@ -182,6 +185,8 @@ async function straps() {
   const bytes = await drop('Harbour pack.zip', STRAP);
   await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Harbour strap');
   await window.waitForSelector('#notice:has-text("Not taken from Harbour pack.zip: harbour/CLAUDE.md")');
+  await window.click('#notice [aria-label="Close"]');
+  await until(() => window.isVisible('#notice'), false);
   // It plays by itself, as every graphic does here.
   await until(() => onPicture('#f0').innerText(), 'Maya Lindqvist');
   await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
@@ -537,6 +542,23 @@ async function mixed() {
   await window.click('#studioplan button:has-text("Sign in")');
   await window.waitForSelector('#studioplan:has-text("Not added, because they were made elsewhere: “Harbour strap” and “Tide board”")');
   await see('8 Add to Playout');
+  // What can be done with those instead: a message that the person sends, or the file.
+  const way = (text) => window.locator(`#studioplan button:text-is("${text}")`);
+  assert.equal(await way('Save the file').count(), 0, 'not for one that is not on the picture');
+  await way('Make them anew').click();
+  await until(() => window.isVisible('#studio'), false);
+  assert.match(await window.inputValue('#message'), /^Make a new NoaCG graphic for each of “Harbour strap” \(folder "harbour-strap"\) and “Tide board” \(folder "[^"]+"\), with the same look, movement and fields\. Leave the old ones as they are\.$/);
+  await window.fill('#message', '');
+  await window.click('#strip button:has-text("Harbour strap")');
+  await window.click('#tostudio');
+  await window.click('#to-studio');
+  await way('Save the file').click();
+  await until(() => window.isVisible('#asitcame'), true);
+  await window.keyboard.press('Escape');
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Strap"):not(:has-text("Harbour"))');
+  await window.click('#tostudio');
+  await window.click('#to-studio');
   await window.fill('#production', 'Tonight');
   await window.press('#production', 'Enter');
   await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');

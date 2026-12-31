@@ -57,6 +57,8 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
+| `src/tune.mjs` | The values that Tune changes, and the way back to how a graphic was made |
+| `app/ui/tune.mjs`, `app/ui/alike.mjs` | Tune in the window: which values stand there at once, and colors that are nearly the same as one choice |
 | `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
 | `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |

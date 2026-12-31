@@ -13,7 +13,6 @@ import { behind, doubles, fault, isOnly, makeTheRest, labelsOf, missing, moved, 
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { aboutLayers, layersFor, staying, stayingNow } from '../src/layers.mjs';
-import { versionsOf } from '../src/versions.mjs';
 import { makeZip } from '../src/zips.mjs';
 import { cutShort, lastOn } from './ui/ends.mjs';
 import { inLibrary, inLibraryNow, lastFor, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
@@ -51,13 +50,14 @@ const holds = (name, upright) => ({ ...nothing, error: `“${seen(name)}” hold
  * @param {(name: string) => Promise<string | null>} parts.where asks for the place of a file to write
  * @param {() => Promise<string | null>} [parts.sound] asks for a sound file
  * @param {(text: string) => void} [parts.copy] puts text on the clipboard
+ * @param {(file: string) => void} [parts.reveal] shows a file in its folder
  * @param {(graphic: string) => Promise<{ data: object, presses: string[] } | null>} [parts.shown] what is on the picture now
  * @param {Studio} [parts.studio]
  * @param {typeof noacg} [parts.command]
  * @param {typeof makeStinger} [parts.draw]
  * @param {typeof makeZip} [parts.zip]
  */
-export function studioActions({ bench, scratch, onChange, open: openPage, where, sound = async () => null, copy = () => {}, shown = async () => null, studio = new Studio({ scratch }), command = noacg, draw = makeStinger, zip = makeZip }) {
+export function studioActions({ bench, scratch, onChange, open: openPage, where, sound = async () => null, copy = () => {}, reveal = () => {}, shown = async () => null, studio = new Studio({ scratch }), command = noacg, draw = makeStinger, zip = makeZip }) {
   /** What the installed `noacg` can do: say what a save would do, write for SPX, and make stingers. A button for the rest is not there. */
   let able = false;
   let spx = false;
@@ -97,21 +97,17 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
 
   /** The names that several graphics have. */
-  const twice = () => {
-    const own = ours(bench.graphics);
-    const sets = versionsOf(own.map(({ name }) => name));
-    return doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
-  };
+  const twice = () => doubles(ours(bench.graphics));
   /** Whether the person chose some of those that could go. @param {boolean} [upright] left out where both shapes go */
   const isPart = (names, upright) => ours(bench.graphics).some((one) => (upright === undefined || isUpright(one) === upright) && !names.includes(one.name));
 
   /** What stands in the way of the whole project, or null. The whole file is looked at before anything of it is
    *  left out. */
   const inTheWay = (file, titles, chosen) => {
-    if (!file) return null;
     // Of those that stay here only the one counts that has the name of a chosen one: its cues would go along.
-    const two = twice().find((title) => chosen.some((name) => about(name).title.trim() === title));
-    if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
+    const two = twice().find((title) => chosen.filter((name) => about(name).title.trim() === title).length > (file ? 0 : 1));
+    if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so ${file ? 'the running order does not say which one it means' : 'nobody could tell them apart there'}. Rename one of them.` };
+    if (!file) return null;
     const wrong = fault(file, titles);
     return wrong && { ...nothing, error: seen(wrong.text), repair: `NoaCG Playout cannot use the running order. ${wrong.text} Repair it.` };
   };
@@ -423,13 +419,16 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...(told.repair && { repair: `NoaCG Playout cannot use the running order. ${told.repair} Repair it.` }),
     };
   };
+  const saved = new Map();
+  /** Keeps where a file went. @returns {string} its name */
+  const written = (file) => { saved.set(path.basename(file), file); return path.basename(file); };
   const write = async (name, graphics, args) => {
     const file = await where(name);
     if (!file) return false;
     // On a copy: the command also renews files of a package, and that would be a change without an undo.
     const result = await studio.onCopy(bench.project.folder, graphics, async (folders, beside) => command(await args(file, folders, beside)));
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
-    return path.basename(file);
+    return written(file);
   };
   /** Those of the chosen graphics that go into a file. The names come from the window. */
   const goInto = (names, upright) => {
@@ -483,7 +482,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         return { held: { ...held, unreadable: lost.map(({ title }) => seen(title)) } };
       }
       await replaceWhole(file, (name) => fs.writeFile(name, made.bytes));
-      return path.basename(file);
+      return written(file);
     } finally { making = null; onChange(); }
   };
   /** The layers of the graphics for a package, the same as in a new rundown. */
@@ -560,7 +559,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const [id, name] = panels.get(origin) ?? [];
         // One that was removed since, as a version that was not chosen, has no words.
         const gone = bench.project?.id === id && !bench.graphics.some((graphic) => graphic.name === name);
-        if (id && !gone && told?.byHand) bench.keepTyped(id, name, Object.fromEntries(Object.entries(told.byHand).map(([field, { value, was }]) => [field, { value: typeof value === 'string' ? unstarted(value) : value, was }])));
+        if (!id || gone || !told?.byHand) return;
+        const typed = Object.fromEntries(Object.entries(told.byHand).map(([field, { value, was }]) => [field, { value: typeof value === 'string' ? unstarted(value) : value, was }]));
+        bench.keepTyped(id, name, (id === bench.project?.id && bench.typedBy?.(name, told, typed)) || typed);
       },
       /** @param {boolean} [change] to another account. The one of now stays until the new one is there */
       signinstudio: async (change) => {
@@ -751,7 +752,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
           ));
           if (made.stopped) return null;
           if (!made.ok) return made;
-          return { saved: path.basename(file), setup: made.setup, notes: made.notes };
+          return { saved: written(file), setup: made.setup, notes: made.notes };
         } finally { drawing = null; onChange(); }
       },
       stopstinger: () => drawing?.stop.abort(),
@@ -797,8 +798,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const file = await where(name);
         if (!file) return false;
         await replaceWhole(file, (name) => fs.writeFile(name, bytes));
-        return path.basename(file);
+        return written(file);
       },
+      /** Shows a file that was written since the start where it lies. The page knows only its name. */
+      showsaved: (name) => { if (saved.has(String(name))) reveal(saved.get(String(name))); },
     },
   };
 }

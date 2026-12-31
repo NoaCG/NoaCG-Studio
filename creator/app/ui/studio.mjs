@@ -149,9 +149,24 @@ function drawAgainst(against, ask) {
   ];
 }
 
+const fromElsewhere = () => view.graphics.filter((one) => one.elsewhere && (!picks.choice() || picks.isChosen(one.name)));
 const madeElsewhere = (what = 'Not added') => {
-  const those = view.graphics.filter((one) => one.elsewhere && (!picks.choice() || picks.isChosen(one.name))).map(({ title }) => title);
+  const those = fromElsewhere().map(({ title }) => title);
   return those.length > 0 && line(`${what}, because ${those.length > 1 ? 'they were' : 'it was'} made elsewhere: ${named(those)}`, { class: 'dim' });
+};
+/** The same for Playout, with what the person can do instead. */
+const notForPlayout = () => {
+  const those = fromElsewhere();
+  if (!those.length) return [];
+  const [more, saves] = [those.length > 1, graphic?.elsewhere && those.includes(graphic)];
+  return [madeElsewhere(), line('NoaCG Playout takes graphics made with NoaCG.', { class: 'dim' }), row(
+    view.agent && action(more ? 'Make them anew' : 'Make it anew', () => {
+      by('studio').hidePopover();
+      const names = list(those.map(({ name, title }) => `“${title}” (folder ${JSON.stringify(name)})`));
+      draft(more ? `Make a new NoaCG graphic for each of ${names}, with the same look, movement and fields. Leave the old ones as they are.` : `Make a new NoaCG graphic with the same look, movement and fields as ${names}. Leave the old one as it is.`);
+    }, false),
+    saves && action('Save the file', () => openPlace('asitcame'), false),
+  )];
 };
 const nearlyFull = (storage) => Boolean(storage) && storage.used + storage.adds > 0.8 * storage.limit;
 
@@ -186,8 +201,7 @@ async function drawBefore() {
   const asks = question();
   if (!asks) return say();
   // The person's own graphics take both shapes.
-  if (!asks.graphics.length) return say(madeElsewhere(), row(Object.assign(action(NONE), { disabled: true })));
-  if (picks.twoVersions(going('studio'))) return say(line(VERSIONS));
+  if (!asks.graphics.length) return say(notForPlayout(), row(Object.assign(action(NONE), { disabled: true })));
   const told = await act('before', asks);
   if (mine !== asked) return;
   if (!told) return say();
@@ -200,7 +214,7 @@ async function drawBefore() {
   say(
     drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
-    madeElsewhere(),
+    notForPlayout(),
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
     drawStays(stays, drawBefore),
@@ -218,7 +232,7 @@ function drawLibrary({ id, library, typed = [], short, without: gone = [] }, cha
     changed && line(changed, { class: 'bad' }),
     drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
-    madeElsewhere(),
+    notForPlayout(),
     make('ul', {}, library.map(({ name, title, state, at, goes }) => make('li', { class: goes ? '' : 'dim' }, make('span', { title }, title), state === 'there' && make('small', {}, `Added on ${day(at)}`),
       !goes && action('Add again', () => look('add', undefined, undefined, [name]), false)))),
     library.filter(({ state }) => state === 'changed').map(({ title, before }) => line(`“${title}” comes as a new one. The older ${before === title ? 'version' : `“${before}”`} stays there too`)),
@@ -228,7 +242,7 @@ function drawLibrary({ id, library, typed = [], short, without: gone = [] }, cha
     row(id && action(counting('Add # to my graphics', library.filter(({ goes }) => goes).length), () => add(id, false))),
   );
 }
-const drawTyped = (typed) => line(`What you typed under the picture of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in NoaCG`);
+const drawTyped = (typed) => line(`What you typed in the fields of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in NoaCG`);
 
 /** The name of a new rundown is taken. */
 function drawThere({ id, name, team, published }) {
@@ -252,7 +266,6 @@ const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [],
 
 /** A button says how many it takes, when it is more than one. */
 const counting = (words, count) => words.replace(' #', count > 1 ? ` ${count}` : '');
-const VERSIONS = 'Choose one of the versions first.';
 const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** What Studio says to it, before anything there changes. */
@@ -281,7 +294,7 @@ function drawPlan(told, changed = told.changed) {
     changed && line(changed, { class: 'bad' }),
     drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
-    madeElsewhere(),
+    notForPlayout(),
     line(production.isNew ? 'A new rundown' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
     renamed.map(({ title, before }) => line(`“${title}” was added before as “${before}”. It would come as a new one`)),
     drawShow(show ?? { rows: plan.cues }, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
@@ -397,7 +410,7 @@ async function signOut() {
 async function opened() {
   const mine = asked += 1;
   forget();
-  if (!ours().length) return say(madeElsewhere());
+  if (!ours().length) return say(notForPlayout());
   say(line('One moment…', { class: 'now' }));
   const [account, went] = [act('account'), await act('wentlast', upright)];
   if (mine !== asked) return;
@@ -476,6 +489,7 @@ function drawRundowns({ rundowns, more, problem }) {
 /** The next time the panel opens where something went last. */
 const used = (place) => { if (view.place !== place) void act('place', place); };
 
+const savedAs = (file) => [line(`Saved as ${file}`), row(action('Show in folder', () => act('showsaved', file), false))];
 /** What the person reads below the button of a file. */
 const tell = (...lines) => by('saved').replaceChildren(...parts(lines));
 /** A file that was not written because of a graphic with a fault, until its place was open. */
@@ -499,7 +513,7 @@ const exported = async (place, ...what) => {
   }
   // The window says why, and nothing is on its way any more.
   if (!told) return void tell();
-  if (opens() === place) tell(told.stopped ? 'Stopped. No file was written.' : `Saved as ${told}`);
+  if (opens() === place) tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(told)));
   if (typeof told === 'string' && LAST.includes(place)) used(place);
 };
 /** The places that the panel opens at again. The others are about one graphic, and seldom the next thing too. */
@@ -587,9 +601,8 @@ function drawWhich() {
 function drawButtons() {
   for (const [place, words] of Object.entries({ spx: 'Save # for SPX', casparcg: 'Save # for CasparCG', ograf: 'Save # as OGraf', pack: 'Save the backup file' })) {
     const those = going(place);
-    const wrong = place === 'spx' && picks.twoVersions(those);
-    by(place).textContent = !those.length ? NONE : wrong ? VERSIONS.slice(0, -1) : counting(words, those.length);
-    by(place).disabled = !those.length || wrong || Boolean(view.making);
+    by(place).textContent = !those.length ? NONE : counting(words, those.length);
+    by(place).disabled = !those.length || Boolean(view.making);
     for (const zips of by('place').querySelectorAll(`[data-place=${place}] .zips`)) zips.hidden = those.length < 2;
   }
 }
@@ -652,7 +665,7 @@ function drawSting() {
   redraw(by('stingtold'), view.drawing ? [line(drawingNow(), { class: 'now' })] : [
     ...(now.errors ?? []).map((error) => line(error, { class: 'bad' })),
     now.repair && view.agent && make('div', { class: 'row' }, button('stingrepair', 'Let the agent repair it', repair, false)),
-    now.saved && line(`Saved as ${now.saved}`),
+    ...(now.saved ? [line(`Saved as ${now.saved}`), make('div', { class: 'row' }, button('stingshow', 'Show in folder', () => act('showsaved', now.saved), false))] : []),
     ...(now.setup ?? []).map((text) => line(text)),
     ...(now.notes ?? []).map((text) => line(text, { class: 'dim' })),
     now.setup?.length > 0 && make('div', { class: 'row' }, button('stingcopy', 'Copy the steps', async ({ target }) => { await act('copy', now.setup.join('\n')); target.textContent = 'Copied'; }, false)),

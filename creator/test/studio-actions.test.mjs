@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { nowShown, panelLook, showCue } from '../app/frames.mjs';
+import { nowShown, panelLook, showCue, wordsOf } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -676,7 +676,7 @@ test('two graphics with one name, or a row that cannot be used, stop it before a
   const one = set({ cues: [row('Goal')] }, { graphics: twice });
   assert.match((await one.actions.plan({ graphics: ['a'], where: { kind: 'new', name: 'News' } })).error, /Two graphics are called “Goal”/);
   const versions = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-version-1', title: 'Goal', width: 1080, height: 1920 }] });
-  assert.equal((await versions.actions.plan({ graphics: ['goal'], where: { kind: 'new', name: 'News' } })).id, 'a1', 'versions share theirs on purpose');
+  assert.match((await versions.actions.plan({ graphics: ['goal'], where: { kind: 'new', name: 'News' } })).error, /Two graphics are called “Goal”/, 'versions are graphics like all others');
   // One from elsewhere never goes along, so it is not mixed up with any other.
   const strange = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-2', title: 'Goal', elsewhere: { format: 'spx' } }], view: { cannot: [{ name: 'gone', why: 'x', elsewhere: true }] } });
   assert.equal((await strange.actions.plan({ graphics: ['goal'], where: { kind: 'new', name: 'News' } })).id, 'a1');
@@ -968,9 +968,48 @@ test('what a person typed in a panel is known from what a button made, and comes
   load({ ...now, name: 'Fay' }, { opened: 'two', fields: kept });
   assert.equal(JSON.parse(store[log]).data.name, 'Fay');
   assert.deepEqual(event('focusout', 'box', () => {}), {});
+  // An undo puts a typed word back into one box, and takes one out again. What a button made of another stays.
+  send({ score: '4' });
+  assert.equal(event('input', 'box', () => send({ clock: '9:00' })).clock.value, '9:00');
+  load({ ...now, name: 'Fay' }, { opened: 'two', put: { name: 1 }, fields: { name: { value: 'Ida', was: 'Fay' } } });
+  assert.deepEqual([JSON.parse(store[log]).data.name, JSON.parse(store[log]).data.score], ['Ida', '4']);
+  // What was typed in another box, and that Creator does not know of yet, stays as well.
+  assert.deepEqual(event('focusout', 'box', () => {}), { clock: { value: '9:00', was: '12:00' }, name: { value: 'Ida', was: 'Fay' } });
+  assert.deepEqual([said.at(-1).opened, said.at(-1).put], ['two', { name: 1 }]);
+  // Two boxes at once, also a number that the files hold as one.
+  load({ ...now, name: 'Fay' }, { opened: 'two', put: { name: 2, score: 1 }, fields: { score: { value: '3', was: 0 } } });
+  assert.deepEqual([JSON.parse(store[log]).data.name, JSON.parse(store[log]).data.score, JSON.parse(store[log]).data.clock], ['Fay', '3', '9:00']);
+  assert.deepEqual(Object.keys(event('focusout', 'box', () => {})).toSorted(), ['clock', 'score']);
+  event('input', 'box', () => send({ clock: '12:00', score: '0' }));
   // The same as in the files is nothing typed.
   assert.deepEqual(event('input', 'box', () => send({ name: 'Gus' })), { name: { value: 'Gus', was: 'Fay' } });
   assert.deepEqual(event('input', 'box', () => send({ name: 'Fay' })), {});
+});
+
+test('the bar on the picture begins with what the picture shows', () => {
+  const told = { data: { f0: 'Bo', f1: 'One\nTwo', f2: 3 }, typed: {} };
+  assert.deepEqual(wordsOf('#f0', 'Anna', told), { text: 'Bo', field: 'f0', over: { value: 'Bo' } });
+  assert.deepEqual(wordsOf('#f0', 'Bo', told), { text: 'Bo', field: 'f0' });
+  assert.deepEqual(wordsOf('#f2', '0', told), { text: '3', field: 'f2', over: { value: 3 } });
+  // Lines have no place in it, and what only a script writes has none either.
+  assert.equal(wordsOf('#f1', 'One', told).text, null);
+  assert.equal(wordsOf('#f1', 'One Two', told).text, null);
+  assert.deepEqual(wordsOf('#f0', null, told), { text: null });
+  assert.deepEqual(wordsOf('#f0 > b', 'Anna', told), { text: 'Anna' });
+  // A cue has its own words. What is typed in the box is not lost over them.
+  assert.deepEqual(wordsOf('#f0', 'Anna', { ...told, cue: { f0: 'Cy' } }), { text: null, field: 'f0', over: { value: 'Bo' } });
+  assert.deepEqual(wordsOf('#f0', 'Anna', { ...told, cue: { f0: 'Anna' } }), { text: 'Anna', field: 'f0', over: { value: 'Bo' } });
+  // A panel that loads again says nothing, and one from before a change says something old. Creator knows what is typed.
+  const files = { f0: 'Anna' };
+  const kept = { opened: 'one', put: { f0: 1 }, fields: { f0: { value: 'Ida', was: 'Anna' } }, files };
+  for (const old of [null, { ...told, files, opened: 'one' }, { ...told, files, opened: 'zero', put: { f0: 1 } }]) assert.equal(wordsOf('#f0', 'Anna', old, kept).text, 'Ida');
+  assert.equal(wordsOf('#f0', 'Anna', { ...told, files, opened: 'one', put: { f0: 1 } }, kept).text, 'Bo');
+  assert.deepEqual(wordsOf('#f0', 'Anna', null, { ...kept, fields: {} }), { text: 'Anna', field: 'f0' });
+  // The files changed since, and the panel still has their value of before. Nobody typed that one.
+  assert.deepEqual(wordsOf('#f0', 'Eve', { data: files, typed: {}, files, opened: 'one' }, { opened: 'one', put: {}, fields: {}, files: { f0: 'Eve' } }), { text: 'Eve', field: 'f0' });
+  assert.deepEqual(wordsOf('#f0', 'Eve', null, { ...kept, files: { f0: 'Eve' } }), { text: 'Eve', field: 'f0' });
+  // Lines of the files, before the panel is there.
+  assert.equal(wordsOf('#f0', 'One Two', null, { ...kept, files: { f0: 'One\nTwo' } }).text, null);
 });
 
 test('what was typed before the project was closed goes along to Studio, and the last words find their project', async () => {

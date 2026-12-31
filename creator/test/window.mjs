@@ -167,7 +167,6 @@ const away = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindo
 /** Three versions of one design with one press, and one of them is kept. */
 async function versions() {
   await window.keyboard.press('Escape');
-  const choose = window.locator('#strip .choose');
   await window.click('#versions');
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'true');
   // Each is made by the agent and model of the message, until another one is picked for it.
@@ -180,10 +179,9 @@ async function versions() {
   assert.equal(await window.isVisible('#three'), false);
   // The other two come first, each with its check.
   await window.waitForSelector('#strip .making:has-text("Version")', { timeout: 60_000 });
-  assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
   // Three checks, each as long as one may take elsewhere.
   await until(async () => (await view()).state, 'idle', 75);
-  await until(() => window.locator('#strip .set button').count(), 4);
+  await until(() => window.locator('#strip .set button[aria-pressed]').count(), 3);
   await window.waitForSelector('#talk .person:has-text("3 versions: "):has-text("Small"):has-text("A clock for the show")');
   await window.waitForSelector('#talk .done:has-text("Changed Version 1 and Version 3")');
   await window.waitForSelector('#talk .done:has-text("Changed Version 2")');
@@ -195,21 +193,21 @@ async function versions() {
   await window.click('#strip .set button:has-text("Version 2")');
   const color = () => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color);
   await until(color, 'rgb(30, 120, 200)');
-  // Only one of them can be on air at a time.
+  // They are graphics like all others, each with a title of its own.
+  assert.equal(new Set((await view()).graphics.filter(({ version }) => version).map(({ title }) => title)).size, 3);
   for (const at of [0, 1]) await window.locator('#strip .set .tick').nth(at).check();
-  await window.waitForSelector('#together[title="These are versions of one graphic"]:disabled');
+  await window.waitForSelector('#together:enabled');
   await see('6a versions');
   await window.click('#picknone');
-  // They are not put in a production before one is chosen.
-  await exportTo('studio');
-  await window.waitForSelector('#studioplan:has-text("Choose one of the versions first")');
-  await window.keyboard.press('Escape');
-  await choose.click();
+  // Keeping only one of them is asked about first.
+  await window.click('#which');
+  await window.click('#onlythis');
+  await window.waitForSelector('#sure:has-text("Keep only Version 2?")');
+  await window.click('#sureyes');
   await until(() => window.locator('#strip .set').count(), 0);
   await until(async () => (await view()).graphics.filter(({ name }) => name.startsWith('clock')).map(({ name }) => name).join(), 'clock');
   await until(color, 'rgb(30, 120, 200)');
   await until(() => window.textContent('#which').then((text) => text.length > 0), true);
-  await window.waitForSelector('#talk .done:has-text("Do the buttons work for you too?")');
   await see('6b chosen');
   // One step of undo brings all of them back.
   await window.click('#undo');
@@ -217,6 +215,81 @@ async function versions() {
   assert.equal(fs.existsSync(path.join(project, 'clock')), false);
   await window.click('#redo');
   await until(() => window.locator('#strip .set').count(), 0);
+}
+
+/** Back to how the graphic was made: one value by its button or a double click, or all of them. Undo takes that back. */
+async function wayBack(place, css) {
+  const all = window.locator('#tuneback');
+  const button = (key) => window.locator(`#rows .row:has([data-key="${key}"]) .wayback`);
+  const [first, at, { undo }] = [css(), await place.inputValue(), await view()];
+  const hue = window.locator('#rows [data-key="accent:tint"]');
+  assert.deepEqual([await all.isEnabled(), await button('@x:box').isVisible(), await button('accent:tint').isVisible()], [false, false, false]);
+  const set = async (number) => { await place.fill(String(number)); await place.press('Enter'); await until(async () => css().includes(`left: ${number}px`), true); };
+  await set(333);
+  await set(444);
+  await hue.fill('#7b2cbf');
+  await until(async () => css().includes('--accent: #7b2cbf'), true);
+  await see('3a4 a way back');
+  // The keyboard reaches it, and stays with the value.
+  await button('@x:box').press('Enter');
+  await until(() => place.inputValue(), at);
+  assert.ok(css().includes('--accent: #7b2cbf'));
+  assert.equal(await window.evaluate(() => document.activeElement.dataset.key), '@x:range');
+  await until(() => button('@x:box').isVisible(), false);
+  await window.click('#undo');
+  await until(() => place.inputValue(), '444');
+  // The first press of a double click moves the slider. That is no change of its own.
+  const { undo: before } = await view();
+  const slider = await window.locator('#rows [data-key="@x:range"]').boundingBox();
+  await window.mouse.dblclick(slider.x + slider.width * 0.8, slider.y + slider.height / 2);
+  await until(() => place.inputValue(), at);
+  await until(async () => (await view()).undo, 'Position: as it was made');
+  await window.click('#undo');
+  await until(async () => (await view()).undo, before);
+  await until(() => place.inputValue(), '444');
+  // A slow hand, and another value on its way: the same one step, and the other value is kept.
+  const [x, y, below] = [slider.x + slider.width * 0.8, slider.y + slider.height / 2, window.locator('#rows [data-key="@y:box"]')];
+  const low = await below.inputValue();
+  await below.fill('77');
+  await window.mouse.click(x, y);
+  await new Promise((resolve) => setTimeout(resolve, 380));
+  await window.mouse.click(x, y, { clickCount: 2 });
+  await until(async () => (await view()).undo, 'Position: as it was made');
+  assert.ok(css().includes('bottom: 77px'));
+  await window.click('#undo');
+  await until(async () => (await view()).undo, 'Position: 77px');
+  await window.click('#undo');
+  await until(async () => (await view()).undo, before);
+  await until(() => below.inputValue(), low);
+  // What is typed in the next box stays as it is typed while the one before is kept.
+  await place.fill('445');
+  await below.click({ clickCount: 3 });
+  await window.keyboard.type('8');
+  await until(async () => css().includes('left: 445px'), true);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  await window.keyboard.type('8');
+  assert.equal(await below.inputValue(), '88');
+  await below.press('Enter');
+  await until(async () => css().includes('bottom: 88px'), true);
+  for (const next of ['Position: 445px', before]) { await window.click('#undo'); await until(async () => (await view()).undo, next); }
+  await until(() => below.inputValue(), low);
+  // One press does move it.
+  await window.mouse.click(slider.x + slider.width * 0.8, slider.y + slider.height / 2);
+  await until(async () => (await view()).undo?.startsWith('Position: ') && (await place.inputValue()) !== '444', true);
+  await all.click();
+  await until(async () => css(), first);
+  // Every graphic that got the new color with this one goes back too, and the step says so.
+  await until(async () => /^Tune: as it was made( in \d+ graphics)?$/.test((await view()).undo), true);
+  await until(() => place.inputValue(), at);
+  assert.equal(await all.isEnabled(), false);
+  while ((await view()).undo !== undo) { const { undo: last } = await view(); await window.click('#undo'); await until(async () => (await view()).undo !== last, true); }
+  assert.equal(css(), first);
+  // The other colors and settings are one press away, and so is how solid a color is.
+  await window.click('#morecolors');
+  await window.waitForSelector('#rows [data-key="accent:color"]:visible');
+  assert.deepEqual([await hue.count(), await window.innerText('#morecolors'), await window.evaluate(() => document.activeElement.id)], [0, 'Fewer', 'morecolors']);
+  await window.click('#morecolors');
+  await hue.waitFor();
 }
 
 /** Sliders and lists below the picture change the files, each as one step of Undo. */
@@ -234,7 +307,7 @@ async function tune(strap) {
   await until(() => graphicFrame().locator('body').evaluate(() => document.readyState === 'complete' && location.search), `?v=${stamp}`);
   // The picture follows while the slider moves, and does not load again.
   await graphicFrame().locator('body').evaluate(() => { window.stillHere = true; });
-  const place = window.locator('#rows input[type=number]').first();
+  const place = window.locator('#rows [data-key="@x:box"]');
   const at = Number(await place.inputValue());
   const left = () => graphicFrame().locator('#f0').evaluate((element) => Math.round(element.getBoundingClientRect().left));
   const was = await left();
@@ -247,7 +320,7 @@ async function tune(strap) {
   await window.click('#tune [data-press=Play]');
   await back();
   await until(left, was);
-  await until(() => window.locator('#rows input[type=number]').first().inputValue(), String(at));
+  await until(() => window.locator('#rows [data-key="@x:box"]').inputValue(), String(at));
   // The keys undo it too, with the slider or the number still chosen. A half typed number has its own undo.
   const keys = async (control, change) => {
     await control.focus();
@@ -256,9 +329,9 @@ async function tune(strap) {
     await window.waitForTimeout(1500);
     await window.keyboard.press('ControlOrMeta+z');
     await until(async () => (await view()).undo, undo);
-    await until(() => window.locator('#rows input[type=number]').first().inputValue(), String(at));
+    await until(() => window.locator('#rows [data-key="@x:box"]').inputValue(), String(at));
   };
-  await keys(window.locator('#rows input[type=range]').first(), (slider) => slider.press('ArrowRight'));
+  await keys(window.locator('#rows [data-key="@x:range"]'), (slider) => slider.press('ArrowRight'));
   await keys(place, async () => { await place.fill(String(at + 50)); await place.press('Enter'); });
   await place.fill(String(at + 60));
   await place.press('Enter');
@@ -273,7 +346,7 @@ async function tune(strap) {
   assert.equal((await view()).undo, kept);
   await until(() => place.inputValue(), String(at + 60));
   // The first drag after it counts.
-  const slider = window.locator('#rows input[type=range]').first();
+  const slider = window.locator('#rows [data-key="@x:range"]');
   const box = await slider.boundingBox();
   const share = await slider.evaluate((one) => (one.value - one.min) / (one.max - one.min));
   const [x, y] = [box.x + 8 + (box.width - 16) * share, box.y + box.height / 2];
@@ -302,6 +375,7 @@ async function tune(strap) {
   await see('3a2 tuned');
   await back();
   assert.equal(read('js', 'template.js'), script);
+  await wayBack(place, () => read('css', 'template.css'));
   await window.click('#grounds button:has-text("Bright video")');
   await see('3a3 bright');
   await window.click('#grounds button:has-text("Plain")');
@@ -420,6 +494,115 @@ const until = async (what, wanted, seconds = 25) => {
 };
 /** The text of an element that is on air, not only in the page. */
 const shown = (selector) => () => graphicFrame().locator(selector).evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
+/** In low and narrow windows the picture keeps a size to work with, and what leads on stays in the window. */
+async function smallWindows() {
+  const size = (width, height, zoom) => app.evaluate(({ BrowserWindow }, [w, h, factor]) => { const own = BrowserWindow.getAllWindows().find((one) => one.isVisible()); own.setBounds({ x: 0, y: 0, width: w, height: h }); own.webContents.setZoomFactor(factor); }, [width, height, zoom]);
+  const was = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).getBounds());
+  const looks = () => window.evaluate(() => {
+    const at = (id) => { const { left, top, right, bottom, width } = document.getElementById(id).getBoundingClientRect(); return { left, top, right, bottom, width }; };
+    const strip = document.getElementById('strip');
+    return { wide: innerWidth, high: innerHeight, picture: at('picture'), fields: at('fields'), strip: at('strip'), plus: at('another'), more: at('tostudio'), scrolls: strip.scrollWidth > strip.clientWidth };
+  });
+  /** @param {number} least how wide the picture is at least */
+  const fits = async (least, beside) => {
+    await until(async () => { const { picture, plus, strip, more, wide } = await looks(); return picture.width >= least && plus.right <= strip.right + 1 && plus.left > strip.left && more.right <= wide; }, true);
+    const { picture, fields } = await looks();
+    assert.equal(fields.left >= picture.right, beside, JSON.stringify([picture, fields]));
+  };
+  // A laptop: 1325 wide and 775 high for the page. The screen of a test can be smaller, so all is drawn smaller.
+  await size(1060, 620, 0.8);
+  await until(async () => { const { wide, high } = await looks(); return wide >= 1300 && high < 800; }, true);
+  await fits(560, true);
+  await see('9a small, a laptop');
+  // A right click on a small picture opens the menu of that graphic. The box to tick is there while the mouse is.
+  const small = window.locator('#strip .t:has-text("Corner")');
+  await small.click({ button: 'right' });
+  await until(() => window.inputValue('#called'), 'Corner');
+  assert.equal(await window.getAttribute('#strip .t:has-text("Corner") > button', 'aria-pressed'), 'true');
+  assert.equal(await small.locator('.tick').evaluate((one) => getComputedStyle(one).opacity), '1');
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Starting soon")');
+  assert.equal(await small.locator('.tick').evaluate((one) => getComputedStyle(one).opacity), '0');
+  // The smallest window, then everything larger in it.
+  await size(960, 620, 1);
+  await until(async () => (await looks()).wide > 900 && (await looks()).wide < 970, true);
+  await fits(380, false);
+  await window.evaluate(() => { document.getElementById('which').textContent = 'A name that goes on and on, as names of graphics in a real show sometimes do'; });
+  assert.ok((await looks()).more.right <= (await looks()).wide);
+  await size(960, 620, 1.5);
+  await until(async () => (await looks()).wide < 660, true);
+  await fits(280, false);
+  assert.equal((await looks()).scrolls, true);
+  // At the other end of the row the + is in the same place.
+  const before = (await looks()).plus.left;
+  await window.evaluate(() => { const strip = document.getElementById('strip'); strip.scrollLeft = strip.scrollWidth; });
+  assert.ok(Math.abs((await looks()).plus.left - before) < 8);
+  assert.ok(await window.isVisible('#undo') && await window.isVisible('#large'));
+  await see('9a small, larger letters');
+  await size(960, 620, 1);
+  await until(async () => (await looks()).wide > 900, true);
+  await window.click('#large');
+  await until(async () => (await looks()).picture.width > 850, true);
+  assert.deepEqual([await window.isVisible('#chat'), await window.isVisible('#strip'), await window.getAttribute('#large', 'aria-pressed')], [false, false, 'true']);
+  // The panel out of sight still plays it.
+  await window.keyboard.press('0');
+  await until(async () => /^(not on air|)$/.test(await shown('#f1')()), true);
+  await window.keyboard.press('r');
+  await until(shown('#f1'), 'The Harbour Hour');
+  await see('9a large');
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#strip'), true);
+  await size(was.width, was.height, 1);
+}
+
+/** The bar on the picture begins with the word that the picture shows, and Undo brings a typed word back that it replaced. */
+async function sameWords() {
+  await window.click('#strip button:has-text("Name")');
+  await until(async () => (await field('f0').inputValue()).length > 0, true);
+  const own = await field('f0').inputValue();
+  await field('f0').fill('Typed below');
+  await field('f1').fill('Its line');
+  await until(shown('#f0'), 'Typed below');
+  await press('#f0');
+  await until(() => window.isVisible('#text'), true);
+  assert.equal(await window.inputValue('#text'), 'Typed below');
+  await window.fill('#text', 'Typed belov');
+  await window.press('#text', 'Enter');
+  await until(shown('#f0'), 'Typed belov');
+  await until(() => field('f0').inputValue(), 'Typed belov');
+  const both = async (words) => { await until(shown('#f0'), words); await until(() => field('f0').inputValue(), words); assert.equal(await field('f1').inputValue(), 'Its line'); };
+  await window.click('#undo');
+  await both('Typed below');
+  await window.click('#redo');
+  await both('Typed belov');
+  // Another box is typed in before the panel has the word back.
+  await window.click('#undo');
+  await field('f1').fill('Its next line');
+  await until(() => field('f0').inputValue(), 'Typed below');
+  await until(shown('#f0'), 'Typed below');
+  assert.equal(await field('f1').inputValue(), 'Its next line');
+  await field('f1').fill('Its line');
+  await both('Typed below');
+  // The very word of the files, over another one that was typed: no file changes, and the picture does.
+  if (!await window.isVisible('#text')) await press('#f0');
+  await until(() => window.inputValue('#text'), 'Typed below');
+  await window.fill('#text', own);
+  await window.press('#text', 'Enter');
+  await both(own);
+  await window.click('#undo');
+  await both('Typed below');
+  // Twice at once with nothing typed: undo brings the files back, and no word of a panel from before.
+  await field('f0').fill(own);
+  await both(own);
+  await window.evaluate(async (name) => { await window.creator.do('text', name, '#f0', 'Once'); await window.creator.do('text', name, '#f0', 'Twice'); }, (await view()).graphics.find(({ title }) => title === 'Name').name);
+  await both('Twice');
+  await window.click('#undo');
+  await both('Once');
+  await window.click('#undo');
+  await both(own);
+  await see('9f the same words');
+}
+
 /** Presses on the picture where the element is. The frame is drawn smaller than it is. */
 async function press(selector) {
   // The graphic can be loading again just now, after an undo. A click into a page that goes away is never
@@ -706,7 +889,7 @@ async function studio() {
   // Such words cannot go to a graphic that is there already, and the summary says so.
   await exportTo('studio');
   await window.click('#studioplan button:text-matches("^Add( [0-9]+)? to Playout$")');
-  await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
+  await window.waitForSelector('#studioplan:has-text("What you typed in the fields of “Strap” does not go along")');
   await see('5f1 only typed');
   // They go along to a new production, also from a graphic that is not on the screen any more.
   await window.keyboard.press('Escape');
@@ -1094,6 +1277,7 @@ async function firstShow(kept, site) {
   const show = path.join(fresh, 'documents', name);
   const colors = (at) => [...new Set(fs.readdirSync(at, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => /--accent: ([^;]+)/.exec(fs.readFileSync(path.join(at, one.name, 'css', 'template.css'), 'utf8'))[1]))];
   await see('9a the first show');
+  await smallWindows();
   await window.click('#strip button:has-text("Topic")');
   await window.click('#totune');
   await window.waitForSelector('#everywhere:has-text("In all 8 graphics") input:checked');
@@ -1106,7 +1290,7 @@ async function firstShow(kept, site) {
   await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
   await until(async () => colors(show).sort().join(), '#0c5a49,#7b2cbf');
   // No other graphic has this color any more, and the letters on the plate follow it without a new start.
-  await until(() => window.evaluate(() => document.getElementById('everywhere').previousElementSibling.innerText.trim().split('\n')[0]), 'The second plate');
+  await window.waitForSelector('#everywhere:has-text("In all graphics with the same color")');
   await window.fill('#rows input[type=color] >> nth=0', '#ffee88');
   await until(() => graphicFrame().locator('.topic-top').evaluate((plate) => getComputedStyle(plate).color), 'rgb(19, 32, 28)');
   await see('9b one color for all');
@@ -1141,6 +1325,7 @@ async function firstShow(kept, site) {
   await press('.starting-soon-clock');
   await until(async () => [await window.isVisible('#typeface'), await window.isVisible('#text')].join(), 'true,false');
   await see('9e the clock');
+  await sameWords();
   assert.deepEqual(colors(path.join(fresh, 'documents', 'Harbour')), ['#ffd21f']);
   await app.close();
   return fs.readdirSync(show, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => path.join(show, one.name));
@@ -1246,8 +1431,12 @@ try {
   await see('1a working');
   await window.waitForSelector('#state.good:has-text("Done")');
   assert.equal(await window.isVisible('#now'), false);
+  // All is well, so the chat has one line, and what was done stands behind it.
+  assert.equal(await window.isVisible('text=Looked at the result'), false);
+  await window.click('#talk .well summary');
   await window.waitForSelector('text=Looked at the result');
   await window.waitForSelector('text=Changed Strap');
+  await window.click('#talk .well summary');
   await until(async () => (await view()).state, 'idle');
   const made = files(strap);
   await until(async () => await shown('#f0')() !== 'not on air', true);
@@ -1302,7 +1491,13 @@ try {
   await see('1a5 nothing heard');
   await drawReal();
   fs.writeFileSync(path.join(root, 'memory.json.seen'), '');
+  // What it thought on its way is one press away, and not in between.
+  const way = window.locator('#talk .fold').last();
+  await until(() => way.textContent(), 'How it was made');
+  assert.equal(await window.locator('#talk > details:has-text("What it thought")').count(), 0);
+  await way.click();
   await window.waitForSelector('#talk > details:has-text("What it thought")');
+  await way.click();
   await until(async () => (await view()).state, 'idle');
 
   await say('Paint a stage');
@@ -1434,7 +1629,7 @@ try {
 
   // A question in plain words ends its work. That is not "Done", and the list says so too.
   await say('Plan a map');
-  await window.waitForSelector('#state.ask:has-text("Stand-in waits for your answer in the chat")');
+  await window.waitForSelector('#state.ask:has-text("Stand-in waits for your answer")');
   await window.waitForSelector('#talk .did.ask:has-text("waits for your answer")');
   await see('2e asked in words');
 
@@ -1675,6 +1870,8 @@ try {
   await window.click('#which');
   await see('4b name');
   await window.click('#remove');
+  await window.waitForSelector('#sure:has-text("Undo brings it back.")');
+  await window.click('#sureyes');
   await until(async () => (await view()).graphics.length, 1);
   await until(async () => fs.existsSync(strap), false);
   await window.click('#undo');
@@ -1864,7 +2061,7 @@ try {
   await say('Hello');
   await until(() => window.getAttribute('#auto', 'aria-checked'), 'false');
   assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
-  assert.match(await window.innerText('#rule'), /No Auto here, so it asks/);
+  assert.match(await window.innerText('#rule'), /No Auto for Stand-in here, so it asks/);
   assert.match(await window.textContent('#rules'), /Stand-in has no Auto here, so it asks/);
   await see('7 no auto');
   await app.close();

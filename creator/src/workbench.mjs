@@ -17,13 +17,14 @@ import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, cuesOf, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
+import { besides, count as made, cuesOf, doubles, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
-import { nameOf, sharing, tune, tuned } from './tune.mjs';
+import { changedIn, colorOf, nameOf, putBack, rowName, sharing, tune, tuned, usesOf } from './tune.mjs';
 import { handedOn } from './layers.mjs';
-import { versionsOf } from './versions.mjs';
+import { nameFor, titlesApart, versionsOf } from './versions.mjs';
+import { isOne, olderOnes, suggestedOne } from './models.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
 const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
@@ -51,6 +52,9 @@ const STARTING = 'Starting. The first time can take a minute';
 
 /** What was typed below the pictures, as a project's record holds it, without what no panel could read. */
 const typedOf = (kept) => Object.fromEntries(Object.entries(Object(kept)).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(Object(fields)).filter(([, one]) => typeof one === 'object' && one && 'value' in one && 'was' in one))]));
+
+/** What undo puts back into the boxes, as a project's record holds it. */
+const boxesOf = (kept) => new Map(Object.entries(Object(kept)).filter(([, box]) => typeof box?.graphic === 'string' && typeof box.field === 'string' && (!box.then || ('value' in Object(box.then) && 'was' in box.then))));
 
 export class Workbench {
   /** The project on the screen. */
@@ -91,6 +95,8 @@ export class Workbench {
   #drafts = new Map();
   /** What was typed below the pictures, by the id of the project. The last words can come when it was closed just now. */
   #typed = new Map();
+  /** How often the program put a word into a box below a picture. */
+  renewals = 0;
   #drafting = null;
   #drafted = Promise.resolve();
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
@@ -168,11 +174,11 @@ export class Workbench {
       updates: this.#choices.updates,
       place: this.#choices.place,
       agents: this.#agents.map((one) => {
-        const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
+        const autoMissing = auto && !(this.#about(one.id).auto && (talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? '')));
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
         const { needs, unknown, during, company, uses, credit, ways = [] } = this.#about(one.id);
-        return { ...one, needs, unknown, during, company, uses, credit, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
+        return { ...one, needs, unknown, during, company, uses, credit, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id] ? this.#ranked(one.id).map(({ value, name, old }) => ({ value, name, ...(old && { old }) })) : null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
       // The person has to choose who goes on, and `name` is the agent that this project worked with. With `cut` there are
@@ -185,7 +191,7 @@ export class Workbench {
       runs,
       project: open && { id: project.id, name: project.name },
       // An agent that recommends none: the one it takes by itself.
-      models: models?.choices.map((one) => (one.value === models.own && one.value === firstModel(models) && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
+      models: models ? this.#ranked(this.#agent) : null,
       model: this.#model() ?? null,
       // How long that one thinks: `choices` is empty for a model that decides it by itself, and null while nobody told.
       reasoning: open ? this.#reasoning(open) : null,
@@ -212,6 +218,7 @@ export class Workbench {
       kept: idle ? await this.#keptOf(open).catch(() => ({})) : {},
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
+      unmade: idle && begun ? this.#unmade(open, stage.graphics.map(({ name }) => name)) : [],
       ...await this.own.view(project),
       house: open && await this.house.view(project, idle, open.talk.ownRules),
       undo: idle && now > 0 ? steps[now].label : null,
@@ -240,7 +247,7 @@ export class Workbench {
         ...(!idle && talk.awaited && !tiles.some(({ state }) => state === 'planned') && { awaited: true }),
         ...(cues.length && { cues: Object.fromEntries(cues) }),
         // While the project is being opened nobody knows yet what is missing.
-        ...(rundown && begun && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
+        ...(rundown && begun && { count: made(tiles), twice: doubles(graphics) }),
         ...(idle && begun && left.length && { rest: makeTheRest(left) }),
       },
     };
@@ -525,22 +532,40 @@ export class Workbench {
     return (choices.find((one) => one.value === value && one.name === name) ?? choices.find((one) => name && one.name === name) ?? choices.find((one) => one.value === value))?.value;
   }
 
+  /** The models as the window lists them: which one is suggested, which one the agent takes by itself, and which have a
+   *  newer one of their kind. */
+  #ranked(id) {
+    const models = this.#models[id];
+    const suggested = suggestedOne(this.#about(id), models.choices);
+    const older = olderOnes(models.choices);
+    return models.choices.map((one) => ({
+      ...one,
+      ...(one.value === suggested ? { usual: 'suggested' } : one.value === models.own && one.value === firstModel(models) && !one.usual && { usual: 'default' }),
+      ...(older.has(one.value) && { old: true }),
+    }));
+  }
+
   #nameOf(agent, value) { return this.#models[agent]?.choices.find((one) => one.value === value)?.name; }
+
+  /** The model that the window shows, written down as one that was picked. Null when one stands there already: it can be
+   *  offered again later, as after a change between an account and a key, and only the person changes it. */
+  #settled(project, agent) {
+    const model = this.#model({ project }, agent);
+    return model && !project.modelNames?.[agent] ? { models: { ...project.models, [agent]: model }, modelNames: { ...project.modelNames, [agent]: this.#nameOf(agent, model) } } : null;
+  }
 
   /** From its first message on, a project stays with the model that the button showed. The agent's own default can
    *  change at any time, by its settings or for another project. */
   async #stayWith(open, agent) {
     const { project } = open;
-    const model = this.#model(open, agent.id);
-    // One that is not offered now can come back, as after a change between an account and a key. Only the person changes it.
-    if (!model || project.modelNames?.[agent.id]) return;
-    await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: this.#nameOf(agent.id, model) } }).catch(() => { /* the same again with the next message */ });
+    const settled = this.#settled(project, agent.id);
+    if (settled) await this.rememberFor(project.id, settled).catch(() => { /* the same again with the next message */ });
   }
 
   /** The model for a message, and a word to the person when it is not the one that the project had. */
-  #modelToSend(open, agent) {
-    const model = this.#model(open, agent.id);
-    const [was, name] = [open.project.modelNames?.[agent.id], this.#nameOf(agent.id, model)];
+  #modelToSend(open, agent, project = open.project) {
+    const model = this.#model({ project }, agent.id);
+    const [was, name] = [project.modelNames?.[agent.id], this.#nameOf(agent.id, model)];
     if (was && name && was !== name) {
       open.notice = `${agent.name} does not offer ${was} now. It goes on with ${name} until you choose another model.`;
       this.onChange();
@@ -559,21 +584,22 @@ export class Workbench {
   #levelFrom(agent, model) {
     const own = this.#ownLevels[agent.id];
     const offered = this.#levelsOf(agent.id, model)?.map(({ value }) => value) ?? [];
-    return own === undefined ? undefined : [own, this.#suggested(agent), this.#listed[agent.id]?.all?.[model]?.usual].find((one) => one && offered.includes(one));
+    return own === undefined ? undefined : [own, this.#suggested(agent, model), this.#listed[agent.id]?.all?.[model]?.usual].find((one) => one && offered.includes(one));
   }
 
   /** Creator's own suggestion, only for a person who set no level for the agent. */
-  #suggested(agent) { return this.#ownLevels[agent.id] === null ? agent.begins : undefined; }
+  #suggested(agent, model) { return this.#ownLevels[agent.id] === null ? this.#beginsWith(agent, model) : undefined; }
+  #beginsWith(agent, model) { return isOne(agent.begins?.models, { value: model, name: this.#nameOf(agent.id, model) }) ? agent.begins.level : undefined; }
 
   /** The model and level of the last message that this agent finished in the project. */
   #usedLast({ talk }, agent) { return talk.entries.findLast((one) => one.used && one.agent === agent.id)?.used; }
 
   /** For `Conversation.send`: what the person chose for the model. Otherwise nothing is touched, except after a change of
    *  the model by Creator: the level of the model before would stay. */
-  #levelToSend(open, agent) {
+  #levelToSend(open, agent, project = open.project) {
     this.#ownLevels[agent.id] = this.ownLevel(agent);
     return ({ model, levels, moved, begins }) => {
-      const chosen = open.project.levels?.[agent.id]?.[model];
+      const chosen = project.levels?.[agent.id]?.[model];
       const offered = levels.choices.some(({ value }) => value === chosen);
       if (offered) return chosen;
       if (chosen) {
@@ -584,7 +610,7 @@ export class Workbench {
       // A program can come back with another model than its conversation had.
       const last = this.#usedLast(open, agent);
       if (moved && !begins && last?.model === model && levels.choices.some(({ value }) => value === last.level)) return last.level;
-      return moved || (begins && this.#suggested(agent)) ? this.#levelFrom(agent, model) : undefined;
+      return moved || (begins && this.#suggested(agent, model)) ? this.#levelFrom(agent, model) : undefined;
     };
   }
 
@@ -601,7 +627,7 @@ export class Workbench {
     const own = this.#ownLevels[agent.id];
     const past = used?.model === model ? used.level : null;
     let value;
-    if (offered(chosen)) value = chosen;
+    if (offered(chosen) && !(running && talk.untaken === chosen)) value = chosen;
     // Its conversation of an earlier build goes on at a level that nobody knows before it runs.
     else if (running || project.sessions?.[agent.id]) value = past ?? (used && this.#levelFrom(agent, model));
     // A new conversation. One that the person chose or set and that this model does not have leaves it to the agent.
@@ -611,7 +637,7 @@ export class Workbench {
     return {
       value, name: value && (all?.find((one) => one.value === value)?.name ?? levelName(value)),
       // These two can go on by themselves for long, and take much more of a plan. Who set one for the agent keeps it.
-      choices: all?.filter((one) => !['ultra', 'persistent'].includes(one.value) || one.value === value).map((one) => ({ ...one, ...(one.value === usual && { usual: true }), ...(one.value === agent.begins && { begins: true }) })) ?? null,
+      choices: all?.filter((one) => !['ultra', 'persistent'].includes(one.value) || one.value === value).map((one) => ({ ...one, ...(one.value === usual && { usual: true }), ...(one.value === this.#beginsWith(agent, model) && { begins: true }) })) ?? null,
     };
   }
 
@@ -760,7 +786,7 @@ export class Workbench {
     }
     const unkept = this.#unkept.get(id);
     this.#unkept.delete(id);
-    const open = { project, opened: randomUUID(), words: new Map(), goes: new Set(), coming: 0, renewing: null, going: null, stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    const open = { project, opened: randomUUID(), words: new Map(), boxes: boxesOf(project[REMEMBERED.boxes]), put: new Map(), goes: new Set(), coming: 0, renewing: null, going: null, stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -794,6 +820,7 @@ export class Workbench {
       house: () => this.house.of(project),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
+      apart: (before) => this.#titlesApart(open, before),
       sessions: project.sessions,
       onModels: (...heard) => void this.#hearModels(...heard),
       onLevels: (...heard) => this.#hearLevels(...heard),
@@ -925,7 +952,7 @@ export class Workbench {
 
   async #carry(open, mark, cut) {
     const { project } = open;
-    const held = await Promise.all(cut.map(async ({ entry: { text, points = [], versions, fresh, on, given, brought }, said }) => ({ id: randomUUID(), text, points, ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), material: await this.own.again(project, { given, brought }), again: { said } })));
+    const held = await Promise.all(cut.map(async ({ entry: { text, points = [], versions, fresh, like, base, on, given, brought }, said }) => ({ id: randomUUID(), text, points, ...(versions && { versions }), ...(fresh && { fresh }), ...(like && { like }), ...(base && { base }), ...(on && { on }), material: await this.own.again(project, { given, brought }), again: { said } })));
     // In one write, before the chat is changed. `newChat` finishes the rest after a power cut.
     await this.rememberFor(project.id, { later: [...held, ...this.#waits(open)], sessions: {}, newChat: mark });
     this.own.freed(project, held.filter((_, i) => !cut[i].began).map(({ material }) => material));
@@ -1004,11 +1031,11 @@ export class Workbench {
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
-   *  @param {{ fresh?: boolean, on?: string | null, again?: string | null }} [canvas] whether it is for a new graphic, or which one
+   *  @param {{ fresh?: boolean, like?: string | null, on?: string | null, again?: string | null }} [canvas] whether it is for a new graphic, whose look that takes over, or which one
    *   is on the picture, and the entry of the message that is tried again with it
    *  @param {string} [project] the one it was written in
    *  @returns {Promise<false | void>} false when it did not go */
-  async send(text, points = [], versions = false, { fresh = false, on = null, again = null } = {}, project = this.project?.id) {
+  async send(text, points = [], versions = false, { fresh = false, like = null, on = null, again = null } = {}, project = this.project?.id) {
     const open = this.#need();
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open, versions);
@@ -1024,11 +1051,11 @@ export class Workbench {
     void promise.then(() => { open.coming -= 1; });
     try {
       await open.renewing;
-      return await this.#bring(open, { text, points, versions, fresh, on, stops, again: again && open.talk.entries.find(({ id }) => id === again)?.again }, arrived);
+      return await this.#bring(open, { text, points, versions, fresh, like, on, stops, again: again && open.talk.entries.find(({ id }) => id === again)?.again }, arrived);
     } finally { arrived(); }
   }
 
-  async #bring(open, { text, points, versions, fresh, on, stops, again }, arrived) {
+  async #bring(open, { text, points, versions, fresh, like, base, retry, brought, on, stops, again }, arrived) {
     // The list of a whole show waits for an answer, and this is it.
     const { listed } = open.talk;
     if (listed && !versions) {
@@ -1045,10 +1072,10 @@ export class Workbench {
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
-      const material = this.own.take(open.project);
+      const material = brought ? this.own.pack(open.project, brought.given, brought.ask) : this.own.take(open.project);
       open.taken = Promise.allSettled([open.taken, material]);
       await open.taken;
-      const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), ...(again && { again }), material: await material };
+      const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), ...(fresh && { fresh }), ...(like && { like }), ...(base && { base }), ...(retry && { retry }), ...(on && { on }), ...(again && { again }), material: await material };
       // A new chat can have begun to write the list meanwhile.
       await open.renewing;
       if (open.leaving) return this.#keep(open, message, true);
@@ -1064,6 +1091,68 @@ export class Workbench {
       await delivery;
       await this.#sendLater(open);
     });
+  }
+
+  /** Sends a message again of which something was not made: all of it, or one version. It goes with the same words and files,
+   *  once, however often it is pressed.
+   *  @param {string} id the entry of the message, or of the answer that lacks something
+   *  @param {{ number?: number|null, agent?: string|null }} [what] the version, and another agent for it */
+  async resend(id, { number = null, agent = null } = {}) {
+    const open = this.#need();
+    const { talk, project } = open;
+    const at = talk.entries.findIndex((entry) => entry.id === id);
+    const said = talk.entries.slice(0, at + 1).findLast(({ type }) => type === 'person');
+    if (!said) return false;
+    const retry = `${id} ${number ?? ''}`;
+    // Only what the window offered when it was pressed: meanwhile it can be on its way already.
+    if (open.retrying || this.#busy(open) || this.#waits(open).some((one) => one.retry === retry)) return false;
+    open.retrying = true;
+    try {
+      const entry = talk.entries[at];
+      const lacks = number === null ? null : entry.unmade?.find((one) => one.number === number);
+      if (number !== null && !lacks) return false;
+      if (agent && !this.#usable(agent)) throw new Error(`${this.#about(agent)?.name ?? 'This agent'} cannot be used yet.`);
+      // When nothing was made, the other agent makes all of it. Otherwise it takes over from those that had a fault.
+      const failed = new Set(talk.entries.slice(talk.entries.indexOf(said)).filter(({ type }) => type === 'trouble').map((one) => one.agent));
+      const leaves = (by) => entry.type === 'done' || failed.has(by);
+      if (agent && number === null) await this.pickAgent(agent);
+      const versions = lacks ? [{ agent: agent ?? lacks.agent, ...(!agent && lacks.model && { model: lacks.model }), number }]
+        : agent && Array.isArray(said.versions) ? said.versions.map((one, i) => (leaves(one.agent) ? { agent, number: one.number ?? i + 1 } : { ...one, number: one.number ?? i + 1 }))
+          : said.versions ?? false;
+      this.#mustWork(open, versions);
+      const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
+      if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
+      // When no agent finished it, its files are beside the message box again, and go from there.
+      const had = await this.own.again(project, said);
+      this.own.freed(project, [had]);
+      // What the agent finished of it, or another agent made, is in the project.
+      const again = agent || said.again ? { said: said.again?.said ?? talk.entries.slice(talk.entries.indexOf(said)).filter(({ type, creator, list }) => type === 'asked' && (!creator || list)).flatMap(({ answer }) => answer ?? []) } : undefined;
+      const { promise, resolve: arrived } = Promise.withResolvers();
+      open.arriving = Promise.all([open.arriving, promise]);
+      open.coming += 1;
+      void promise.then(() => { open.coming -= 1; });
+      const going = this.#bring(open, { text: said.text, points: said.points ?? [], versions, fresh: said.fresh, like: said.like, base: entry.base ?? said.base, retry, brought: had, on: said.on, stops: open.stops, again }, () => { open.retrying = false; arrived(); }).finally(arrived);
+      await going;
+      return true;
+    } finally { open.retrying = false; }
+  }
+  /** What was not made is not to be offered any more. */
+  async letGo(id, number) { await this.#need().talk.letGo(id, number); this.onChange(); }
+
+  /** The versions that an answer lacks and that nobody made since, while others of their set are there. The newest word on
+   *  each counts. */
+  #unmade({ talk }, names) {
+    const found = new Map();
+    // Whoever kept one version wants no other of that set.
+    const settled = talk.entries.flatMap(({ chose = [] }) => chose).filter(({ at }) => !talk.history.isUndone(at));
+    for (const { type, id, at, unmade = [], base, kept, changed = [] } of talk.entries) {
+      if (type !== 'done' || talk.history.isUndone(kept)) continue;
+      // Made after that. When it is gone now, the person removed it.
+      for (const name of changed) found.delete(name);
+      if (settled.some((one) => one.to === base && one.at > at)) continue;
+      for (const one of unmade) found.set(nameFor(base, one.number), { ...one, entry: id, base });
+    }
+    return [...found].filter(([name, { base }]) => !names.includes(name) && names.some((other) => other === base || other.startsWith(`${base}-version-`))).map(([name, one]) => ({ name, ...one }));
   }
 
   /** The messages that wait. One that the chat has too is only there until the disk has the chat. */
@@ -1133,14 +1222,40 @@ export class Workbench {
     this.#typed.set(project.id, typed);
     this.#later(project.id, { [REMEMBERED.typed]: typed });
   }
-  /** The same for the panel of a graphic. `opened` is another one each time the project is opened. */
-  typedIn(graphic) { const { opened, project } = this.#need(); return { opened, fields: this.#typed.get(project.id)?.[graphic] ?? {} }; }
+  /** One box gets the word that somebody typed there before, or with none what the files say. Its panel takes it with its next look. */
+  #putInBox({ project, put }, graphic, field, typed) {
+    const { [field]: _, ...others } = this.#typed.get(project.id)?.[graphic] ?? {};
+    this.renewals += 1;
+    const known = put.get(graphic) ?? {};
+    put.set(graphic, { ...known, [field]: (known[field] ?? 0) + 1 });
+    this.keepTyped(project.id, graphic, { ...others, ...(typed && { [field]: typed }) });
+  }
+  /** What undo puts back into the boxes, by the time of its step. The steps are still there after a restart, so these are too. */
+  #keepBoxes({ project, boxes, history }) {
+    for (const at of boxes.keys()) if (!history.steps.some((step) => step.at === at)) boxes.delete(at);
+    this.#later(project.id, { [REMEMBERED.boxes]: Object.fromEntries(boxes) });
+  }
+  /** The same for the panel of a graphic. `opened` is another one each time the project is opened. `put` counts how often the
+   *  program put something into a box. */
+  typedIn(graphic) {
+    const { opened, project, put } = this.#need();
+    return { opened, fields: this.#typed.get(project.id)?.[graphic] ?? {}, put: put.get(graphic) ?? {} };
+  }
+  /** What is typed in the boxes of a graphic by the word of its panel, except where the program put something since that the
+   *  panel has not taken yet.
+   *  @param {{ opened?: string, put?: Record<string, number> }} told how far the panel is */
+  typedBy(graphic, told, fields) {
+    const { opened, fields: known, put } = this.typedIn(graphic);
+    if (told.opened !== opened) return fields;
+    const ahead = Object.keys(put).filter((field) => put[field] !== told.put?.[field]);
+    return Object.fromEntries([...Object.entries(fields).filter(([field]) => !ahead.includes(field)), ...ahead.filter((field) => known[field]).map((field) => [field, known[field]])]);
+  }
 
   /** What to say where typed words wait for a disk that took no write. `id` is the project on the screen, if any. */
   #unsaved(id) {
     const waiting = [...new Set([...this.#drafts.keys(), ...this.#owing.keys()])];
     if (!waiting.length) return null;
-    const where = id && !waiting.includes(id) ? 'in another project' : waiting.some((of) => this.#drafts.get(of)?.[REMEMBERED.typed]) ? 'below the picture' : 'in the chat';
+    const where = id && !waiting.includes(id) ? 'in another project' : waiting.some((of) => this.#drafts.get(of)?.[REMEMBERED.typed]) ? 'in the fields' : 'in the chat';
     return `What you typed ${where} could not be saved. Is the disk full?`;
   }
 
@@ -1211,45 +1326,47 @@ export class Workbench {
     return done;
   }
 
-  /** What an agent hears of the graphics that are there, before it makes another one. It always gets the same one to look at:
-   *  from copy to copy the look would move away. Null while none is finished. */
-  async #lookOf(open) {
+  /** What an agent hears of the look of a new graphic, or null. A new one has a look of its own unless the person chose
+   *  another graphic for it: one weak design would spoil all that come after it. */
+  async #lookOf(open, { fresh, like, versions }) {
     const { project, stage, talk } = open;
-    const undecided = this.#versions(stage.graphics);
     const all = stage.graphics.filter(({ name, elsewhere }) => !elsewhere && !talk.bare.includes(name)).map(({ name }) => name);
-    const made = talk.entries.flatMap((entry) => entry.made ?? []);
-    const inOrder = all.filter((name) => !undecided.has(name)).sort((a, b) => (made.indexOf(a) + 1 || Infinity) - (made.indexOf(b) + 1 || Infinity) || 0);
-    const went = rundownsOf(project).flatMap(({ graphics }) => Object.keys(graphics));
-    const taken = inOrder.filter((name) => went.includes(name));
-    const [now] = [project.reference].filter((name) => (taken.length ? taken : inOrder).includes(name));
-    const checks = now || taken.length ? {} : await this.#checksOf(open).catch(() => ({}));
-    const one = now ?? taken[0] ?? inOrder.find((name) => checks[name] === 'passed');
-    if (!one) return null;
-    if (one !== project.reference) await this.rememberFor(project.id, { reference: one }).catch(() => { /* chosen again next time */ });
-    return `From Creator: this project has graphics in these folders: ${all.slice(0, 20).map((name) => JSON.stringify(name)).join(', ')}. They belong to one show. If you make a new graphic, first look at the one in ${JSON.stringify(one)} and take over its typeface, colors and movement, not its content or details. The message, the brand file, the house rules and the chosen look and motion come first, also when the person names another graphic to follow.`;
+    const first = 'The message, the brand file, the house rules and the chosen look and motion come first.';
+    if (like) return `From Creator: the person wants the new graphic to look like the one in ${JSON.stringify(like)}. Look at that one first, and take over its typeface, colors, shapes and movement, not its content.${versions ? ' The versions differ in their composition.' : ''} ${first}`;
+    if (!all.length) return null;
+    const there = `this project has graphics in these folders: ${all.slice(0, 20).map((name) => JSON.stringify(name)).join(', ')}.`;
+    if (fresh) return `From Creator: ${there} The person chose a new look for the new one. Design it from the start, and do not take over the look of the others. ${first} When this message asks for several graphics, those belong together.`;
+    if (versions) return null;
+    const rundown = await readRundown(project.folder).catch(() => null);
+    const shown = all.find((name) => stage.graphics.find((one) => one.name === name && rundown?.cues?.some(({ graphic }) => String(graphic ?? '').trim() === one.title.trim())));
+    if (shown) return `From Creator: ${there} The running order makes them one show. If you make another graphic of that show, first look at the one in ${JSON.stringify(shown)} and take over its typeface, colors and movement, not its content. ${first}`;
+    return `From Creator: ${there} If the person asks for one that belongs with one of these, look at that one first and take over its typeface, colors and movement. Any other new graphic gets a look of its own. ${first}`;
   }
 
   /** Who makes which versions. One agent with one model makes all of its own in one go. */
-  #makers(open, versions) {
+  #makers(open, versions, picks) {
     const makers = [];
     for (const [i, one] of versions.entries()) {
       const agent = this.#about(one.agent);
-      const model = one.model ?? this.#model(open, agent.id);
+      const model = one.model ?? this.#model({ project: picks }, agent.id);
       const same = makers.find((other) => other.agent === agent && other.model === model);
-      if (same) same.numbers.push(i + 1);
-      else makers.push({ agent, model, numbers: [i + 1] });
+      const number = one.number ?? i + 1;
+      if (same) same.numbers.push(number);
+      else makers.push({ agent, model, numbers: [number] });
     }
     return makers.map(({ model, ...one }) => {
       const name = this.#nameOf(one.agent.id, model);
-      return { ...one, model: () => this.#sameModel(one.agent.id, model, name) ?? model, level: this.#levelToSend(open, one.agent) };
+      return { ...one, model: () => this.#sameModel(one.agent.id, model, name) ?? model, level: this.#levelToSend(open, one.agent, picks) };
     });
   }
 
   async #hand(open, message) {
-    const { text, points, versions, fresh, on, again } = message;
+    const { text, points, versions, fresh, base, on, again } = message;
     let { material } = message;
     const { talk, project } = open;
     const agent = this.#about(open.agent);
+    // What is picked from here on counts for the next one.
+    const picks = { ...project, ...(agent && this.#settled(project, agent.id)) };
     open.notice = null;
     // Said at once, so that a second message in this moment waits behind it.
     open.sending = true;
@@ -1271,14 +1388,17 @@ export class Workbench {
       if (again) material = await this.own.pack(project, material.given, material.ask);
       // It waits until the chat has it on the disk.
       const kept = () => this.#shed(open);
-      if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
+      // Another one can have been picked for the next message by now.
+      if (project.agent !== agent.id && open.agent === agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
       await this.#stayWith(open, agent);
       const brand = await this.own.brand(project);
       const house = await this.house.of(project);
       await Promise.all(Object.values(this.#listing));
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      const went = await talk.send(agent, text, { id: message.id, kept, again, look: await this.#lookOf(open), points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), level: this.#levelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
+      const like = message.like && open.stage.graphics.find(({ name }) => name === message.like) ? message.like : undefined;
+      if (message.like && !like) open.notice = 'The graphic whose look this one should take over is gone. It gets a new look.';
+      const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look: await this.#lookOf(open, { fresh, like, versions }), points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted });
       if (went === false) return void await this.#keep(open, message);
       if (await talk.keep()) await kept();
       // The first time the agent only now said which models it has.
@@ -1323,13 +1443,15 @@ export class Workbench {
     await talk.stop();
   }
 
-  undo() { return this.#move('undo'); }
+  /** @param {string} [at] only while this step is the newest one */
+  undo(at) { return this.#move('undo', at); }
   redo() { return this.#move('redo'); }
 
-  #move(way) {
+  #move(way, at) {
     this.#stopCheck();
     return this.#next(async (open) => {
       const { history } = open;
+      if (at && history.steps.find((step) => step.now)?.at !== at) throw new Error('Something else was changed since. Undo takes back the newest change first.');
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
       const before = this.graphics.map(({ name }) => name);
@@ -1337,6 +1459,13 @@ export class Workbench {
         // Their panels remember what stood in them, so each starts anew with the words that belong to it now.
         await this.#letGo(open, Object.keys(open.words.get(step.at)));
         this.#swapWords(open, step.at);
+      }
+      const box = moved && open.boxes.get(step.at);
+      if (box) {
+        const now = this.#typed.get(open.project.id)?.[box.graphic]?.[box.field];
+        this.#putInBox(open, box.graphic, box.field, box.then);
+        box.then = now;
+        this.#keepBoxes(open);
       }
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
@@ -1355,15 +1484,36 @@ export class Workbench {
     });
   }
 
-  setText({ graphic, selector, text }) {
-    return this.#edit(graphic, `Text: ${text}`, async (folder, { project }) => {
+  /** The new text takes the place of what a person typed in the box of this text, and undo brings that back.
+   *  @param {string} [change.field] whose box that is
+   *  @param {{ value: unknown }} [change.over] what stands in it by the word of its panel, where a button put it there */
+  setText({ graphic, selector, text, field, over }) {
+    let files;
+    const typed = () => (field ? this.typedIn(graphic).fields[field] : undefined);
+    const before = typed() ?? over;
+    return this.step(`Text: ${text}`, async ({ project }) => {
+      const folder = this.#ownFolder(graphic);
       const [title] = this.#titlesOnlyOf([graphic]);
       const was = await valuesOf(folder, this.#entry(graphic));
       await this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text));
       const is = await valuesOf(folder, this.#entry(graphic));
-      if (!title) return;
-      await follow(project.folder, (rundown) => rewritten(rundown, title, was, is));
-      await this.own.keepStill(this.project, title, was, is);
+      files = [was[field], is[field]];
+      if (title) {
+        await follow(project.folder, (rundown) => rewritten(rundown, title, was, is));
+        await this.own.keepStill(this.project, title, was, is);
+      }
+      return [graphic];
+    }, {
+      // The word that the files have already, over another one that was typed: it is still a change.
+      even: Boolean(before) && String(before.value) !== text,
+      stepped: (open, step) => {
+        // Somebody can have typed on while the files were written.
+        const then = typed() ?? (over && { value: over.value, was: files[0] });
+        if (!then) return;
+        open.boxes.set(step.at, { graphic, field, then });
+        this.#putInBox(open, graphic, field, undefined);
+        this.#keepBoxes(open);
+      },
     });
   }
 
@@ -1385,27 +1535,65 @@ export class Workbench {
 
   /** What a person can change of a graphic with a slider, a color or a list, as its files have it now. */
   tuned(graphic) {
-    const about = tuned(this.#ownFolder(graphic), this.#shape(graphic));
-    return Promise.all([about, this.#sharing(graphic)]).then(([all, shared]) => ({ ...all, shared }));
+    const [folder, size] = [this.#ownFolder(graphic), this.#shape(graphic)];
+    const made = this.#made(graphic).then((was) => changedIn(folder, size, was));
+    return Promise.all([tuned(folder, size), this.#sharing(graphic), made, usesOf(folder, size)]).then(([all, shared, changed, uses]) => ({ ...all, shared, made: changed, uses }));
   }
+  /** The values that were set in Tune, as they were made. */
+  async #made(graphic) { return (await this.#need().history.made())[graphic] ?? {}; }
   /** By color: the other graphics that have the same one. */
   #sharing(graphic) {
     const others = this.graphics.filter(({ name, elsewhere }) => name !== graphic && !elsewhere);
     return sharing(this.#ownFolder(graphic), this.#shape(graphic), others.map(({ name }) => ({ name, folder: this.#folder(name), size: this.#shape(name) })));
   }
 
-  /** One such change, as the rows of the preview tell it.
+  /** One such change, as the rows of the preview tell it, or several as one step: colors that are alike.
    *  @param {boolean} [everywhere] a color changes in every graphic that has the same one, as one step */
   async tune(graphic, change, everywhere = false) {
-    const own = await nameOf(this.#ownFolder(graphic), this.#shape(graphic), change);
-    const others = everywhere && typeof change.name === 'string' ? (await this.#sharing(graphic))[change.name] ?? [] : [];
+    const all = [change].flat();
+    const own = await nameOf(this.#ownFolder(graphic), this.#shape(graphic), all[0]);
+    const shared = everywhere && all.some(({ name }) => typeof name === 'string') ? await this.#sharing(graphic) : {};
+    const others = [...new Set(all.flatMap(({ name }) => shared[name] ?? []))];
     return this.step(others.length ? `${own} in ${others.length + 1} graphics` : own, async ({ stage }) => {
-      const work = () => tune(this.#ownFolder(graphic), this.#shape(graphic), change);
+      const work = async () => { for (const one of all) await tune(this.#ownFolder(graphic), this.#shape(graphic), one); };
       // The picture shows it already. Only another animation needs a new start.
-      await ('phase' in change ? work() : stage.shownAlready(graphic, work));
-      for (const name of others) await tune(this.#ownFolder(name), this.#shape(name), change);
+      await (all.some((one) => 'phase' in one) ? work() : stage.shownAlready(graphic, work));
+      for (const one of all) for (const name of shared[one.name] ?? []) await tune(this.#ownFolder(name), this.#shape(name), one);
       return [graphic, ...others];
-    });
+    }, { tuned: true });
+  }
+
+  /** Back to how it was made (`remembered` in tune.mjs), as one step.
+   *  @param {string[]|null} keys the names of the rows, or null for all. `<name>:alpha` is only how solid a color is
+   *  @param {boolean} [everywhere] a color goes back in every graphic that has the same one now, each to its own
+   *  @param {object[]} [parts] what the graphic says it is made of */
+  async tuneBack(graphic, keys, everywhere = false, parts = []) {
+    const plan = async () => {
+      const [folder, size, made] = [this.#ownFolder(graphic), this.#shape(graphic), await this.#made(graphic)];
+      const all = await changedIn(folder, size, made);
+      const changed = keys ? keys.filter((key) => colorOf(key) in all) : Object.keys(all);
+      const shared = everywhere && changed.length ? await this.#sharing(graphic) : {};
+      const plans = new Map(changed.length ? [[graphic, { folder, size, made, changed }]] : []);
+      for (const key of changed) for (const name of shared[colorOf(key)] ?? []) {
+        const one = plans.get(name) ?? { folder: this.#ownFolder(name), size: this.#shape(name), made: await this.#made(name), changed: [] };
+        if (colorOf(key) in one.made) plans.set(name, { ...one, changed: [...one.changed, key] });
+      }
+      return plans;
+    };
+    const about = await plan();
+    if (!about.size) return { kept: false };
+    const { folder, size, changed } = about.get(graphic);
+    const what = keys ? `${await rowName(folder, size, colorOf(changed[0]))}:${changed[0].endsWith(':alpha') ? ' opacity' : ''}` : 'Tune:';
+    const label = `${what} as it was made${about.size > 1 ? ` in ${about.size} graphics` : ''}`;
+    return this.step(label, async ({ stage }) => {
+      // Again, now that history has seen what other programs wrote: that is how it is made from then on.
+      const all = await plan();
+      for (const [name, one] of all) {
+        const work = () => putBack(one.folder, one.size, one.made, one.changed, name === graphic ? parts : []);
+        await (name !== graphic || one.changed.some((key) => ['@in', '@out'].includes(key)) ? work() : stage.shownAlready(graphic, work));
+      }
+      return [...all.keys()];
+    }, { tuned: true });
   }
 
   renameGraphic(graphic, wanted) {
@@ -1470,6 +1658,17 @@ export class Workbench {
     return { format, file: elsewhere[graphic].single && !page ? `${title}.zip` : file, ...out };
   }
 
+  /** Versions are ordinary graphics, and a running order knows a graphic by its title alone. */
+  async #titlesApart(open, before) {
+    await this.#follow(open);
+    const { graphics } = open.stage;
+    const rundown = await readRundown(open.project.folder).catch(() => null);
+    const own = graphics.filter(({ elsewhere }) => !elsewhere);
+    const named = titlesApart(own, own.map(({ name }) => name).filter((name) => !before.includes(name)), [...graphics.map(({ title }) => title), ...labelsOf(rundown), ...(rundown?.cues ?? []).map(({ graphic }) => String(graphic ?? ''))]);
+    for (const [name, title] of named) await setName(path.join(open.project.folder, name), own.find((one) => one.name === name).entry, title);
+    if (named.size) await this.#follow(open);
+  }
+
   /** The names of these graphics that no other graphic has. */
   #titlesOnlyOf(names) {
     const others = this.graphics.filter((one) => !names.includes(one.name)).map(({ title }) => title);
@@ -1486,32 +1685,46 @@ export class Workbench {
     }
   }
 
-  /** Undo brings it back. */
-  removeGraphic(graphic) {
+  /** All of them in one step, or none. Undo brings them back.
+   *  @returns {Promise<{ at?: string, titles?: string[], error?: string, busy?: boolean }>} `at` is the step */
+  async removeGraphics(names) {
     this.#stopCheck();
-    return this.#next(async (open) => {
-      const { history, stage, project } = open;
-      const folder = this.#folder(graphic);
-      if (graphic === '.') throw new Error('This graphic is the whole project. Take the project off the list instead.');
-      await this.#refuseWithGit([graphic]);
-      const { title = graphic } = this.graphics.find((one) => one.name === graphic);
-      const titles = this.#titlesOnlyOf([graphic]);
-      // Its preview holds the folder open.
-      await this.#letGo(open, [graphic]);
+    let told = {};
+    const how = await this.#next(async (open) => {
+      const { history, project } = open;
+      const all = [...new Set(names)].filter((name) => this.graphics.some((one) => one.name === name));
+      if (!all.length) return;
+      if (all.includes('.')) throw new Error('This graphic is the whole project. Take the project off the list instead.');
+      const folders = all.map((name) => this.#folder(name));
+      await this.#refuseWithGit(all);
+      const said = all.map((name) => this.graphics.find((one) => one.name === name).title);
+      const titles = this.#titlesOnlyOf(all);
+      // Their previews hold the folders open.
+      await this.#letGo(open, all);
+      const was = this.project.sheets;
+      let gone = false;
       try {
-        const was = this.project.sheets;
-        const { step } = await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
-          await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
-          await this.own.forget(project.folder, graphic);
+        const { step } = await history.turn({ whole: true, label: all.length > 1 ? `Remove ${all.length} graphics` : `Remove ${said[0]}`, by: 'person' }, async () => {
+          // The files first: only they can be held by another program.
+          for (const folder of folders) await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
+          for (const name of all) await this.own.forget(project.folder, name);
           await follow(project.folder, (rundown) => besides(rundown, titles));
         });
+        gone = true;
         await this.own.recorded(step, was, history.steps);
+        told = { at: step?.at, titles: said };
+      } catch (error) {
+        // One was held after others were gone. They came back, and so do their spreadsheets.
+        if (!gone) await this.remember({ sheets: was });
+        throw error;
       } finally { await this.#follow(open); }
-      open.owed.delete(graphic);
+      for (const name of all) open.owed.delete(name);
       await this.#keepOwed(open);
       if (open.owed.size) this.#planCheck(open);
     });
+    return { ...told, ...how };
   }
+  removeGraphic(graphic) { return this.removeGraphics([graphic]); }
 
   /** Keeps one version of a design, under the name that they share, and removes the others. Undo brings
    *  them all back.
@@ -1529,6 +1742,8 @@ export class Workbench {
       const { title } = this.graphics.find((one) => one.name === graphic);
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
+      // The number in its title only told it from the others, which go.
+      const plain = titles.find((one) => title.startsWith(`${one} `) && /^\d+$/.test(title.slice(one.length + 1))) ?? title;
       const page = this.#entry(graphic);
       let chosen = null;
       // Their previews hold the folders open.
@@ -1540,14 +1755,16 @@ export class Workbench {
         const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
           for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
           await follow(project.folder, (rundown) => {
-            const without = besides(rundown, titles.filter((one) => one !== original));
-            return titles.includes(original) ? replaced(without, original, title) : without;
+            let now = besides(rundown, titles.filter((one) => one !== original && one !== plain));
+            if (titles.includes(original) && original !== plain) now = replaced(now, original, plain);
+            return title === plain ? now : replaced(now, title, plain);
           });
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
           await keepLayer(page);
           await this.own.moved(project.folder, graphic, base, was?.[base], page);
+          if (title !== plain) await setName(path.join(project.folder, base), page, plain);
           await remove(graphic);
           kept = base;
         });
@@ -1608,21 +1825,23 @@ export class Workbench {
 
   /** One change by the person as one step of undo.
    *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
-   *  @param {{ even?: boolean, quiet?: boolean }} [options] `even` when no file changes there is a step.
-   *    `quiet` for one that comes by itself: it leaves what stands there, and what goes wrong is only returned
+   *  @param {{ even?: boolean, quiet?: boolean, stepped?: (open: object, step: object) => void, tuned?: boolean }} [options] `even` when no file changes there is a step.
+   *    `stepped` hears of the step. `quiet` for one that comes by itself: it leaves what stands there, and what goes wrong is only returned.
+   *    `tuned` for values that were set in Tune, which have a way back
    *  @returns {Promise<{ busy?: boolean, error?: string, kept: boolean }>} `kept` when there is a step to undo */
-  async step(label, work, { even = false, quiet = false } = {}) {
+  async step(label, work, { even = false, quiet = false, stepped = () => {}, tuned: set = false } = {}) {
     this.#stopCheck();
     let kept = false;
     const how = await this.#next(async (open) => {
       const { sheets } = this.project;
-      const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person', even, tuned: set }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);
         return made;
       });
       kept = Boolean(step);
+      if (step) stepped(open, step);
       if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
@@ -1734,6 +1953,8 @@ export class Workbench {
     const there = this.#open && this.#open.notice !== READING ? this.#open.notice : null;
     this.#say(there?.includes(text) ? there : [there, text].filter(Boolean).join(' '));
   }
+  /** The person closed this notice. One that came since stays. */
+  unsay(text) { if ((this.#open ? this.#open.notice : this.#notice) === text) this.#say(null); }
   #say(text) {
     if (this.#open) this.#open.notice = text;
     else this.#notice = text;

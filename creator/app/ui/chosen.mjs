@@ -59,5 +59,3 @@ export function settle(all, before) {
 export const HOLD = /Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
 export const holds = (event) => (HOLD === '⌘' ? event.metaKey : event.ctrlKey);
 
-/** Whether two of these are versions of one graphic, of which only one can be used. */
-export const twoVersions = (those) => those.some(({ name, version }) => version && those.some((one) => one.name !== name && version.all.includes(one.name)));
