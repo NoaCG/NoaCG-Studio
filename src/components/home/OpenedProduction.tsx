@@ -30,11 +30,12 @@ function Frame({ id }: { id: string }) {
   return (
     <div className="app playout-dashboard" aria-busy data-testid="production-frame">
       <header className="pd-header">
-        <StudioNav homeTestid="production-frame-home" onHome={() => navigate({ view: 'home', section: null })} newGraphic={{ productionId: id }} />
-        <button className="pd-back" onClick={() => goBack({ view: 'home', section: 'productions' })}>
+        <StudioNav homeTestid="production-home" onHome={() => navigate({ view: 'home', section: null })} newGraphic={{ productionId: id }} />
+        <button className="pd-back" onClick={() => goBack({ view: 'home', section: 'productions' })} data-testid="production-back">
           ← Back
         </button>
         <h1 title={name}><IconTv /> <span className="pd-name">{name ?? 'Opening production…'}</span></h1>
+        <div className="spacer" />
       </header>
     </div>
   );
