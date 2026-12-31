@@ -4,7 +4,10 @@ The rules of the third step of [the plan](spec.md). The presses keep [their own 
 
 ## B1. Who meets it
 
-Nothing on the page changes until a tab is opened with `?dashboard` in the app's address. The tab remembers it. No link, menu or guide names it. What clips, OGraf servers
+Whoever adds it: *Setup*, *Add a dashboard* (`Show.dashboard`). Until then nothing else on the page names it, and nothing else changes. It counts for everybody who works on the production.
+Every computer stays on the rundown until somebody there presses *Dashboard*. *Turn off the dashboard* takes the switch away on every computer, keeps the pages and sends nothing.
+A computer that sees it turned off goes back to the rundown, also for the next time it is added; one that was shut meanwhile opens where it was. Neither press asks for Publish. The item is not offered while editing is paused or in a practice.
+What clips, OGraf servers
 and devices change for everybody stands at the end of [their rules](clip-rules.md). For graphics it is when a Take that got no answer counts as over: also when an Out, an All out, this page's Take of another graphic in its place or another screen's cue landed
 since, instead of the 30 seconds alone. It lasts longer in one case: the cue is marked on air while this page's Out of it has no answer yet. Read by it: Play on a live card
 and on the phone page with their waiting line, a pin's "No reply", the question before a delete, the warning while a cue on its way to air is edited, and Undo and Redo while one is.

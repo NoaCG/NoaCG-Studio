@@ -180,6 +180,17 @@ test('a team save and a sync of one person’s two computers merge pages, and na
   assert.equal('dashboardPages' in none.doc, false, 'no page left leaves no list');
 });
 
+test('one adds the dashboard, or turns it off, while the other changes a page: both stand', () => {
+  const on = show({ dashboard: true, dashboardPages: BASE });
+  const theirs = change(BASE, 'a', { color: 'teal' });
+  for (const merged of [mergeTeamShow, mergeSyncedShow]) {
+    const added = merged(show({ dashboardPages: BASE }), on, show({ dashboardPages: theirs }), AT);
+    assert.deepEqual([added.doc.dashboard, added.doc.dashboardPages, added.lost], [true, theirs, []]);
+    const off = merged(on, show({ dashboardPages: BASE }), show({ dashboard: true, dashboardPages: theirs }), AT);
+    assert.deepEqual([off.doc.dashboard, off.doc.dashboardPages, off.lost], [undefined, theirs, []]);
+  }
+});
+
 test('a pin from a tab that knows no pages leaves them', () => {
   // Such a tab holds the record as it read it, and rewrites the profile alone.
   const base = show({ dashboardPages: BASE });

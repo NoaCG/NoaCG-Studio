@@ -103,7 +103,7 @@ stays there, because every surface owes it.
   and with a wizard open over a shell TWO are in the document: `data-area` names one.
 - **home/sections/ProductionsSection** - production CARDS: a production has a state, a size and
   a set of graphics, and a one-line row showed none of them. Name + published badge, stats, a
-  strip of its graphics, then Open dashboard / Output URL / export; the dashed last card makes
+  strip of its graphics, then Open production / Output URL / export; the dashed last card makes
   one. Published tints GREEN - amber is preview and red is on air (Brand §3).
 - **home/GraphicThumb** - a card's THUMBNAIL: the real graphic rendered small through
   preview/composeDocument and parked at its settled on-air state (the settle recipe the retired

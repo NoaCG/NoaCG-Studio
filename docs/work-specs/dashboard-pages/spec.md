@@ -1,7 +1,7 @@
 # Dashboard pages
 
-Status: agreed by the owner on 28 December 2026, after three second opinions, one of them from outside. Phase 1 is built behind an address that nothing links to, and nothing
-reaches everybody before a second yes. Parent: [show control](../show-control-surfaces/spec.md). It
+Status: agreed by the owner on 28 December 2026, after three second opinions, one of them from outside. Phase 1 is live. The owner tried it and on
+31 December 2026 said it may be offered: phase 3's opt-in is built, and the rest of phase 3 is not. Parent: [show control](../show-control-surfaces/spec.md). It
 replaces the design of a prototype, which is not in this repository's main branch and whose measurements and trial it
 builds on. Outcome served: production, rundown and playout (docs/GOALS.md, outcome 5).
 
@@ -445,3 +445,9 @@ Phase 1, step 1, 28 December 2026. The record, its merge and the publish check; 
 - The old tab in the test is a record made by hand. The code of `main` before this step was run once against the same case, and kept the
   pages through a pin, a duplicate and its own merge.
 - Dashboard pages do not travel in a production file (a pack names its fields); a duplicate and a conflict copy keep them.
+
+Phase 3, the opt-in, 31 December 2026. `Show.dashboard`, set and cleared from *Setup*; the unlisted address and its tab memory are gone.
+
+- It is no part of `dashboardPages`: turning it off must keep the pages, and no pages must not turn it off.
+- Not in this step: pages in packs and handovers, and copying a page to another production (AC-8). A production file loses its pages and this mark, as before.
+- The production's card on Home said "Open dashboard" and opens the whole production page. It says "Open production".

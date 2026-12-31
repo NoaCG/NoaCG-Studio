@@ -1,5 +1,4 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
-import { dashboardTrial } from '../../model/dashboardTrial';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { readDashboardView, writeDashboardView, type DashboardView } from '../../model/dashboardView';
 import type { RundownEditKey } from '../playoutKeys';
 
@@ -24,8 +23,9 @@ const wide = window.matchMedia('(min-width: 901px)');
 const hearWidth = (heard: () => void) => { wide.addEventListener('change', heard); return () => wide.removeEventListener('change', heard); };
 
 /** How this computer looks at one production (docs/work-specs/dashboard-pages/board-rules.md B2, B3), or
- *  null where the dashboard is not offered. */
-export function useDashboard(showId: string): DashboardState | null {
+ *  null where the dashboard is not offered. `added`: the production has one (`Show.dashboard`); undefined
+ *  while the production is not read. */
+export function useDashboard(showId: string, added: boolean | undefined): DashboardState | null {
   const [state, setState] = useState(() => ({ showId, side: null as DashboardSide, ...readDashboardView(showId) }));
   const editKeyRef = useRef<((key: RundownEditKey) => void) | null>(null);
   // Another production's place is its own.
@@ -37,7 +37,11 @@ export function useDashboard(showId: string): DashboardState | null {
     return next;
   }), []);
   const setSide = useCallback((side: DashboardSide) => setState((s) => ({ ...s, side })), []);
+  // Turned off, here or on another screen: added again, it opens on the rundown (AC-12).
+  useEffect(() => {
+    if (added === false && now.view === 'dashboard') change({ view: 'rundown' });
+  }, [added, now.view, change]);
   const fits = useSyncExternalStore(hearWidth, () => wide.matches);
-  if (!dashboardTrial || !fits) return null;
+  if (!added || !fits) return null;
   return { ...now, change, setSide, editKeyRef };
 }

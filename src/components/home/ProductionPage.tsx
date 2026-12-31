@@ -393,7 +393,7 @@ import { useDashboard } from './useDashboard';
 import { ownColor, type ButtonFacts, type ButtonOffer, type FolderFacts } from '../../control/buttonPress';
 import { isBoardFolder, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
-import { editDashboardPages } from '../../model/shows';
+import { editDashboardPages, setDashboard } from '../../model/shows';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
@@ -1783,7 +1783,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** The verbs and the dashboard as this page has them, for what is made before them. */
   const verbsNow = useRef<GraphicVerbs | null>(null);
   const boardHandle = useRef<BoardHandle | null>(null);
-  const dashboard = useDashboard(id);
+  const dashboard = useDashboard(id, show && !dock && !runsOnly ? !!show.dashboard : undefined);
   /** The Takes a live card's Play and a dashboard button are held by (control/takesOut.ts, #4685). */
   const takesOut = useMemo(() => {
     const verbs = () => verbsNow.current!;
@@ -7233,6 +7233,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     }
     return action === 'out' ? outGraphicCue(cue) : ((await playGraphic(cue, label, 'press the button again')) ?? gone);
   };
+  const switchDashboard = (on: boolean) => {
+    const { kept, shows: next, error } = keptWrite(() => setDashboard(show.id, on));
+    if (error) return setNote(`The dashboard was not ${on ? 'added' : 'turned off'}: ${error}`);
+    setShows(next);
+    void kept.then((failure) => setNote(failure ? `The dashboard was not saved: ${failure}` : on ? '✓ Dashboard added. Open it at the top of the page.' : '✓ Dashboard turned off. Its pages are kept.'));
+  };
   const editDashboard = (change: PagesEdit) => {
     const { kept, shows: next, step, error } = keptWrite(() => editDashboardPages(show.id, change));
     if (error) return { step: null, error };
@@ -7998,6 +8004,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={(backendConfigured || hostedSlug) && inStudio ? () => setLinksOpen(true) : undefined}
       onLook={() => setLookOpen(true)}
+      onDashboard={inStudio && authoringAllowed ? switchDashboard : undefined}
       views={views}
       onExport={() => setExportOpen(true)}
       onRename={(name, closing) => {
