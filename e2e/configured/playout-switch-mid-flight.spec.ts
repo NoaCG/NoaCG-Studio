@@ -1,3 +1,4 @@
+// covers: src/components/home/OpenedProduction.tsx
 // covers: src/components/home/ProductionPage.tsx, src/control/{hostedControl,seqSend}.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useProductionPublish.ts

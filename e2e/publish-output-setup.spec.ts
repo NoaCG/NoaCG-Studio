@@ -315,6 +315,8 @@ test('Setup and All out keep their place while the status and its action change'
     await publishProduction(page);
     expect(await places(),`${width}: publishing moved Setup or All out`).toEqual(unpublished);
     await allOutOnScreen(width,'once published');
+    // The ⋯ follows the status at once, with no gap where the empty action slot keeps its width.
+    expect(await page.evaluate(()=>{const at=(id:string)=>document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();return Math.round(at('publish-menu').left-at('production-status').right);}),`${width}: the ⋯ stands away from the status`).toBeLessThanOrEqual(12);
     // A design edit of a published graphic: what only Publish changes sends (a graphic ADDED to a
     // published production goes out by itself, live-production-reliability P2, and offers no press).
     await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');const g=S.loadShows().find((x)=>x.id===key.id)!.graphics[0];S.addGraphicToShow(key.id,{...g.template,name:g.name,css:`${g.template.css}\n/* edit ${key.pass} */`},{graphicId:g.graphicId??null});await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},{id,pass});
@@ -693,7 +695,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect(steps).toHaveCount(0);
   await expect(panel.getByTestId('obs-overlay-toggle')).toHaveAttribute('aria-expanded','false');
   await panel.getByTestId('obs-overlay-toggle').click();
-  await expect(panel.getByTestId('obs-overlay-toggle')).toContainText('OBS overlay');
+  await expect(panel.getByTestId('obs-overlay-toggle')).toContainText('Steps for OBS');
   await expect(panel.getByTestId('obs-overlay-toggle')).toHaveAttribute('aria-expanded','true');
   await expect(steps.locator('li')).toHaveText([
     /make a scene “NoaCG overlay” and add a Browser source with this link.*“Shutdown source when not visible” and “Refresh browser when scene becomes active” off/,
@@ -707,6 +709,17 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   expect((await clipboard()).startsWith(origin)).toBe(true);
   // Scenes on and no scene yet: the whole link is still the source, so the panel is unchanged, with
   // the overlay's dock line and no scene dock row.
+  // The switch belongs to the link, and the Bridge's own switches stand apart under their heading.
+  await expect(panel.getByTestId('playout-panel-bridge').getByTestId('obs-scenes-switch')).toHaveCount(0);
+  // Each (i) opens by mouse and by keyboard, and Escape closes it alone, never the panel under it.
+  for(const [tip,says] of [['obs-scenes-info','one link for the whole production'],['bridge-info','One of the two at a time']]){
+    const info=panel.getByTestId(tip);
+    const words=panel.getByTestId(`${tip}-panel`);
+    await info.click();await expect(words).toContainText(says);
+    await page.keyboard.press('Escape');await expect(words).toHaveCount(0);await expect(panel).toBeVisible();
+    await info.focus();await page.keyboard.press('Enter');await expect(words).toBeVisible();
+    await page.keyboard.press('Enter');await expect(words).toHaveCount(0);
+  }
   await panel.getByTestId('obs-scenes-switch').click();
   await expect(panel.getByTestId('obs-scene-none')).toBeVisible();
   await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();

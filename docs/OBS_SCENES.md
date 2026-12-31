@@ -8,9 +8,9 @@ what OBS does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 
 ## The overlay (the default)
 
-With **OBS scenes** off, the Playout panel's **Browser source** row is the overlay: its link is the
+With **One link per OBS scene** off, the Playout panel's **Browser source** row is the overlay: its link is the
 whole production, every graphic in one source, and **Copy** copies it. The link exists from the
-first publish. Its steps, under "OBS overlay" in that row:
+first publish. Its steps, under "Steps for OBS" in that row:
 
 1. In OBS, make a scene "NoaCG overlay" and add a **Browser** source with the link:
    - Width and height: the production's resolution (1920 × 1080 for most).
@@ -89,7 +89,8 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
 
 ### How it works
 
-- Turn on **OBS scenes** in the production's Playout panel. Nothing about scenes shows until you do.
+- Turn on **One link per OBS scene** under Browser source in the production's Playout panel. It needs
+  no NoaCG Bridge. Nothing about scenes shows until you do.
 - A rundown folder marked **OBS scene** (in the folder's ⋯ menu) is a scene. Its cues are its
   graphics. Each scene has its own output link, which builds that scene's graphics only.
 - A scene graphic is drawn settled: it appears at rest, with no entrance, on OBS preview and program
@@ -305,7 +306,7 @@ NoaCG watches up to 16 outputs per production. With more than 16 scene links (or
 kind) loaded, the panel says so, and one beyond those that stops answering is not reported. Forget
 an output you no longer use.
 
-Switching **OBS scenes** off while scene links are loaded asks first: at the next publish every
+Switching **One link per OBS scene** off while scene links are loaded asks first: at the next publish every
 scene link goes empty.
 
 ### The fallback, for when the network is gone
