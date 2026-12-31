@@ -579,12 +579,10 @@ function hasUniqueJsonMembers(text: string): boolean {
 }
 
 /** THE ONE DOOR TO THE BRIDGE, and so to equipment, chosen once as the page loads: an ordinary page's
- *  is `fetch` itself, looked up at the call, or in Safari the small window (./bridgeWindow.ts); a
- *  practice page's is the pretend Bridge (docs/work-specs/practice-run/spec.md Q2). */
-const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practised === null
-  ? (url, init) => (mayNeedBridgeWindow(url) ? throughWindow(url, init) : fetch(url, init))
-  : (url, init) => pretendBridge(url, init);
-const throughWindow = async (url: string, init: RequestInit) => ((await bridgeWindowNeeded(url)) ? bridgeWindowAt(url).request(url, init) : fetch(url, init));
+ *  is `fetch` itself, looked up at the call; a practice page's is the pretend Bridge
+ *  (docs/work-specs/practice-run/spec.md Q2). An ordinary page in Safari may need the small window
+ *  instead (./bridgeWindow.ts), which `callBridge` asks first. */
+const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practised === null ? (url, init) => fetch(url, init) : (url, init) => pretendBridge(url, init);
 
 /** The window failed, whatever its state is by the time that is asked. */
 const windowFailed = (call: Call) => ('networkError' in call && call.unsent) || ('timedOut' in call && call.windowGone);
@@ -616,7 +614,8 @@ async function callBridge(
     // running for another deployment.
     const headers: Record<string, string> = body ? { 'content-type': 'application/json' } : {};
     if (token) headers.authorization = `Bearer ${token}`;
-    const response = await bridgeDoor(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
+    const url = `${bridgeUrl.replace(/\/+$/, '')}${path}`;
+    const init: RequestInit = {
       method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -624,7 +623,9 @@ async function callBridge(
       // Never send cookies to a local process; the token is the whole credential.
       credentials: 'omit',
       cache: 'no-store',
-    });
+    };
+    const byWindow = mayNeedBridgeWindow(url) && (await bridgeWindowNeeded(url));
+    const response = await (byWindow ? bridgeWindowAt(url).request(url, init) : bridgeDoor(url, init));
     const http = response.status;
     try {
       const bytes = await response.arrayBuffer();

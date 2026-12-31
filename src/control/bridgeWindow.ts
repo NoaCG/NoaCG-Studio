@@ -7,6 +7,7 @@
 // Nothing goes late and nothing is sent twice: the window must start a request within START_MS of the
 // asking or drop it. A request that cannot be shown to have stayed here is never called "not sent".
 
+import { practised } from '../model/practicePage';
 import { isSafari, localNetworkGateApplies, localNetworkPermission } from './localNetwork';
 
 /** The number both halves name; another number does not talk. */
@@ -274,7 +275,7 @@ const browserIo: BridgeWindowIo = {
   },
 };
 
-/** One for each Bridge address this page has used: in practice one. */
+/** One for each Bridge address this page has used: usually one. */
 const windows = new Map<string, BridgeWindow>();
 const anyWindow = new Set<() => void>();
 /** Run `changed` when any of them opens or goes: the page may be paired to another address meanwhile. */
@@ -300,9 +301,9 @@ export function bridgeWindowAt(address: string): BridgeWindow {
 let permitted: boolean | undefined;
 
 /** Whether this can be a page that needs the window: a public https page in Safari. Known at once, so
- *  any other browser's request goes exactly as it always did. */
+ *  any other browser's request goes exactly as it always did. Never a practice page, which reaches no Bridge. */
 export function mayNeedBridgeWindow(address: string): boolean {
-  return isSafari() && window.location.protocol === 'https:' && localNetworkGateApplies(window.location.origin, address);
+  return practised === null && isSafari() && window.location.protocol === 'https:' && localNetworkGateApplies(window.location.origin, address);
 }
 
 /** Whether it does: a Safari that learns the permission needs none. */

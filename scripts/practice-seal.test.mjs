@@ -227,6 +227,17 @@ test('a length the pretend server told is drawn, and fills only what the show do
   assert.deepEqual(practisedItems(items, layer.part.get()), [{ ...items[0], mediaKind: 'movie', frames: 500, fps: 50 }, items[1]]);
 });
 
+test('a practice page in Safari needs no window to the Bridge, and an ordinary one does', () => {
+  const needs = (practice) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    globalThis.window = { ${practice ? "__noacgPractice: Object.freeze({ production: 'one' })," : ''} addEventListener() {}, location: { protocol: 'https:', origin: 'https://noacg.studio' } };
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.2 Safari/605.1.15' } });
+    await import('./scripts/lib/tsResolve.mjs');
+    const { mayNeedBridgeWindow } = await import('./src/control/bridgeWindow.ts');
+    console.log(mayNeedBridgeWindow('http://127.0.0.1:8899'));
+  `], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim().split('\n').at(-1);
+  assert.deepEqual([needs(true), needs(false)], ['false', 'true']);
+});
+
 // ── The door ────────────────────────────────────────────────────────────────────────────────────
 
 const read = (file) => {
@@ -264,6 +275,7 @@ test('only named modules know a local address or open a socket', () => {
   onlyThese(using(/127\.0\.0\.1|localhost/), {
     'src/components/PlayoutSettingsPanel.tsx': 'the examples in the address boxes',
     'src/components/home/CompanionCueEditor.tsx': 'the help text',
+    'src/control/localNetwork.ts': 'tells whether an address is a local one, and reaches none',
     'src/control/playoutLink.ts': 'the Bridge\'s own address and pairing, behind the door',
     'src/control/practiceList.ts': 'the word, so that it does not count as a name to look up',
     'src/control/practiceSeal.ts': 'the start check',
@@ -319,6 +331,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/components/home/useSignInBring.ts': ACCOUNT,
     'src/components/home/useSignInCarry.ts': ACCOUNT,
     'src/control/audioJobs.ts': FILES,
+    'src/control/bridgeWindow.ts': 'whether this tab had Safari\'s window to the Bridge, which a practice never needs',
     'src/control/fileHandles.ts': FILES,
     'src/control/playoutLink.ts': 'the studio\'s settings, read and never written in practice',
     'src/control/realtimeControl.ts': PUBLISHED,
