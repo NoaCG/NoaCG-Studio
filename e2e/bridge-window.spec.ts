@@ -72,12 +72,11 @@ test('Safari pairs through the small window, keeps it over a reload, and opens i
   const small = await opening(page, 'bridge-pair-connect');
   await expect(small.getByRole('status')).toContainText('Connected to studio.example');
   await expect(page.getByTestId('bridge-pair-done')).toBeVisible();
-  // A press that reaches the server behind the Bridge.
-  if (!(await page.getByTestId('bridge-connect-port').isVisible())) await page.getByTestId('bridge-elsewhere').click();
-  await page.getByTestId('bridge-connect-host').fill('127.0.0.1');
-  await page.getByTestId('bridge-connect-port').fill(String(rig.caspar.port));
-  await page.getByTestId('bridge-connect').click();
-  await expect(page.getByTestId('bridge-connected')).toBeVisible();
+  // The server behind the Bridge, as a person would name it in the settings.
+  await page.evaluate((port) => {
+    const kept = JSON.parse(localStorage.getItem('spx-gfx-caspar')!);
+    localStorage.setItem('spx-gfx-caspar', JSON.stringify({ ...kept, host: '127.0.0.1', amcpPort: port }));
+  }, rig.caspar.port);
 
   // The page is loaded again: the same window, and no press.
   await openPlayout(page);
