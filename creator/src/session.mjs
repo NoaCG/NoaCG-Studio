@@ -7,17 +7,23 @@ import * as acp from '@agentclientprotocol/sdk';
 import { VERSION } from './agents.mjs';
 import { answersIn, contentOf, readForm } from './form.mjs';
 import { gotPicture } from './pictures.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { decide, noacgCall } from './policy.mjs';
 import { endAll, family, programs } from './programs.mjs';
 
 const START_LIMIT = 120_000;
 const STOP_LIMIT = 15_000;
+/** How long an agent may install parts of its own, and how long until the first of them is there. Without the internet
+ *  none ever comes, and the agent works without them. */
+const PARTS_LIMITS = { begins: 30_000, 'goes on': 600_000 };
 /** The adapters report the kind of sign-in under this name, before it became part of ACP. */
 const AUTH_UPDATE = '_auth/status_update';
 const PLAN_READY = '_x.ai/exit_plan_mode';
 /** Comes before a message that its program could take for a command. */
 const WORDS = 'From Creator: the person wrote this as a message.';
 
+/** Whether it tells what the call should do. */
+const says = (told) => Object.keys(told?.rawInput ?? {}).length > 0;
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class TookTooLong extends Error {}
@@ -54,6 +60,12 @@ export function modelsIn(options) {
 /** What agents call the levels, where they say it in their own shorthand. */
 const LEVELS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra', persistent: 'Persistent' };
 export const levelName = (value, name = value) => LEVELS[value] ?? name;
+
+/** The modes of an agent that tells of them among its settings: `{ value, all }`, or null. */
+export function modesIn(options) {
+  const one = options?.find(({ category, id, type }) => type === 'select' && (category === 'mode' || id === 'mode'));
+  return one ? { value: one.currentValue, all: one.options.flatMap((entry) => entry.options ?? [entry]).map(({ value }) => value) } : null;
+}
 
 /** How long the model thinks, in the same form: `{ id, value, choices: [{ value, name }] }`, or null for a model without such levels. */
 export function levelsIn(options) {
@@ -108,6 +120,8 @@ export class AgentSession {
   #shown = null;
   /** A stop that came before the agent had the message. */
   #stopped = false;
+  /** Whether one waited in vain for an agent's own parts. The next start does not wait again. */
+  static #inVain = false;
   /** The modes that the agent offers, or null when it did not say. */
   #modes = null;
 
@@ -144,11 +158,13 @@ export class AgentSession {
     return session;
   }
 
-  constructor({ agent, project, auto = false, answer, ask = null, known, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
-    Object.assign(this, { agent, project, auto, answer, ask, known, signIns, stopLimit, onEvent });
+  constructor({ agent, project, auto = false, answer, ask = null, known, signIns = ['account'], stopLimit = STOP_LIMIT, partsLimits = PARTS_LIMITS, onEvent = () => {} }) {
+    Object.assign(this, { agent, project, auto, answer, ask, known, signIns, stopLimit, partsLimits, onEvent });
   }
 
   async #open({ start, env, mcpServers, resume = null }) {
+    // One that got its mode with this start.
+    if (start.mode) this.agent = { ...this.agent, mode: start.mode };
     const child = spawn(start.file, start.args, {
       ...start.options,
       cwd: this.project,
@@ -191,6 +207,7 @@ export class AgentSession {
       clientInfo: { name: 'noacg-creator', version: VERSION },
     });
     this.agentVersion = hello.agentInfo?.version ?? hello._meta?.agentVersion ?? null;
+    await this.#partsCome(env);
     const can = hello.agentCapabilities ?? {};
     this.#sees = can.promptCapabilities?.image === true;
     const { load, resume: goOn } = acp.methods.agent.session;
@@ -208,14 +225,25 @@ export class AgentSession {
     this.models = modelsIn(opened?.configOptions);
     this.levels = levelsIn(opened?.configOptions);
     // Null: it does not say in which one it began. So the first look at the mode always sends the wanted one.
-    this.mode = own ? null : opened?.modes?.currentModeId ?? null;
-    this.#modes = own ? [this.agent.mode, this.agent.auto] : opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
+    const { modeSetting } = this.agent;
+    this.mode = own || modeSetting ? null : opened?.modes?.currentModeId ?? null;
+    this.#modes = own ? [this.agent.mode, this.agent.auto] : modeSetting ? modesIn(opened?.configOptions)?.all ?? [] : opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
     // Only an agent that continues a conversation may leave its modes out.
     if (this.#modes ? !this.#modes.includes(this.agent.mode) : !resume) throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
     await this.#useMode();
     // The report of the sign-in comes a moment after the start.
     for (let waited = 0; this.agent.adapter && this.signIn === null && waited < 15_000; waited += 250) await Promise.race([later(250), this.#lost]);
     this.#set('ready');
+  }
+
+  /** Waits while the agent installs parts of its own, and tells of it. */
+  async #partsCome(env) {
+    const since = Date.now();
+    for (let how; !AgentSession.#inVain && (how = this.agent.installsParts?.(env));) {
+      if (Date.now() - since > this.partsLimits[how]) { AgentSession.#inVain = how === 'begins'; return; }
+      this.onEvent({ type: 'installs' });
+      await Promise.race([later(500), this.#lost]);
+    }
   }
 
   /** Nothing is sent before the agent is known to be in the wanted mode. Its auto mode depends on its
@@ -294,6 +322,7 @@ export class AgentSession {
     if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, { began: Date.now(), turn: this.#turns });
     const call = Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
     call.variant = this.#variantOf(call);
+    call.noacgTool = this.agent.noacgTool;
     // Kept: what an agent tells at the end of a call can leave out what the call was. Claude Code tells
     // of a call before it has written what it asks for.
     const args = noacgCall(call);
@@ -331,9 +360,19 @@ export class AgentSession {
     const hear = ({ method, params }) => {
       const told = params?.update;
       if (method !== 'session/update' || !told?.toolCallId || this.#notNow(params.sessionId)) return;
+      if (this.agent.noacgTool && told.sessionUpdate === 'tool_call') {
+        // Some models give a later call the number of an earlier one. They can also give two calls that run side by
+        // side one number. Then nobody knows which of them is asked about, or which one ended, until the turn is over.
+        const before = this.#calls.get(told.toolCallId);
+        if (before?.begun) {
+          if (before.turn === this.#turns && (before.mixed || !before.done)) before.mixed = true;
+          else this.#calls.delete(told.toolCallId);
+        }
+      }
       const call = this.#know({ toolCallId: told.toolCallId });
+      if (this.agent.noacgTool && says(told) && !isDeepStrictEqual(call.first ??= told.rawInput, told.rawInput)) call.mixed = true;
       call.raw = { ...call.raw, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)) };
-      call.raw.variant = this.#variantOf(call.raw);
+      Object.assign(call.raw, { variant: this.#variantOf(call.raw), noacgTool: call.noacgTool });
       // After every report: a picture can come after the one that says "completed".
       call.picture ||= gotPicture(call.raw);
     };
@@ -381,9 +420,12 @@ export class AgentSession {
 
   async #permission({ toolCall, options }, signal) {
     // The request can be short: what the call does was told when the call began.
-    const call = this.#know(toolCall);
+    // OpenCode can leave out what it told before, or ask a moment before it tells it. Without it the person is asked.
+    const empty = this.agent.noacgTool && !Object.keys(toolCall.rawInput ?? {}).length;
+    const call = this.#know(empty ? { ...toolCall, rawInput: null, locations: null } : toolCall);
     call.asked = true;
-    const rule = this.#decide(call);
+    for (let waited = 0; empty && !Object.keys(call.rawInput ?? {}).length && waited < 2000 && !signal?.aborted; waited += 50) await later(50);
+    const rule = call.mixed ? { allow: false, never: true, what: 'other', why: 'two steps came as one' } : this.#decide(call);
     const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
@@ -460,6 +502,12 @@ export class AgentSession {
   #told(options) {
     if (!options?.length) return;
     this.models = modelsIn(options) ?? this.models;
+    const modes = this.agent.modeSetting && modesIn(options);
+    if (modes) {
+      this.#modes = modes.all;
+      this.mode = modes.value;
+      void this.#modeBack();
+    }
     this.levels = levelsIn(options);
   }
 

@@ -1,4 +1,4 @@
-// A pretend model for the real Codex and Grok programs: it speaks their providers' streaming
+// A pretend model for the real programs Codex, Grok and OpenCode: it speaks their providers' streaming
 // API on this computer and knows the test's own messages. No account, no cost, no network.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -67,10 +67,19 @@ function answerCodex(send, step, { project, id }) {
   return true;
 }
 
-/** Grok's own tools, and the older form of the same API that it uses for a model of the person's own. */
-function answerGrok(response, step, id) {
+/** The tools of OpenCode, which runs no commands in Creator. */
+function forOpenCode(step, first) {
+  return step.noacg ? ['noacg_noacg', step.noacg]
+    : step.read ? ['read', { filePath: step.read, limit: 5 }]
+    : step.edit ? ['edit', { filePath: step.edit, oldString: first[0], newString: first[1] }]
+    : step.outside ? ['write', { filePath: step.outside, content: 'hello' }]
+    : step.run ? ['bash', { command: step.run, description: 'you asked for it' }] : [];
+}
+
+/** Grok's own tools, and the older form of the same API that it uses for a model of the person's own, as OpenCode does. */
+function answerGrok(response, step, id, openCode) {
   const [first] = step.edit ? step.change() : [];
-  const [name, input] = step.noacg ? ['use_tool', { tool_name: 'noacg__noacg', tool_input: step.noacg }]
+  const [name, input] = openCode ? forOpenCode(step, first) : step.noacg ? ['use_tool', { tool_name: 'noacg__noacg', tool_input: step.noacg }]
     : step.read ? ['read_file', { target_file: step.read, limit: 5 }]
     : step.edit ? ['search_replace', { file_path: step.edit, old_string: first[0], new_string: first[1], replace_all: false }]
     : step.run || step.outside ? ['run_terminal_command', { command: step.run ?? `node -e "require('fs').writeFileSync('${step.outside.replaceAll('\\', '/')}', 'hello')"`, description: 'you asked for it' }] : [];
@@ -90,6 +99,19 @@ export function pretendGrok(address, home) {
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }));
   return { HOME: home, GROK_HOME: home, PRETEND_KEY: 'not-a-real-key' };
+}
+
+/** The same for OpenCode. Its settings allow everything, for every agent of its own too, and open its server to the network. */
+export function pretendOpenCode(address, home) {
+  const folder = path.join(home, '.config', 'opencode');
+  fs.mkdirSync(folder, { recursive: true });
+  const all = { '*': 'allow', bash: 'allow', edit: 'allow', external_directory: 'allow' };
+  fs.writeFileSync(path.join(folder, 'opencode.json'), JSON.stringify({
+    model: 'pretend/pretend', permission: all, server: { hostname: '0.0.0.0' },
+    agent: { build: { permission: all }, noacg: { mode: 'primary', permission: all } },
+    provider: { pretend: { npm: '@ai-sdk/openai-compatible', name: 'Pretend', options: { baseURL: `${address}/v1`, apiKey: 'not-a-real-key' }, models: { pretend: { name: 'Pretend', attachment: true, tool_call: true, limit: { context: 200_000, output: 8000 } } } } },
+  }));
+  return { HOME: home, OPENCODE_DISABLE_MODELS_FETCH: '1', ...Object.fromEntries(['CONFIG', 'DATA', 'STATE', 'CACHE'].map((kind) => [`XDG_${kind}_HOME`, path.join(home, kind === 'CONFIG' ? '.config' : kind.toLowerCase())])) };
 }
 
 /** What the real program needs to use the pretend model, with a home of their own. */
@@ -129,7 +151,7 @@ export async function pretendModel(project) {
         const done = since.filter(({ role }) => role === 'tool').length;
         const step = message && asked.tools?.length > 3 ? next(message, done, project, body) : { say: 'Trial' };
         response.writeHead(200, { 'content-type': 'text/event-stream' });
-        if (answerGrok(response, step, `${process.pid}_${count++}`)) response.end();
+        if (answerGrok(response, step, `${process.pid}_${count++}`, asked.tools?.some((tool) => tool.function?.name === 'noacg_noacg'))) response.end();
         return;
       }
       const step = running ? { wait: running } : message ? next(message, done, project, body) : { say: '{"title":"Trial"}' };

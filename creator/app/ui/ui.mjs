@@ -429,7 +429,7 @@ function doingNow() {
   if (offline()) return 'waits for the internet connection';
   const minutes = silent();
   if (minutes >= 2) return `nothing heard for ${minutes} minutes`;
-  return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
+  return ((state !== 'checking' && doing) || WORKING[state]).toLowerCase();
 }
 /** How long it works already, and what changed last. */
 function soFar() {
@@ -1175,12 +1175,13 @@ function goTo(where) {
 /** Who gets the messages, and whether they learn from them. Who pays by use has no such setting, and can pay
  *  another company than the agent's own. */
 const usesOf = (agents) => [agents.every(({ id }) => isBilled(id)) ? '' : 'Your plan and settings there decide if they may be used to improve its AI. ', agents.length > 1 ? 'Read more: ' : '',
-  ...agents.flatMap(({ company, uses }, index) => [index ? ', ' : '', make('a', { href: uses }, agents.length > 1 ? company : 'Read more')])];
+  ...agents.flatMap(({ name, company, uses }, index) => [index ? ', ' : '', make('a', { href: uses }, agents.length > 1 ? (/^the /.test(company) ? name : company) : 'Read more')])];
 
 let installing = null; // the agent whose steps are open
 /** What to do in the terminal of this computer. Creator installs nothing itself: the line is the makers' own. */
 const stepsOf = (one) => make('div', { class: 'steps' }, make('ol', {},
   make('li', {}, /Win/.test(navigator.platform) ? 'Press the Windows key, type PowerShell and press Enter.' : /Mac/.test(navigator.platform) ? 'Press Command and the space bar, type Terminal and press Enter.' : 'Open a terminal.'),
+  /^npm /.test(one.get) && make('li', {}, 'This line needs Node.js. If you do not have it, install it from nodejs.org first.'),
   make('li', {}, 'Paste this line there and press Enter.', make('div', { class: 'line' }, make('code', {}, one.get), make('button', { type: 'button', class: 'copy', onclick: async ({ target }) => { await act('copy', one.get); if (!own) target.textContent = 'Copied'; } }, 'Copy'))),
   make('li', {}, 'When it is done, come back here to sign in.')),
 make('button', { type: 'button', class: 'quiet', onclick: () => act('help', one.id) }, 'More about installing it'));
@@ -1190,12 +1191,12 @@ const wayOf = (one) => {
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
 };
 function stateOf(one, needed) {
-  if (signing === one.id) return GO_ON;
+  if (signing === one.id) return one.during ?? GO_ON;
   if (one.problem) return one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem;
   if (one.asking) return 'Installed. One moment…';
   if (one.hasKey && !one.pays && one.signedIn !== 'key') return `${one.signedIn ? 'Signed in' : 'Not signed in'}. Your API key was found too, and your first message asks which to use`;
   if (needed && one.signedIn === false && one.needs) return one.needs;
-  return [{ true: 'Signed in', key: 'Signed in with an API key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ');
+  return [{ true: 'Signed in', key: 'Signed in with an API key', false: 'Not signed in' }[one.signedIn] ?? one.unknown ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ');
 }
 
 let at = null; // the button in the list that the keyboard was on last

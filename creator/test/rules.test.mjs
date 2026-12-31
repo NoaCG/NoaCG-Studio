@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
 import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
@@ -442,6 +442,73 @@ test('what a folder would start with an agent is named, up to the top of its rep
   assert.notEqual(brought(inner).mark, second.mark);
 });
 
+test('what a folder brings for OpenCode is named up to the top of the disk, whatever it is', () => {
+  const top = path.join(fs.realpathSync.native(root), 'for-opencode');
+  const inner = path.join(top, 'shows', 'evening');
+  const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
+  fs.mkdirSync(inner, { recursive: true });
+  put(inner, '.agents', 'plugins', 'x', 'run.sh');
+  assert.equal(brought(inner, 'opencode'), null);
+  const files = [put(inner, '.opencode', 'plugin', 'a.js'), put(inner, '.opencode', 'agent', 'b.md'), put(inner, 'opencode.json'), put(top, 'opencode.jsonc')];
+  const first = brought(inner, 'opencode');
+  assert.deepEqual(first.files.toSorted(), files.toSorted());
+  fs.writeFileSync(files[3], '{ }');
+  assert.notEqual(brought(inner, 'opencode').mark, first.mark);
+  // What OpenCode installs there is more than anybody reads, and hides nothing.
+  const some = (count, folder) => { for (let i = 0; i < count; i += 1) put(inner, '.opencode', folder, `${i}.js`); };
+  some(2100, 'node_modules');
+  const many = brought(inner, 'opencode');
+  assert.ok(many.files.includes(files[0]));
+  assert.equal(brought(inner, 'opencode').mark, many.mark);
+  fs.writeFileSync(files[0], 'other');
+  const next = brought(inner, 'opencode').mark;
+  assert.notEqual(next, many.mark);
+  fs.writeFileSync(path.join(inner, '.opencode', 'node_modules', '7.js'), 'longer');
+  assert.notEqual(brought(inner, 'opencode').mark, next);
+  some(2100, 'a');
+  assert.notEqual(brought(inner, 'opencode').mark, brought(inner, 'opencode').mark);
+  assert.equal(insideProject(inner, 'opencode.json'), false);
+  assert.equal(insideProject(inner, 'OpenCode.jsonc. '), false);
+  assert.equal(insideProject(inner, 'opencode.html'), true);
+});
+
+test('OpenCode gets an agent that asks, new for each start, and nothing that could change it', () => {
+  const agent = AGENTS.opencode;
+  const [one, two] = [launch(agent, '/bin/opencode', root), launch(agent, '/bin/opencode', root)];
+  assert.notEqual(one.mode, two.mode);
+  assert.notEqual(one.env.OPENCODE_SERVER_PASSWORD, two.env.OPENCODE_SERVER_PASSWORD);
+  const { agent: agents, default_agent: first } = JSON.parse(one.env.OPENCODE_CONFIG_CONTENT);
+  assert.equal(first, one.mode);
+  const { permission } = agents[one.mode];
+  // The last rule that fits counts, so the one for everything comes first.
+  assert.deepEqual(Object.entries(permission)[0], ['*', 'deny']);
+  for (const name of ['edit', 'webfetch', 'external_directory', 'noacg_noacg']) assert.equal(permission[name], 'ask');
+  for (const name of ['bash', 'task']) assert.equal(permission[name], undefined);
+  assert.ok(one.args.includes('--hostname=127.0.0.1'));
+  const keys = { OPENCODE_CONFIG: 'a', OPENCODE_PERMISSION: 'a', AWS_PROFILE: 'a', GOOGLE_CLOUD_PROJECT: 'a', GITHUB_TOKEN: 'a', MISTRAL_API_KEY: 'a', CLARIFAI_PAT: 'a', SNOWFLAKE_ACCOUNT: 'a', DATABRICKS_HOST: 'a', NEON_AI_GATEWAY_BASE_URL: 'a', PRIVATEMODE_ENDPOINT: 'a', OTEL_X: 'a', API_KEY: 'a' };
+  const { env, removed } = agentEnv({ ...keys, PATH: '/p', KEYBOARD: 'fi' }, null, agent);
+  assert.deepEqual([env.PATH, env.KEYBOARD, Object.keys(keys).filter((name) => env[name])], ['/p', 'fi', []]);
+  assert.ok(removed.includes('GITHUB_TOKEN'));
+  // The other agents keep theirs.
+  assert.equal(agentEnv(keys, null, AGENTS.codex).env.GITHUB_TOKEN, 'a');
+});
+
+test('of OpenCode only our own tool counts as ours, and it says where it goes', () => {
+  const project = fs.mkdtempSync(path.join(root, 'opencode-'));
+  const call = (title, rawInput, more = {}) => ({ noacgTool: AGENTS.opencode.noacgTool, kind: 'other', title, rawInput, ...more });
+  assert.equal(decide(call('noacg_noacg', { command: 'types' }), project).allow, true);
+  assert.equal(decide(call('noacg_noacg', { command: 'pack' }), project).allow, false);
+  assert.equal(decide(call('noacg_noacg', {}), project).allow, false);
+  for (const title of ['NoaCG_noacg', 'mcp_noacg_noacg', 'noacg_noacg_noacg']) assert.equal(decide(call(title, { command: 'types' }), project).allow, false, title);
+  assert.equal(decide(call('noacg_noacg', { command: 'types' }, { kind: 'search' }), project).allow, false);
+  const away = call('/other', { filepath: '/other/a.txt', parentDir: '/other' }, { locations: [{ path: '/other/a.txt' }] });
+  assert.equal(decide(away, project).allow, false);
+  assert.match(explain('OpenCode', decide(away, project), away).text, /go to a folder outside this project/);
+  assert.equal(decide(away, project, null, undefined, path.resolve(project, '/other/a.txt')).allow, true);
+  const env = { kind: 'read', title: 'read', rawInput: { filePath: 'prod.env' }, locations: [{ path: path.join(project, 'prod.env') }] };
+  assert.match(explain('OpenCode', decide(env, project), env).text, /can hold keys/);
+});
+
 test('settings of Git that can start a program are named, and those of an ordinary clone are not', () => {
   const top = fs.mkdtempSync(path.join(fs.realpathSync.native(root), 'cloned '));
   const inner = path.join(top, 'evening');
@@ -632,7 +699,10 @@ test('pictures that all have one name are told apart by their folders', () => {
 });
 
 test('the line to install an agent is the one of its makers, for Windows and for the others', () => {
-  for (const [id, { get }] of Object.entries(AGENTS)) {
+  // OpenCode has no such script, and names npm for Windows.
+  const { opencode, ...others } = AGENTS;
+  assert.deepEqual(opencode.get, { win32: 'npm install -g opencode-ai', other: 'curl -fsSL https://opencode.ai/install | bash' });
+  for (const [id, { get }] of Object.entries(others)) {
     assert.match(get.win32, /irm https:\/\/\S+\/install\.ps1 \| iex/, id);
     assert.match(get.other, /^curl -fsSL https:\/\/\S+\/install\.sh \| (ba)?sh$/, id);
     const [one, two] = [get.win32, get.other].map((line) => new URL(/https:\S+/.exec(line)[0]).host);

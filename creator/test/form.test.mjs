@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { AGENTS } from '../src/agents.mjs';
 import { signIn } from '../src/connect.mjs';
 import { answersIn, contentOf, lacksNumber, readForm } from '../src/form.mjs';
 import { plainly } from '../src/trouble.mjs';
@@ -65,7 +66,9 @@ test('faults are told in plain words, whichever way an agent names them', () => 
 });
 
 test('the sign-in opens the program in a window of its own', { timeout: 30_000 }, async () => {
-  const agent = { name: 'Stand-in', signIn: 'Open a terminal.', ways: [{ args: ['auth', 'login'] }] };
+  // What it says first does not keep the program from starting.
+  const agent = { name: 'Stand-in', signIn: 'Open a terminal.', hint: AGENTS.opencode.hint, ways: [{ args: ['auth', 'login'] }] };
+  for (const line of agent.hint) assert.match(line, /^[\w ,./]+$/);
   if (process.platform !== 'win32') {
     await assert.rejects(signIn(agent, { platform: 'linux' }), /Open a terminal/);
     // The file that Terminal would open on a Mac, run by the shell that Terminal would run it with.
@@ -73,7 +76,7 @@ test('the sign-in opens the program in a window of its own', { timeout: 30_000 }
     const file = path.join(folder, 'agent');
     fs.writeFileSync(file, '#!/bin/bash\necho "$1 $2 ${OPENAI_API_KEY:-no key} $KEPT" > "$(dirname "$0")/said.txt"\nexit 1\n', { mode: 0o755 });
     let opened;
-    const open = (command) => { opened = command; spawn(command, { env: { ...process.env, OPENAI_API_KEY: 'x', KEPT: 'kept' }, stdio: 'ignore' }); };
+    const open = (command) => { opened = command; assert.ok(fs.readFileSync(command, 'utf8').includes(agent.hint[1])); spawn(command, { env: { ...process.env, OPENAI_API_KEY: 'x', KEPT: 'kept' }, stdio: 'ignore' }); };
     // Terminal's `open` ends with 0 whatever becomes of the sign-in.
     await signIn(agent, { platform: 'darwin', file, open: (command) => { open(command); return spawn('true'); } });
     assert.equal(fs.readFileSync(path.join(folder, 'said.txt'), 'utf8').trim(), 'auth login no key kept');

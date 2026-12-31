@@ -171,8 +171,8 @@ export class Workbench {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
-        const { needs, company, uses, credit, ways = [] } = this.#about(one.id);
-        return { ...one, needs, company, uses, credit, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
+        const { needs, unknown, during, company, uses, credit, ways = [] } = this.#about(one.id);
+        return { ...one, needs, unknown, during, company, uses, credit, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
       // The person has to choose who goes on, and `name` is the agent that this project worked with. With `cut` there are
@@ -492,10 +492,13 @@ export class Workbench {
 
   #restart() { for (const { talk } of this.#alive.values()) talk.restart(); }
 
+  #isOwnService(agent, model = '') { return Boolean(agent.ownService?.models.test(model)); }
+  #agreeToService(project, agent) { return this.rememberFor(project.id, { agreed: [...project.agreed ?? [], `${agent.id} service`].slice(-20) }); }
+
   /** What the project's folder would start with this agent, when the person did not agree to it yet. */
   #brought(project, agent) {
     const own = [
-      agent.readsFolder && { ...brought(project.folder), what: `settings for ${agent.name}. They can run programs on this computer as soon as it starts` },
+      agent.readsFolder && { ...brought(project.folder, agent.readsFolder), what: `settings for ${agent.name}. They can run programs on this computer as soon as it starts` },
       agent.usesGit && { ...broughtForGit(project.folder), what: `settings for Git. They can run programs on this computer when ${agent.name} looks at the folder` },
     ].filter((one) => one?.mark && !project.agreed?.includes(one.mark));
     if (!own.length) return null;
@@ -773,6 +776,7 @@ export class Workbench {
       unkept: unkept?.entries,
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
       brought: (agent) => this.#brought(project, agent),
+      serves: (agent, model) => (this.#isOwnService(agent, model) && !project.agreed?.includes(`${agent.id} service`) ? { accept: () => this.#agreeToService(project, agent) } : null),
       undecided: ({ id }) => {
         const { hasKey = false } = this.#agents.find((one) => one.id === id) ?? {};
         // Nothing goes over to the account by itself either.
@@ -883,6 +887,7 @@ export class Workbench {
   async pickModel(value) {
     const { project } = this.#need();
     await this.remember({ models: { ...project.models, [this.#agent]: value }, modelNames: { ...project.modelNames, [this.#agent]: this.#nameOf(this.#agent, value) } });
+    if (this.#isOwnService(this.#about(), value)) await this.#agreeToService(project, this.#about());
     this.onChange();
     // Its levels are known only from the model itself, where the program does not list them.
     await this.askModels();

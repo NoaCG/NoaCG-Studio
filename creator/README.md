@@ -1,6 +1,6 @@
 # NoaCG Creator
 
-A desktop window for making broadcast graphics with your own Codex, Antigravity or Grok. What it
+A desktop window for making broadcast graphics with your own Codex, Antigravity, Grok or OpenCode. What it
 is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
@@ -184,6 +184,18 @@ program again after every change, and the Linux package belongs to the computer'
   also in later turns. Creator approves it, and takes it out of that when it begins and before each turn.
 - A message to Grok that begins with "/" is a command to its program, and `/always-approve` turns all questions off.
   Creator puts words of its own before such a message (`hasCommands`).
+- OpenCode has no mode that asks. Creator brings one as an agent of its own (`openCode` in `src/agents.mjs`), with a new
+  name for each start, because the person's settings for the same name would be mixed in. What that agent does not name
+  does not exist for it: no commands, no tools of other servers or files. OpenCode finds what to ask about a command by
+  the names of commands in it, and a line without one, such as `> file`, ran without a question.
+- OpenCode tells of its modes among its settings, not as modes. It leaves the arguments of a NoaCG tool out of its
+  question and tells them a moment later, so Creator waits up to two seconds. Outside the project it asks twice: for the
+  folder and then for the change. A no ends the turn.
+- OpenCode runs what `.opencode` in a project's folder holds, whatever is set, so Creator asks first. Its own free
+  models come before a model that the person connected, so Creator asks once in a project before one of those is used.
+- What an organisation sets for OpenCode on its computers counts after Creator's settings. It can turn on formatters and
+  plugins, but not change what Creator's agent may do.
+- Try OpenCode and Grok again with `node test/programs.mjs` at each new version that Creator is made for.
 - Grok reports every tool of a tool server as `UseTool`, and gives its model the pictures of a tool.
 - Antigravity reports every tool of a tool server as the command `call_mcp_tool`.
 - Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
@@ -202,7 +214,7 @@ program again after every change, and the Linux package belongs to the computer'
 
 ## Which agents
 
-Creator works with Codex, Antigravity and Grok. A program by somebody else may not offer Claude sign-in or run on a
+Creator works with Codex, Antigravity, Grok and OpenCode. A program by somebody else may not offer Claude sign-in or run on a
 person's Claude plan, so there is no Claude in it: `test/agents.test.mjs` keeps the list, the packages and the
 source so, and `package-window.mjs` refuses to pack what could do it. A project that worked with Claude in an
 earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`). `policy.mjs`, `explain.mjs`,
@@ -210,7 +222,7 @@ earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`)
 
 ## The agent test
 
-A program without an interface that checks whether Codex, Antigravity and Grok can make and
+A program without an interface that checks whether Codex, Antigravity, Grok and OpenCode can make and
 change a graphic in a lasting conversation.
 
 ```sh

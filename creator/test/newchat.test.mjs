@@ -667,3 +667,29 @@ test('what a person set for Codex is told from what nobody set', () => {
   assert.equal(own('profile = "fast"\n[profiles.fast]\nmodel = "y"\n'), undefined);
   assert.equal(own('model_reasoning_effort = low\n'), undefined);
 });
+
+test('a model that the agent took from its own service is asked about once in a project, and one that the person picks is not', async () => {
+  const theirs = { agents: [{ ...one, ownService: { models: /^large$/, about: 'It chose this itself.' } }, two] };
+  const asked = async () => (await view()).entries.filter(({ type }) => type === 'asked').length;
+  const answering = async (picks) => { await until(async () => (await view()).waiting.length); bench.answer((await view()).waiting[0], { yes: { picks } }); };
+  usual();
+  await start({ ...LISTED, ...theirs });
+  const no = bench.send('Hello');
+  await answering([1]);
+  await no;
+  assert.deepEqual([await asked(), heard().length], [1, 0]);
+  const yes = bench.send('Hello');
+  await answering([0]);
+  await yes;
+  await again({ ...LISTED, ...theirs });
+  await bench.newChat();
+  await bench.send('Hello again');
+  assert.deepEqual([await asked(), heard().length], [2, 2]);
+  // Another project knows nothing of it, and there the person picks.
+  await bench.create('Second');
+  await bench.pickModel('small');
+  await bench.send('Hello');
+  await bench.pickModel('large');
+  await bench.send('Hello');
+  assert.deepEqual([await asked(), heard().length], [0, 4]);
+});
