@@ -566,7 +566,7 @@ test('the exported controller holds a cue that asks first: TAKE, SPACE and Re-ta
     await ctl.waitForTimeout(ms);
     await ctl.keyboard.up(key);
   };
-  await expect(take).toContainText('Hold');
+  await expect(take).toHaveAccessibleName(/^Hold/);
   for (const [way, run] of [['TAKE', (ms: number) => press(take, ms)], ['SPACE', (ms: number) => strike(' ', ms)]] as const) {
     await test.step(way, async () => {
       const before = plays();

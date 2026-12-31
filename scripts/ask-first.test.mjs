@@ -22,7 +22,7 @@ const one = (id, kind = 'take') => ({ kind, id, cueIds: [id] });
 function rig(cues) {
   const page = { cues: new Map(cues.map((c) => [c.id, c])), up: new Set(), ask: null, notes: [], keyDown: false, hold: null, sent: [] };
   const io = {
-    show: 's', cue: (id) => page.cues.get(id), up: (c) => page.up.has(c.id),
+    show: 's', cue: (id) => page.cues.get(id), up: (c) => page.up.has(c.id), seen: (c) => c,
     hold: (key, full, short) => page.keyDown && ((page.hold = { key, full, short }), true),
     set: (ask) => { page.ask = ask; }, alone: () => {}, note: (t) => page.notes.push(t),
   };
