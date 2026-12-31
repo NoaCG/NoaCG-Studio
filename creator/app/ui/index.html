@@ -38,6 +38,7 @@
 </main>
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
+    <div id="chats" hidden><button type="button" id="old" class="quiet" aria-expanded="false" aria-controls="talk">Earlier chats</button><span class="space"></span><button type="button" id="anew" class="quiet"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New chat</button></div>
     <div id="talk"></div>
     <div id="choose" role="group" aria-label="Choose an agent" hidden></div>
     <div id="noagent" hidden><p>With an agent, you say here what to make or change.</p><button type="button" id="nobody" class="first">Set up an agent</button></div>
@@ -49,7 +50,7 @@
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-        <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
+        <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and reasoning"></button>
         <button type="button" id="style" class="chip" popovertarget="styles" title="Look, motion and house rules"></button>
         <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
         <span class="space"></span>
@@ -79,7 +80,7 @@
       </form>
     </div>
     <div id="fields"><div id="cues" role="group" aria-label="Cues in the show" hidden></div><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
-    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
+    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><button type="button" id="freshly" class="quiet" hidden>New chat</button><button type="button" id="basics" hidden></button><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
 <form id="about" popover>

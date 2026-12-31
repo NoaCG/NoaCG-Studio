@@ -313,16 +313,16 @@ function asked(entry, open) {
 
 /** What a person can do about a fault, while it is the last thing that happened. */
 function trouble(entry, _open, last) {
-  const again = view.entries.findLast((one) => one.type === 'person');
+  const again = view.entries.slice(chatFrom()).findLast((one) => one.type === 'person');
   return make('div', { class: 'done' }, did(WARN, entry.text, true), entry.details && more(entry.details),
     last && view.state === 'idle' && make('div', { class: 'row' },
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
-      entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
+      entry.kind === 'long' && make('button', { class: 'first', onclick: newChat }, 'New chat'),
       // Of several agents the others may have made theirs.
       entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => {
         const gone = Array.isArray(again.versions) && again.versions.find((one) => view.former[one.agent]);
         if (gone && view.agent) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: `${view.agents.find(({ id }) => id === view.agent).name} makes all of them` });
-        void act('send', again.text, again.points, gone ? true : again.versions, { fresh: again.fresh, on: again.on });
+        void act('send', again.text, again.points, gone ? true : again.versions, { fresh: again.fresh, on: again.on, again: again.id });
       } }, 'Try again')));
 }
 
@@ -367,7 +367,7 @@ const DRAW = {
     : make('details', {}, make('summary', {}, 'What it thought'), make('div', { class: 'thought' }, formatted(entry.text)))),
   made: (entry) => make('img', { class: 'made', src: entry.picture, alt: `A picture that ${agentName(entry.agent)} made` }),
   done,
-  fresh: (entry) => did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`),
+  fresh: (entry) => (entry.all ? make('div', { class: 'did' }, STAYS) : did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`)),
   noticed: (entry) => did(PEN, `${entry.late ? 'Changed after the stop' : 'Changed outside Creator'}: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble,
@@ -502,13 +502,48 @@ for (const change of ['online', 'offline']) addEventListener(change, () => { if 
 const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], fault: ['bad', 'Needs attention'], unchecked: ['ask', 'Not checked yet'], unfinished: ['bad', 'Not finished'], failed: ['bad', 'Not finished'] };
 const workOf = (work) => make('span', { class: `work ${WORK[work][0]}` }, WORK[work][1]);
 
+// ── A new chat ──
+
+const STAYS = 'Your graphics and project files stay. All agents start fresh. Earlier messages remain available to read.';
+/** Where the chat of now begins: behind the line that a new one starts with. */
+const chatFrom = () => view.entries.findLastIndex(({ type, all }) => type === 'fresh' && all) + 1;
+let earlier = false; // whether the chats before this one are open to read
+async function newChat() {
+  earlier = false;
+  if (await act('fresh')) by('message').focus();
+}
+function drawChats() {
+  const from = chatFrom();
+  // Before the first words there is nothing to leave behind.
+  const can = view.entries.slice(from).some(({ type }) => type === 'person');
+  by('chats').hidden = !can && !from;
+  by('old').hidden = !from;
+  by('old').ariaExpanded = String(earlier);
+  by('old').textContent = earlier ? 'Hide earlier chats' : 'Earlier chats';
+  by('anew').hidden = !can;
+  by('freshly').hidden = !can || blank !== 'new';
+  for (const id of ['anew', 'freshly']) {
+    by(id).disabled = !view.renews;
+    by(id).title = view.renews ? STAYS : 'Available when work finishes';
+  }
+}
+by('old').addEventListener('click', () => {
+  earlier = !earlier;
+  draw();
+  // They are read from their end.
+  if (earlier) drawn.get(view.entries[chatFrom() - 1].id)?.element?.scrollIntoView({ block: 'end' });
+  else by('talk').scrollTop = by('talk').scrollHeight;
+});
+for (const id of ['anew', 'freshly']) by(id).addEventListener('click', newChat);
+
 const drawn = new Map();
 function drawTalk() {
+  drawChats();
   const talk = by('talk');
   const atEnd = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;
   let place = 0;
   const titles = view.graphics.map((one) => one.title);
-  for (const entry of view.entries) {
+  for (const entry of earlier ? view.entries : view.entries.slice(Math.max(0, chatFrom() - 1))) {
     const open = view.waiting.includes(entry.id);
     // A fault that ended a message is followed by the summary of that message.
     const [before, end] = view.entries.slice(-2);
@@ -531,7 +566,7 @@ function drawTalk() {
   }
   while (talk.children[place]) talk.children[place].remove();
   // What is written while the agent works. After a stop it waits until the person sends it.
-  for (const { id, text, material, versions, fresh: another, held } of view.later) {
+  for (const { id, text, material, versions, fresh: another, held, again } of view.later) {
     const back = async () => {
       const of = project;
       const was = await act('back', id);
@@ -547,7 +582,7 @@ function drawTalk() {
     };
     talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
       // After a stop or a fault nothing goes by itself.
-      held && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
+      held && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), again && make('small', {}, ['Not finished in the earlier chat', material?.gone?.length && `Add again: ${material.gone.join(', ')}`].filter(Boolean).join('. ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
   }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
@@ -1044,7 +1079,7 @@ function drawChoose() {
 }
 const isBilled = (id) => { const one = view.agents.find((agent) => agent.id === id); return Boolean(one) && (one.signedIn === 'key' || !['account', undefined].includes(one.pays)); };
 function drawAgent() {
-  const { agent, agents, models, model, state } = view;
+  const { agent, agents, models, model, reasoning, state } = view;
   const one = agents.find(({ id }) => id === agent);
   by('how').hidden = !one;
   // The choice is for all agents. This one shows what it does.
@@ -1059,25 +1094,29 @@ function drawAgent() {
   drawChoose();
   by('noagent').hidden = Boolean(agent || view.choose) || !agents.length || agents.some(({ starting }) => starting);
   by('agent').disabled = state !== 'idle';
-  if (!fresh('agent', agents, agent, models, model, signing) || !one) return;
+  if (!fresh('agent', agents, agent, models, model, reasoning, signing) || !one) return;
   const chosen = models?.find(({ value }) => value === model);
-  // There is room for one name here. The line under the message always names the agent.
-  by('agent').textContent = chosen?.name ?? one.name;
-  by('agent').title = [one.name, chosen?.name].filter(Boolean).join(' · ');
+  // The line under the message always names the agent.
+  by('agent').textContent = [chosen?.name ?? one.name, chosen && reasoning?.name].filter(Boolean).join(' · ');
+  by('agent').title = [one.name, chosen?.name, chosen && reasoning?.name && `${reasoning.name} reasoning`].filter(Boolean).join(' · ');
   by('who').replaceChildren(
     make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
-      // Away from "New conversation", and only for one that may need it.
+      // Only for one that may need it.
       one.pays !== 'key' && !one.asking && signInButtons(agent),
       make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one]))),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My account', 'account'], ['My API key', 'key']].map(([name, pays]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.pays === pays, onchange: () => act('key', agent, pays === 'key') }), name)))] : []),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name, usual }) => make('option', { value, selected: value === chosen?.value }, usual ? `${name} (${usual})` : name))),
       make('small', {}, [chosen?.about && `${chosen.about.replace(/\.$/, '')}.`, chosen?.usual === 'recommended' && `${one.name} recommends it for your account.`, chosen?.usual === 'default' && `${one.name} takes it by itself.`].filter(Boolean).join(' ')))] : []),
-    make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation')),
+    ...(models && reasoning?.choices ? [make('fieldset', {}, make('legend', {}, 'Reasoning'),
+      reasoning.choices.length ? make('select', { id: 'level', ariaLabel: 'Reasoning', onchange: ({ target }) => act('level', target.value) },
+        // Its conversation of before goes on at a level that nobody knows yet.
+        [!reasoning.value && make('option', { value: '', selected: true, disabled: true }, 'As before'), ...reasoning.choices.map(({ value, name, usual, begins }) => make('option', { value, selected: value === reasoning.value }, begins ? `${name} (suggested for graphics)` : usual ? `${name} (default)` : name))].filter(Boolean)) : null,
+      make('small', {}, reasoning.choices.length ? `A higher level thinks longer and ${isBilled(agent) ? 'costs more' : 'uses more of your plan'}.` : 'This model sets its reasoning itself.'))] : []),
   );
 }
 above(by('agent'), by('who'));
 for (const id of ['ask', 'auto']) by(id).addEventListener('click', () => act('auto', id === 'auto'));
-by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open' && !view.models) void act('models'); });
+by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open' && (!view.models || (view.model && !view.reasoning?.choices))) void act('models'); });
 
 // ── Names, and taking away ──
 
@@ -1336,6 +1375,7 @@ const take = (next) => {
     selected = null;
     points = [];
     blank = place = came = null;
+    earlier = false;
     unseen.clear();
     finished = false;
     by('ready').hidden = true;

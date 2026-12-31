@@ -43,6 +43,9 @@ export const AGENTS = {
     resumes: true,
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
+    levels: ['debug', 'models', '--bundled'],
+    // For a person who set no level anywhere: at a low one a scoreboard's Undo was wrong, and nobody saw its period change.
+    begins: 'medium',
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
@@ -228,6 +231,37 @@ export function codexProtection(env, { home = os.homedir(), windows = process.pl
   const table = /^\s*\[windows\]([^[]*)/m.exec(settings)?.[1] ?? '';
   const chosen = /^\s*sandbox\s*=/m.test(table) || /^\s*windows(\.sandbox\s*=|\s*=.*\bsandbox\s*=)/m.test(settings) || /^\s*(features\.)?prefer_mxc\s*=\s*true/m.test(settings);
   return chosen ? null : { windows: { sandbox: 'unelevated' } };
+}
+
+/** The level of reasoning that a person set for Codex itself: null when none, and undefined when that cannot be told, as when
+ *  only one of several profiles names one. */
+export function codexLevel(env = agentEnv().env, { home = os.homedir() } = {}) {
+  let settings;
+  try {
+    settings = fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8');
+  } catch (error) { return error.code === 'ENOENT' ? null : undefined; }
+  // What stands before the first table counts for all of it. A profile can also have a file of its own.
+  const [top] = settings.split(/^\s*\[/m);
+  if (/^\s*profile\s*=/m.test(top)) return undefined;
+  if (!settings.includes('model_reasoning_effort')) return null;
+  return /^\s*model_reasoning_effort\s*=\s*["']([\w-]+)["']\s*(#.*)?$/m.exec(top)?.[1];
+}
+
+/** The levels of each model and the one that it begins with, as the program itself lists them. It needs no account and no
+ *  network for that.
+ *  @returns {Promise<Record<string, { usual: string, choices: string[] }>|null>} by the model, or null when it does not say */
+export function readLevels(agent, file, env = agentEnv().env, timeout = 30_000) {
+  if (!agent.levels || !file) return Promise.resolve(null);
+  const start = startable(file, agent.levels);
+  return new Promise((resolve) => {
+    // Its warnings come on the other output.
+    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true, maxBuffer: 50e6 }, (error, stdout) => {
+      try {
+        const all = JSON.parse(stdout).models.map(({ slug, default_reasoning_level: usual, supported_reasoning_levels: levels = [] }) => [slug, { usual, choices: levels.map(({ effort }) => effort) }]);
+        resolve(all.length ? Object.fromEntries(all) : null);
+      } catch { resolve(null); }
+    });
+  });
 }
 
 /** Without this its adapter trusts the folder, and Codex then runs what the settings in it name. */

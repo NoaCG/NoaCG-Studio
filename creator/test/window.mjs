@@ -1271,9 +1271,10 @@ try {
   }
   await see('1b3 better movement');
   const answers = await window.locator('#talk .done').count();
-  // Pressed twice, it asks once.
+  // Pressed twice, it asks once. While work begins, the graphics may not be read yet.
+  const [{ title: moved }] = (await view()).graphics;
   await better.dblclick();
-  await window.waitForSelector(`#talk .person:has-text("Make the movement of “${(await view()).graphics[0].title}” better: how it comes in")`);
+  await window.waitForSelector(`#talk .person:has-text("Make the movement of “${moved}” better: how it comes in")`);
   await until(() => window.locator('#talk .done').count(), answers + 1);
   await until(() => better.count(), 0);
   assert.equal(await window.locator('#talk .person:has-text("Make the movement of")').count(), 1);
@@ -1790,6 +1791,46 @@ try {
   await stinger();
   await visit(ours);
   await window.click('#auto');
+  // A new chat: every agent starts fresh, the graphics stay, and what was said before is there to read.
+  fs.writeFileSync(path.join(root, 'memory.json.usual'), JSON.stringify({ levels: { large: ['low', 'medium', 'xhigh', 'ultra'], small: ['low', 'xhigh'] } }));
+  const shows = () => window.locator('#talk .person:not(.later)').count();
+  const messages = await shows();
+  assert.ok(messages > 0);
+  assert.deepEqual([await window.isVisible('#old'), await window.isEnabled('#anew')], [false, true]);
+  assert.match(await window.getAttribute('#anew', 'title'), /^Your graphics and project files stay\. All agents start fresh\./);
+  await see('9a before the new chat');
+  await window.click('#anew');
+  await window.waitForSelector('#talk > .did:has-text("All agents start fresh")');
+  assert.deepEqual([await shows(), (await view()).graphics.length, await window.isVisible('#anew')], [0, 3, false]);
+  await until(() => window.evaluate(() => document.activeElement.id), 'message');
+  await see('9b new chat');
+  await window.click('#old');
+  await until(shows, messages);
+  await see('9c earlier chats');
+  await window.click('#old');
+  await until(shows, 0);
+  await window.fill('#message', 'Explain in about a thousand words');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('.agent:has-text("A lower third")');
+  assert.deepEqual([await window.isDisabled('#anew'), await window.getAttribute('#anew', 'title')], [true, 'Available when work finishes']);
+  await window.click('#stop');
+  await until(async () => (await view()).state, 'idle');
+  // The button says how long the model thinks, and the list changes it.
+  await until(() => window.innerText('#agent'), 'Large 3 · Low');
+  await window.click('#agent');
+  assert.deepEqual(await window.locator('#level option').allInnerTexts(), ['Low', 'Medium', 'Extra high']);
+  await see('9d reasoning');
+  await window.selectOption('#level', 'xhigh');
+  await until(() => window.innerText('#agent'), 'Large 3 · Extra high');
+  await window.selectOption('#model', 'small');
+  // That one had none when it was asked before. With the next message it is heard again.
+  await window.waitForSelector('#who:has-text("This model sets its reasoning itself.")');
+  await window.keyboard.press('Escape');
+  await see('9e model and reasoning');
+  await say('Hello');
+  await until(async () => JSON.stringify((await view()).entries.at(-1).used), JSON.stringify({ model: 'small', level: 'low' }));
+  await until(() => window.innerText('#agent'), 'Small · Low');
+
   // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
   await window.click('#strip button:has-text("Strap")');
   const here = await view();

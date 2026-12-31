@@ -30,7 +30,7 @@ const PLAIN = {
   plan: (name) => `Your plan does not include ${name}.${name === 'Codex' ? ' It needs ChatGPT Plus or a larger plan.' : ''} The project is safe. Change the plan, or go on with another agent.`,
   limit: (name) => `Your plan or credit for ${name} is used up for now. The project is safe. Go on when there is more, or with another agent.`,
   'sign-in': (name) => `${name} is not signed in.`,
-  long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
+  long: (name) => `This chat has become too long for ${name}. Start a new one. The graphics stay.`,
   busy: (name) => `${name} is too busy at the moment. Try again in a minute.`,
   disk: () => FULL,
   offline: (name) => `${name} cannot reach its servers. Check the internet connection, then try again.`,

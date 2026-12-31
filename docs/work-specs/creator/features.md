@@ -30,7 +30,8 @@ the plan until this comparison.
 | One switch, Ask permission or Auto, with each agent's own auto mode | 3 | agent test |
 | Pictures made by the agent's own image model, put into the graphic without a question | 3 | reference, owner |
 | The agent's own questions in the chat, with answer buttons | 3 | reference, Gui |
-| Choice of model, sign-in from the window, a fresh conversation | 3 | reference (sign-in), Gui |
+| Choice of model and of its reasoning level, sign-in from the window | 3 | reference (sign-in), Gui, request of 30 December |
+| "New chat": every agent starts fresh, graphics stay, unfinished messages wait, earlier chats stay readable | 3 | request of 30 December |
 | A message that waits while the agent works | 3 | Gui |
 | Pointing at several parts at once | 3 | reference, Gui |
 | Color of a text by hand | 3 | reference |

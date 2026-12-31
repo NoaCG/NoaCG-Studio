@@ -60,7 +60,7 @@ test('an old project opens whole and asks who goes on, and nothing reaches an ag
   await bench.open(id);
   assert.deepEqual(await now(), ASKS);
   assert.equal((await bench.view()).former.claude, 'Claude');
-  for (const press of [() => bench.send('Make the rest'), () => bench.newConversation()]) await assert.rejects(press(), /Choose an agent first/);
+  for (const press of [() => bench.send('Make the rest'), () => bench.newChat()]) await assert.rejects(press(), /Choose an agent first/);
   await bench.askModels();
   await bench.askAgain();
   await bench.findAgents();
