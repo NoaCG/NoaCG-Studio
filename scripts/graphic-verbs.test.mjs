@@ -7671,10 +7671,12 @@ test('#4934: an Out that a second one replaced says nothing over what the second
   const { r, f, out } = await lateOutWaits();
   const second = f.fp.out(f.folder);
   await settle();
-  await fails(r, 1);
   await fails(r, 2);
-  await Promise.all([out, second]);
+  await second;
+  await fails(r, 1);
+  await out;
   assert.equal(r.sends.length, 3);
+  assert.equal(f.said.length, 1);
   assert.match(f.said.at(-1), /^Out: Opening did not take all of it off\./);
 });
 
