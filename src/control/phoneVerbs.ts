@@ -13,12 +13,28 @@ import { phoneStopOf, valuesOf, type PhonePress, type PhonePresses, type PhoneSt
 import type { TakeOut } from './takesOut.ts';
 import type { judgeTrigger } from './verbDispatch.ts';
 
+/** While the page has not read what is on air, a press that starts something waits this long for it. After
+ *  that the buttons work again, and a press asks first: a read that never answers must not hold an operator. */
+export const AIR_WAIT_MS = 3_000;
+
+/** THE QUESTION OF SUCH A PRESS. A yes runs the press, judged anew as it leaves. */
+export interface AirAsk {
+  graphic: string | null;
+  label: string;
+  yes: () => void;
+}
+/** Its words. Once the page knows again it only asks whether to send, so that nobody's press is lost. */
+export const airQuestion = (ask: Pick<AirAsk, 'label'>, known: boolean): string =>
+  `${known ? '' : 'Can’t see what is on air now. '}Send “${ask.label}”?`;
+
 /** The page as its latest render has it. */
 export interface PhonePage {
   /** It can send nothing: no connection, or nobody signed in. */
   away: boolean;
   /** It hears what is on air. */
   airKnown: boolean;
+  /** Which stretch of not hearing it this is, once it went on for `AIR_WAIT_MS`; else null. */
+  airLate: number | null;
   cues: readonly ShowCue[];
   graphicOf: (cue: ShowCue) => string | null | undefined;
   /** The graphics on this one's layer, itself included. */
@@ -37,6 +53,8 @@ export interface PhoneVerbIo {
   online: () => boolean;
   /** The page's note line: a fold over the sentence shown. */
   note: (fold: (shown: string | null) => string | null) => void;
+  /** The page's question of a press: a fold over the one that stands. */
+  ask: (fold: (standing: AirAsk | null) => AirAsk | null) => void;
 }
 
 export interface PhoneVerbs {
@@ -108,9 +126,30 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
   const marks = () => presses.get().marks;
   const canSend = () => !io.page().away && io.online();
 
-  /** What starts something runs under its limit, and only while the page hears air. */
-  const start = (press: PhonePress, button: string, run: (limit: AbortSignal) => Promise<{ sure: boolean; note?: string } | null>) => {
-    if (!canSend() || !io.page().airKnown) return;
+  /** The graphics somebody said yes to, by the stretch it was said in: one yes is enough until air is known again. */
+  const agreed = new Map<string | null, number>();
+  const answered = (graphic: string | null) => io.ask((standing) => (standing?.graphic === graphic ? null : standing));
+
+  /** What starts something runs under its limit. While the page does not hear air it waits a moment, then asks. */
+  const start = (press: PhonePress, button: string, run: (limit: AbortSignal) => Promise<{ sure: boolean; note?: string } | null>, again?: () => void, sure = false) => {
+    if (!canSend() || presses.get().locked) return;
+    const { airKnown, airLate } = io.page();
+    if (!airKnown && !sure && (airLate === null || agreed.get(press.graphic) !== airLate)) {
+      if (airLate === null) return;
+      const yes = again ?? (() => start(press, button, run, undefined, true));
+      io.ask(() => ({
+        graphic: press.graphic,
+        label: press.kind === 'play' ? `Play ${press.label}` : press.label,
+        yes: () => {
+          answered(press.graphic);
+          const { airLate: now } = io.page();
+          if (now !== null) agreed.set(press.graphic, now);
+          yes();
+        },
+      }));
+      return;
+    }
+    answered(press.graphic);
     const line = owner();
     if (presses.start(press, button, async (limit) => {
       const came = await io.verbs().under(limit, () => run(limit), '', line.hear);
@@ -128,19 +167,23 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
     return graphic === undefined ? up : up[graphic] ? { [graphic]: up[graphic] } : {};
   };
 
+  const play = (cueId: string, sure = false): void => {
+    const page = io.page();
+    const cue = page.cues.find((c) => c.id === cueId);
+    const graphic = cue && page.graphicOf(cue);
+    if (!cue || !graphic || !preparedCue(cue)) return;
+    const judged = page.judge(cue);
+    // A yes to a question is never dropped without a word.
+    if (sure && !judged.held && judged.blocked) io.note(() => `${cue.label}: ${judged.blocked}`);
+    if (judged.held || judged.blocked || phoneTaking(marks(), page.takes, graphic) || io.liveCue()[graphic] === cueId) return;
+    start({ kind: 'play', graphic, cueId, layer: page.sameLayer(graphic), label: cue.label }, '', async () => {
+      const took = await io.verbs().takeGraphic(judged.cue, `Play ${cue.label}`, true);
+      return took && { sure: took.ok || !took.uncertain, ...(took.ok ? {} : { note: took.note }) };
+    }, () => play(cueId, true), sure);
+  };
+
   return {
-    play(cueId) {
-      const page = io.page();
-      const cue = page.cues.find((c) => c.id === cueId);
-      const graphic = cue && page.graphicOf(cue);
-      if (!cue || !graphic || !preparedCue(cue)) return;
-      const judged = page.judge(cue);
-      if (judged.held || judged.blocked || phoneTaking(marks(), page.takes, graphic) || io.liveCue()[graphic] === cueId) return;
-      start({ kind: 'play', graphic, cueId, layer: page.sameLayer(graphic), label: cue.label }, '', async () => {
-        const took = await io.verbs().takeGraphic(judged.cue, `Play ${cue.label}`, true);
-        return took && { sure: took.ok || !took.uncertain, ...(took.ok ? {} : { note: took.note }) };
-      });
-    },
+    play: (cueId) => play(cueId),
     bump(graphic, press, label, button) {
       start({ kind: 'card', graphic, label }, button, async () => {
         const done = await press();
@@ -152,6 +195,7 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
     },
     out(graphic) {
       if (!canSend()) return;
+      answered(graphic);
       const line = owner();
       if (presses.stop({ kind: 'out', graphic, up: upNow(graphic), label: graphic }, async (slept) => {
         const went = await io.verbs().outGraphic(graphic, line.hear);
@@ -163,6 +207,7 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
     },
     allOut() {
       if (!canSend()) return;
+      io.ask(() => null);
       const line = owner();
       // What came of it is on the note line, as on the production page, whatever was pressed since.
       presses.stop({ kind: 'all', graphic: null, up: upNow(), label: '' }, async (slept) => {

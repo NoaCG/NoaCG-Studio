@@ -75,8 +75,11 @@ Derived choices, all reversible.
   (so never `stopSending`). Locking ends Play and card presses at once. An Out or All out already pressed
   keeps trying while the page runs; if the phone suspended the page first it is not sent later, and on
   return the page says "Out not confirmed" until the air is known. A copy already on its way can still land.
-- D11. Offline: every button is off. Online but the air not heard yet: Play and card buttons are off, Out
-  (last heard on air) and All out stay. One line in a place of fixed size says why. Nothing is queued.
+- D11. Offline: every button is off. Online but the air not heard yet: Play and card buttons are off for at
+  most 3 seconds ("Checking what is on air."). After that they work again and a press asks first ("Can't see
+  what is on air now. Send “Goal”?"); a yes sends it, judged anew, and counts for that graphic until the air is
+  known again. A question nobody answered stays when the air is known, and then only asks whether to send. Out
+  (last heard on air) and All out work all the time. The Live dock's cards do the same. One line in a place of fixed size says why. Nothing is queued.
 - D11b. An output that is not on the live channel gets presses up to 30 seconds late: the same line says
   "Commands slow" in amber, after anything that went wrong and before a press that went well (#4981).
 - D11c. A graphic that keeps its old values because a cell of its sheet is broken is named above that line, with a

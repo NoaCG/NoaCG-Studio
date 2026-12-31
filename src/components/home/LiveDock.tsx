@@ -61,6 +61,7 @@ export default function LiveDock({
   switcher,
   cards = NO_CARDS,
   cardLine = null,
+  cardQuestion,
   update = null,
   noUpdate = '',
   onUpdate,
@@ -118,6 +119,8 @@ export default function LiveDock({
   cards?: readonly LiveBlockView[];
   /** What the cards' last press came to, when there is something to say. */
   cardLine?: string | null;
+  /** The question of a card's press, over that place, so it moves nothing (SampleNameQuestion.tsx). */
+  cardQuestion?: ReactNode;
   /** A saved text to send to the cue on air (AC-12), and the press that sends it. */
   update?: DockUpdateOffer | null;
   /** What Update's place says while there is none. */
@@ -275,7 +278,7 @@ export default function LiveDock({
         </section>
       )}
       <Cards key={show.id} cards={cards} here={here} />
-      {onUpdate && <UpdatePlace offer={update} none={noUpdate} onUpdate={onUpdate} line={cardLine} />}
+      {onUpdate && <UpdatePlace offer={update} none={noUpdate} onUpdate={onUpdate} line={cardLine} question={cardQuestion} />}
       {overlay && <OverlayBlock cues={overlay} cueOnAir={cueOnAir} takeRefusal={takeRefusal} marks={marks} now={now} onPress={onPress} />}
       {layout && (
         <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
@@ -427,7 +430,7 @@ function Cards({ cards, here }: { cards: readonly LiveBlockView[]; here: boolean
  * UPDATE (AC-12): one place of one height above the cue rows. First what the last press of a card or of
  * Update came to; then which saved text waits to be sent, and to which cue.
  */
-function UpdatePlace({ offer, none, onUpdate, line }: { offer: DockUpdateOffer | null; none: string; onUpdate: (offer: DockUpdateOffer) => void; line: string | null }) {
+function UpdatePlace({ offer, none, onUpdate, line, question }: { offer: DockUpdateOffer | null; none: string; onUpdate: (offer: DockUpdateOffer) => void; line: string | null; question?: ReactNode }) {
   const says = offer ? `${offer.label}${offer.more > 0 ? ` (and ${offer.more} more)` : ''}. ${offer.says}` : none;
   return (
     <section className="live-dock-section live-dock-update" data-testid="dock-update">
@@ -436,6 +439,7 @@ function UpdatePlace({ offer, none, onUpdate, line }: { offer: DockUpdateOffer |
       <button type="button" disabled={!offer?.can} onClick={() => offer && onUpdate(offer)} data-testid="dock-update-press" data-sends-first>
         Update
       </button>
+      {question}
     </section>
   );
 }

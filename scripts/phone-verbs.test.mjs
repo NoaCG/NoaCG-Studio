@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { createPhonePresses, phonePressLine } = await import('../src/control/phonePresses.ts');
-const { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking } = await import('../src/control/phoneVerbs.ts');
+const { airQuestion, createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking } = await import('../src/control/phoneVerbs.ts');
 const { REPLACED_NOTE } = await import('../src/control/graphicVerbs.ts');
 
 const settle = async () => { for (let i = 0; i < 20; i += 1) await null; };
@@ -18,10 +18,11 @@ function rig(over = {}) {
   let online = true;
   const presses = createPhonePresses({ now: () => now, setTimeout: () => 0, clearTimeout: () => {}, stopSending: () => {} });
   const line = { shown: null };
+  const asked = { now: null };
   const calls = [];
   const live = {};
   const page = {
-    away: false, airKnown: true, cues: [cue('b1', 'Bug'), cue('s1', 'Strap')], graphicOf: (c) => c.sourceId, sameLayer: (g) => [g],
+    away: false, airKnown: true, airLate: null, cues: [cue('b1', 'Bug'), cue('s1', 'Strap')], graphicOf: (c) => c.sourceId, sameLayer: (g) => [g],
     judge: (c) => ({ held: false, cue: c, blocked: null }), takes: new Map(),
     allOut: () => { const call = pending('all'); return call.answer; }, ...over,
   };
@@ -50,11 +51,12 @@ function rig(over = {}) {
   };
   const phone = createPhoneVerbs(presses, {
     verbs: () => verbs, page: () => page, liveCue: () => live, online: () => online, note: (fold) => { line.shown = fold(line.shown); },
+    ask: (fold) => { asked.now = fold(asked.now); },
   });
   presses.unlock();
   const bump = (graphic, button = 'goal') => { phone.bump(graphic, () => pending('bump', graphic, saying).answer, 'Goal', button); return calls.at(-1); };
   return {
-    presses, phone, page, line, calls, live, bump,
+    presses, phone, page, line, asked, calls, live, bump,
     offline: () => { online = false; },
     pass: (ms) => { now += ms; presses.check(); },
     marks: () => presses.get().marks.map((m) => `${m.graphic ?? 'all'} ${m.state}`),
@@ -72,6 +74,68 @@ test('nothing leaves a phone that is offline, signed out or locked; an Out still
   const deaf = rig({ airKnown: false });
   everything(deaf);
   assert.deepEqual(deaf.calls.map((c) => c.verb), ['out', 'all']);
+});
+
+test('while air stays unread a press asks, a yes sends it, and one yes is enough for its graphic until air is known again', async () => {
+  const r = rig({ airKnown: false });
+  r.bump('Bug');
+  assert.equal(r.asked.now, null, 'the first moment waits');
+  r.page.airLate = 1;
+  r.bump('Bug');
+  assert.deepEqual(r.calls, []);
+  assert.equal(airQuestion(r.asked.now, false), 'Can’t see what is on air now. Send “Goal”?');
+  r.asked.now.yes();
+  assert.equal(r.asked.now, null);
+  assert.equal(r.calls.length, 1);
+  r.pass(500);
+  r.bump('Bug');
+  assert.equal(r.calls.length, 2);
+  // Another graphic asks for itself, and a newer press is the question that stands.
+  r.phone.play('s1');
+  assert.equal(r.asked.now.label, 'Play Strap cue');
+  assert.equal(r.calls.length, 2);
+  // Air is known again: the question stands and only asks whether to send.
+  Object.assign(r.page, { airKnown: true, airLate: null });
+  assert.equal(airQuestion(r.asked.now, true), 'Send “Play Strap cue”?');
+  r.asked.now.yes();
+  assert.equal(r.calls.at(-1).verb, 'take');
+  // The next time it is lost, it asks again.
+  r.pass(500);
+  Object.assign(r.page, { airKnown: false, airLate: 2 });
+  r.bump('Bug');
+  assert.equal(r.calls.length, 3);
+  assert.ok(r.asked.now);
+});
+
+test('a question goes with an Out of its graphic or an All out, not with another graphic\'s Out, and its yes says why a Play cannot go', () => {
+  const r = rig({ airKnown: false, airLate: 1 });
+  r.phone.play('b1');
+  r.phone.out('Strap');
+  assert.ok(r.asked.now);
+  r.phone.out('Bug');
+  assert.equal(r.asked.now, null);
+  r.phone.play('s1');
+  r.phone.allOut();
+  assert.equal(r.asked.now, null);
+
+  const s = rig({ airKnown: false, airLate: 1 });
+  s.phone.play('b1');
+  s.page.judge = (c) => ({ held: false, cue: c, blocked: 'No output.' });
+  s.asked.now.yes();
+  assert.deepEqual(s.calls, []);
+  assert.equal(s.line.shown, 'Bug cue: No output.');
+});
+
+test('a yes while the wait has begun anew still sends; a locked phone is not asked', () => {
+  const r = rig({ airKnown: false, airLate: 1 });
+  r.bump('Bug');
+  r.page.airLate = null;
+  r.asked.now.yes();
+  assert.equal(r.calls.length, 1);
+  r.page.airLate = 2;
+  r.presses.lock();
+  r.phone.play('s1');
+  assert.equal(r.asked.now, null);
 });
 
 test('a Play goes only for a cue that is prepared, allowed, off air and not being taken', () => {

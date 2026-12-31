@@ -1,7 +1,7 @@
 // Home Ice published on a real backend, its output, and the first team's score there: for the specs of
 // the pages that run a show beside the production page (phone-page.spec.ts, dock-cards.spec.ts).
 
-import { expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { publishProduction } from '../_publish';
 import { clearPublishedShows, readyOf, signIn, type ReadyWindow } from './_helpers';
 import { shutStatusPanel } from './_panel';
@@ -93,3 +93,50 @@ export const scoreOn = async (air: Page) => {
 };
 export const plays = (air: Page) => air.evaluate(() => document.body.getAttribute('data-plays'));
 
+/** The connection of a phone or a dock comes back, and its read of what it missed is never answered (#5261).
+ *  Its buttons wait a moment, then ask: No sends nothing, Yes sends, once for each graphic. */
+export async function asksWhileUnread(page: Page, line: Locator, goal: Locator, score: () => Promise<string | null>) {
+  const held: (() => void)[] = [];
+  let holding = true;
+  await page.route(/\/rpc\/control_(tail|log_read)/, async (route) => {
+    if (holding) await new Promise<void>((go) => { held.push(go); });
+    await route.fallback().catch(() => {});
+  });
+  const before = Number(await score());
+  await page.context().setOffline(true);
+  await expect(line).toHaveText('No connection. Nothing can be sent.');
+  await page.context().setOffline(false);
+  await expect(line).toHaveText('Checking what is on air.');
+  await expect(goal).toBeDisabled();
+  await expect(goal, 'a read without an answer does not hold the button').toBeEnabled({ timeout: 5_000 });
+  // An older press that was not confirmed keeps the line.
+  await expect(line).toHaveText(/^(Can’t see what is on air\. Buttons ask first\.|Not confirmed: .*)$/);
+  const ask = page.getByTestId('air-ask');
+  const stood = await goal.boundingBox();
+  await goal.click();
+  await expect(ask).toContainText(/^Can’t see what is on air now\. Send “Goal/);
+  expect(await goal.boundingBox(), 'the question moves no button').toEqual(stood);
+  for (const id of ['air-yes', 'air-no']) await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+  if (process.env.AIR_SHOT) await page.screenshot({ path: `${process.env.AIR_SHOT}-${page.viewportSize()!.width}.png` });
+  await page.getByTestId('air-no').click();
+  await expect(ask).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(await score(), 'no and the question itself send nothing').toBe(String(before));
+  await goal.click();
+  await page.getByTestId('air-yes').click();
+  await expect.poll(score).toBe(String(before + 1));
+  await expect(ask).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await goal.click();
+  await expect.poll(score, 'one yes is enough').toBe(String(before + 2));
+  await expect(ask).toHaveCount(0);
+  expect(held.length, 'the read is still out').toBeGreaterThan(0);
+  holding = false;
+  held.forEach((go) => go());
+  await expect(page.locator('.pd-card.unheard')).toHaveCount(0, { timeout: 30_000 });
+  // Two presses within 400 ms are one.
+  await page.waitForTimeout(500);
+  await goal.click();
+  await expect.poll(score).toBe(String(before + 3));
+  await expect(ask).toHaveCount(0);
+}
