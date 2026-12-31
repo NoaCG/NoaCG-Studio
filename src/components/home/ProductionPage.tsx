@@ -454,7 +454,7 @@ import { usePageTitle } from '../../app/pageTitle';
 import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { allOutTargets } from '../../control/allOut';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
-import { declaredForeign, graphicControls, panelGraphic, runCapability, type PressDone, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
+import { declaredForeign, controlsOffAir, graphicControls, panelGraphic, runCapability, type PressDone, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import StopPublishing from './StopPublishing';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { teamShowsStatus } from '../../model/teamShows';
@@ -7250,7 +7250,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const typed = !!cue?.typed || (!!live && graphic in typedAired);
       const values = typed ? null : live ? (airedData[graphic] ?? null) : cue && takeValuesOf(cue, cue.values);
       const numbers = liveNumbersOf(machine.descriptors, machine.buttons);
-      const g = liveControlsOf(graphic, sel);
+      const g = controlsOffAir(liveControlsOf(graphic, sel), machine, values, arrangeFor(show.profile, graphic));
       const next = !!machine.resetTo && canAdvance(machine.js, { groups: machine.resetTo });
       const candidate = [...(cue ? candidateFields(cue) : []), ...(verbPage.current?.airedCandidateFields(graphic) ?? [])];
       return {

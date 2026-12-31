@@ -143,7 +143,8 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-folded] { grid-template-columns: minmax(0, 1fr); }
   .pd-body[data-folded] > :is(.pd-rail, .pd-rail-resizer) { display: none; }
   .pd-body[data-view='dashboard'] .pd-stagehead { padding: 8px 14px 6px; }
-  .pd-body[data-view='dashboard'] .pd-status-slot { height: 22px; }
+  /* The line that says what the preview overlaps stands over it. */
+  .pd-body[data-view='dashboard'] .pd-status-slot { height: 22px; margin-top: 10px; }
   /* A question (a delete, our sample name) takes the whole line while it stands: the note comes back after
      it, and no button of the board moves under a finger. */
   .pd-body[data-view='dashboard'] .pd-status-msgs:has(.pd-removal-ask) > p { display: none; }

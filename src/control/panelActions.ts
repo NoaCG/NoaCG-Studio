@@ -157,6 +157,14 @@ export interface ControlsMachine {
   foreign?: ForeignActions;
 }
 
+const arrangedBy = (m: ControlsMachine, values: Record<string, string> | null, arrange: Record<string, ArrangeRead> | undefined) =>
+  arrangeControls(withLiveLabels(m.buttons, values), arrange, (b) => pickOptions(b, m.descriptors, m.path, m.buttons));
+
+/** The controls of a graphic that is off air, in the words that its next Take gives them: a button of a page keeps
+ *  its words when the graphic comes on. */
+export const controlsOffAir = (g: GraphicControls, m: ControlsMachine, values: Record<string, string> | null, arrange: Record<string, ArrangeRead> | undefined): GraphicControls =>
+  g.live || !values ? g : { ...g, arranged: arrangedBy(m, values, arrange) };
+
 /**
  * ONE GRAPHIC'S LIVE CONTROLS, AS A BLOCK DRAWS THEM AND A PANEL IS OFFERED THEM: the arrangement
  * (ARRANGE, the live labels, the picks), the ± numbers and the greying, for the selection a press
@@ -184,7 +192,7 @@ export function graphicControls(g: {
     graphic: g.graphic,
     live: g.live,
     cue: g.sel.airCue?.label ?? null,
-    arranged: arrangeControls(withLiveLabels(m.buttons, g.aired), g.arrange, (b) => pickOptions(b, m.descriptors, m.path, m.buttons)),
+    arranged: arrangedBy(m, g.aired, g.arrange),
     numbers: liveNumberFields(m.descriptors, m.buttons, g.candidate),
     // A layer holding a cue this page cannot see has no values to carry: such presses wait.
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).

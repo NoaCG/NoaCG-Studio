@@ -77,6 +77,13 @@ export function quickControls(g: GraphicControls, of: { fields: readonly FieldDe
 
 export const quickPoint = (graphicId: string, c: Pick<QuickControl, 'control' | 'option'>): ButtonPoint => ({ kind: 'control', target: graphicId, control: c.control, ...(c.option === undefined ? {} : { option: c.option }) });
 
+/** Whether *Fill from the rundown* takes a graphic's controls (Q7): it has an action or a choice, or it keeps a
+ *  score, which is two whole figures or more. A results board's percentage is no button to run a show from. */
+export const filledIn = (list: readonly QuickControl[]): boolean => {
+  const figures = list.filter((c) => c.kind === 'figure');
+  return list.some((c) => c.kind === 'action') || (figures.length > 1 && figures.every((c) => /^\d+$/.test(String(c.field.defaultValue).trim())));
+};
+
 /** What *Add all* takes (Q7): an action that a plus or minus already is would be there twice. */
 export const addedAtOnce = (list: readonly QuickControl[]): QuickControl[] => list.filter((c) => c.kind !== 'action' || !c.covered);
 

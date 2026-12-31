@@ -9,7 +9,7 @@ import { readDashboardView, writeDashboardView } from '../../model/dashboardView
 import { pressIdentities } from '../../model/cueShortcuts';
 import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
 import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
-import { addedAtOnce, quickPoint, type QuickControl } from '../../control/quickControls';
+import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
 import { useBoardDrag } from './useBoardDrag';
 import { useBoardPresses } from './useBoardPresses';
@@ -227,7 +227,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     setRedos([]);
   };
   const fill = () => {
-    const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid, quickOffers().filter((o) => o.played && o.list.some((c) => c.kind !== 'next')).map(groupOfOffer));
+    const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid, quickOffers().filter((o) => o.played && filledIn(o.list)).map(groupOfOffer));
     const step = run(made);
     if (step) { setUndos((all) => (arranging ? [...all, step] : [step])); setRedos([]); }
     if (step && left) note(`${left} ${left === 1 ? 'cue has' : 'cues have'} no button: this version cannot read ${left === 1 ? 'it' : 'them'}.`);

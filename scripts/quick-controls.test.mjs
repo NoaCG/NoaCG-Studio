@@ -6,8 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { graphicControls } = await import('../src/control/panelActions.ts');
-const { addedAtOnce, findQuick, quickControls, quickPoint, stepAction, stepOfButton } = await import('../src/control/quickControls.ts');
+const { controlsOffAir, graphicControls } = await import('../src/control/panelActions.ts');
+const { addedAtOnce, filledIn, findQuick, quickControls, quickPoint, stepAction, stepOfButton } = await import('../src/control/quickControls.ts');
 
 const text = (key, label) => ({ key, label, kind: 'text', defaultValue: '' });
 const number = (key, label) => ({ key, label, kind: 'number', defaultValue: 0 });
@@ -65,4 +65,25 @@ test('alike words are told apart by their section, and a hidden control is offer
 
 test('a saved step is a whole number from 1 to 99, or 1', () => {
   assert.deepEqual([3, 99, 100, 0, -2, 1.5, '3', undefined].map(stepOfButton), [3, 99, 1, 1, 1, 1, 1, 1]);
+});
+
+test('filling takes a graphic with an action, a choice or a score, and no percentage of a results board', () => {
+  const only = (...fields) => filledIn(list({ fields, buttons: [] }, { next: true }));
+  assert.equal(filledIn(list(BUG)), true);
+  assert.equal(only(number('f1', 'Home'), number('f2', 'Away')), true);
+  assert.equal(only(number('f1', 'Candidate votes')), false);
+  assert.equal(only({ ...number('f1', 'Counted (%)'), defaultValue: 64.3 }, number('f2', 'Seats')), false);
+  assert.equal(only(text('f0', 'Name')), false);
+});
+
+test('off air a control has the words that the next Take gives it, and on air its own', () => {
+  const sel = { selectedGraphic: 'BUG', selectedLayerLive: false, editingIsLive: false, airCue: null };
+  const machine = { buttons: BUG.buttons, descriptors: BUG.fields, path: new Set(), legality: {} };
+  const words = (live, values) => {
+    const g = graphicControls({ graphic: 'BUG', machine, sel, live, state: null, aired: live ? { f0: 'FALCONS', f2: 'BEARS' } : null, candidate: [] });
+    return JSON.stringify(controlsOffAir(g, machine, values, undefined).arranged);
+  };
+  assert.match(words(null, { f0: 'FALCONS', f2: 'BEARS' }), /Goal FALCONS/);
+  assert.match(words(null, null), /Goal A/);
+  assert.match(words('c', { f0: 'OTHER' }), /Goal FALCONS/);
 });
