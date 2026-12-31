@@ -7902,7 +7902,8 @@ test('an action where nobody knows what is on air leaves the list’s fields out
   r.choose();
   const done = r.verbs.event(r.on('Strap'), { event: 'flash', label: 'Flash', payload: ['name', 'votes'] });
   await settle();
-  assert.ok(!/South|90/.test(JSON.stringify(r.sends[0].batches)), JSON.stringify(r.sends[0].batches));
+  const { oid: _oid, ...msg } = r.sends[0].batches[0][0].msg;
+  assert.ok(!/South|90/.test(JSON.stringify(msg)), JSON.stringify(msg));
   r.sends[0].answer.resolve({ ...noneLeft });
   await done;
 });
@@ -7929,7 +7930,7 @@ test('Back and Reset after a row was chosen keep the row on air', async () => {
     r.choose();
     const back = r.verbs.snap(r.on('Strap'), to);
     await settle();
-    const sent = JSON.stringify(r.sends[0].batches);
+    const sent = JSON.stringify(r.sends[0].batches.flat().map(({ msg: { oid: _oid, ...msg } }) => msg));
     assert.ok(!/South|90/.test(sent) && sent.includes('North'), sent);
     r.sends[0].answer.resolve({ ...noneLeft });
     await back;
@@ -7970,4 +7971,16 @@ test('a row chosen ends another page’s figure that was still held for the cue'
     r.sends[0].answer.resolve({ ...noneLeft });
     await updating;
   }
+});
+
+test('a list’s Update ends when a turn before it cannot be taken, and holds nothing up', async () => {
+  const r = listRig({ holds: [SOUTH, SOUTH] });
+  const shared = r.page.shared;
+  r.page.shared = () => Promise.reject(new Error('no share'));
+  await Promise.race([r.verbs.updateTexts(r.asked()).catch(() => {}), new Promise((_, fail) => setTimeout(() => fail(new Error('hangs')), 500))]);
+  r.page.shared = shared;
+  const again = r.verbs.updateTexts(r.asked());
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  assert.equal((await again).outcome, 'accepted');
 });

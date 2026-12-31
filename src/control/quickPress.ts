@@ -59,6 +59,8 @@ export interface QuickPresses {
   cancel: () => void;
   /** A click with no down, as a screen reader makes it. */
   click: (id: string, at: number) => void;
+  /** The board is there: also again after `dispose`, as React's development build mounts it twice. */
+  start: () => void;
   dispose: () => void;
 }
 
@@ -145,6 +147,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
       down(id, at, 'click');
       up(id, 'click');
     },
+    start: () => { ended = false; },
     dispose() {
       ended = true;
       held.clear();

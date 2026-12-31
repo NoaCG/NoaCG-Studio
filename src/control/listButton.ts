@@ -37,7 +37,13 @@ export interface Choice {
   was: ReadonlyMap<string, Values>;
   wrote: ReadonlyMap<string, Values>;
   aired: ReadonlyMap<string, Values | null>;
+  /** The cues whose choice was seen on air since: what is counted there after that is the chosen row's. */
+  sent?: Set<string>;
 }
+
+/** Names put right by hand (L2), by cue: what was on air and what the cue then held. Such a cue goes on being of the
+ *  row on air while both stand, also when a point is on air before it is in the cue. */
+export type SameRow = Map<string, string>;
 
 /** A list's table, its cues that are still there, and its side. */
 export type ListFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) => readonly [table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined];
@@ -148,15 +154,36 @@ const choseIt = (choice: Choice | undefined, { cue, fill }: Fill): boolean => {
 
 const differing = ({ cue, fill }: Fill): string[] => Object.keys(fill).filter((key) => cell(cue.values, key) !== cell(cue.aired ?? {}, key));
 
-/** The cue holds another row than its graphic shows (L2). A name put right by hand is the same row: nobody chose it
- *  here, no row has it, and the name on air is a row's. */
-function staged(r: Read, f: Fill, choice: Choice | undefined): boolean {
+/** This page's choice for the cue is not on air yet, whatever was typed over it since. */
+function pending(choice: Choice | undefined, { cue, fill }: Fill): boolean {
+  const [wrote, was] = [choice?.wrote.get(cue.id), choice?.aired.get(cue.id)];
+  if (!choice || !wrote || !was || !cue.aired || choice.sent?.has(cue.id)) return false;
+  const keys = Object.keys(fill).filter((key) => key in wrote);
+  const texts = keys.filter((key) => !cue.figures.has(key));
+  // Put back by hand, or loaded again, to the row on air: nothing of the choice is left in it.
+  const back = texts.some((key) => wrote[key] !== cell(cue.aired!, key)) && texts.every((key) => cell(cue.values, key) === cell(cue.aired!, key))
+    && keys.every((key) => !cue.figures.has(key) || cell(cue.values, key) !== wrote[key] || wrote[key] === cell(was, key));
+  if (back || keys.every((key) => cell(cue.aired!, key) === wrote[key])) {
+    (choice.sent ??= new Set()).add(cue.id);
+    return false;
+  }
+  // Another text there since: somebody sent something, and the cue is judged by what it holds.
+  return texts.every((key) => cell(cue.aired!, key) === cell(was, key));
+}
+
+/** The cue holds another row than its graphic shows (L2). */
+function staged(r: Read, f: Fill, choice: Choice | undefined, same: SameRow | undefined): boolean {
   const { cue } = f;
-  if (!cue.aired) return true;
-  if (!differing(f).some((key) => !cue.figures.has(key))) return false;
+  if (!cue.aired || pending(choice, f)) return true;
+  const differ = differing(f);
+  if (!differ.some((key) => !cue.figures.has(key))) return false;
   const [holds, airs] = [nameIn(r, f, cue.values), nameIn(r, f, cue.aired)];
-  if (holds === null || airs === null || choseIt(choice, f)) return true;
-  return rowsWith(r.table, r.names!, holds).length > 0 || rowsWith(r.table, r.names!, airs).length === 0;
+  if (holds === null || airs === null || holds === airs || choseIt(choice, f)) return true;
+  // The name alone differs, no row has it and the one on air is a row's: put right by hand.
+  const pair = JSON.stringify([airs, holds]);
+  if (rowsWith(r.table, r.names!, holds).length > 0 || rowsWith(r.table, r.names!, airs).length === 0) return true;
+  if (differ.length === 1) same?.set(cue.id, pair);
+  return differ.length > 1 && same?.get(cue.id) !== pair;
 }
 
 /** The two names are two rows of the table, so a figure that differs is the other row's own. */
@@ -166,13 +193,24 @@ const twoRows = (r: Read, f: Fill): boolean => {
 };
 
 /** What makes a press unsure (L4), in the words of the question; null where it goes at once. */
-function doubt(r: Read, waiting: readonly Fill[], different: boolean, choice: Choice | undefined): string | null {
+function doubt(r: Read, waiting: readonly Fill[], live: readonly Fill[], different: boolean, row: ShowDataset['rows'], choice: Choice | undefined): string | null {
   if (different) return 'These hold different rows. Press again to send them as they are.';
+  // A graphic without the name can be showing another row's figures, and nobody would see it.
+  const name = r.fills.map((f) => nameIn(r, f, f.cue.values)).find((n) => n !== null);
+  const odd = waiting.length > 0 && name !== undefined
+    ? live.find((f) => nameIn(r, f, f.cue.values) === null && !choseIt(choice, f) && !rowsOf(r, f, f.cue.values).whole.some((x) => row.includes(x)))
+    : undefined;
+  if (odd) return `${odd.cue.label} does not hold what the table has for ${name || 'this row'}. Press again to send it as it is.`;
   const unseen = waiting.find(({ cue }) => !cue.aired);
   if (unseen) return `This page has not seen what ${unseen.cue.label} shows. Press again to send it.`;
   for (const f of waiting) {
     const { cue } = f;
-    const figure = differing(f).find((key) => cue.figures.has(key) && !(choseIt(choice, f) && cell(choice!.aired.get(cue.id) ?? {}, key) === cell(cue.aired!, key)));
+    const differ = differing(f);
+    const [holding, airing] = [nameIn(r, f, cue.values), nameIn(r, f, cue.aired!)];
+    if (holding !== airing && !choseIt(choice, f) && rowsWith(r.table, r.names!, holding!).length === 0) {
+      return `${cue.label}: ${holding || 'an empty name'} is not in the table. Press again to send it instead of ${airing || 'an empty one'}.`;
+    }
+    const figure = differ.find((key) => cue.figures.has(key) && !(choseIt(choice, f) && cell(choice!.aired.get(cue.id) ?? {}, key) === cell(cue.aired!, key)));
     if (figure === undefined || twoRows(r, f)) continue;
     const label = cue.fields.find((d) => d.key === figure)?.label ?? figure;
     const [airs, holds] = [cell(cue.aired!, figure) || 'empty', cell(cue.values, figure) || 'empty'];
@@ -216,7 +254,7 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
     air,
     waits,
     count: known ? waits.length : null,
-    question: doubt(r, waiting, different, choice),
+    question: doubt(r, waiting, live, different, rows, choice),
     refused: !known ? 'Cannot see what is on air.' : live.length === 0 ? 'None of these is on air.' : waits.length === 0 ? 'Nothing waits to be sent.' : null,
     one: r.fills.length === 1,
   };
@@ -246,24 +284,28 @@ export function rowValues(table: ShowDataset | undefined, cues: readonly ListCue
   return fills.length ? new Map(fills.map(({ cue, fill }) => [cue.id, Object.fromEntries(Object.entries(fill).map(([key, column]) => [key, cell(row.values, column)]))])) : null;
 }
 
-/** What *Undo* puts back: what the cues held before the choice, where they still hold what it wrote. */
-export function choiceBack(choice: Choice | undefined, cues: readonly Pick<ListCue, 'id' | 'values'>[]): Map<string, Record<string, string>> | null {
+/** What *Undo* puts back: what the cues held before the choice, where they still hold what it wrote. A cue that goes
+ *  back to the row on air gets what was counted there since. */
+export function choiceBack(choice: Choice | undefined, cues: readonly Pick<ListCue, 'id' | 'values' | 'figures' | 'aired'>[]): Map<string, Record<string, string>> | null {
   const back = new Map<string, Record<string, string>>();
-  for (const { id, values } of cues) {
-    const [was, wrote] = [choice?.was.get(id), choice?.wrote.get(id)];
+  for (const { id, values, figures, aired } of cues) {
+    const [was, wrote, then] = [choice?.was.get(id), choice?.wrote.get(id), choice?.aired.get(id)];
     if (!was || !wrote) continue;
-    const put = Object.fromEntries(Object.keys(wrote).filter((key) => cell(values, key) === wrote[key] && cell(was, key) !== wrote[key]).map((key) => [key, cell(was, key)]));
+    const keys = Object.keys(wrote);
+    const onAir = !!aired && !!then && keys.every((key) => figures.has(key) || (cell(was, key) === cell(aired, key) && cell(then, key) === cell(aired, key)));
+    const before = (key: string) => (onAir && figures.has(key) && cell(aired!, key) !== cell(then!, key) && !choice!.sent?.has(id) ? cell(aired!, key) : cell(was, key));
+    const put = Object.fromEntries(keys.filter((key) => cell(values, key) === wrote[key] && before(key) !== wrote[key]).map((key) => [key, before(key)]));
     if (Object.keys(put).length) back.set(id, put);
   }
   return back.size ? back : null;
 }
 
 /** The fields of a cue that this list fills, while the cue holds another row than its graphic shows (L2). */
-export function stagedFields(table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined, cueId: string, choice: Choice | undefined): string[] {
+export function stagedFields(table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined, cueId: string, choice: Choice | undefined, same?: SameRow): string[] {
   if (!table) return [];
   const r = read(table, cues, side);
   const f = r.fills.find((x) => x.cue.id === cueId);
-  return f && staged(r, f, choice) ? Object.keys(f.fill) : [];
+  return f && staged(r, f, choice, same) ? Object.keys(f.fill) : [];
 }
 
 export interface ListOffer {

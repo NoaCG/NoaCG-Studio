@@ -178,3 +178,12 @@ test('a question stands for ten seconds, and what it asked about is what the sec
   b.presses.up('send');
   assert.equal(b.sent.length, 1);
 });
+
+test('a board that is mounted again after it was put away shows its marks', async () => {
+  const b = board({ send: {} });
+  b.presses.dispose();
+  b.presses.start();
+  b.click('send');
+  await b.answer(0, { outcome: 'refused', note: 'no' });
+  assert.equal(b.mark('send').note, 'no');
+});

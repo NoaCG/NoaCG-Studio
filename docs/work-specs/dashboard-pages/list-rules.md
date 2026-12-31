@@ -29,14 +29,16 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - The rundown's history takes a choice as **one press over all its cues**: judged once, written once, then taken into every step it keeps. An older step that only changed those fields has nothing left to undo.
 - In the fields the list fills, **the choice replaces what is typed**: in the open editor, in a save on its way and in the text kept for a reload. The rest of the typing stays. It opens no step of the rundown's Undo.
 - The fields that a choice, or its *Undo*, writes count as edited on this page. So a figure that another page counted a moment ago, and this page still holds for its next send, ends there and is never laid over the new row's figure.
-- *Undo* at the top of the list puts back what the cues held before the last choice, in every field that still holds what the choice wrote. It is this page's own, one step. It is not the rundown's Undo, which goes on taking back edits
+- *Undo* at the top of the list puts back what the cues held before the last choice, in every field that still holds what the choice wrote. A cue that goes back to the row on air gets what was counted there since the
+  choice. Pressing the chosen row twice keeps the *Undo* of the first press. It is this page's own, one step. It is not the rundown's Undo, which goes on taking back edits
   of the rundown: a choice during a show is no edit of the rundown, as a counted figure is none.
 - A cue of the list that is gone is left out. With none left the button says "Its cues were removed", and choosing does nothing.
 - Choosing the chosen row again fills the cues again, so newer figures in the table are taken in.
 - While editing is paused on this page nothing is chosen and the reason is said. A save that storage refuses later leaves the choice on this page and says "Chosen on this page, but not saved".
 - In a practice run the choice stays in the practice (Q5).
-- **Until *Update all*, what is pressed on air is about the row on air.** A cue *stages another row* when a text that the list fills differs from what its graphic was last sent. This is read from the cue, so it holds on every computer. One
-  difference is no other row: a name put right by hand, which is no row's name in the table while the name on air is one, on a page that did not choose it. While a cue stages another row:
+- **Until *Update all*, what is pressed on air is about the row on air.** A cue *stages another row* when a text that the list fills differs from what its graphic was last sent. This is read from the cue, so it holds on every computer. 
+  A row chosen on this page stays another row until it is on air, whatever is typed over it, or until the cue is put back to the row on air. One difference is no other row: a name put right by hand, on a page that did not choose it.
+  The name is then no row's while the one on air is, and nothing else of the list differed when it was first seen. While a cue stages another row:
   - a figure counted on air (plus, a goal, a late answer, *Undo* of a new game) is not written into the fields of the cue that the list fills, since they are of the next row;
   - an action, *Back* or *Reset* sends the list's fields as they were last sent. So nothing but *Update all*, *Update* and a Take airs the choice.
   - With no record of what the graphic was last sent, the cue counts as staging another row, and an action leaves the list's fields out.
@@ -56,6 +58,8 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - **Asked first.** Where the page cannot be sure, the first press sends nothing and says what it would do, and a second press within ten seconds of just the same sends. It asks when:
   - **only figures differ**, so the row on air is the same: another computer may have just counted, and its save is late. "On air Votes is 41, in the cue 40. Press again to send 40." It does not ask on the page that chose the row, while
     the figure on air is still the one from the choice: the new figures of a district go in one press;
+  - the name in the cue is not in the table and was not chosen here: "<cue>: Anna is not in the table. Press again to send it instead of Anne.";
+  - a graphic of the list that shows no name holds something else than the table has for the named row, and this page did not write it: it can be another row's figure with a point more;
   - a text and a figure differ, and the name on air and the name in the cue are not two different rows of the table: the same question. The name was corrected, or the row is gone, and the figure on air may be newer. The page that chose
     skips it only while the figure on air is unchanged since the choice;
   - the list's cues hold different rows: "These hold different rows. Press again to send them as they are.";
@@ -97,7 +101,7 @@ A page that is open from before this knows no `list` and shows "Reload the page 
 
 ## L9. Speed
 
-The rows of a list are matched when its table, its cues or their values change, not at every drawing. With 2,500 rows and four cues a press is painted in under 100 ms, and other buttons keep their speed.
+A list finds its rows by an index of the table that is made once for each version of it, so a drawing costs under a millisecond, and a show without a list does none of it. With 2,500 rows and four cues a press is painted in under 100 ms, and other buttons keep their speed.
 
 ## Failure cases
 

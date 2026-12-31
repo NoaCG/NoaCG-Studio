@@ -427,7 +427,7 @@ import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { ASK_MS } from '../../control/quickPress';
-import { choiceBack, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts } from '../../control/listButton';
+import { choiceBack, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -2866,6 +2866,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [clearedCues] = useState(clearedStore);
   /** What this page last chose with each list of the dashboard (control/listButton.ts), and the question its Update asked. */
   const [listChoices] = useState(() => new Map<string, Choice>());
+  const [sameRow] = useState((): SameRow => new Map());
   const listAsked = useRef<{ what: string; at: number } | null>(null);
   const [sourceStatus] = useState(createSourceStatusStore);
   const [readerTab] = useState(() => `tab-${Math.random().toString(36).slice(2, 10)}`);
@@ -5696,7 +5697,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));
   const listStaged = (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined): string[] =>
     (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) =>
-      stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id)));
+      stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id), sameRow));
   verbPage.current = {
     takeOut: takesOut.follow,
     tookOff: takesOut.off,
@@ -7364,7 +7365,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       aired: new Map(own.map((c) => [c.id, c.aired])),
     };
     const before = listChoices.get(b.id);
-    listChoices.set(b.id, chosen);
+    // The row that was chosen already, pressed twice: Undo goes on taking back what the first press did.
+    const again = !!before && own.every((c) => !values.has(c.id) || (JSON.stringify(before.wrote.get(c.id)) === JSON.stringify(values.get(c.id)) && Object.entries(values.get(c.id)!).every(([key, value]) => (c.values[key] ?? '') === value)));
+    listChoices.set(b.id, again ? before : chosen);
     if (fillCues(values)) return;
     if (before) listChoices.set(b.id, before);
     else listChoices.delete(b.id);

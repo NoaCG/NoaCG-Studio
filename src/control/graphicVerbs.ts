@@ -1780,8 +1780,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const afterAll = async <T>(graphics: readonly string[], press: () => Promise<T>): Promise<T> => {
     let done!: () => void;
     const over = new Promise<void>((resolve) => { done = resolve; });
-    const turns = [...new Set(graphics)].map((graphic) => new Promise<void>((ready) => {
-      void afterPress(graphic, () => { ready(); return over; });
+    const turns = [...new Set(graphics)].map((graphic) => new Promise<void>((ready, fail) => {
+      afterPress(graphic, () => { ready(); return over; }).catch(fail);
     }));
     try {
       await Promise.all(turns);

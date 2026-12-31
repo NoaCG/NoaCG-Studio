@@ -105,7 +105,7 @@ test('a corrected name keeps the question; another row of the table needs none',
   const anne = table([row('a', 'Anne', '40'), row('b', 'South', '90')]);
   assert.match(state([up('x', { f0: 'Anne', f1: '40' }, { f0: 'Anna', f1: '41' })], { t: anne }).question, /Votes is 41/);
   // Corrected by hand, the table still has the old one.
-  assert.match(state([up('x', { f0: 'Norht', f1: '40' }, { f0: 'North', f1: '41' })]).question, /Votes is 41/);
+  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, { f0: 'North', f1: '41' })]).question, 'X: Norht is not in the table. Press again to send it instead of North.');
   assert.equal(state([up('x', south, { ...north, f1: '41' })]).question, null);
 });
 
@@ -140,4 +140,56 @@ test('Find looks in every cell, keeps the order and draws 200', () => {
   const many = table(Array.from({ length: 500 }, (_, i) => row(`r${i}`, `District ${i}`, String(i))));
   const { rows, more } = listRows(many, [cue('x', {})], undefined, '');
   assert.deepEqual([rows.length, more, rows[0].name], [200, 300, 'District 0']);
+});
+
+test('a chosen row stays another row until it is on air, whatever is typed over it (second look, 1)', () => {
+  const choice = () => ({ was: new Map([['x', north]]), wrote: new Map([['x', south]]), aired: new Map([['x', north]]) });
+  const staged = (values, aired, c = choice()) => stagedFields(districts, [up('x', values, aired)], undefined, 'x', c).length > 0;
+  assert.equal(staged({ ...south, f0: 'South East' }, north), true, 'corrected by hand');
+  assert.equal(staged({ ...south, f0: 'North' }, north), true, 'the old name over the new figures');
+  assert.equal(staged({ ...south, f0: 'South East' }, { ...north, f1: '41' }), true, 'a point meanwhile');
+  // Put back whole, or on air: over, and it does not come again.
+  for (const [values, aired] of [[north, { ...north, f1: '41' }], [south, south]]) {
+    const c = choice();
+    assert.equal(staged(values, aired, c), false);
+    assert.equal(staged({ ...values, f1: '1' }, { ...values, f1: '2' }, c), false);
+  }
+  // Newer figures of the row on air, chosen again: they wait too, until they are sent, and then a point counts.
+  const newer = { was: new Map(), wrote: new Map([['x', { ...north, f1: '50' }]]), aired: new Map([['x', north]]) };
+  assert.equal(staged({ ...north, f1: '50' }, north, newer), true);
+  assert.equal(staged({ ...north, f1: '50' }, { ...north, f1: '50' }, newer), false);
+  assert.equal(staged({ ...north, f1: '50' }, { ...north, f1: '51' }, newer), false);
+});
+
+test('a name put right by hand stays the same row through a point, only where nothing else differed', () => {
+  const seen = new Map();
+  const staged = (values, aired, same = seen) => stagedFields(districts, [up('x', values, aired)], undefined, 'x', undefined, same).length > 0;
+  const fixed = { f0: 'Norht', f1: '40' };
+  assert.equal(staged(fixed, { ...north, f1: '41' }), true, 'not seen before the point');
+  assert.equal(staged(fixed, north), false);
+  assert.equal(staged(fixed, { ...north, f1: '41' }), false);
+  assert.equal(staged({ ...fixed, f0: 'Other' }, { ...north, f1: '41' }), true, 'another name');
+  // The other computer: a chosen row that was renamed in the table.
+  assert.equal(staged({ f0: 'West', f1: '90' }, north, new Map()), true);
+});
+
+test('a graphic without the name that holds a counted figure is asked about before it stands beside another name (second look, 2)', () => {
+  const votes = (values, aired) => up('v', values, aired, { fields: [VOTES] });
+  const cues = [up('x', south, north), votes({ f1: '41' }, { f1: '41' })];
+  assert.equal(state(cues).question, 'V does not hold what the table has for South. Press again to send it as it is.');
+  const choice = { was: new Map(), wrote: new Map([['x', south], ['v', { f1: '90' }]]), aired: new Map([['x', north], ['v', { f1: '41' }]]) };
+  assert.equal(state([cues[0], votes({ f1: '90' }, { f1: '41' })], { choice }).question, null);
+});
+
+test('Undo to the row on air takes in what was counted there meanwhile (second look, 3)', () => {
+  const choice = { was: new Map([['x', north]]), wrote: new Map([['x', south]]), aired: new Map([['x', north]]) };
+  assert.deepEqual([...choiceBack(choice, [up('x', south, { ...north, f1: '41' })])], [['x', { f0: 'North', f1: '41' }]]);
+  // A figure that waited before the choice goes on waiting.
+  const waited = { ...choice, was: new Map([['x', { ...north, f1: '55' }]]) };
+  assert.deepEqual([...choiceBack(waited, [up('x', south, north)])], [['x', { f0: 'North', f1: '55' }]]);
+  // Both rows had nothing yet, and a point came.
+  const zero = { was: new Map([['x', { f0: 'North', f1: '0' }]]), wrote: new Map([['x', { f0: 'South', f1: '0' }]]), aired: new Map([['x', { f0: 'North', f1: '0' }]]) };
+  assert.deepEqual([...choiceBack(zero, [up('x', { f0: 'South', f1: '0' }, { f0: 'North', f1: '1' })])], [['x', { f0: 'North', f1: '1' }]]);
+  // Sent, and then taken back: the old row as it was.
+  assert.deepEqual([...choiceBack({ ...choice, sent: new Set(['x']) }, [up('x', south, south)])], [['x', north]]);
 });
