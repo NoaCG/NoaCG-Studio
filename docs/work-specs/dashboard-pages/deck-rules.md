@@ -27,7 +27,7 @@ Red stays for what is live, also when nobody answered the press that put it ther
 
 **K5. A key that changed under the finger.** For half a second after a key has become another button, or its Take has become Out or the reverse, the module refuses it with "changed just now". So neither a page that is arranged during a show nor a second tap can press what nobody has read. For a list, its row and what waits are part of what the key showed; a text that changed under the same row is caught by K4.
 
-A double tap goes once, as on the board: a second press of the same button within 400 ms is dropped by the module, and again by the page. Plus and minus, and an action that counts, count every press.
+A double tap goes once, as on the board: a second press of the same button within 400 ms is dropped by the module without a word, so the key goes on saying what the first came to, and by the page if it still arrives. Plus and minus, and an action that counts, count every press.
 
 **K6. What runs is the button's own.** The same functions as for a click: a direct Take, the cue's own Out, a folder's, the graphic's own action for a step where it has one, a figure that counts off air, a list's *Update*. The rundown's selection stays.
 
@@ -36,7 +36,7 @@ A double tap goes once, as on the board: a second press of the same button withi
 - A list that cannot be sure asks: the first press is refused with the question, the second one is the answer. The question belongs to the panel that was asked, and a tap within a second of it only gets the question again.
 - *Out* is never held back by a question.
 
-**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. One that is not known is never sent again; a clip or a device message that got no answer is one of those.
+**K7. What came of it** is said as for a graphic action: running, done, failed with the reason, or not known. One that is not known is never sent again; the Take of a clip or of a device message that got no answer is one of those.
 
 **K8. Older parts.** An older module ignores the pages and works as before. A newer module on an older page has no pages and says so. No key that exists changes. Nothing is stored in the show, and the database is not changed.
 

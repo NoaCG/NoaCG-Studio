@@ -798,18 +798,18 @@ export class PanelClient {
 	async pressButton(key: PageKey): Promise<PressOutcome> {
 		const deck = this.deck
 		const at = this.keyAt(key)
+		const now = this.#clock.now()
+		const once = 'none' in at || at.button.counts ? '' : `${at.page.id}\n${at.button.id}`
+		// Dropped without a word, as on the board: the key goes on saying what the first tap came to, a list's question too.
+		if (once && this.#tapped?.button === once && now - this.#tapped.at < DOUBLE_TAP_MS)
+			return { ok: false, sentence: PRESSED_TWICE }
 		const send = this.#sender({ verb: ACTION_VERB, row: 'none' in at ? '' : rowOf(key, at) })
 		if (this.#status !== 'ok' || !this.#state || !this.#relay) return send.refused(this.#note)
 		if ('none' in at || !deck) return send.refused('none' in at ? at.none : NO_PAGES)
 		if (this.#actions && !this.#actions.relay) return send.refused('Graphic actions wait for a NoaCG server update')
-		if (deck.justChanged(key, at, this.#clock.now())) return send.refused(JUST_CHANGED)
+		if (deck.justChanged(key, at, now)) return send.refused(JUST_CHANGED)
 		if (at.button.refused) return send.refused(at.button.refused)
-		const now = this.#clock.now()
-		const tapped = `${at.page.id}\n${at.button.id}`
-		if (!at.button.counts) {
-			if (this.#tapped?.button === tapped && now - this.#tapped.at < DOUBLE_TAP_MS) return send.refused(PRESSED_TWICE)
-			this.#tapped = { button: tapped, at: now }
-		}
+		if (once) this.#tapped = { button: once, at: now }
 		return send.go({
 			v: ACTIONS_PROTOCOL,
 			verb: ACTION_VERB,

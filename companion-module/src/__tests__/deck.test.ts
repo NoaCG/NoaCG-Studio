@@ -228,6 +228,25 @@ test('a change in several messages is taken in whole: one that is lost leaves th
 	assert.equal(text(at(1)), 'ANNA')
 })
 
+test('a double tap leaves the key saying what the first tap came to', async () => {
+	const { relay, clock, panel, sent } = await deck()
+	await panel.pressButton(at(1))
+	relay.emit(
+		'pages',
+		change({ ...MATCH, buttons: [cue('anna', { look: 'air', offer: 'out' }), home, goal] }, 3_000_002),
+	)
+	await clock.advance(120)
+	await panel.pressButton(at(1))
+	relay.emit('settled', { av: 2, id: sent()[0].id, panel: 'k1', outcome: 'accepted' })
+	assert.equal(pageButtonStyle(panel, at(1)).bgcolor, RED)
+	await panel.pressButton(at(3))
+	await clock.advance(120)
+	await panel.pressButton(at(3))
+	relay.emit('settled', { av: 2, id: sent()[1].id, panel: 'k1', outcome: 'refused', note: 'Sure?' })
+	assert.equal(panel.lastPress, 'Sure?', 'a question is there to be read')
+	assert.equal(sent().length, 2)
+})
+
 test('a double tap goes once; a list that moved to another row is another button', async () => {
 	const list = { id: 'list', kind: 'list', name: 'Regions', value: 'North', word: '1 to update', look: 'off' }
 	const next = { id: 'next', kind: 'control', name: 'Next', look: 'off' }
