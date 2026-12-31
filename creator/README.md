@@ -181,7 +181,7 @@ program again after every change, and the Linux package belongs to the computer'
   (`ownModes` in `src/agents.mjs`). Without that a person's own settings count, which can approve everything. It also
   reads the settings of Claude Code, one of which approves everything in spite of that, so those are left out (`env`).
 - Grok can decide by itself to make a plan first. It then changes no file until the plan is approved in its own window,
-  also in later turns. Creator takes it out of that when it begins and before each turn.
+  also in later turns. Creator approves it, and takes it out of that when it begins and before each turn.
 - A message to Grok that begins with "/" is a command to its program, and `/always-approve` turns all questions off.
   Creator puts words of its own before such a message (`hasCommands`).
 - Grok reports every tool of a tool server as `UseTool`, and gives its model the pictures of a tool.

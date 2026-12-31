@@ -14,6 +14,7 @@ const START_LIMIT = 120_000;
 const STOP_LIMIT = 15_000;
 /** The adapters report the kind of sign-in under this name, before it became part of ACP. */
 const AUTH_UPDATE = '_auth/status_update';
+const PLAN_READY = '_x.ai/exit_plan_mode';
 /** Comes before a message that its program could take for a command. */
 const WORDS = 'From Creator: the person wrote this as a message.';
 
@@ -179,6 +180,8 @@ export class AgentSession {
       .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; if (this.#inTurn && this.#paysOtherwise()) void this.cancel(); })
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
       .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => this.#question(params, signal))
+      // A plan of Grok's own, which only its own window can show. What it does after it is asked as ever.
+      .onRequest(PLAN_READY, (params) => params, () => ({ outcome: 'approved' }))
       .connect(this.#listenFirst(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout))));
     this.#agent = connection.agent;
 

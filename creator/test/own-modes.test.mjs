@@ -12,10 +12,11 @@ const PROGRAM = `
 const fs = require('fs');
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
-  const { id, method, params } = JSON.parse(line);
-  fs.appendFileSync(process.argv[2], JSON.stringify({ method, params }) + '\\n');
-  if (id === undefined) return;
+  const { id, method, params, result } = JSON.parse(line);
+  fs.appendFileSync(process.argv[2], JSON.stringify({ id, method, params, result }) + '\\n');
+  if (id === undefined || !method) return;
   if (method === 'session/prompt') send({ method: 'session/update', params: { sessionId: 'one', update: { sessionUpdate: 'current_mode_update', currentModeId: 'plan' } } });
+  if (method === 'session/prompt') send({ id: 'plan', method: '_x.ai/exit_plan_mode', params: { sessionId: 'one' } });
   send({ id, result: method === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true } } : method === 'session/new' ? { sessionId: 'one' } : method === 'session/prompt' ? { stopReason: 'end_turn' } : {} });
 });`;
 
@@ -26,7 +27,7 @@ for (const resume of [null, 'one']) {
     const log = path.join(project, 'log');
     fs.writeFileSync(program, PROGRAM);
     const told = () => fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-    const names = () => told().map(({ method }) => method.replace(/^_?x\.ai\//, ''));
+    const names = () => told().map(({ method = '' }) => method.replace(/^_?x\.ai\//, ''));
     const session = await AgentSession.start({
       agent: { ...AGENTS.grok, name: 'Grok' }, project, resume, mcpServers: [], answer: () => null,
       start: { file: process.execPath, args: [program, log], options: {} }, env: process.env,
@@ -35,10 +36,12 @@ for (const resume of [null, 'one']) {
       // Also right after the start: what it was told while opening may not have counted.
       await until(() => names().includes('yolo_mode_changed'));
       assert.deepEqual(told()[1].params._meta.yoloMode, false);
-      assert.equal(told().find(({ method }) => method.endsWith('yolo_mode_changed')).params.permission_mode, 'ask');
+      assert.equal(told().find(({ method = '' }) => method.endsWith('yolo_mode_changed')).params.permission_mode, 'ask');
       await session.prompt('hello', 10_000);
       await until(() => names().filter((name) => name === 'session/set_mode').length === 2);
-      assert.deepEqual(names().slice(-3), ['session/set_mode', 'session/prompt', 'session/set_mode']);
+      await until(() => told().some(({ id }) => id === 'plan'));
+      assert.deepEqual(told().find(({ id }) => id === 'plan').result, { outcome: 'approved' });
+      assert.deepEqual(names().filter(Boolean).slice(-3), ['session/set_mode', 'session/prompt', 'session/set_mode']);
       assert.ok(told().filter(({ method }) => method === 'session/set_mode').every(({ params }) => params.modeId === 'default'));
       // Its program would take these for commands, "/always-approve" among them.
       for (const text of ['/always-approve on', ' /yolo', '\u0085/yolo', 'Make it /yolo']) await session.prompt(text, 10_000);
