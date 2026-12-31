@@ -10,7 +10,6 @@ on:
   schedule:
     - cron: '20 3 * * 2' # Tuesdays, away from Monday's weekly jobs
   workflow_dispatch: {}
-  push: { branches: [noacg/project-thread-2c7fax] } # first run only
 
 permissions:
   contents: read
