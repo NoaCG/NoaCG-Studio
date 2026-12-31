@@ -737,6 +737,7 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
 const OWN_CLOCK_JS = /\bnew\s+Date\s*(?:\(\s*(?:\)|Date\s*\.\s*now)|(?![\s(\w]))|\bIntl\s*\.\s*DateTimeFormat\b|\.style\s*\.\s*(?:webkitA|a)nimation\w*\s*=(?!\s*(['"])(?:none)?\1)|setProperty\(\s*['"](?:-webkit-)?animation/;
 /** Markup that moves by itself: SVG's own animation, and what only the browser times. */
 const OWN_CLOCK_HTML = /<(?:animate|animateTransform|animateMotion|set|marquee)\b/i;
+// Not asked of the code: a QR code is drawn as a still GIF there.
 const GIF = /\.gif(?:$|["')?#])|data:image\/gif/i;
 
 /**
@@ -746,7 +747,7 @@ const GIF = /\.gif(?:$|["')?#])|data:image\/gif/i;
 function playsInEditor(template: SpxTemplate): boolean {
   return validateOgrafOfflineCompatibility(template).compatible &&
     !OWN_CLOCK_JS.test(template.js) && !OWN_CLOCK_HTML.test(template.html) &&
-    !GIF.test(`${template.html}\n${template.css}\n${template.js}`) && !template.assets?.some(({ path }) => GIF.test(path));
+    !GIF.test(`${template.html}\n${template.css}`) && !template.assets?.some(({ path }) => GIF.test(path));
 }
 
 // ── The Web Component entry point ────────────────────────────────────────────
