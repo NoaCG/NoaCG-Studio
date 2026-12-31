@@ -9,6 +9,7 @@
 import type { DashboardButton } from '../model/dashboardPages';
 import type { ShowDataset } from '../model/shows';
 import { cueDataRows, datasetMatches, hasSideFields } from './cueData.ts';
+import { ASK_MS } from './quickPress.ts';
 
 type Values = Readonly<Record<string, string>>;
 
@@ -61,6 +62,8 @@ export interface ListWait {
   cueId: string;
   label: string;
   texts: Values;
+  /** The list's other fields: on air as the cue holds them. */
+  same: readonly string[];
 }
 
 export interface ListState {
@@ -247,7 +250,7 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
   const waiting = live.filter((f) => !f.cue.aired || differing(f).length > 0);
   const waits = waiting.map((f): ListWait => {
     const keys = f.cue.aired ? differing(f) : Object.keys(f.fill);
-    return { graphic: f.cue.graphic, cueId: f.cue.id, label: f.cue.label, texts: Object.fromEntries(keys.map((key) => [key, cell(f.cue.values, key)])) };
+    return { graphic: f.cue.graphic, cueId: f.cue.id, label: f.cue.label, texts: Object.fromEntries(keys.map((key) => [key, cell(f.cue.values, key)])), same: Object.keys(f.fill).filter((key) => !keys.includes(key)) };
   });
   return {
     name: table.name,
@@ -259,6 +262,20 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
     question: doubt(r, waiting, live, different, rows, choice),
     refused: !known ? 'Cannot see what is on air.' : live.length === 0 ? 'None of these is on air.' : waits.length === 0 ? 'Nothing waits to be sent.' : null,
     one: r.fills.length === 1,
+  };
+}
+
+/** The question that a list's Update asked, kept as long as its page. `press`: what a first press says instead of
+ *  sending, or null when it goes: nothing is unsure, or just the same was asked less than ten seconds ago (L4). */
+export function createListAsk() {
+  let asked: { what: string; at: number } | null = null;
+  return {
+    press: (listId: string, { waits, question }: Pick<ListState, 'waits' | 'question'>, at = performance.now()): string | null => {
+      const what = JSON.stringify([listId, waits, question]);
+      const answered = asked?.what === what && at - asked.at < ASK_MS;
+      asked = question && !answered ? { what, at } : null;
+      return answered ? null : question;
+    },
   };
 }
 

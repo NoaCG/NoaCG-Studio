@@ -7762,7 +7762,7 @@ function listRig({ holds = [NORTH, NORTH], airs = { Strap: NORTH, Board: NORTH }
     values: r.saved[c.id], live: true, aired: c.id === cue.id ? aired ?? null : null,
   })), undefined, cue.id);
   if (looks) r.session.apply((parts) => ({ ...parts, air: { ...parts.air, looks } }));
-  const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values }));
+  const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values, same: ['name', 'votes'].filter((key) => !(key in values)) }));
   const sentData = (i) => r.sends[i].batches.flat().map((item) => [item.graphic, item.msg.t, item.msg.data]);
   const on = (graphic) => { const cue = now(graphic === 'Strap' ? 'c1' : 'c2'); return sel({ selectedGraphic: graphic, selectedLayerLive: true, airCue: cue, editingCue: cue, editingIsLive: true }); };
   const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, Object.keys(values)); } };
@@ -7822,6 +7822,34 @@ test('Update all sends nothing at all when a text changed while it waited, a fie
     assert.deepEqual(await r.verbs.updateTexts(r.asked()), { outcome: 'refused', note: 'The text changed while this waited. Press again.' }, name);
     assert.equal(r.sends.length, 0, name);
   }
+});
+
+test('Update all after a plus that was still out: a figure the two rows shared is not left behind with the new name', async () => {
+  const EVEN = { name: 'South', votes: '40' };
+  const r = listRig();
+  const plus = r.verbs.bump(r.on('Strap'), 'votes', 1);
+  await settle();
+  r.choose(EVEN);
+  const press = r.verbs.updateTexts(r.asked({ name: 'South' }));
+  await settle();
+  assert.equal(r.sends.length, 1, 'the plus is still out');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await plus;
+  assert.deepEqual(await press, { outcome: 'refused', note: 'The text changed while this waited. Press again.' });
+  assert.equal(r.sends.length, 1);
+  // The same row, counted on air and in its cue: nothing is mixed, so the text goes.
+  const own = listRig();
+  own.saved.c1 = own.saved.c2 = { name: 'Nord', votes: '40' };
+  const counted = own.verbs.bump(own.on('Strap'), 'votes', 1);
+  await settle();
+  const goes = own.verbs.updateTexts(own.asked({ name: 'Nord' }));
+  await settle();
+  own.sends[0].answer.resolve({ ...noneLeft });
+  await counted;
+  await settle();
+  assert.equal(own.sends.length, 2);
+  own.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await goes).outcome, 'accepted');
 });
 
 test('Update all: a look that waits goes on waiting, and the one on air goes with the texts', async () => {
@@ -7902,8 +7930,8 @@ test('an action where nobody knows what is on air leaves the list’s fields out
   r.choose();
   const done = r.verbs.event(r.on('Strap'), { event: 'flash', label: 'Flash', payload: ['name', 'votes'] });
   await settle();
-  const { oid: _oid, ...msg } = r.sends[0].batches[0][0].msg;
-  assert.ok(!/South|90/.test(JSON.stringify(msg)), JSON.stringify(msg));
+  const said = JSON.stringify({ ...r.sends[0].batches[0][0].msg, oid: null });
+  assert.ok(!/South|90/.test(said), said);
   r.sends[0].answer.resolve({ ...noneLeft });
   await done;
 });
@@ -7930,7 +7958,7 @@ test('Back and Reset after a row was chosen keep the row on air', async () => {
     r.choose();
     const back = r.verbs.snap(r.on('Strap'), to);
     await settle();
-    const sent = JSON.stringify(r.sends[0].batches.flat().map(({ msg: { oid: _oid, ...msg } }) => msg));
+    const sent = JSON.stringify(r.sends[0].batches.flat().map(({ msg }) => ({ ...msg, oid: null })));
     assert.ok(!/South|90/.test(sent) && sent.includes('North'), sent);
     r.sends[0].answer.resolve({ ...noneLeft });
     await back;
