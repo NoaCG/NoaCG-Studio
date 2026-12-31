@@ -45,7 +45,7 @@ import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import type { DashboardPage } from './dashboardPages';
 import { takeBack, type PagesEdit, type PagesStep } from './dashboardEdit.ts';
-import { putBackMade, takeOutMade, type CueStays, type MadeCues, type MadeStep, type NewCue } from './buttonCue.ts';
+import { comingBack, putBackMade, takeOutMade, type CueStays, type MadeCues, type MadeStep, type NewCue } from './buttonCue.ts';
 import { uuid } from './id';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
@@ -1455,7 +1455,7 @@ const setPages = (show: Show, pages: Show['dashboardPages']) => {
 /**
  * NEW BUTTON (docs/work-specs/dashboard-pages/new-button-rules.md N2, N3): the cues `make` is of, marked *Only when pressed*,
  * in the folder *Buttons*, and what `place` makes of them on the pages, all in one write or none. `loose`: the folder could
- * not hold them, so they stand at the end in none.
+ * not hold them, so they stand in none.
  */
 export function makeCueButtons(showId: string, make: NewCue, place: (cueIds: readonly string[]) => PagesEdit): { shows: Show[]; error: string | null; step: MadeStep | null; loose: boolean } {
   const ids = make.kind === 'items' ? make.items.map(() => uuid()) : [uuid()];
@@ -1494,13 +1494,14 @@ export function makeCueButtons(showId: string, make: NewCue, place: (cueIds: rea
  * Take one step of Arrange back on the newest show, and with it the cues it made (N5): those that are on air (`held` says
  * why) or that something else uses stay, and are named in `stays`. The step it answers with puts all of it back.
  */
-export function takeBackDashboard(showId: string, last: MadeStep, held: (cueId: string) => string | null): { shows: Show[]; error: string | null; step: MadeStep | null; lost: boolean; stays: CueStays[] } {
+export function takeBackDashboard(showId: string, last: MadeStep, held: (cueId: string) => string | null): { shows: Show[]; error: string | null; step: MadeStep | null; lost: boolean; stays: CueStays[]; loose: boolean } {
   let step: MadeStep | null = null;
+  let loose = false;
   let stays: CueStays[] = [];
   const { made } = last;
   const { edit, lost } = takeBack(last);
-  const there = new Set(loadShows().find((s) => s.id === showId)?.cues?.map((c) => c.id));
-  const back = (made?.gone?.cues ?? []).map(({ cue }) => cue).filter((c) => !there.has(c.id));
+  const saved = loadShows().find((s) => s.id === showId);
+  const back = saved && made ? comingBack(saved, made).map(({ cue }) => cue) : [];
   const allowed = <T>(of: (cue: ShowCue) => unknown, as: (value: unknown) => T) => new Map(back.filter((c) => of(c) !== undefined).map((c) => [c.id, as(of(c))] as const));
   const { shows, error } = patchShowChecked(showId, (show) => {
     const was = show.dashboardPages ?? [];
@@ -1509,8 +1510,9 @@ export function takeBackDashboard(showId: string, last: MadeStep, held: (cueId: 
     setPages(show, now);
     let after: MadeCues | undefined = made;
     if (made?.gone) {
-      const refused = putBackMade(show, made);
-      if (refused) return refused;
+      const done = putBackMade(show, made);
+      if (done.refused) return done.refused;
+      ({ loose } = done);
       after = { cues: made.cues, items: made.items };
       show.cues = [...settleFolders(show.cues ?? [], show.folders).cues];
       pruneShowFolders(show);
@@ -1523,7 +1525,7 @@ export function takeBackDashboard(showId: string, last: MadeStep, held: (cueId: 
     step = { was: structuredClone(was), now: structuredClone(now), ...(after ? { made: after } : {}) };
     return !!after || JSON.stringify(now) !== JSON.stringify(was);
   }, false, { cues: allowed((c) => c.selection, (v) => JSON.stringify(v)) }, allowed((c) => c.typed, (v): string | null => JSON.stringify(v)), undefined, undefined, undefined, allowed((c) => c.control, (v) => JSON.stringify(v)));
-  return { shows, error, step: error ? null : step, lost: lost(), stays };
+  return { shows, error, step: error ? null : step, lost: lost(), stays, loose };
 }
 /** Add the dashboard to a production, or turn it off for everybody. Its pages stay either way. */
 export function setDashboard(showId: string, on: boolean): { shows: Show[]; error: string | null } {

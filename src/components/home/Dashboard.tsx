@@ -230,8 +230,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     if (making.current || !group) return 'One moment.';
     making.current = true;
     ownEdit.current = true;
-    const { step, error } = await makeCue(what, (ids) => (now) => ids.reduce<DashboardPage[] | null>((list, target) => list && addButton(group.id, { kind: 'cue', target }, uuid())(list), [...now]));
-    making.current = false;
+    const { step, error } = await makeCue(what, (ids) => (now) => ids.reduce<DashboardPage[] | null>((list, target) => list && addButton(group.id, { kind: 'cue', target }, uuid())(list), [...now])).finally(() => { making.current = false; });
     if (!step) {
       const why = error ?? 'Nothing was made.';
       note(why);
@@ -249,10 +248,10 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     if (making.current) return;
     making.current = true;
     ownEdit.current = true;
-    const { step, error, lost, stays } = await takeBackMade(last);
-    making.current = false;
-    if (error) note(error);
-    else if (stays.length) note(stays.map((s) => `${s.label} stays in the rundown: ${s.why}.`).join(' '));
+    const { step, error, lost, stays } = await takeBackMade(last).finally(() => { making.current = false; });
+    // Nothing changed, so the step is still there to press again: it holds the only copy of what was typed.
+    if (error) return note(error);
+    if (stays.length) note(stays.map((s) => `${s.label} stays in the rundown: ${s.why}.`).join(' '));
     else if (lost) note(CHANGED_SINCE);
     if (!arrangingNow.current) return;
     // The form of a cue that is gone, or has no button now, is not left open for another one.
@@ -262,7 +261,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
   };
   const back = (from: MadeStep[], setFrom: typeof setUndos, setTo: typeof setUndos) => {
     const last = from[from.length - 1];
-    if (!last || making.current) return;
+    if (!last || making.current || readOnly) return;
     if (last.made) return void backMade(last, setFrom, setTo);
     const { edit: taken, lost } = takeBack(last);
     const step = run(taken);
@@ -446,8 +445,8 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
         {arranging ? (
           <>
             {state.side === 'arrange-cue' && <button type="button" aria-pressed onClick={() => setSide('arrange')} data-testid="dashboard-edit-cue">Edit cue</button>}
-            <button type="button" disabled={!undos.length} onClick={undo} title="Undo (Ctrl+Z)" data-testid="dashboard-undo">Undo</button>
-            <button type="button" disabled={!redos.length} onClick={redo} title="Redo (Ctrl+Y)" data-testid="dashboard-redo">Redo</button>
+            <button type="button" disabled={readOnly || !undos.length} onClick={undo} title="Undo (Ctrl+Z)" data-testid="dashboard-undo">Undo</button>
+            <button type="button" disabled={readOnly || !redos.length} onClick={redo} title="Redo (Ctrl+Y)" data-testid="dashboard-redo">Redo</button>
           </>
         ) : (
           <>

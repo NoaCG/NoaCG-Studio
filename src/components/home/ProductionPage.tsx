@@ -429,6 +429,7 @@ import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { ASK_MS } from '../../control/quickPress';
+import { cueHeldOnAir } from '../../control/madeCueAir';
 import { choiceBack, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -7470,6 +7471,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     void kept.then((failure) => failure && setNote(`The dashboard was not saved: ${failure}`));
     return { step, error: null };
   };
+  /** A Play through folder refused the cue of a button. */
+  const outsideButtons = (next: Show[]) => {
+    const folder = next.find((s) => s.id === show.id)?.folders?.find((f) => f.id === BUTTONS_FOLDER);
+    return folder ? `${folderName(folder)} plays through and cannot hold this cue, so it stands outside it.` : null;
+  };
   /** A new button and its cue (new-button-rules.md N3). It is a step of Arrange, so the rundown's own earlier steps end here,
    *  and nobody else changed anything: that is not said. */
   const makeBoardCue = async (make: NewCue, place: (cueIds: readonly string[]) => PagesEdit) => {
@@ -7479,30 +7485,33 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     setShows(next);
     setRundownNote(null);
     const failure = await kept;
-    const folder = next.find((s) => s.id === show.id)?.folders?.find((f) => f.id === BUTTONS_FOLDER);
-    setNote(failure ? `The button was not saved: ${failure}` : loose && folder ? `${folderName(folder)} plays through and cannot hold this cue, so it stands at the end of the rundown.` : null);
-    return failure ? { step: null, error: failure } : { step, error: null };
+    // Refused by the browser's storage, it is still on this page, as any other edit is.
+    setNote(failure ? `The button was not saved: ${failure}` : loose ? outsideButtons(next) : null);
+    return { step, error: null };
   };
   /** Why Undo leaves this cue in the rundown: what viewers see of it, or may. */
   const boardCueHeld = (cueId: string): string | null => {
     const cue = cuesRef.current.find((c) => c.id === cueId);
     if (!cue) return null;
-    if (takingCue(cueId) || takesUnderWay(oscMarks.part.get()).includes(cueId)) return 'it may be on air';
-    if (cueOnAirNow(cue)) return 'it is on air';
-    if (hostedSlug && isGraphicCue(cue) && !airKnown.current) return 'it may be on air';
-    return folderPlayout.owedOuts.get().has(cueId) ? 'its Out is still to be sent' : null;
+    return cueHeldOnAir(cue, {
+      taking: takingCue(cueId) || takesUnderWay(oscMarks.part.get()).includes(cueId),
+      up: cueOnAirNow(cue),
+      heard: !hostedSlug || airKnown.current,
+      owesOut: folderPlayout.owedOuts.get().has(cueId),
+      server: serverPlayout.ownership.get(),
+    });
   };
   const takeBoardCueBack = async (last: MadeStep) => {
     const none = { step: null, lost: false, stays: [] };
     if (!(await flushDraft())) return { ...none, error: 'The cue being typed was not saved.' };
-    const { kept, shows: next, step, error, lost, stays } = keptWrite(() => takeBackDashboard(show.id, last, boardCueHeld));
+    const { kept, shows: next, step, error, lost, stays, loose } = keptWrite(() => takeBackDashboard(show.id, last, boardCueHeld));
     if (error) return { ...none, error };
     dropDraft();
     setShows(next);
     setRundownNote(null);
     const failure = await kept;
-    setNote(null);
-    return failure ? { ...none, error: failure } : { step, error: null, lost, stays };
+    setNote(failure ? `The dashboard was not saved: ${failure}` : loose ? outsideButtons(next) : null);
+    return { step, error: null, lost, stays };
   };
   /** The colour somebody gave the cue or its graphic, never the one every cue has by its channel. */
   const boardColor = (cue: ShowCue) => {

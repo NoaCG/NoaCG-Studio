@@ -184,7 +184,10 @@ function dropPagesBothMade(b: Levels, o: Levels, t: Levels): boolean {
     const buttons = inside(o[2], groups);
     const adds = new Set(buttons.filter((x) => !b[2].has(x) && !t[2].has(x) && !theirs.has(point(o[2].get(x)!))));
     const stays = new Set([...adds].map((x) => o[2].get(x)!.parent));
-    dropped ||= buttons.some((x) => !adds.has(x) && t[2].get(x)?.parent !== o[2].get(x)!.parent);
+    // Anything else of ours goes with our page: its name, a group's or a button's own, one of theirs that we have not.
+    const differs = (depth: number, ids: readonly string[]) => ids.some((x) => t[depth].has(x) && !same(o[depth].get(x), t[depth].get(x)));
+    dropped ||= differs(0, [id]) || differs(1, groups) || differs(2, buttons) || buttons.some((x) => !adds.has(x) && !t[2].has(x))
+      || inside(t[2], groups).some((x) => !o[2].has(x));
     const held = [[id], groups.filter((x) => !stays.has(x)), buttons.filter((x) => !adds.has(x))];
     held.forEach((ids, depth) => {
       for (const x of ids) {

@@ -7,10 +7,11 @@
 import type { PagesStep } from './dashboardEdit';
 import type { DashboardPage } from './dashboardPages';
 import type { ControlRecord } from './controlCue';
-import type { OgrafItemData, OgrafPlace } from './ografItem';
+import { carriedCues, isOgrafItem, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 import type { PlayoutItem, Show, ShowCue, ShowFolder } from './shows';
 import { pinnedItemsOf } from './profile.ts';
 import { readResultCues } from './resultCues.ts';
+import { appendCue, joinRefusal } from './showFolders.ts';
 
 export type PickedItem = Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number };
 
@@ -26,7 +27,8 @@ export interface MadeCues {
   cues: string[];
   /** Server items that were new to the show. */
   items: string[];
-  gone?: { cues: { cue: ShowCue; after: string | null }[]; items: PlayoutItem[]; folders: ShowFolder[] };
+  /** `ograf`: the graphic with the definition that the cue's values are of. */
+  gone?: { cues: { cue: ShowCue; after: string | null; ograf?: PlayoutItem }[]; items: PlayoutItem[]; folders: ShowFolder[] };
 }
 export interface MadeStep extends PagesStep {
   made?: MadeCues;
@@ -71,7 +73,8 @@ export function takeOutMade(show: Show, made: MadeCues, held: (cueId: string) =>
       stays.push({ label: cue.label, why });
       continue;
     }
-    gone.cues.push({ cue: structuredClone(cue), after: cues[at - 1]?.id ?? null });
+    const item = show.playoutItems?.find((i) => i.id === cue.sourceId);
+    gone.cues.push({ cue: structuredClone(cue), after: cues[at - 1]?.id ?? null, ...(isOgrafItem(item) ? { ograf: structuredClone(item) } : {}) });
     show.cues = cues.filter((c) => c.id !== id);
     if (own) {
       gone.items.push(structuredClone(show.playoutItems!.find((i) => i.id === source.id)!));
@@ -83,19 +86,40 @@ export function takeOutMade(show: Show, made: MadeCues, held: (cueId: string) =>
   return { gone, stays };
 }
 
-/** The same cues back with what was typed into them, in the folder and after the cue they stood by. Or why not. */
-export function putBackMade(show: Show, { gone }: MadeCues): string | null {
-  if (!gone) return null;
+/** The cues that come back, as they were typed. Values of an OGraf graphic whose definition was read again since follow it,
+ *  as those of its other cues did. */
+export function comingBack(show: Pick<Show, 'cues' | 'playoutItems'>, { gone }: MadeCues): { cue: ShowCue; after: string | null }[] {
+  return (gone?.cues ?? []).filter(({ cue }) => !show.cues?.some((c) => c.id === cue.id)).map(({ cue, after, ograf }) => {
+    const item = ograf && show.playoutItems?.find((i) => i.id === ograf.id);
+    const typed = item && carriedCues({ cues: [cue] }, item, ograf).get(cue.id);
+    const back = structuredClone(cue);
+    if (typed) back.typed = typed;
+    else if (typed === null) delete back.typed;
+    return { cue: back, after };
+  });
+}
+
+/** The same cues back with what was typed into them, in the folder and after the cue they stood by. Or why not. `loose`:
+ *  the folder plays through by now and cannot hold one, so that one stands in none. */
+export function putBackMade(show: Show, made: MadeCues): { refused: string | null; loose: boolean } {
+  const { gone } = made;
+  let loose = false;
+  if (!gone) return { refused: null, loose };
   for (const item of gone.items) if (!show.playoutItems?.some((i) => i.id === item.id)) show.playoutItems = [...(show.playoutItems ?? []), structuredClone(item)];
   // The last to go comes back first, so each finds the one it stood after.
-  for (const { cue, after } of [...gone.cues].reverse()) {
-    if (show.cues?.some((c) => c.id === cue.id)) continue;
-    if (cue.sourceId && !show.graphics.some((g) => g.id === cue.sourceId) && !show.playoutItems?.some((i) => i.id === cue.sourceId)) return `${cue.label} cannot come back: what it plays was removed.`;
+  for (const { cue, after } of comingBack(show, made).reverse()) {
+    if (cue.sourceId && !show.graphics.some((g) => g.id === cue.sourceId) && !show.playoutItems?.some((i) => i.id === cue.sourceId)) return { refused: `${cue.label} cannot come back: what it plays was removed.`, loose };
     const folder = cue.folderId && !show.folders?.some((f) => f.id === cue.folderId) ? gone.folders.find((f) => f.id === cue.folderId) : undefined;
     if (folder) show.folders = [...(show.folders ?? []), structuredClone(folder)];
     const cues = show.cues ?? [];
+    const { folderId, ...outside } = cue;
+    if (joinRefusal(show, [outside], folderId)) {
+      loose = true;
+      show.cues = appendCue(cues, outside);
+      continue;
+    }
     const at = cues.findIndex((c) => c.id === after);
-    show.cues = at < 0 && after !== null ? [...cues, structuredClone(cue)] : [...cues.slice(0, at + 1), structuredClone(cue), ...cues.slice(at + 1)];
+    show.cues = at < 0 && after !== null ? [...cues, cue] : [...cues.slice(0, at + 1), cue, ...cues.slice(at + 1)];
   }
-  return null;
+  return { refused: null, loose };
 }

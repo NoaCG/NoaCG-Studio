@@ -123,6 +123,21 @@ test('two people who make the first page with their own new buttons keep the but
   const both = pages(`${FIRST_PAGE_ID}: g9[x]`);
   both[0].groups[0].buttons[0].target = 'cue-a';
   expect(merge(undefined, mine, both), [`${FIRST_PAGE_ID}: g9[x] g3[c]`], true);
+  // What else is ours on their page did not stand, and that is said: a name, a colour, a removal.
+  const changes = {
+    name: ([page]) => { page.name = 'Lights'; },
+    group: ([page]) => { page.groups[0].name = 'Mine'; },
+    colour: ([page]) => { page.groups[0].buttons[0].color = 'blue'; },
+    point: ([page]) => { page.groups[0].buttons[0].target = 'cue-z'; },
+    removed: ([page]) => { page.groups[0].buttons.pop(); },
+  };
+  for (const [what, edit] of Object.entries(changes)) {
+    const saved = pages(`${FIRST_PAGE_ID}: g1[a b]`), ours = structuredClone(saved);
+    expect(merge(undefined, ours, saved), [`${FIRST_PAGE_ID}: g1[a b]`]);
+    edit(ours);
+    const { merged, lost } = merge(undefined, ours, saved);
+    assert.deepEqual([merged, lost], [saved, true], what);
+  }
 });
 
 test('whatever two people do, each button is there once and none that both kept is lost', () => {

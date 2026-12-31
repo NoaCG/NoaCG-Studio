@@ -1,4 +1,4 @@
-// guards: src/model/buttonCue.ts, src/model/shows.ts, src/model/showFolders.ts, src/model/dashboardPages.ts, src/model/teamShowMerge.ts
+// guards: src/model/buttonCue.ts, src/control/madeCueAir.ts, src/model/shows.ts, src/model/showFolders.ts, src/model/dashboardPages.ts, src/model/teamShowMerge.ts
 //
 // A NEW BUTTON MAKES ITS CUE (docs/work-specs/dashboard-pages/new-button-rules.md N2 to N5): one write or none, one
 // folder for everybody, and an Undo that never takes what is on air or what something else uses. Bundled for Node.
@@ -186,4 +186,54 @@ test('two people make their first button at once, with and without a page: one f
     assert.deepEqual(doc.dashboardPages.flatMap((p) => p.groups.flatMap((g) => g.buttons.map((b) => b.target))).sort(), cues.map((c) => c.id).sort());
     m.upsertShow(structuredClone(base));
   }
+});
+
+test('Undo leaves a cue that viewers see, or may: also a clip that NoaCG Bridge lost sight of', async () => {
+  const { cueHeldOnAir } = await import('../src/control/madeCueAir.ts');
+  const quiet = { taking: false, up: false, heard: true, owesOut: false, server: { unidentified: [], sequences: {} } };
+  const graphicCue = { id: 'g', sourceId: 'pool' }, clipCue = { id: 'c', sourceId: 'item', source: 'playout' }, light = { id: 'l', sourceId: '', source: 'control' };
+  for (const cue of [graphicCue, clipCue, light]) {
+    assert.equal(cueHeldOnAir(cue, quiet), null);
+    assert.equal(cueHeldOnAir(cue, { ...quiet, up: true, taking: true }), 'it is on air');
+    assert.equal(cueHeldOnAir(cue, { ...quiet, taking: true }), 'it may be on air');
+    assert.equal(cueHeldOnAir(cue, { ...quiet, owesOut: true }), 'its Out is still to be sent');
+  }
+  const deaf = { ...quiet, heard: false };
+  assert.deepEqual([graphicCue, clipCue, light].map((cue) => cueHeldOnAir(cue, deaf)), ['it may be on air', null, null]);
+  const restarted = { ...quiet, server: { unidentified: [{ slot: { channel: 2, layer: 10 }, producer: 'ffmpeg' }], sequences: {} } };
+  assert.deepEqual([graphicCue, clipCue, light].map((cue) => cueHeldOnAir(cue, restarted)), [null, 'it may be on air', null]);
+  const next = (cueId) => ({ ...quiet, server: { unidentified: [], sequences: { '2-10': { next: [{ cueId }] } } } });
+  assert.deepEqual([cueHeldOnAir(clipCue, next('c')), cueHeldOnAir(clipCue, next('x'))], ['it may be on air', null]);
+});
+
+test('Redo into a folder that plays through by now brings the cue back outside it, still marked', () => {
+  make({ kind: 'items', items: [clip('a')] });
+  const undone = back(make().step);
+  edit((s) => { s.folders[0].mode = 'through'; });
+  const redone = back(undone.step);
+  assert.deepEqual([redone.error, redone.loose, order()], [null, true, ['Name', 'HTTP cue*', 'a@buttons*']]);
+  assert.equal(back(redone.step).loose, false);
+});
+
+test('an OGraf cue comes back with its values under the definition that its graphic has by now', () => {
+  const definition = (properties) => ({ $schema: 'https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json', id: 'strap', name: 'Strap', version: '1', main: 'x.mjs', supportsRealTime: true, supportsNonRealTime: false, stepCount: 1, schema: { type: 'object', properties } });
+  const place = { rendererId: 'r', renderTarget: { layerId: '2' }, rendererName: 'R', targetName: 'Layer 2' };
+  const name = { type: 'string', default: 'Ada' };
+  const ograf = (properties) => ({ id: 'strap', name: 'Strap', manifest: definition(properties), place });
+  m.addOgrafGraphic(show.id, ograf({ name }));
+  const { step, error } = make({ kind: 'ograf', graphic: ograf({ name }) });
+  assert.equal(error, null);
+  const typed = () => now().cues.filter((c) => c.source === 'ograf').map((c) => c.typed);
+  const before = typed();
+  let undone = back(step);
+  const same = back(undone.step);
+  assert.deepEqual([same.error, typed()], [null, before], 'as it was');
+  undone = back(same.step);
+  assert.deepEqual([undone.error, undone.stays], [null, []]);
+  m.addOgrafGraphic(show.id, ograf({ name, team: { type: 'string', default: 'Home' } }));
+  assert.equal(back(undone.step).error, null);
+  const [other, , mine] = typed();
+  assert.equal(typed().length, 3);
+  assert.deepEqual(mine, other, 'the same definition as its other cues');
+  assert.equal(mine.values.name, 'Ada');
 });
