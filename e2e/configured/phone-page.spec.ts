@@ -420,7 +420,7 @@ test('a phone draws a page of the dashboard: its cards and rows, what is up else
         ...s,
         cues: s.cues!.map((c) => (c.label === 'Commentators' ? { ...c, askFirst: true as const } : c)),
         dashboardPages: [
-          of('game', 'Game', [{ id: 'b1', kind: 'cue', target: cue('Penalty') }, { id: 'b2', kind: 'control', target: score, control: 'goalA' }, { id: 'b3', kind: 'folder', target: 'elsewhere' }]),
+          of('game', 'Game', [{ id: 'b1', kind: 'cue', target: cue('Penalty') }, { id: 'b2', kind: 'control', target: score, control: 'goalA' }, { id: 'b3', kind: 'folder', target: 'elsewhere' }, { id: 'b6', kind: 'cue', target: cue('League table') }]),
           of('studio', 'Studio with a rather long name for a small phone', [{ id: 'b4', kind: 'cue', target: cue('Commentators') }, { id: 'b5', kind: 'cue', target: cue('League table') }]),
         ],
       };
@@ -439,7 +439,7 @@ test('a phone draws a page of the dashboard: its cards and rows, what is up else
   await expect(pick).toHaveValue('pinned', { timeout: 40_000 });
   await expect(names).toHaveText(['Goal! Team 1', 'Goal! Team 2', 'Goal', 'Penalty']);
   await pick.selectOption('game');
-  await expect(names).toHaveText(['Penalty']);
+  await expect(names).toHaveText(['Penalty', 'League table']);
   await expect(card(phone)).toHaveCount(1);
   await expect(phone.getByText('More on the computer.')).toBeVisible();
   await expect(row(phone, 'Penalty').getByTestId('phone-play')).toBeDisabled();
@@ -511,7 +511,50 @@ test('a phone draws a page of the dashboard: its cards and rows, what is up else
   await expect(pick).toHaveValue('studio', { timeout: 40_000 });
   await phone.goto(`/app#/phone/${encodeURIComponent(id)}/gone`);
   await expect(pick).toHaveValue('pinned', { timeout: 40_000 });
+
+  // The address changes under a question: it goes.
+  await pick.selectOption('studio');
+  await unlock(phone);
+  await row(phone, 'Commentators').getByTestId('phone-play').click();
+  await expect(phone.getByTestId('first-ask')).toBeVisible();
+  await phone.evaluate((showId) => { location.hash = `#/phone/${encodeURIComponent(showId)}/game`; }, id);
+  await expect(pick).toHaveValue('game');
+  await expect(phone.getByTestId('first-ask')).toHaveCount(0);
+
+  // The computer turns the rows round while a finger is down on one. It lifts over the other, and nothing is sent.
   const before = sent.length;
+  const change = async (what: 'turn' | 'remove') => {
+    await page.evaluate(async ([showId, what]) => {
+      const m = await __noacgImport('/src/model/shows.ts');
+      m.writeShowChange(showId, (s) => ({ ...s, dashboardPages: what === 'remove' ? s.dashboardPages!.filter((p) => p.id !== 'game') : s.dashboardPages!.map((p) => ({ ...p, groups: p.groups.map((g) => ({ ...g, buttons: [...g.buttons].reverse() })) })) }));
+      await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+      await (await __noacgImport('/src/backend/syncController.ts')).syncNow();
+    }, [id, what] as const);
+    return () => phone.evaluate(async () => { await (await __noacgImport('/src/backend/syncController.ts')).syncNow(); });
+  };
+  const play1 = row(phone, 'League table').getByTestId('phone-play');
+  await play1.scrollIntoViewIfNeeded();
+  const finger = await phone.context().newCDPSession(phone);
+  const spot = (await play1.boundingBox())!;
+  const at = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
+  const turned = await change('turn');
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await turned();
+  await expect(names).toHaveText(['League table', 'Penalty']);
+  expect(await phone.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.phone-row')?.textContent, at), 'the other row is there now').toContain('Penalty');
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await phone.waitForTimeout(1_500);
+  expect(sent).toHaveLength(before);
+  // The same finger on a row that stays is a press.
+  await phone.touchscreen.tap(at.x, at.y);
+  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('On air');
+  await row(phone, 'Penalty').getByTestId('phone-out').tap();
+  await expect(onAir(page)).toContainText('nothing on air');
+
+  // The page that is drawn is removed on the computer, then the dashboard is turned off: the pins, and nothing is sent.
+  const after = sent.length;
+  await (await change('remove'))();
+  await expect(pick).toHaveValue('pinned');
   await page.evaluate(async (showId) => {
     const m = await __noacgImport('/src/model/shows.ts');
     m.setDashboard(showId, false);
@@ -521,7 +564,7 @@ test('a phone draws a page of the dashboard: its cards and rows, what is up else
   await phone.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
   await expect(pick).toHaveCount(0);
   await expect(names).toHaveText(['Goal! Team 1', 'Goal! Team 2', 'Goal', 'Penalty']);
-  expect(sent).toHaveLength(before);
+  expect(sent).toHaveLength(after);
   await phone.context().close();
   await air.context().close();
 });

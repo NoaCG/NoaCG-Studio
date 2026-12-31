@@ -4429,6 +4429,19 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const phonePage = useRef<PhonePage | null>(null);
   /** A press of the phone page or the dock that waits for a yes, because the page cannot see what is on air. */
   const [airAsk, setAirAsk] = useState<AirAsk | null>(null);
+  /** The page drawn now, however it came. One that nobody picked stays until it is gone, whatever is pinned meanwhile. */
+  const drawnId = (phone && show && drawnPage(show, picked)?.id) || PINS;
+  if (phone && show && picked === null && drawnId !== PINS) setPhonePick(drawnId);
+  // Another page is other buttons: no question and no hold goes on.
+  const [asksOn, setAsksOn] = useState(drawnId);
+  if (asksOn !== drawnId) {
+    setAsksOn(drawnId);
+    setFirstAsk(null);
+    setSampleAsk(null);
+    setAirAsk(null);
+  }
+  const endHold = askHold.end;
+  useEffect(() => endHold(), [drawnId, endHold]);
   const phoneVerbs = useMemo(
     () => createPhoneVerbs(phonePresses, { verbs: () => verbs, page: () => phonePage.current!, liveCue: () => session.air.get().liveCue, online: () => navigator.onLine, note: dock ? setCardNote : setNote, ask: setAirAsk }),
     [phonePresses, verbs, session, dock],
@@ -7959,13 +7972,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return (
       <Phone
         name={show.name}
-        page={drawnPage(show, picked)?.id ?? PINS}
+        page={drawnId}
         pages={phonePages(show)}
         onPage={(next) => {
-          askHold.end();
-          setFirstAsk(null);
-          setSampleAsk(null);
-          setAirAsk(null);
           writePhonePick(id, next);
           setPhonePick(next);
           replaceRoute({ view: 'phone', id, page: next });

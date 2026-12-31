@@ -70,6 +70,9 @@ export default function Phone({ name, page, pages, onPage, instead, locked, onUn
   );
   /** What waits stands over the end of the rows, which keep room below them for the tallest it has been: neither
    *  its coming nor its going moves one. */
+  /** The buttons that fingers went down on. A touch that lifts over another one, since a row moved, clicks that one: it is no press. */
+  const down = useRef(new Set<Element | null>());
+  const buttonAt = (at: EventTarget) => (at as Element).closest('button');
   const body = useRef<HTMLElement>(null);
   const above = useCallback((el: HTMLElement | null) => {
     if (!el) return undefined;
@@ -87,7 +90,20 @@ export default function Phone({ name, page, pages, onPage, instead, locked, onUn
     };
   }, []);
   return (
-    <div className="phone" data-testid="phone-page" data-locked={locked || undefined}>
+    <div
+      className="phone"
+      data-testid="phone-page"
+      data-locked={locked || undefined}
+      onPointerDownCapture={(e) => {
+        if (e.isPrimary) down.current.clear();
+        down.current.add(buttonAt(e.target));
+      }}
+      onClickCapture={(e) => {
+        // `detail` 0: a key's click, or a screen reader's.
+        const button = buttonAt(e.target);
+        if (button && e.detail !== 0 && !down.current.has(button)) e.stopPropagation();
+      }}
+    >
       <header className="phone-head">
         <BrandLogo size={22} />
         {instead || pages.length === 0 ? <strong title={name}>{name}</strong> : (
@@ -111,7 +127,7 @@ export default function Phone({ name, page, pages, onPage, instead, locked, onUn
               </div>
             )}
             {rows.map((r) => row(r, onOut))}
-            {cards.length === 0 && rows.length === 0 && !more && <p className="phone-instead" data-testid="phone-nothing">Pin buttons on the computer to see them here.</p>}
+            {cards.length === 0 && rows.length === 0 && !more && <p className="phone-instead" data-testid="phone-nothing">{page === PINS ? 'Pin buttons on the computer to see them here.' : 'What was on this page was removed.'}</p>}
             {more && <p className="phone-more">More on the computer.</p>}
             {also.length > 0 && <h2>Also on air</h2>}
             {also.map((r) => row(r, onOut))}

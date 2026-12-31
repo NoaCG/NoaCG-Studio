@@ -8,7 +8,7 @@ The phone page (`docs/work-specs/phone-page/spec.md`) draws what was pinned on t
 
 ## Rules
 
-**T1. The choice.** When the show has a dashboard with a page that has buttons, the head has one list: *Pinned*, and the pages by name. It works while the phone is locked, since it sends nothing. A show with nothing pinned starts on its first page. The choice stays on this phone, for this show. An address can name the page (`#/phone/<show>/<page>`), and that comes before what was chosen here before.
+**T1. The choice.** When the show has a dashboard with a page that has buttons, the head has one list: *Pinned*, and the pages by name. It works while the phone is locked, since it sends nothing. A show with nothing pinned starts on its first page, and stays there until that page is gone or another is picked. The choice stays on this phone, for this show. An address can name the page (`#/phone/<show>/<page>`), and that comes before what was chosen here before.
 
 **T2. What a page draws, in the page's order:**
 
@@ -20,7 +20,7 @@ The phone page (`docs/work-specs/phone-page/spec.md`) draws what was pinned on t
 
 Cards stand before rows. Two buttons of one cue are one row.
 
-**T3. Another page is another set of buttons.** Changing the page ends a hold that is under way and takes away a question that waits for a yes. A press that has already left goes on as it would, and its row or its card stays under *Also on air* until it is answered.
+**T3. Another page is another set of buttons.** However the page came to change (the list, the address, a save on the computer), that ends a hold that is under way and takes away a question that waits for a yes. A press that has already left goes on as it would, and its row or its card stays under *Also on air* until it is answered.
 
 **T4. The page follows the computer.** A page that is arranged on the computer changes here when that is saved, as a new pin does. A page that is removed, or a dashboard that is turned off, brings the pins back. A row that moves because of that is under a finger only by chance, so a press counts only when what is under the finger as it lifts is what was there as it went down.
 
@@ -40,3 +40,4 @@ The pins, the computer's own page, the Live dock and Operate. A phone with no ch
 6. Locked: the list works, nothing else does.
 7. A show without a dashboard: no list, and the page as before.
 8. The address names a page that is gone: the pins.
+9. A row moves under a finger that is down: nothing is sent as it lifts.
