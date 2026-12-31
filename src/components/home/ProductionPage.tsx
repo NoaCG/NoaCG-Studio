@@ -5036,7 +5036,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const directBlocker = (cue: ShowCue): string | null => directBlockerOf(cue, takeContext, loadPlayoutSettings());
   /** Up, for SPACE and the verbs: any of its order on air, or its Take still being sent. */
   const folderUp = (folderId: string) => folderOrderUp(folderStates[folderId]) || folderPlayout.running(folderId) || sendingFolders.has(folderId);
-  /** Anything of it up, one that only a press takes included: what Out takes off, and an edit asks about. */
+  /** Anything of it up, one that only a press takes included: what Out takes off, and an Undo waits for. */
   const folderAnyUp = (folderId: string) => folderUp(folderId) || !!folderStates[folderId]?.extra;
   /** A held One-by-one header's next cue, the one its press takes. */
   const heldStepCue = heldStep?.kind === 'take' ? (cues.find((c) => c.id === heldStep.cueId) ?? null) : null;

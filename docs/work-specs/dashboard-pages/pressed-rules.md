@@ -23,7 +23,7 @@ The owner's rule: a cue made for a button is a normal cue that everybody sees in
 | The arrow keys, here and on a downloaded control page | Step over it, and over a folder that holds only such cues. A click still selects it, and the arrows then leave from there. |
 | A folder's Take: All together, Play through, One by one | Takes the others. What would refuse the folder because of this cue does not. |
 | A One by one folder's step | Does not take it, does not take it off, and does not move when it was taken by hand. |
-| An OBS scene: a graphic that joins it on air at a publish, and its *Ready* | The scene's first cue that is not marked. A graphic with only marked cues there is never taken by the scene, and *Ready* leaves it as it is, up or off. Its file for a lost network starts off. |
+| An OBS scene: a graphic that joins it on air at a publish, and its *Ready* | The scene's first cue that is not marked. A graphic with only marked cues there is never taken by the scene, and *Ready* leaves it as it is, up or off: while it is up, *Ready* asks for nothing else on its layer. Its file for a lost network starts off. |
 | An agent's or a pack's added cues | What would be refused because a timed cue takes the next one is judged on the next cue of the order. |
 | A page that opens with nothing selected | Selects the first cue of the order. A rundown with only marked cues selects its first one. |
 
@@ -63,4 +63,4 @@ The owner's rule: a cue made for a button is a normal cue that everybody sees in
 14. Only the marked cue of a folder is up: Take from the bar, a pin, the button and an agent takes the folder. Out takes all of it off.
 15. The next cue is marked while its values are still being read: the *Out* waits for nothing.
 
-Known and left: marking the cue at which a One by one folder stands makes the folder read its place from what is on air.
+Known and left: marking the cue at which a One by one folder stands makes the folder read its place from what is on air. Marking the clip that is playing in a Play through run makes the folder read as not up until its next clip starts.

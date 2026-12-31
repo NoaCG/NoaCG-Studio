@@ -29,7 +29,8 @@ export interface ReadyStep {
  * A layer holds one graphic (#4554), so of the scene's base graphics on one layer (`layerOf`) one is
  * enough: a join the scene held, else nothing while one of them is up, else the first. Taking each in turn would swap them forever.
  *
- * `onlyPressed`: the graphics no cue of the scene takes by itself. A person's press put one up, so Ready neither takes nor clears it.
+ * `onlyPressed`: the graphics no cue of the scene takes by itself. A person's press put one up, so Ready neither takes nor clears
+ * it, and takes nothing over it on its layer.
  */
 export function readyDiff(
   graphics: readonly string[],
@@ -40,6 +41,8 @@ export function readyDiff(
   onlyPressed: ReadonlySet<string> = new Set(),
 ): ReadyStep[] {
   const base = graphics.filter((g) => !onDemand.has(g) && !onlyPressed.has(g));
+  /** Layers where a press put one of `onlyPressed` up: the newer word there, over a held join too. */
+  const pressedOn = new Set(graphics.filter((g) => onlyPressed.has(g) && onAir[g]).map(layerOf));
   /** The one base graphic of each layer that Ready asks for. */
   const wanted = new Map<number, string>();
   // A held join first, up or not: the scene's own note says that Ready takes it.
@@ -51,7 +54,7 @@ export function readyDiff(
   }
   const holds = (g: string) => {
     const layer = layerOf(g);
-    return layer === null || wanted.get(layer) === g;
+    return layer === null || (wanted.get(layer) === g && !pressedOn.has(layer));
   };
   const takes = base
     .filter((g) => holds(g) && (!onAir[g] || retake.has(g)))

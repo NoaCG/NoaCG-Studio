@@ -50,11 +50,13 @@ export async function publishNewGraphics(
   const scenes = obsScenesOf(show);
   const storedScenes = readObsScenes((row.output as { scenes?: unknown } | null)?.scenes) ?? [];
   const byName = new Map(show.graphics.map((g) => [g.name, g] as const));
+  const onlyPressedIn = (graphic: string) => scenes.filter((s) => s.onlyPressed?.includes(graphic)).map((s) => s.id);
   const moved: MovedGraphic[] = stored
     ? sceneAdditions(scenes, storedScenes, stored.g).map((j) => ({
         name: j.graphic,
         scenes: [j.scene],
         onDemand: sceneRoleOf(byName.get(j.graphic)) === 'on-demand',
+        onlyPressedIn: onlyPressedIn(j.graphic),
         sceneOrders: { [j.scene]: scenes.find((s) => s.id === j.scene)?.graphics ?? [] },
       }))
     : [];
@@ -91,6 +93,7 @@ export async function publishNewGraphics(
       panel: panels[k],
       scenes: mine.map((s) => s.id),
       onDemand: sceneRoleOf(g) === 'on-demand',
+      onlyPressedIn: onlyPressedIn(g.name),
       sceneOrders: Object.fromEntries(mine.map((s) => [s.id, s.graphics])),
     });
   }

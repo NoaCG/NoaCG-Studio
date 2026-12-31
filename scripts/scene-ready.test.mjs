@@ -304,6 +304,9 @@ test('a graphic whose cues go only when pressed: Ready neither takes it nor clea
   const pressed = new Set(['Goal']);
   assert.deepEqual(readyDiff(['Goal', 'Score'], new Set(), {}, new Set(), () => 20, pressed), [{ action: 'take', graphic: 'Score' }]);
   assert.deepEqual(readyDiff(['Goal', 'Score'], new Set(['Goal']), { Goal: 'c1', Score: 'c2' }, new Set(), undefined, pressed), []);
+  // A press put it up on a layer that a base graphic uses: nothing is taken over it, not even a held join.
+  const sharing = (up, layer) => readyDiff(['Goal', 'Score'], new Set(), up, new Set(['Score']), layer, pressed).map((s) => s.graphic);
+  assert.deepEqual([sharing({ Goal: 'c1' }, () => 20), sharing({ Goal: 'c1' }, (g) => (g === 'Goal' ? 21 : 20)), sharing({ Goal: 'c1' }, () => null)], [[], ['Score'], ['Score']]);
   const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
   const { readObsScenes } = await import('../src/model/obsScenes.ts');
   // The multiview reads it from the published scenes; a name the scene does not hold is dropped.

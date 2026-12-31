@@ -239,6 +239,11 @@ test('a joining graphic keeps the stored order where the saved one moved a publi
   const join = await added('Join', { scenes: ['scene-a'], onDemand: true, sceneOrders: { 'scene-a': ['Hairline', 'Join', 'Scorebug'] } });
   const plan = await planAdditive({ ...before, added: [join], cues: [] });
   assert.deepEqual(plan.output.scenes[0], { id: 'scene-a', name: 'Studio', graphics: ['Scorebug', 'Hairline', 'Join'], onDemand: ['Hairline', 'Join'] });
+  // One whose cues there go only when pressed says so in that scene alone.
+  const goal = { ...(await added('Goal', { scenes: ['scene-a', 'scene-b'] })), onlyPressedIn: ['scene-b'] };
+  before.output.scenes.push({ id: 'scene-b', name: 'Desk', graphics: ['Scorebug'] });
+  const marked = (await planAdditive({ ...before, added: [goal], cues: [] })).output.scenes;
+  assert.deepEqual([marked[0].onlyPressed, marked[1].onlyPressed], [undefined, ['Goal']]);
   // An empty published scene (made before its graphics exist, #3382) takes its first graphic.
   const empty = await stored();
   empty.output.scenes[0] = { id: 'scene-a', name: 'Studio', graphics: [] };
