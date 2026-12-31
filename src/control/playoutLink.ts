@@ -541,8 +541,9 @@ function hasOnlyPayloadFields(body: BridgeReply, allowed: readonly BridgePayload
 
 type Call =
   | { http: number; body: BridgeReply; bodyKind: 'empty' | 'null' | 'object' | 'invalid' }
-  // `unknown`: Safari's window took the request and nothing says what became of it.
-  | { timedOut: true; unknown?: true }
+  // `unknown`: Safari's window took the request and nothing says what became of it. `windowGone`: because
+  // the window itself is gone or stuck, which says nothing of the Bridge.
+  | { timedOut: true; unknown?: true; windowGone?: boolean }
   // `unsent`: it never left this page (./bridgeWindow.ts).
   | { networkError: string; unsent?: true };
 
@@ -586,7 +587,7 @@ const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practi
 const throughWindow = async (url: string, init: RequestInit) => ((await bridgeWindowNeeded(url)) ? bridgeWindowAt(url).request(url, init) : fetch(url, init));
 
 /** The window failed, whatever its state is by the time that is asked. */
-const windowFailed = (call: Call) => ('networkError' in call && call.unsent) || ('timedOut' in call && call.unknown);
+const windowFailed = (call: Call) => ('networkError' in call && call.unsent) || ('timedOut' in call && call.windowGone);
 
 /** An action that never left this page: said as that, whatever `/health` says a moment later. */
 const notSent = (bridgeUrl: string, call: Call): PlayoutResult | null =>
@@ -650,7 +651,7 @@ async function callBridge(
     }
   } catch (e) {
     if (e instanceof WindowNotSent) return { networkError: e.message, unsent: true };
-    if (e instanceof WindowSilent) return { timedOut: true, unknown: true };
+    if (e instanceof WindowSilent) return { timedOut: true, unknown: true, windowGone: !e.started };
     if (controller.signal.aborted) return { timedOut: true };
     return { networkError: e instanceof Error ? e.message : String(e) };
   } finally {
@@ -769,7 +770,7 @@ type PlayoutReply = { result: PlayoutResult; body?: BridgeReply; refused?: strin
 /** A Bridge reply, whichever hop it names, as one sentence with a state. */
 function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}:${settings.amcpPort}`): PlayoutReply {
   if ('timedOut' in call) {
-    return { result: { state: 'server', detail: `${at} did not answer in time.`, ...(call.unknown ? { noWindow: true as const } : {}) } };
+    return { result: { state: 'server', detail: `${at} did not answer in time.`, ...(call.windowGone ? { noWindow: true as const } : {}) } };
   }
   if ('networkError' in call) {
     return { result: notSent(settings.agentUrl, call) ?? { state: 'bridge', detail: `NoaCG Bridge stopped answering: ${call.networkError}` } };
@@ -2390,7 +2391,7 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
     // then it is said as not reached, as a CasparCG action is (`throughBridge`).
     const stayed = notSent(settings.agentUrl, call);
     if (stayed) return { ...stayed, sent };
-    if (!('http' in call) && !windowFailed(call)) {
+    if (!('http' in call) && !('timedOut' in call && call.unknown)) {
       const { unreachable } = await probeHealth(settings.agentUrl);
       if (unreachable && !unreachable.noWindow) return { ...unreachable, sent };
     }

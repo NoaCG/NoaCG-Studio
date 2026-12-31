@@ -191,7 +191,7 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
       calls.push(`state ${channel}`);
       // A held reading answers with the slot as it is when the test lets it go, or, held with
       // `asSent`, as it was when it went out (a slow Bridge).
-      const reply = () => ({ result: { state: 'ok', detail: '' }, reply: { ok: true, channel, session: 'b1', ...(server.link ? { link: server.link } : {}), observedAt: 0, slots: channel === s.channel ? [server.layer] : [] } });
+      const reply = () => (server.noWindow ? { result: { state: 'server', detail: '', noWindow: true } } : { result: { state: 'ok', detail: '' }, reply: { ok: true, channel, session: 'b1', ...(server.link ? { link: server.link } : {}), observedAt: 0, slots: channel === s.channel ? [server.layer] : [] } });
       if (!hold) return Promise.resolve(reply());
       const sent = reply();
       return new Promise((resolve) => held.push(() => resolve(asSent ? sent : reply())));
@@ -1706,6 +1706,19 @@ test('a closed Safari window is no outage: a CLEAR meanwhile stays cleared, in t
   await settle();
   for (let i = 0; i < 3; i += 1) await c.readSlot();
   assert.equal(c.calls.filter((x) => x === 'reload').length, 0);
+});
+
+test('a slot reading lost with the Safari window is no outage, though the window is already back (#5250)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  server.noWindow = true;
+  await a.readSlot();
+  delete server.noWindow;
+  server.layer = EMPTY;
+  for (let i = 0; i < 3; i += 1) await a.readSlot();
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 0);
 });
 
 test('a server restarted while the Safari window was closed is still seen once it is open again (#5250)', async () => {

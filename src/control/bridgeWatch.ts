@@ -638,7 +638,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
             settle(
               r.reply
                 ? { holds: slotHolds(layer, i.outputSlug) }
-                : { holds: 'failed', detail: r.result.detail },
+                : { holds: 'failed', detail: r.result.detail, ...(r.result.noWindow ? { noWindow: true as const } : {}) },
               !!r.reply && isVacant(layer),
               before,
               r.reply?.link,
@@ -669,7 +669,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const observe = (reading: SlotReading, vacant: boolean, before: Before, link: string | undefined): boolean => {
     // A tab that reaches no Bridge has seen nothing of the server. Noted as an outage, the next CLEAR
     // would read as a restart, in every tab (#5250).
-    if (reading.holds === 'failed' && !io.cutOff?.()) sawOutage();
+    if (reading.holds === 'failed' && !reading.noWindow && !io.cutOff?.()) sawOutage();
     // Emptied on another link: the server restarted, whether or not a poll saw it gone.
     if (reading.holds === 'empty' && vacant && restarted(before, link)) sawOutage();
     if (reading.holds === 'ours') {

@@ -26,7 +26,14 @@ const REMEMBER = 'noacg-bridge-window';
 /** The request never left this page. */
 export class WindowNotSent extends Error {}
 /** The request was handed over and nothing says what became of it. */
-export class WindowSilent extends Error {}
+export class WindowSilent extends Error {
+  /** The window did its part: it started the request, and the Bridge gave no answer in the page's time. */
+  readonly started: boolean;
+  constructor(message: string, started = false) {
+    super(message);
+    this.started = started;
+  }
+}
 
 /** `none`: no window. `connecting`: one was just opened, or was there before a reload. */
 export type BridgeWindowState = 'none' | 'connecting' | 'ready';
@@ -234,7 +241,7 @@ export function createBridgeWindow(address: string, io: BridgeWindowIo) {
         const leave = () => {
           waiting.delete(id);
           through.postMessage({ abort: id });
-          request.fail(new WindowSilent('No answer in time.'));
+          request.fail(new WindowSilent('No answer in time.', request.started));
         };
         const unheard = setTimeout(() => {
           leave();

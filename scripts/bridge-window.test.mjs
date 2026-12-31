@@ -372,6 +372,27 @@ for (const name of ['a CasparCG action', 'All out', 'an OBS cue', 'an OGraf grap
   });
 }
 
+test('a Bridge that hangs behind a good window is what is named, as in any other browser', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = safari(t);
+  const turns = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  const opened = s.window.open();
+  await turns();
+  assert.equal(await opened, 'ready');
+  s.routes['/health'] = never;
+  s.routes['/state'] = never;
+  const health = link.reachBridge(s.at);
+  const state = link.readState(s.settings, 1);
+  await turns();
+  t.mock.timers.tick(20_000);
+  const said = await health;
+  assert.equal(said.state, 'bridge');
+  assert.match(said.detail, /^No answer from /);
+  assert.equal(said.noWindow, undefined);
+  assert.equal((await state).result.noWindow, undefined);
+  assert.equal(s.window.state(), 'ready');
+});
+
 test('a window that is reloaded says nothing more of what was running in it', async (t) => {
   const s = safari(t);
   await s.window.open();
