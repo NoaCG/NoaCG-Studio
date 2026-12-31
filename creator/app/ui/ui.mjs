@@ -9,6 +9,7 @@ import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { cutShort, lastOn, wasUndone } from './ends.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawHouse, openHouse, startHouse } from './house.mjs';
+import { billsNow, costSaid, drawKey, openKey, startKey } from './key.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent as spokenSent, startSpeaking, stop as stopListening } from './speak.mjs';
@@ -91,6 +92,7 @@ function hearSignIn() {
 /** One for each way in which an agent can be paid that is not in use now. None of them stands out. */
 const signInButtons = (id, how = 'quiet') => {
   const one = view.agents.find((agent) => agent.id === id);
+  if (one?.key) return one.problem || one.key.ends ? [] : [make('button', { class: how, onclick: () => { by('who').hidePopover(); openKey(); } }, one.ways[0].name)];
   return (one?.ways ?? []).flatMap(({ name, is }, way) => (is === one.signedIn ? [] : make('button', { class: how, disabled: Boolean(signing), onclick: () => { by('who').hidePopover(); void signIn(id, way); } }, name)));
 };
 
@@ -1299,8 +1301,8 @@ function drawAgent() {
   const works = state === 'idle' ? null : view.by;
   // Of those that work now or next, the ones that ask although Auto is on.
   const asking = view.auto && !view.asks ? agents.filter(({ id, autoMissing }) => autoMissing && (id === agent || id === works || (versions && chosenMakers().some((each) => JSON.parse(each)[0] === id)))).map(({ name }) => name) : [];
-  by('rule').textContent = [works && works !== agent && one && `${one.name} takes your next message.`, billed && 'Billed by use.', view.asks ? 'Asks: made elsewhere.' : asking.length ? `No Auto for ${listOf(asking)} here, so it asks.` : one?.brief, !billed && !(works && works !== agent) && 'Check its facts.'].filter(Boolean).join(' ');
-  if (fresh('rules', one?.name, billed, view.asks, one?.autoMissing, one?.rules, one?.more)) by('rules').replaceChildren(...[billed && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules, one?.more].filter(Boolean).map((text) => make('p', {}, text)));
+  by('rule').textContent = [works && works !== agent && one && `${one.name} takes your next message.`, billed && (one.key && view.cost ? `Billed by use. ${costSaid(view.cost, billsNow(view, agent))}.` : 'Billed by use.'), view.asks ? 'Asks: made elsewhere.' : asking.length ? `No Auto for ${listOf(asking)} here, so it asks.` : one?.brief, !billed && !(works && works !== agent) && 'Check its facts.'].filter(Boolean).join(' ');
+  if (fresh('rules', one?.name, billed, view.asks, one?.autoMissing, one?.rules, one?.more)) by('rules').replaceChildren(...[billed && (one.key ? `Billed by use to your ${one.company} account.` : `${one.name} is billed by use.`), view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules, one?.more].filter(Boolean).map((text) => make('p', {}, text)));
   by('agent').hidden = !agent;
   drawChoose();
   by('noagent').hidden = Boolean(agent || view.choose) || !agents.length || agents.some(({ starting }) => starting);
@@ -1316,8 +1318,9 @@ function drawAgent() {
       (other || state !== 'idle') && make('small', { class: 'uses' }, [state !== 'idle' && 'Counts from your next message.', other && `${one.name} reads the graphics itself, but not the chat with ${other}.`].filter(Boolean).join(' ')),
       // Only for one that may need it.
       one.pays !== 'key' && !one.asking && signInButtons(agent),
-      make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one])),
-      one.credit && make('small', { class: 'uses' }, one.credit)),
+      make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) && !one.key ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one])),
+      one.credit && make('small', { class: 'uses' }, one.credit),
+      one.key?.ends && make('small', { class: 'uses' }, `Billed by use to your ${one.company} account. `, make('button', { type: 'button', class: 'quiet', onclick: () => { by('who').hidePopover(); openKey(); } }, 'API key and limit'))),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My account', 'account'], ['My API key', 'key']].map(([name, pays]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.pays === pays, onchange: () => act('key', agent, pays === 'key') }), name)))] : []),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => { if (!showsOlder(target)) void act('model', target.value); } }, modelRows(models.map((row) => [row.value, row.usual ? `${row.name} (${row.usual})` : row.name, row.old]), chosen?.value)),
       make('small', {}, [chosen?.about && `${chosen.about.replace(/\.$/, '')}.`, chosen?.usual === 'recommended' && `${one.name} recommends it for your account.`, chosen?.usual === 'default' && `${one.name} takes it by itself.`].filter(Boolean).join(' ')))] : []),
@@ -1408,12 +1411,16 @@ const stepsOf = (one) => make('div', { class: 'steps' }, make('ol', {},
   make('li', {}, 'When it is done, come back here to sign in.')),
 make('button', { type: 'button', class: 'quiet', onclick: () => act('help', one.id) }, 'More about installing it'));
 const wayOf = (one) => {
+  if (one.part) return make('button', { disabled: one.getting !== null, onclick: () => act('getprogram') }, one.getting === null ? 'Get it (about 170 MB)' : `Getting it… ${Math.round(one.getting * 100)}%`);
+  if (one.key?.ends && !one.problem) return make('button', { onclick: openKey }, 'API key and limit');
   if (one.get) return make('button', { ariaExpanded: String(installing === one.id), onclick: () => { installing = installing === one.id ? null : one.id; draw(); by('agents').querySelector('.copy')?.focus(); } }, 'Install');
   if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
 };
 function stateOf(one, needed) {
   if (signing === one.id) return one.during ?? GO_ON;
+  if (one.part) return one.getting === null ? one.needs : `It comes from ${one.company}, through registry.npmjs.org`;
+  if (one.key && !one.problem) return one.key.ends ? `Billed by use. Your key ends in ${one.key.ends}` : one.needs;
   if (one.problem) return one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem;
   if (one.asking) return 'Installed. One moment…';
   if (one.hasKey && !one.pays && one.signedIn !== 'key') return `${one.signedIn ? 'Signed in' : 'Not signed in'}. Your API key was found too, and your first message asks which to use`;
@@ -1481,6 +1488,7 @@ function draw() {
   const others = view.runs.filter(({ here, work }) => project && !here && work);
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents(needed);
+  drawKey(view);
   if (first !== before && !project) begin();
   for (const what of Object.keys(pressed)) {
     // A view from before a press would take the press back for a moment.
@@ -1785,6 +1793,7 @@ window.addEventListener('focus', () => { if (view?.agents.length && !signing && 
 
 startBuilding((name) => frames.get(name));
 startHouse(act);
+startKey(() => draw());
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);

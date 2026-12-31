@@ -20,7 +20,7 @@ if (!['check', 'run'].includes(command) || unknown.length) {
   say('Usage: node src/main.mjs check|run [codex] [antigravity] [--yes]');
   process.exit(2);
 }
-const chosen = names.length ? names.map((name) => AGENTS[name]) : Object.values(AGENTS);
+const chosen = names.length ? names.map((name) => AGENTS[name]) : Object.values(AGENTS).filter(({ ownKey }) => !ownKey);
 
 /** Starts an agent and closes it again. No message is sent, so nothing is used of a plan. */
 async function tryStart(agent, file, folder) {

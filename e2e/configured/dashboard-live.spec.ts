@@ -285,6 +285,9 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.waitForTimeout(1_000);
   await button(page, 'Score and clock').click();
   await looks(other, 'Score and clock', 'off');
+  // The points of both computers are saved and read by both: a save still on its way would meet the choice below in
+  // the same cue, where the first one saved stands (teamShowMerge.ts `mergeCue`).
+  for (const p of [other, page, other]) await p.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
 
   // One choice for two graphics (list-rules.md L6): made on one computer, sent from the other.
   const back = async (p: Page, seen: () => Promise<void>) => expect(async () => {
