@@ -245,8 +245,8 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
                   <div className="pd-strip-edit">
                     <NameBox key={page.id} label="Name of this page" value={page.name} onCommit={(name) => change(renamePage(page.id, name))} testid="dashboard-page-name" />
                     <div className="pd-side-row">
-                      <button type="button" disabled={at <= 0} onClick={() => change(stepPage(page.id, -1))}>← Earlier</button>
-                      <button type="button" disabled={at === pages.length - 1} onClick={() => change(stepPage(page.id, 1))}>Later →</button>
+                      <button type="button" data-held-runs="" disabled={at <= 0} onClick={() => change(stepPage(page.id, -1))}>← Earlier</button>
+                      <button type="button" data-held-runs="" disabled={at === pages.length - 1} onClick={() => change(stepPage(page.id, 1))}>Later →</button>
                       <button type="button" onClick={removeOpen} data-testid="dashboard-page-delete">Delete page</button>
                     </div>
                   </div>

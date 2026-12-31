@@ -1021,8 +1021,8 @@ GRAPHICS.forEach(function (g) {
       // An ⚡ event that ADJUSTS this figure (a goal's +1) writes the state and asks the box to
       // repaint - the box is the operator's only view of the number the press just aired.
       repaint[c.key] = function () { input.value = shown(state[c.key]); };
-      var minus = el('button', { class: 'step' }, ['−']);
-      var plus = el('button', { class: 'step' }, ['+']);
+      var minus = el('button', { class: 'step', 'data-held-runs': '' }, ['−']);
+      var plus = el('button', { class: 'step', 'data-held-runs': '' }, ['+']);
       // A declared step fixes the increment; a field that declares none (every SPX number
       // field) lets the operator pick the bump size — the same rule the in-app control uses.
       var stepBox = el('input', { type: 'number', title: 'How much + and - change the value' });

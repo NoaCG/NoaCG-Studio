@@ -24,23 +24,24 @@ async function built() {
 }
 
 for (const [name, js] of [['the page script', await import('../src/control/heldEnter.ts')], ['the built page script', await built()]]) {
-  test(`${name}: cancels only a repeat of Enter on a button`, () => {
+  test(`${name}: cancels only a repeat of Enter on a button that may not run on`, () => {
     let listener = null;
     const window = { addEventListener: (type, run, capture) => { listener = { type, run, capture }; } };
     vm.runInContext(js.HELD_ENTER_PAGE_JS, vm.createContext({ window }));
     assert.equal(listener.type, 'keydown');
     assert.equal(listener.capture, true);
-    /** What a key on an element inside `inside` comes to. Only preventDefault may be called. */
-    const cancelled = (key, repeat, inside) => {
+    /** What a key on an element inside `inside` (selectors) comes to. Only preventDefault may be called. */
+    const cancelled = (key, repeat, ...inside) => {
       let did = false;
-      listener.run({ key, repeat, target: inside === null ? {} : { closest: (sel) => (sel === inside ? {} : null) }, preventDefault: () => { did = true; } });
+      listener.run({ key, repeat, target: inside.length === 0 ? {} : { closest: (sel) => (inside.includes(sel) ? {} : null) }, preventDefault: () => { did = true; } });
       return did;
     };
     assert.equal(cancelled('Enter', true, 'button'), true);
     assert.equal(cancelled('Enter', false, 'button'), false, 'a new press counts');
     assert.equal(cancelled(' ', true, 'button'), false, 'SPACE has its own rule');
     assert.equal(cancelled('Enter', true, 'input'), false, 'a text box keeps its repeats');
-    assert.equal(cancelled('Enter', true, null), false, 'the document itself');
+    assert.equal(cancelled('Enter', true), false, 'the document itself');
+    assert.equal(cancelled('Enter', true, 'button', '[data-held-runs]'), false, 'a stepper of a value being set runs on');
   });
 }
 

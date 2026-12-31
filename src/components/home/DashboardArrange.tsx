@@ -60,8 +60,8 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
         </Part>
         <Colors value={group.color} onPick={(color) => onChange(patchGroup(group.id, { color }))} label="Border colour" />
         <Part label="Place">
-          <button type="button" disabled={at === 0} onClick={() => onChange(stepGroup(group.id, -1))}>← Earlier</button>
-          <button type="button" disabled={at === page.groups.length - 1} onClick={() => onChange(stepGroup(group.id, 1))}>Later →</button>
+          <button type="button" data-held-runs="" disabled={at === 0} onClick={() => onChange(stepGroup(group.id, -1))}>← Earlier</button>
+          <button type="button" data-held-runs="" disabled={at === page.groups.length - 1} onClick={() => onChange(stepGroup(group.id, 1))}>Later →</button>
         </Part>
         {toPage((pageId) => groupToPage(group.id, pageId, uuid))}
         <Part label="">
@@ -85,8 +85,8 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
           {SIZES.map(([size, word]) => <button key={size} type="button" aria-pressed={button.size === size} onClick={() => onChange(patchButton(button.id, { size }))}>{word}</button>)}
         </Part>
         <Part label="Place">
-          <button type="button" disabled={at === 0} onClick={() => onChange(stepButton(button.id, -1))}>← Left</button>
-          <button type="button" disabled={at === holder.buttons.length - 1} onClick={() => onChange(stepButton(button.id, 1))}>Right →</button>
+          <button type="button" data-held-runs="" disabled={at === 0} onClick={() => onChange(stepButton(button.id, -1))}>← Left</button>
+          <button type="button" data-held-runs="" disabled={at === holder.buttons.length - 1} onClick={() => onChange(stepButton(button.id, 1))}>Right →</button>
         </Part>
         {page.groups.length > 1 && (
           <Part label="Move to group">

@@ -2675,6 +2675,7 @@ function paintEditor() {
         };
         // The bumping pair's enabled state and words are painted from the tally, every poll.
         if (bumpsAir) stepButtons.push({ el: sb, label: c.label });
+        else sb.setAttribute('data-held-runs', '');
         return sb;
       };
       numRow.appendChild(makeStep(-1, '−'));

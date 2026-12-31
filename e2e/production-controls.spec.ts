@@ -1553,6 +1553,25 @@ test('a scoreboard GOAL raises the flag AND moves that side\'s score on the same
   await goalA.click();
   await expect(program.locator('#f1')).toHaveText('2');
 
+  // Enter held on a button that sends to air is one press (#4988). A size that is being set runs on.
+  const hold = async (testId: string) => {
+    await page.getByTestId(testId).focus();
+    for (let n = 0; n < 4; n++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(500);
+  };
+  await hold('live-number-f1-up');
+  await expect(program.locator('#f1')).toHaveText('3');
+  await hold('live-number-f1-down');
+  await expect(program.locator('#f1')).toHaveText('2');
+  await hold('cue-action-goalA');
+  await expect(program.locator('#f1')).toHaveText('3');
+  await page.getByTestId('live-number-f1-down').click();
+  await expect(program.locator('#f1')).toHaveText('2');
+  if (!(await page.getByTestId('adjust-larger').isVisible())) await page.getByTestId('cue-adjust-toggle').click();
+  await hold('adjust-larger');
+  await expect(page.getByTestId('adjust-size')).toHaveValue('120');
+
   // ✎ Update publishes the whole cue: the staged name airs, the scores hold.
   await page.getByTestId('verb-update').click();
   await expect(program.locator('#f0')).toHaveText('HOM');
