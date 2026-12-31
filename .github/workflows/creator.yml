@@ -89,6 +89,7 @@ on:
       - 'src/model/htmlText.ts'
       - 'src/model/liveDataMark.ts'
       - 'src/model/ografItem.ts'
+      - 'src/model/onlyPressed.ts'
       - 'src/model/productionData.ts'
       - 'src/model/productionDelivery.ts'
       - 'src/model/productionHandover.ts'
