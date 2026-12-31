@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addOgrafGraphic,
+  addBasicsCue,
   addPlayoutItems,
   type fillWantedFile,
   loadShows,
@@ -69,6 +70,9 @@ import { MAX_PICTURES } from '../../templates/picture';
 import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
+import BasicsTiles from './BasicsTiles';
+import { basicsTemplate, fetchBasics, keepBasics } from '../../control/basicsFiles';
+import type { BasicsTile } from '../../model/basics';
 import { SlotRemaining } from './ClipClock';
 import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
@@ -442,6 +446,15 @@ export default function CueRundown({
   const [addArmed, setAddArmed] = useState<string | null>(null);
   useEffect(() => setAddArmed(null), [addPick, show.id]);
   const [addOpen, setAddOpen] = useState(false);
+  /** The Basics tile whose graphic a press waits for. */
+  const [basicsWaiting, setBasicsWaiting] = useState<string | null>(null);
+  /** The show in front, for what comes back after it was closed; null once this is gone. */
+  const openShow = useRef<string | null>(null);
+  useEffect(() => {
+    openShow.current = show.id;
+    setBasicsWaiting(null);
+    return () => { openShow.current = null; };
+  }, [show.id]);
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
@@ -672,6 +685,7 @@ export default function CueRundown({
   /** The length column is there only when the rundown holds a server clip (plan §6.8). */
   const timed = cues.some((c) => playoutItemFor(c)?.kind === 'media');
   const authoring = useAccountAuthoring();
+  useEffect(() => (authoring ? keepBasics() : undefined), [authoring]);
   /** The channel a cue plays on: a graphic the output's (the graphics channel), a server item its
    *  own, a clip of a Play-through folder the folder's. */
   const channelOfCue = (cue: ShowCue): number => {
@@ -856,6 +870,24 @@ export default function CueRundown({
   };
   // Read only while the menu is open: a graphic added before its saved entries came with it.
   const entriesToAdd = addOpen && selectedGraphicId ? savedEntriesToAdd(show, selectedGraphicId, library).length : 0;
+  /** A press on a Basics tile: a cue on the graphic the show has, or the graphic with its first cue. */
+  const addBasics = async (tile: BasicsTile) => {
+    const into = heldFolderId ?? undefined;
+    let result = addBasicsCue(show.id, tile, basicsTemplate(tile.id), into);
+    if (result.needs) {
+      setBasicsWaiting(tile.id);
+      setRundownNote(`Adding ${tile.name}…`);
+      const template = await fetchBasics(tile.id).catch(() => null);
+      // The show was closed meanwhile: nothing is written to it.
+      if (openShow.current !== show.id) return;
+      setBasicsWaiting(null);
+      if (!template) { setRundownNote(`Could not get ${tile.name}. Check the connection and try again.`); return; }
+      result = addBasicsCue(show.id, tile, template, into);
+    }
+    setShows(result.shows);
+    setRundownNote(result.error);
+    if (result.cueId) selectCue(result.cueId);
+  };
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
@@ -938,7 +970,7 @@ export default function CueRundown({
   let feedbackTone = 'status-bad';
   if (!aim?.plan?.refused) {
     if (feedback?.startsWith('✓') || feedback === 'Rundown refreshed from cloud.') feedbackTone = 'status-ok';
-    else if (feedback?.startsWith('Refreshing') || feedback?.includes('local workspace')) feedbackTone = 'hint';
+    else if (feedback?.startsWith('Refreshing') || feedback?.startsWith('Adding ') || feedback?.includes('local workspace')) feedbackTone = 'hint';
   }
 
   const goTo = (cueId: string) => {
@@ -1011,6 +1043,8 @@ export default function CueRundown({
             + Add
           </button>
           <LibMenu open={addOpen} onClose={() => setAddOpen(false)} testid="rundown-add-menu" className="pd-rundown-add-menu">
+            <BasicsTiles disabled={!authoring} waiting={basicsWaiting} onPick={(tile) => pickAdd(() => void addBasics(tile))()} />
+            <div role="separator" className="pd-setup-sep" />
             {addActions.map(action => <button key={action.id} role="menuitem" disabled={!authoring || action.disabled} title={action.help} data-testid={action.id === 'add-cue' ? action.id : `menu-${action.id}`} onClick={pickAdd(action.run)}>{action.label}</button>)}
             <div role="separator" className="pd-setup-sep" />
             {openCueBook && <button role="menuitem" disabled={!authoring || !cues.length} onClick={pickAdd(openCueBook)} data-testid="rundown-cue-book">Cues in a spreadsheet…</button>}

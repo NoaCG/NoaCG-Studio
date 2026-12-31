@@ -2307,6 +2307,13 @@ span.pd-mv-name { cursor: default; }
 .pd-rundown-add > button { font-size: 12px; padding: 5px 9px; white-space: nowrap; }
 .pd-rundown-add-menu { width: min(270px, calc(100vw - 24px)); }
 .pd-rundown-add-menu button { white-space: normal; }
+.pd-basics { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.lib-menu .pd-basics button { padding: 6px 8px; }
+.pd-basics svg { width: 32px; height: 18px; flex: none; }
+.pd-basics-picture { fill: #2b333b; }
+.pd-basics-accent { fill: #3f6fd8; }
+.pd-basics-panel { fill: #fff; }
+.pd-basics-ink { stroke: #141a2c; stroke-width: 1.4; }
 .pd-rundown-add > .pd-picker { left: auto; width: min(360px, calc(100vw - 24px)); }
 .pd-icon {
   width: 28px;

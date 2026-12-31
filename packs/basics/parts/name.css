@@ -1,0 +1,12 @@
+.name { position: absolute; left: 120px; right: 120px; bottom: 108px; opacity: 0; }
+.name-box { width: fit-content; max-width: 1680px; }
+.name-top { padding: S(18) S(40) S(16); }
+.name-low { padding: S(15) S(40) S(13); }
+.name-mask { max-width: 1590px; }
+.name-mask > span { white-space: pre-line; }   /* Enter makes a new line */
+.name-who { font-size: T(68); font-weight: 700; line-height: 1.14; letter-spacing: -0.015em; }
+.name-what { color: var(--text-dim); font-size: T(34); font-weight: 500; line-height: 1.25; }
+/* The right side is the left one in a mirror, and the words are turned back. */
+.name[data-place="right"] .name-box { margin-left: auto; transform: scaleX(-1); }
+.name[data-place="right"] .name-mask { transform: scaleX(-1); text-align: right; }
+.name.is-bare .name-what { font-weight: 600; }

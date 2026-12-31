@@ -57,7 +57,8 @@ import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
 import { graphicById, loadGraphics, resolveSavedGraphicDoc, type ControlEntry, type GraphicDoc } from './library';
 import { settleGraphics } from './copySettle.ts';
-import { poolPlacement } from './poolIdentity.ts';
+import { freeName, poolPlacement } from './poolIdentity.ts';
+import { BASICS_VERSION, basicsInPool, basicsLayer, type BasicsTile } from './basics.ts';
 import { untouchedSeed } from './seedCue.ts';
 import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup, type RundownColors } from './outputSetup';
 import { loadTeamShow, loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
@@ -1253,6 +1254,52 @@ export function addGraphicToShow(
     return true;
   }, false, allowed);
   return { shows, cueId: error ? null : cueId, error };
+}
+
+/**
+ * One press on a Basics tile (docs/work-specs/basics/add-rules.md A2), in one write: another cue on the
+ * tile's graphic when the show has it, else the graphic from `template` and its first cue. A graphic that
+ * is there is not written. `single`: the first cue there is, its scene copies' included, is the answer,
+ * and nothing is written. `needs`: the show lacks the graphic and `template` did not come along.
+ */
+export function addBasicsCue(
+  showId: string,
+  tile: Pick<BasicsTile, 'id' | 'layer' | 'single'>,
+  template: SpxTemplate | null,
+  into?: string,
+): { shows: Show[]; cueId: string | null; error: string | null; needs?: true } {
+  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
+  const [poolId, newCue] = [uuid(), uuid()];
+  let cueId: string | null = null;
+  let needs = false;
+  const { shows, error } = patchShowChecked(showId, (show, at) => {
+    cueId = null;
+    needs = false;
+    if (tile.single) {
+      const ids = new Set(show.graphics.filter((g) => g.basics?.id === tile.id).map((g) => g.id));
+      const there = show.cues?.find((c) => isGraphicCue(c) && ids.has(c.sourceId));
+      if (there) { cueId = there.id; return false; }
+    }
+    const held = basicsInPool(show.graphics, tile.id);
+    let source = held;
+    if (!source) {
+      if (!template) { needs = true; return false; }
+      const name = freeName(show.graphics.map((g) => g.name), template.name);
+      source = {
+        id: poolId, name, type: template.type, savedAt: at, designAt: at,
+        template: name === template.name ? template : { ...template, name },
+        layer: basicsLayer(show.graphics, tile.layer),
+        basics: { id: tile.id, v: BASICS_VERSION },
+      };
+      show.graphics.push(source);
+    }
+    const added = putNewCue(show, newCue, source.id, undefined, undefined, into);
+    if (added === true) cueId = newCue;
+    // Refused by the folder: the answer shows the show as it is, without the graphic.
+    else if (!held) show.graphics.pop();
+    return added;
+  });
+  return { shows, cueId: error ? null : cueId, error, ...(needs ? { needs: true } : {}) };
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
