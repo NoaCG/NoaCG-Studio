@@ -36,12 +36,12 @@ test('each edit changes its own thing, and every id stays', () => {
   is(E.stepGroup('g1', 1), 'p1: g2[c] g1[a b]', 'p2: g3[d]');
   is(E.removeGroup('g1', ids()), 'p1: g2[c]', 'p2: g3[d]');
   is(E.groupToPage('g1', 'p2', ids()), 'p1: g2[c]', 'p2: g3[d] g1[a b]');
-  is(E.addButton('g2', 'cue', 'x'), 'p1: g1[a b] g2[c x]', 'p2: g3[d]');
+  is(E.addButton('g2', { kind: 'cue', target: 'cue' }, 'x'), 'p1: g1[a b] g2[c x]', 'p2: g3[d]');
   is(E.stepButton('b', -1), 'p1: g1[b a] g2[c]', 'p2: g3[d]');
   is(E.removeButton('a'), 'p1: g1[b] g2[c]', 'p2: g3[d]');
   is(E.buttonToPage('a', 'p2'), 'p1: g1[b] g2[c]', 'p2: g3[d a]');
   assert.equal(find(E.renamePage('p1', 'Show')(BASE), 'p1').name, 'Show');
-  assert.deepEqual(find(E.addButton('g2', 'cue-9', 'x')(BASE), 'x'), { id: 'x', kind: 'cue', target: 'cue-9' });
+  assert.deepEqual(find(E.addButton('g2', { kind: 'cue', target: 'cue-9' }, 'x')(BASE), 'x'), { id: 'x', kind: 'cue', target: 'cue-9' });
 });
 
 test('a button or group goes before another one, on its page or another, and last where that one is gone', () => {
@@ -94,7 +94,7 @@ test('an own colour or size is taken away again, and nothing is saved for it', (
 test('an edit of a thing that somebody else removed, and a step off the end, change nothing', () => {
   const gone = [
     E.renamePage('no', 'x'), E.stepPage('no', 1), E.removePage('no'), E.addGroup('no', 'x'), E.patchGroup('no', { size: 'L' }), E.sameSize('no'), E.stepGroup('no', 1),
-    E.removeGroup('no', ids()), E.groupToPage('no', 'p1', ids()), E.groupToPage('g1', 'no', ids()), E.addButton('no', 'c', 'x'), E.patchButton('no', { size: 'L' }),
+    E.removeGroup('no', ids()), E.groupToPage('no', 'p1', ids()), E.groupToPage('g1', 'no', ids()), E.addButton('no', { kind: 'cue', target: 'c' }, 'x'), E.patchButton('no', { size: 'L' }),
     E.stepButton('no', 1), E.removeButton('no'), E.buttonToPage('no', 'p2'), E.buttonToPage('a', 'no'),
     E.stepPage('p1', -1), E.stepPage('p2', 1), E.stepGroup('g3', 1), E.stepButton('a', -1),
   ];
@@ -150,7 +150,7 @@ test('a folder that plays as one gets a button, first in its group; a One-by-one
   const buttons = (list) => E.fillFromRundown(CUES, list, null, ids()).edit([])[0].groups.map((g) => g.buttons.map((b) => `${b.kind} ${b.target}`));
   assert.deepEqual(buttons(folders).slice(0, 2), [['folder f1', 'cue c2', 'cue c3', 'cue c4'], ['folder f2', 'cue c5']]);
   assert.deepEqual(buttons([{ ...folders[0], mode: 'manual' }]).slice(0, 1), [['cue c2', 'cue c3', 'cue c4']]);
-  const added = E.addButton('g1', 'f1', 'new', 'folder')(pages('p1: g1[]'));
+  const added = E.addButton('g1', { kind: 'folder', target: 'f1' }, 'new')(pages('p1: g1[]'));
   assert.deepEqual(added[0].groups[0].buttons, [{ id: 'new', kind: 'folder', target: 'f1' }]);
 });
 
@@ -164,7 +164,7 @@ test('case 12: Undo and Redo take back the own step only, and say what they coul
   const run = (list, edit) => ({ was: list, now: edit(list) });
   const step = run(BASE, E.patchGroup('g1', { size: 'L' }));
   // Somebody else adds a button there, and changes something else, before the Undo.
-  const theirs = E.renamePage('p2', 'Hers')(E.addButton('g1', 'cue-x', 'x')(step.now));
+  const theirs = E.renamePage('p2', 'Hers')(E.addButton('g1', { kind: 'cue', target: 'cue-x' }, 'x')(step.now));
   const undo = E.takeBack(step);
   const undone = undo.edit(theirs);
   assert.deepEqual([find(undone, 'g1').size, said(undone), find(undone, 'p2').name, undo.lost()], ['N', ['p1: g1[a b x] g2[c]', 'p2: g3[d]'], 'Hers', false]);
@@ -179,7 +179,7 @@ test('case 12: Undo and Redo take back the own step only, and say what they coul
   assert.deepEqual(said(E.takeBack(removed).edit(removed.now)), said(BASE));
   const added = run(BASE, E.addPage('p2', 'x', ids()));
   const used = E.takeBack(added);
-  assert.deepEqual(said(used.edit(E.addButton('new1', 'c', 'y')(added.now))), [...said(BASE), 'x: new1[y]']);
+  assert.deepEqual(said(used.edit(E.addButton('new1', { kind: 'cue', target: 'c' }, 'y')(added.now))), [...said(BASE), 'x: new1[y]']);
   assert.equal(used.lost(), true);
 });
 
@@ -197,7 +197,7 @@ test('any run of edits, then as many Undos, gives the first pages again; as many
       const [p, g, b] = [now, groups, buttons].map((list) => (list.length ? any(list).id : 'none'));
       const edit = any([
         E.addPage(p, newId(), newId), E.stepPage(p, any([-1, 1])), E.removePage(p), E.addGroup(p, newId()), E.patchGroup(g, { size: any(['S', 'N', 'L']), color: any([undefined, 'blue']) }),
-        E.stepGroup(g, any([-1, 1])), E.removeGroup(g, newId), E.groupToPage(g, p, newId), E.addButton(g, 'cue', newId()), E.stepButton(b, any([-1, 1])), E.removeButton(b), E.buttonToPage(b, p),
+        E.stepGroup(g, any([-1, 1])), E.removeGroup(g, newId), E.groupToPage(g, p, newId), E.addButton(g, { kind: 'cue', target: 'cue' }, newId()), E.stepButton(b, any([-1, 1])), E.removeButton(b), E.buttonToPage(b, p),
         E.patchButton(b, { size: any([undefined, 'L']) }), E.sameSize(g),
       ]);
       const next = edit(now);
@@ -218,5 +218,43 @@ test('any run of edits, then as many Undos, gives the first pages again; as many
     assert.deepEqual(now, BASE);
     for (const step of redos.reverse()) now = E.takeBack(step).edit(now);
     assert.deepEqual(now, last);
+  }
+});
+
+// ── A graphic's own controls (quick-rules.md) ───────────────────────────────────────────────────
+
+test('a group of controls lands in one step, in the empty group it is aimed at or as a new one', () => {
+  const points = [{ kind: 'control', target: 'bug', control: 'step:f1' }, { kind: 'control', target: 'bug', control: 'event:vote', option: 'B' }];
+  const made = E.addGroupOf('p1', 'Scores', points, null, ids())(BASE);
+  assert.deepEqual(said(made), ['p1: g1[a b] g2[c] new3[new1 new2]', 'p2: g3[d]']);
+  assert.deepEqual(find(made, 'new2'), { id: 'new2', ...points[1] });
+  const empty = E.addGroup('p1', 'e')(BASE);
+  assert.deepEqual(said(E.addGroupOf('p1', 'Scores', points, 'e', ids())(empty)), ['p1: g1[a b] g2[c] e[new1 new2]', 'p2: g3[d]']);
+  assert.equal(find(E.addGroupOf('p1', 'Scores', points, 'e', ids())(empty), 'e').name, 'Scores');
+  // Aimed at one with buttons, it takes no place from them.
+  assert.deepEqual(said(E.addGroupOf('p1', 'Scores', points, 'g1', ids())(BASE)), ['p1: g1[a b] g2[c] new3[new1 new2]', 'p2: g3[d]']);
+  assert.equal(E.addGroupOf('gone', 'Scores', points, null, ids())(BASE), null);
+});
+
+test('pointing a button at something else keeps its place, size and colour, and leaves nothing of what it was', () => {
+  const plus3 = E.patchButton('a', { size: 'L', color: 'teal' })(E.pointButton('a', { kind: 'control', target: 'bug', control: 'step:f1', by: 3 })(BASE));
+  assert.deepEqual(find(plus3, 'a'), { id: 'a', kind: 'control', target: 'bug', control: 'step:f1', by: 3, size: 'L', color: 'teal' });
+  assert.deepEqual(find(E.pointButton('a', { kind: 'cue', target: 'cue-9' })(plus3), 'a'), { id: 'a', kind: 'cue', target: 'cue-9', size: 'L', color: 'teal' });
+});
+
+test('case 10: two people change one button at once: one whole choice stands, and the other hears of it', () => {
+  const at = (point) => E.pointButton('a', { kind: 'control', target: 'bug', ...point })(BASE);
+  const base = at({ control: 'step:f1' });
+  const point = (list) => { const { kind, target, control, option, by } = find(list, 'a'); return { kind, target, control, option, by }; };
+  for (const [ours, theirs] of [
+    [at({ control: 'step:f1', by: 3 }), at({ control: 'step:f3' })],
+    [at({ control: 'event:vote', option: 'A' }), at({ control: 'event:vote', option: 'B' })],
+    [E.pointButton('a', { kind: 'cue', target: 'cue-9' })(base), at({ control: 'step:f1', by: 2 })],
+  ]) {
+    const merged = mergeDashboardPages(base, ours, theirs);
+    assert.deepEqual([point(merged.pages), merged.lost], [point(theirs), true]);
+    assert.deepEqual([point(mergeDashboardPages(base, ours, base).pages), point(mergeDashboardPages(base, base, theirs).pages)], [point(ours), point(theirs)]);
+    // Colouring it is no change of what it is for.
+    assert.deepEqual(point(mergeDashboardPages(base, E.patchButton('a', { color: 'blue' })(base), theirs).pages), point(theirs));
   }
 });

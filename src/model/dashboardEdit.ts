@@ -7,7 +7,7 @@
 //
 // Pure: runs in Node (scripts/dashboard-edit.test.mjs).
 
-import { FIRST_PAGE_ID, mergeDashboardPages, type DashboardButton, type DashboardGroup, type DashboardPage } from './dashboardPages.ts';
+import { FIRST_PAGE_ID, mergeDashboardPages, type ButtonPoint, type DashboardButton, type DashboardGroup, type DashboardPage } from './dashboardPages.ts';
 import { folderMode, membersByFolder } from './showFolders.ts';
 import { controlReadOnly, readLocked } from './controlCue.ts';
 import type { ShowCue, ShowFolder } from './shows';
@@ -117,8 +117,19 @@ export const groupToPage = (groupId: string, pageId: string, newId: NewId): Page
   return group ? inPlace(withoutGroup(pages, groupId, newId), pageId, (p) => ({ ...p, groups: [...p.groups, group] })) : null;
 };
 
-export const addButton = (groupId: string, target: string, id: string, kind: DashboardButton['kind'] = 'cue'): PagesEdit => (pages) =>
-  editGroup(pages, groupId, (g) => ({ ...g, buttons: [...g.buttons, { id, kind, target }] }));
+export const addButton = (groupId: string, point: ButtonPoint, id: string): PagesEdit => (pages) =>
+  editGroup(pages, groupId, (g) => ({ ...g, buttons: [...g.buttons, { id, ...point }] }));
+/** A new group of these buttons, last on the page, or in the place of `into` while that one has none. */
+export const addGroupOf = (pageId: string, name: string, points: readonly ButtonPoint[], into: string | null, newId: NewId): PagesEdit => (pages) => {
+  const buttons = points.map((point) => ({ id: newId(), ...point }));
+  return inPlace(pages, pageId, (p) => {
+    const empty = p.groups.find((g) => g.id === into && g.buttons.length === 0);
+    return { ...p, groups: empty ? p.groups.map((g) => (g === empty ? { ...g, name, buttons } : g)) : [...p.groups, { ...newGroup(newId(), name), buttons }] };
+  });
+};
+/** The button is for something else now. Its place, size and colour stay. */
+export const pointButton = (buttonId: string, point: ButtonPoint): PagesEdit => (pages) =>
+  editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, { control: undefined, option: undefined, by: undefined, ...point })));
 export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size'>>): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, patch)));
 export const stepButton = (buttonId: string, by: Step): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => stepped(buttons, buttonId, by));

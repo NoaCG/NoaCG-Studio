@@ -1,9 +1,9 @@
 // PAGES OF BUTTONS (docs/work-specs/dashboard-pages/spec.md D8): what `Show.dashboardPages` holds, and
 // how two people's edits of it are merged.
 //
-// A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue
-// or a folder and carries no values. The list is an arrangement: no output reads it, so it is no
-// unpublished change (./publishedRecord.ts).
+// A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue,
+// a folder or one control of a graphic (quick-rules.md) and carries no values. The list is an arrangement:
+// no output reads it, so it is no unpublished change (./publishedRecord.ts).
 //
 // THE MERGE works on the pages, the groups and the buttons rather than on whole pages, so two people can
 // arrange one page. Each of them is one thing with a place, and each member of it and its place get the
@@ -26,14 +26,26 @@ export type DashboardColor = 'blue' | 'teal' | 'green' | 'purple' | 'sand' | 'wh
 
 export interface DashboardButton {
   id: string;
-  kind: 'cue' | 'folder';
-  /** The cue's or the folder's id. */
+  kind: 'cue' | 'folder' | 'control';
+  /** The cue's or the folder's id, or the pool graphic's that has the control. */
   target: string;
+  /** A graphic's control by its lasting id: `event:…`, `step:…`, `foreign:…` (control/panelActions.ts) or `next`. */
+  control?: string;
+  /** One value of a choice. */
+  option?: string;
+  /** How much one press of a figure moves it. Absent: 1. */
+  by?: number;
   /** Absent: the colour the cue has in the rundown. */
   color?: DashboardColor;
   /** Absent: as the group. */
   size?: DashboardSize;
 }
+
+/** What a button is for. */
+export type ButtonPoint = Pick<DashboardButton, 'kind' | 'target' | 'control' | 'option' | 'by'>;
+
+/** One text for what a button is for: two buttons of one cue, or of one control, share it. Never its step: that moves the same figure. */
+export const pointKey = (b: ButtonPoint): string => (b.kind === 'control' ? [b.target, b.control ?? '', b.option ?? ''].join('\n') : b.target);
 
 export interface DashboardGroup {
   id: string;
@@ -96,8 +108,8 @@ const text = (value: unknown): string =>
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v) ?? '';
 const same = (a: unknown, b: unknown): boolean => a === b || text(a) === text(b);
 
-/** What a button points at is one choice of two members. */
-const TOGETHER: Record<string, string> = { kind: 'target', target: 'kind' };
+/** What a button points at is one choice, in several members. */
+const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by'];
 
 /**
  * Merge our pages onto the saved ones, from the version both started from. `lost`: something we changed
@@ -181,7 +193,7 @@ function mergePart(was: Part | undefined, ours: Part, theirs: Part, gone: (paren
   const members = { ...theirs.members };
   const differs = (key: string, a: Part, c: Part | undefined) => !same(a.members[key], c?.members[key]);
   for (const key of new Set([...Object.keys(was?.members ?? {}), ...Object.keys(ours.members), ...Object.keys(theirs.members)])) {
-    const keys = key in TOGETHER ? [key, TOGETHER[key]] : [key];
+    const keys = TOGETHER.includes(key) ? TOGETHER : [key];
     if (!keys.some((k) => differs(k, ours, was)) || !keys.some((k) => differs(k, ours, theirs))) continue;
     if (keys.some((k) => differs(k, theirs, was))) lost = true;
     else if (ours.members[key] === undefined) delete members[key];

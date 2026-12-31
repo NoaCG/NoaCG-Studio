@@ -212,7 +212,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     const folder = kind === 'folder' && folders.get(target);
     if (folder && !isBoardFolder(folder)) return note(`${folderName(folder)} plays one by one, so each press of it would play another cue. Add its cues instead.`);
     const group = page?.groups.find((g) => g.id === into) ?? page?.groups[page.groups.length - 1];
-    if (group) change(addButton(group.id, target, uuid(), kind));
+    if (group) change(addButton(group.id, { kind, target }, uuid()));
   };
 
   const empty = !hasButtons(pages);
