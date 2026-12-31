@@ -1458,15 +1458,9 @@ try {
   await until(() => window.inputValue('#message'), `Change the buttons of “${(await view()).graphics[0].title}”: `);
   await see('1b2 the buttons');
   await window.fill('#message', '');
-  // And one press for its movement, which is not offered to a person who chose little of it.
+  // And one press for its movement.
   const better = window.locator('#talk .done button:has-text("Better movement")');
   await better.waitFor();
-  for (const [level, offered] of [['Static', 0], ['Essential', 0], ['Auto', 1]]) {
-    await window.click('#style');
-    await window.click(`#styles label:has-text("${level}"):has(input[name="motion"])`);
-    await window.keyboard.press('Escape');
-    await until(() => better.count(), offered);
-  }
   await see('1b3 better movement');
   const answers = await window.locator('#talk .done').count();
   // Pressed twice, it asks once. While work begins, the graphics may not be read yet.
@@ -1536,12 +1530,13 @@ try {
   await window.click('#write', { position: { x: 5, y: 5 } });
   assert.equal(await window.evaluate(() => document.activeElement.id), 'message');
 
-  // How strong it should look goes to the agent with the message, and stays with the project.
-  // A small screen shows the look and motion as an icon, so its name is read.
+  // How far it may go is told to the agent with the message, and stays with the project.
+  // A small screen shows the style as an icon, so its name is read.
   await window.click('#style');
-  await window.click('#styles label:has-text("Bold")');
-  await window.click('#styles label:has-text("Alive")');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
+  assert.deepEqual(await window.locator('#styles label').allInnerTexts(), ['Normal', 'Extra', 'Over the top']);
+  assert.equal(await window.isChecked('#styles input[value="Normal"]'), true);
+  await window.click('#styles label:has-text("Over the top")');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Style and house rules: Over the top');
   await see('1b style');
   await window.keyboard.press('Escape');
 
@@ -1622,7 +1617,7 @@ try {
   await window.click('text=Don’t allow');
   await window.waitForSelector('text=Not allowed');
   await until(async () => (await view()).state, 'idle');
-  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => part.includes('Look "Bold"') && part.includes('Motion "Alive"')));
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => part.includes('TOTALLY OVER THE TOP')));
   assert.equal(fs.existsSync(outside), false);
 
   // The work ends while the person is in another project: a small message says so, and leads back.
@@ -1733,7 +1728,7 @@ try {
   await window.click('#home');
   await window.click('#list button:has-text("Evening news")');
   await until(shown('#f0'), name);
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Style and house rules: Over the top');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();

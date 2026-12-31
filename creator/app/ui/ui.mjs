@@ -267,8 +267,7 @@ function done(entry, open, last) {
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   const fields = !offer && !bad.length && !lacking.length && buttonsOf(entry);
   if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
-  // Where the person chose little movement or none, more of it is not what they want.
-  if (fields && !lost && !view.cannot.length && !['Static', 'Essential'].includes(view.style.motion)) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
+  if (fields && !lost && !view.cannot.length) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
   for (const { number } of lacking) lines.push(did(WARN, `${labelOf(number)} was not made`, true));
   if (!told || lines.length < 2) return lines.length ? make('div', { class: 'done' }, lines) : null;
   // All is well, so it is one line, and what was done stands behind it. Buttons and new rules stay in sight.
@@ -674,7 +673,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.style.motion, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], entry.type === 'trouble' && last && [dismissed.has(entry.id), signing, since.get(entry.agent), view.agents.map(({ id, signedIn, problem, pays }) => [id, signedIn, problem, pays])], open && [view.auto, view.asks, view.agents.find(({ id }) => id === entry.agent)?.autoMissing], (entry.unmade || entry.nothing) && [view.state, view.unmade, newest(entry), view.agents.map(({ id, problem, signedIn }) => [id, problem, signedIn])]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], entry.type === 'trouble' && last && [dismissed.has(entry.id), signing, since.get(entry.agent), view.agents.map(({ id, signedIn, problem, pays }) => [id, signedIn, problem, pays])], open && [view.auto, view.asks, view.agents.find(({ id }) => id === entry.agent)?.autoMissing], (entry.unmade || entry.nothing) && [view.state, view.unmade, newest(entry), view.agents.map(({ id, problem, signedIn }) => [id, problem, signedIn])]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -1231,21 +1230,23 @@ for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListen
 });
 by('color').addEventListener('change', () => edit('color', by('color').value));
 
-// ── Look and motion ──
+// ── How far the look and the movement may go ──
 
-const NAMES = { look: 'Look', motion: 'Motion' };
+const STRENGTHS = { Extra: 'Bolder, and something keeps moving while it is on air', 'Over the top': 'Goes far on purpose, and can fill the whole picture while it comes in' };
 function drawStyle() {
   const { rules, strange } = view.house;
   if (!fresh('style', view.project.id, view.style, rules.length, strange === null)) return;
-  const set = [...Object.values(view.style).filter((value) => value !== 'Auto'), strange !== null && 'New rules', rules.length && `${rules.length} rule${rules.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const set = [...Object.values(view.style).filter((value) => value !== 'Normal'), strange !== null && 'New rules', rules.length && `${rules.length} rule${rules.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
   by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), make('span', {}, set || 'Style'));
-  by('style').ariaLabel = `Look, motion and house rules: ${set || 'Auto'}`;
+  // Where there is no room for its name, the color says that something other than Normal is on.
+  by('style').classList.toggle('on', view.style.strength !== 'Normal');
+  by('style').ariaLabel = `Style and house rules: ${set || 'Normal'}`;
   if (by('styles').childElementCount > 1) {
     for (const input of by('styles').querySelectorAll('input[type=radio]')) input.checked = view.style[input.name] === input.value;
     return;
   }
-  by('styles').prepend(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
-    values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
+  by('styles').prepend(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, 'Style'),
+    values.map((value) => make('label', { title: STRENGTHS[value] ?? '' }, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
 }
 above(by('style'), by('styles'));
 

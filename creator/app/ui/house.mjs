@@ -1,4 +1,4 @@
-// The house rules of the project, below look and motion: each one can be changed, removed, and added by hand.
+// The house rules of the project, below the style: each one can be changed, removed, and added by hand.
 import { by, fresh, make } from './dom.mjs';
 
 let act; // how ui.mjs asks the program for something

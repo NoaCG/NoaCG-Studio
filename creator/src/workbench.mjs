@@ -1331,16 +1331,18 @@ export class Workbench {
   async #lookOf(open, { fresh, like, versions }) {
     const { project, stage, talk } = open;
     const all = stage.graphics.filter(({ name, elsewhere }) => !elsewhere && !talk.bare.includes(name)).map(({ name }) => name);
-    const first = 'The message, the brand file, the house rules and the chosen look and motion come first.';
-    if (like) return `From Creator: the person wants the new graphic to look like the one in ${JSON.stringify(like)}. Look at that one first, and take over its typeface, colors, shapes and movement, not its content.${versions ? ' The versions differ in their composition.' : ''} ${first}`;
+    const first = 'The message, the brand file, the house rules and the chosen style come first.';
+    // A graphic to follow counts more than the style, as the style's own words say.
+    const follow = 'The message, the brand file and the house rules come first. The chosen style counts only as far as it fits that graphic.';
+    if (like) return `From Creator: the person wants the new graphic to look like the one in ${JSON.stringify(like)}. Look at that one first, and take over its typeface, colors, shapes and movement, not its content.${versions ? ' The versions differ in their composition.' : ''} ${follow}`;
     if (!all.length) return null;
     const there = `this project has graphics in these folders: ${all.slice(0, 20).map((name) => JSON.stringify(name)).join(', ')}.`;
     if (fresh) return `From Creator: ${there} The person chose a new look for the new one. Design it from the start, and do not take over the look of the others. ${first} When this message asks for several graphics, those belong together.`;
     if (versions) return null;
     const rundown = await readRundown(project.folder).catch(() => null);
     const shown = all.find((name) => stage.graphics.find((one) => one.name === name && rundown?.cues?.some(({ graphic }) => String(graphic ?? '').trim() === one.title.trim())));
-    if (shown) return `From Creator: ${there} The running order makes them one show. If you make another graphic of that show, first look at the one in ${JSON.stringify(shown)} and take over its typeface, colors and movement, not its content. ${first}`;
-    return `From Creator: ${there} If the person asks for one that belongs with one of these, look at that one first and take over its typeface, colors and movement. Any other new graphic gets a look of its own. ${first}`;
+    if (shown) return `From Creator: ${there} The running order makes them one show. If you make another graphic of that show, first look at the one in ${JSON.stringify(shown)} and take over its typeface, colors and movement, not its content. ${follow}`;
+    return `From Creator: ${there} If the person asks for one that belongs with one of these, look at that one first and take over its typeface, colors and movement: the chosen style then counts only as far as it fits that one. Any other new graphic gets a look of its own. ${first}`;
   }
 
   /** Who makes which versions. One agent with one model makes all of its own in one go. */
