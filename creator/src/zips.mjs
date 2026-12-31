@@ -52,7 +52,7 @@ function called(template, name) {
 /** What a graphic's manifest is called where a person reads it, or null: then it keeps its name. Not one that differs from it
  *  only in capitals, because on most computers these are one file. */
 export function readable(name, was) {
-  const own = [...name.normalize('NFC').replace(/[\p{C}<>:"/\\|?*#%]+/gu, ' ')].slice(0, 60).join('').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '');
+  const own = [...name.normalize('NFC').replace(/(?:(?![\u200c\u200d])[\p{C}<>:"/\\|?*#%])+/gu, ' ')].slice(0, 60).join('').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '');
   return !own || NOT_ON_WINDOWS.test(own) || own.toLowerCase() === was.toLowerCase() ? null : own;
 }
 
@@ -70,7 +70,7 @@ async function asOgraf(bytes, name) {
   all.remove(manifest.name);
   all.file(`${folder}/${now}.ograf.json`, text, { date: manifest.date });
   const readme = all.file(`${folder}/README.md`);
-  if (readme) all.file(readme.name, (await readme.async('string')).replaceAll(`${was}.ograf.json`, `${now}.ograf.json`), { date: readme.date });
+  if (readme) all.file(readme.name, (await readme.async('string')).replaceAll(`${was}.ograf.json`, () => `${now}.ograf.json`), { date: readme.date });
   return { bytes: await all.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), live };
 }
 

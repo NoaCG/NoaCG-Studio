@@ -678,9 +678,11 @@ function cssMotion(template: SpxTemplate): { endless: boolean; ends: boolean; tr
   for (const [, longhand = '', value] of css.matchAll(/(?:^|[;{\s])(?:-webkit-)?animation(-[a-z-]+)?\s*:([^;}]*)/gi)) {
     const parts = listed(value);
     const none = (part: string) => /^(?:none|initial|unset)$/.test(part);
+    // A word of its own: keyframes can be called "infinite-slide".
+    const forEver = (part: string) => part.split(/\s+/).includes('infinite');
     if (!longhand) {
-      if (parts.some((part) => /\binfinite\b/.test(part))) motion.endless = true;
-      if (parts.some((part) => !none(part) && !/\binfinite\b/.test(part))) motion.ends = true;
+      if (parts.some(forEver)) motion.endless = true;
+      if (parts.some((part) => !none(part) && !forEver(part))) motion.ends = true;
     } else if (/^-(?:name|timeline|range.*)$/i.test(longhand)) {
       if (!parts.every(none)) motion.ends = true;
     } else if (/^-iteration-count$/i.test(longhand) && !parts.every((part) => part === 'infinite')) motion.ends = true;
@@ -730,15 +732,21 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
   return { compatible: errors.length === 0, errors, warnings };
 }
 
+/** A clock that a seek does not set: the time of day, which is 1970 there, and an animation that the
+ *  code itself starts on the page. A plain `Date.now()` is the seek's own time, as countdowns use it. */
+const OWN_CLOCK_JS = /\bnew\s+Date\s*(?:\(\s*(?:\)|Date\s*\.\s*now)|(?![\s(\w]))|\bIntl\s*\.\s*DateTimeFormat\b|\.style\s*\.\s*(?:webkitA|a)nimation\w*\s*=(?!\s*(['"])(?:none)?\1)|setProperty\(\s*['"](?:-webkit-)?animation/;
+/** Markup that moves by itself: SVG's own animation, and what only the browser times. */
+const OWN_CLOCK_HTML = /<(?:animate|animateTransform|animateMotion|set|marquee)\b/i;
+const GIF = /\.gif(?:$|["')?#])|data:image\/gif/i;
+
 /**
  * Whether the graphic package may say that it plays in an editing program too. Nobody chose that
- * for it, so it is stricter than an export somebody asked for: the time of day in a seek is 1970,
- * and an SVG's own animation runs on the page's clock.
+ * for it, so it is stricter than an export somebody asked for.
  */
 function playsInEditor(template: SpxTemplate): boolean {
   return validateOgrafOfflineCompatibility(template).compatible &&
-    !/\bnew\s+Date\s*(?:\(\s*\)|(?![\s(\w]))/.test(template.js) &&
-    !/<(?:animate|animateTransform|animateMotion|set)\b/i.test(template.html);
+    !OWN_CLOCK_JS.test(template.js) && !OWN_CLOCK_HTML.test(template.html) &&
+    !GIF.test(`${template.html}\n${template.css}\n${template.js}`) && !template.assets?.some(({ path }) => GIF.test(path));
 }
 
 // ── The Web Component entry point ────────────────────────────────────────────
@@ -828,8 +836,8 @@ window.__noacgScheduledAction = function (entry) {
   return `<!doctype html><html><head>
 <meta name="color-scheme" content="light">
 <base href="__NOACG_BASE__">
-<style>html,body{width:${template.resolution.width}px;height:${template.resolution.height}px;overflow:hidden;margin:0;background:transparent}${template.css}</style>${cssMotion(template).transitions ? `
-<style>*,*::before,*::after{transition:none!important}</style>` : ''}
+${cssMotion(template).transitions ? `<style>@layer noacg-seek{*,*::before,*::after{transition:none!important}}</style>
+` : ''}<style>html,body{width:${template.resolution.width}px;height:${template.resolution.height}px;overflow:hidden;margin:0;background:transparent}${template.css}</style>
 <script>${scriptSafe(RENDER_RUNTIME_JS)}</script>
 <script src="${lib.flexGap}"></script>
 <script src="${lib.gsap}"></script>

@@ -1175,6 +1175,7 @@ test('the graphic package says that an editing program can play it, only when it
       ends: css(`${spin}.a{animation:spin 2s}`),
       endsSteps: css(`${spin}.a{animation:spin 2s steps(4, end) 3}`),
       endsPrefixed: css(`${spin}.a{-webkit-animation:spin 2s}`),
+      endsCalledInfinite: css('@keyframes infinite-slide{to{rotate:9deg}}.a{animation:infinite-slide 2s linear both}'),
       mixed: css(`${spin}.a{animation:spin 2s infinite, spin 1s 1}`),
       countThree: css(`${spin}.a{animation:spin 2s infinite;animation-iteration-count:3}`),
       longhandEnds: css(`${spin}.a{animation-name:spin;animation-duration:2s}`),
@@ -1186,6 +1187,13 @@ test('the graphic package says that an editing program can play it, only when it
       transition: css('.a{transition:opacity .3s}'),
       clock: { ...plain, js: `${plain.js}\nfunction tick(){return new Date().getHours();}` },
       clockBare: { ...plain, js: `${plain.js}\nfunction tick(){return new Date;}` },
+      clockOfNow: { ...plain, js: `${plain.js}\nfunction tick(){return new Date(Date.now()).getHours();}` },
+      clockByIntl: { ...plain, js: `${plain.js}\nfunction tick(){return new Intl.DateTimeFormat('en').format();}` },
+      startedByCode: { ...plain, js: `${plain.js}\nfunction go(el){el.style.animation='spin 2s both';}` },
+      stoppedByCode: { ...plain, js: `${plain.js}\nfunction halt(el){el.style.animation='none';}` },
+      runningTime: { ...plain, js: `${plain.js}\nfunction since(at){return Date.now()-at;}` },
+      marquee: { ...plain, html: plain.html.replace('</body>', '<marquee>News</marquee></body>') },
+      gif: { ...plain, assets: [...(plain.assets ?? []), { path: 'images/wave.gif', data: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' }] },
       givenTime: { ...plain, js: `${plain.js}\nfunction year(at){return new Date(at).getFullYear();}` },
       svgAnimation: { ...plain, html: plain.html.replace('</body>', '<svg><circle r="4"><animate attributeName="r" to="9" dur="1s"/></circle></svg></body>') },
       random: { ...plain, js: `${plain.js}\nMath.random();` },
@@ -1206,7 +1214,7 @@ test('the graphic package says that an editing program can play it, only when it
     return { out, live: (await flags(live)).supportsNonRealTime, sameCode: await code(live) === await code(both) };
   });
   // The longhand names are not read as endless: what cannot be told apart stays live only.
-  const plays = ['plain', 'endless', 'none', 'addressInComment', 'transition', 'givenTime'];
+  const plays = ['plain', 'endless', 'none', 'addressInComment', 'transition', 'stoppedByCode', 'runningTime', 'givenTime'];
   expect(Object.keys(said.out).filter((name) => said.out[name])).toEqual(plays);
   expect(said).toMatchObject({ live: false, sameCode: true });
 });
@@ -1220,7 +1228,7 @@ test('a CSS animation that repeats stands at the time of the frame, in the graph
     const css = `${template.css}
 @keyframes slide{from{margin-left:0}to{margin-left:100px}}
 .lower-third::after{content:"";position:absolute;width:1px;height:1px;animation:slide 1s linear infinite}
-#f0{animation:slide 2s linear -500ms infinite alternate;transition:color 5s}`;
+#f0{animation:slide 2s linear -500ms infinite alternate;transition:color 5s !important}`;
     return (await buildGraphicPackage({ ...template, css })).generateAsync({ type: 'base64' });
   });
   const files = await unzip(b64);
