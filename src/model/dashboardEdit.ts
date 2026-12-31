@@ -89,13 +89,13 @@ export const addPage = (after: string | null, id: string, newId: NewId): PagesEd
   return at < 0 ? [...pages, page] : [...pages.slice(0, at + 1), page, ...pages.slice(at + 1)];
 };
 export const renamePage = (pageId: string, name: string): PagesEdit => (pages) => inPlace(pages, pageId, (p) => ({ ...p, name }));
-/** What a press of a cue does on this page (preview-rules.md P6). To PREVIEW, a page without a Take gets one, with an Out beside it, last. */
+/** What a press of a cue does on this page (preview-rules.md P6). To PREVIEW, a page without a Take gets one, with an Out beside it, first, where a full page does not hide it. */
 export const setPress = (pageId: string, first: boolean, newId: NewId): PagesEdit => (pages) => inPlace(pages, pageId, (p) => {
   if (previewsFirst(p) === first) return null;
   const page = patched(p, { press: first ? 'preview' : undefined });
   if (!first || p.groups.some((g) => g.buttons.some((b) => b.kind === 'verb' && b.target === 'take'))) return page;
   const verb = (target: string, size?: 'L'): DashboardButton => ({ id: newId(), kind: 'verb', target, ...(size ? { size } : {}) });
-  return { ...page, groups: [...p.groups, { ...newGroup(newId()), buttons: [verb('take', 'L'), verb('out')] }] };
+  return { ...page, groups: [{ ...newGroup(newId()), buttons: [verb('take', 'L'), verb('out')] }, ...p.groups] };
 });
 export const stepPage = (pageId: string, by: Step): PagesEdit => (pages) => stepped(pages, pageId, by);
 export const removePage = (pageId: string): PagesEdit => (pages) => (pages.some((p) => p.id === pageId) ? pages.filter((p) => p.id !== pageId) : null);

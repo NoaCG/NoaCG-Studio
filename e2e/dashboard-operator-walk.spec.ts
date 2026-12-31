@@ -1539,5 +1539,27 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   await verb('all-out').click();
   await expect(turnout).toHaveAttribute('data-look', 'off');
   await expect(second).toHaveAttribute('data-look', 'off');
+
+  // ── Chosen in Arrange: the page gets a Take and an Out, and one Undo takes back all of it ──
+  await page.getByTestId('dashboard-next').click();
+  await page.getByTestId('dashboard-arrange').click();
+  const choice = page.getByTestId('dashboard-press-choice');
+  await choice.getByRole('button', { name: 'Preview first' }).click();
+  await expect(take).toHaveClass(/pd-key-L/);
+  await expect(page.getByTestId('dashboard-verb')).toHaveCount(3);
+  await page.getByTestId('dashboard-undo').click();
+  await expect(page.getByTestId('dashboard-verb')).toHaveCount(1);
+  await expect(choice.getByRole('button', { name: 'Straight to air' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('dashboard-redo').click();
+  await page.getByTestId('dashboard-add-buttons').last().click();
+  await page.getByTestId('arrange-add-verb').filter({ hasText: 'Update' }).click();
+  await shot(page, 'preview-4-arrange');
+  await page.getByTestId('dashboard-arrange').click();
+  await expect(verb('update')).toBeVisible();
+  await button('Turnout').click();
+  await pause();
+  await expect(button('Turnout')).toHaveAttribute('data-look', 'off');
+  await take.click();
+  await expect(button('Turnout')).toHaveAttribute('data-look', 'up');
   expect(errors).toEqual([]);
 });

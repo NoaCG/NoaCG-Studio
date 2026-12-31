@@ -284,3 +284,18 @@ test('preview-rules.md P1: a new page does with a press what the page beside it 
   }
   assert.ok(!('press' in mergeDashboardPages(first, BASE, first).pages[0]), 'and back');
 });
+
+test('preview-rules.md P6: turning Preview first on gives a page a Take and an Out once, and one Undo takes both back', () => {
+  const on = E.setPress('p1', true, ids())(BASE);
+  assert.equal(on[0].press, 'preview');
+  assert.deepEqual(on[0].groups[0].buttons.map((b) => [b.kind, b.target, b.size]), [['verb', 'take', 'L'], ['verb', 'out', undefined]]);
+  assert.deepEqual(on[0].groups.slice(1), BASE[0].groups);
+  assert.equal(E.setPress('p1', true, ids())(on), null, 'on already');
+  const off = E.setPress('p1', false, ids())(on);
+  assert.ok(!('press' in off[0]));
+  assert.deepEqual(off[0].groups, on[0].groups, 'changing back removes nothing');
+  assert.deepEqual(E.setPress('p1', true, ids())(off)[0].groups, on[0].groups, 'a Take is there');
+  const { edit, lost } = E.takeBack({ was: BASE, now: on });
+  assert.deepEqual(edit(on), BASE);
+  assert.equal(lost(), false);
+});
