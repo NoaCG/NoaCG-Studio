@@ -262,9 +262,11 @@ export interface GraphicPage {
   showCues?: () => readonly ShowCue[];
   /** This page has read what is on air, so a graphic it holds nothing for is off (`count`). Absent: it has. */
   airKnown?: () => boolean;
-  /** Count a cue's figure from the stored record while its graphic is off, once what is typed in it is saved.
-   *  The write is made when this answers; `kept` is why storage refused it, or null. */
-  countInto?: (cueId: string, field: string, delta: number, min: number | undefined) => Promise<{ kept: Promise<string | null> } | { note: string }>;
+  /** Save what is typed in this cue, if anything is: false when it was not saved (`count`). */
+  saveTyped?: (cueId: string) => Promise<boolean>;
+  /** Count a cue's figure from the stored record and write it, at once: whatever is asked next, a Take too, has
+   *  the new figure. `kept`: why storage refused it later, or null. The figure stays counted on this page then. */
+  countInto?: (cueId: string, field: string, delta: number, min: number | undefined) => { kept: Promise<string | null> } | { note: string };
   /** A cue of the rundown by id, as the render has it. */
   cueById?: (id: string) => ShowCue | undefined;
   /** Save the typed draft (`cueDraft.flush`) and close the history group. A Take path calls it
@@ -500,8 +502,9 @@ export interface GraphicVerbs {
    *  page's own buttons ignore it, since the note line already says it. */
   bump: (sel: VerbSelection, fieldKey: string, delta: number, named?: string) => Promise<PressDone>;
   /** A plus or minus of a dashboard button (docs/work-specs/dashboard-pages/quick-rules.md Q2 and Q5): it counts
-   *  on air and off. `own`: the graphic's own action for this step, asked as it is sent: null when it would not go now. */
-  count: (graphic: string, fieldKey: string, delta: number, own?: () => ControlButton | null) => Promise<PressDone>;
+   *  on air and off. `own`: the graphic's own action for this step, asked again once the press before it is
+   *  answered: null when it would not go now. `limit`: a shared figure not taken by then is given up. */
+  count: (graphic: string, fieldKey: string, delta: number, own?: () => ControlButton | null, limit?: AbortSignal) => Promise<PressDone>;
   next: (sel: VerbSelection) => Promise<PressDone>;
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
    *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
@@ -642,6 +645,8 @@ export const FOLLOW_STEP_MS = 1_500;
 const ENDED_NOTE = 'This production is closed, so nothing was sent.';
 
 /** A lowering press's floor as the press carries it: absent when the graphic declares none. */
+/** How long a count waits for the saves before it. */
+const COUNT_WAIT_MS = 4000;
 const least = (min: number | undefined): { min?: number } => (min === undefined ? {} : { min });
 
 export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, pageSender: () => VerbSender, readPage: () => GraphicPage): GraphicVerbs {
@@ -864,18 +869,47 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  waits for it. `run` hands `writes` the write that comes after it. */
   /** Per graphic, the figures of answered presses still on their way into the cue (`count` waits for them). */
   const lateWrites = new Map<string, Set<Promise<void>>>();
-  /** Presses on air with no answer whose figure is not in the cue: heard later, it goes there. */
-  const doubts = new Set<{ graphic: string; cueId: string; stamp: number; figures: Record<string, string>; was: Record<string, string | undefined>; write: () => void }>();
-  /** The press each command of this page was sent with, by its id. */
+  /** Figures pressed on air with no answer, which are not in the cue: one for each press and field. Heard later, it goes there. */
+  interface Doubt { graphic: string; cueId: string; stamp: number; key: string; figure: string; was: string | undefined; write: (figures: Record<string, string>) => void }
+  const doubts = new Set<Doubt>();
+  /** The press each command of this page was sent with, by its id, and the presses whose own row came back. */
   const pressOfOid = new Map<string, number>();
-  const doubted = (p: GraphicPage, sent: Sent, press: { graphic: string; cueId: string; stamp: number; figures: Record<string, string>; write: () => void }) => {
-    if (sent.ok || !sent.uncertain || sent.stale || Object.keys(press.figures).length === 0) return;
-    const saved = p.savedValues(press.cueId);
-    doubts.add({ ...press, was: Object.fromEntries(Object.keys(press.figures).map((key) => [key, saved?.[key]])) });
+  const heardPresses = new Set<number>();
+  /** A figure is known from this press on: what an older one came to says nothing any more. */
+  const cleared = (graphic: string, cueId: string, keys: readonly string[], stamp = Infinity) => {
+    for (const d of doubts) if (d.graphic === graphic && d.cueId === cueId && keys.includes(d.key) && d.stamp <= stamp) doubts.delete(d);
   };
-  /** The doubt about this figure, unless a newer press or edit has settled it. */
-  const doubtOf = (p: GraphicPage, graphic: string, cueId: string, key: string) =>
-    [...doubts].find((d) => d.graphic === graphic && d.cueId === cueId && key in unreplaced(graphic, d.figures, d.stamp) && p.savedValues(cueId)?.[key] === d.was[key]);
+  /** A press on air that failed: true when its own row is here already, so it landed and its figures are written. */
+  const doubted = (p: GraphicPage, sent: Sent, { figures, ...press }: { graphic: string; cueId: string; stamp: number; figures: Record<string, string>; write: Doubt['write'] }): boolean => {
+    if (sent.ok || sent.stale || !(sent.uncertain || sent.mayHaveLanded)) return false;
+    if (heardPresses.has(press.stamp)) {
+      cleared(press.graphic, press.cueId, Object.keys(figures), press.stamp);
+      if (session.alive()) press.write(figures);
+      return true;
+    }
+    const saved = p.savedValues(press.cueId);
+    for (const [key, figure] of Object.entries(figures)) doubts.add({ ...press, key, figure, was: saved?.[key] });
+    return false;
+  };
+  /** This page's own rows, before anything reads them: a press in doubt did land, so its cue follows. */
+  const settleDoubts = (items: readonly { msg: unknown }[]) => {
+    for (const { msg } of items) {
+      const oid = (msg as { oid?: unknown }).oid;
+      const stamp = typeof oid === 'string' ? pressOfOid.get(oid) : undefined;
+      if (stamp === undefined) continue;
+      heardPresses.add(stamp);
+      for (const old of heardPresses) if (heardPresses.size > 1024) heardPresses.delete(old);
+      for (const d of [...doubts].filter((x) => x.stamp === stamp)) {
+        cleared(d.graphic, d.cueId, [d.key], stamp);
+        if (session.alive()) d.write({ [d.key]: d.figure });
+      }
+    }
+  };
+  /** Whether a press with no answer leaves this figure in doubt, with no newer press or edit since. */
+  const inDoubt = (p: GraphicPage, graphic: string, cueId: string, key: string) => {
+    const now = p.savedValues(cueId)?.[key];
+    return [...doubts].some((d) => d.graphic === graphic && d.cueId === cueId && d.key === key && key in unreplaced(graphic, { [key]: d.figure }, d.stamp) && (now === d.was || now === pressWrote.get(`${cueId}:${key}`)));
+  };
   const untilWritten = async <T>(p: GraphicPage, graphic: string, run: (writes: (write: Promise<void>) => void) => Promise<T>): Promise<T> => {
     const done = p.pressOut?.();
     let write: Promise<void> | undefined;
@@ -962,11 +996,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const named = others.find((item) => item.graphic === graphic && item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
       if (airing && (!named || named.cue === airing)) corrections.heard(graphic, airing, cuesOwn(graphic, airing, partsOn(graphic, airing, parts)), movedAlone(graphic, airing, msg, parts));
     }
-    // A figure pressed on air with no answer, heard now: it did land, so its cue follows.
-    for (const { msg } of doubts.size ? items : []) {
-      const stamp = pressOfOid.get(String((msg as { oid?: unknown }).oid));
-      for (const d of doubts) if (d.stamp === stamp) { doubts.delete(d); d.write(); }
-    }
+    settleDoubts(items);
     // A Take that got no answer and is heard now committed after all: its live candidate is the
     // one on air, so the layer follows it again (#1714).
     for (const m of markers.heardOwn(items)) {
@@ -1242,7 +1272,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         page().selectionStale(Array.isArray(named) ? (named as string[]) : [...new Set(marked.flat().map((item) => item.graphic))]);
       }
       const partly = landed > 0 ? { landed, ...(skipped.length > 0 ? { skipped } : {}) } : {};
-      if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true, ...partly };
+      if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true, ...(uncertain ? { mayHaveLanded: true as const } : {}), ...partly };
       return { ok: false, note, ...partly, ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}), ...(isDropped(e) ? { dropped: true as const } : {}) };
     } finally {
       p.sending(-1);
@@ -1817,13 +1847,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // and a late answer writes nothing over a newer send's figure or a newer saved edit. Written
       // once the press's own save has landed, as the wait before the send did, and outside the
       // press order: the next press waits for this one's send, never its save (W1, `writeAfter`).
-      const intoCue = () => {
-        const write = unedited(unreplaced(graphic, { [fieldKey]: next }, stamp));
+      const figures = { [fieldKey]: next };
+      const intoCue = (landed: Record<string, string>) => {
+        const write = unedited(unreplaced(graphic, landed, stamp));
         if (Object.keys(write).length > 0) p.writeCue(editingCue.id, write);
       };
-      if (sent.ok && reachedOutput(sent, graphic)) writes(writeAfter(saved, intoCue));
-      doubted(p, sent, { graphic, cueId: editingCue.id, stamp, figures: { [fieldKey]: next }, write: intoCue });
-      return doneOf(sent, graphic);
+      if (sent.ok && reachedOutput(sent, graphic)) {
+        cleared(graphic, editingCue.id, [fieldKey], stamp);
+        writes(writeAfter(saved, () => intoCue(figures)));
+      }
+      return doubted(p, sent, { graphic, cueId: editingCue.id, stamp, figures, write: intoCue }) ? { outcome: 'accepted' } : doneOf(sent, graphic);
     }));
   };
 
@@ -1833,7 +1866,27 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * graphic's one cue while it is not: after every press of this page there, so the two never count from the
    * same figure.
    */
-  const count: GraphicVerbs['count'] = async (graphic, fieldKey, delta, own) => {
+  const count: GraphicVerbs['count'] = async (graphic, fieldKey, delta, own, limit) => {
+    // One action at a time: whether the graphic takes the next one is known once this one is answered.
+    if (!own?.()) return countNow(graphic, fieldKey, delta, undefined, limit);
+    const before = actions.get(graphic);
+    const run = (before ? within(before, COUNT_WAIT_MS) : Promise.resolve()).then(() => countNow(graphic, fieldKey, delta, own, limit));
+    const ended = run.then(() => undefined, () => undefined);
+    actions.set(graphic, ended);
+    void ended.then(() => { if (actions.get(graphic) === ended) actions.delete(graphic); });
+    return run;
+  };
+  /** Per graphic, the newest count that plays an action of it. */
+  const actions = new Map<string, Promise<void>>();
+  /** Whether it ended in time: a save that hangs must not hold a graphic's presses. */
+  const within = (work: Promise<unknown>, ms: number): Promise<boolean> => {
+    let timer: unknown;
+    return Promise.race([
+      work.then(() => true, () => true),
+      new Promise<boolean>((resolve) => { timer = io.setTimeout(() => resolve(false), ms); }),
+    ]).finally(() => io.clearTimeout(timer));
+  };
+  const countNow = async (graphic: string, fieldKey: string, delta: number, own: (() => ControlButton | null) | undefined, limit: AbortSignal | undefined, turns = 0): Promise<PressDone> => {
     const s = sender();
     const p = page();
     const cues = () => p.showCues?.() ?? [];
@@ -1844,8 +1897,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const done = action ? await event(onAir(), action) : null;
       // An action that went, or may have, queued its own figure.
       if (done && (done.outcome === 'accepted' || done.outcome === 'unknown' || done.note === SHARED_NOT_MOVED)) return done;
-      const landed = await pressBound(p, [{ path, by: delta, ...least(p.pressMin?.(graphic, fieldKey)) }], s.limit);
-      return landed ? { outcome: 'accepted' } : { outcome: 'failed', note: SHARED_NOT_MOVED };
+      const landed = await pressBound(p, [{ path, by: delta, ...least(p.pressMin?.(graphic, fieldKey)) }], limit ?? s.limit);
+      if (landed) return { outcome: 'accepted', ...(done ? { note: 'Counted, without its animation.' } : {}) };
+      // Given up while it was on its way, it may still count.
+      return limit?.aborted ? { outcome: 'unknown', note: 'No answer, so this point may not have counted. Check the figure.' } : { outcome: 'failed', note: SHARED_NOT_MOVED };
     }
     const pressUp = () => {
       const action = own?.();
@@ -1853,8 +1908,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     };
     // With a Take or an Out of this page still on its way, the press waits to see where it ends.
     if (holding(graphic)) return pressUp();
-    const turn = await afterPress(graphic, async (): Promise<PressDone | 'up' | { kept: Promise<string | null> }> => {
-      await Promise.all(lateWrites.get(graphic) ?? []);
+    /** The one cue the figure is in, or why it may not be counted now. Asked again after each wait. */
+    const target = (): ShowCue | PressDone | 'up' => {
       if (isUp(graphic)) return 'up';
       if (p.airKnown?.() === false) return refused(`This page has not read yet what is on air, so ${graphic} did not count.`);
       const [cue, other] = cues().filter((c) => p.graphicOf(c) === graphic);
@@ -1863,18 +1918,34 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const typed = typedRefused(s, cue, graphic);
       if (typed) return refused(typed);
       if (p.candidateFields(cue).includes(fieldKey)) return refused(`${fieldKey.toUpperCase()} shows a live candidate, so it comes from its source.`);
-      const doubt = doubtOf(p, graphic, cue.id, fieldKey);
-      if (doubt) {
-        doubts.delete(doubt);
+      if (markers.mayBeUp(graphic, cue.id)) return refused(`The last Take of ${cue.label} got no answer, so it may be on air. Take it again or take it out first.`);
+      return cue;
+    };
+    const turn = await afterPress(graphic, async (): Promise<PressDone | 'up' | { kept: Promise<string | null> }> => {
+      const late = lateWrites.get(graphic);
+      if (late?.size && !(await within(Promise.all(late), COUNT_WAIT_MS))) return refused('The press before this one is still being saved, so this one did not count.');
+      const first = target();
+      if (first === 'up' || 'outcome' in first) return first;
+      if (p.saveTyped) {
+        let saved = false;
+        const ended = await within(p.saveTyped(first.id).then((ok) => { saved = ok; }), COUNT_WAIT_MS);
+        if (!ended || !saved) return refused(`What is typed in ${first.label} is not saved, so this did not count.`);
+      }
+      // A Take pressed meanwhile aired the old figure: the point then goes on air after it.
+      const cue = target();
+      if (cue === 'up' || 'outcome' in cue) return cue;
+      if (inDoubt(p, graphic, cue.id, fieldKey)) {
+        cleared(graphic, cue.id, [fieldKey]);
         return refused(`The last press on air got no answer. The figure is now ${p.savedValues(cue.id)?.[fieldKey] ?? '0'}. Press again to count from it.`);
       }
-      const wrote = await (p.countInto?.(cue.id, fieldKey, delta, p.pressMin?.(graphic, fieldKey)) ?? { note: offAirNote(graphic) });
+      const wrote = p.countInto?.(cue.id, fieldKey, delta, p.pressMin?.(graphic, fieldKey)) ?? { note: offAirNote(graphic) };
       return 'note' in wrote ? { outcome: 'failed', note: wrote.note } : wrote;
     });
-    if (turn === 'up') return pressUp();
+    // A Take pressed since this one's turn began is still on its way: the press waits for it as a new one would.
+    if (turn === 'up') return holding(graphic) ? pressUp() : turns < 2 ? countNow(graphic, fieldKey, delta, own, limit, turns + 1) : refused(changedNote(graphic));
     if (!('kept' in turn)) return turn;
     const failure = await turn.kept;
-    return failure ? { outcome: 'failed', note: `The figure was not saved: ${failure}` } : { outcome: 'accepted' };
+    return { outcome: 'accepted', ...(failure ? { note: `Counted on this page, but not saved: ${failure}` } : {}) };
   };
 
   const next = async (sel: VerbSelection): Promise<PressDone> => {
@@ -2356,12 +2427,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Written once the press's own save has landed, outside the press order (`writeAfter`).
     const airCue = sel.airCue;
     if (unedited && airCue) {
-      const intoCue = () => {
-        const kept = unedited(unreplaced(graphic, adjusted, stamp));
+      const intoCue = (landed: Record<string, string>) => {
+        const kept = unedited(unreplaced(graphic, landed, stamp));
         if (Object.keys(kept).length > 0) p.writeLive(airCue.id, kept);
       };
-      if (went) writes(writeAfter(saved, intoCue));
-      doubted(p, outcome, { graphic, cueId: airCue.id, stamp, figures: adjusted, write: intoCue });
+      if (went) {
+        cleared(graphic, airCue.id, Object.keys(adjusted), stamp);
+        writes(writeAfter(saved, () => intoCue(adjusted)));
+      }
+      // Its shared figures were never queued, so only a press without any is known to have gone whole.
+      if (doubted(p, outcome, { graphic, cueId: airCue.id, stamp, figures: adjusted, write: intoCue }) && presses.length === 0) return { outcome: 'accepted' };
     }
     // ITS SHARED VALUES FOLLOW THE EVENT'S OUTCOME (fix-2617 R8a): went, they move; unknown (no
     // answer, so it may still commit), its relative presses are queued all the same, since each

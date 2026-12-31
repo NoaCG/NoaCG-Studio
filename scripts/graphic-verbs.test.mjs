@@ -5071,7 +5071,7 @@ test('a press a later landed press already replaced ends with no notice and owes
   r.setReplacedSince(true);
   const sent = r.verbs.send([[{ graphic: 'A', msg: { t: 'play' } }]], 'Take');
   r.sends.at(-1).answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true, aired: true }));
-  assert.deepEqual(await sent, { ok: false, note: 'A later press replaced it.', replaced: true });
+  assert.deepEqual(await sent, { ok: false, note: 'A later press replaced it.', replaced: true, mayHaveLanded: true });
   assert.ok(!r.debtCalls.some((c) => c[0] === 'failed'), 'nothing booked');
   // Through a verb that writes the note line: nothing is written.
   const notes = r.notes.length;
@@ -7303,7 +7303,7 @@ function countRig({ cues = [graphicCue('c1', 'Score', { home: '3' })], ...option
   r.page.showCues = () => cues;
   r.page.writeCue = (cueId, values) => { saved[cueId] = { ...saved[cueId], ...values }; };
   r.page.writeLive = r.page.writeCue;
-  r.page.countInto = async (cueId, field, delta) => {
+  r.page.countInto = (cueId, field, delta) => {
     saved[cueId] = { ...saved[cueId], [field]: String(Number(saved[cueId][field] ?? 0) + delta) };
     return { kept: Promise.resolve(null) };
   };
@@ -7331,12 +7331,14 @@ test('count off air says why it does not: several cues, no cue, not read yet, ty
   assert.match(await said(countRig({ candidates: { c1: ['home'] } })), /live candidate/);
   const typed = countRig({ typedAiring: ['Score'] });
   assert.match(await said(typed), /typed data/);
-  const full = countRig();
-  full.page.countInto = async () => ({ kept: Promise.resolve('the disk is full') });
-  assert.equal(await said(full), 'The figure was not saved: the disk is full');
   const draft = countRig();
-  draft.page.countInto = async () => ({ note: 'not saved first' });
-  assert.equal(await said(draft), 'not saved first');
+  draft.page.saveTyped = async () => false;
+  assert.match(await said(draft), /What is typed in C1 is not saved/);
+  assert.equal(draft.home(), '3');
+  const full = countRig();
+  const into = full.page.countInto;
+  full.page.countInto = (...args) => ({ ...into(...args), kept: Promise.resolve('the disk is full') });
+  assert.deepEqual(await full.verbs.count('Score', 'home', 1), { outcome: 'accepted', note: 'Counted on this page, but not saved: the disk is full' });
 });
 
 test('plus on air, Out, plus off air, each before the answer of the one before: two more (Q5)', async () => {
@@ -7445,4 +7447,122 @@ test('Take, then plus before the Take\'s answer: the plus follows it on air', as
   assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '4' });
   r.sends[1].answer.resolve({ ...noneLeft });
   assert.equal((await plus).outcome, 'accepted');
+});
+
+test('a Take pressed while the typed text is being saved airs the old figure, and the plus follows it on air', async () => {
+  const cue = graphicCue('c1', 'Score', { home: '3' });
+  const r = countRig({ cues: [cue] });
+  const typed = held();
+  r.page.saveTyped = () => typed.promise;
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  const take = r.verbs.press(cue, 'take', 'button');
+  await settle();
+  typed.resolve(true);
+  await settle();
+  assert.equal(r.home(), '3', 'not written under the Take');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await take;
+  await settle();
+  assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '4' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await plus).outcome, 'accepted');
+});
+
+test('after a Take with no answer nobody knows that it is off, so a plus does not count', async () => {
+  const cue = graphicCue('c1', 'Score', { home: '3' });
+  const r = countRig({ cues: [cue] });
+  const take = r.verbs.press(cue, 'take', 'button');
+  await settle();
+  r.sends[0].answer.reject(lost());
+  await take;
+  const plus = await r.verbs.count('Score', 'home', 1);
+  assert.match(plus.note, /The last Take of C1 got no answer/);
+  assert.equal(r.home(), '3');
+});
+
+test('a save that hangs does not hold the graphic: the plus gives up and says so', async () => {
+  const r = countRig();
+  r.page.saveTyped = () => new Promise(() => {});
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.timers.at(-1)();
+  assert.match((await plus).note, /is not saved, so this did not count/);
+  r.page.saveTyped = async () => true;
+  assert.equal((await r.verbs.count('Score', 'home', 1)).outcome, 'accepted');
+});
+
+/** Pluses on air whose answers are lost, and an Out that lands. */
+async function lostPluses(r, n) {
+  const rows = [];
+  for (let i = 0; i < n; i += 1) {
+    const plus = r.verbs.count('Score', 'home', 1);
+    await settle();
+    // Sent, as the fast road applies it here at the press.
+    const row = r.sends.at(-1).batches[0][0];
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, Score: { ...row.msg.data } } } }));
+    rows.push(row);
+    r.sends.at(-1).answer.reject(lost());
+    await plus;
+  }
+  return rows;
+}
+async function outLands(r) {
+  const out = outOf(r);
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await out;
+}
+
+test('several pluses with no answer ask once, and an older row heard after a newer one writes nothing', async () => {
+  const asks = countRig(scoreUp);
+  await lostPluses(asks, 2);
+  await outLands(asks);
+  assert.equal((await asks.verbs.count('Score', 'home', 1)).outcome, 'refused');
+  assert.equal((await asks.verbs.count('Score', 'home', 1)).outcome, 'accepted');
+
+  const late = countRig(scoreUp);
+  const [first, second] = await lostPluses(late, 2);
+  assert.deepEqual([first.msg.data.home, second.msg.data.home], ['4', '5']);
+  late.verbs.heard([second], () => true);
+  late.verbs.heard([first], () => true);
+  assert.equal(late.home(), '5');
+});
+
+test('a plus whose row was here before its answer was given up did land: it counts', async () => {
+  const r = countRig(scoreUp);
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.verbs.heard([r.sends[0].batches[0][0]], () => true);
+  r.setReplacedSince(true);
+  r.sends[0].answer.reject(lost());
+  assert.equal((await plus).outcome, 'accepted');
+  assert.equal(r.home(), '4');
+});
+
+test('the graphic\'s own action is asked again once the one before it is answered', async () => {
+  const goal = { event: 'goal', label: 'Goal', adjust: { home: 1 } };
+  const r = countRig(scoreUp);
+  let takes = true;
+  const one = r.verbs.count('Score', 'home', 1, () => (takes ? goal : null));
+  const two = r.verbs.count('Score', 'home', 1, () => (takes ? goal : null));
+  await settle();
+  assert.deepEqual(r.sends.map((x) => x.batches[0][0].msg.t), ['event']);
+  takes = false;
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await one;
+  await settle();
+  assert.deepEqual([r.sends[1].batches[0][0].msg.t, r.sends[1].batches[0][0].msg.data], ['update', { home: '5' }]);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await two).outcome, 'accepted');
+});
+
+test('a shared point given up at its limit says that it may not have counted', async () => {
+  const r = countRig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '3' } } });
+  r.page.pressBound = (_presses, limit) => new Promise((resolve) => limit.addEventListener('abort', () => resolve(false)));
+  const stop = new AbortController();
+  const plus = r.verbs.count('Score', 'home', 1, undefined, stop.signal);
+  await settle();
+  stop.abort();
+  assert.equal((await plus).outcome, 'unknown');
 });

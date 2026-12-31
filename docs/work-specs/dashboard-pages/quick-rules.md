@@ -3,7 +3,7 @@
 The rules of phase 2's first part in [the plan](spec.md): a score, a clock, a choice and a graphic's own actions as buttons of a page. High risk: it decides what a press
 moves on air. [The press rules](press-rules.md) stay for buttons that take a cue; these stand beside them, since a control that counts is no toggle.
 
-Agreed with the owner on 31 December 2026: figures also count while their graphic is off air (Q5), and a full page may be slower if it says so (Q9).
+Agreed with the owner on 31 December 2026: figures also count while their graphic is off air (Q5), and a full page may be slower if it says so (Q9). Q5 is the part with the most ways to go wrong, so it has its own tests.
 
 ## Where it lives
 
@@ -35,7 +35,10 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 
 - So plus is a goal with its animation where the graphic has one. The figure counts alone while the graphic cannot take the action (its goal animation still runs), while the page has not read where the
   graphic stands, and from one of its actions until the graphic has said where it went: an action that arrives where the graphic does not take it is dropped with its figure. A point is never lost to an animation.
-- When a shared figure's own action is refused or fails, the figure is counted by itself. One that got no answer has already queued its figure, so nothing is added.
+- When a shared figure's own action is refused or fails, the figure is counted by itself, and the status line ends with "Counted, without its animation." One that got no answer has already queued its figure, so nothing is added. While the
+  shared data is not read, the figure goes alone.
+- Whether the action goes is asked again once the action before it is answered, so two quick goals are never two actions where the graphic takes one.
+- Accepted: another computer that moves the graphic in the last second can make an action arrive where it is not taken, and a figure of a cue is dropped with it.
 - An action the graphic would not take where it stands is dim and a press says which one comes first, as the card does.
 - An option that is on already has a white frame, and a press of it does nothing. While the page waits for the graphic's answer no option is framed.
 - *Red* is never used here. A red button is a cue on air.
@@ -46,19 +49,19 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 - **Every finger counts.** Presses with two fingers, on one button or two, are two presses. The cue buttons go on holding one press at a time.
 - **What moves a figure by a step counts every press**, however quick: plus, minus, and an action with an `adjust`. Every other one leaves out the second half of a double click: a press made less than 0.4 s after the
   last one of the same control that was sent, without a word.
-- The down notes what the button is about: for a shared figure its place in the shared data, else the cue on air on the graphic, or that there is none. If that is another one at the up, nothing is sent and the button and the status line say
-  "<name> changed while you pressed, so nothing was sent." So a goal that goes to the shared data still counts when the scoreboard is taken off under the finger.
-- A control that somebody edited or pointed elsewhere under the finger is another button: the same sentence.
+- The down notes what the button is about: for a figure the place it is in, in the shared data or in a cue, else the cue on air on the graphic, or that there is none. If that is another one at the up, nothing is sent and the button and the status line say
+  "<name> changed while you pressed, so nothing was sent." So a point still counts when the scoreboard goes on or off, or somebody else counts, under the finger.
+- A button that somebody pointed elsewhere, or gave another step, under the finger is another button: the same sentence.
 - Enter and Space as on every button of the board (B4), and a held key counts once.
 
 ## Q4. What it says of the press
 
 - **Sending:** three small dots beside the figure or the name, from the press until the answer. The figure does not wait for it on this page: it moves as the card's does.
 - **Refused or failed:** the verb's own reason for 6 seconds, on the button and in the status line.
-- **No answer:** "?" until a later press of the control is answered, or the graphic's state is read again from the log after the press was given up. The figure is then the one that was read.
+- **No answer:** the last figure with "?" behind it, as "12 ?", until a later press of the control is answered, or the graphic's state is read again from the log after the press was given up. The figure is then the one that was read.
 - A press is one press: the sender may send it again under the same number until it lands, and nothing here ever presses again by itself.
 - Kept for each graphic and control, and for each option, so one button's error is never another's. Two buttons of one control say the same. A mark ends when another cue takes the graphic, as on the card.
-- What the page has not read is a dash, never 0. When the page does not hear the log now, the figure has a "?".
+- What the page has not read, or does not hear now, is a dash, never 0.
 
 ## Q5. Counting while the graphic is off air
 
@@ -66,15 +69,15 @@ A figure lives in one of two places, and the place decides.
 
 - **In the show's shared data** (the field is bound). The press goes to the same queue as on air (`pressBound`): plus one on that place, once, however often it is sent, and two people's presses both count.
   It asks neither what is on air nor what the figure is, so it also counts while the page is still reading them (the button shows a dash). If the graphic turns out to be on air, the server moves it there as it does today.
-  The queue is this page's memory: a press not yet taken is lost when the page closes, or after an hour without a connection, and the page says so, as it does today.
+  The queue is this page's memory. A press from a page of buttons that is not taken within ten seconds is given up and said, so it cannot count in a later game; one that was already on its way then says "?".
 - **In the graphic's cue.** The press changes the cue's saved figure, so its next Take shows it.
-  - Only when the page knows that the graphic is off, and only when exactly one cue in the show plays it. With several nobody can say whose score it is: the button is dim and says "Several cues use <graphic>. Take one, or connect the figure to Data."
+  - Only when the page knows that the graphic is off (after a Take with no answer it does not: "The last Take got no answer. Take it again or take it out first."), and only when exactly one cue in the show plays it. With several nobody can say whose score it is: the button is dim and says "Several cues use <graphic>. Take one, or connect the figure to Data."
   - It takes its turn after every press, Take and Out of this page on the graphic, and after the figures that those still write into the cue. Then it asks again what is on air. If the graphic is there by then, by a Take or
     because an Out failed, the press goes on air as `bump`.
-  - Text typed in the editor of that cue is saved first; if that save fails nothing is counted, and the button says so. The press then counts from the stored figure, not from a drawing, and writes that figure alone,
-    so ten presses at once are ten. The button moves when it is written, and a save that is refused is said.
+  - Text typed in the editor of that cue is saved first; if that save fails, or takes more than four seconds, nothing is counted, and the button says so. Then it asks once more what is on air, and counts at once from the stored figure, not from a drawing, and writes that figure alone,
+    so ten presses at once are ten. The button moves when it is written. A save that storage refuses later leaves the point on this page, and it says "Counted on this page, but not saved".
   - A press on air that got no answer leaves its figure in doubt. When its row is heard, the figure goes into the cue. Until then the first press off air sends nothing and says "The last press on air got no answer. The figure
-    is now 3. Press again to count from it." The next one counts.
+    is now 3. Press again to count from it." The next one counts, however many had no answer. A row that is heard for an older press never replaces a newer figure.
   - Two people who count at the same moment can lose one: the later save is merged as every cue edit is, so the whole cue text of one of them stands, and the page that lost says which cue. A Take that somebody else presses
     in the second before a save arrives airs the older figure. The way to be sure is the shared data. Accepted, since one person keeps most scores.
   - A practice run counts in the practice, and the cue keeps its own figure.
@@ -104,13 +107,14 @@ A figure lives in one of two places, and the place decides.
 1. The board knows that kinds exist which it does not know: grey, "Reload the page to use this button", nothing sent. In the version that first offers the dashboard, so no tab with a board is older.
 2. The presses and the list together. A page made here and opened on a tab from before it follows line 1.
 
-A show on air when it deploys: nothing is sent, and nothing changes on a page until somebody adds a quick button. Counting on the live card and with a panel's key stays as it is: off air it is refused there.
+A show on air when it deploys: nothing is sent, and nothing changes on a page until somebody adds a quick button. Counting on the live card and with a panel's key stays as it is: off air it is refused there. One thing gets better for them too: a plus, a goal or New game that got no answer, and whose row is heard later, now writes its figure into the cue.
 
 ## Q9. Speed
 
 - The aim stays under 40 ms from the press to its paint. Every quick button on the open page is worked out at each drawing of the board; those on other pages cost nothing until their page is opened.
-- Measured with 10, 20, up to 120 quick buttons, before landing. In Arrange, each further ten buttons on a page say how much longer a press then takes, from that measurement, and on what computer it was measured. Nothing
-  is ever refused for being the hundredth.
+- Measured with 10, 20, up to 120 quick buttons, before landing.
+- The page times its own presses, from the up to the next paint. When half of the last ones took more than 40 ms, Arrange says so with the figure: "A press on this page takes about 60 ms on this computer."
+  Nothing is ever refused for being the hundredth.
 
 ## Failure cases
 

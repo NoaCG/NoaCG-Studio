@@ -21,6 +21,8 @@ export interface QuickPart {
   name: string;
   /** What a press of it moves: a place in the shared data, or the cue on air there. Another one by the up sends nothing. */
   about: string | null;
+  /** What the button is set to besides its control: its step. Another one by the up sends nothing. */
+  set?: number;
   /** Every press of it counts, however quick. */
   counts: boolean;
   /** Why a press would do nothing, or null. */
@@ -58,12 +60,14 @@ export interface QuickPresses {
 
 export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const marks = storePart<Readonly<Record<string, QuickMark>>>({});
-  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null } | null>();
+  const held = new Map<number | string, { id: string; at: number; key: string; name: string; about: string | null; set?: number } | null>();
   /** When a press of a control that is no step was last sent. */
   const sentAt = new Map<string, number>();
-  /** Presses of a control still out, and whether one of those since the last quiet moment got no answer. */
+  /** Presses of a control still out, and the newest of them that got no answer, until a later one does. */
   const out = new Map<string, number>();
-  const doubt = new Set<string>();
+  const doubt = new Map<string, number>();
+  const sure = new Map<string, number>();
+  let count = 0;
   const timers = new Map<string, unknown>();
   let ended = false;
 
@@ -72,7 +76,13 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     io.clearTimeout(timers.get(key));
     timers.delete(key);
     marks.set(({ [key]: _was, ...others }) => (next ? { ...others, [key]: next } : others));
-    if (ms !== undefined) timers.set(key, io.setTimeout(() => mark(key, null), ms));
+    if (ms !== undefined) timers.set(key, io.setTimeout(() => over(key, next), ms));
+  };
+  /** A mark's time is over: a refusal gives way to the question that stood before it. */
+  const over = (key: string, was: QuickMark | null) => {
+    if (was?.state === 'said' && doubt.has(key)) return mark(key, { state: 'unknown', about: was.about }, UNCONFIRMED_MS);
+    doubt.delete(key);
+    mark(key, null);
   };
   const say = (part: Pick<QuickPart, 'key' | 'about'>, note: string) => {
     // A refusal takes no "sending" away from a press that is still out.
@@ -82,6 +92,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
 
   const run = async (part: QuickPart) => {
     const { key, about } = part;
+    const n = (count += 1);
     if (!part.counts) sentAt.set(key, io.now());
     out.set(key, (out.get(key) ?? 0) + 1);
     mark(key, { state: 'sending', about });
@@ -94,28 +105,29 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     const left = (out.get(key) ?? 1) - 1;
     out.set(key, left);
     const { outcome, note } = done;
-    if (outcome === 'unknown') doubt.add(key);
+    if (outcome === 'accepted') sure.set(key, Math.max(n, sure.get(key) ?? 0));
+    if (outcome === 'unknown') doubt.set(key, Math.max(n, doubt.get(key) ?? 0));
+    if ((doubt.get(key) ?? 0) < (sure.get(key) ?? 0)) doubt.delete(key);
+    if (note) io.note(note);
     // A press that was refused is said even when a later one of the control went.
     if (outcome === 'refused' || outcome === 'failed') {
-      if (note) io.note(note);
       return mark(key, { state: 'said', about, note: note || 'Not sent' }, SAID_MS);
     }
-    if (left > 0) return;
-    // Nothing of a press lands later than this: what the page then reads is the figure.
-    if (doubt.delete(key)) mark(key, { state: 'unknown', about }, UNCONFIRMED_MS);
-    else if (marks.get()[key]?.state !== 'said') mark(key, null);
+    if (left > 0 || marks.get()[key]?.state === 'said') return;
+    if (doubt.has(key)) mark(key, { state: 'unknown', about }, UNCONFIRMED_MS);
+    else mark(key, null);
   };
 
   const down: QuickPresses['down'] = (id, at, by = 0) => {
     const part = io.part(id);
-    held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about });
+    held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set });
   };
   const up: QuickPresses['up'] = (id, by = 0) => {
     const h = held.get(by);
     held.delete(by);
     if (!h || h.id !== id) return;
     const part = io.part(id);
-    if (!part || part.key !== h.key || part.about !== h.about) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
+    if (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
     if (part.refused) return say(part, part.refused);
     if (!part.counts && h.at - (sentAt.get(part.key) ?? -Infinity) < TAKE_BOUNCE_MS) return;
     void run(part);

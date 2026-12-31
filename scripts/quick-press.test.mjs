@@ -135,3 +135,30 @@ test('a board that is gone says nothing of a late answer', async () => {
   await b.answer(0, { outcome: 'refused', note: 'late' });
   assert.equal(b.timers.size, 0);
 });
+
+test('an unanswered press stays a question after a refusal, and ends with a later press that went', async () => {
+  const b = board({ plus: { counts: true, set: 1 } });
+  b.click('plus');
+  b.click('plus');
+  await b.answer(1);
+  await b.answer(0, { outcome: 'unknown' });
+  assert.equal(b.mark('plus'), undefined, 'a later one went already');
+  b.click('plus');
+  await b.answer(2, { outcome: 'unknown' });
+  b.click('plus');
+  await b.answer(3, { outcome: 'refused', note: 'no' });
+  b.wait(SAID_MS);
+  assert.equal(b.mark('plus').state, 'unknown');
+  b.click('plus');
+  await b.answer(4, { outcome: 'accepted', note: 'Counted, without its animation.' });
+  assert.equal(b.mark('plus'), undefined);
+  assert.equal(b.notes.at(-1), 'Counted, without its animation.');
+});
+
+test('another step under the finger is another button', () => {
+  const b = board({ plus: { counts: true, set: 1 } });
+  b.presses.down('plus', b.now);
+  b.parts.plus = { counts: true, set: 3 };
+  b.presses.up('plus');
+  assert.equal(b.sent.length, 0);
+});
