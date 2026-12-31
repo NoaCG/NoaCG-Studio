@@ -161,7 +161,7 @@ export interface PlayoutSettings {
    *  output goes to, and the browser source's name when it is not `NoaCG <output slug>`. Absent =
    *  OBS is not set up. Pairing saves it with OBS's program scene once OBS answers. */
   obs?: { scene: string; source?: string };
-  /** "OBS via Bridge" is switched off in the Playout panel: the production output's OBS row is neither drawn
+  /** "OBS" under NoaCG Bridge is switched off in the Playout panel: the production output's OBS row is neither drawn
    *  nor read. Kept beside `obs`, whose scene the rundown's cues still need, and which others replace whole. */
   obsOutputOff?: boolean;
   /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,

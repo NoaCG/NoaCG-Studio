@@ -5,6 +5,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
  *  different CSS offset cannot make the decision and the drawing disagree. */
 const MARGIN = 8;
 
+/** Escape presses a menu has answered. */
+const escaped = new WeakSet<Event>();
+
 /**
  * THE BOX THE MENU MUST FIT INSIDE — the viewport, tightened by every ancestor that would clip
  * it. A `.lib-menu` is `position: absolute` inside its host, so a SCROLLING ancestor cuts it off
@@ -170,8 +173,12 @@ export default function LibMenu({
       // Escape belongs to the topmost surface, so a dialog over the menu answers it first. The menu
       // marks it handled, so nothing under it (the rundown's Escape, which clears a selection) takes
       // the same press as well.
+      // A menu open inside this one (an info tip in the Playout panel) is above it: the first Escape is
+      // that one's, whichever of the two hears it first.
+      if (escaped.has(e) || menuRef.current?.querySelector('[data-placement]')) return;
       if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) {
         e.preventDefault();
+        escaped.add(e);
         onClose();
       }
     };

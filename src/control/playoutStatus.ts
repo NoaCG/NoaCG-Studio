@@ -82,7 +82,7 @@ export interface StatusFacts {
   started: boolean;
   /** A publish (first or changes) is running now. */
   publishing?: boolean;
-  /** CasparCG via Bridge is switched on for this production. */
+  /** CasparCG is switched on for this production. */
   casparOn?: boolean;
   /** NoaCG Bridge as the page last heard it; null when CasparCG is off or nothing is set up. */
   bridge: { state: PlayoutState | 'pending'; detail: string; version?: string } | null;

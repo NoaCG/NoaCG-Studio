@@ -376,7 +376,7 @@ import { saveAsRun } from './saveAsRun';
 import type { AsRunNames } from '../../control/asRun';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
-import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
+import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, ObsScenesSection, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
 import Phone, { type PhoneRow } from './Phone';
 import PhoneWaiting, { WAIT_CHANGED } from './PhoneWaiting';
@@ -1123,7 +1123,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [normalizeOpen, setNormalizeOpen] = useState(false);
   const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
-  /** Draws the page again for the OBS via Bridge switch; the Bridge's polls do not start over for it. */
+  /** Draws the page again for the Bridge's OBS switch; the Bridge's polls do not start over for it. */
   const [, setObsOutputRev] = useState(0);
   const [obsOutputBusy, setObsOutputBusy] = useState(false);
   const [vmixMediaRev, setVmixMediaRev] = useState(vmixMediaFolderRevision);
@@ -7864,20 +7864,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
                 stepsOpen={toObs}
               />
             )}
-            <BridgeSection
-              vmixOn={vmixOn}
-              casparOn={casparFacts.on}
-              obsOutput={obsSetUp(playoutSettings) ? { on: !playoutSettings.obsOutputOff, busy: obsOutputBusy, onToggle: setObsOutput } : undefined}
+            <ObsScenesSection
+              on={!!show.obsScenes}
+              loaded={show.obsScenes ? loadedScenes(livePresence.peers, scenePresence) : 0}
               locked={casparFacts.locked}
-              onVmix={on => void setVmix(on)}
-              onCaspar={on => void setCaspar(on)}
-              obsScenesOn={!!show.obsScenes}
-              obsScenesLoaded={show.obsScenes ? loadedScenes(livePresence.peers, scenePresence) : 0}
-              onObsScenes={on => void setObsScenes(on)}
-              onSettings={playoutSystemOn ? () => {
-                setStatusOpen(false);
-                setPlayoutSettingsOpen(true);
-              } : undefined}
+              alone={obsSceneList.length > 0}
+              onToggle={on => void setObsScenes(on)}
             >
               {scenePanel && (
                 <ObsSceneRows
@@ -7894,6 +7886,19 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
                   }}
                 />
               )}
+            </ObsScenesSection>
+            <BridgeSection
+              vmixOn={vmixOn}
+              casparOn={casparFacts.on}
+              obsOutput={obsSetUp(playoutSettings) ? { on: !playoutSettings.obsOutputOff, busy: obsOutputBusy, onToggle: setObsOutput } : undefined}
+              locked={casparFacts.locked}
+              onVmix={on => void setVmix(on)}
+              onCaspar={on => void setCaspar(on)}
+              onSettings={playoutSystemOn ? () => {
+                setStatusOpen(false);
+                setPlayoutSettingsOpen(true);
+              } : undefined}
+            >
               <VmixRows
                 key={String(vmixOn && !slotBusy)}
                 on={vmixOn}
@@ -7936,19 +7941,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             </DueActions>
             </PanelBoundary>
           </PlayoutStatusControl>
-          <span className="pd-action-slot" data-testid="playout-action-slot">
-            {headerAction && (
-              <button
-                className={headerAction.primary ? 'primary' : 'pd-action-due'}
-                onClick={headerAction.run}
-                disabled={busy || flowBusy || slotBusy || headerAction.unavailable}
-                title={headerAction.title}
-                data-testid={headerAction.testId}
-              >
-                {headerAction.label}
-              </button>
-            )}
-          </span>
+          {/* Before the action slot: an empty slot keeps its width, which left the ⋯ alone in mid-header. */}
           {started && inStudio && backendConfigured && authStatus === 'signed-in' && (
             <StopPublishing
               show={show}
@@ -7968,6 +7961,19 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
               }}
             />
           )}
+          <span className="pd-action-slot" data-testid="playout-action-slot">
+            {headerAction && (
+              <button
+                className={headerAction.primary ? 'primary' : 'pd-action-due'}
+                onClick={headerAction.run}
+                disabled={busy || flowBusy || slotBusy || headerAction.unavailable}
+                title={headerAction.title}
+                data-testid={headerAction.testId}
+              >
+                {headerAction.label}
+              </button>
+            )}
+          </span>
         </>
       }
       liveLayers={liveLayers}

@@ -304,7 +304,7 @@ function adviceOf(issue: ReadyIssue): string {
     return `${issue.g ?? 'A graphic'} threw an error while loading${issue.d ? `: ${issue.d}` : ''}. It will not play on this output. Fix it in the editor and publish again.`;
   }
   if (issue.k === 'scene') {
-    return `This link names no OBS scene of the production${issue.d ? ` (${issue.d})` : ''}, so it shows nothing. Copy the scene's link again from its folder's menu, with OBS scenes on.`;
+    return `This link names no OBS scene of the production${issue.d ? ` (${issue.d})` : ''}, so it shows nothing. Copy the scene's link again from its folder's menu, with “One link per OBS scene” on.`;
   }
   return `${issue.g ?? 'A graphic'} did not answer its check. Reload this output.`;
 }
