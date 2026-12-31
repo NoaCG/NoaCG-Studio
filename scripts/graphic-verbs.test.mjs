@@ -7837,6 +7837,28 @@ test('Update all after a plus that was still out: a figure the two rows shared i
   await plus;
   assert.deepEqual(await press, { outcome: 'refused', note: 'The text changed while this waited. Press again.' });
   assert.equal(r.sends.length, 1);
+  // Also on a graphic of the list that nothing would be sent of.
+  const board = listRig();
+  const far = board.verbs.bump(board.on('Board'), 'votes', 1);
+  await settle();
+  board.choose(EVEN);
+  const [strap, beside] = [board.asked({ name: 'South' })[0], { ...board.asked({})[1], same: ['votes'] }];
+  const both = board.verbs.updateTexts([strap], [beside]);
+  await settle();
+  assert.equal(board.sends.length, 1, 'it waits for the plus there');
+  board.sends[0].answer.resolve({ ...noneLeft });
+  await far;
+  assert.equal((await both).outcome, 'refused');
+  assert.equal(board.sends.length, 1);
+  // Nothing of it goes, and one that shows another cue by now is no matter.
+  for (const at of [beside, { ...beside, cueId: 'c9' }]) {
+    const calm = listRig({ holds: [EVEN, EVEN] });
+    const only = calm.verbs.updateTexts([strap], [at]);
+    await settle();
+    assert.deepEqual(calm.sentData(0), [['Strap', 'update', { name: 'South' }]]);
+    calm.sends[0].answer.resolve({ ...noneLeft });
+    assert.equal((await only).outcome, 'accepted');
+  }
   // The same row, counted on air and in its cue: nothing is mixed, so the text goes.
   const own = listRig();
   own.saved.c1 = own.saved.c2 = { name: 'Nord', votes: '40' };

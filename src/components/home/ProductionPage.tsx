@@ -7383,7 +7383,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const updateList = async (b: DashboardButton): Promise<PressDone> => {
     const now = listState(...listNow.current(b), airKnown.current, listChoices.get(b.id));
     const question = listAsk.press(b.id, now);
-    return question ? { outcome: 'refused', note: question, asks: true } : verbs.updateTexts(now.waits);
+    return question ? { outcome: 'refused', note: question, asks: true } : verbs.updateTexts(now.waits, now.beside);
   };
   listNow.current = listFacts;
   const lists: BoardLists = {
