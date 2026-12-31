@@ -19,6 +19,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
 - What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
+- Choose how far a new graphic may go, under Style beside the message: Normal, Extra, or Over the top for look and movement that go far on purpose. What you write yourself counts more.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works, a line above the message says for how long, and which graphic it changed last.
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.

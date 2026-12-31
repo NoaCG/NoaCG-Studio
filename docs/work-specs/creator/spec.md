@@ -50,8 +50,8 @@ by somebody else may not run on a person's Claude plan, so what is said about it
 - A project folder from somebody else starts nothing: its settings for an agent are left out, or the person
   is asked first.
 - The window is simple: a chat and a canvas. Beside the message the person can choose how strong new
-  work should be. Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static,
-  Essential, Alive, Cinematic. The choice only guides the agent, and Auto leaves it to the agent.
+  work should be, in look and movement together: Normal, Extra or Over the top. The choice only guides
+  the agent, Normal leaves it to the agent, and what the person writes counts more.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
 - Add to Studio is one clear action with a summary first. It adds exactly what the summary showed, never
   duplicates by itself, and never updates a graphic in a published production. New graphics can be added to
@@ -131,7 +131,7 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 
 - Chat, canvas, Controls, selecting an element, a text and typeface edit by hand, undo and redo of
   the whole project across a restart, with large media and with files changed by someone else.
-- The chosen look and motion reach the agent with the message and stay with the project.
+- The chosen style reaches the agent with the message and stays with the project.
 - A narrow request changes nothing else. A permission question is shown as waiting, not as done.
 - NoaCG calls inside the project go ahead without a question for all three agents, in the form each
   one reports them. The same calls on another place, another server, `save` and `pack` are asked.
@@ -372,7 +372,7 @@ window, and checked only with a stand-in agent:
 Not tried with real agents or a real computer: how the graphics look in Studio, the import of a package
 there, Stop in the middle of making a graphic, whether the message that an agent is done is seen, an
 agent's own sign-in to its end and Transcribe, a drawing or a spreadsheet with Codex and Antigravity,
-dragging files in, the motion of the Cinematic look, several parts pointed at in one message, a used-up
+dragging files in, whether an agent keeps a small change small while a style is on, several parts pointed at in one message, a used-up
 plan limit, a clean computer and macOS. The owner's own walk is also still to come.
 
 For the phases after it:
