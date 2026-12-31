@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { CONTROL_GONE, GRAPHIC_GONE, quickPart, quickState } = await import('../src/control/quickButton.ts');
+const { CONTROL_GONE, GRAPHIC_GONE, ownAction, quickPart, quickState } = await import('../src/control/quickButton.ts');
 
 const goal = { event: 'goal', label: 'Goal', section: '', order: 1, adjust: { f1: 1 } };
 const start = { event: 'start', label: 'Start clock', section: '', order: 2 };
@@ -46,16 +46,17 @@ test('a figure nobody can say is a dash and says why it does not count; a shared
   assert.deepEqual(dash({ ...shared, shared: {} }), ['0', null]);
 });
 
-test('plus is the graphic\'s own action only where it would go now, and by the button\'s own step', async () => {
-  assert.deepEqual(await pressed(graphic(), SCORE, 1), [{ is: 'count', field: 'f1', delta: 1, own: goal }]);
-  assert.deepEqual(await pressed(graphic(), SCORE, -1), [{ is: 'count', field: 'f1', delta: -1, own: null }]);
-  assert.deepEqual(await pressed(graphic(), { ...SCORE, by: 3 }, 1), [{ is: 'count', field: 'f1', delta: 3, own: null }]);
-  for (const over of [{ legal: () => false }, { settled: false }, { live: null }]) assert.equal((await pressed(graphic(over), SCORE, 1))[0].own, null);
+test('a half presses its figure by the button\'s own step', async () => {
+  assert.deepEqual(await pressed(graphic(), SCORE, 1), [{ is: 'count', field: 'f1', delta: 1 }]);
+  assert.deepEqual(await pressed(graphic(), { ...SCORE, by: 3 }, -1), [{ is: 'count', field: 'f1', delta: -3 }]);
 });
 
-test('a shared figure that is not read counts by itself', async () => {
-  assert.equal((await pressed(graphic({ bound: { f1: 'match.home' }, shared: null }), SCORE, 1))[0].own, null);
-  assert.equal((await pressed(graphic({ bound: { f1: 'match.home' } }), SCORE, 1))[0].own, goal);
+test('plus is the graphic\'s own action only for exactly that step, and where it would go now', () => {
+  assert.equal(ownAction(graphic(), 'f1', 1), goal);
+  for (const delta of [-1, 3]) assert.equal(ownAction(graphic(), 'f1', delta), null);
+  for (const over of [{ legal: () => false }, { settled: false }, { live: null }]) assert.equal(ownAction(graphic(over), 'f1', 1), null);
+  assert.equal(ownAction(graphic({ bound: { f1: 'match.home' }, shared: null }), 'f1', 1), null, 'its action would wait for the shared data');
+  assert.equal(ownAction(graphic({ bound: { f1: 'match.home' } }), 'f1', 1), goal);
 });
 
 test('an action, an option and Next go only on air, and an option that is on does nothing', async () => {

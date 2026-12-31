@@ -3,7 +3,7 @@
 The rules of phase 2's first part in [the plan](spec.md): a score, a clock, a choice and a graphic's own actions as buttons of a page. High risk: it decides what a press
 moves on air. [The press rules](press-rules.md) stay for buttons that take a cue; these stand beside them, since a control that counts is no toggle.
 
-Agreed with the owner on 31 December 2026: figures also count while their graphic is off air (Q5), and a full page may be slower if it says so (Q9). Q5 is the part with the most ways to go wrong, so it has its own tests.
+Agreed with the owner on 31 December 2026: figures also count while their graphic is off air (Q5), and a very full page may be slower (Q9). Q5 is the part with the most ways to go wrong, so it has its own tests.
 
 ## Where it lives
 
@@ -113,7 +113,7 @@ A show on air when it deploys: nothing is sent, and nothing changes on a page un
 
 - The aim stays under 40 ms from the press to its paint. Every quick button on the open page is worked out at each drawing of the board; those on other pages cost nothing until their page is opened.
 - Measured with 10, 20, up to 120 quick buttons, before landing.
-- The page times its own presses, from the up to the next paint. When half of the last ones took more than 40 ms, Arrange says so with the figure: "A press on this page takes about 60 ms on this computer."
+- A very full page may take longer. It never refuses a button and gives no warning about speed (the owner, 31 December 2026).
   Nothing is ever refused for being the hundredth.
 
 ## Failure cases

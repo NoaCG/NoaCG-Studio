@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { takeBar } from '../save/StorageAlertNotice';
 import { clearedStore } from '../../control/fieldTable';
 import { endPractice, routeHash, startPractice, useRouter, type ProductionSub } from '../../app/router';
@@ -421,6 +422,8 @@ import { createAirWait } from '../../control/airWait';
 import { airQuestion, createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type AirAsk, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
+import { quickControls } from '../../control/quickControls';
+import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -450,7 +453,7 @@ import { usePageTitle } from '../../app/pageTitle';
 import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { allOutTargets } from '../../control/allOut';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
-import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
+import { declaredForeign, graphicControls, panelGraphic, runCapability, type PressDone, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import StopPublishing from './StopPublishing';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { teamShowsStatus } from '../../model/teamShows';
@@ -898,6 +901,8 @@ const PLACE_UNSENT = '@place';
 const PUBLISH_MEASURE_CAP_MS = 8_000;
 const looksOf = (air: AirPart) => air.looks ?? NO_LOOKS;
 const logosOf = (air: AirPart) => air.logos;
+/** A point from a page of buttons that the shared data has not taken by then is given up (quick-rules.md Q5). */
+const POINT_LIMIT_MS = 10_000;
 const NO_TYPED_AIR: NonNullable<AirPart['typedAired']> = {};
 /** No Presence: PREVIEW asks no output whether it reads typed data. */
 const NO_PRESENCE = { showId: null, status: 'joined', peers: [] } as const;
@@ -1311,6 +1316,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const markWaits = useMemo(() => createMarkWaits({ setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }), []);
   useEffect(() => () => markWaits.dispose(), [markWaits]);
   const waitingMarks = useStorePart(markWaits.part);
+  /** The newest drawing's facts of a graphic's own controls, for a press that waited. */
+  const quickNow = useRef<(poolId: string) => QuickGraphic | undefined>(() => undefined);
   /** What the WIRE said was live when this page resolved the production - null until it seeded,
    *  and never written by anything this operator does. The boot recovery below is keyed on it. */
   const bootLive = usePacedPart(session.air, bootLiveOf);
@@ -5784,6 +5791,33 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       else practice.pressed(cueId, values);
     },
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
+    showCues: () => cuesRef.current,
+    airKnown: () => airKnown.current,
+    saveTyped: async (cueId) => (await flushDraft()) || session.draft.get()?.cueId !== cueId,
+    countInto: (cueId, field, delta, min) => {
+      const cue = cuesRef.current.find((c) => c.id === cueId);
+      if (!cue) return { note: 'The cue is no longer in this production.' };
+      const from = practised === null ? storedCue(cue) : cue;
+      const values = { [field]: adjustedValue(from.values[field] ?? '0', delta, min) };
+      clearedCues.wrote(cueId, [field]);
+      let kept: Promise<string | null> = Promise.resolve(null);
+      if (practised !== null) flushSync(() => practice.pressed(cueId, values));
+      else {
+        if (!canAuthorAccount()) return { note: 'Editing is paused on this page, so nothing was counted.' };
+        let error: string | null = null;
+        // Drawn at once: the next press and a Take read the cue as this page draws it.
+        flushSync(() => {
+          phoneWrote.current = phone;
+          history.cuePress(cueId, values, () => {
+            const written = keptWrite(() => updateShowCueChecked(id, cueId, { values }));
+            ({ kept, error } = written);
+            if (!error) setShows(written.shows);
+          });
+        });
+        if (error) return { note: `Nothing was counted: ${error}` };
+      }
+      return { kept };
+    },
     unsavedValues: (cueId) => {
       const draft = session.draft.get();
       return draft?.cueId === cueId ? draft.values : undefined;
@@ -7184,6 +7218,62 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       missed: folderMissed(members),
     };
   };
+  /** A graphic's own controls as buttons of a page (control/quickButton.ts), by its pool id: worked out once a render. */
+  const quickThisRender = new Map<string, QuickGraphic | undefined>();
+  const quickGraphic = (poolId: string): QuickGraphic | undefined => {
+    if (quickThisRender.has(poolId)) return quickThisRender.get(poolId);
+    const name = graphicByPoolId.get(poolId)?.name;
+    const m = name === undefined ? undefined : poolMachines.get(name);
+    const read = (graphic: string, machine: PoolMachine): QuickGraphic => {
+      const live = session.air.get().liveCue[graphic] ?? null;
+      const sel = liveSelection(graphic, cues, session.air.get().liveCue);
+      const own = cuesOf(graphic);
+      const cue = live ? sel.airCue : own.length === 1 ? own[0] : null;
+      const state = machineStates[graphic] ?? null;
+      const typed = !!cue?.typed || (!!live && graphic in typedAired);
+      const values = typed ? null : live ? (airedData[graphic] ?? null) : cue && takeValuesOf(cue, cue.values);
+      const numbers = liveNumbersOf(machine.descriptors, machine.buttons);
+      const g = liveControlsOf(graphic, sel);
+      const next = !!machine.resetTo && canAdvance(machine.js, { groups: machine.resetTo });
+      const candidate = [...(cue ? candidateFields(cue) : []), ...(verbPage.current?.airedCandidateFields(graphic) ?? [])];
+      return {
+        name: graphic,
+        list: quickControls({ ...g, numbers }, { fields: machine.descriptors, buttons: machine.buttons, values, next }),
+        buttons: machine.buttons,
+        live,
+        known: airKnown.current,
+        held: !!sel.airCue,
+        typed,
+        cue: cue?.id ?? live,
+        cues: own.length,
+        values,
+        bound: boundFields(graphic),
+        shared: !hostedSlug || treeRead ? boundNow(graphic) : null,
+        fixed: (field) => candidate.includes(field),
+        legal: g.legal,
+        showing: g.showing,
+        first: (event) => waitsFor(graphic, event, g.arranged),
+        settled: !!state && !markWaits.part.get().has(graphic),
+        advances: canAdvance(machine.js, state),
+      };
+    };
+    const quick = name !== undefined && m ? read(name, m) : undefined;
+    quickThisRender.set(poolId, quick);
+    return quick;
+  };
+  quickNow.current = quickGraphic;
+  const runQuick = (poolId: string, what: QuickRun): Promise<PressDone> => {
+    const graphic = graphicByPoolId.get(poolId)?.name;
+    if (graphic === undefined) return Promise.resolve({ outcome: 'refused', note: GRAPHIC_GONE });
+    if (what.is === 'count') return verbs.count(graphic, what.field, what.delta, () => ownAction(quickNow.current(poolId), what.field, what.delta), AbortSignal.timeout(POINT_LIMIT_MS));
+    const sel = liveSelection(graphic, cuesRef.current, session.air.get().liveCue);
+    return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button);
+  };
+  /** Every graphic of the show that has a control to offer, for Arrange. */
+  const quickOffers = () => show.graphics.flatMap((g) => {
+    const quick = quickGraphic(g.id);
+    return quick?.list.length ? [{ id: g.id, name: g.name, list: quick.list }] : [];
+  });
   /** A Take of our sample name asks first, as a pin's does. */
   const askBoard = (cueId: string, at: number) => {
     const folder = folders.find((f) => f.id === cueId);
@@ -7266,6 +7356,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         facts={boardFacts}
         ask={askBoard}
         send={pressBoard}
+        quick={quickGraphic}
+        runQuick={runQuick}
+        quickOffers={quickOffers}
         note={setNote}
         edit={editDashboard}
         colorOf={boardColor}

@@ -449,9 +449,9 @@ Phase 2's searchable lists with *Update all* come right after step 1: an electio
 Also decided:
 
 - Figures count while their graphic is off air.
-- A page may be slower than 40 ms when it is very full. It says so with the time its presses take on that computer, and never refuses a button.
+- A page may be slower than 40 ms when it is very full. It never refuses a button, and it gives no warning about speed, by count or by measured time.
 - A cue made for a button is seen in the rundown. Nothing is hidden by itself.
-- *Shy*, as in After Effects: a mark that the operator puts on any cue, and one switch at the top of the rundown that hides the marked ones and shows them again. The mark is the show's and is saved; the switch is each person's own and
+- *Shy*, as in After Effects: a mark on any cue, and one switch at the top of the rundown that hides the marked ones and shows them again. Both the mark and the switch are each person's own, so nobody can hide a cue from somebody else. Hiding
   sends nothing. A shy cue shows while it is on air, on its way there or owes an Out. Hiding changes nothing that happens: Next, TAKE's step and timed ends take a hidden cue as they would a shown one, and one that is next is shown.
   Search finds it. A folder whose cues are all hidden stays as its own row. The switch says how many are hidden. The exact rules come with step 2.
 - The first full pages for testing are an election night, then ice hockey.
@@ -463,7 +463,7 @@ Two outside readings of the plan, the same day, both agreed with corrections. Ea
 - **Ask first is the one-second hold** that the phone page has, not a second press, and it belongs to the command: a shortcut, a panel key or another button of the same cue cannot go around it. Out is never held.
 - **A press goes only to what the button was when the finger went down:** what it points at, its option and its step.
 - **Points do not wait for hours.** One that is not taken within ten seconds is given up and said, so an old point cannot reach the next game.
-- **Shy is each person's own view,** with "12 hidden · Show" where the cues were. A cue that is live, armed, not confirmed or owes an Out shows always. Whether folding a folder is already enough is looked at first.
+- **Shy says what it hides,** with "12 hidden · Show" where the cues were. A cue that is live, armed, not confirmed or owes an Out shows always. Whether folding a folder is already enough is looked at first.
 - **Companion:** a label that changes by itself is no other button; a page says which computer's Companion it reaches; nobody is asked to turn on Companion's open picture port.
 
 Later candidates, not decided: the last five points with a correction; a page locked for one helper; changing a name from its button; "when this ends, also do that"; the shortcut on its button; holding

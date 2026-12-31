@@ -68,7 +68,7 @@ const READING = 'Checking what is on air.';
 
 /** What a press of one part of a button is, for the page to send. */
 export type QuickRun =
-  | { is: 'count'; field: string; delta: number; own: ControlButton | null }
+  | { is: 'count'; field: string; delta: number }
   | { is: 'event'; button: ControlButton }
   | { is: 'next' };
 
@@ -111,6 +111,14 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
   return { kind: 'button', name: c.name, graphic: c.of ? `${g.name}, ${c.of}` : g.name, word, refused, on };
 }
 
+/** The graphic's own action for this step of a figure, where the graphic would take it now (Q2): else the figure
+ *  counts alone. A shared figure that is not read does too, since its action would wait for the reading. */
+export function ownAction(g: QuickGraphic | undefined, field: string, delta: number): ControlButton | null {
+  if (!g?.live || !g.settled || (g.bound[field] && !g.shared)) return null;
+  const action = stepAction(g.buttons, field, delta);
+  return action && g.legal(action.event) ? action : null;
+}
+
 /** The part of a button that `half` names: minus or plus of a figure, else the whole. Null where it is not there. */
 export function quickPart(g: QuickGraphic | undefined, b: ButtonPoint, half: -1 | 1 | 0, run: (what: QuickRun) => Promise<PressDone>): QuickPart {
   const s = quickState(g, b);
@@ -124,9 +132,7 @@ export function quickPart(g: QuickGraphic | undefined, b: ButtonPoint, half: -1 
   if (c.kind === 'figure') {
     const step = stepOfButton(b.by);
     const field = c.field.key;
-    // A shared figure that is not read counts by itself, since its action would wait for the reading.
-    const action = g.live && g.settled && (!path || g.shared) ? stepAction(g.buttons, field, half * step) : null;
-    return { ...common, set: step, counts: true, run: () => run({ is: 'count', field, delta: half * step, own: action && g.legal(action.event) ? action : null }) };
+    return { ...common, set: step, counts: true, run: () => run({ is: 'count', field, delta: half * step }) };
   }
   if (c.kind === 'next') return { ...common, counts: false, run: () => run({ is: 'next' }) };
   // An option that is on already: the press is taken and does nothing, as on the card.
