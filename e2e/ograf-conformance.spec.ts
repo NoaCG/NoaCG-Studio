@@ -1280,6 +1280,7 @@ test('a graphic that assigns its lifecycle to window plays like one that declare
       assigned: spliceAnimData(base.js, data)!.replace(/^function (update|play|stop|next)\(/gm, 'window.$1 = function ('),
       wrapped: `(function () {\n${base.js}\nwindow.play = play; window['stop'] = stop; window.update = update;\n})();`,
       declared: base.js,
+      both: `${base.js}\nif (false) { window.play = play; }`,
     };
     return Promise.all(Object.entries(scripts).map(async ([name, js]) =>
       [name, await (await buildGraphicPackage({ ...base, name, js })).generateAsync({ type: 'base64' })] as const));
@@ -1321,7 +1322,59 @@ test('a graphic that assigns its lifecycle to window plays like one that declare
   expect(beats.declared).toMatchObject({ load: { statusCode: 200 }, on: true, shows: 'Typed Name', off: false, again: true, gone: false });
   expect(beats.assigned).toEqual(beats.declared);
   expect(beats.wrapped).toEqual(beats.declared);
+  expect(beats.both).toEqual(beats.declared);
   expect(errors).toEqual([]);
+});
+
+test('a graphic with its lifecycle on window walks its steps, and one that lacks a function is refused at load (#5279)', async ({ page }) => {
+  await page.goto('/app');
+  const packages = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const base = variantById('lt01')!.create({} as never);
+    const one = (name: string) => `window.${name} = function () { noacgSeen('${name}'); };`;
+    const head = `var noacgSeen = function (what) { document.getElementById('f0').textContent += what + ' '; };`;
+    const pages = {
+      steps: [`${head} window.update = function () {}; ${one('play')} ${one('stop')} ${one('next')}`, '3'],
+      single: [`${head} window.update = function () {}; ${one('play')} ${one('stop')}`, '1'],
+      without: [`${head} window.update = function () {}; ${one('play')}`, '1'],
+      plain: [base.js, '1'],
+    };
+    return Promise.all(Object.entries(pages).map(async ([name, [js, steps]]) => {
+      const settings = { ...base.settings, steps };
+      return [name, await (await buildGraphicPackage({ ...base, name, js, settings })).generateAsync({ type: 'base64' })] as const;
+    }));
+  });
+  const walked: Record<string, unknown> = {};
+  for (const [name, b64] of packages) {
+    const origin = `http://ograf-walk-${name}.local`;
+    const zip = await JSZip.loadAsync(b64, { base64: true });
+    await serve(page, zip, origin, name);
+    if (name === 'plain') {
+      expect(await zip.file(`${name}/graphic.mjs`)!.async('string'), 'a graphic that declares its functions needs no look-up').not.toContain('noacgStandIns');
+      continue;
+    }
+    walked[name] = await page.evaluate(async ({ origin, name }) => {
+      // The renderer page's own, which no graphic may reach.
+      Object.assign(window, { play: () => { throw new Error('the host page'); }, next: () => { throw new Error('the host page'); } });
+      type Answer = Promise<{ statusCode: number; statusMessage?: string; currentStep?: number }>;
+      const mod = await import(`${origin}/graphic.mjs`);
+      customElements.define(`ograf-walk-${name}`, mod.default);
+      const el = document.createElement(`ograf-walk-${name}`) as HTMLElement & Record<'load' | 'playAction', (p: unknown) => Answer>;
+      document.body.appendChild(el);
+      const load = await el.load({ renderType: 'realtime', data: {} });
+      if (load.statusCode !== 200) return { load, then: (await el.playAction({})).statusCode };
+      graphicBody(el).querySelector('#f0')!.textContent = '';
+      const steps = [];
+      for (let n = 0; n < 4; n++) steps.push((await el.playAction({})).currentStep);
+      return { steps, seen: graphicBody(el).querySelector('#f0')!.textContent!.trim() };
+    }, { origin, name });
+  }
+  expect(walked).toEqual({
+    steps: { steps: [0, 1, 2, undefined], seen: 'play next next stop' },
+    single: { steps: [0, undefined, 0, undefined], seen: 'play stop play stop' },
+    without: { load: { statusCode: 500, statusMessage: 'stop is not defined' }, then: 409 },
+  });
 });
 
 test('dispose() stops everything the graphic started, so no step call fires into a graphic that is gone', async ({ page }) => {

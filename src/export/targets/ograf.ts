@@ -727,7 +727,7 @@ var __ografExit = null;
 var __ografOffStates = ${JSON.stringify(offStatesOf(template))};
 var __ografGraphic = {
   play: function () { play(); },
-  next: function () { return next(); },
+  next: function () { ${lifecycleOnWindow(template.js) ? "var moved = typeof next === 'function' && next(); return moved === undefined || moved;" : 'return next();'} },
   stop: function () { stop(); },
   offAir: function () {
     return typeof noacgMachineState === 'function' && ografOffAir(noacgMachineState().groups, __ografOffStates);
@@ -1944,12 +1944,7 @@ function initTemplate(document, window, gsap, {
 }) {
   window.noacgResolveSound = packageUrl;${onWindow.length ? `
   // The script puts these on window, where a page's bare name finds them. Here it finds these.
-  const noacgAssigned = (name) => {
-    if (typeof window[name] === 'function') return window[name];
-    if (name === 'next') return () => false; // a graphic of one step needs none
-    throw new ReferenceError(name + ' is not defined');
-  };
-${onWindow.map((name) => `  function ${name}() { return noacgAssigned('${name}').apply(this, arguments); }`).join('\n')}
+${onWindow.map((name) => `  function ${name}() { return window.${name}.apply(this, arguments); }`).join('\n')}
   const noacgStandIns = new Set([${onWindow.join(', ')}]);` : ''}
   return (function () {
 ${template.js.replace(/^/gm, '  ')}
@@ -1976,7 +1971,14 @@ ${
   // ASK where the graphic is instead of assuming its own step pointer stayed in step — and
   // DISPATCH the operator events the manifest declares as custom actions.
   return {
-    play: play, stop: stop, update: update, next: next,
+    play: play, stop: stop, update: update, next: ${onWindow.length ? `function () {
+      if (!noacgStandIns.has(next)) return next();
+      // Nothing said is a step taken: only a script that knows its steps says there is none left.
+      const moved = typeof window.next === 'function' && window.next();
+      return moved === undefined || moved;
+    },
+    missing: () => [${onWindow.filter((name) => name !== 'next').map((name) => `['${name}', ${name}]`).join(', ')}]
+      .filter(([name, one]) => noacgStandIns.has(one) && typeof window[name] !== 'function').map(([name]) => name)` : 'next'},
     // The entrance timeline's builder, measured only when play() built nothing it could keep.
     entrance: (typeof buildInTimeline === 'function') ? buildInTimeline : null,
     // play(), answering the entrance timeline it built, which a graphic set to leave by itself
@@ -2226,7 +2228,9 @@ class Graphic extends HTMLElement {
       if (this._fit) Object.assign(globals, { innerWidth: CANVAS.width, innerHeight: CANVAS.height });
       this._runtime = initTemplate(doc, scopedWindow(TIMELINE_FUNCTIONS, doc, globals), scopedGsap(canvas, this._made), globals);
       // The template's script has run, so its page has loaded and its DOM-ready code runs now.
-      loaded();
+      loaded();${onWindow.length ? `
+      const missing = this._runtime.missing();
+      if (missing.length) throw new Error(missing.join(', ') + ' is not defined');` : ''}
       if (this._runtime.soundPrepare) await this._runtime.soundPrepare();
       const audioError = this._runtime.soundStatus && this._runtime.soundStatus();
       if (audioError) throw new Error(audioError);
