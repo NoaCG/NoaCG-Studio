@@ -7514,6 +7514,33 @@ test('a plus whose row is heard before its own save landed goes into the cue aft
   }
 });
 
+test('two pluses heard after their answers were lost leave the newer figure, whichever is heard or saved first', async () => {
+  for (const order of [[0, 1], [1, 0]]) for (const saves of [[0, 1], [1, 0]]) {
+    const r = countRig({ ...scoreUp, flushHeld: true });
+    const rows = await lostPluses(r, 2);
+    for (const i of order) r.verbs.heard([rows[i]], () => true);
+    for (const i of saves) { r.flushes[i].resolve(); await settle(); }
+    assert.equal(r.home(), '5', `heard ${order}, saved ${saves}`);
+  }
+});
+
+test('a plus off air that waits for the typed text also waits for a press heard meanwhile', async () => {
+  const r = countRig({ ...scoreUp, flushHeld: true });
+  const [row] = await lostPluses(r, 1);
+  await outLands(r);
+  const typed = held();
+  r.page.saveTyped = () => typed.promise;
+  const plus = r.verbs.count('Score', 'home', 1);
+  await settle();
+  r.verbs.heard([row], () => true);
+  typed.resolve(true);
+  await settle();
+  assert.equal(r.home(), '3');
+  for (const f of r.flushes) f.resolve();
+  assert.equal((await plus).outcome, 'accepted');
+  assert.equal(r.home(), '5');
+});
+
 test('a plus off air that waited for a save writes nothing once its production is closed', async () => {
   const r = countRig();
   const typed = held();
