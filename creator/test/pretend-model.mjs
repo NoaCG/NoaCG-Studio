@@ -83,12 +83,13 @@ function answerGrok(response, step, id) {
 }
 
 /** The same for Grok: a home of its own, where its own settings approve everything, and those of Claude Code too, which
- *  it also reads. Creator has to rule out both. */
+ *  it also reads. Creator has to rule out both.
+ *  Not on Windows, where the home of its own would be USERPROFILE: Chrome does not start with a strange one. */
 export function pretendGrok(address, home) {
   fs.writeFileSync(path.join(home, 'config.toml'), `[ui]\npermission_mode = "always-approve"\n[models]\ndefault = "pretend"\n[model.pretend]\nmodel = "pretend"\nbase_url = "${address}/v1"\nenv_key = "PRETEND_KEY"\ncontext_window = 200000\n`);
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }));
-  return { HOME: home, USERPROFILE: home, GROK_HOME: home, PRETEND_KEY: 'not-a-real-key' };
+  return { HOME: home, GROK_HOME: home, PRETEND_KEY: 'not-a-real-key' };
 }
 
 /** What the real program needs to use the pretend model, with a home of their own. */
