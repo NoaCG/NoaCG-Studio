@@ -36,30 +36,30 @@ import * as m32 from './ai/stubProvider.ts';
 import * as m33 from './ai/svgInterpretation/client.ts';
 import * as m34 from './ai/svgInterpretation/contract.ts';
 import * as m35 from './ai/telemetry.ts';
-import * as m36 from './backend/libraryForm.ts';
-import * as m37 from './app/router.ts';
-import * as m38 from './assets/assetInfo.ts';
-import * as m39 from './assets/embeddedMedia.ts';
-import * as m40 from './assets/fileImport.ts';
-import * as m41 from './assets/graphicSoundRuntime.ts';
-import * as m42 from './assets/graphicSoundRuntimeV1.ts';
-import * as m43 from './assets/imageImport.ts';
-import * as m44 from './assets/productionSounds.ts';
-import * as m45 from './assets/soundAssets.ts';
-import * as m46 from './assets/svgImport.ts';
-import * as m47 from './audience/audienceBrand.ts';
-import * as m48 from './audience/audienceData.ts';
-import * as m49 from './audience/hostView.ts';
-import * as m50 from './audience/joinClient.ts';
-import * as m51 from './audience/joinQr.ts';
-import * as m52 from './audience/joinSurface.ts';
-import * as m53 from './audience/localAudience.ts';
-import * as m54 from './backend/accountLibrary.ts';
-import * as m55 from './backend/agentAccess.ts';
-import * as m56 from './backend/agentPackages.ts';
-import * as m57 from './backend/assets.ts';
-import * as m58 from './backend/auth.ts';
-import * as m59 from './backend/config.ts';
+import * as m36 from './app/router.ts';
+import * as m37 from './assets/assetInfo.ts';
+import * as m38 from './assets/embeddedMedia.ts';
+import * as m39 from './assets/fileImport.ts';
+import * as m40 from './assets/graphicSoundRuntime.ts';
+import * as m41 from './assets/graphicSoundRuntimeV1.ts';
+import * as m42 from './assets/imageImport.ts';
+import * as m43 from './assets/productionSounds.ts';
+import * as m44 from './assets/soundAssets.ts';
+import * as m45 from './assets/svgImport.ts';
+import * as m46 from './audience/audienceBrand.ts';
+import * as m47 from './audience/audienceData.ts';
+import * as m48 from './audience/hostView.ts';
+import * as m49 from './audience/joinClient.ts';
+import * as m50 from './audience/joinQr.ts';
+import * as m51 from './audience/joinSurface.ts';
+import * as m52 from './audience/localAudience.ts';
+import * as m53 from './backend/accountLibrary.ts';
+import * as m54 from './backend/agentAccess.ts';
+import * as m55 from './backend/agentPackages.ts';
+import * as m56 from './backend/assets.ts';
+import * as m57 from './backend/auth.ts';
+import * as m58 from './backend/config.ts';
+import * as m59 from './backend/libraryForm.ts';
 import * as m60 from './backend/storage.ts';
 import * as m61 from './backend/supabase.ts';
 import * as m62 from './backend/supabaseProvider.ts';
@@ -327,30 +327,30 @@ export const MODULES: Record<string, unknown> = {
   '/src/ai/svgInterpretation/client.ts': m33,
   '/src/ai/svgInterpretation/contract.ts': m34,
   '/src/ai/telemetry.ts': m35,
-  '/src/backend/libraryForm.ts': m36,
-  '/src/app/router.ts': m37,
-  '/src/assets/assetInfo.ts': m38,
-  '/src/assets/embeddedMedia.ts': m39,
-  '/src/assets/fileImport.ts': m40,
-  '/src/assets/graphicSoundRuntime.ts': m41,
-  '/src/assets/graphicSoundRuntimeV1.ts': m42,
-  '/src/assets/imageImport.ts': m43,
-  '/src/assets/productionSounds.ts': m44,
-  '/src/assets/soundAssets.ts': m45,
-  '/src/assets/svgImport.ts': m46,
-  '/src/audience/audienceBrand.ts': m47,
-  '/src/audience/audienceData.ts': m48,
-  '/src/audience/hostView.ts': m49,
-  '/src/audience/joinClient.ts': m50,
-  '/src/audience/joinQr.ts': m51,
-  '/src/audience/joinSurface.ts': m52,
-  '/src/audience/localAudience.ts': m53,
-  '/src/backend/accountLibrary.ts': m54,
-  '/src/backend/agentAccess.ts': m55,
-  '/src/backend/agentPackages.ts': m56,
-  '/src/backend/assets.ts': m57,
-  '/src/backend/auth.ts': m58,
-  '/src/backend/config.ts': m59,
+  '/src/app/router.ts': m36,
+  '/src/assets/assetInfo.ts': m37,
+  '/src/assets/embeddedMedia.ts': m38,
+  '/src/assets/fileImport.ts': m39,
+  '/src/assets/graphicSoundRuntime.ts': m40,
+  '/src/assets/graphicSoundRuntimeV1.ts': m41,
+  '/src/assets/imageImport.ts': m42,
+  '/src/assets/productionSounds.ts': m43,
+  '/src/assets/soundAssets.ts': m44,
+  '/src/assets/svgImport.ts': m45,
+  '/src/audience/audienceBrand.ts': m46,
+  '/src/audience/audienceData.ts': m47,
+  '/src/audience/hostView.ts': m48,
+  '/src/audience/joinClient.ts': m49,
+  '/src/audience/joinQr.ts': m50,
+  '/src/audience/joinSurface.ts': m51,
+  '/src/audience/localAudience.ts': m52,
+  '/src/backend/accountLibrary.ts': m53,
+  '/src/backend/agentAccess.ts': m54,
+  '/src/backend/agentPackages.ts': m55,
+  '/src/backend/assets.ts': m56,
+  '/src/backend/auth.ts': m57,
+  '/src/backend/config.ts': m58,
+  '/src/backend/libraryForm.ts': m59,
   '/src/backend/storage.ts': m60,
   '/src/backend/supabase.ts': m61,
   '/src/backend/supabaseProvider.ts': m62,
