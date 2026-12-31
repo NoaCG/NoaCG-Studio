@@ -2979,6 +2979,12 @@ export function setOnlyPressed(showId: string, cueIds: readonly string[], on: bo
       if (on) cue.onlyPressed = true;
       else delete cue.onlyPressed;
     }
+    // Back in the order, a clip joins the run of its Play through folder, on the conditions of any that joins.
+    for (const cue of on ? [] : cues) {
+      if (folderMode(show.folders?.find((f) => f.id === cue.folderId) ?? { mode: 'manual' }) !== 'through') continue;
+      const refused = throughRefusal(cue, show.playoutItems ?? [], show.cues!.filter((c) => c !== cue && c.folderId === cue.folderId));
+      if (refused) return refused;
+    }
     return cues.length > 0;
   });
 }

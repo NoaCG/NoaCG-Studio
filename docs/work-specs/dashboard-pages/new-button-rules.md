@@ -23,7 +23,7 @@ Step 2 in [the plan](spec.md), after [Only when pressed](pressed-rules.md) has b
 
 **N6. Remove button** removes the button. If its cue is marked and no other button, pin or shortcut uses it, one line stays in the panel: "Its cue is still in the rundown" with *Remove cue*. Nothing is asked in a dialog, and nothing is removed by not answering. *Remove cue* is the rundown's own Remove, with its question when something may be on air. When it is the last cue of its graphic, the line names what goes with it: "Also removes Scorebug and its 6 buttons".
 
-**N7. The mark in the rundown.** A marked cue has a small sign on its row. The cue's menu has *Only when pressed* with a tick, for any cue. Taking the tick off puts it in the order where it stands.
+**N7. The mark in the rundown.** A marked cue has a small sign on its row. The cue's menu has *Only when pressed* with a tick, for any cue. Taking the tick off puts it in the order where it stands. In a folder that plays through it then joins the run, so a clip of another player or server is refused with the reason, as when it is dropped there.
 - Changing it while a timed end is counting towards the cue works at once (P2 of the pressed rules).
 
 **N8. An empty page** offers *Fill from the rundown*, *Quick buttons* (when the show has a graphic with controls) and *New button*.
