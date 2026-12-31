@@ -1,5 +1,6 @@
 // Graphics as files for a CasparCG server and for programs that play OGraf: a folder for each, all in one ZIP. Each one
-// goes the way of `noacg validate --zip` (cli/src/commands/validate.ts), so one alone is the same file as from there.
+// goes the way of `noacg validate --zip` (cli/src/commands/validate.ts), so one alone is the same file as from there. For
+// OGraf only the manifest is called after the graphic, because an editing program shows the name of that file.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import JSZip from 'jszip';
 import { openBridge } from './bridge.mjs';
 import { inWords } from './check.mjs';
 import { withName } from './handedit.mjs';
+import { NOT_ON_WINDOWS } from './zip.mjs';
 
 /** So many are checked at the same time. The check plays the graphic, and on a slow computer it must not lose its breath. */
 const AT_ONCE = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
@@ -47,6 +49,31 @@ function called(template, name) {
   return { ...template, name, html, settings: { ...template.settings, description: name } };
 }
 
+/** What a graphic's manifest is called where a person reads it, or null: then it keeps its name. Not one that differs from it
+ *  only in capitals, because on most computers these are one file. */
+export function readable(name, was) {
+  const own = [...name.normalize('NFC').replace(/[\p{C}<>:"/\\|?*#%]+/gu, ' ')].slice(0, 60).join('').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '');
+  return !own || NOT_ON_WINDOWS.test(own) || own.toLowerCase() === was.toLowerCase() ? null : own;
+}
+
+const MANIFEST = /^([^/]+)\/([^/]+)\.ograf\.json$/;
+/** A graphic's ZIP for programs that play OGraf, and whether it is for live programs alone. */
+async function asOgraf(bytes, name) {
+  const all = await JSZip.loadAsync(bytes);
+  const [, folder, was] = Object.keys(all.files).map((one) => MANIFEST.exec(one)).find(Boolean) ?? [];
+  if (!folder) return { bytes, live: false };
+  const manifest = all.file(`${folder}/${was}.ograf.json`);
+  const text = await manifest.async('string');
+  const live = JSON.parse(text).supportsNonRealTime !== true;
+  const now = readable(name, was);
+  if (!now) return { bytes, live };
+  all.remove(manifest.name);
+  all.file(`${folder}/${now}.ograf.json`, text, { date: manifest.date });
+  const readme = all.file(`${folder}/README.md`);
+  if (readme) all.file(readme.name, (await readme.async('string')).replaceAll(`${was}.ograf.json`, `${now}.ograf.json`), { date: readme.date });
+  return { bytes: await all.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), live };
+}
+
 /** One ZIP of several, each of which has a folder of its own. */
 async function merged(zips) {
   const all = new JSZip();
@@ -64,12 +91,14 @@ async function merged(zips) {
  * @param {object} [options]
  * @param {(faults: number[]) => boolean | Promise<boolean>} [options.anyway] whether they go with the faults that the check found in these
  * @param {(done: number) => void} [options.progress]
+ * @param {boolean} [options.ograf] for programs that play OGraf: the manifests get names to read
  * @param {AbortSignal} [options.signal]
  * @param {typeof openBridge} [options.open]
- * @returns {Promise<{ bytes?: Buffer, stopped?: true, faults: number[], unreadable: number[] }>} without `bytes` when a fault stands in
- *   the way. `unreadable`: those of them that cannot go in any case, because the export would lose their fields
+ * @returns {Promise<{ bytes?: Buffer, stopped?: true, faults: number[], unreadable: number[], live?: number[] }>} without `bytes` when a fault stands in
+ *   the way. `unreadable`: those of them that cannot go in any case, because the export would lose their fields.
+ *   `live`, for OGraf: those that only live programs can play. An editing program draws nothing of them
  */
-export async function makeZip(folders, { anyway = () => false, progress = () => {}, signal, open = openBridge } = {}) {
+export async function makeZip(folders, { anyway = () => false, progress = () => {}, ograf = false, signal, open = openBridge } = {}) {
   const [{ readPackageInput }, { mustBePackageFolder, notRegenerated }] = await Promise.all([import('@noacg/cli/dist/workspace.js'), import('@noacg/cli/dist/commands/validate.js')]);
   if (signal?.aborted) return { stopped: true, faults: [], unreadable: [] };
   const { bridge, close } = await open();
@@ -96,9 +125,13 @@ export async function makeZip(folders, { anyway = () => false, progress = () => 
     const [faults, unreadable] = [found(({ ok }) => !ok), found((one) => one.unreadable)];
     if (unreadable.length || (faults.length && !await anyway(faults))) return { faults, unreadable };
     const names = apart(read.map(({ template }) => template.name));
-    const zips = await each(read, async ({ template, picture }, at) => Buffer.from(await bridge.exportPackage(called(template, names[at]), picture ? { thumbnail: { png: new Uint8Array(picture), width: template.resolution.width, height: template.resolution.height } } : {})));
+    const made = await each(read, async ({ template, picture }, at) => {
+      const bytes = Buffer.from(await bridge.exportPackage(called(template, names[at]), picture ? { thumbnail: { png: new Uint8Array(picture), width: template.resolution.width, height: template.resolution.height } } : {}));
+      return ograf ? asOgraf(bytes, names[at]) : { bytes };
+    });
+    const zips = made.map(({ bytes }) => bytes);
     if (signal?.aborted) return { stopped: true, faults, unreadable };
-    return { bytes: zips.length > 1 ? await merged(zips) : zips[0], faults, unreadable };
+    return { bytes: zips.length > 1 ? await merged(zips) : zips[0], faults, unreadable, ...(ograf && { live: made.flatMap(({ live }, at) => (live ? [at] : [])) }) };
   } catch (error) {
     if (signal?.aborted) return { stopped: true, faults: [], unreadable: [] };
     throw new Error(inWords(error.message), { cause: error });

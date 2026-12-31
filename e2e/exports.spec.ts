@@ -10,7 +10,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
-import type { OgrafUsageLabel } from './_ografBuild';
+import { unzip, type OgrafUsageLabel } from './_ografBuild';
 import { bootstrapGraphic, openExportWindow, zipExportButton } from './_create';
 import JSZip from 'jszip';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -1155,6 +1155,103 @@ test('ograf: post-production intent is blocked for non-deterministic code', asyn
   await page.getByTestId('ograf-usage').getByText('Both', { exact: true }).click();
   await expect(page.getByText('Unseeded randomness is not deterministic.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Validate & download/ })).toBeDisabled();
+});
+
+test('the graphic package says that an editing program can play it, only when it can (#5280)', async ({ page }) => {
+  await createHairline(page);
+  const said = await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const plain = useTemplateStore.getState().template;
+    const flags = (zip: { file(path: string): { async(as: 'string'): Promise<string> } | null }) =>
+      zip.file('hairline/hairline.ograf.json')!.async('string').then((text) => JSON.parse(text));
+    const css = (more: string) => ({ ...plain, css: `${plain.css}\n${more}` });
+    const spin = '@keyframes spin{to{rotate:360deg}}';
+    const cases = {
+      plain,
+      endless: css(`${spin}.a{animation:spin 2s linear infinite}`),
+      endlessLonghand: css(`${spin}.a{animation-name:spin;animation-duration:2s;animation-iteration-count:infinite}`),
+      ends: css(`${spin}.a{animation:spin 2s}`),
+      endsSteps: css(`${spin}.a{animation:spin 2s steps(4, end) 3}`),
+      endsPrefixed: css(`${spin}.a{-webkit-animation:spin 2s}`),
+      mixed: css(`${spin}.a{animation:spin 2s infinite, spin 1s 1}`),
+      countThree: css(`${spin}.a{animation:spin 2s infinite;animation-iteration-count:3}`),
+      longhandEnds: css(`${spin}.a{animation-name:spin;animation-duration:2s}`),
+      none: css('.a{animation:none;animation-name:none !important}'),
+      addressInComment: css('/* licence: https://example.com/ofl.txt */'),
+      addressAfterQuotedComment: css('.a::before{content:"/*"}.b{background:url(https://example.com/a.png)}/* */'),
+      endsInMarkup: { ...plain, html: plain.html.replace('</head>', `<style>${spin}.a{animation:spin 2s}</style></head>`) },
+      endsInAttribute: { ...plain, html: plain.html.replace('</body>', '<i style="animation:spin 2s"></i></body>') },
+      transition: css('.a{transition:opacity .3s}'),
+      clock: { ...plain, js: `${plain.js}\nfunction tick(){return new Date().getHours();}` },
+      clockBare: { ...plain, js: `${plain.js}\nfunction tick(){return new Date;}` },
+      givenTime: { ...plain, js: `${plain.js}\nfunction year(at){return new Date(at).getFullYear();}` },
+      svgAnimation: { ...plain, html: plain.html.replace('</body>', '<svg><circle r="4"><animate attributeName="r" to="9" dur="1s"/></circle></svg></body>') },
+      random: { ...plain, js: `${plain.js}\nMath.random();` },
+    };
+    const out: Record<string, boolean> = {};
+    for (const [name, template] of Object.entries(cases)) {
+      const zip = await buildGraphicPackage(template);
+      const manifest = await flags(zip);
+      const readme = await zip.file('hairline/README.md')!.async('string');
+      if (manifest.supportsRealTime !== true || (manifest.v_bmd?.duration === 6) !== manifest.supportsNonRealTime ||
+        /DaVinci Resolve 21/.test(readme) !== manifest.supportsNonRealTime || /live programs only/.test(readme) === manifest.supportsNonRealTime) throw new Error(`${name}: ${JSON.stringify(manifest)}`);
+      out[name] = manifest.supportsNonRealTime;
+    }
+    // The same code either way: only the manifest says more. And the export dialog's Live stays live.
+    const code = async (zip: { file(path: string): { async(as: 'string'): Promise<string> } | null }) => zip.file('hairline/graphic.mjs')!.async('string');
+    const live = await ografTarget.build(plain, { graphicUsage: 'live' });
+    const both = await ografTarget.build(plain, { graphicUsage: 'both' });
+    return { out, live: (await flags(live)).supportsNonRealTime, sameCode: await code(live) === await code(both) };
+  });
+  // The longhand names are not read as endless: what cannot be told apart stays live only.
+  const plays = ['plain', 'endless', 'none', 'addressInComment', 'transition', 'givenTime'];
+  expect(Object.keys(said.out).filter((name) => said.out[name])).toEqual(plays);
+  expect(said).toMatchObject({ live: false, sameCode: true });
+});
+
+test('a CSS animation that repeats stands at the time of the frame, in the graphic package too (#5280)', async ({ page }) => {
+  await createHairline(page);
+  const b64 = await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const { template } = useTemplateStore.getState();
+    const css = `${template.css}
+@keyframes slide{from{margin-left:0}to{margin-left:100px}}
+.lower-third::after{content:"";position:absolute;width:1px;height:1px;animation:slide 1s linear infinite}
+#f0{animation:slide 2s linear -500ms infinite alternate;transition:color 5s}`;
+    return (await buildGraphicPackage({ ...template, css })).generateAsync({ type: 'base64' });
+  });
+  const files = await unzip(b64);
+  expect(JSON.parse(files.get('hairline.ograf.json')!.toString()).supportsNonRealTime).toBe(true);
+  await page.route('http://ograf-css.local/**', (route) => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    const body = files.get(path);
+    if (body == null) return route.fulfill({ status: 404, body: 'not found' });
+    return route.fulfill({ contentType: /\.m?js$/.test(path) ? 'application/javascript' : 'text/plain', headers: { 'access-control-allow-origin': '*' }, body });
+  });
+  await installGraphicBody(page);
+  const frames = await page.evaluate(async () => {
+    const mod = await import('http://ograf-css.local/graphic.mjs');
+    customElements.define('ograf-css-under-test', mod.default);
+    const el = document.createElement('ograf-css-under-test') as HTMLElement & Record<'load' | 'setActionsSchedule' | 'goToTime', (p: unknown) => Promise<{ statusCode: number }>>;
+    document.body.appendChild(el);
+    await el.load({ data: {}, renderType: 'non-realtime', renderCharacteristics: {} });
+    await el.setActionsSchedule({ schedule: [{ timestamp: 0, action: { type: 'playAction', params: {} } }] });
+    const out = [];
+    for (const timestamp of [3250, 100, 2000, 3250]) {
+      const { statusCode } = await el.goToTime({ timestamp });
+      // As long as a slow renderer may take to fetch the frame.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const { contentDocument: doc, contentWindow: win } = graphicBody(el).querySelector('iframe')!;
+      const at = (one: Element, pseudo?: string) => Math.round(parseFloat(win!.getComputedStyle(one, pseudo).marginLeft));
+      out.push([statusCode, at(doc!.querySelector('.lower-third')!, '::after'), at(doc!.querySelector('#f0')!), win!.getComputedStyle(doc!.querySelector('#f0')!).transitionDuration]);
+    }
+    return out;
+  });
+  // The first repeats every second. The second is half a second in at the start, and turns round after two.
+  expect(frames).toEqual([[200, 25, 13, '0s'], [200, 10, 30, '0s'], [200, 0, 75, '0s'], [200, 25, 13, '0s']]);
 });
 
 test('ograf: scheduled custom actions reconstruct branching machine state', async ({ page }) => {

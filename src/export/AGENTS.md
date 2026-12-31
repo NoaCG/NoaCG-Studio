@@ -343,8 +343,10 @@ export-time reflow, stretching, or cropping.
   agent workspace, the bridge's `exportPackage`, and the Import door's round trip all use it.
   The LIVE `ograf` target (and so the /ograf starters) calls `addOgrafWithSources` too, so its
   package opens in Studio and Creator as an editable graphic, but keeps `lib/` and `graphic.mjs`
-  exactly as LiveOS gets them and ships no operator page. Post-production and "both" carry no
-  sources: regenerating from them writes a live manifest. Nor does a graphic that a production
+  exactly as LiveOS gets them and ships no operator page. The dual package passes `editorToo`: its
+  manifest is `supportsNonRealTime` too when `playsInEditor` says that a seek shows the graphic as
+  it is, so DaVinci Resolve plays it, and `graphic.mjs` is the same either way. The dialog's
+  Post-production and "both" carry no sources: what somebody chose there is not in them. Nor does a graphic that a production
   placed or restyled, which the importer would drop. `v_noacg.componentHash` is `graphic.mjs` as
   written: Studio, the bridge and Creator read a package where it differs as a finished graphic
   (`componentEdited`), so a change made by hand is never rebuilt away. Pinned by
@@ -358,7 +360,7 @@ export-time reflow, stretching, or cropping.
   {html,css,js}, sourceHash, generator, playout?}` when the package ships sources. `thumbnails` is written
   only when the caller supplies a raster (the CLI's settled on-air shot; the in-app export
   ships none). Beside it sits `v_spx`, SPX's own vendor keys (root layer and out mode, each
-  property's SPX field type), in a post-production export `v_bmd`, DaVinci Resolve's clip length
+  property's SPX field type), where it is `supportsNonRealTime` `v_bmd`, DaVinci Resolve's clip length
   (`clipSeconds`), and the `ograf` target adds `spx-custom-actions.js` to a graphic
   with custom actions, the controller function SPX 1.4.1 lacks. The Graphic also hands its
   template a `gsap` that resolves selector strings inside itself, in array targets and in the

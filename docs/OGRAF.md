@@ -188,14 +188,14 @@ package does not contain, fails the export rather than shipping.
 | `name` / `description` | the graphic's name and its SPX template description |
 | `main` | `"graphic.mjs"` |
 | `supportsRealTime` | `true` unless the export was made post-production-only |
-| `supportsNonRealTime` | `true` when the export declares post-production intent (see below) |
+| `supportsNonRealTime` | `true` when the export declares post-production intent, and in the package NoaCG Creator and the `noacg` tool write when the graphic can be sought (see below) |
 | `stepCount` | `0` (plays in and out by itself) for a graphic set to leave by itself after N ms: `playAction` plays the entrance, holds N ms and plays the exit, and a later play or stop cancels the exit still waiting. Otherwise the number of steps on the graphic's default path, at least 1; one set to stay never leaves, so it is 1. Never `-1` (unknown): the default path is a fixed list |
 | `schema` | one property per data field, keyed by its SPX id (`f0`, `f1`, …), each with its JSON type, title, typed default and GDD type |
 | `customActions` | one action per operator event the graphic's state machine declares |
 | `actionDurations` | play/stop/update durations in ms, read off the graphic's own timeline |
 | `renderRequirements` | the authored resolution and frame rate, as `ideal` constraints |
 | `v_spx` | SPX's vendor hints: the layer and the graphic's own out mode (`manual`, `none` or the hold in ms) at the root, each property's SPX field type |
-| `v_bmd` | post-production only: `duration`, the clip length in seconds DaVinci Resolve starts with. 6, or longer when the entrance, 3 s to read and the exit need it; 60 for credits that roll or crawl, whose real time depends on the text; a graphic that leaves by itself gets the time that takes. Without it Resolve makes the clip about as long as the entrance and exit alone. Trimming the clip still moves the exit |
+| `v_bmd` | with `supportsNonRealTime` only: `duration`, the clip length in seconds DaVinci Resolve starts with. 6, or longer when the entrance, 3 s to read and the exit need it; 60 for credits that roll or crawl, whose real time depends on the text; a graphic that leaves by itself gets the time that takes. Without it Resolve makes the clip about as long as the entrance and exit alone. Trimming the clip still moves the exit |
 
 **`schema`** is the public state model. Each property carries `type` (`string`, `number` or
 `boolean`, from the field type), `title` (the operator-facing label), a `default` typed to match,
@@ -273,11 +273,22 @@ clock, so asking for 5.6 s, then 0.12 s, then 5.6 s again gives the identical fr
 times.
 
 That mode is gated by a conservative compatibility check, and the export is refused with the
-reason if the graphic uses anything a virtual clock cannot own: wall-clock CSS animations,
+reason if the graphic uses anything a virtual clock cannot own: a CSS animation that ends,
 `Math.random()`, Web Animations API calls, `<video>`/`<audio>`, a live network dependency, an
 imported end credits graphic (it restarts once its fonts load, which no seek replays), or a timeline we
 cannot read. Better a refusal at export than a render farm producing frames that disagree with
 each other.
+
+A CSS animation that repeats for ever is no reason to refuse: a seek stands it at the frame's own
+time, counted from the start of the clip. CSS transitions are off in a sought frame, so it shows
+the values they lead to.
+
+**The graphic package decides by itself.** Nobody picks an intent for the package that NoaCG
+Creator, the `noacg` tool and the bridge write, so it says `supportsNonRealTime: true` whenever the
+graphic can be sought, and stays live only otherwise. It asks for two things more than the export
+dialog does: no `new Date()` without a time, because a seek's clock starts in 1970, and no SVG
+animation elements, which run on the page's clock. `graphic.mjs` is the same file either way, so a
+live renderer plays both alike. The package's README says which one it is.
 
 An XML namespace name (the `xmlns` values every SVG declares, and the SVG, XLink and XHTML names
 quoted in code) is an identifier, not a network dependency, so imported SVG designs can be sought.
