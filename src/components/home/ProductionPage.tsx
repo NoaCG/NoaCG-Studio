@@ -222,8 +222,8 @@ import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../mo
 import { handOrdered } from '../../model/handOrdered';
 import { firstCue, inOrder, walkRows } from '../../model/onlyPressed';
 import { asksFirst } from '../../model/askFirst';
-import { PANEL_ASKS, createFirstAsks, firstKey, firstNames, firstQuestion, type FirstAsk, type FirstIo, type FirstPress, type FirstTarget } from '../../control/askFirst';
-import { useAskHold } from './useAskHold';
+import { PANEL_ASKS, CHANGED_HELD, createFirstAsks, firstKey, firstNames, firstQuestion, type FirstAsk, type FirstIo, type FirstPress, type FirstTarget } from '../../control/askFirst';
+import { useAskHold, type Asking } from './useAskHold';
 import type { SharedOrder } from '../fields/handOrder';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, layerPeers, layerScenes, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
@@ -1175,8 +1175,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [firstAsk, setFirstAsk] = useState<FirstAsk | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production
   const firstAsks = useMemo(() => createFirstAsks(), [id]);
-  const asking = useRef<ReadonlyMap<string, string>>(new Map());
-  const askHold = useAskHold(asking, firstAsks.let);
+  /** The key of the press that our sample name's question holds back, when that press asked first. */
+  const sampleFirst = useRef<string | null>(null);
+  const asking = useRef<Asking>({ ids: [], key: () => undefined });
+  const askHold = useAskHold(asking, firstAsks.let, () => setNote(CHANGED_HELD));
   /** The page's dispatcher as this render has it, for a key held since an earlier one. */
   const verbNow = useRef<((key: PlayoutVerb, press?: VerbPress) => unknown) | null>(null);
   const { rangeIds, setRangeIds, setRangeEnd, rundownNote, setRundownNote, rundownFeedback, refreshingRundown } = authoring;
@@ -5452,6 +5454,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** SEND TEST: a locked cue's is the one way its message leaves (control/heldTest.ts); an ordinary cue's
    *  is one more send. */
   const sendTest = async (cue: ShowCue, which: 'take' | 'out' = 'take'): Promise<void> => {
+    if (which === 'take' && gateTake(cueTarget(cue, 'test')) === 'held') return;
     const locked = await lockedTests.run(cue.id, {
       locked: () => {
         const stored = loadShows().find((s) => s.id === id);
@@ -5640,7 +5643,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  from the others, in the header, and a named verb a hardware panel can press (`all-out`). A layer
    *  this rundown does not use is never touched (control/graphicVerbs.ts `allOut`). */
   const outAll = () => {
+    // No hold and no question goes on, whoever pressed it.
     setSampleAsk(null);
+    setFirstAsk(null);
+    askHold.end();
     if (!pageCanDispatch()) return verbs.allOut();
     const { taken, cut: takesCut } = stopTakes();
     const vmixIo = (settings: PlayoutSettings, pairing: ReturnType<ServerPlayoutStore['vmixBinding']>) => ({
@@ -6236,7 +6242,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return (kind === 'folder' ? takeBlockerFor(folder) : !cue || stepBlocker(cue)) ? null : { kind, id: folder.id, cueIds };
   };
   const cueById = (cueId: string) => cues.find((c) => c.id === cueId);
-  const firstFacts = { cue: cueById, up: cueOnAirNow };
+  /** A name and a note are not sent, so writing one is no change. */
+  const seenCue = (cue: ShowCue) => {
+    const { label: _label, note: _note, ...sent } = oscPending.current?.(cue.id)?.cue ?? cue;
+    return { ...sent, values: cueDraft.view(cue).values, item: playoutItemFor(cue), to: sent.source === 'control' ? show.oscDestinations : undefined };
+  };
+  const firstFacts = { cue: cueById, up: cueOnAirNow, seen: seenCue };
   const firstFolder = firstAsk && (firstAsk.kind === 'folder' || firstAsk.kind === 'step') ? folders.find((f) => f.id === firstAsk.id) : undefined;
   /** What the press that the line is about would take now. */
   const firstNow = (ask: FirstAsk): FirstTarget | null =>
@@ -6245,15 +6256,18 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const firstTarget = firstAsk && firstNow(firstAsk);
   const asksFirstNow = firstAsk && firstTarget && firstAsk.show === show.id && !removal && !asksSample && !(phone && phoneState.locked) && firstKey(firstTarget, firstFacts) === firstAsk.key ? firstAsk : null;
   if (firstAsk && !asksFirstNow) setFirstAsk(null);
-  /** Each cue that asks, with the key a hold of it counts for. */
-  asking.current = new Map(cues.filter(asksFirst).map((c) => [c.id, firstKey({ id: c.id, cueIds: [c.id] }, firstFacts)!] as const));
+  asking.current = {
+    ids: cues.filter(asksFirst).map((c) => c.id),
+    key: (cueId) => (asking.current.ids.includes(cueId) ? firstKey({ id: cueId, cueIds: [cueId] }, firstFacts) ?? undefined : undefined),
+  };
   const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); } };
-  /** All out: no hold and no line goes on. */
-  const endFirst = () => { askHold.end(); setFirstAsk(null); };
   /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then our own sample name. */
   const gateTake = (target: FirstTarget | null, at?: number, by?: FirstPress): 'go' | 'held' | 'yes' => {
     if (firstAsks.press(firstIo, target, by) === 'held') return 'held';
-    return target?.kind === 'retake' || by?.panel ? 'go' : sampleAsks.press(sampleIo, target as SampleTarget | null, at);
+    if (target?.kind === 'retake' || target?.kind === 'test' || by?.panel) return 'go';
+    const asked = sampleAsks.press(sampleIo, target as SampleTarget | null, at);
+    if (asked === 'held') sampleFirst.current = firstAsks.passed();
+    return asked;
   };
   /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
   const writeDeviceCue: typeof writeRundown = (...edit) => {
@@ -6623,7 +6637,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         toggleHold(chipGraphic);
         return;
       case 'all-out':
-        endFirst();
         void outAll();
         return;
       case 'select-folder':
@@ -6950,7 +6963,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const phonePlay = (cueId: string) => {
     const cue = cues.find((c) => c.id === cueId);
     if (cue && !compactCard.startOff && !cuePlayRefusal(cue) && !phoneHeldFor(cueGraphicName(cue) ?? '') && gateTake(cueTarget(cue, 'play')) === 'held') return;
-    phoneVerbs.play(cueId);
+    const passed = firstAsks.passed();
+    phoneVerbs.play(cueId, passed === null ? undefined : () => asking.current.key(cueId) === passed);
   };
   /** An Out on it. */
   const phoneOut = (graphic: string) => {
@@ -7594,7 +7608,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       />
     </PanelBoundary>
   );
-  const pressAllOut = () => { turned.asked('off'); endFirst(); void outAll(); };
+  const pressAllOut = () => { turned.asked('off'); void outAll(); };
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
     // A chip press holds the rundown where the operator left it, as a cue shortcut does.
@@ -7686,7 +7700,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const next = cues.find((c) => c.id === takes[0]);
       const { send, note } = sampleAsks.answer(sampleIo, { what: folderName(folder), takes, refused: kind === 'folder' ? takeBlockerFor(folder) : next ? stepBlocker(next) : null });
       if (note) setNote(note);
-      if (send) void (kind === 'step' ? stepFolder(folder) : takeFolder(folder));
+      if (send) firstAsks.resume(firstIo, sampleFirst.current, { kind, id: folder.id, cueIds: takes }, () => void (kind === 'step' ? stepFolder(folder) : takeFolder(folder)));
       return;
     }
     if (!cue) return;
@@ -7695,8 +7709,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (note) setNote(note);
     if (!send) return;
     // It asked first before the name was asked about, so this yes is the second.
-    firstAsks.let(firstKey(cueTarget(cue, 'take'), firstFacts)!, () => {
-      if (phone) phoneVerbs.play(cue.id);
+    firstAsks.resume(firstIo, sampleFirst.current, cueTarget(cue, 'take'), () => {
+      if (phone) phonePlay(cue.id);
       else if (dock || operate) pressBoundCue(cue.id, 'take');
       else void onVerb(kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
     });
@@ -7705,18 +7719,21 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const answerFirst = (ask: FirstAsk) => firstAsks.answer(firstIo, ask, firstNow(ask), () => {
     if (ask.kind === 'folder' || ask.kind === 'step') {
       const folder = firstFolder!;
-      if (gateTake(folderTarget(folder, ask.kind)) === 'held') return;
+      // One that is refused says why itself.
+      const target = folderTarget(folder, ask.kind);
+      if (target && gateTake(target) === 'held') return;
       askedPress('take', { folderId: folder.id });
       void (ask.kind === 'step' ? stepFolder(folder) : takeFolder(folder));
       return;
     }
     const cue = cueById(ask.id)!;
-    if (phone) phonePlay(cue.id);
+    if (ask.kind === 'test') void sendTest(cue);
+    else if (phone) phonePlay(cue.id);
     else if (dock || operate) pressBoundCue(cue.id, 'take');
     else if (ask.kind === 'retake') pressRetake(cue);
     else void onVerb(ask.kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id });
   });
-  const firstLine = asksFirstNow && <PressQuestion text={firstQuestion(asksFirstNow, firstNames(asksFirstNow, cueById), firstFolder ? folderName(firstFolder) : null)} yes="Take" onYes={() => answerFirst(asksFirstNow)} onNo={() => setFirstAsk(null)} testId="first" />;
+  const firstLine = asksFirstNow && <PressQuestion text={firstQuestion(asksFirstNow, firstNames(asksFirstNow, cueById), firstFolder ? folderName(firstFolder) : null)} yes={asksFirstNow.kind === 'test' ? 'Send' : 'Take'} onYes={() => answerFirst(asksFirstNow)} onNo={() => setFirstAsk(null)} testId="first" />;
   const sampleQuestion = asksSample && <SampleNameQuestion name={askStands[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
   const airAsks = airAsk
     ? <PressQuestion text={airQuestion(airAsk, airKnown.current)} yes="Send" onYes={airAsk.yes} onNo={() => setAirAsk(null)} testId="air" />

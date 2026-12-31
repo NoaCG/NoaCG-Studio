@@ -50,7 +50,7 @@ export function pageHold(io: PageHoldIo) {
       if (typeof by === 'number') spent = true;
       // One that runs late woke up with the page: nobody held anything meanwhile.
       if (io.now() - mine.from > io.ms + 2000) return;
-      if (el && (el.getAttribute('data-takes') !== id || (el as HTMLButtonElement).disabled)) return;
+      if (el && (el.getAttribute('data-takes') !== id || (el as HTMLButtonElement).disabled)) { io.changed(); return; }
       let_(id, mine.state, run);
     }, io.ms);
   };
@@ -64,11 +64,17 @@ export function pageHold(io: PageHoldIo) {
   on('pointermove', function (e) {
     if (held && held.el && held.by === e.pointerId && takesOf(io.doc.elementFromPoint(e.clientX, e.clientY)) !== held.el) end();
   });
-  on('pointerup', function (e) { if (held && held.by === e.pointerId) end(); });
-  on('pointercancel', function (e) { if (held && held.by === e.pointerId) end(); });
+  const up = function (e: PointerEvent) {
+    if (held && held.by === e.pointerId) end();
+    // A release off the button brings no click, and must not cost the next one. On a phone the click comes late.
+    if (spent) io.page.setTimeout(function () { spent = false; }, 500);
+  };
+  on('pointerup', up);
+  on('pointercancel', up);
   on('click', function (e) {
     // The release after a full hold is no press.
-    if (!e.isTrusted || !spent) return;
+    // `detail` 0: a key's click, or a screen reader's.
+    if (!e.isTrusted || !spent || e.detail === 0) return;
     spent = false;
     e.preventDefault();
     e.stopImmediatePropagation();

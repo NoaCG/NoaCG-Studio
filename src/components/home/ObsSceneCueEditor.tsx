@@ -107,7 +107,7 @@ export default function ObsSceneCueEditor({ show, cue, cueNo, takeBlocked, rehea
       </div>
 
       {onSendTest && <div className="pd-osc-tests">
-        <button type="button" data-testid="obs-scene-send-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
+        <button type="button" data-testid="obs-scene-send-test" data-takes={cue.id} disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
           Send test
         </button>
       </div>}

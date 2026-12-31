@@ -18,7 +18,15 @@ interface Held {
 
 const takesOf = (at: EventTarget | null) => (at instanceof Element ? at.closest<HTMLElement>('[data-takes]') : null);
 const usable = (el: HTMLElement) => el.isConnected && !(el as HTMLButtonElement).disabled && !el.closest('[inert]') && el.checkVisibility();
+/** The click of a release comes within this long, on a phone too. */
+const RELEASE_MS = 500;
 const onBoard = (el: HTMLElement) => el.dataset.boardButton !== undefined;
+
+/** The cues that ask, and the key of a Take of one as things stand: undefined for one that does not ask. */
+export interface Asking {
+  ids: readonly string[];
+  key: (cueId: string) => string | undefined;
+}
 
 /**
  * THE HOLD OF A CUE THAT ASKS FIRST (docs/work-specs/dashboard-pages/new-button-rules.md A2), for the whole page.
@@ -27,17 +35,17 @@ const onBoard = (el: HTMLElement) => el.dataset.boardButton !== undefined;
  * is the button's own click, which the gate (control/askFirst.ts) answers with its line. A key starts its
  * hold from the gate.
  *
- * `asking`: each cue that asks, with the key of a Take of it, as the page's newest render has them. `run`: does a press that was held.
+ * `run`: does a press that was held. `changed`: it changed meanwhile, so nothing is sent.
  */
-export function useAskHold(asking: RefObject<ReadonlyMap<string, string>>, run: (key: string, press: () => void) => void) {
-  const now = useRef({ asking: asking.current, run });
+export function useAskHold(asking: RefObject<Asking>, run: (key: string, press: () => void) => void, changed: () => void) {
+  const now = useRef({ asking: asking.current, run, changed });
   const style = useRef<HTMLStyleElement | null>(null);
   useLayoutEffect(() => {
-    const css = [...asking.current.keys()].map((id) => {
+    const css = asking.current.ids.map((id) => {
       const at = `[data-takes="${CSS.escape(id)}"]`;
       return `${at}:not([data-board-button])::before,${at}[data-board-button]>span:first-child::before{content:'Hold: '}${at}{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}`;
     }).join('');
-    now.current = { asking: asking.current, run };
+    now.current = { asking: asking.current, run, changed };
     if (!css && !style.current) return;
     style.current ??= document.head.appendChild(document.createElement('style'));
     if (style.current.textContent !== css) style.current.textContent = css;
@@ -50,7 +58,7 @@ export function useAskHold(asking: RefObject<ReadonlyMap<string, string>>, run: 
     let spent = false;
     const mark = (on: boolean) => {
       if (!held) return;
-      const all = held.el ? [held.el] : [...document.querySelectorAll<HTMLElement>('[data-takes]')].filter((el) => now.current.asking.get(el.dataset.takes!) === held!.key);
+      const all = held.el ? [held.el] : [...document.querySelectorAll<HTMLElement>('[data-takes]')].filter((el) => now.current.asking.key(el.dataset.takes!) === held!.key);
       for (const el of all) el.toggleAttribute('data-holding', on);
       if (!on) for (const el of document.querySelectorAll('[data-holding]')) el.removeAttribute('data-holding');
     };
@@ -72,14 +80,14 @@ export function useAskHold(asking: RefObject<ReadonlyMap<string, string>>, run: 
     };
     const button = (el: HTMLElement, by: number | string) => {
       const id = el.dataset.takes!;
-      const key = now.current.asking.get(id);
+      const key = now.current.asking.key(id);
       if (key === undefined || !usable(el)) return false;
       start({
         by, key, el, short: null,
         full: () => {
           if (typeof by === 'number') spent = true;
           // The button turned or went meanwhile: as any press of a button that changed, it sends nothing.
-          if (!usable(el) || el.dataset.takes !== id || now.current.asking.get(id) !== key) return;
+          if (!usable(el) || el.dataset.takes !== id || now.current.asking.key(id) !== key) return now.current.changed();
           now.current.run(key, () => { if (el.dispatchEvent(new CustomEvent(HELD_EVENT, { bubbles: true, cancelable: true, detail: by }))) el.click(); });
         },
       });
@@ -99,9 +107,14 @@ export function useAskHold(asking: RefObject<ReadonlyMap<string, string>>, run: 
       const held = page.held();
       if (held?.el && held.by === e.pointerId && takesOf(document.elementFromPoint(e.clientX, e.clientY)) !== held.el) page.end();
     };
-    const up = (e: PointerEvent) => { if (page.held()?.by === e.pointerId) page.end(); };
+    const up = (e: PointerEvent) => {
+      if (page.held()?.by === e.pointerId) page.end();
+      // A release off the button brings no click, and must not cost the next one.
+      if (page.spent()) window.setTimeout(page.clear, RELEASE_MS);
+    };
     const click = (e: MouseEvent) => {
-      if (!e.isTrusted || !page.spent()) return;
+      // `detail` 0: a key's click, or a screen reader's.
+      if (!e.isTrusted || !page.spent() || e.detail === 0) return;
       page.clear();
       e.preventDefault();
       e.stopImmediatePropagation();

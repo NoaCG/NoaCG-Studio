@@ -37,13 +37,14 @@ Step 2 in [the plan](spec.md), after [Only when pressed](pressed-rules.md) has b
 **A2. A press is a hold of one second**, the phone page's own (`createHold`). It counts when the second is full, while the finger is still down. A finger that leaves, a page turn, Arrange, a lost focus or a sleeping page ends it, and nothing is sent. The button fills while it is held, and its name begins with "Hold:".
 - A press that ends early says "Hold for one second to take <cue>", with *Take* beside it. A click with no finger or key down (a screen reader, a Stream Deck that types) gets the same line, so nobody is left without a way.
 - The release after a full hold does nothing. If a sample name has to be asked about, it is asked when the second is full, and *Take anyway* needs no second hold.
-- What the button was when the finger went down must still be so when the second is full, as for every press (R2).
+- What the button was when the finger went down must still be so when the second is full, as for every press (R2). That is the cue as the operator sees it, typing not saved yet included, whether it is up, and the clip or address it names. Its name and note are not sent, so they are not in it. Saving what was typed is no change. When something else did change, nothing is sent and the page says so.
+- An All out, from wherever it was pressed, ends a hold and a question.
 
 **A3. Every Take and Re-take that a person starts passes one gate before it is sent**, since the mark belongs to the cue. A direct button or key holds. Whatever takes several cues at once, or comes from a panel, asks once and names the cues that ask. Taking off and going to PREVIEW never hold, also on Space.
 
 | Way | What it is |
 |---|---|
-| A page's button of the cue, TAKE, Re-take, a pin's Play, the Live dock's and Operate's Take, Program's own re-take, the phone page | Hold for a second |
+| A page's button of the cue, TAKE, Re-take, a pin's Play, the Live dock's and Operate's Take, Program's own re-take, the phone page, a device cue's *Send test* (it sends the real message) | Hold for a second |
 | Space, `R`, the cue's own shortcut | Hold the key for a second |
 | A Stream Deck or another panel key, a Companion press | Nothing is sent yet. The page asks "Take <cue>?" with *Take*, and the key shows as refused with "Asks first: answer on the page" |
 | A folder's Take or step (the bar, its pin, its button on a page) | One question that names every cue that asks. *Take* sends the whole, as pressed. A cue that is also *Only when pressed* is not in it, so there is nothing to ask |
