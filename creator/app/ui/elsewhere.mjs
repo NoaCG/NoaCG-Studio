@@ -96,7 +96,6 @@ export const kindOf = (graphic) => NAMES[graphic.elsewhere.format];
 /** The way out, in "Export": what is different from the way it came. */
 export async function drawWayOut(graphic) {
   if (!graphic?.elsewhere) return;
-  by('asitcame').parentElement.querySelector('h3').textContent = kindOf(graphic);
   by('asitwas').textContent = '';
   by('asittyped').hidden = !Object.keys(graphic.elsewhere.typed ?? {}).length;
   const how = await act('changes', graphic.name);

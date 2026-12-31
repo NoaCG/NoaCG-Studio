@@ -5,14 +5,16 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { setName } from '../src/handedit.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { replaceWhole } from '../src/history.mjs';
 import { folderName } from '../src/projects.mjs';
-import { behind, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
+import { behind, doubles, fault, isOnly, makeTheRest, labelsOf, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { aboutLayers, layersFor, staying, stayingNow } from '../src/layers.mjs';
 import { versionsOf } from '../src/versions.mjs';
+import { makeZip } from '../src/zips.mjs';
 import { cutShort, lastOn } from './ui/ends.mjs';
 import { inLibrary, inLibraryNow, lastFor, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
 
@@ -53,8 +55,9 @@ const holds = (name, upright) => ({ ...nothing, error: `“${seen(name)}” hold
  * @param {Studio} [parts.studio]
  * @param {typeof noacg} [parts.command]
  * @param {typeof makeStinger} [parts.draw]
+ * @param {typeof makeZip} [parts.zip]
  */
-export function studioActions({ bench, scratch, onChange, open: openPage, where, sound = async () => null, copy = () => {}, shown = async () => null, studio = new Studio({ scratch }), command = noacg, draw = makeStinger }) {
+export function studioActions({ bench, scratch, onChange, open: openPage, where, sound = async () => null, copy = () => {}, shown = async () => null, studio = new Studio({ scratch }), command = noacg, draw = makeStinger, zip = makeZip }) {
   /** What the installed `noacg` can do: say what a save would do, write for SPX, and make stingers. A button for the rest is not there. */
   let able = false;
   let spx = false;
@@ -75,6 +78,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   let whose = null;
   /** The stinger that is being drawn: { graphic, frames, stop }. */
   let drawing = null;
+  /** The ZIP that is being made: { project, place, done, all, stop }. */
+  let making = null;
   /** The sounds for the stingers, by the graphic's folder: { file, own }. `own`: it lies with the graphic, and the
    *  person has not chosen. The page hears only its name, and that one goes in the movie. */
   const heard = new Map();
@@ -91,21 +96,31 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return kept;
   };
 
-  /** What stands in the way of the whole project, or null. The whole file is looked at before anything of it is
-   *  left out. */
-  const inTheWay = (file, titles) => {
-    if (!file) return null;
+  /** The names that several graphics have. */
+  const twice = () => {
     const own = ours(bench.graphics);
     const sets = versionsOf(own.map(({ name }) => name));
-    const [two] = doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
+    return doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
+  };
+  /** Whether the person chose some of those that could go. @param {boolean} [upright] left out where both shapes go */
+  const isPart = (names, upright) => ours(bench.graphics).some((one) => (upright === undefined || isUpright(one) === upright) && !names.includes(one.name));
+
+  /** What stands in the way of the whole project, or null. The whole file is looked at before anything of it is
+   *  left out. */
+  const inTheWay = (file, titles, chosen) => {
+    if (!file) return null;
+    // Of those that stay here only the one counts that has the name of a chosen one: its cues would go along.
+    const two = twice().find((title) => chosen.some((name) => about(name).title.trim() === title));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
     return wrong && { ...nothing, error: seen(wrong.text), repair: `NoaCG Playout cannot use the running order. ${wrong.text} Repair it.` };
   };
 
   /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
-   *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault'. Without `upright` it is about both shapes */
-  const heldBack = (file, upright, { cannot = [], checks = {}, show }) => {
+   *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault'. Without `upright` it is about both shapes
+   *  @param {string[] | null} chosen the graphics when they are a part: then it is about these alone */
+  const heldBack = (file, upright, { cannot = [], checks = {}, show }, chosen = null) => {
+    if (chosen) return chosen.map(about).filter(({ name }) => checks[name] === 'fault').map(({ name, title }) => ({ name, title, why: 'fault' }));
     const bare = (show?.tiles ?? []).filter(({ state }) => state === 'bare').map(({ name }) => name);
     const own = ours(bench.graphics).filter((one) => upright === undefined || isUpright(one) === upright);
     const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
@@ -240,9 +255,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const [file, state, marks] = await Promise.all([readRundown(project.folder), bench.view(), bench.marks()]);
     const known = bench.graphics.map(({ title }) => title);
     const all = [...known, ...(file && state.cannot?.length ? nameless(file, known) : [])];
-    const wrong = inTheWay(file, all);
+    const part = isPart(asked.graphics, upright);
+    const wrong = inTheWay(file, all, asked.graphics);
     if (wrong) return { stop: wrong };
-    const held = heldBack(file, upright, state);
+    const held = heldBack(file, upright, state, part ? asked.graphics : null);
     const { going, titles, stop } = goingOf(asked, held, file, all);
     if (stop) return { stop };
 
@@ -251,8 +267,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
-      graphics: going.map(({ name }) => name), titles, all, production, upright, ...(target.kind === 'there' && { there: true }),
-      ...(file && { equipment: { upright, hasWide, taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
+      graphics: going.map(({ name }) => name), titles, all, production, upright, ...(target.kind === 'there' && { there: true }), ...(part && { part }),
+      ...(file && { equipment: { upright, hasWide, taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true, ...(part && { part }) }, sent: project[REMEMBERED.sent] ?? {} }),
       ...(asked.repeat === 'update' || asked.repeat === 'add' ? { repeat: asked.repeat } : {}),
     };
     return { project, upright, file, marks, held, going, short: unfinished(going, state), what, target };
@@ -268,7 +284,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   /** The same for the person's own graphics. Only what cannot go is held back: there the running order means nothing. */
   const prepareLibrary = async (project, asked) => {
     const [state, marks] = await Promise.all([bench.view(), bench.marks()]);
-    const held = heldBack(null, undefined, { ...state, show: null });
+    const held = heldBack(null, undefined, { ...state, show: null }, isPart(asked.graphics) ? asked.graphics : null);
     const { going, titles, stop } = goingOf(asked, held, null, []);
     return { stop, marks, held, going, short: unfinished(going, state), what: { project: project.folder, library: true, graphics: going.map(({ name }) => name), titles } };
   };
@@ -292,7 +308,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const stays = asked.where?.kind === 'new' ? staying(await aboutOf(project, going), file) : [];
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
-    return { show: readable(show), key, ...(stays.length > 1 && { stays: stays.map((one) => ({ ...one, says: seen(one.title), ...(one.with && { with: one.with.map(seen) }) })) }), ...(short.length && { short }), ...without(held) };
+    return { show: readable(show), key, ...(what.part && file && { part: true }), ...(stays.length > 1 && { stays: stays.map((one) => ({ ...one, says: seen(one.title), ...(one.with && { with: one.with.map(seen) }) })) }), ...(short.length && { short }), ...without(held) };
   };
 
   /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
@@ -415,18 +431,91 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
+  /** Those of the chosen graphics that go into a file. The names come from the window. */
+  const goInto = (names, upright) => {
+    const own = ours(bench.graphics).filter((one) => names.includes(one.name) && (upright === undefined || isUpright(one) === upright));
+    if (!own.length) throw new Error('Choose a graphic first.');
+    return own;
+  };
+  /** What the file is called. A part has another name than the whole, so that it does not take the whole one's place. */
+  const calledFor = (own, upright) => {
+    const { name } = bench.project;
+    if (!isPart(own.map((one) => one.name), upright)) return name;
+    return own.length > 1 ? `${name} (${own.length} graphics)` : `${name} (${folderName(own[0].title)})`;
+  };
+  /** Names a fault in these files. */
+  const faultKey = async (folders) => createHash('sha256').update(JSON.stringify(await Promise.all(folders.map((folder) => sourcesOf(folder, ['.']))))).digest('hex');
+  /** Those with a fault, for the person to choose what becomes of them.
+   *  @param {object[]} faulty of `bench.graphics` @param {number} others how many go without them @param {string} [key] with it they can go all the same */
+  const heldFile = (faulty, others, key) => ({ held: {
+    list: faulty.map(({ name, title }) => ({ name, title: seen(title) })), others, ...(key && { key }),
+    repair: `The check found something in ${new Intl.ListFormat('en').format(faulty.map(({ title }) => `“${title}”`))}. Repair it.`,
+  } });
+  /** Graphics as one ZIP for a CasparCG server or for programs that play OGraf.
+   *  @param {'casparcg' | 'ograf'} place @param {string[]} names @param {string} [anyway] the `key` of the faults that the person read
+   *  @returns {Promise<string | false | { stopped: true } | { held: object }>} */
+  const zipped = async (place, names, anyway) => {
+    if (making) throw new Error('Another file is being made. Wait for it, or stop it.');
+    const { project } = bench;
+    const own = goInto(names);
+    const [state, marks] = await Promise.all([bench.view(), bench.marks()]);
+    const known = own.filter(({ name }) => state.checks?.[name] === 'fault');
+    if (known.length && !anyway) return heldFile(known, own.length - known.length, await faultKey(known.map(({ name }) => folderOf(name))));
+    const file = await where(own.length > 1 ? `${calledFor(own)} for ${place === 'ograf' ? 'OGraf' : 'CasparCG'}.zip` : `${path.basename(folderOf(own[0].name))}.zip`);
+    if (!file || making || bench.project !== project) return false;
+    const mine = { project: project.id, place, done: 0, all: own.length, stop: new AbortController() };
+    making = mine;
+    onChange();
+    try {
+      let key;
+      const made = await studio.onCopy(project.folder, own.map(({ name }) => name), (folders) => zip(folders, {
+        signal: mine.stop.signal, progress: (done) => { mine.done = done; onChange(); },
+        // Only with the very faults that the person read about.
+        anyway: async (faults) => { key = await faultKey(faults.map((at) => folders[at])); return key === anyway; },
+      }));
+      if (made.stopped) return { stopped: true };
+      if (!made.bytes) {
+        const faulty = made.faults.map((at) => own[at]);
+        if (bench.project === project) await bench.keepChecks(faulty.map(({ name }) => ({ graphic: name, ok: false })), marks);
+        const lost = made.unreadable.map((at) => own[at]);
+        if (!lost.length) return heldFile(faulty, own.length - faulty.length, key);
+        const { held } = heldFile(faulty, own.length - faulty.length);
+        return { held: { ...held, unreadable: lost.map(({ title }) => seen(title)) } };
+      }
+      await replaceWhole(file, (name) => fs.writeFile(name, made.bytes));
+      return path.basename(file);
+    } finally { making = null; onChange(); }
+  };
   /** The layers of the graphics for a package, the same as in a new rundown. */
   const layered = async (folders, own) => { const layers = await layersFor(folders, own.map(({ name }) => name), own.map(({ title }) => title), await readRundown(bench.project.folder).catch(() => null)); return layers ? ['--layer', layers.join(',')] : []; };
   /** The running order of these graphics for a package, with what was `typed` before the place was asked. A package takes only graphics:
-   *  a clip or a device has no place in its rundown, and one that is not made yet neither. */
-  const cuesOf = async (own, typed, beside) => {
-    const arranged = await readRundown(bench.project.folder);
+   *  a clip or a device has no place in its rundown, and one that is not made yet neither.
+   *  @param {boolean} [whole] with the folders and the pins. The file for SPX has no place for them */
+  const cuesOf = async (own, typed, beside, whole = false) => {
+    const arranged = await readRundown(bench.project.folder).catch((error) => { if (whole) return null; throw error; });
     const made = own.map(({ title }) => title.trim());
+    const all = bench.graphics.map(({ title }) => title);
+    // Folders and pins of one with a fault can mean anything. The backup is for what there is, so its graphics go all the same.
+    if (whole && arranged && fault(arranged, [...all, ...nameless(arranged, all)])) return [];
+    const { folders, pins } = whole && arranged ? partFor(arranged, { titles: made, all: [...all, ...nameless(arranged, all)] }).rundown : {};
     const rundown = withTyped(arranged && { cues: arranged.cues.filter(({ graphic }) => made.includes(String(graphic ?? '').trim())) }, made, typed);
-    if (!rundown?.cues.length) return [];
-    const cues = path.join(beside, RUNDOWN);
-    await fs.writeFile(cues, JSON.stringify(rundown.cues));
-    return ['--rundown', cues];
+    const cues = rundown?.cues.length ? rundown.cues : folders || pins ? made.map((title) => ({ graphic: title, label: title })) : [];
+    if (!cues.length) return [];
+    const file = path.join(beside, RUNDOWN);
+    await fs.writeFile(file, JSON.stringify(whole ? { cues, ...(folders && { folders }), ...(pins && { pins }) } : cues));
+    return ['--rundown', file];
+  };
+  /** The names of the graphics in the backup file, where each one is needed once: versions have one together. The first keeps it. */
+  const namesInFile = async (own) => {
+    // A name stands for the cue of its graphic too, so it is none that a cue has.
+    const rundown = await readRundown(bench.project.folder).catch(() => null);
+    const taken = new Set([...own.map(({ title }) => title.trim()), ...labelsOf(rundown)]);
+    const had = new Set();
+    return own.map(({ title }) => {
+      const name = title.trim();
+      if (!had.has(name)) { had.add(name); return name; }
+      for (let n = 2; ; n += 1) if (!taken.has(`${name} ${n}`)) { taken.add(`${name} ${n}`); return `${name} ${n}`; }
+    });
   };
   /** Where an adding goes on or waits for its answer, or null. It can be found again only with the sign-in that sent it. */
   const waitsIn = async () => {
@@ -451,9 +540,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
 
   return {
     /** Before the window closes. */
-    end: () => drawing?.stop.abort(),
+    end: () => { drawing?.stop.abort(); making?.stop.abort(); },
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, unsettled: Boolean(bench.project && pendingOf(bench.project)), spx, drawing: drawing && { project: drawing.project, graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
+    also: () => ({ studio: able, unsettled: Boolean(bench.project && pendingOf(bench.project)), spx, drawing: drawing && { project: drawing.project, graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, making: making && { project: making.project, place: making.place, done: making.done, all: making.all }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
     actions: {
       /** Who is signed in. The address goes to the panel of “Export” and nowhere else. `waits`: the project whose
        *  adding has no answer yet, so the account stays until it has one. */
@@ -582,12 +671,18 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** The rundown where the graphics of this shape went last, with the panel open that has “Publish”, the link for OBS
        *  and its steps (src/app/router.ts). */
       openstudio: (upright) => { const at = pageOf(bench.project, upright === true, whose); return at ? openPage(at.replace(/#\/production\/[^/?#]+$/, '$&/obs')) : undefined; },
-      /** One graphic as a file that OGraf players and NoaCG Studio open. */
-      ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
-      /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
-      spx: async (upright) => {
-        const own = ours(bench.graphics).filter((one) => isUpright(one) === (upright === true));
-        const { name } = bench.project;
+      /** Graphics as a file for a CasparCG server, or for programs that play OGraf. See `zipped`. */
+      zip: (place, names, anyway) => zipped(place === 'ograf' ? 'ograf' : 'casparcg', [names].flat().map(String), anyway),
+      stopzip: () => making?.stop.abort(),
+      /** Graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
+      spx: async (upright, names) => {
+        const own = goInto(names, upright === true);
+        const { checks = {} } = await bench.view();
+        const faulty = own.filter(({ name }) => checks[name] === 'fault');
+        if (faulty.length) return heldFile(faulty, own.length - faulty.length);
+        const [two] = twice().filter((title) => own.some((one) => one.title.trim() === title));
+        if (two !== undefined) throw new Error(`Two graphics are called ${list([two])}, so SPX could not tell them apart. Rename one of them.`);
+        const name = calledFor(own, upright === true);
         const typed = await typedOf(bench.project, own);
         return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await layered(folders, own), ...await cuesOf(own, typed, beside), '--for', 'spx', '--out', file]);
       },
@@ -661,20 +756,38 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       },
       stopstinger: () => drawing?.stop.abort(),
       copy: (text) => copy(String(text)),
-      /** What a file for SPX or for NoaCG Studio leaves behind.
-       *  @param {boolean | null} upright the shape that goes to SPX, or null for NoaCG Studio, which takes both */
-      behind: async (upright) => {
-        const file = await readRundown(bench.project.folder);
-        const titles = ours(bench.graphics).filter((one) => upright === null || isUpright(one) === upright).map(({ title }) => title);
+      /** What a file for SPX or the backup file leaves behind.
+       *  @param {boolean | null} upright the shape that goes to SPX, or null for the backup, which takes both
+       *  @param {string[]} names the chosen graphics */
+      behind: async (upright, names) => {
+        const own = ours(bench.graphics).filter((one) => names.includes(one.name) && (upright === null || isUpright(one) === upright));
+        const part = isPart(names, upright ?? undefined);
         // In one with a fault it can be unknown what belongs to what. "Add to Playout" says the fault.
-        try { return file ? behind(file, { titles, all: bench.graphics.map(({ title }) => title), spx: upright !== null }) : []; } catch { return []; }
+        try {
+          const file = await readRundown(bench.project.folder);
+          return file ? behind(file, { titles: own.map(({ title }) => title), all: bench.graphics.map(({ title }) => title), part, spx: upright !== null, elsewhere: bench.graphics.filter((one) => one.elsewhere && !ours(bench.graphics).some(({ title }) => title.trim() === one.title.trim())).map(({ title }) => title) }) : [];
+        } catch { return []; }
       },
-      /** All the graphics in one file for NoaCG Studio, with the cues in their order. */
-      pack: async () => {
-        const own = ours(bench.graphics);
-        const { name } = bench.project;
+      /** What the person has to know before a backup: it is written whatever there is.
+       *  @returns {Promise<{ faulty: string[], numbered: string[], broken: boolean }>} `broken`: the cues stay behind, since their order has a fault */
+      aboutbackup: async (names) => {
+        const own = goInto(names);
+        const { checks = {} } = await bench.view();
+        const all = bench.graphics.map(({ title }) => title);
+        const broken = await readRundown(bench.project.folder).then((file) => Boolean(file && fault(file, [...all, ...nameless(file, all)])), () => true);
+        return { faulty: own.filter(({ name }) => checks[name] === 'fault').map(({ title }) => seen(title)), numbered: (await namesInFile(own)).filter((name, i) => name !== own[i].title.trim()).map(seen), broken };
+      },
+      /** Graphics in one file to keep, or for NoaCG Studio, with their cues, folders and pins. */
+      pack: async (names) => {
+        const own = goInto(names);
+        const name = calledFor(own);
+        const called = await namesInFile(own);
         const typed = await typedOf(bench.project, own);
-        return write(`${name}.json`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await layered(folders, own), ...await cuesOf(own, typed, beside), '--out', file]);
+        return write(`${name}${isPart(own.map((one) => one.name)) ? '' : ' backup'}.json`, own.map((one) => one.name), async (file, folders, beside) => {
+          const layers = await layered(folders, own);
+          for (const [i, one] of own.entries()) if (called[i] !== one.title.trim()) await setName(folders[i], bench.graphic(one.name).entry, called[i]);
+          return ['pack', ...folders, '--name', name, ...layers, ...await cuesOf(own, typed, beside, true), '--out', file];
+        });
       },
       /** How one that was made elsewhere differs from the way it came. */
       changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic), false); return { same, changed, added, removed }; },

@@ -225,6 +225,7 @@ export class Studio {
    * @param {{ upright: boolean, hasWide: boolean, taken: object | null, here?: boolean }} [what.equipment] where the
    *  equipment cues of the project belong: see `equipmentGoes`
    * @param {Record<string, object>} [what.sent] what each production got before, by its id
+   * @param {boolean} [what.part] whether the person chose some of the graphics: see `partFor`
    * @param {string} [what.production] a new name, or the name or id of one that is there
    * @param {boolean} [what.library] only to the person's own graphics, into no production. Nobody has to be asked what
    *  that would do, so the answer has `library`: whose graphics they are, and the version of each
@@ -616,7 +617,7 @@ export class Studio {
 const gone = (copy) => fs.rm(path.dirname(copy), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 
 /** What goes along of the running order, or null for a project without one. */
-const partOf = (file, { titles, all, equipment }, existing = false) => file && partFor(file, { titles, all, existing, equipment: Boolean(equipment) && equipmentGoes({ ...equipment, existing }).goes });
+const partOf = (file, { titles, all, equipment, part = false }, existing = false) => file && partFor(file, { titles, all, existing, part, equipment: Boolean(equipment) && equipmentGoes({ ...equipment, existing }).goes });
 
 /** How many cues of graphics that are there already exist only because something was typed: nobody misses them. */
 const madeFor = (plan, part, { titles, typed }) => {
@@ -660,7 +661,7 @@ function meaning(file, part, plan, { titles, all, equipment, sent }) {
     return { rows, torn, idle, waits: waiting(rundown, rows), ...(goes && { equipment: goes }) };
   }
   const was = sent?.[production.id];
-  const here = equipment && (equipment.taken ? equipment.taken.id === production.id : equipment.upright !== equipment.hasWide);
+  const here = equipment && (equipment.taken ? equipment.taken.id === production.id : !equipment.part && equipment.upright !== equipment.hasWide);
   const against = againstSent(file, was, { titles, all, adding: addedBy(plan), ...(here && { equipment: true }) })
     // Of a graphic that somebody else put there, Creator does not know the cues.
     .filter(({ what, kind }) => was || what !== 'cue' || kind);

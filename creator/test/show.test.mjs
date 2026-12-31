@@ -394,12 +394,28 @@ test('what a package leaves behind is named, and only what the show really has',
   const says = (rundown, titles = all) => behind({ cues: [{ graphic: 'Strap', label: 'Anna' }], ...rundown }, { titles, all });
   assert.deepEqual(says({}), []);
   assert.deepEqual(says({ folders: [], pins: [], bindings: {}, data: {} }), []);
-  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }), ['folders', 'pins', 'shared values']);
+  const whole = { cues: [{ graphic: 'Strap', label: 'Anna' }, { graphic: 'Clock', label: 'Clock' }, { label: 'Camera', osc: { device: 'Lights', address: '/a' } }], folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], data: { a: { b: '1' } }, bindings: { Strap: { f0: 'a.b' } } };
+  // The backup takes the folders and the pins, and SPX has no place for them.
+  assert.deepEqual([says(whole), behind(whole, { titles: all, all, spx: true })], [['device cues', 'shared values'], ['folders', 'pins', 'device cues', 'shared values']]);
+  // The words of one that is not made yet, or was made elsewhere, are in no file.
+  assert.deepEqual(says({ cues: [{ graphic: 'Strap' }, { graphic: 'Later' }, { graphic: 'Later', label: 'Two' }] }), ['the cues of “Later”']);
+  assert.deepEqual(behind({ cues: [{ graphic: 'Strap' }, { graphic: 'Clock' }] }, { titles: ['Strap'], all, elsewhere: ['Clock'] }), ['the cues of “Clock”']);
+  assert.deepEqual(behind({ cues: [{ graphic: 'Strap' }, { graphic: 'Clock' }] }, { titles: ['Strap'], all }), [], 'the other shape has a file of its own');
+  // Of some graphics only what is theirs.
+  assert.deepEqual([['Strap'], ['Clock']].map((titles) => behind(whole, { titles, all, part: true })), [['shared values'], []]);
   assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }, ['Clock']), [], 'of graphics that do not go');
   assert.deepEqual(says({ cues: [{ label: 'Camera', osc: { device: 'Lights', address: '/a' } }] }), ['device cues']);
   assert.deepEqual(says({ cues: [{ label: 'Film', clip: { name: 'Film' } }] }), ['clips']);
   const timed = { cues: [{ graphic: 'Strap', label: 'Anna', note: 'After the jingle', duration: 5 }] };
   assert.deepEqual([says(timed), behind(timed, { titles: all, all, spx: true })], [[], ['notes', 'how long cues stay']]);
+});
+
+test('shared data goes with some of the graphics only where one of them follows it, and equipment only when asked for', () => {
+  const rundown = { cues: [{ graphic: 'Strap', label: 'Anna' }, { graphic: 'Clock', label: 'Clock' }], data: { a: { b: '1' } }, bindings: { Strap: { f0: 'a.b' } } };
+  const data = (titles, part) => partFor(rundown, { titles, all: ['Strap', 'Clock'], part }).rundown.data;
+  assert.deepEqual([data(['Strap'], true), data(['Clock'], true), data(['Clock'], false)], [rundown.data, undefined, rundown.data]);
+  const wide = { upright: false, hasWide: true, taken: null };
+  assert.deepEqual([equipmentGoes(wide).goes, equipmentGoes({ ...wide, part: true }), equipmentGoes({ ...wide, part: true, here: true }).goes], [true, { goes: false, where: null, offer: true }, true]);
 });
 
 test('which graphics stay up goes with their names, and never to the command', () => {
