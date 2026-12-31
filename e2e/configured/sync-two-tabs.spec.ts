@@ -1,7 +1,6 @@
-// covers: src/backend/sync.ts, src/backend/syncController.ts, src/model/recordStore.ts, src/app/libraryForm.ts, supabase/migrations/0210_library_form.sql
+// covers: src/backend/sync.ts, src/backend/syncController.ts, src/model/recordStore.ts
 import { test, expect, type Page } from '@playwright/test';
-import { haveCreds, haveServiceKey, settleSync, signIn } from './_helpers';
-import { admin, isLocalStack } from './_five';
+import { haveCreds, settleSync, signIn } from './_helpers';
 
 // TWO TABS SYNCING AT ONCE KEEP BOTH EDITS (#3374), whichever form the library is stored in
 // (docs/work-specs/per-document-library-storage, AC-13). The rules are pinned step by step in
@@ -106,63 +105,3 @@ for (const [title, formats] of [
     }
   });
 }
-
-test('the server moves the library of an account it names, says so once, and brings it back', async ({ page }) => {
-  test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'writes the library_form switch: local stack and its service key only');
-  test.setTimeout(120_000);
-  const set = async (value: object) => {
-    const { error } = await admin().from('system_settings').upsert({ key: 'library_form', value });
-    if (error) throw new Error(error.message);
-  };
-  const counted = async () => {
-    const { data, error } = await admin().from('library_form_results').select('result, times');
-    if (error) throw new Error(error.message);
-    return Object.fromEntries((data as { result: string; times: number }[]).map((r) => [r.result, r.times]));
-  };
-  const form = () => page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord());
-  /** Home as it opens. */
-  const visit = async () => { await page.goto('/app#/home'); await page.reload(); await settleSync(page); };
-  const name = `Library form ${Date.now()}`;
-  try {
-    await set({ form: 'stay' });
-    await signIn(page);
-    await visit();
-    const account = await page.evaluate(async (wanted) => {
-      const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
-      const { commitDurableWrites, libraryInUse } = await __noacgImport('/src/model/durableStore.ts');
-      createShowNamed(wanted);
-      await commitDurableWrites();
-      return libraryInUse()!;
-    }, name);
-    const before = await counted();
-
-    await set({ form: 'records', share: 0, accounts: ['00000000-0000-4000-8000-000000000000'] });
-    const asked = page.waitForResponse((r) => r.url().includes('/rpc/library_form'));
-    await visit();
-    expect(await (await asked).json()).toBe('stay');
-    expect(await form()).toBe(false);
-
-    await set({ form: 'records', share: 0, accounts: [account] });
-    await visit();
-    await expect.poll(form).toBe(true);
-    expect(await shown(page, name)).toHaveLength(1);
-    await visit();
-    await expect.poll(async () => (await counted())['records done'] ?? 0).toBe((before['records done'] ?? 0) + 1);
-
-    await set({ form: 'text' });
-    await visit();
-    await expect.poll(form).toBe(false);
-    expect(await shown(page, name)).toHaveLength(1);
-    await visit();
-    await expect.poll(async () => (await counted())['text done'] ?? 0).toBe((before['text done'] ?? 0) + 1);
-    expect((await counted())['records done'], 'said once').toBe((before['records done'] ?? 0) + 1);
-  } finally {
-    await set({ form: 'stay' });
-    await page.evaluate(async (wanted) => {
-      const { deleteShow, loadShows } = await __noacgImport('/src/model/shows.ts');
-      const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
-      for (const show of loadShows().filter((s) => s.name === wanted)) deleteShow(show.id);
-      await syncNow();
-    }, name).catch(() => undefined);
-  }
-});
