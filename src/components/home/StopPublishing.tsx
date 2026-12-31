@@ -7,7 +7,7 @@ import type { Agreed, StopQuestion } from '../../control/publishedUse';
 import type { Show } from '../../model/shows';
 
 /**
- * STOP PUBLISHING, beside Publish (#5031). The press only asks; the yes takes the graphics off air
+ * STOP PUBLISHING, right after the playout status (#5031). The press only asks; the yes takes the graphics off air
  * and stops (control/publishedTidy.ts), so the rules are those of the card on Home (#5041). The question hangs from the header
  * and covers neither Take, Out nor All out.
  */

@@ -940,15 +940,17 @@ empty. The action slot keeps its width, so Setup and ■ All out never move.
 
 **The Playout panel is about output.** A press on the status opens it: problems first, then each
 renderer with its state and command path ("Check now" checks again without publishing), then
-the browser source (the output URL, Copy, and the Template file for hosts that cannot take a
-link), then CasparCG: its switch, the Bridge (Download and Pair when it is missing) and the slot
+the browser source (the output URL, Copy, the Template file for hosts that cannot take a
+link, and **One link per OBS scene**, which needs no Bridge), then **NoaCG Bridge**: the switches for
+vMix, CasparCG and, once it is set up, OBS, each beside its name, with an (i) that says what they do; then the Bridge (Download and Pair when it is missing) and the slot
 with Load and Unload. Turning CasparCG on never removes the browser source.
 
 **The other links are in Setup › Links…**: the presenter link (private) and the
 audience link with its readable name (public), each marked as such.
 
-**Stop publishing is in the ⋯ beside Publish** (#5031, `home/StopPublishing.tsx`), drawn once the
-production is published. At 480 px and narrower it gives way to a due action such as Publish changes, and Home's
+**Stop publishing is in the ⋯ right after the status** (#5031, `home/StopPublishing.tsx`), before the
+action slot, whose reserved width would otherwise part the two. It is drawn once the production is
+published. At 480 px and narrower it gives way to a due action such as Publish changes, and Home's
 card still has it. It always asks, naming what is on air and what stops working, and a yes takes
 the graphics off air, waits for an open output and stops (#5041, docs/CLOUD_PLAYOUT.md). The question hangs from the
 header, takes no focus and covers neither Take, Out nor All out. The links persist

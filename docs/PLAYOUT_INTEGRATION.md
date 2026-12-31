@@ -286,7 +286,7 @@ OBS-specific notes (the dock, local-file and refresh behaviour below was measure
    from the page Bridge opens. The page shows the vMix version when it connects.
 2. In **Settings > Playout**, choose the **NoaCG output** overlay channel. NoaCG starts with
    the highest channel vMix offers.
-3. In the production's Playout panel, switch on **vMix via Bridge**. Publish the production if
+3. In the production's Playout panel, switch on **vMix** under NoaCG Bridge. Publish the production if
    it is new, or press **Load** if it is already published. If the overlay holds another input,
    the panel names it and asks before replacing it.
 4. Take and update graphics from the rundown. **Unload** takes the production's Browser input
