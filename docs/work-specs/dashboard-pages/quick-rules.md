@@ -57,7 +57,7 @@ Neither sends anything, and *Arrange* can point the button at something else. An
 ## Q4. What it says of the press
 
 - **Sending:** three small dots beside the figure or the name, from the press until the answer. The figure does not wait for it on this page: it moves as the card's does.
-- **Refused or failed:** the verb's own reason for 6 seconds, on the button and in the status line.
+- **Refused or failed:** "Not sent" on the button for 6 seconds, with the verb's own reason in its hover and in the status line.
 - **No answer:** the last figure with "?" behind it, as "12 ?", until a later press of the control is answered, or the graphic's state is read again from the log after the press was given up. The figure is then the one that was read.
 - A press is one press: the sender may send it again under the same number until it lands, and nothing here ever presses again by itself.
 - Kept for each graphic and control, and for each option, so one button's error is never another's. Two buttons of one control say the same. A mark ends when another cue takes the graphic, as on the card.
@@ -96,9 +96,9 @@ A figure lives in one of two places, and the place decides.
 ## Q7. Adding them
 
 - Every group has *+ Add buttons* while Arrange is on; an empty one shows only that. It opens the list aimed at that group.
-- The list has three parts: *Cues*, *Quick buttons*, *Folders*. Quick buttons stand under their graphic, with *Add all*, which makes one group with the graphic's name. *Add all* leaves out an action that a plus or
+- The list has two parts: *Cues*, with the folders, and *Quick buttons*. *Find* looks in both. Quick buttons stand under their graphic, with *Add all*, which makes one group with the graphic's name. *Add all* leaves out an action that a plus or
   minus already is (Q2), so a goal is not there twice; it can be added alone.
-- *Put on the dashboard* on a live card, where the show has a dashboard, does the same as *Add all*, onto the page that was open last, and says where it went.
+- *Put on the dashboard* on a live card, where the show has a dashboard and none of the graphic's controls is on it, does the same as *Add all*, onto the page that was open last, and says where it went.
 - *Fill from the rundown* adds such a group after the folders, for each graphic that a cue plays and that has a number, an action or a choice.
 - Undo takes any of these back in one step.
 

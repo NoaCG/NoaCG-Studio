@@ -259,6 +259,33 @@ test('a button on air follows both computers and the output, waits for the log a
   await button(page, 'Welcome').click();
   for (const name of ['Welcome', 'Commentators', 'Score and clock']) await looks(other, name, 'off');
 
+  // A score counts from both computers, off air and on (quick-rules.md Q3 to Q6). Fill put the graphic's controls there.
+  const score = (p: Page) => p.getByTestId('dashboard-group').and(p.getByLabel('Score and clock', { exact: true })).getByTestId('dashboard-figure').first();
+  const reads = (p: Page, value: number, timeout = 20_000) => expect(score(p).locator('b')).toHaveText(String(value), { timeout });
+  const at = Number(await score(page).locator('b').textContent());
+  sent = 0;
+  await score(page).getByTestId('dashboard-plus').click({ clickCount: 2 });
+  await reads(page, at + 2);
+  expect(sent, 'off air nothing is sent').toBe(0);
+  await expect(async () => {
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await reads(other, at + 2, 4_000);
+  }).toPass({ timeout: 80_000 });
+  await button(page, 'Score and clock').click();
+  await looks(other, 'Score and clock', 'air');
+  const shows = (value: number) => expect.poll(async () => (await Promise.all(air.frames().map((f) => f.locator('body').innerText().catch(() => '')))).join(' ')).toMatch(new RegExp(`(^|\\D)${value}(\\D|$)`));
+  await reads(other, at + 2);
+  await score(other).getByTestId('dashboard-plus').click({ clickCount: 3 });
+  await reads(page, at + 5);
+  await score(page).getByTestId('dashboard-plus').click();
+  await reads(other, at + 6);
+  await shows(at + 6);
+  await score(other).getByTestId('dashboard-minus').click();
+  await reads(page, at + 5);
+  await page.waitForTimeout(1_000);
+  await button(page, 'Score and clock').click();
+  await looks(other, 'Score and clock', 'off');
+
   // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
   const setup = async (press: string) => {
     await page.getByTestId('production-setup').click();

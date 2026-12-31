@@ -159,6 +159,7 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-view='dashboard'] .pd-verb-take { min-width: 186px; }
   .pd-body[data-view='dashboard'] .pd-verb-aside { flex: 1 1 0; min-width: 0; }
   .pd-body[data-view='dashboard'] .pd-onair-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .pd-body[data-view='dashboard'] .pd-onair-line > :is(.pd-up-here-part, .pd-maybe-air) { display: inline; }
 }
 @media (max-width: 900px) {
   .pd-board { order: 2; min-height: 0; }
