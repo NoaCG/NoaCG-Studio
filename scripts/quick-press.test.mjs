@@ -209,8 +209,12 @@ test('preview-rules.md V5: what Take is about moves under the finger: nothing is
   assert.match(b.notes[0], /changed while you pressed/);
 });
 
-test('preview-rules.md V5: Take of another cue at once after a Take is no second click of it', () => {
-  const b = board({ take: { takes: true, about: 'anna' } });
+test('preview-rules.md V5: Take of another cue at once after a Take is no second click of it, and a control that is no verb leaves it out', () => {
+  const b = board({ take: { takes: true, verb: true, about: 'anna' }, flash: { about: 'anna' } });
+  b.click('flash');
+  b.parts.flash = { about: 'ben' };
+  b.click('flash');
+  assert.deepEqual(b.sent.splice(0), ['flash']);
   b.click('take');
   b.wait(100);
   b.click('take');

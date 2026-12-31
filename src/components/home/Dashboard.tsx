@@ -221,7 +221,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   const verbPart = (verb: string): QuickPart => {
     const s = boardVerbState(verb, verbFacts());
     return {
-      key: `verb ${verb}`, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused, ...(verb === 'take' ? { takes: true as const } : {}),
+      key: `verb ${verb}`, verb: true, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused, ...(verb === 'take' ? { takes: true as const } : {}),
       run: verb === 'take' ? takePreview : async (at) => { preview.run(verb as Exclude<BoardVerb, 'take'>, at); return { outcome: 'accepted' }; },
     };
   };
