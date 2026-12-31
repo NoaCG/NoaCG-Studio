@@ -7494,7 +7494,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const place = pressAsksOtherwise(adjustStateOf(cue), appliedLooks[graphic]);
       return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place }];
     });
-    const offered = dockUpdates(waiting ?? []);
+    const offered = dockUpdates(waiting ?? [], airKnown.current);
     /** Nothing lost yet: the live channel has not joined for the first time, or the dock still asks if the show is published. */
     const opening = !offline && (dockShut.current ? !publication.note : !follow);
     return withTeamEdits(

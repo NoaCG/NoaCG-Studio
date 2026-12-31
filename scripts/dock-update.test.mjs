@@ -36,6 +36,19 @@ test('saved text is offered once it has stood still, and again only after a new 
   assert.equal(read([]), null);
 });
 
+test('when air is known again, a text waits its pause anew: the dock\'s copy may be older than what aired', () => {
+  const { read, after } = dock();
+  const waiting = [cue('a', { f1: 'Anna' })];
+  read(waiting, false);
+  after(DOCK_UPDATE_SETTLED_MS);
+  read(waiting, false);
+  after(DOCK_UPDATE_NEW_MS);
+  assert.equal(read(waiting, false).can, true);
+  assert.equal(read(waiting, true), null);
+  after(DOCK_UPDATE_SETTLED_MS);
+  assert.ok(read(waiting, true));
+});
+
 test('a figure that a press moves, or a place, is never the dock\'s to send', () => {
   const { read, after } = dock();
   const goal = [cue('a', { score: '0' })];

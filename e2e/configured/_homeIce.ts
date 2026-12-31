@@ -117,7 +117,6 @@ export async function asksWhileUnread(page: Page, line: Locator, goal: Locator, 
   await expect(ask).toContainText(/^Can’t see what is on air now\. Send “Goal/);
   expect(await goal.boundingBox(), 'the question moves no button').toEqual(stood);
   for (const id of ['air-yes', 'air-no']) await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
-  if (process.env.AIR_SHOT) await page.screenshot({ path: `${process.env.AIR_SHOT}-${page.viewportSize()!.width}.png` });
   await page.getByTestId('air-no').click();
   await expect(ask).toHaveCount(0);
   await page.waitForTimeout(500);

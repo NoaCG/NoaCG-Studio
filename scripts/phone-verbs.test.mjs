@@ -78,8 +78,10 @@ test('nothing leaves a phone that is offline, signed out or locked; an Out still
 
 test('while air stays unread a press asks, a yes sends it, and one yes is enough for its graphic until air is known again', async () => {
   const r = rig({ airKnown: false });
-  r.bump('Bug');
-  assert.equal(r.asked.now, null, 'the first moment waits');
+  // The buttons are grey for the first moment. A press that comes then all the same, as a yes to another
+  // question does, is asked about too.
+  r.phone.play('b1');
+  assert.ok(r.asked.now);
   r.page.airLate = 1;
   r.bump('Bug');
   assert.deepEqual(r.calls, []);
@@ -124,6 +126,18 @@ test('a question goes with an Out of its graphic or an All out, not with another
   s.asked.now.yes();
   assert.deepEqual(s.calls, []);
   assert.equal(s.line.shown, 'Bug cue: No output.');
+  // An Out on its layer has no answer yet, or the cue is gone.
+  const t = rig({ airKnown: false, airLate: 1, sameLayer: () => ['Bug', 'Strap'] });
+  t.live.Strap = 's1';
+  t.phone.play('b1');
+  t.phone.out('Strap');
+  t.asked.now.yes();
+  assert.deepEqual(t.calls.map((c) => c.verb), ['out']);
+  assert.equal(t.line.shown, 'Bug cue: its graphic still waits for the last press.');
+  t.phone.play('b1');
+  t.page.cues = [];
+  t.asked.now?.yes();
+  assert.deepEqual(t.calls.map((c) => c.verb), ['out']);
 });
 
 test('a yes while the wait has begun anew still sends; a locked phone is not asked', () => {
