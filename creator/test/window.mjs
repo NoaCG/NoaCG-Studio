@@ -223,7 +223,8 @@ async function wayBack(place, css) {
   const button = (key) => window.locator(`#rows .row:has([data-key="${key}"]) .wayback`);
   const [first, at, { undo }] = [css(), await place.inputValue(), await view()];
   const hue = window.locator('#rows [data-key="accent:tint"]');
-  assert.deepEqual([await all.isEnabled(), await button('@x:box').isVisible(), await button('accent:tint').isVisible()], [false, false, false]);
+  // The undo before this is through in the files first, and the list says so when it has read them.
+  await until(async () => (await Promise.all([all.isEnabled(), button('@x:box').isVisible(), button('accent:tint').isVisible()])).join(), 'false,false,false');
   const set = async (number) => { await place.fill(String(number)); await place.press('Enter'); await until(async () => css().includes(`left: ${number}px`), true); };
   await set(333);
   await set(444);
@@ -534,7 +535,7 @@ async function smallWindows() {
   assert.equal(await small.locator('.tick').evaluate((one) => getComputedStyle(one).opacity), '0');
   // The smallest window, then everything larger in it.
   await size(944, 581, 1);
-  await until(async () => (await looks()).wide > 900 && (await looks()).wide < 970, true);
+  await until(async () => `${(await looks()).wide} ${(await looks()).high}`, '944 581');
   await fits(380, false);
   await window.evaluate(() => { document.getElementById('which').textContent = 'A name that goes on and on, as names of graphics in a real show sometimes do'; });
   assert.ok((await looks()).more.right <= (await looks()).wide);
@@ -853,6 +854,8 @@ async function studio() {
   assert.ok(Object.keys((await JSZip.loadAsync(fs.readFileSync(caspar))).files).some((name) => name.endsWith('GETTING-ON-AIR.md')));
   // The panel opens where something went last, and nobody is asked for Studio then. The keyboard goes through the places.
   await until(async () => (await view()).place, 'casparcg');
+  // The page has the same news a moment after the program.
+  await window.waitForTimeout(700);
   await window.keyboard.press('Escape');
   await emptyPlan();
   await window.click('#tostudio');
