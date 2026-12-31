@@ -1,4 +1,5 @@
-// covers: src/components/home/{ProductionPage,CueRundown,PlayoutItemPicker,LibMenu}.tsx
+// covers: src/components/home/{ProductionPage,CueRundown,PlayoutItemPicker,LibMenu,BasicsTiles}.tsx
+// covers: src/control/basicsFiles.ts, src/model/basics.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
@@ -226,6 +227,19 @@ for (const width of [1600, 390]) {
     await settleDurableWrites(page);
     await page.reload();
     await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2);
+    // A Basics tile: a graphic that can't be had writes nothing and says so; the next press adds it, its cue selected.
+    const feedback = page.getByTestId('rundown-note');
+    await page.route('**/packs/basics/name.noacgpack.json', (route) => route.abort());
+    await page.reload();
+    await page.getByTestId('rundown-add').click();
+    await menu.getByRole('menuitem', { name: 'Name', exact: true }).click();
+    await expect(feedback).toContainText('Could not get Name.');
+    await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2);
+    await page.unroute('**/packs/basics/name.noacgpack.json');
+    await page.getByTestId('rundown-add').click();
+    await menu.getByRole('menuitem', { name: 'Name', exact: true }).click();
+    await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(3);
+    await expect(page.getByTestId('cue-field-f0')).toHaveValue('Ellen Ashworth');
     await page.getByTestId('rundown-add').click();
     await menu.getByRole('menuitem', { name: 'New graphic…' }).click();
     await expect(page.locator('.wz-modal')).toBeVisible();
