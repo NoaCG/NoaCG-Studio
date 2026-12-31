@@ -72,6 +72,7 @@ const FIELD_LABEL: Record<string, string> = {
   ownReaderStops: 'the stopped Sheet readers',
   feedQuietMs: 'the quiet feed warning',
   dashboardPages: 'the dashboard pages',
+  dashboard: 'the dashboard being on',
 };
 
 /** Fields the merge never decides: the stamp is written fresh, and `teamId` is the server's. */

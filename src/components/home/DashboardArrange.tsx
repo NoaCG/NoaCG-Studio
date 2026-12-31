@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Show } from '../../model/shows';
-import type { DashboardButton, DashboardColor, DashboardPage, DashboardSize } from '../../model/dashboardPages';
+import { buttonKey, type DashboardButton, type DashboardColor, type DashboardPage, type DashboardSize } from '../../model/dashboardPages';
 import { isBoardCue, isBoardFolder, buttonToPage, groupToPage, moveButton, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { canAuthorAccount } from '../../model/durableStore';
 import { uuid } from '../../model/id';
@@ -75,9 +75,9 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   const button = holder?.buttons.find((b) => b.id === chosen!.id);
   if (holder && button) {
     const at = holder.buttons.indexOf(button);
-    const cue = show.cues?.find((c) => c.id === button.target);
+    const cue = button.kind === 'cue' ? show.cues?.find((c) => c.id === button.target) : undefined;
     const folder = button.kind === 'folder' ? show.folders?.find((f) => f.id === button.target) : undefined;
-    return shell(cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : 'Cue deleted'), (
+    return shell(cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
       <>
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
         <Part label="Size">
@@ -102,7 +102,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
     ), 'arrange-button');
   }
 
-  const here = new Set(page.groups.flatMap((g) => g.buttons.map((b) => b.target)));
+  const here = new Set(page.groups.flatMap((g) => g.buttons.map(buttonKey)));
   const words = find.trim().toLowerCase();
   const usable = (show.cues ?? []).filter(isBoardCue);
   const shown = usable.filter((c) => c.label.toLowerCase().includes(words));

@@ -221,10 +221,12 @@ test('the dock, Operate, the phone page and a dashboard button ask in the place 
   for (const [route, width, press] of [['dock', 300, 'dock-take'], ['operate', 1366, 'dock-take'], ['phone', 390, 'live-block-play'], ['production', 1366, 'dashboard-button']] as const) {
     const there = await openProductionTab(page, id, { started: false });
     await there.setViewportSize({ width, height: 800 });
-    await there.goto(`/app${route === 'production' ? '?dashboard' : ''}#/${route}/${encodeURIComponent(id)}`);
+    await there.goto(`/app#/${route}/${encodeURIComponent(id)}`);
     if (route === 'phone') await hold(there, 'phone-unlock');
     if (route === 'production') {
-      await there.getByTestId('view-dashboard').click({ timeout: 60_000 });
+      await there.getByTestId('production-setup').click({ timeout: 60_000 });
+      await there.getByTestId('setup-dashboard').click();
+      await there.getByTestId('view-dashboard').click();
       await there.getByTestId('dashboard-fill').click();
       await expect(there.getByTestId(press)).toHaveAttribute('data-look', 'off', { timeout: 60_000 });
     }

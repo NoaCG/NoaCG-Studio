@@ -61,6 +61,7 @@ export default function ProductionShell({
   onNormalize,
   onLinks,
   onLook,
+  onDashboard,
   onAgents,
   agentBar,
   views,
@@ -112,6 +113,8 @@ export default function ProductionShell({
   onLinks?: () => void;
   /** Setup › Look (home/ProductionLook.tsx). */
   onLook?: () => void;
+  /** Setup › Add a dashboard, or turn it off. */
+  onDashboard?: (on: boolean) => void;
   /** Setup › Agents (home/AgentBar.tsx), for somebody signed in. */
   onAgents?: () => void;
   /** The line an agent asks and works on (home/AgentBar.tsx). */
@@ -390,6 +393,8 @@ export default function ProductionShell({
           onNormalize={onNormalize}
           onLinks={onLinks}
           onLook={onLook}
+          dashboard={!!show.dashboard}
+          onDashboard={onDashboard}
           onAgents={onAgents}
           onExport={onExport}
           tour={tour && sub === null ? { blocked: tour.up ? 'When off air' : tour.unknown ? 'Checking what is on air' : null, start: () => setTourAsked((n) => n + 1) } : undefined}

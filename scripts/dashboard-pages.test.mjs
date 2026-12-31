@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { FIRST_PAGE_ID, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
+const { FIRST_PAGE_ID, buttonKey, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
 const { mergeTeamShow, putOver } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { publishedRecordDigest, recordChangedSincePublish } = await import('../src/model/publishedRecord.ts');
@@ -178,6 +178,21 @@ test('a team save and a sync of one person’s two computers merge pages, and na
   assert.deepEqual(putOver(base, base, moved, moved), []);
   const none = mergeTeamShow(base, show(), show({ name: 'Hers', dashboardPages: BASE }), AT);
   assert.equal('dashboardPages' in none.doc, false, 'no page left leaves no list');
+});
+
+test('one adds the dashboard, or turns it off, while the other changes a page: both stand', () => {
+  const on = show({ dashboard: true, dashboardPages: BASE });
+  const theirs = change(BASE, 'a', { color: 'teal' });
+  for (const merged of [mergeTeamShow, mergeSyncedShow]) {
+    const added = merged(show({ dashboardPages: BASE }), on, show({ dashboardPages: theirs }), AT);
+    assert.deepEqual([added.doc.dashboard, added.doc.dashboardPages, added.lost], [true, theirs, []]);
+    const off = merged(on, show({ dashboardPages: BASE }), show({ dashboard: true, dashboardPages: theirs }), AT);
+    assert.deepEqual([off.doc.dashboard, off.doc.dashboardPages, off.lost], [undefined, theirs, []]);
+  }
+});
+
+test('a button of a kind that a newer version made is its own, not the cue it points at', () => {
+  assert.deepEqual(['cue', 'folder', 'score'].map((kind) => buttonKey({ id: 'b', kind, target: 'cue-1' })), ['cue-1', 'cue-1', 'b']);
 });
 
 test('a pin from a tab that knows no pages leaves them', () => {

@@ -390,10 +390,10 @@ import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
 import Dashboard, { type BoardHandle } from './Dashboard';
 import { useDashboard } from './useDashboard';
-import { ownColor, type ButtonFacts, type ButtonOffer, type FolderFacts } from '../../control/buttonPress';
+import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, type PagesEdit } from '../../model/dashboardEdit';
 import type { DashboardButton } from '../../model/dashboardPages';
-import { editDashboardPages } from '../../model/shows';
+import { editDashboardPages, setDashboard } from '../../model/shows';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
@@ -1783,7 +1783,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** The verbs and the dashboard as this page has them, for what is made before them. */
   const verbsNow = useRef<GraphicVerbs | null>(null);
   const boardHandle = useRef<BoardHandle | null>(null);
-  const dashboard = useDashboard(id);
+  const dashboard = useDashboard(id, show && !dock && !runsOnly ? !!show.dashboard : undefined);
   /** The Takes a live card's Play and a dashboard button are held by (control/takesOut.ts, #4685). */
   const takesOut = useMemo(() => {
     const verbs = () => verbsNow.current!;
@@ -1810,6 +1810,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // A dashboard is pressed without looking at the rundown, so after a hidden tab or a computer that slept its
   // buttons say that what is on air is not known until the log is read again.
   const boardOpen = dashboard?.view === 'dashboard';
+  const boardTurnedOff = boardOpen && !!show && !show.dashboard;
+  useEffect(() => {
+    if (boardTurnedOff) setNote('The dashboard was turned off on another screen. It stays here until you open the rundown.');
+  }, [boardTurnedOff]);
   /** The rundown is folded away or covered: no key adds, moves or removes a cue nobody sees. */
   const rundownHidden = boardOpen && (dashboard.folded || dashboard.side !== null);
   useEffect(() => {
@@ -7135,7 +7139,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md). What one shows is control/buttonPress.ts, on
    *  these facts; what it sends is a shortcut's own Play and the Live dock's own Out. */
   const boardCues = dashboard?.view === 'dashboard' ? new Map(cues.map((c) => [c.id, c])) : null;
-  const cueFacts = (cueId: string, judged: boolean): Exclude<ButtonFacts, FolderFacts> => {
+  const cueFacts = (cueId: string, judged: boolean): CueFacts => {
     const cue = boardCues?.get(cueId);
     const common = { cueId, name: cue?.label ?? 'This cue', practice: practised !== null, refused: judged && cue ? cuePlayRefusal(cue) : null };
     if (cue && isServerCue(cue)) {
@@ -7161,6 +7165,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   const boardFacts = (of: Pick<DashboardButton, 'kind' | 'target'>, judged: boolean): ButtonFacts => {
     if (of.kind === 'cue') return cueFacts(of.target, judged);
+    if (of.kind !== 'folder') return { kind: 'newer', cueId: of.target, name: 'This button', target: null, refused: null };
     const folder = folders.find((f) => f.id === of.target);
     const members = folder ? (rundown.members.get(folder.id) ?? []) : [];
     const outs = folderPlayout.outsUnderWay();
@@ -7232,6 +7237,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return outServer(cue, setNote);
     }
     return action === 'out' ? outGraphicCue(cue) : ((await playGraphic(cue, label, 'press the button again')) ?? gone);
+  };
+  const switchDashboard = (on: boolean) => {
+    const { kept, shows: next, error } = keptWrite(() => setDashboard(show.id, on));
+    if (error) return setNote(`The dashboard was not ${on ? 'added' : 'turned off'}: ${error}`);
+    if (!on) dashboard?.change({ view: 'rundown' });
+    setShows(next);
+    void kept.then((failure) => setNote(failure ? `The dashboard was not saved: ${failure}` : on ? '✓ Dashboard added. Open it at the top of the page.' : '✓ Dashboard turned off. Its pages are kept.'));
   };
   const editDashboard = (change: PagesEdit) => {
     const { kept, shows: next, step, error } = keptWrite(() => editDashboardPages(show.id, change));
@@ -8003,7 +8015,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={(backendConfigured || hostedSlug) && inStudio ? () => setLinksOpen(true) : undefined}
-      onLook={() => setLookOpen(true)}
+      onLook={() => { setLookOpen(true); if (boardOpen) dashboard.setSide(dashboard.side?.startsWith('arrange') ? 'arrange-cue' : 'cue'); }}
+      onDashboard={inStudio && authoringAllowed ? switchDashboard : undefined}
       views={views}
       onExport={() => setExportOpen(true)}
       onRename={(name, closing) => {

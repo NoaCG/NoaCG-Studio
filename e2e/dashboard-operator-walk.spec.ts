@@ -8,8 +8,8 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
-// covers: src/components/home/{Dashboard,DashboardArrange}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/control/{buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardTrial,dashboardView}.ts
+// covers: src/components/home/{Dashboard,DashboardArrange,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/control/{buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
@@ -530,10 +530,16 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
   await expect(page.getByTestId('select-cue')).toHaveCount(3);
   await settleDurableWrites(page);
-  // Nothing on the page names it until a tab is opened with it (B1).
+  // Nothing but Setup names it until somebody adds it, and the rundown stays the first view (AC-12).
   await expect(page.getByTestId('view-dashboard')).toHaveCount(0);
-  await page.goto(page.url().replace('/app#', '/app?dashboard#'));
-  await expect(page.getByTestId('select-cue')).toHaveCount(3);
+  const setup = async (press: string) => {
+    await page.getByTestId('production-setup').click();
+    await expect(page.getByTestId('setup-dashboard')).toHaveText(new RegExp(press));
+    await page.getByTestId('setup-dashboard').click();
+  };
+  await setup('Add a dashboard');
+  await expect(page.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('dashboard')).toHaveCount(0);
 
   const logRows = page.getByTestId('action-log-row');
   const note = page.getByTestId('production-note');
@@ -740,7 +746,25 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   // ── Edit cue, the fold, and the graphic on PROGRAM the same one all along (B2) ──
   await page.getByTestId('dashboard-edit-cue').click();
   await expect(page.getByTestId('control-area')).toBeVisible();
+  await shot(page, 'board-3-edit-cue');
   await page.getByTestId('dashboard-edit-cue').click();
+  // Setup's Look opens in the same place, not behind the board.
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await expect(page.getByTestId('production-look')).toBeVisible();
+  await shot(page, 'board-3-look');
+  await page.getByTestId('production-look').getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('dashboard-edit-cue').click();
+  await expect(page.getByTestId('control-area')).toBeHidden();
+  // Opened from Arrange, it leaves Arrange on: a press on a button still sends nothing.
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await expect(page.getByTestId('production-look')).toBeVisible();
+  await quiz.click();
+  await expect(page.getByTestId('dashboard-arrange')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('dashboard-arrange').click();
+  expect(await rowsNow(), 'choosing a button beside the look sends nothing').toBe(sent);
   await page.getByTestId('dashboard-fold').click();
   await expect(page.getByTestId('select-cue').first()).toBeHidden();
   await shot(page, 'board-3-folded');
@@ -777,10 +801,13 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   // Another window moves the open page, then deletes it (case 8): it stays open, and then the nearest does.
   const other = await context.newPage();
   await other.goto('/app');
-  const elsewhere = (what: 'move' | 'delete') => other.evaluate(async (what) => {
+  const elsewhere = (what: 'move' | 'delete' | 'newer') => other.evaluate(async (what) => {
     const { editDashboardPages, loadShows } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows().find((s) => s.name === 'Friday Quiz')!;
-    editDashboardPages(show.id, (pages) => (what === 'move' ? [...pages].reverse() : pages.filter((p) => p.name !== 'Show')));
+    // As a later version may add them: another kind of button, around the button of the cue it also points at.
+    const newer = (id: string, target: string) => ({ id, kind: 'score', target }) as never;
+    if (what === 'newer') editDashboardPages(show.id, (pages) => pages.map((p) => ({ ...p, groups: p.groups.map((g) => ({ ...g, buttons: g.buttons.flatMap((b) => [newer(`${b.id}-before`, b.target), b, newer(`${b.id}-after`, b.target)]) })) })));
+    else editDashboardPages(show.id, (pages) => (what === 'move' ? [...pages].reverse() : pages.filter((p) => p.name !== 'Show')));
     await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
   }, what);
   await elsewhere('move');
@@ -789,6 +816,36 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await elsewhere('delete');
   await expect(pageName).toContainText('1 of 1');
   await expect(note).toHaveText('Show was deleted on another screen.');
+
+  // Turned off with a graphic up: nothing is sent, the rundown is back, and added again it has the same pages.
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  const buttons = await page.getByTestId('dashboard-button').count();
+  sent = await rowsNow();
+  await setup('Turn off the dashboard');
+  await expect(page.getByTestId('view-dashboard')).toHaveCount(0);
+  await expect(page.getByTestId('dashboard')).toHaveCount(0);
+  await expect(page.getByTestId('select-cue').first()).toBeVisible();
+  await expect(note).toHaveText('✓ Dashboard turned off. Its pages are kept.');
+  await setup('Add a dashboard');
+  await expect(page.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('view-dashboard').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(buttons);
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  expect(await rowsNow(), 'turning it off and on sends nothing').toBe(sent);
+
+  // A newer version's button at the same cue sends nothing for it, and takes nothing from the cue's own (an open older tab).
+  await elsewhere('newer');
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(buttons * 3);
+  const newer = page.getByTestId('dashboard-button').filter({ hasText: 'Reload the page to use this button' });
+  await expect(newer).toHaveCount(buttons * 2);
+  for (const which of [newer.first(), newer.last()]) {
+    await which.click();
+    await expect(note).toHaveText('Reload the page to use this button.');
+  }
+  expect(await rowsNow(), 'a newer button sends nothing').toBe(sent);
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  await quiz.click();
+  await expect(quiz).toHaveAttribute('data-look', 'off');
   expect(errors).toEqual([]);
 });
 
@@ -826,12 +883,12 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
     const made = m.addFolderFromSelection(show.id, m.loadShows().find((x) => x.id === show.id)!.cues!.slice(-3).map((c) => c.id), 'Opening');
     m.setFolderMode(show.id, made.folderId!, 'together');
     m.setCueDelay(show.id, late!, 4000);
+    m.setDashboard(show.id, true);
     await commitDurableWrites();
     return show.id;
   });
-  const open = `/app?dashboard#/production/${id}`;
+  const open = `/app#/production/${id}`;
   await page.goto(open);
-  await page.reload();
   await page.getByTestId('view-dashboard').click();
   await page.getByTestId('dashboard-fill').click();
   const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });

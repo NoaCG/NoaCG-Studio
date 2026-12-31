@@ -217,6 +217,8 @@ export class Conversation {
   /** The house rules before this message, and whether its agent was ever told of any. */
   #house;
   #ruled = false;
+  /** Whether the agent of this message was ever given a style. */
+  #styled = false;
   /** The files as the last message left them. */
   #left = new Map();
   #files = new Map();
@@ -346,7 +348,7 @@ export class Conversation {
    *  @param {(now: { model: string, levels: object, moved: boolean, begins: boolean }) => string | undefined} [about.level] how long it
    *   thinks, once its model is set. `moved`: the model was changed for this message. `begins`: this agent has no conversation yet
    *  @param {boolean} [about.auto] the agent reviews its own steps, instead of asking about each
-   *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
+   *  @param {{ strength: string }} [about.style] how far its look and movement may go
    *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
    *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
    *  @param {{ said: { question: string, answer: string }[] }} [about.again] it was not finished in an earlier chat
@@ -834,7 +836,10 @@ export class Conversation {
       const house = rules && { ...rules, agreed: rules.agreed || this.ownRules };
       const ruled = Boolean(this.sessions[agent.id]?.ruled);
       this.#ruled = ruled || Boolean(house?.agreed && house.rules.length);
-      return [await this.#news(agent, material?.first), Object.keys(elsewhere).length > 0 && elsewhereNote(elsewhere, picture && shown), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), !(shown && !fresh) && styleNote(style), houseNote(house, ruled), (fresh || like || !this.sessions[agent.id]) && look, !session?.auto || session.autoMissing ? agent.whenAsking : null, again && AGAIN(again.said), material?.note].filter(Boolean).join('\n\n') || null;
+      const styled = Boolean(this.sessions[agent.id]?.styled);
+      const chosen = !(shown && !fresh) && styleNote(style, styled);
+      this.#styled = styled || Boolean(chosen);
+      return [await this.#news(agent, material?.first), Object.keys(elsewhere).length > 0 && elsewhereNote(elsewhere, picture && shown), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), chosen, houseNote(house, ruled), (fresh || like || !this.sessions[agent.id]) && look, !session?.auto || session.autoMissing ? agent.whenAsking : null, again && AGAIN(again.said), material?.note].filter(Boolean).join('\n\n') || null;
     };
     const first = await news();
     this.#looks = new Looks(this.project, this.#looks);
@@ -1082,7 +1087,7 @@ export class Conversation {
   }
 
   #remember(agent) {
-    this.sessions = { ...this.sessions, [agent.id]: { id: this.#session.sessionId, tree: this.history.now, ...(!this.#tools && this.#untold(agent) && { untold: true }), ...(this.#ruled && { ruled: true }) } };
+    this.sessions = { ...this.sessions, [agent.id]: { id: this.#session.sessionId, tree: this.history.now, ...(!this.#tools && this.#untold(agent) && { untold: true }), ...(this.#ruled && { ruled: true }), ...(this.#styled && { styled: true }) } };
     return this.remember(this.sessions);
   }
 
