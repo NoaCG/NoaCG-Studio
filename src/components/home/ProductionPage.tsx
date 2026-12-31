@@ -7543,8 +7543,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     setShows(next);
     setRundownNote(null);
     const failure = await kept;
-    // Refused by the browser's storage, it is still on this page, as any other edit is.
-    setNote(failure ? `The button was not saved: ${failure}` : loose ? outsideButtons(next) : null);
+    // Refused by the browser's storage, it is taken off this page again: nothing was made.
+    if (failure) return { step: null, error: `The button was not saved: ${failure}` };
+    setNote(loose ? outsideButtons(next) : null);
     return { step, error: null };
   };
   /** Why Undo leaves this cue in the rundown: what viewers see of it, or may. */
@@ -7567,8 +7568,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     dropDraft();
     setShows(next);
     setRundownNote(null);
+    // Refused by the browser's storage, it is as it was: the step stays, with the only copy of what was typed.
     const failure = await kept;
-    setNote(failure ? `The dashboard was not saved: ${failure}` : loose ? outsideButtons(next) : null);
+    if (failure) return { ...none, error: `The dashboard was not saved: ${failure}` };
+    setNote(loose ? outsideButtons(next) : null);
     return { step, error: null, lost, stays };
   };
   /** The colour somebody gave the cue or its graphic, never the one every cue has by its channel. */
