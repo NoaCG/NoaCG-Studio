@@ -28,7 +28,7 @@ async function serve(context: BrowserContext, site: string, baseURL: string): Pr
 }
 
 const test = base.extend<{ rig: Rig }>({
-  rig: async ({ context, baseURL }, use) => {
+  rig: async ({ context, baseURL }, provide) => {
     const caspar = await fakeCasparServer({});
     const pairings = new PairingCodes();
     const server = createBridgeServer({ token: TOKEN, origins: [SITE], adapters: [casparcgAdapter], version: 'e2e', pairings }, () => {});
@@ -39,7 +39,7 @@ const test = base.extend<{ rig: Rig }>({
     await context.addInitScript(() => {
       navigator.permissions.query = () => Promise.reject(new TypeError('not a permission name'));
     });
-    await use({ bridge: `http://127.0.0.1:${port}`, port, pairings, caspar });
+    await provide({ bridge: `http://127.0.0.1:${port}`, port, pairings, caspar });
     await context.unrouteAll({ behavior: 'ignoreErrors' });
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

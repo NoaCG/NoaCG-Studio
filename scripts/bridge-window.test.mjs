@@ -2,6 +2,7 @@
 // Safari's small window to NoaCG Bridge (issue #5250): both halves as they are, over a stand-in for the
 // browser. What it lets in, what it sends, and that no action is late, sent twice or said wrongly.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test, { after } from 'node:test';
 import vm from 'node:vm';
 import './lib/tsResolve.mjs';
@@ -431,7 +432,7 @@ test('a window on another site hears nothing, and a press replaces it', async (t
   assert.equal(s.acts().length, 1);
 });
 
-test('the page gives up while it waits for the window: not sent', async (t) => {
+test('the page gives up while it waits for the window: not sent', async () => {
   const page = createBridgeWindow('http://127.0.0.1:8899', { open: () => null, listen: () => {}, remembered: () => true, remember: () => {} });
   const leave = new AbortController();
   const asked = page.request('http://127.0.0.1:8899/act', { method: 'POST', headers: {}, body: '{}', signal: leave.signal });
@@ -449,4 +450,15 @@ test('the pairing link says that the Bridge has the window, and a page reads it'
   assert.equal(link.parseBridgePair(new URLSearchParams(`bridge=8899&code=${'a'.repeat(32)}`)).window, false);
   s.routes['/health'] = () => answer({ ...HEALTH, features: ['pair-link'] });
   assert.doesNotMatch(await link.pairingLinkForAnotherBrowser(s.settings), /window/);
+});
+
+test('nothing Studio serves or opens parts the window from its page', async (t) => {
+  assert.doesNotMatch(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'), /cross-origin-opener-policy/i);
+  const s = safari(t);
+  const { open: through } = window;
+  let how;
+  window.open = (...args) => { how = args; return through(...args); };
+  await s.window.open();
+  assert.equal(how[0], `${s.at}/window`);
+  assert.doesNotMatch(how[2], /noopener|noreferrer/);
 });
