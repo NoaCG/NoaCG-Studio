@@ -2,7 +2,7 @@
 // press-rules.md): two computers and an output on a real backend. Only there does a button wait for the
 // log after a reload or a hidden tab, follow another screen's cue, lose the answer of a Take, and share a folder's Take. The rules of
 // each state are scripts/button-press.test.mjs; here they are read off the button and the output.
-// covers: src/components/home/{Dashboard,ProductionPage}.tsx, src/components/home/useBoardPresses.ts, src/control/{buttonPress,takesOut,folderPlayout}.ts
+// covers: src/components/home/{Dashboard,ProductionPage}.tsx, src/components/home/useBoardPresses.ts, src/control/{buttonPress,takesOut,folderPlayout,listButton}.ts, src/components/home/{ListKey,DashboardList}.tsx
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
@@ -285,6 +285,79 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.waitForTimeout(1_000);
   await button(page, 'Score and clock').click();
   await looks(other, 'Score and clock', 'off');
+  // The points of both computers are saved and read by both: a save still on its way would meet the choice below in
+  // the same cue, where the first one saved stands (teamShowMerge.ts `mergeCue`).
+  for (const p of [other, page, other]) await p.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
+
+  // One choice for two graphics (list-rules.md L6): made on one computer, sent from the other.
+  const back = async (p: Page, seen: () => Promise<void>) => expect(async () => {
+    await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await seen();
+  }).toPass({ timeout: 80_000 });
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    m.importShowDataset(id, { header: ['Commentator 1', 'Short name 1', 'Score 1'], rows: [['Anna Row', 'ANN', '71'], ['Bea Row', 'BEA', '82'], ['Cleo Row', 'CLE', '93']] }, { name: 'Pairs' });
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  });
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-add-buttons').first().click();
+  await page.getByTestId('arrange-lists-part').click();
+  await page.getByTestId('arrange-add-list').filter({ hasText: 'Pairs' }).click();
+  await page.getByTestId('dashboard-arrange').click();
+  const list = (p: Page) => p.getByTestId('dashboard-list');
+  const update = (p: Page) => list(p).getByTestId('dashboard-list-update');
+  const waits = (p: Page, n: number) => expect(update(p).locator('b')).toHaveText(String(n), { timeout: 4_000 });
+  const choose = async (p: Page, name: string) => {
+    if (await p.getByTestId('dashboard-list-rows').count() === 0) await list(p).getByTestId('dashboard-list-open').click();
+    await p.getByTestId('dashboard-list-row').filter({ hasText: name }).click();
+    await expect(list(p)).toContainText(name);
+  };
+  const says = (text: string) => expect.poll(async () => (await Promise.all(air.frames().map((f) => f.locator('body').innerText().catch(() => '')))).join(' '), { timeout: 20_000 }).toContain(text);
+  await choose(page, 'Anna Row');
+  for (const name of ['Commentators', 'Score and clock']) {
+    await button(page, name).click();
+    await looks(other, name, 'air');
+  }
+  await says('Anna Row');
+  await says('ANN');
+  await back(other, () => expect(list(other)).toContainText('Anna Row', { timeout: 4_000 }));
+  sent = 0;
+  await choose(other, 'Bea Row');
+  await back(page, () => waits(page, 2));
+  await says('Anna Row');
+  // Not chosen here, and another figure is on air: it asks once.
+  await update(page).click();
+  await expect(update(page)).toContainText('Press again');
+  await expect(page.getByTestId('production-note')).toContainText('71 on air and 82 in the cue');
+  expect(sent, 'neither a choice nor a question is sent').toBe(0);
+  // The second half of a double click is no answer.
+  await page.waitForTimeout(600);
+  await update(page).click();
+  await says('Bea Row');
+  await says('BEA');
+  expect(sent, 'one send for both').toBe(1);
+  await waits(page, 0);
+  await expect.poll(() => update(other).locator('b').textContent(), { timeout: 20_000 }).toBe('0');
+  // Chosen and sent from one computer, and a point from the other in between stays off the chosen row.
+  await choose(page, 'Cleo Row');
+  await waits(page, 2);
+  await score(other).getByTestId('dashboard-plus').click();
+  await says('83');
+  await waits(page, 2);
+  await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
+  await says('83');
+  await expect(page.getByTestId('production-note')).toContainText('83 on air and 93 in the cue');
+  await page.waitForTimeout(600);
+  await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
+  await says('Cleo Row');
+  await says('93');
+  await waits(page, 0);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1_000);
+  await page.getByTestId('verb-out-all').click();
+  for (const name of ['Commentators', 'Score and clock']) await looks(other, name, 'off');
 
   // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
   const setup = async (press: string) => {

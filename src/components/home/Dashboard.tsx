@@ -11,12 +11,16 @@ import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
 import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
+import type { ListOffer, ListRow, ListState } from '../../control/listButton';
+import type { QuickPart } from '../../control/quickPress';
 import { useBoardDrag } from './useBoardDrag';
 import { useBoardPresses } from './useBoardPresses';
 import type { DashboardState } from './useDashboard';
 import DashboardArrange, { NameBox, type Chosen } from './DashboardArrange';
 import LibMenu from './LibMenu';
 import QuickKey, { halfOf } from './QuickKey';
+import ListKey, { sendOf } from './ListKey';
+import DashboardList from './DashboardList';
 import './Dashboard.css';
 
 const NO_PAGES: readonly DashboardPage[] = [];
@@ -34,6 +38,17 @@ export interface QuickOffer {
 /** What *Add all* makes of it (quick-rules.md Q7). */
 export const groupOfOffer = ({ id, name, list }: Pick<QuickOffer, 'id' | 'name' | 'list'>): GroupOf => ({ name, points: addedAtOnce(list).map((c) => quickPoint(id, c)) });
 
+/** The lists of the board (docs/work-specs/dashboard-pages/list-rules.md): what one shows, and its writes and sends. */
+export interface BoardLists {
+  state: (b: DashboardButton) => ListState;
+  update: (b: DashboardButton) => Promise<PressDone>;
+  rows: (b: DashboardButton, find: string) => { rows: ListRow[]; more: number };
+  choose: (b: DashboardButton, rowId: string) => void;
+  /** What takes the last choice back, or null. */
+  undo: (b: DashboardButton) => (() => void) | null;
+  offers: () => ListOffer[];
+}
+
 /** What the page hears from the board. */
 export interface BoardHandle {
   /** This cue's Take that was not confirmed is over (control/takesOut.ts `ended`). */
@@ -46,7 +61,7 @@ export interface BoardHandle {
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, ask, send, quick, runQuick, quickOffers, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, quick, runQuick, lists, quickOffers, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
@@ -56,6 +71,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
   /** A graphic's own controls, by its pool id; undefined once it is out of the show. */
   quick: (graphicId: string) => QuickGraphic | undefined;
   runQuick: (graphicId: string, what: QuickRun) => Promise<PressDone>;
+  lists: BoardLists;
   quickOffers: () => QuickOffer[];
   note: (text: string | ((now: string | null) => string | null)) => void;
   /** Run one edit on the newest saved pages. `error`: why nothing was changed. */
@@ -104,7 +120,13 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     const byTarget = new Map<string, DashboardButton>();
     /** The parts of a graphic's own controls that can be pressed: a figure's two halves, or the whole. */
     const controls = new Map<string, { button: DashboardButton; half: -1 | 1 | 0 }>();
+    /** Each list, by its own id and by its Update's. */
+    const byList = new Map<string, DashboardButton>();
     for (const p of pages) for (const g of p.groups) for (const b of g.buttons) {
+      if (b.kind === 'list') {
+        byList.set(b.id, b).set(sendOf(b.id), b);
+        continue;
+      }
       if (b.kind === 'control') {
         for (const half of [-1, 1, 0] as const) controls.set(half ? halfOf(b.id, half) : b.id, { button: b, half });
         continue;
@@ -112,15 +134,21 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
       byButton.set(b.id, buttonKey(b));
       byTarget.set(buttonKey(b), b);
     }
-    return { byButton, byTarget, controls };
+    return { byButton, byTarget, controls, byList };
   }, [pages]);
   const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map(buttonKey)));
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
   for (const [target, button] of targets.byTarget) drawn.set(target, buttonState(facts(button, openTargets.has(target))));
   const partOf = ({ button, half }: { button: DashboardButton; half: -1 | 1 | 0 }) => quickPart(quick(button.target), button, half, (what) => runQuick(button.target, what));
+  const updateOf = (b: DashboardButton): QuickPart => {
+    const s = lists.state(b);
+    // What waits is what the finger went down on: with another text by the up, nothing is sent.
+    return { key: pointKey(b), name: s.name, about: null, set: JSON.stringify(s.waits), counts: false, refused: s.refused, run: () => lists.update(b) };
+  };
   const quickOf = (part: string) => {
-    const pressed = targets.controls.get(part);
+    const pressed = targets.controls.get(part), list = part.endsWith(sendOf('')) ? targets.byList.get(part) : undefined;
+    if (list) return updateOf(list);
     return pressed ? partOf(pressed) : null;
   };
   const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf });
@@ -268,6 +296,32 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
     );
   };
 
+  // ── A list's rows ────────────────────────────────────────────────────────
+  const [openList, setOpenList] = useState<string | null>(null);
+  const rowsOf = state.side === 'list' && openList ? targets.byList.get(openList) : undefined;
+  // Its button is gone, or the board was left: nothing stands open for it.
+  const listGone = state.side === 'list' && !rowsOf;
+  useEffect(() => { if (listGone) setSide(null); }, [listGone, setSide]);
+  const toggleList = (id: string) => {
+    const shut = state.side === 'list' && openList === id;
+    setOpenList(shut ? null : id);
+    setSide(shut ? null : 'list');
+  };
+  const listKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => (
+    <ListKey
+      key={b.id}
+      button={b}
+      size={b.size ?? group.size}
+      state={lists.state(b)}
+      color={b.color ?? null}
+      marks={presses.quickMarks}
+      open={rowsOf?.id === b.id}
+      onOpen={() => toggleList(b.id)}
+      chosen={chosen?.kind === 'button' && chosen.id === b.id}
+      onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
+    />
+  );
+
   const empty = !hasButtons(pages);
   const canFill = empty && !readOnly && (show.cues ?? []).some(isBoardCue);
   const cueOf = (b: DashboardButton) => (b.kind === 'cue' ? cues.get(b.target) : undefined);
@@ -351,7 +405,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
                 ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-group-name={group.id} data-testid="dashboard-group-name">{name}</button>
                 : <h3 className="pd-group-name">{name}</h3>)}
               <div className="pd-group-buttons">
-                {group.buttons.map((b) => b.kind === 'control' ? quickKey(b, group) : (
+                {group.buttons.map((b) => b.kind === 'control' ? quickKey(b, group) : b.kind === 'list' ? listKey(b, group) : (
                   <BoardButton
                     key={b.id}
                     button={b}
@@ -382,6 +436,20 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
       </div>
       <div ref={drag.line} className="pd-drag-line" hidden data-testid="dashboard-drag-line" />
       <div ref={drag.name} className="pd-drag-name" hidden aria-hidden="true" data-testid="dashboard-drag-name" />
+      {rowsOf && (
+        <DashboardList
+          key={rowsOf.id}
+          button={rowsOf}
+          state={lists.state(rowsOf)}
+          rows={(find) => lists.rows(rowsOf, find)}
+          live={live}
+          marks={presses.quickMarks}
+          press={presses}
+          onChoose={(rowId) => lists.choose(rowsOf, rowId)}
+          onUndo={lists.undo(rowsOf)}
+          onClose={() => setSide(null)}
+        />
+      )}
       {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}
@@ -393,6 +461,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
           onChoose={setChosen}
           onChange={change}
           offers={quickOffers()}
+          lists={lists.offers()}
           onAdd={add}
           onAddAll={addAll}
           onEditCue={onEditCue}

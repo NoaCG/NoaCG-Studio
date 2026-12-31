@@ -431,7 +431,7 @@ export default function ProductionShell({
         data-view={dashboard?.view === 'dashboard' ? 'dashboard' : undefined}
         // Arrange and the cue's text stand over the rundown's column, so it is there while they are.
         data-folded={(dashboard?.view === 'dashboard' && dashboard.folded && !dashboard.side) || undefined}
-        data-side={dashboard?.view === 'dashboard' && dashboard.side ? (dashboard.side === 'arrange' ? 'arrange' : 'cue') : undefined}
+        data-side={dashboard?.view === 'dashboard' && dashboard.side ? (dashboard.side === 'arrange-cue' ? 'cue' : dashboard.side) : undefined}
         ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}
       >
         {children}

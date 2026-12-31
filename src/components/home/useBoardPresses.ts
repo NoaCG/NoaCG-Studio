@@ -63,7 +63,10 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
     const quick = createQuickPresses({ ...TIMERS, now: () => performance.now(), part: (id) => page.current.quickOf(id), note: (text) => page.current.note(text) });
     return { dock, presses, quick };
   });
-  useEffect(() => () => { dock.dispose(); quick.dispose(); }, [dock, quick]);
+  useEffect(() => {
+    quick.start();
+    return () => { dock.dispose(); quick.dispose(); };
+  }, [dock, quick]);
   const marks = useSyncExternalStore(dock.subscribe, dock.get);
   // After every drawing, and as it is painted: the time that a turned button is judged by.
   useLayoutEffect(() => presses.drew([...drawn].map(([cueId, state]) => [cueId, state.offer] as const)));

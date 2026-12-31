@@ -26,7 +26,11 @@ export interface WaitingCue {
   figures: ReadonlySet<string>;
   /** Another place, size or style is asked for, and the text can be meant for it. */
   place: boolean;
+  /** A list of the dashboard filled it from another row, figures too: the texts alone would mix the two (list-rules.md L4). */
+  row?: boolean;
 }
+
+export const ROW_WAITS = 'Another row is chosen. Use Update all on the dashboard.';
 
 export interface DockUpdateOffer {
   graphic: string;
@@ -54,6 +58,7 @@ const settlesOn = (cue: WaitingCue): string => {
 function wordsOf(cue: WaitingCue): { says: string; texts: Record<string, string>; can: boolean } {
   const fields = textsOf(cue);
   if (cue.place) return { says: 'Place, size or style differs. Use the production page.', texts: {}, can: false };
+  if (cue.row) return { says: ROW_WAITS, texts: {}, can: false };
   if (fields.length === 0) return { says: `${cue.fields[0].label} differs. Use the production page.`, texts: {}, can: false };
   const texts = Object.fromEntries(fields.map((f) => [f.key, f.value]));
   if (fields.length > 1) return { says: `${fields.length} texts changed`, texts, can: true };

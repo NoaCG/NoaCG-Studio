@@ -2560,6 +2560,24 @@ export function updateShowCueChecked(
     undefined, undefined, draft, options, submitted ? { submitted, apply } : undefined);
 }
 
+/** Give several cues values in one write (a row chosen on the dashboard, list-rules.md L2). A cue that is gone is left out. */
+export function updateShowCuesChecked(showId: string, values: ReadonlyMap<string, Record<string, string>>): EditAnswer {
+  const guarded = hasPendingShowsRebase();
+  let bases: Map<string, string> | undefined;
+  return patchShowChecked(showId, (show) => {
+    const cues = (show.cues ?? []).filter((cue) => values.has(cue.id));
+    if (guarded) {
+      bases ??= new Map(cues.map((cue) => [cue.id, cueFieldsKey(cue)]));
+      if (cues.length !== bases.size || cues.some((cue) => bases!.get(cue.id) !== cueFieldsKey(cue))) return RUNDOWN_CHANGED;
+    }
+    for (const cue of cues) {
+      const done = patchCueFields(show, cue, { values: values.get(cue.id)! });
+      if (typeof done === 'string') return done;
+    }
+    return cues.length > 0;
+  }, guarded);
+}
+
 function patchCueFields(show: Show, cue: ShowCue, patch: Parameters<typeof updateShowCueChecked>[2]): boolean | string {
   const source = show.graphics.find((g) => g.id === cue.sourceId);
   const refused = source && boundMessageField(show, source, patch.stagedFrom);
@@ -3495,29 +3513,6 @@ export function importShowDataset(
     return true;
   });
   return { shows, datasetId, error: null };
-}
-
-/**
- * The BINDING: which of a template's fields a dataset row can fill, by matching column LABELS
- * to field TITLES (trimmed, case-insensitive). Returns fieldId -> value for the matches only —
- * unmatched columns are skipped, unmatched fields keep their cue values. Deterministic and
- * fully visible (rename a column or a field title and the match changes with it); loading is
- * always a deliberate operator action into a CUE, never a live wire to air.
- */
-export function datasetValuesForFields(
-  dataset: ShowDataset,
-  row: DatasetRow,
-  fields: { key: string; label: string }[],
-): Record<string, string> {
-  const byLabel = new Map(dataset.columns.map((c) => [c.label.trim().toLowerCase(), c.key] as const));
-  const out: Record<string, string> = {};
-  for (const f of fields) {
-    const columnKey = byLabel.get(f.label.trim().toLowerCase());
-    if (columnKey === undefined) continue;
-    const v = row.values[columnKey];
-    if (v !== undefined) out[f.key] = v;
-  }
-  return out;
 }
 
 /**

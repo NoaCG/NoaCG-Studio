@@ -1724,3 +1724,15 @@ test('what is typed is stored only once the save before is answered, which a flu
   await settle();
   assert.equal(stored, true);
 });
+
+test('a row chosen on the dashboard goes over what is typed in its fields, and the rest of the typing stays', () => {
+  const h = harness();
+  h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: 'Typed', f1: '7' } });
+  for (const run of h.listeners.hide) run(true);
+  const from = h.records.get('c1'), to = { ...from, values: { ...from.values, f1: '90' } };
+  h.records.set('c1', to);
+  h.draft.pressed({ cueId: 'c1', values: { f1: '90' }, was: { f1: 'Host' }, over: true }, from, to);
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Typed', f1: '90' });
+  assert.deepEqual(h.owed.fields.values, { f0: 'Typed', f1: '90' }, 'also over a reload');
+});

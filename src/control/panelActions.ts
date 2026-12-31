@@ -432,6 +432,8 @@ export interface PanelOffer {
 export interface PressDone {
   outcome: 'accepted' | 'refused' | 'failed' | 'unknown';
   note?: string;
+  /** Refused as a question: the same press again within `ASK_MS` (./quickPress.ts) does it. */
+  asks?: true;
   /** The values an event button carried, by field id, once it was accepted. */
   sent?: Readonly<Record<string, string>>;
 }

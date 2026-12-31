@@ -262,3 +262,13 @@ test('case 10: two people change one button at once: one whole choice stands, an
     assert.deepEqual(point(mergeDashboardPages(base, E.patchButton('a', { color: 'blue' })(base), theirs).pages), point(theirs));
   }
 });
+
+test('two people change one list at once: one whole list stands, with its own table, side and cues', () => {
+  const list = (over) => E.pointButton('a', { kind: 'list', target: 't1', cues: ['c1', 'c2'], ...over })(BASE);
+  const base = list({});
+  const [ours, theirs] = [list({ cues: ['c1'] }), list({ target: 't2', option: 'B' })];
+  const { pages: merged, lost } = mergeDashboardPages(base, ours, theirs);
+  const { kind, target, option, cues } = find(merged, 'a');
+  assert.deepEqual([kind, target, option, cues, lost], ['list', 't2', 'B', ['c1', 'c2'], true]);
+  assert.deepEqual(find(E.pointButton('a', { kind: 'cue', target: 'cue-9' })(base), 'a').cues, undefined);
+});

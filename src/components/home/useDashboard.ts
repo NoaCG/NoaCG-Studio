@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { readDashboardView, writeDashboardView, type DashboardView } from '../../model/dashboardView';
 import type { RundownEditKey } from '../playoutKeys';
 
-/** What stands over the rundown's column: the cue's text, or what Arrange changes. `arrange-cue`: the text of
+/** What stands over the rundown's column: the cue's text, the rows of a list, or what Arrange changes. `arrange-cue`: the text of
  *  a cue opened from Arrange, which is still on. */
-export type DashboardSide = 'cue' | 'arrange' | 'arrange-cue' | null;
+export type DashboardSide = 'cue' | 'list' | 'arrange' | 'arrange-cue' | null;
 
 /** The open page is the board's own state (Dashboard.tsx): turning one draws the board, not the production page. */
 type Place = Omit<DashboardView, 'page'>;

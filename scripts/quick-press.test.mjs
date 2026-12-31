@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { SAID_MS, createQuickPresses } = await import('../src/control/quickPress.ts');
+const { ASK_MS, SAID_MS, createQuickPresses } = await import('../src/control/quickPress.ts');
 const tick = () => new Promise((done) => setImmediate(done));
 
 /** A board of one graphic: `parts` are its controls as they are now. */
@@ -161,4 +161,29 @@ test('another step under the finger is another button', () => {
   b.parts.plus = { counts: true, set: 3 };
   b.presses.up('plus');
   assert.equal(b.sent.length, 0);
+});
+
+test('a question stands for ten seconds, and what it asked about is what the second press sends', async () => {
+  const b = board({ send: { set: 'South 90' } });
+  b.click('send');
+  await b.answer(0, { outcome: 'refused', note: 'Press again to send 40.', asks: true });
+  assert.deepEqual([b.mark('send').asks, b.mark('send').note], [true, 'Press again to send 40.']);
+  b.wait(ASK_MS - 1);
+  assert.equal(b.mark('send').asks, true);
+  b.wait(1);
+  assert.equal(b.mark('send'), undefined);
+  // Another row by the up: nothing goes.
+  b.presses.down('send', b.now);
+  b.parts.send = { set: 'East 7' };
+  b.presses.up('send');
+  assert.equal(b.sent.length, 1);
+});
+
+test('a board that is mounted again after it was put away shows its marks', async () => {
+  const b = board({ send: {} });
+  b.presses.dispose();
+  b.presses.start();
+  b.click('send');
+  await b.answer(0, { outcome: 'refused', note: 'no' });
+  assert.equal(b.mark('send').note, 'no');
 });

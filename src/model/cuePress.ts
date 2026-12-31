@@ -12,6 +12,8 @@ export interface CuePress {
   values: Record<string, string>;
   /** What the store held in those fields just before. */
   was: Record<string, string | undefined>;
+  /** What is typed in those fields gives way too: a row chosen on the dashboard (list-rules.md L2). */
+  over?: true;
 }
 
 const holds = (values: Readonly<Record<string, string>>, press: CuePress) =>
@@ -40,8 +42,8 @@ export function pressing(press: CuePress): (slice: RundownSlice) => RundownSlice
 /** A text the store holds, with the pressed values. */
 export const pressedText = (text: CueFields, press: CuePress): CueFields => ({ ...text, values: { ...text.values, ...press.values } });
 
-/** A text being typed: a field typed otherwise than the store held it keeps what was typed. */
+/** A text being typed: a field typed otherwise than the store held it keeps what was typed, unless the press is over it. */
 export const typedUnderPress = (text: CueFields, press: CuePress): CueFields => ({
   ...text,
-  values: { ...text.values, ...Object.fromEntries(Object.entries(press.values).filter(([key]) => text.values[key] === press.was[key])) },
+  values: { ...text.values, ...Object.fromEntries(Object.entries(press.values).filter(([key]) => press.over || text.values[key] === press.was[key])) },
 });

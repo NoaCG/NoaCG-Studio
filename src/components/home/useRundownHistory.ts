@@ -618,35 +618,40 @@ export function useRundownHistory(
       history.current.accepted(direction, entry, landed); callbacks.current.note(`✓ ${direction === 'undo' ? 'Undid' : 'Redid'}: ${entry.label}`); changed(); return true;
     }, false);
   };
-  /** VALUES THIS PAGE'S OWN PRESS WRITES INTO A CUE (#4592): a goal, a plus or minus, a Reset. No step, and
-   *  no change made elsewhere: every rundown kept here takes them, and so does the typing in that cue. */
-  const cuePress = (cueId: string, values: Record<string, string>, write: () => void) => {
+  /** VALUES THIS PAGE'S OWN PRESS WRITES INTO CUES (#4592): a goal, a plus or minus, a Reset, or a row chosen for
+   *  several cues, in one write. No step, and no change made elsewhere: every rundown kept here takes them, and so
+   *  does the typing in such a cue. `over`: also where the field was typed in. */
+  const cuePress = (writes: readonly Pick<CuePress, 'cueId' | 'values'>[], write: () => void, over = false) => {
     const pending = pendingTeam.current, expected = group.current?.after ?? recorded(), way = underWay.current;
     if (!pending && !expected && !typing.current && !way.saves.size && !way.typings.size) { write(); return; }
     // What changed elsewhere before the press is judged first. With a save on its way, that save judges it.
     reconcile();
-    const from = fresh()?.cues?.find(cue => cue.id === cueId);
+    const read = () => { const held = fresh()?.cues; return writes.map(({ cueId }) => held?.find(cue => cue.id === cueId)); };
+    const before = read();
     writingPress.current = true;
     try { write(); } finally { writingPress.current = false; }
-    const to = fresh()?.cues?.find(cue => cue.id === cueId);
-    if (!from || !to || Object.entries(values).some(([key, value]) => to.values[key] !== value)) { reconcile(); return; }
-    const made: CuePress = { cueId, values: { ...values }, was: Object.fromEntries(Object.keys(values).map(key => [key, from.values[key]])) };
-    const take = pressing(made);
-    history.current.press(made, take);
+    const after = read();
+    if (writes.some(({ values }, i) => !before[i] || !after[i] || Object.entries(values).some(([key, value]) => after[i]!.values[key] !== value))) { reconcile(); return; }
+    writes.forEach(({ cueId, values }, i) => {
+      const from = before[i]!, to = after[i]!;
+      const made: CuePress = { cueId, values: { ...values }, was: Object.fromEntries(Object.keys(values).map(key => [key, from.values[key]])), ...(over ? { over } : {}) };
+      const take = pressing(made);
+      history.current.press(made, take);
+      for (const held of new Set([...way.groups, ...(group.current ? [group.current] : []), ...(pendingTeam.current ? [pendingTeam.current] : [])])) {
+        pressStep(held, made, take);
+      }
+      if (keptAt.current) keptAt.current = take(keptAt.current);
+      for (const save of way.saves) save(made, take);
+      for (const draft of new Set([...way.typings, ...(typing.current ? [typing.current] : [])])) {
+        if (draft.cueId !== cueId || draft.text === null) continue;
+        draft.text = cueFieldsKey(pressedText(cueKeyFields(draft.text), made));
+        if (draft.staged) draft.staged.text = cueFieldsKey(pressedText(cueKeyFields(draft.staged.text), made));
+        if (draft.cue) draft.cue = { ...draft.cue, values: { ...draft.cue.values, ...made.values } };
+        draft.carried.push(text => typedUnderPress(text, made));
+      }
+      callbacks.current.pressedInto?.(made, from, to);
+    });
     if (!asked.current.count) history.current.prune();
-    for (const held of new Set([...way.groups, ...(group.current ? [group.current] : []), ...(pendingTeam.current ? [pendingTeam.current] : [])])) {
-      pressStep(held, made, take);
-    }
-    if (keptAt.current) keptAt.current = take(keptAt.current);
-    for (const save of way.saves) save(made, take);
-    for (const draft of new Set([...way.typings, ...(typing.current ? [typing.current] : [])])) {
-      if (draft.cueId !== cueId || draft.text === null) continue;
-      draft.text = cueFieldsKey(pressedText(cueKeyFields(draft.text), made));
-      if (draft.staged) draft.staged.text = cueFieldsKey(pressedText(cueKeyFields(draft.staged.text), made));
-      if (draft.cue) draft.cue = { ...draft.cue, values: { ...draft.cue.values, ...made.values } };
-      draft.carried.push(text => typedUnderPress(text, made));
-    }
-    callbacks.current.pressedInto?.(made, from, to);
     changed();
   };
   /** A press has been sent; the answer is told when its values are in the cue, or will not be. */

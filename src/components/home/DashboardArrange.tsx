@@ -6,6 +6,7 @@ import { canAuthorAccount } from '../../model/durableStore';
 import { uuid } from '../../model/id';
 import { folderName } from '../../model/rundownRows';
 import { findQuick, quickPoint, STEP_MAX, stepOfButton } from '../../control/quickControls';
+import type { ListOffer } from '../../control/listButton';
 import type { QuickOffer } from './Dashboard';
 import { useDeferredEdits } from './useDeferredEdits';
 import { BUTTON_COLORS } from '../../control/buttonPress';
@@ -18,7 +19,7 @@ const SIZES: readonly (readonly [DashboardSize, string])[] = [['S', 'Small'], ['
  * WHAT ARRANGE CHANGES, over the rundown's column: the chosen button or group, or else the folders and cues
  * that can be added. Every press here is an edit of the pages; none is a command.
  */
-export default function DashboardArrange({ show, pages, page, chosen, into, onInto, onChoose, onChange, offers, onAdd, onAddAll, onEditCue }: {
+export default function DashboardArrange({ show, pages, page, chosen, into, onInto, onChoose, onChange, offers, lists, onAdd, onAddAll, onEditCue }: {
   show: Show;
   pages: readonly DashboardPage[];
   page: DashboardPage;
@@ -29,13 +30,14 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   onChoose: (chosen: Chosen) => void;
   onChange: (edit: PagesEdit) => boolean;
   offers: readonly QuickOffer[];
+  lists: readonly ListOffer[];
   onAdd: (point: ButtonPoint, instead: string | null) => void;
   /** Every control of a graphic, as a group with its name. */
   onAddAll: (offer: QuickOffer) => void;
   onEditCue: (cueId: string) => void;
 }) {
   const [find, setFind] = useState('');
-  const [part, setPart] = useState<'cues' | 'quick'>('cues');
+  const [part, setPart] = useState<'cues' | 'quick' | 'lists'>('cues');
   /** The chosen button that the next pick in the list is for. */
   const [swapping, setSwapping] = useState<string | null>(null);
   const nameOf = (index: number) => page.groups[index].name || `Group ${index + 1}`;
@@ -88,10 +90,26 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
     const offer = button.kind === 'control' ? offers.find((o) => o.id === button.target) : undefined;
     const control = offer && findQuick(offer.list, button);
     const own = button.kind === 'control' ? (control ? `${offer.name}: ${control.of ? `${control.of}, ` : ''}${control.name}` : offer ? `${offer.name}: gone` : 'Graphic removed') : undefined;
-    return shell(own ?? cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
+    const table = button.kind === 'list' ? show.datasets?.find((t) => t.id === button.target) : undefined;
+    const fills = button.kind === 'list' ? lists.find((l) => l.table === button.target && l.option === button.option)?.cues ?? [] : [];
+    return shell(own ?? (button.kind === 'list' ? (table ? table.name : 'Table removed') : undefined) ?? cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
       <>
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
         {control?.kind === 'figure' && <NameBox key={button.id} label="One press counts" value={String(stepOfButton(button.by))} onCommit={(text) => { const by = Number(text); if (Number.isInteger(by) && by >= 1 && by <= STEP_MAX) onChange(patchButton(button.id, { by: by === 1 ? undefined : by })); }} testid="arrange-step" />}
+        {fills.length > 0 && (
+          <div className="pd-side-part" role="group" aria-label="Fills">
+            <span>Fills</span>
+            {fills.map((id) => {
+              const on = button.cues?.includes(id) ?? false;
+              return (
+                <label key={id} className="pd-side-tick">
+                  <input type="checkbox" checked={on} disabled={on && button.cues?.length === 1} onChange={() => onChange(patchButton(button.id, { cues: on ? button.cues!.filter((x) => x !== id) : fills.filter((x) => x === id || button.cues?.includes(x)) }))} data-testid="arrange-list-cue" />
+                  {show.cues?.find((c) => c.id === id)?.label}
+                </label>
+              );
+            })}
+          </div>
+        )}
         <Part label="Size">
           <button type="button" aria-pressed={!button.size} onClick={() => onChange(patchButton(button.id, { size: undefined }))}>As the group</button>
           {SIZES.map(([size, word]) => <button key={size} type="button" aria-pressed={button.size === size} onClick={() => onChange(patchButton(button.id, { size }))}>{word}</button>)}
@@ -107,7 +125,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
         )}
         {toPage((pageId) => buttonToPage(button.id, pageId))}
         <Part label="">
-          <button type="button" onClick={() => { setSwapping(button.id); setPart(button.kind === 'control' ? 'quick' : 'cues'); }} data-testid="arrange-swap">Use it for something else</button>
+          <button type="button" onClick={() => { setSwapping(button.id); setPart(button.kind === 'control' ? 'quick' : button.kind === 'list' ? 'lists' : 'cues'); }} data-testid="arrange-swap">Use it for something else</button>
           {cue && <button type="button" onClick={() => onEditCue(cue.id)} data-testid="arrange-edit-cue">Edit cue</button>}
           <button type="button" onClick={() => { if (onChange(removeButton(button.id))) onChoose(null); }} data-testid="arrange-remove-button">Remove button</button>
         </Part>
@@ -126,19 +144,22 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   const instead = holder && button ? button.id : null;
   const pick = (point: ButtonPoint) => { onAdd(point, instead); if (instead) setSwapping(null); };
   // What is looked for is looked for in all of it.
-  const [showCues, showQuick] = [part === 'cues' || words !== '', part === 'quick' || words !== ''];
+  const [showCues, showQuick, showLists] = (['cues', 'quick', 'lists'] as const).map((of) => part === of || words !== '');
+  const tables = lists.filter((l) => l.name.toLowerCase().includes(words));
+  const listsHere = new Set(page.groups.flatMap((g) => g.buttons.filter((b) => b.kind === 'list').map((b) => `${b.target} ${b.option ?? ''}`)));
   return shell(instead ? 'Use it for' : 'Add buttons', (
     <>
       {!instead && <Part label="To">
         {page.groups.map((g, i) => <button key={g.id} type="button" aria-pressed={g.id === into} onClick={() => onInto(g.id)} data-testid="arrange-into">{nameOf(i)}</button>)}
       </Part>}
-      {offers.length > 0 && (
+      {offers.length + lists.length > 0 && (
         <Part label="">
           <button type="button" aria-pressed={part === 'cues'} onClick={() => setPart('cues')} data-testid="arrange-cues-part">Cues</button>
-          <button type="button" aria-pressed={part === 'quick'} onClick={() => setPart('quick')} data-testid="arrange-quick-part">Quick buttons</button>
+          {offers.length > 0 && <button type="button" aria-pressed={part === 'quick'} onClick={() => setPart('quick')} data-testid="arrange-quick-part">Quick buttons</button>}
+          {lists.length > 0 && <button type="button" aria-pressed={part === 'lists'} onClick={() => setPart('lists')} data-testid="arrange-lists-part">Lists</button>}
         </Part>
       )}
-      <input className="pd-side-find" type="search" value={find} placeholder="Find" aria-label="Find a cue, a folder or a quick button" onChange={(e) => setFind(e.target.value)} data-testid="arrange-find" />
+      <input className="pd-side-find" type="search" value={find} placeholder="Find" aria-label="Find a cue, a folder, a quick button or a list" onChange={(e) => setFind(e.target.value)} data-testid="arrange-find" />
       <div className="pd-side-list">
         {showCues && folders.map((f) => (
           <button key={f.id} type="button" onClick={() => pick({ kind: 'folder', target: f.id })} aria-label={isBoardFolder(f) ? `Add folder ${folderName(f)}${here.has(f.id) ? ', already on this page' : ''}` : `Folder ${folderName(f)}, one by one`} data-testid="arrange-add-folder">
@@ -168,7 +189,17 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
             })}
           </div>
         ))}
-        {(showCues ? shown.length + folders.length : 0) + (showQuick ? quick.length : 0) === 0 && <p>{usable.length === 0 && !words ? 'No cues in the rundown yet.' : 'Nothing matches.'}</p>}
+        {showLists && tables.map((l) => {
+          const name = `${l.name}${l.option ? ` ${l.option}` : ''}`;
+          const there = listsHere.has(`${l.table} ${l.option ?? ''}`);
+          return (
+            <button key={`${l.table} ${l.option ?? ''}`} type="button" onClick={() => pick({ kind: 'list', target: l.table, ...(l.option ? { option: l.option } : {}), cues: [...l.cues] })} aria-label={`Add list ${name}${there ? ', already on this page' : ''}`} data-testid="arrange-add-list">
+              <span>{name}</span>
+              <em aria-hidden="true">{there ? '✓ ' : ''}+</em>
+            </button>
+          );
+        })}
+        {(showCues ? shown.length + folders.length : 0) + (showQuick ? quick.length : 0) + (showLists ? tables.length : 0) === 0 && <p>{usable.length === 0 && !words ? 'No cues in the rundown yet.' : 'Nothing matches.'}</p>}
       </div>
     </>
   ), 'arrange-cues');

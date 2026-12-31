@@ -137,8 +137,8 @@ export const putGroup = (open: string | null, group: GroupOf, newId: NewId): Pag
 };
 /** The button is for something else now. Its place, size and colour stay. */
 export const pointButton = (buttonId: string, point: ButtonPoint): PagesEdit => (pages) =>
-  editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, { control: undefined, option: undefined, by: undefined, ...point })));
-export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size' | 'by'>>): PagesEdit => (pages) =>
+  editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, { control: undefined, option: undefined, by: undefined, cues: undefined, ...point })));
+export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size' | 'by' | 'cues'>>): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, patch)));
 export const stepButton = (buttonId: string, by: Step): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => stepped(buttons, buttonId, by));
 export const removeButton = (buttonId: string): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => buttons.filter((b) => b.id !== buttonId));
