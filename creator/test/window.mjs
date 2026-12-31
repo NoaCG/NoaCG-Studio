@@ -498,7 +498,7 @@ const until = async (what, wanted, seconds = 25) => {
 const shown = (selector) => () => graphicFrame().locator(selector).evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
 /** In low and narrow windows the picture keeps a size to work with, and what leads on stays in the window. */
 async function smallWindows() {
-  const size = (width, height, zoom) => app.evaluate(({ BrowserWindow }, [w, h, factor]) => { const own = BrowserWindow.getAllWindows().find((one) => one.isVisible()); own.setBounds({ x: 0, y: 0, width: w, height: h }); own.webContents.setZoomFactor(factor); }, [width, height, zoom]);
+  const size = (width, height, zoom) => app.evaluate(({ BrowserWindow }, [w, h, factor]) => { const own = BrowserWindow.getAllWindows().find((one) => one.isVisible()); own.setMinimumSize(600, 400); own.setBounds({ x: 0, y: 0, width: w, height: h }); own.webContents.setZoomFactor(factor); }, [width, height, zoom]);
   const was = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).getBounds());
   const looks = () => window.evaluate(() => {
     const at = (id) => { const { left, top, right, bottom, width } = document.getElementById(id).getBoundingClientRect(); return { left, top, right, bottom, width }; };
@@ -528,6 +528,10 @@ async function smallWindows() {
   // The smallest window, then everything larger in it.
   await size(960, 620, 1);
   await until(async () => (await looks()).wide > 900 && (await looks()).wide < 970, true);
+  await fits(380, false);
+  // The same window on Windows, whose frame takes some of it.
+  await size(944, 581, 1);
+  await until(async () => (await looks()).high === 581 && (await looks()).wide === 944, true);
   await fits(380, false);
   await window.evaluate(() => { document.getElementById('which').textContent = 'A name that goes on and on, as names of graphics in a real show sometimes do'; });
   assert.ok((await looks()).more.right <= (await looks()).wide);

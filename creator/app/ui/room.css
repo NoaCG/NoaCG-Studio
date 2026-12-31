@@ -37,7 +37,7 @@
 }
 /* So low that not even a small picture and one row of fields have room: the canvas scrolls. */
 #canvas { overflow: hidden auto; scrollbar-width: thin; }
-@media (max-height: 619px) { #room { min-height: 170px; } #stage { flex-shrink: 0; min-height: fit-content; } #attention { flex-shrink: 0; max-height: none; } }
+@media (max-height: 619px) { #canvas { padding: 4px 20px 8px; } #room { min-height: 170px; } #stage { flex-shrink: 0; min-height: fit-content; } #attention { flex-shrink: 0; max-height: none; } }
 
 /* Narrow: signs instead of words at the top, so that Export stays in the window. */
 header > :is(#home, #tostudio, #help, #settings, #undo, #redo) { flex-shrink: 0; }
