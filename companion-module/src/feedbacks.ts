@@ -1,7 +1,9 @@
 import type { DropdownChoice } from '@companion-module/base'
 import { PANEL_VERBS, VERB_NAMES, capabilityState, type PanelVerb } from './protocol.js'
 import { SELECTED, clipClock, isAllowed, isOnAir, isSelected, resolveRow } from './view.js'
-import { graphicKeyOptions, rowChoices } from './actions.js'
+import { graphicKeyOptions, pageKey, pageKeyOptions, rowChoices, type PageKeyOptions } from './actions.js'
+import { keyText, type PageKey } from './deck.js'
+import type { PanelClient } from './panel.js'
 import type ModuleInstance from './main.js'
 
 export type FeedbacksSchema = {
@@ -21,6 +23,8 @@ export type FeedbacksSchema = {
 	action_outcome: { type: 'boolean'; options: { graphic: string; cap: string; outcome: string } }
 	lit_refused: { type: 'boolean'; options: { verb: string; row: string; lit: string } }
 	action_active_refused: { type: 'boolean'; options: { graphic: string; cap: string; option: string } }
+	page_button: { type: 'advanced'; options: PageKeyOptions }
+	page_turns: { type: 'boolean'; options: { by: string } }
 }
 
 /** What can light a key in a colour of its own: its cue on air or selected, or the Take key's next press. */
@@ -51,6 +55,37 @@ export const GREYED = 0x999999
 export function dimmed(rgb: number): number {
 	const at = (shift: number) => Math.round(((rgb >> shift) & 255) * 0.4) << shift
 	return at(16) | at(8) | at(0)
+}
+
+/** Up, and not known to be on air as it reads: being sent, unconfirmed, owed (the page's own word says which). */
+const UNSURE = ['sending', 'checking', 'last', 'up', 'owed', 'missed']
+/** A practice run is no air: the page's own blue. */
+export const PRACTICE = 0x1d5f96
+
+/** A PAGE KEY AS ITS BUTTON IS NOW (deck-rules.md K3): its words, red only on air, its own colour else. */
+export function pageButtonStyle(panel: PanelClient, key: PageKey): { text?: string; color?: number; bgcolor?: number } {
+	if (panel.status !== 'ok') return {}
+	const at = panel.keyAt(key)
+	if ('none' in at) return { text: '', color: GREY, bgcolor: BLACK }
+	const b = at.button
+	const text = keyText(key, b)
+	const outcome = panel.pageOutcome(key, at)
+	if (outcome === 'failed') return { text, color: BLACK, bgcolor: AMBER }
+	if (outcome === 'unknown') return { text: `${text}\\n?`, color: BLACK, bgcolor: AMBER }
+	if (outcome === 'running') return { text, color: WHITE, bgcolor: DARK_AMBER }
+	if (b.look === 'gone') return { text, color: GREY, bgcolor: DIM }
+	const lit =
+		b.look === 'air'
+			? RED
+			: b.look === 'on'
+				? GREEN
+				: b.look === 'practice'
+					? PRACTICE
+					: UNSURE.includes(b.look)
+						? DARK_AMBER
+						: b.color
+	if (!b.refused) return { text, color: WHITE, bgcolor: lit ?? BLACK }
+	return lit === undefined ? { text, color: GREY, bgcolor: BLACK } : { text, color: GREYED, bgcolor: dimmed(lit) }
 }
 
 const VERB_CHOICES: DropdownChoice<string>[] = PANEL_VERBS.map((v) => ({ id: v, label: VERB_NAMES[v] }))
@@ -254,6 +289,33 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			defaultStyle: { bgcolor: dimmed(GREEN), color: GREYED },
 			options: [graphicOption, capOption, optionOption],
 			callback: (fb) => isActive(fb.options) && keyOf(fb.options).state !== 'allowed',
+		},
+		page_button: {
+			type: 'advanced',
+			name: 'Button of a dashboard page: as it is now',
+			description: 'The words and the colour of the button that stands at this place of the page, as the page has it.',
+			options: Object.values(pageKeyOptions(self.panel.deck)),
+			callback: (fb) => pageButtonStyle(self.panel, pageKey(fb.options)),
+		},
+		page_turns: {
+			type: 'boolean',
+			name: 'There is a dashboard page to turn to',
+			description: 'The page open on this deck has a page before it, or after it.',
+			defaultStyle: { color: WHITE },
+			showInvert: true,
+			options: [
+				{
+					id: 'by',
+					type: 'dropdown',
+					label: 'To',
+					choices: [
+						{ id: '-1', label: 'The page before' },
+						{ id: '1', label: 'The next page' },
+					],
+					default: '1',
+				},
+			],
+			callback: (fb) => self.panel.deck?.turns(String(fb.options.by) === '-1' ? -1 : 1) ?? false,
 		},
 		action_outcome: {
 			type: 'boolean',

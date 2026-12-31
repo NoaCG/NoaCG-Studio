@@ -2,7 +2,14 @@ import { InstanceBase, InstanceStatus, type SomeCompanionConfigField } from '@co
 import { DEFAULT_ADDRESS, GetConfigFields, type ModuleConfig, type ModuleSecrets } from './config.js'
 import { UpdateVariableDefinitions, variableValues, type VariablesSchema } from './variables.js'
 import { UpgradeScripts } from './upgrades.js'
-import { UpdateActions, pressGraphicKey, type ActionsSchema, type GraphicKeyOptions } from './actions.js'
+import {
+	UpdateActions,
+	pageKey,
+	pressGraphicKey,
+	type ActionsSchema,
+	type GraphicKeyOptions,
+	type PageKeyOptions,
+} from './actions.js'
 import { UpdateFeedbacks, type FeedbacksSchema } from './feedbacks.js'
 import { UpdatePresets } from './presets.js'
 import { PanelClient, type PressOutcome, type Status } from './panel.js'
@@ -40,6 +47,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	#tick: ReturnType<typeof setInterval> | null = null
 	#shownRows = -1
 	#shownOffer = ''
+	#shownDeck = ''
 	#shownValues: VariablesSchema = {}
 	/** What the running panel was started with, so saving the key after pairing does not restart it. */
 	#running = ''
@@ -115,6 +123,13 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		return outcome
 	}
 
+	/** A page key's callback: the button that stands at its place now. */
+	async pressButton(o: Partial<PageKeyOptions>): Promise<PressOutcome> {
+		const outcome = await this.panel.pressButton(pageKey(o))
+		if (!outcome.ok) this.log('info', `Button ${o.button} of a dashboard page: ${outcome.sentence}`)
+		return outcome
+	}
+
 	#defineAll(): void {
 		UpdateActions(this)
 		UpdateFeedbacks(this)
@@ -127,7 +142,9 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		const rowsVer = this.panel.rows?.rowsVer ?? -1
 		// The graphics and their controls, not what moves live, decide the choices and the presets.
 		const offer = offerShape(this.panel.actions)
-		if (rowsVer !== this.#shownRows || offer !== this.#shownOffer) {
+		const deck = this.panel.deckShape
+		if (rowsVer !== this.#shownRows || offer !== this.#shownOffer || deck !== this.#shownDeck) {
+			this.#shownDeck = deck
 			this.#shownRows = rowsVer
 			this.#shownOffer = offer
 			this.#defineAll()
@@ -138,7 +155,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		if (Object.keys(changed).length) this.setVariableValues(changed)
 		this.#shownValues = values
 		if (tick) {
-			this.checkFeedbacks('clip_warning', 'clip_final', 'refused', 'action_outcome')
+			this.checkFeedbacks('clip_warning', 'clip_final', 'refused', 'action_outcome', 'page_button')
 			return
 		}
 		this.updateStatus(COMPANION_STATUS[this.panel.status], this.panel.note)

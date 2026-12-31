@@ -17,6 +17,7 @@ const FIXED: Record<string, string> = {
 	answering: 'The page that answers the panel',
 	connection: 'Connection status, in words',
 	last_press: 'What happened to the last press',
+	deck_page: 'The dashboard page open on this deck',
 	graphic_actions: 'Why graphic actions cannot be pressed now (empty when they can)',
 }
 
@@ -45,6 +46,7 @@ export function variableValues(panel: PanelClient, now: number): VariablesSchema
 		answering: state ? state.label : '',
 		connection: panel.status === 'ok' ? `Answered by ${state?.label || 'the operator page'}` : panel.note,
 		last_press: panel.lastPress,
+		deck_page: panel.deck?.open?.name ?? '',
 		graphic_actions: panel.actionsNote,
 	}
 	;(rows?.rows ?? []).forEach((r, i) => (values[`row_${i + 1}`] = r.label))

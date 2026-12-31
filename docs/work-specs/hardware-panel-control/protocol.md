@@ -441,3 +441,54 @@ apply. `result` (protocol 1) says it ran; `settled` follows:
 again. The dispatcher holds the press to `instance` after every wait, as it holds a button's press
 to the cue its selection drew, and refuses it when the two disagree. A module shows a press that ran as running until its `settled`, and
 as not confirmed when none comes in 15 s.
+
+## 11. The pages of the dashboard
+
+Added by `docs/work-specs/dashboard-pages/deck-rules.md`. No migration: a press travels as a graphic action (§10.3), whose
+bounds the relay already knows.
+
+### 11.1 Compatibility
+
+The `pages` event carries `av` and no `v`, so a module that predates it ignores it, as it ignores `pagesVer` on `beat`. A page
+that predates it sends none, and a newer module says "No dashboard pages from the operator page".
+
+### 11.2 The offer (`pages`, page to panels)
+
+```json
+{
+  "av": 2, "pagesVer": 12000008, "base": 12000007, "page": "k3j9x0q2m4n8b1c5", "claim": 12, "order": ["first", "p2"],
+  "pages": [{ "id": "first", "name": "Match", "buttons": [
+    { "id": "b1", "kind": "cue", "name": "Line-up", "look": "off", "offer": "take", "color": "#1f4f8f" },
+    { "id": "b2", "kind": "figure", "name": "FALCONS", "of": "Scorebug", "value": "3", "look": "off", "by": 1 },
+    { "id": "b3", "kind": "control", "name": "Goal", "of": "Scorebug", "look": "off", "refused": "Scorebug is off air" }
+  ] }]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `pagesVer` | counts like `ver`, from the claim's million; a press names the one its key was drawn from |
+| `base` | the version this message changes. `null`: it starts the whole set anew. Equal to `pagesVer`: a further part of the same set. A module that does not hold `base` calls `panel_hello`, and the page sends all of them |
+| `order` | every page there is, in order; a page that is not in it is gone |
+| `pages[]` | the pages that changed, each whole: at most 100 pages of 128 buttons (`more` on a page that has more), and at most 64 KiB of pages in one message, or one page |
+| `buttons[]` | in reading order: the place in the list is the key's number |
+| `kind` | `cue`, `folder`, `figure`, `control`, `list`; anything else is a button that this version cannot press |
+| `look` | what is lit: `off`, `on` (a choice's option that is on air), `air`, `practice`, `sending`, `checking`, `last` (not heard since), `up` (not on an output), `owed`, `missed`, `sent`, `gone` |
+| `offer` | a cue or a folder: what a press does, `take` or `out` |
+| `refused` | why a press would do nothing now |
+| `by` | a figure's step |
+
+Published 60 ms after a change, once for all that changes meanwhile; at once and whole on `want` and after joining. The page's `beat` carries `pagesVer`,
+and a module that holds an older one asks again. A change that no key shows, such as another cue on air under a figure, is a new version with no pages in it.
+
+### 11.3 The press
+
+`{v: 2, verb: "graphic-action", target: "page:<page id>", cap: "event:<button id>", seen: <pagesVer>, id, instance: "", args: {}}`, and for a figure
+`cap: "step:<button id>"` with `args: {"delta": 1}` or `-1`, which is one press of its plus or minus whatever its step is.
+
+The page, after the claim and the press id: `stale` when `seen` is gone (a ring of 64), the button is no longer on any page, or what a press of it is
+changed since `seen` (what it points at, `offer`, the cue on air under it, its option, its step, what a list has waiting); `invalid` for a press of
+another shape; `not-allowed` with the button's own words when it is `refused`, or for a cue that asks first; `stale` while a panel's Take of the same cue
+still runs. Otherwise the button's own function runs, and `result` and `settled` follow as in §10.4.
+
+The module refuses a key by itself for half a second after it became another button or its `offer` turned.

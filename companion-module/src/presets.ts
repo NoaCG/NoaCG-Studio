@@ -4,7 +4,8 @@ import type {
 	CompanionPresetFeedback,
 } from '@companion-module/base'
 import { VERB_NAMES, rowOf, type PanelActions, type PanelRow, type PanelVerb } from './protocol.js'
-import { ACTION_VERBS, type GraphicKeyOptions } from './actions.js'
+import { ACTION_VERBS, type GraphicKeyOptions, type PageKeyOptions } from './actions.js'
+import { OPEN_PAGE, keyText, type Deck, type DeckButton } from './deck.js'
 import {
 	AMBER,
 	BLACK,
@@ -147,6 +148,82 @@ export function graphicPresets(
 	return { presets, groups }
 }
 
+/**
+ * THE DASHBOARD'S PAGES AS KEYS (deck-rules.md K1 and K2): the page open on this deck with its two turning keys, then each
+ * page by itself. A key is a place, so its id is the page and the number, and it goes on being that place when
+ * the page is arranged; a figure has a second key, minus.
+ */
+export function pagePresets(
+	label: string,
+	deck: Deck | null,
+): { presets: Presets; groups: { id: string; name: string; ids: string[] }[] } {
+	const presets: Presets = {}
+	const pages = deck?.pages?.filter((p) => p.buttons.length > 0) ?? []
+	if (!pages.length) return { presets, groups: [] }
+	const key = (name: string, options: PageKeyOptions, text: string) => {
+		const id = `page_${stableId(options.page, String(options.button), options.half)}`
+		presets[id] = {
+			type: 'simple',
+			name,
+			style: { text, size: 'auto', color: WHITE, bgcolor: BLACK },
+			steps: [{ down: [{ actionId: 'page_button', options }], up: [] }],
+			feedbacks: [{ feedbackId: 'page_button', options }, ...statusFeedbacks(label)],
+		}
+		return id
+	}
+	const keys = (page: string, name: string, at: (readonly [DeckButton | undefined, boolean])[]) =>
+		at.flatMap(([b, figure], i) => {
+			const place = { page, button: i + 1 }
+			const says = (half: 'main' | 'minus') => (b ? keyText({ ...place, half }, b) : `${i + 1}`)
+			return [
+				key(`${name}, button ${i + 1}${b ? `: ${b.name}` : ''}`, { ...place, half: 'main' }, says('main')),
+				...(figure ? [key(`${name}, button ${i + 1}, minus`, { ...place, half: 'minus' }, says('minus'))] : []),
+			]
+		})
+	const turn = (by: '-1' | '1', name: string, text: string) => {
+		const id = `page_turn_${by === '1' ? 'next' : 'back'}`
+		presets[id] = {
+			type: 'simple',
+			name,
+			style: { text, size: 'auto', color: WHITE, bgcolor: BLACK },
+			steps: [{ down: [{ actionId: 'turn_page', options: { by } }], up: [] }],
+			feedbacks: [
+				{ feedbackId: 'page_turns', options: { by }, isInverted: true, style: { color: GREY } },
+				...statusFeedbacks(label),
+			],
+		}
+		return id
+	}
+	const most = Math.max(...pages.map((p) => p.buttons.length))
+	const open = Array.from(
+		{ length: most },
+		(_, i) => [undefined, pages.some((p) => p.buttons[i]?.kind === 'figure')] as const,
+	)
+	return {
+		presets,
+		groups: [
+			{
+				id: 'page_open',
+				name: 'The page open on this deck',
+				ids: [
+					turn('-1', 'The page before', `<\\n$(${label}:deck_page)`),
+					turn('1', 'The next page', `>\\n$(${label}:deck_page)`),
+					...keys(OPEN_PAGE, 'Open page', open),
+				],
+			},
+			...pages.map((p) => ({
+				id: `page_${stableId(p.id)}`,
+				name: p.name,
+				ids: keys(
+					p.id,
+					p.name,
+					p.buttons.map((b) => [b, b.kind === 'figure'] as const),
+				),
+			})),
+		],
+	}
+}
+
 /** Companion hides a section with no keys, and with it the section's description. A template group
  *  with no values draws no key and keeps the section, so its description can say how to get keys. */
 const noKeysYet = (id: string): CompanionPresetSection<ModuleSchema>['definitions'] => [
@@ -169,6 +246,7 @@ export function buildPresets(
 	label: string,
 	rows: readonly PanelRow[],
 	actions: PanelActions | null = null,
+	deck: Deck | null = null,
 ): { structure: CompanionPresetSection<ModuleSchema>[]; presets: Presets } {
 	const presets: Presets = {}
 	const v = (name: string) => `$(${label}:${name})`
@@ -307,7 +385,8 @@ export function buildPresets(
 	}
 
 	const graphics = graphicPresets(label, actions)
-	Object.assign(presets, graphics.presets)
+	const pages = pagePresets(label, deck)
+	Object.assign(presets, graphics.presets, pages.presets)
 
 	const structure: CompanionPresetSection<ModuleSchema>[] = [
 		{
@@ -337,6 +416,16 @@ export function buildPresets(
 				: noKeysYet('cues'),
 		},
 		{
+			id: 'pages',
+			name: 'Dashboard pages',
+			description: pages.groups.length
+				? 'Each key is a place on a page of your dashboard and shows the button that stands there. Arrange the page in NoaCG and the keys follow.'
+				: 'The buttons of your dashboard pages appear here. Add a dashboard from Setup on the production page.',
+			definitions: pages.groups.length
+				? pages.groups.map((g) => ({ id: g.id, type: 'simple' as const, name: g.name, presets: g.ids }))
+				: noKeysYet('pages'),
+		},
+		{
 			id: 'graphics',
 			name: 'Pinned graphics',
 			description: graphics.groups.length
@@ -351,6 +440,11 @@ export function buildPresets(
 }
 
 export function UpdatePresets(self: ModuleInstance): void {
-	const { structure, presets } = buildPresets(self.label, self.panel.rows?.rows ?? [], self.panel.actions)
+	const { structure, presets } = buildPresets(
+		self.label,
+		self.panel.rows?.rows ?? [],
+		self.panel.actions,
+		self.panel.deck,
+	)
 	self.setPresetDefinitions(structure, presets)
 }

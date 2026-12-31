@@ -1,9 +1,11 @@
 import type {
 	CompanionActionDefinition,
 	CompanionInputFieldDropdown,
+	CompanionInputFieldNumber,
 	CompanionInputFieldTextInput,
 	DropdownChoice,
 } from '@companion-module/base'
+import { OPEN_PAGE, type Deck, type PageKey } from './deck.js'
 import { VERB_NAMES, keyArgs, rowOf, type PanelActions, type PanelVerb } from './protocol.js'
 import type { PanelClient, PressOutcome } from './panel.js'
 import type ModuleInstance from './main.js'
@@ -30,7 +32,12 @@ export type ActionsSchema = { [K in PlainAction]: { options: Record<string, neve
 	take_cue: { options: { row: string } }
 	trigger_cue: { options: { row: string } }
 	graphic_action: { options: GraphicKeyOptions }
+	page_button: { options: PageKeyOptions }
+	turn_page: { options: { by: string } }
 }
+
+/** What a page key saves: the page's id, its place there counted from 1, and which half of a figure. */
+export type PageKeyOptions = { page: string; button: number; half: string }
 
 /** What a graphic key saves: its graphic and capability by name and id (never a label or a row),
  *  and its arguments. */
@@ -76,6 +83,46 @@ export function capChoices(actions: PanelActions | null): DropdownChoice<string>
 			named.set(c.id, [...(named.get(c.id) ?? []), `${c.label}${row ? ` ${row}` : ''} (${g.graphic})`])
 		}
 	return [...named].map(([id, labels]) => ({ id, label: labels.join(', ') }))
+}
+
+/** A page key's options as the key they are. */
+export const pageKey = (o: Partial<PageKeyOptions>): PageKey => ({
+	page: String(o.page ?? OPEN_PAGE),
+	button: Math.trunc(Number(o.button)) || 0,
+	half: o.half === 'minus' ? 'minus' : 'main',
+})
+
+/** The page key options, for its action and its feedback. */
+export function pageKeyOptions(deck: Deck | null): {
+	page: CompanionInputFieldDropdown<'page', string>
+	button: CompanionInputFieldNumber<'button'>
+	half: CompanionInputFieldDropdown<'half', string>
+} {
+	return {
+		page: {
+			id: 'page',
+			type: 'dropdown',
+			label: 'Page',
+			choices: [
+				{ id: OPEN_PAGE, label: 'The page open on this deck' },
+				...(deck?.pages ?? []).map((p) => ({ id: p.id, label: p.name })),
+			],
+			default: OPEN_PAGE,
+			allowCustom: true,
+			minChoicesForSearch: 8,
+		},
+		button: { id: 'button', type: 'number', label: 'Button', default: 1, min: 1, max: 128 },
+		half: {
+			id: 'half',
+			type: 'dropdown',
+			label: 'Press',
+			choices: [
+				{ id: 'main', label: 'The button (plus, for a figure)' },
+				{ id: 'minus', label: 'Minus of a figure' },
+			],
+			default: 'main',
+		},
+	}
 }
 
 /** The graphic key options every graphic key carries, so a saved key keeps its own values. */
@@ -195,6 +242,34 @@ export function UpdateActions(self: ModuleInstance): void {
 			options: Object.values(graphicKeyOptions(self.panel.actions)),
 			callback: async (event) => {
 				await self.pressAction(event.options)
+			},
+		},
+		page_button: {
+			name: 'Button of a dashboard page',
+			description:
+				'Presses the button that stands at this place of a dashboard page now, counted in reading order. The key follows the page as it is arranged in NoaCG.',
+			options: Object.values(pageKeyOptions(self.panel.deck)),
+			callback: async (event) => {
+				await self.pressButton(event.options)
+			},
+		},
+		turn_page: {
+			name: 'Turn the page open on this deck',
+			description: 'Only on this deck: the dashboard on a computer stays where it is.',
+			options: [
+				{
+					id: 'by',
+					type: 'dropdown',
+					label: 'To',
+					choices: [
+						{ id: '-1', label: 'The page before' },
+						{ id: '1', label: 'The next page' },
+					],
+					default: '1',
+				},
+			],
+			callback: (event) => {
+				self.panel.turnPage(String(event.options.by) === '-1' ? -1 : 1)
 			},
 		},
 	})

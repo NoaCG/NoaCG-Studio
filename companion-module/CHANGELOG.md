@@ -6,6 +6,13 @@ To release, move `version` in `package.json`, write its section at the top and l
 
 Write a section the way you would tell an operator what they get by importing again: what was wrong or missing, what it does now, and anything they have to do. No pull request lists, no usernames, no internal names.
 
+## Unreleased
+
+What to do: import the new file. Your pairing and keys stay as they are. This needs a production page opened after the update of January 2027, so reload a page that has been open longer.
+
+- The pages of your dashboard are keys. The presets have a new section, **Dashboard pages**: every button of every page, and one set of keys for the page that is open on the deck, with two keys that turn it. A key shows what its button shows, a figure included, and a press of it is a press of that button.
+- Arrange a page in NoaCG and the keys follow. For half a second after a key became another button, a press of it is refused, so nothing goes out that nobody has read.
+
 ## 0.5.0 - 2026-12-26
 
 What to do: import the new file, then drag the presets onto your keys again to get the new look. Your pairing stays, and keys you leave as they are keep working.

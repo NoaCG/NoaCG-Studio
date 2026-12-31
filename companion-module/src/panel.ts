@@ -22,6 +22,18 @@ import {
 	type Press,
 	type PressResult,
 } from './protocol.js'
+import {
+	Deck,
+	JUST_CHANGED,
+	NO_PAGES,
+	pressOf,
+	readPages,
+	rowOf,
+	type DeckButton,
+	type DeckPage,
+	type KeyAt,
+	type PageKey,
+} from './deck.js'
 import { RelayError, type ListenStatus, type Relay } from './relay.js'
 
 /** The time functions the panel uses, so a test can drive them. */
@@ -157,6 +169,8 @@ export class PanelClient {
 	#actions: PanelActions | null = null
 	/** The answering page speaks a newer actions protocol than this module. */
 	#actionsNewer = false
+	/** The pages of the dashboard (protocol §11). */
+	readonly #deck = new Deck()
 	/** Graphic actions that ran and have not said what they came to. */
 	#unsettled = new Map<string, number>()
 	/** What graphic actions came to, by press id, once said: a press whose own answers come late
@@ -213,6 +227,29 @@ export class PanelClient {
 		const s = this.state
 		return s && this.#actions && this.#actions.claim === s.claim ? this.#actions : null
 	}
+	/** The dashboard's pages, only while connected and only from the page that answers. */
+	get deck(): Deck | null {
+		const s = this.state
+		return s && this.#deck.pages && this.#deck.claim === s.claim ? this.#deck : null
+	}
+	/** Changes with every change of a page's names and kinds of button. */
+	get deckShape(): string {
+		return this.deck?.shape ?? ''
+	}
+	/** Turn the page that is open on this deck. Nothing is sent. */
+	turnPage(by: -1 | 1): boolean {
+		const turned = this.deck?.turn(by, this.#clock.now()) ?? false
+		if (turned) this.#opts.onChange?.()
+		return turned
+	}
+	/** What stands at a page key now, or why nothing does. */
+	keyAt(key: PageKey): KeyAt {
+		return this.deck?.at(key) ?? { none: this.#status === 'ok' ? NO_PAGES : this.#note }
+	}
+	/** What the last press of a page key came to, while its key shows it. */
+	pageOutcome(key: PageKey, at: { button: DeckButton; page: DeckPage }): KeyOutcome | null {
+		return this.#outcomeOf(rowOf(key, at))
+	}
 	get rows(): PanelRows | null {
 		return this.#rows
 	}
@@ -233,10 +270,13 @@ export class PanelClient {
 	}
 	/** What the last press of a graphic key came to, while its key shows it. */
 	keyOutcome(graphic: string, cap: string): KeyOutcome | null {
+		return this.#outcomeOf(`${graphic}/${cap}`)
+	}
+	#outcomeOf(row: string): KeyOutcome | null {
 		// A press refused before it went shows failed briefly over whatever the key's last sent press shows.
 		const here = this.#refusedHere
-		if (here && here.row === `${graphic}/${cap}` && here.until > this.#clock.now()) return 'failed'
-		const k = this.#keyOutcomes.get(`${graphic}/${cap}`)
+		if (here && here.row === row && here.until > this.#clock.now()) return 'failed'
+		const k = this.#keyOutcomes.get(row)
 		return k && k.until > this.#clock.now() ? k.outcome : null
 	}
 
@@ -620,7 +660,8 @@ export class PanelClient {
 					beat.ver > s.ver ||
 					beat.rowsVer > (this.#rows?.rowsVer ?? -1) ||
 					// An offer this module cannot read is not missed: asking again would only repeat it.
-					(!this.#actionsNewer && beat.actionsVer !== undefined && beat.actionsVer > actions)
+					(!this.#actionsNewer && beat.actionsVer !== undefined && beat.actionsVer > actions) ||
+					(beat.pagesVer !== undefined && beat.pagesVer > (this.#deck.claim === beat.claim ? this.#deck.version : -1))
 				)
 					void this.#hello()
 				return
@@ -660,6 +701,14 @@ export class PanelClient {
 				this.#actions = actions
 				this.#actionsNewer = false
 				this.#opts.onChange?.()
+				return
+			}
+			case 'pages': {
+				const pages = readPages(payload)
+				if (!pages) return
+				// One before it was lost: hello makes the page send all of them.
+				if (!this.#deck.take(pages, this.#clock.now())) void this.#hello()
+				else this.#opts.onChange?.()
 				return
 			}
 			case 'settled': {
@@ -736,6 +785,29 @@ export class PanelClient {
 			args,
 		}
 		return send.go(press, (refused) => (refused === 'not-a-panel-verb' ? 'not-a-graphic-action' : refused))
+	}
+
+	/**
+	 * PRESS A BUTTON OF A DASHBOARD PAGE (protocol §11.3): the button that the key shows, by its id, against the pages it was
+	 * drawn from. It travels as a graphic action, so it is answered, settled and retried as one.
+	 */
+	async pressButton(key: PageKey): Promise<PressOutcome> {
+		const deck = this.deck
+		const at = this.keyAt(key)
+		const send = this.#sender({ verb: ACTION_VERB, row: 'none' in at ? '' : rowOf(key, at) })
+		if (this.#status !== 'ok' || !this.#state || !this.#relay) return send.refused(this.#note)
+		if ('none' in at || !deck) return send.refused('none' in at ? at.none : NO_PAGES)
+		if (this.#actions && !this.#actions.relay) return send.refused('Graphic actions wait for a NoaCG server update')
+		if (deck.justChanged(key, at, this.#clock.now())) return send.refused(JUST_CHANGED)
+		if (at.button.refused) return send.refused(at.button.refused)
+		return send.go({
+			v: ACTIONS_PROTOCOL,
+			verb: ACTION_VERB,
+			seen: deck.version,
+			id: `${this.#instance}:${++this.#counter}`,
+			instance: '',
+			...pressOf(key, at),
+		})
 	}
 
 	/** The send half every press shares: the last-press sentence, the flash, the one retry, the wait

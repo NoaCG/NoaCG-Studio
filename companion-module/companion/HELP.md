@@ -13,7 +13,7 @@ Companion 4.3 or later (the steps below use Companion 5.1's words). If **NoaCG: 
 1. Publish the production in NoaCG once. On the production page open **Setup**, then **Stream Deck panel…**. Press **Pair a panel**. A code like `ABCD-EFGH` appears. It works once, for five minutes.
 2. In Companion, open **Connections**, type `NoaCG` in the search box on the right, press **Add** beside **NoaCG: NoaCG Studio**, then **Add** again. Type the code into **Pairing code**, give the panel a name in **Panel name**, and press **Save**. The code field clears and the panel appears in the page's list.
 3. Keep the production page open. It answers the panel by itself; the header shows **Companion connected** in green.
-4. Open **Buttons**, then the **Presets** tab, press **NoaCG**, open a section and drag keys onto your buttons: **Show control** (Take, Out, Next and the rest), **Server clip** (the clip clock), **Cues** (Select, Take and Play now keys for each cue of your rundown, and a Select key for each folder), and **Pinned graphics** (the live controls of each graphic you pinned on the production page; until you pin one, it holds only a line saying to).
+4. Open **Buttons**, then the **Presets** tab, press **NoaCG**, open a section and drag keys onto your buttons: **Show control** (Take, Out, Next and the rest), **Server clip** (the clip clock), **Cues** (Select, Take and Play now keys for each cue of your rundown, and a Select key for each folder), **Dashboard pages** (the buttons of your dashboard), and **Pinned graphics** (the live controls of each graphic you pinned on the production page; until you pin one, it holds only a line saying to).
 
 The usual way to run a show: a **Select a cue** key picks the cue, and the **Take** key from **Show control** airs it. The **Pinned graphics** keys go straight to air. So do **Take a cue now** and **Play now, keep selection**, for a cue you want on air without moving the selection.
 
@@ -91,6 +91,17 @@ A graphic's key also shows what its last press came to:
 - **Play now, keep selection**: airs that cue at once, or restarts it if it is on air. The selection and PREVIEW stay where they were.
 
 - **Graphic action**: one live control of one graphic, as its block on the production page draws it. It acts on the cue on air on that graphic, never on the selected cue. Choose the **Graphic** and the **Action**; a pick also takes its **Option**, a number its **Step** (+1 or -1). An OGraf action sends the on-air cue's arguments, as the button on the page does, unless you type your own into **Arguments** as JSON, like `{"team": 2}`. Empty, or `{}`, means the cue's.
+
+- **Button of a dashboard page**: the button that stands at a place of a dashboard page, counted in reading order. Choose the **Page** and the **Button**; a figure also has its **Minus**.
+- **Turn the page open on this deck**: the page before or the next one. Only this deck turns.
+
+### Dashboard page keys
+
+- A key is a place, such as button 3 of Match. Arrange the page in NoaCG, and the key shows and presses what stands there now. A place with no button is dark.
+- **The page open on this deck** is one set of keys for all your pages, with two keys that turn them. Companion's own pages stay where they are.
+- A key is red only while its cue is on air. It has its button's own colour while it is off, light grey words when the page would not run it now, and turns amber when a press was refused. The `last_press` variable says why.
+- For half a second after a key became another button, or its press changed between Take and Out, a press of it is refused. A figure's plus and minus count every press.
+- A cue that asks first is not taken from a key: the production page asks, and somebody answers there.
 
 ### Graphic keys
 

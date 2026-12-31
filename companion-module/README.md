@@ -13,6 +13,7 @@ The module pairs once with a one-time code from the production page and keeps th
 | `src/protocol.ts`                                                         | the wire protocol's types and readers                                                              |
 | `src/relay.ts`                                                            | the `Relay` interface and its Supabase implementation; backend discovery at `<address>/panel.json` |
 | `src/panel.ts`                                                            | `PanelClient`: pairing, connection, status, presses (no Companion code)                            |
+| `src/deck.ts`                                                             | the dashboard's pages: what stands at a key, and what a press of it is (no Companion code)         |
 | `src/view.ts`                                                             | pure feedback logic: on air, selected, allowed, the clip clock                                     |
 | `src/actions.ts`, `feedbacks.ts`, `variables.ts`, `presets.ts`, `main.ts` | the Companion glue                                                                                 |
 | `src/__tests__/`                                                          | tests against a fake relay and a hand-driven clock                                                 |

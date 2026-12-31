@@ -134,6 +134,8 @@ export interface Beat {
 	rowsVer: number
 	/** The page's newest graphic-actions offer (protocol §10.2); absent from a page without them. */
 	actionsVer?: number
+	/** The newest version of the dashboard's pages (protocol §11.2); absent from a page without them. */
+	pagesVer?: number
 }
 
 /** The only protocol version this module understands. */
@@ -212,12 +214,12 @@ export function outcomeSentence(result: PressResult): string {
 	}
 }
 
-function isObject(v: unknown): v is Record<string, unknown> {
+export function isObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 /** Read a `state` payload, or null when it is not one. Unknown fields are ignored. */
 export function readState(p: unknown): PanelState | null {
@@ -316,6 +318,7 @@ export function readBeat(p: unknown): Beat | null {
 		ver: num(p.ver) ?? 0,
 		rowsVer: num(p.rowsVer) ?? 0,
 		...(num(p.actionsVer) !== null ? { actionsVer: num(p.actionsVer)! } : {}),
+		...(num(p.pagesVer) !== null ? { pagesVer: num(p.pagesVer)! } : {}),
 	}
 }
 
