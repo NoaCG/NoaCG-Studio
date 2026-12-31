@@ -25,7 +25,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 
 **P5. PREVIEW belongs to one open production page.** Two people with the same page of buttons open each have their own, as today, and a Take airs what its own screen has there. What is on air is red for both. Only a panel that a screen answers moves that screen's PREVIEW, as today.
 
-**P6. Choosing it.** In Arrange, the strip has the two choices for the open page. Turning *Preview first* on while the page has no *Take* adds a last group with a large *Take* and an *Out*. The choice and the group are one step to undo. Changing it back removes nothing.
+**P6. Choosing it.** In Arrange, the strip has the two choices for the open page. Turning *Preview first* on while the page has no *Take* adds a first group with a large *Take* and an *Out*, where a full page does not hide it. The choice and the group are one step to undo. Changing it back removes nothing.
 - A page that changes its choice under somebody else, or by an Undo elsewhere: a finger that is down sends nothing, and for 0.7 s after it is drawn a press of a cue does nothing and says why.
 
 ## V. The verbs as buttons
@@ -33,7 +33,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 **V1. Which.** *Take*, *Update*, *Next*, *Out*, *Re-take* and *All out*. A button has the kind `verb` and the verb as its target. They stand first in Arrange's list. Size and colour as other buttons.
 
 **V2. *Take* airs what is on PREVIEW, and never takes anything off.** It is one press of that cue's or folder's own button on a page that is Straight to air: the same direct Take, which plays this cue and nothing after it (no *Play next*, no timed next cue; the rundown's order is for the bar and SPACE), with the same refusals and the same question about a sample name. One that asks first is held for a second.
-- With what is on PREVIEW on air already, wholly or in part, or on its way: grey, "On air. Press Out to take it off." So "cue, then Take" cannot take off what a colleague aired a moment before, and neither can a second tap.
+- With what is on PREVIEW on air already, wholly or in part, or on its way: grey, "It is up already. Press Out to take it off." So "cue, then Take" cannot take off what a colleague aired a moment before, and neither can a second tap.
 - With nothing on PREVIEW: grey, "Nothing in preview."
 - A folder that plays one by one is taken by its cues, or by the bar.
 - The bar's TAKE and SPACE keep their three faces.

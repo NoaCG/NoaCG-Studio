@@ -47,7 +47,7 @@ export interface BoardVerbState {
 
 export const NOTHING_IN_PREVIEW = 'Nothing in preview.';
 export const NOT_SELECTED = 'No cue is selected.';
-const ON_AIR = 'is on air. Press Out to take it off.';
+const ON_AIR = 'is up already. Press Out to take it off.';
 
 function takeRefused({ label, state }: Named & { state: ButtonState }): string | null {
   if (state.offer === 'take') return state.refused && `Take was not sent: ${state.refused}`;
