@@ -556,9 +556,14 @@ export class Workbench {
   #levelFrom(agent, model) {
     const own = this.#ownLevels[agent.id];
     const offered = this.#levelsOf(agent.id, model)?.map(({ value }) => value) ?? [];
-    // `begins` stands for people who set none anywhere, once a trial showed that another one is better for graphics.
-    return own === undefined ? undefined : [own, agent.begins, this.#listed[agent.id]?.all?.[model]?.usual].find((one) => one && offered.includes(one));
+    return own === undefined ? undefined : [own, this.#suggested(agent), this.#listed[agent.id]?.all?.[model]?.usual].find((one) => one && offered.includes(one));
   }
+
+  /** Creator's own suggestion, only for a person who set no level for the agent. */
+  #suggested(agent) { return this.#ownLevels[agent.id] === null ? agent.begins : undefined; }
+
+  /** The model and level of the last message that this agent finished in the project. */
+  #usedLast({ talk }, agent) { return talk.entries.findLast((one) => one.used && one.agent === agent.id)?.used; }
 
   /** For `Conversation.send`: what the person chose for the model. Otherwise nothing is touched, except after a change of
    *  the model by Creator: the level of the model before would stay. */
@@ -573,7 +578,10 @@ export class Workbench {
         this.onChange();
         return undefined;
       }
-      return moved || (begins && agent.begins) ? this.#levelFrom(agent, model) : undefined;
+      // A program can come back with another model than its conversation had.
+      const last = this.#usedLast(open, agent);
+      if (moved && !begins && last?.model === model && levels.choices.some(({ value }) => value === last.level)) return last.level;
+      return moved || (begins && this.#suggested(agent)) ? this.#levelFrom(agent, model) : undefined;
     };
   }
 
@@ -584,10 +592,18 @@ export class Workbench {
     const { project, talk } = open;
     const all = this.#levelsOf(agent.id, model);
     const offered = (value) => (!all || all.some((one) => one.value === value) ? value : null);
-    const used = [talk.uses(agent.id), talk.entries.findLast((one) => one.used && one.agent === agent.id)?.used].find((one) => one);
+    const running = talk.uses(agent.id);
+    const used = running || this.#usedLast(open, agent);
+    const chosen = project.levels?.[agent.id]?.[model];
+    const own = this.#ownLevels[agent.id];
+    const past = used?.model === model ? used.level : null;
+    let value;
+    if (offered(chosen)) value = chosen;
     // Its conversation of an earlier build goes on at a level that nobody knows before it runs.
-    const known = used || !project.sessions?.[agent.id];
-    const value = offered(project.levels?.[agent.id]?.[model]) ?? (used?.model === model ? used.level : known ? this.#levelFrom(agent, model) : null) ?? null;
+    else if (running || project.sessions?.[agent.id]) value = past ?? (used && this.#levelFrom(agent, model));
+    // A new conversation. One that the person chose or set and that this model does not have leaves it to the agent.
+    else if (!chosen) value = own === undefined ? past : own && !offered(own) ? null : this.#levelFrom(agent, model);
+    value ??= null;
     const usual = this.#listed[agent.id]?.all?.[model]?.usual;
     return {
       value, name: value && (all?.find((one) => one.value === value)?.name ?? levelName(value)),
@@ -777,7 +793,7 @@ export class Workbench {
       sessions: project.sessions,
       onModels: (...heard) => void this.#hearModels(...heard),
       onLevels: (...heard) => this.#hearLevels(...heard),
-      remember: (sessions) => this.projects.update(id, { sessions }),
+      remember: (sessions) => this.rememberFor(id, { sessions }),
       onChange: changed,
     });
     this.#alive.set(id, open);

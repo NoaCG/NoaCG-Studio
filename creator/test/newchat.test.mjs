@@ -464,6 +464,119 @@ test('another model does not keep the level of the one before', async () => {
   assert.equal((await view()).entries.at(-1).used.level, 'low');
 });
 
+test('who set no level begins at the suggested one, in every new conversation', async () => {
+  usual();
+  await start(LISTED);
+  await bench.send('Hello');
+  assert.deepEqual([set(), await level()], [[], 'low']);
+  // The next version of Creator suggests one: what runs goes on as it was.
+  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  await again(suggests);
+  await bench.askModels();
+  assert.equal(await level(), 'low');
+  await bench.send('Hello');
+  assert.deepEqual([set(), (await view()).entries.at(-1).used.level], [[], 'low']);
+  await bench.newChat();
+  assert.equal(await level(), 'medium');
+  assert.deepEqual((await view()).reasoning.choices.map(({ name, usual: its, begins }) => [name, its, begins]), [['Low', true, undefined], ['Medium', undefined, true], ['High', undefined, undefined]]);
+  await bench.send('Hello');
+  assert.deepEqual([set(), (await view()).entries.at(-1).used.level], [['medium'], 'medium']);
+  // A choice here comes first, also when it is a lower one.
+  await bench.pickLevel('low');
+  await bench.newChat();
+  assert.equal(await level(), 'low');
+  await bench.send('Hello');
+  assert.equal((await view()).entries.at(-1).used.level, 'low');
+});
+
+test('the suggested level never comes over the one that the person set, or where that cannot be told', async () => {
+  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  usual({ level: 'high' });
+  for (const ownLevel of [() => 'high', () => undefined]) {
+    await start({ ...suggests, ownLevel });
+    await bench.askModels();
+    await bench.newChat();
+    await bench.send('Hello');
+    assert.deepEqual([set(), (await view()).entries.at(-1).used.level], [[], 'high']);
+    await bench.end();
+  }
+  // Their own level is not one of this model's: still no word of Creator.
+  usual({ level: 'high' });
+  await start({ ...suggests, ownLevel: () => 'xhigh' });
+  await bench.newChat();
+  await bench.send('Hello');
+  assert.deepEqual([set(), (await view()).entries.at(-1).used.level], [[], 'high']);
+  await bench.end();
+  // A model without the suggested one keeps its own.
+  usual({ levels: { large: ['low', 'high'], small: ['low'] } });
+  await start({ ...suggests, levels: async () => ({ large: { usual: 'low', choices: ['low', 'high'] } }) });
+  await bench.newChat();
+  await bench.send('Hello');
+  assert.deepEqual([set(), (await view()).entries.at(-1).used.level], [[], 'low']);
+});
+
+test('the button shows no suggestion that the next message does not get', async () => {
+  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  usual();
+  await start(suggests);
+  await bench.askModels();
+  await bench.pickLevel('high');
+  await bench.send('Hello');
+  // The chosen one is gone.
+  usual({ levels: { large: ['low', 'medium'] } });
+  await bench.newChat();
+  await again({ ...suggests, levels: async () => ({ large: { usual: 'low', choices: ['low', 'medium'] } }) });
+  await bench.askModels();
+  assert.notEqual(await level(), 'medium');
+  await bench.send('Hello');
+  assert.deepEqual([set().at(-1), await level()], ['high', 'low']);
+});
+
+test('the button of a new chat does not tell the level of the chat before', async () => {
+  usual();
+  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  await start(suggests);
+  await bench.send('Hello');
+  assert.equal(await level(), 'medium');
+  // Meanwhile the person sets one for the agent.
+  usual({ level: 'high' });
+  await again({ ...suggests, ownLevel: () => 'high' });
+  assert.equal(await level(), 'medium');
+  await bench.newChat();
+  assert.equal(await level(), 'high');
+  await bench.send('Hello');
+  assert.equal((await view()).entries.at(-1).used.level, 'high');
+  // Or chose one here that is gone, or set one that this model does not have: nobody knows it before it runs.
+  await bench.pickLevel('low');
+  const less = { ...suggests, levels: async () => ({ large: { usual: 'medium', choices: ['medium', 'high'] } }) };
+  await bench.end();
+  const models = json(at('data', 'models.json'));
+  fs.writeFileSync(at('data', 'models.json'), JSON.stringify({ ...models, one: { ...models.one, levels: {} } }));
+  await start(less);
+  await bench.newChat();
+  await until(async () => await level() === null);
+  await bench.end();
+  fs.writeFileSync(kept('project.json'), JSON.stringify({ ...json(kept('project.json')), levels: {} }));
+  await start({ ...less, ownLevel: () => 'xhigh' });
+  await until(async () => await level() === null);
+});
+
+test('a conversation keeps its level when its program comes back with another model', async () => {
+  usual();
+  await start(LISTED);
+  await bench.askModels();
+  await bench.pickModel('small');
+  await bench.pickLevel('low');
+  await bench.send('Hello');
+  await bench.end();
+  // As if nobody had chosen the level here.
+  fs.writeFileSync(kept('project.json'), JSON.stringify({ ...json(kept('project.json')), levels: {} }));
+  await start({ ...LISTED, agents: [{ ...one, begins: 'medium' }, two] });
+  assert.equal(await level(), 'low');
+  await bench.send('Hello');
+  assert.deepEqual((await view()).entries.at(-1).used, { model: 'small', level: 'low' });
+});
+
 test('nothing is set where it is not known what the person set, and a level that is gone is said', async () => {
   usual();
   await start({ ...LISTED, ownLevel: () => undefined });
@@ -551,5 +664,6 @@ test('what a person set for Codex is told from what nobody set', () => {
   assert.equal(own('model = "x"\nmodel_reasoning_effort = "xhigh" # mine\n[tools]\n'), 'xhigh');
   assert.equal(own('[profiles.fast]\nmodel_reasoning_effort = "low"\n'), undefined);
   assert.equal(own('profile = "fast"\nmodel_reasoning_effort = "high"\n[profiles.fast]\nmodel = "y"\n'), undefined);
+  assert.equal(own('profile = "fast"\n[profiles.fast]\nmodel = "y"\n'), undefined);
   assert.equal(own('model_reasoning_effort = low\n'), undefined);
 });

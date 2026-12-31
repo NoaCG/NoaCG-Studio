@@ -44,6 +44,8 @@ export const AGENTS = {
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
     levels: ['debug', 'models', '--bundled'],
+    // For a person who set no level anywhere: at a low one a scoreboard's Undo was wrong, and nobody saw its period change.
+    begins: 'medium',
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
@@ -238,10 +240,11 @@ export function codexLevel(env = agentEnv().env, { home = os.homedir() } = {}) {
   try {
     settings = fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8');
   } catch (error) { return error.code === 'ENOENT' ? null : undefined; }
-  if (!settings.includes('model_reasoning_effort')) return null;
-  // What stands before the first table counts for all of it.
+  // What stands before the first table counts for all of it. A profile can also have a file of its own.
   const [top] = settings.split(/^\s*\[/m);
-  return /^\s*profile\s*=/m.test(top) ? undefined : /^\s*model_reasoning_effort\s*=\s*["']([\w-]+)["']\s*(#.*)?$/m.exec(top)?.[1];
+  if (/^\s*profile\s*=/m.test(top)) return undefined;
+  if (!settings.includes('model_reasoning_effort')) return null;
+  return /^\s*model_reasoning_effort\s*=\s*["']([\w-]+)["']\s*(#.*)?$/m.exec(top)?.[1];
 }
 
 /** The levels of each model and the one that it begins with, as the program itself lists them. It needs no account and no

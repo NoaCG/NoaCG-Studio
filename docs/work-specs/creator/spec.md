@@ -582,10 +582,12 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   chosen look come first. A graphic made elsewhere, an untouched start and an undecided version are never that one.
 - **The reasoning level (30 December).** The button under the message shows the model and how long it thinks, and its menu
   holds the levels that the agent offers for that model. A choice is kept for the project and model, and new projects begin
-  with it. Without a choice the agent's own setting stays: Creator sends a level only after it changed the model itself, and
-  then the one in the agent's settings file, else the model's default. Where that file cannot be read it sends none. It
-  writes no settings of an agent. "Ultra" and "Persistent" are offered only to a person who has them set already. Each
-  finished message keeps its model and level, and the log has them.
+  with it. Without a choice the level that the person set for the agent stays. Who set none begins every new conversation
+  with Codex at Medium, which the menu calls "suggested for graphics"; a conversation that runs keeps its level. After
+  Creator changed the model itself it sends the level in the agent's settings file, else Medium for Codex and the model's
+  default for others. Where that file cannot be read or names a profile it sends none. It writes no settings of an agent.
+  "Ultra" and "Persistent" are offered only to a person who has them set already. Each finished message keeps its model
+  and level, and the log has them.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
 - **No bare templates.** A new graphic comes on the picture when it is done: when the agent's work ends, or, of several
