@@ -5,6 +5,7 @@
 // phone and what the output shows.
 // covers: src/components/home/Phone.tsx, src/components/home/HoldButton.tsx, src/components/home/LiveCard.tsx
 // covers: src/components/home/ProductionPage.tsx, src/control/phonePresses.ts, src/control/beforeAttempt.ts
+// covers: src/control/phonePage.ts, src/components/home/useAskHold.ts
 // covers: src/components/home/PhoneWaiting.tsx, src/control/waitingLook.ts, supabase/migrations/0208_source_waiting.sql
 
 import { createClient } from '@supabase/supabase-js';
@@ -402,6 +403,125 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   });
   await expect(phone.getByTestId('phone-line')).toHaveText('Sign in to run this show.');
   await expect(phone.getByTestId('account-save-notice').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await phone.context().close();
+  await air.context().close();
+});
+
+test('a phone draws a page of the dashboard: its cards and rows, what is up elsewhere, and a change of page sends nothing', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const { id, output } = await publishHomeIce(page);
+  await page.evaluate(async (showId) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const error = m.setDashboard(showId, true).error ?? m.writeShowChange(showId, (s) => {
+      const cue = (label: string) => s.cues!.find((c) => c.label === label)!.id;
+      const score = s.graphics.find((g) => g.name === 'Score and clock')!.id;
+      const of = (pageId: string, name: string, buttons: { id: string; kind: 'cue' | 'folder' | 'control'; target: string; control?: string }[]) => ({ id: pageId, name, groups: [{ id: `${pageId}-g`, name: '', size: 'm' as const, buttons }] });
+      return {
+        ...s,
+        cues: s.cues!.map((c) => (c.label === 'Commentators' ? { ...c, askFirst: true as const } : c)),
+        dashboardPages: [
+          of('game', 'Game', [{ id: 'b1', kind: 'cue', target: cue('Penalty') }, { id: 'b2', kind: 'control', target: score, control: 'goalA' }, { id: 'b3', kind: 'folder', target: 'elsewhere' }]),
+          of('studio', 'Studio with a rather long name for a small phone', [{ id: 'b4', kind: 'cue', target: cue('Commentators') }, { id: 'b5', kind: 'cue', target: cue('League table') }]),
+        ],
+      };
+    }).error;
+    if (error) throw new Error(error);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    await (await __noacgImport('/src/backend/syncController.ts')).syncNow();
+  }, id);
+  const air = await openOutput(browser, output);
+  const { phone, sent } = await openLink(browser, id);
+  await signInThere(phone);
+  const names = phone.getByTestId('phone-row').locator('.phone-row-name');
+  const pick = phone.getByTestId('phone-page-pick');
+  // Something is pinned, so the phone starts as before. Locked, the list works.
+  await expect(pick).toHaveValue('pinned', { timeout: 40_000 });
+  await expect(names).toHaveText(['Goal! Team 1', 'Goal! Team 2', 'Goal', 'Penalty']);
+  await pick.selectOption('game');
+  await expect(names).toHaveText(['Penalty']);
+  await expect(card(phone)).toHaveCount(1);
+  await expect(phone.getByText('More on the computer.')).toBeVisible();
+  await expect(row(phone, 'Penalty').getByTestId('phone-play')).toBeDisabled();
+  for (const width of [360, 390, 430]) {
+    await phone.setViewportSize({ width, height: 664 });
+    for (const to of ['game', 'studio']) {
+      await pick.selectOption(to);
+      expect(await misplaced(phone), `${to}, ${width} px`).toEqual([]);
+      const box = (await pick.boundingBox())!;
+      expect(Math.min(box.width, box.height), 'the list takes a finger').toBeGreaterThanOrEqual(44);
+    }
+  }
+  expect(sent, 'nothing of this is sent').toEqual([]);
+
+  // A cue that asks first: a short press has the line, and another page takes that away.
+  await unlock(phone);
+  await row(phone, 'Commentators').getByTestId('phone-play').click();
+  await expect(phone.getByTestId('first-ask')).toContainText('Hold for one second to take “Commentators”');
+  await pick.selectOption('game');
+  await expect(phone.getByTestId('first-ask')).toHaveCount(0);
+  await pick.selectOption('studio');
+  const play = (await row(phone, 'Commentators').getByTestId('phone-play').boundingBox())!;
+  await phone.mouse.move(play.x + play.width / 2, play.y + play.height / 2);
+  await phone.mouse.down();
+  await phone.waitForTimeout(400);
+  await pick.selectOption('game');
+  await phone.waitForTimeout(1_200);
+  await phone.mouse.up();
+  // All out is held while the page changes.
+  const allOut = (await phone.getByTestId('verb-out-all').boundingBox())!;
+  await phone.mouse.move(allOut.x + allOut.width / 2, allOut.y + allOut.height / 2);
+  await phone.mouse.down();
+  await phone.waitForTimeout(400);
+  await pick.selectOption('studio');
+  await phone.waitForTimeout(1_200);
+  await phone.mouse.up();
+  expect(sent).toEqual([]);
+
+  // Held for its second it goes, and on another page it is up elsewhere, with its Out.
+  await phone.mouse.move(play.x + play.width / 2, play.y + play.height / 2);
+  await phone.mouse.down();
+  await expect(row(phone, 'Commentators').getByTestId('phone-row-state')).toHaveText('On air');
+  await phone.mouse.up();
+  await expect.poll(() => plays(air)).toBe('1');
+  await pick.selectOption('game');
+  await expect(phone.getByRole('heading', { name: 'Also on air' })).toBeVisible();
+  await phone.getByTestId('phone-row').last().getByTestId('phone-out').click();
+  await expect(onAir(page)).toContainText('nothing on air');
+
+  // A Play with no answer yet: its page is left, and its Out stays in reach.
+  await phone.route('**/rpc/control_send_seq', async (route) => {
+    if (/"play"/.test(route.request().postData() ?? '')) await new Promise((r) => setTimeout(r, 4_000));
+    await route.continue().catch(() => undefined);
+  });
+  await row(phone, 'Penalty').getByTestId('phone-play').click();
+  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('Sending');
+  await pick.selectOption('studio');
+  const late = phone.getByTestId('phone-row').last();
+  await expect(late.getByTestId('phone-row-state')).toHaveText('Sending');
+  await expect(late.getByTestId('phone-out')).toBeEnabled();
+  await late.getByTestId('phone-out').click();
+  await phone.waitForTimeout(6_000);
+  await expect(onAir(page)).toContainText('nothing on air');
+  await phone.unrouteAll({ behavior: 'ignoreErrors' });
+
+  // The choice stays on this phone. A page that is gone brings the pins, wherever it was named.
+  await phone.goto(`/app#/phone/${encodeURIComponent(id)}`);
+  await phone.reload();
+  await expect(pick).toHaveValue('studio', { timeout: 40_000 });
+  await phone.goto(`/app#/phone/${encodeURIComponent(id)}/gone`);
+  await expect(pick).toHaveValue('pinned', { timeout: 40_000 });
+  const before = sent.length;
+  await page.evaluate(async (showId) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.setDashboard(showId, false);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    await (await __noacgImport('/src/backend/syncController.ts')).syncNow();
+  }, id);
+  await phone.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
+  await expect(pick).toHaveCount(0);
+  await expect(names).toHaveText(['Goal! Team 1', 'Goal! Team 2', 'Goal', 'Penalty']);
+  expect(sent).toHaveLength(before);
   await phone.context().close();
   await air.context().close();
 });
