@@ -1794,16 +1794,25 @@ async function restoreRecords(target: IDBDatabase): Promise<void> {
 
 // ── One value per record, or one text (docs/work-specs/per-document-library-storage) ─────────────
 //
-// Nothing is converted unless this browser was asked: `libraryFormat` reads a choice no surface sets.
+// Nothing is converted unless it was asked for: by the server for an account (backend/libraryForm.ts), or by
+// `libraryFormat`, a choice no surface sets.
 // Every build from this one on reads and writes both forms, whichever the library is in.
 
 const FORMAT_KEY = 'noacg-library-format';
-const FORMAT_LOCK = 'noacg-library-format';
+/** Held alone while a list changes its form, and shared by every open production page, so that no press waits
+ *  for a tab that reads a list just moved (components/home/useProductionOpen.ts). */
+export const FORMAT_LOCK = 'noacg-library-format';
 /** Characters copied in one transaction, so a save the person makes meanwhile never waits long. */
 const COPY_AT_ONCE = 2_000_000;
 
+export type LibraryForm = 'records' | 'text';
+/** How a move went. `busy`: held up or interrupted, so not tried yet. */
+export type LibraryMove = 'done' | 'cannot' | 'no-room' | 'failed' | 'busy';
+/** Whether a move may go on: nothing on this page can be on air, and the library is still the one it was asked for. */
+type MayMove = () => boolean | Promise<boolean>;
+
 /** The form this browser was asked to keep its library in, or null to leave it as it is. */
-export function libraryFormat(): 'records' | 'text' | null {
+export function libraryFormat(): LibraryForm | null {
   const choice = lsGet(FORMAT_KEY);
   return choice === 'records' || choice === 'text' ? choice : null;
 }
@@ -1815,9 +1824,9 @@ export function libraryStoredByRecord(key?: RecordKey): boolean {
 }
 
 /** One tab at a time. Without Web Locks nothing is converted. */
-async function alone<T>(run: () => Promise<T>): Promise<T | null> {
-  if (typeof navigator === 'undefined' || !navigator.locks) return null;
-  return navigator.locks.request(FORMAT_LOCK, { ifAvailable: true }, (lock) => (lock ? run() : null)) as Promise<T | null>;
+async function alone<T>(run: () => Promise<T>): Promise<T | 'busy'> {
+  if (typeof navigator === 'undefined' || !navigator.locks) return 'busy';
+  return await navigator.locks.request(FORMAT_LOCK, { ifAvailable: true }, async (lock) => (lock ? run() : 'busy' as const));
 }
 const idle = () => new Promise<void>((resolve) => {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 1000 });
@@ -1825,40 +1834,44 @@ const idle = () => new Promise<void>((resolve) => {
 });
 
 /**
- * Store the library in use one value per record. The text stays the truth until the last transaction
- * of each list, which stores what changed since the copies were made and the index together: closed,
- * refused or out of room before that, the text is still the library and it is tried again. The text is
- * left in place, for a build that knows no other form. Answers whether every list is stored so.
+ * Store every list of the library in use in `form`, with every edit made since. Each list changes over in one
+ * transaction; closed, refused or out of room before that, the old form is still the library. One that
+ * cannot be moved holds up no other. The other form is left in place (recordStore.ts). Answers the
+ * worst that happened, or null where no list had to move.
  */
-export async function storeLibraryByRecord(quiet = () => true): Promise<boolean> {
+export async function moveLibrary(form: LibraryForm, may: MayMove = () => true): Promise<LibraryMove | null> {
   const target = db, account = namespace;
-  if (!target || !usingIndexedDb) return false;
-  return await alone(async () => {
-    // A list that cannot be moved holds up no other.
-    let all = true;
-    for (const key of RECORD_KEYS) {
-      if (namespace !== account || !quiet()) return false;
-      if (indexes.has(key)) continue;
-      const text = mirror.get(key);
-      if (typeof text !== 'string') continue;
-      const estimate = await storageEstimate();
-      if (!estimate || estimate.quota - estimate.usage < text.length * 4) all = false;
-      else all = await convertList(target, key, account, text) && all;
-    }
-    return all;
-  }) ?? false;
+  if (!target || !usingIndexedDb) return 'busy';
+  const mayStill = async () => await may() && namespace === account;
+  const went = new Set<LibraryMove | null>();
+  for (const key of RECORD_KEYS) {
+    if (indexes.has(key) === (form === 'records')) continue;
+    if (!await mayStill()) return 'busy';
+    // The lock for one list at a time: a production opened meanwhile gets it before the next.
+    const how = await alone(() => form === 'records' ? convertList(target, key, account, mayStill) : writeListBack(target, key, account));
+    if (how === 'busy') return how;
+    went.add(how);
+  }
+  return (['failed', 'no-room', 'cannot', 'done'] as const).find((how) => went.has(how)) ?? null;
 }
+/** What is stored, or what it was given, has no place in the other form. */
+class CannotMove extends Error {}
+const whyNot = (e: unknown): LibraryMove =>
+  e instanceof CannotMove || e instanceof SyntaxError ? 'cannot' : isQuotaError(e) ? 'no-room' : 'failed';
 
-async function convertList(target: IDBDatabase, key: RecordKey, account: string | null, text: string): Promise<boolean> {
-  const storedKey = accountKey(key, account);
+async function convertList(target: IDBDatabase, key: RecordKey, account: string | null, mayStill: () => Promise<boolean>): Promise<LibraryMove | null> {
+  const storedKey = accountKey(key, account), text = mirror.get(key);
+  if (typeof text !== 'string') return null;
+  const estimate = await storageEstimate();
+  if (!estimate || estimate.quota - estimate.usage < text.length * 4) return 'no-room';
   try {
     const records = JSON.parse(text) as unknown;
-    if (!Array.isArray(records) || !byRecord.storable(records)) return false;
+    if (!Array.isArray(records) || !byRecord.storable(records)) return 'cannot';
     const copied = new HeldList(records);
     let index = byRecord.emptyIndex;
     for (let at = 0; at < records.length;) {
       await idle();
-      if (namespace !== account) return false;
+      if (!await mayStill()) return 'busy';
       index = await inTransaction(target, 'readwrite', async (store) => {
         // Another tab may have done it since: its records are the library. Or an account took the
         // workspace over: nothing of it is left under this name.
@@ -1871,6 +1884,7 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
         return byRecord.copyRecords(store, key, storedKey, batch, index);
       });
     }
+    if (!await mayStill()) return 'busy';
     const queued = latestWrite.get(key);
     const loaded = await inTransaction(target, 'readwrite', async (store) => {
       if (await byRecord.readIndex(store, storedKey)) throw new StoredByRecord();
@@ -1881,7 +1895,7 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
       });
       if (typeof now !== 'string') throw new Error('The list is gone.');
       const latest = now === text ? records : JSON.parse(now) as unknown;
-      if (!Array.isArray(latest) || !byRecord.storable(latest)) throw new Error('The list cannot be stored by record.');
+      if (!Array.isArray(latest) || !byRecord.storable(latest)) throw new CannotMove('The list cannot be stored by record.');
       const list = shareList(latest, [copied]);
       return { list, index: await byRecord.finishConversion(store, key, storedKey, now, copied, list, index), unreadable: [] };
     });
@@ -1891,55 +1905,48 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
       window.dispatchEvent(new CustomEvent('spx-data-changed'));
     }
     channel?.postMessage({ key, synced: ownWritesSynced, byRecord: true });
-    return true;
+    return 'done';
   } catch (e) {
-    if (!(e instanceof StoredByRecord)) return false;
+    if (!(e instanceof StoredByRecord)) return namespace === account ? whyNot(e) : 'busy';
     await adoptWrite(key, true);
-    return indexes.has(key);
+    return indexes.has(key) ? null : 'failed';
   }
 }
 
-/** Store the library in use as one text per list again, with every edit made since, and with what the text
- *  itself was given meanwhile: that is merged first, in the same transaction, or the list stays as it is. */
-export async function storeLibraryAsText(quiet = () => true): Promise<boolean> {
-  const target = db, account = namespace;
-  if (!target || !usingIndexedDb) return false;
-  return await alone(async () => {
-    let all = true;
-    for (const key of [...indexes.keys()]) {
-      if (namespace !== account || !quiet()) return false;
-      const storedKey = accountKey(key, account), queued = latestWrite.get(key);
-      try {
-        const text = await inTransaction(target, 'readwrite', async (store) => {
-          const loaded = await byRecord.loadRecords(store, storedKey);
-          if (!loaded) return null;
-          // What does not read has no place in the text and would be lost with its record.
-          if (loaded.unreadable.length) throw new Error(UNREADABLE_MESSAGE);
-          const old = await new Promise<unknown>((resolve, reject) => {
-            const request = store.get(storedKey) as IDBRequest<unknown>;
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error as Error);
-          });
-          let list = loaded.list;
-          if (typeof old === 'string' && !await byRecord.tookIn(store, storedKey, old)) {
-            const merge = conflictCopy && await byRecord.mergeOlderText(store, storedKey, old, list, conflictCopy);
-            if (!merge) throw new Error('The text holds edits that cannot be merged.');
-            // Into the records too: they stay, and must say what the text says.
-            list = merge.next;
-            byRecord.putChanges(store, key, storedKey, loaded.list, list, loaded.index, loaded.unreadable);
-          }
-          return byRecord.writeBack(store, storedKey, list);
-        });
-        if (namespace === account && latestWrite.get(key) === queued) {
-          if (text === null) await adoptWrite(key, true);
-          else holdAsText(key, text);
-          window.dispatchEvent(new CustomEvent('spx-data-changed'));
-        }
-        if (text !== null) announceWrite(key);
-      } catch { all = false; }
+/** Store a list as one text again, with what the text itself was given meanwhile: that is merged first, in the
+ *  same transaction, or the list stays as it is. */
+async function writeListBack(target: IDBDatabase, key: RecordKey, account: string | null): Promise<LibraryMove | null> {
+  const storedKey = accountKey(key, account), queued = latestWrite.get(key);
+  try {
+    const text = await inTransaction(target, 'readwrite', async (store) => {
+      const loaded = await byRecord.loadRecords(store, storedKey);
+      if (!loaded) return null;
+      // What does not read has no place in the text and would be lost with its record.
+      if (loaded.unreadable.length) throw new CannotMove(UNREADABLE_MESSAGE);
+      const old = await new Promise<unknown>((resolve, reject) => {
+        const request = store.get(storedKey) as IDBRequest<unknown>;
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error as Error);
+      });
+      let list = loaded.list;
+      if (typeof old === 'string' && !await byRecord.tookIn(store, storedKey, old)) {
+        const merge = conflictCopy && await byRecord.mergeOlderText(store, storedKey, old, list, conflictCopy);
+        if (!merge) throw new CannotMove('The text holds edits that cannot be merged.');
+        // Into the records too: they stay, and must say what the text says.
+        list = merge.next;
+        byRecord.putChanges(store, key, storedKey, loaded.list, list, loaded.index, loaded.unreadable);
+      }
+      return byRecord.writeBack(store, storedKey, list);
+    });
+    if (namespace === account && latestWrite.get(key) === queued) {
+      if (text === null) await adoptWrite(key, true);
+      else holdAsText(key, text);
+      window.dispatchEvent(new CustomEvent('spx-data-changed'));
     }
-    return all;
-  }) ?? false;
+    if (text === null) return null;
+    announceWrite(key);
+    return 'done';
+  } catch (e) { return whyNot(e); }
 }
 
 /** How a "(conflicted copy)" of a record is made: the sync's rule (backend/sync.ts), handed in as the
@@ -1977,19 +1984,12 @@ async function sweepRecords(key: RecordKey): Promise<void> {
   await inTransaction(db, 'readwrite', (store) => byRecord.sweep(store, storedKey, known)).catch(() => undefined);
 }
 
-/**
- * Once the app is open: take in what an older build wrote, and convert the library if this browser
- * was asked to. `quiet` says nothing on this page can be on air, asked before each list is converted. What
- * an older build wrote is taken in on any page, as another tab's write is.
- */
-export async function settleLibraryFormat(quiet: () => boolean, copyOf: (record: Record<string, unknown>) => unknown): Promise<void> {
+/** Once the app is open, and once per page: take in what an older build wrote, on any page, as another tab's
+ *  write is. The library changes its form only where backend/libraryForm.ts asks for it. */
+export async function settleLibrary(copyOf: (record: Record<string, unknown>) => unknown): Promise<void> {
   conflictCopy = copyOf;
   await hydrateDurableStore();
   for (const key of [...indexes.keys()]) { await idle(); await mergeOlderBuild(key); await sweepRecords(key); }
-  const wanted = libraryFormat();
-  if (!wanted || !quiet()) return;
-  if (wanted === 'records') await storeLibraryByRecord(quiet);
-  else await storeLibraryAsText(quiet);
 }
 
 /**

@@ -235,6 +235,10 @@ export interface SessionWirePage {
   unresolved?: () => void;
   /** The seed is done: what air holds is known here, and each graphic's reported machine state. */
   recovered: (resolved: ResolvedControlShow) => void;
+  /** The live channel joined at this turn, and no read asked since has reached the end of the log: what it
+   *  missed is not known. `level` ends it. `again`: not the page's first join, so that read waits for the
+   *  rejoins' spread (./logFollow.ts `REJOIN_REFILL_SPREAD_MS`) unless the page asks for one itself. */
+  behind?: (joinedAt: number, again: boolean) => void;
   /** A read of the log reached its end, and it was asked after the page last woke up (`wokeAt`). */
   level?: () => void;
   /** The turn (./logFollow.ts `askTurn`) at which the page last woke up: a read asked before it says
@@ -503,6 +507,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     // Not applied, it is not claimed, so its row brings it in log order. While a walk is in flight
     // the follow stands the fast road down itself (./hostedControl.ts `followControlLog`).
     let levelSinceJoin = false;
+    /** The turn of the latest read that reached the end. */
+    let levelledAt = 0;
     let subscribed = false;
     // A REJOIN ON THE ID ROAD (#3292): its walk starts after a spread of up to 5 s
     // (./logFollow.ts `REJOIN_REFILL_SPREAD_MS`), and the follow stands the fast road down only
@@ -548,6 +554,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onStatus: (s) => {
         if (!live()) return;
         page().follow(s);
+        if (s.status === 'SUBSCRIBED' && s.joinedAt > levelledAt) page().behind?.(s.joinedAt, levelledAt > 0);
         if (s.status === 'SUBSCRIBED') {
           // A (re)join reads what the channel missed: until that read is in, no broadcast.
           if (!subscribed) levelSinceJoin = false;
@@ -575,8 +582,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       onLevel: (asked) => {
         walked = true;
+        levelledAt = Math.max(levelledAt, asked);
         if (!rejoining) levelSinceJoin = true;
-        if (live() && asked > (page().wokeAt?.() ?? 0)) page().level?.();
+        // While a rejoin's own walk is due (the id road), a walk for a gap does not read a row that committed
+        // late below the cursor: only that walk's level says that nothing was missed.
+        if (live() && !rejoining && asked > (page().wokeAt?.() ?? 0)) page().level?.();
         if (live()) level();
         handOver();
       },

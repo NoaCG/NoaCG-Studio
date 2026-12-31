@@ -1,6 +1,7 @@
 // A COMMA TYPED IN A NUMBER BOX (#4944). `readTypedCommas` is one listener for a whole page that
 // makes it a decimal point. The browser drops a mark its own language does not use, so 52,3 typed in
-// an English browser was 523 on air, and nobody on the desk thinks about the browser's language.
+// an English browser was 523 on air, and nobody on the desk thinks about the browser's language. It
+// drops a second point the same way, so that one is answered here too (#5233).
 //
 // The exported pages carry this source and `numberText`'s (`NUMBER_COMMA_PAGE_JS`), so it reads
 // nothing outside its body and uses no syntax the build lowers into a shared helper (no `?.`, no `??`).
@@ -10,10 +11,10 @@ import { numberText } from './numberText.js';
  * One listener for every `<input type="number">` of a page, installed once.
  *
  * A typed comma goes into the box as a point, so the box shows the figure that airs. A figure that
- * can be read two ways (1,234), or has a second mark, is refused: the box goes back to what stood in
- * it before this edit, by the same `input` event as typing, and a note says what to type. The rest
- * of a refused figure is ignored until a key that is not a character, a click or leaving the box,
- * for the end of 1,234,567 is a figure of its own.
+ * can be read two ways (1,234), or has a second mark (1.2.3), is refused: the box goes back to what
+ * stood in it before this edit, by the same `input` event as typing, and a note says what to type.
+ * The rest of a refused figure is ignored until a key that is not a character, a click or leaving
+ * the box, for the end of 1,234,567 is a figure of its own.
  *
  * An edit ends when the box is left, on Enter and at a click. It also starts over when the box holds
  * something that was not typed here (a press, another operator), so a refusal never takes back
@@ -30,6 +31,7 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
   let own = false; // the running event is this listener's
   let landed = false; // and its text arrived
   let key = ''; // the key pressed: Safari drops a mark it does not want before it says what is typed
+  let composed = ''; // text that could not be stopped, as it was before the browser took marks out of it
   let note: HTMLElement | null = null;
 
   const numberBox = (e: Event): HTMLInputElement | null => {
@@ -102,7 +104,7 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
     const data = hidden && (key === ',' || key === '.') ? key : told;
     // Something was typed, and neither the text nor the key says what: it may be a mark.
     const unknown = hidden && data === '' && key.length !== 1;
-    key = '';
+    key = composed = '';
     if (refused && t === box && /^insert/.test(e.inputType)) {
       e.preventDefault();
       return;
@@ -114,28 +116,38 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
       refuse(t, t.value);
       return;
     }
-    const second = (open || t.value.indexOf('.') !== -1) && String(doc.getSelection() || '').indexOf('.') === -1;
-    if (!data || data.indexOf(',') === -1) {
-      // A point typed as a point makes the figure plain, but not as the second mark of 1,2.34.
-      // A box that shows the figure without its point drops the second mark by itself, unless it hid it.
-      if (data === '.' && comma && second && (hidden || t.value === '' || t.value.indexOf('.') !== -1) && e.cancelable) {
-        e.preventDefault();
-        refuse(t, t.value + '.');
-      } else if (data && data.indexOf('.') !== -1) comma = false;
-      return;
-    }
+    // The box shows, and selects, its mark in the browser's language: 52,3 in German and Finnish.
+    const picked = String(doc.getSelection() || '');
+    const second = (open || t.value.indexOf('.') !== -1) && !/[.,\u066b]/.test(picked);
+    if (!data || !/[.,]/.test(data)) return;
     // Text still being composed cannot be stopped here: the input event below answers it.
-    if (!e.cancelable) return;
-    e.preventDefault();
-    if (data !== ',') {
-      const plain = read(data);
-      comma = false;
-      if (plain === null || (second && plain.indexOf('.') !== -1)) say(t, data.trim());
-      else if (!insert(t, plain)) refuse(t, data.trim());
+    if (!e.cancelable) {
+      composed = data;
+      if (data.indexOf(',') === -1) comma = false;
       return;
     }
-    comma = true;
-    if (second || !insert(t, '.')) refuse(t, t.value + ',');
+    if (data.length === 1) {
+      // The first point of a figure is the browser's. After that it drops one without a word (1.2.3 was 1.23).
+      if (data === '.' && !open && t.value.indexOf('.') === -1 && !t.validity.badInput) {
+        comma = false;
+        return;
+      }
+      e.preventDefault();
+      // With nothing selected, a point typed as a point is tried: the browser knows whether there is room.
+      const clear = second && (data === ',' || comma || hidden || picked !== '');
+      comma = data === ',';
+      if (clear || !insert(t, '.')) refuse(t, t.value + data);
+      return;
+    }
+    // One point pasted beside the box's own. An arrow key's step also comes as text, and is the whole new figure.
+    // Firefox drops nothing, and may not tell what is selected: a pasted 39.4 may replace all of it.
+    const kept = second && /^insertFrom/.test(e.inputType) && (picked !== '' || !/ Firefox\//.test(navigator.userAgent));
+    comma = false;
+    if (data.indexOf(',') === -1 && data.split('.').length < 3 && !kept) return;
+    e.preventDefault();
+    const plain = read(data);
+    if (plain === null || second) say(t, data.trim());
+    else if (!insert(t, plain)) refuse(t, data.trim());
   }, true);
 
   doc.addEventListener('input', (e) => {
@@ -146,11 +158,13 @@ export function readTypedCommas(doc: Document, read: (raw: string) => string | n
       if (!own) clearNote();
       return;
     }
-    if (own) landed = true;
+    if (own) landed = e.data !== ''; // Safari tells of a dropped mark too, as an empty text
     // Only text that could not be stopped above comes this far.
-    if (!own && ((e.data && e.data.indexOf(',') !== -1) || (refused && t === box && /^insert/.test(e.inputType)))) {
+    const said = composed || e.data || '';
+    composed = '';
+    if (!own && (/,|\..*\./.test(said) || (refused && t === box && /^insert/.test(e.inputType)))) {
       e.stopImmediatePropagation();
-      refuse(t, e.data || '');
+      refuse(t, said);
       return;
     }
     open = t.value.indexOf('.') === -1 && !!e.data && /\.$/.test(e.data);

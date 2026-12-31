@@ -70,15 +70,18 @@ export function noOfferWords(waiting: readonly WaitingCue[] | null, unread: AirU
   return waiting.some((c) => textsOf(c).length > 0) ? 'A changed text waits' : 'No changed text to send';
 }
 
-/** What stands in the place now, read at every draw. While air is not known nothing waits, and afterwards
- *  every text waits its three seconds again: the page hears of air before it has read what it missed, and
- *  its copy of the show may be older still. */
-export function createDockUpdates(now: () => number): (waiting: readonly WaitingCue[]) => DockUpdateOffer | null {
+/** What stands in the place now, read at every draw. `airKnown`: when that turns, every text waits its three
+ *  seconds again: the page hears of air before it has read what it missed, and its copy of the show may be
+ *  older still. */
+export function createDockUpdates(now: () => number): (waiting: readonly WaitingCue[], airKnown?: boolean) => DockUpdateOffer | null {
+  let knew = true;
   /** What each cue waits with, and since when. */
   let since = new Map<string, { text: string; at: number }>();
   let shown: { cueId: string; at: number } | null = null;
-  return (waiting) => {
+  return (waiting, airKnown = true) => {
     const t = now();
+    if (airKnown !== knew) since = new Map();
+    knew = airKnown;
     since = new Map(
       waiting.map((c) => {
         const text = settlesOn(c);

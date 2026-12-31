@@ -88,7 +88,7 @@ async function signInOnMac(agent, args, program, open = (file) => spawn('/usr/bi
     '#!/bin/bash',
     `touch ${quoted(begun)}`,
     // Terminal has the person's own settings, and a paid key among them would come first.
-    `for name in $(compgen -e | grep -iE ${quoted(PAID.source)}); do unset "$name"; done`,
+    `for name in $(compgen -e | grep -iE ${quoted(`${PAID.source}|^GROK_(AUTH|CONFIG|OAUTH2|OIDC|LOCAL_AUTH)\\w*$`)}); do unset "$name"; done`,
     `export PATH=${quoted([path.dirname(program), process.env.PATH].join(path.delimiter))}`,
     `trap ${quoted(`touch ${quoted(ended)}`)} EXIT`,
     "trap 'exit 1' HUP TERM",

@@ -29,6 +29,22 @@ async function openOutput(browser: Browser, slug: string): Promise<Page> {
 test('a button on air follows both computers and the output, waits for the log after a reload and a hidden tab, an Out beats a Take that got no answer, and a folder taken off by one never goes on from the other', async ({ page, browser }) => {
   test.setTimeout(300_000);
   const logRead = await watchLogReads(page);
+  await page.addInitScript(() => {
+    const live = window as unknown as { __sockets: WebSocket[]; __joined: boolean };
+    const all: WebSocket[] = (live.__sockets = []);
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (!String(url).includes('/realtime/')) return;
+        all.push(this);
+        // The numbered log's channel is joined.
+        this.addEventListener('message', ({ data }) => {
+          if (typeof data === 'string' && data.includes('realtime:seq-') && data.includes('"phx_reply"') && data.includes('"ok"')) live.__joined = true;
+        });
+      }
+    };
+  });
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -142,6 +158,34 @@ test('a button on air follows both computers and the output, waits for the log a
   await looks(page, 'Table 1', 'checking', 1_000);
   holding = false;
   gates[1]();
+  await looks(page, 'Table 1', 'off');
+  await looks(page, 'Table 2', 'air');
+  // A lost connection that is back, first the live channel's own and then the computer's: nothing is known until
+  // the log is read since.
+  const release = () => { holding = false; gates.splice(0).forEach((go) => go()); };
+  gates.length = 0;
+  holding = true;
+  await page.evaluate(() => {
+    const live = window as unknown as { __sockets: WebSocket[]; __joined: boolean };
+    live.__joined = false;
+    live.__sockets.splice(0).forEach((s) => s.close());
+  });
+  await page.waitForFunction(() => (window as unknown as { __joined: boolean }).__joined, null, { timeout: 30_000 });
+  await expect.poll(() => gates.length, 'the read asked since', { timeout: 40_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(2_000);
+  await looks(page, 'Table 1', 'checking', 1_000);
+  release();
+  await looks(page, 'Table 1', 'off');
+  await looks(page, 'Table 2', 'air');
+  await page.waitForTimeout(6_000);
+  holding = true;
+  await page.context().setOffline(true);
+  await looks(page, 'Table 1', 'checking');
+  await page.context().setOffline(false);
+  await expect.poll(() => gates.length, 'the read asked since', { timeout: 40_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  await looks(page, 'Table 1', 'checking', 1_000);
+  release();
   await looks(page, 'Table 1', 'off');
   await looks(page, 'Table 2', 'air');
   expect(sent, 'a press while the page did not know').toBe(0);

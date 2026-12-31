@@ -8,13 +8,18 @@ import { sampleQuestion } from '../../control/sampleName';
  */
 export default function SampleNameQuestion({ name, onDrawn, onYes, onNo }: { name: string; onDrawn: (at: number) => void; onYes: () => void; onNo: () => void }) {
   useLayoutEffect(() => onDrawn(performance.now()));
-  const text = sampleQuestion(name);
+  return <PressQuestion text={sampleQuestion(name)} yes="Take anyway" onYes={onYes} onNo={onNo} testId="sample" />;
+}
+
+/** Such a question of any press: the phone page and the Live dock ask one before a press while they cannot see
+ *  what is on air (control/phoneVerbs.ts `airQuestion`). */
+export function PressQuestion({ text, yes, onYes, onNo, testId }: { text: string; yes: string; onYes: () => void; onNo: () => void; testId: string }) {
   return (
-    <div className="pd-removal-ask pd-sample-ask" role="alert" data-testid="sample-ask">
+    <div className="pd-removal-ask pd-sample-ask" role="alert" data-testid={`${testId}-ask`}>
       <span title={text}>{text}</span>
       {/* The second half of a double click on what stood here before is no answer. */}
-      <button type="button" onClick={(e) => { if (e.detail < 2) onYes(); }} data-testid="sample-yes">Take anyway</button>
-      <button type="button" onClick={onNo} data-testid="sample-no">Not now</button>
+      <button type="button" onClick={(e) => { if (e.detail < 2) onYes(); }} data-testid={`${testId}-yes`}>{yes}</button>
+      <button type="button" onClick={onNo} data-testid={`${testId}-no`}>Not now</button>
     </div>
   );
 }

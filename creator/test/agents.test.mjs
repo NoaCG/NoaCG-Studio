@@ -6,15 +6,22 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { refuseNotOurs } from '../scripts/not-ours.mjs';
-import { AGENTS, FORMER } from '../src/agents.mjs';
+import { AGENTS, FORMER, rules } from '../src/agents.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 const NOT_OURS = /@anthropic-ai\/|claude-agent-acp|claude-agent-sdk|claude-code/i;
 
-test('the agents are Codex and Antigravity, and an earlier one has only its name left', () => {
-  assert.deepEqual(Object.keys(AGENTS), ['codex', 'antigravity']);
-  assert.deepEqual(Object.values(AGENTS).map(({ command }) => command), ['codex', 'agy']);
+test('the agents are Codex, Antigravity and Grok, and an earlier one has only its name left', () => {
+  assert.deepEqual(Object.keys(AGENTS), ['codex', 'antigravity', 'grok']);
+  assert.deepEqual(Object.values(AGENTS).map(({ command }) => command), ['codex', 'agy', 'grok']);
   assert.deepEqual(FORMER, { claude: 'Claude' });
+});
+
+test('who chooses Grok is told of the credit that xAI asks for, and nobody else is', () => {
+  for (const auto of [false, true]) {
+    assert.match(rules(AGENTS.grok, auto).more, /“Created with Grok”/);
+    for (const other of [AGENTS.codex, AGENTS.antigravity]) assert.doesNotMatch(rules(other, auto).more, /undefined|Created with/);
+  }
 });
 
 test('no package can start another one', () => {

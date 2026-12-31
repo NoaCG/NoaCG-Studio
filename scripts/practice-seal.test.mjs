@@ -330,6 +330,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/components/home/signInBringNote.ts': ACCOUNT,
     'src/components/home/useAutoPublish.ts': PUBLISHED,
     'src/components/home/useGraphicsOnAir.ts': 'a channel named by pageName',
+    'src/components/home/useProductionOpen.ts': 'a lock that keeps the library in its form while a production is open, in practice too',
     'src/components/home/useSignInBring.ts': ACCOUNT,
     'src/components/home/useSignInCarry.ts': ACCOUNT,
     'src/control/audioJobs.ts': FILES,
