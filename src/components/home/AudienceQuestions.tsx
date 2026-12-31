@@ -111,10 +111,10 @@ export default function AudienceQuestions({
                 </span>
               ) : (
                 <>
-                  <button disabled={busy || i === 0} onClick={() => onMove(a.id, -1)} title="Move up" aria-label="Move up" data-testid="qa-up">
+                  <button data-held-runs="" disabled={busy || i === 0} onClick={() => onMove(a.id, -1)} title="Move up" aria-label="Move up" data-testid="qa-up">
                     ↑
                   </button>
-                  <button disabled={busy || i === ranked.length - 1} onClick={() => onMove(a.id, 1)} title="Move down" aria-label="Move down" data-testid="qa-down">
+                  <button data-held-runs="" disabled={busy || i === ranked.length - 1} onClick={() => onMove(a.id, 1)} title="Move down" aria-label="Move down" data-testid="qa-down">
                     ↓
                   </button>
                 </>

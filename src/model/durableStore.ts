@@ -582,8 +582,9 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
           const key = String(cursor.key), plain = unscopedKey(key);
           const audio = /^__audio:[a-f0-9]{64}$/.test(plain) && cursor.value instanceof Blob;
           const commit = plain.startsWith(CUE_COMMIT_PREFIX);
-          // A list stored by record: its values, and the text it was converted from.
-          const list = RECORD_KEYS.find((name) => indexes.has(name) && (key === accountKey(name, libraryMove.from) || key.startsWith(`${accountKey(name, libraryMove.from)}/`)));
+          // The records of a list, also where this tab holds the text: another tab, or a conversion that
+          // ends as the library moves, may have stored them. And the text they were converted from.
+          const list = RECORD_KEYS.find((name) => key.startsWith(`${accountKey(name, libraryMove.from)}/`) || (indexes.has(name) && key === accountKey(name, libraryMove.from)));
           if (list) {
             store.put(cursor.value, accountKey(list, libraryMove.to) + key.slice(accountKey(list, libraryMove.from).length)); cursor.delete();
           } else if ((audio || commit) && key === accountKey(plain, libraryMove.from)) {
@@ -786,6 +787,13 @@ function holdAsRecords(key: RecordKey, loaded: byRecord.LoadedRecords): void {
   indexes.set(key, loaded.index);
   unreadable.set(key, loaded.unreadable);
   mirror.set(key, loaded.list);
+}
+/** The same. A tab that held the text and found records merges what else the text says, at once: until then
+ *  an edit made before is not on screen. */
+function followRecords(key: RecordKey, loaded: byRecord.LoadedRecords): void {
+  const told = indexes.has(key);
+  holdAsRecords(key, loaded);
+  if (!told) void mergeOlderBuild(key);
 }
 /** From here on this tab reads and writes `key` as one text again. */
 function holdAsText(key: RecordKey, text: string | null): void {
@@ -1008,7 +1016,7 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
     if (loaded && namespace === account && latestWrite.get(key) === seq) {
       const joined = typeof loaded === 'string';
       if (joined) holdAsText(key as RecordKey, loaded);
-      else holdAsRecords(key as RecordKey, loaded);
+      else followRecords(key as RecordKey, loaded);
       // What was joined is the other tab's own save, which that tab brings to the account.
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere: joined } }));
     }
@@ -1055,6 +1063,7 @@ class StoredAsText extends Error {}
  * text that was there is asked for just before the put. Where another tab has converted the list, the
  * same change goes onto its records in this same transaction, so the tab's later writes, already
  * queued, find it there; and the text is noted as taken in, or it would be read as an older build's.
+ * Only where nothing else in it waits to be taken in.
  * What an older build wrote just before, unheard, is replaced by the put, as in a library of text.
  * Answers the records or the joined text then, and null where the list is stored as given.
  *
@@ -1088,10 +1097,15 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
     }
     const loaded = await byRecord.loadRecords(store, storedKey);
     if (!loaded) return null;
+    // Something else in the text may wait to be merged: a list written back as text, edited, and made one
+    // of records again by a tab that closed. It then stays unnoted, whole, for `mergeOlderBuild`.
+    const was = typeof found === 'string' ? found : before;
+    const waits = text !== null && was !== null && !await byRecord.tookIn(store, storedKey, was);
+    if (waits && was !== before) store.put(joinTexts(was, before, text) ?? text, storedKey);
     const [base, next] = [before, text].map((t) => JSON.parse(t ?? '[]') as unknown[]);
     const from = shareList(base, [loaded.list]), to = shareList(next, [from]);
     const after = byRecord.putChanges(store, key, storedKey, from, to, loaded.index, loaded.unreadable);
-    if (text !== null) byRecord.noteText(store, storedKey, text, next);
+    if (text !== null && !waits) byRecord.noteText(store, storedKey, text, next);
     const list = await byRecord.refreshRecords(store, key, storedKey, loaded.list, byRecord.changedIds(from, to), after);
     return { ...loaded, index: after, list };
   });
@@ -1219,7 +1233,7 @@ function putList(store: IDBObjectStore, key: string, storedKey: string, read: Re
 /** The mirror after a guarded write landed, following the form the database has. */
 function holdStored(key: string, { value, index, unreadable }: Put): void {
   if (!isRecordKey(key)) mirror.set(key, value);
-  else if (index && value instanceof HeldList) holdAsRecords(key, { list: value, index, unreadable: unreadable ?? [] });
+  else if (index && value instanceof HeldList) followRecords(key, { list: value, index, unreadable: unreadable ?? [] });
   else holdAsText(key, value as string);
 }
 /** `now`, with the records that differ between `base` and `next` as `next` has them. */
@@ -1769,7 +1783,7 @@ async function restoreRecords(target: IDBDatabase): Promise<void> {
     // What the refused move left in place stays, with what did not read and what was converted from.
     for (const key of [...indexes.keys()]) {
       const list = asList(mirror.get(key) ?? null), loaded = await byRecord.loadRecords(store, physical(key));
-      if (!loaded) { indexes.set(key, byRecord.putWhole(store, key, physical(key), list)); continue; }
+      if (!loaded) { indexes.set(key, await byRecord.putWhole(store, key, physical(key), list)); continue; }
       // One this page does not hold is another tab's.
       const own = recordsById(list), others = loaded.list.records.filter((record) => !own.has((record as { id: string }).id));
       const next = shareList(new HeldList([...list.records, ...others]), [loaded.list]);
@@ -1820,16 +1834,18 @@ export async function storeLibraryByRecord(quiet = () => true): Promise<boolean>
   const target = db, account = namespace;
   if (!target || !usingIndexedDb) return false;
   return await alone(async () => {
+    // A list that cannot be moved holds up no other.
+    let all = true;
     for (const key of RECORD_KEYS) {
       if (namespace !== account || !quiet()) return false;
       if (indexes.has(key)) continue;
       const text = mirror.get(key);
       if (typeof text !== 'string') continue;
       const estimate = await storageEstimate();
-      if (!estimate || estimate.quota - estimate.usage < text.length * 4) return false;
-      if (!await convertList(target, key, account, text)) return false;
+      if (!estimate || estimate.quota - estimate.usage < text.length * 4) all = false;
+      else all = await convertList(target, key, account, text) && all;
     }
-    return true;
+    return all;
   }) ?? false;
 }
 
@@ -1840,26 +1856,24 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
     if (!Array.isArray(records) || !byRecord.storable(records)) return false;
     const copied = new HeldList(records);
     let index = byRecord.emptyIndex;
-    let started = false;
     for (let at = 0; at < records.length;) {
       await idle();
       if (namespace !== account) return false;
       index = await inTransaction(target, 'readwrite', async (store) => {
-        // Another tab may have done it since: its records are the library.
+        // Another tab may have done it since: its records are the library. Or an account took the
+        // workspace over: nothing of it is left under this name.
         if (await byRecord.readIndex(store, storedKey)) throw new StoredByRecord();
-        if (!started) byRecord.clearRecords(store, storedKey);
+        if (await byRecord.isGone(store, storedKey)) throw new Error('The list is gone.');
         let size = 0, to = at;
         while (to < records.length && (to === at || size < COPY_AT_ONCE)) size += JSON.stringify(records[to++]).length;
         const batch = records.slice(at, to);
         at = to;
         return byRecord.copyRecords(store, key, storedKey, batch, index);
       });
-      started = true;
     }
     const queued = latestWrite.get(key);
     const loaded = await inTransaction(target, 'readwrite', async (store) => {
       if (await byRecord.readIndex(store, storedKey)) throw new StoredByRecord();
-      if (!started) byRecord.clearRecords(store, storedKey);
       const now = await new Promise<unknown>((resolve, reject) => {
         const request = store.get(storedKey);
         request.onsuccess = () => resolve(request.result);
@@ -1869,7 +1883,7 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
       const latest = now === text ? records : JSON.parse(now) as unknown;
       if (!Array.isArray(latest) || !byRecord.storable(latest)) throw new Error('The list cannot be stored by record.');
       const list = shareList(latest, [copied]);
-      return { list, index: byRecord.finishConversion(store, key, storedKey, now, copied, list, index), unreadable: [] };
+      return { list, index: await byRecord.finishConversion(store, key, storedKey, now, copied, list, index), unreadable: [] };
     });
     // An edit made here since is on its way as text: it finds the index and follows (`writeText`).
     if (namespace === account && latestWrite.get(key) === queued) {
@@ -1885,11 +1899,13 @@ async function convertList(target: IDBDatabase, key: RecordKey, account: string 
   }
 }
 
-/** Store the library in use as one text per list again, with every edit made since. */
+/** Store the library in use as one text per list again, with every edit made since, and with what the text
+ *  itself was given meanwhile: that is merged first, in the same transaction, or the list stays as it is. */
 export async function storeLibraryAsText(quiet = () => true): Promise<boolean> {
   const target = db, account = namespace;
   if (!target || !usingIndexedDb) return false;
   return await alone(async () => {
+    let all = true;
     for (const key of [...indexes.keys()]) {
       if (namespace !== account || !quiet()) return false;
       const storedKey = accountKey(key, account), queued = latestWrite.get(key);
@@ -1899,7 +1915,20 @@ export async function storeLibraryAsText(quiet = () => true): Promise<boolean> {
           if (!loaded) return null;
           // What does not read has no place in the text and would be lost with its record.
           if (loaded.unreadable.length) throw new Error(UNREADABLE_MESSAGE);
-          return byRecord.writeBack(store, storedKey, loaded.list);
+          const old = await new Promise<unknown>((resolve, reject) => {
+            const request = store.get(storedKey) as IDBRequest<unknown>;
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error as Error);
+          });
+          let list = loaded.list;
+          if (typeof old === 'string' && !await byRecord.tookIn(store, storedKey, old)) {
+            const merge = conflictCopy && await byRecord.mergeOlderText(store, storedKey, old, list, conflictCopy);
+            if (!merge) throw new Error('The text holds edits that cannot be merged.');
+            // Into the records too: they stay, and must say what the text says.
+            list = merge.next;
+            byRecord.putChanges(store, key, storedKey, loaded.list, list, loaded.index, loaded.unreadable);
+          }
+          return byRecord.writeBack(store, storedKey, list);
         });
         if (namespace === account && latestWrite.get(key) === queued) {
           if (text === null) await adoptWrite(key, true);
@@ -1907,9 +1936,9 @@ export async function storeLibraryAsText(quiet = () => true): Promise<boolean> {
           window.dispatchEvent(new CustomEvent('spx-data-changed'));
         }
         if (text !== null) announceWrite(key);
-      } catch { return false; }
+      } catch { all = false; }
     }
-    return true;
+    return all;
   }) ?? false;
 }
 
@@ -1940,6 +1969,14 @@ async function mergeOlderBuild(key: RecordKey): Promise<void> {
   } catch { /* The text stays as it is, and the next start tries again. */ }
 }
 
+/** Remove the designs that were taken out of their productions before this page started. */
+async function sweepRecords(key: RecordKey): Promise<void> {
+  const known = indexes.get(key), storedKey = physical(key);
+  // What does not read may name designs that nobody can tell.
+  if (!db || !known || unreadable.get(key)?.length) return;
+  await inTransaction(db, 'readwrite', (store) => byRecord.sweep(store, storedKey, known)).catch(() => undefined);
+}
+
 /**
  * Once the app is open: take in what an older build wrote, and convert the library if this browser
  * was asked to. `quiet` says nothing on this page can be on air, asked before each list is converted. What
@@ -1948,7 +1985,7 @@ async function mergeOlderBuild(key: RecordKey): Promise<void> {
 export async function settleLibraryFormat(quiet: () => boolean, copyOf: (record: Record<string, unknown>) => unknown): Promise<void> {
   conflictCopy = copyOf;
   await hydrateDurableStore();
-  for (const key of [...indexes.keys()]) { await idle(); await mergeOlderBuild(key); }
+  for (const key of [...indexes.keys()]) { await idle(); await mergeOlderBuild(key); await sweepRecords(key); }
   const wanted = libraryFormat();
   if (!wanted || !quiet()) return;
   if (wanted === 'records') await storeLibraryByRecord(quiet);

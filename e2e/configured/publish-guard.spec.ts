@@ -438,14 +438,13 @@ test('a production whose publishing page was closed before its save opens as pub
       return JSON.stringify((data as { body: unknown } | null)?.body ?? null);
     }, showId);
   await expect.poll(() => saved(page), { timeout: 30_000 }).toContain('typed before Publish');
-  // No save of the production goes out once the publication is on the server. A request the closing page
-  // leaves unanswered is let go: its error would fail the next test.
+  // No save of the production goes out once the publication is on the server.
   let written = false;
   await page.route(/\/rest\/v1\/control_shows/, async (route) => {
     if (route.request().method() === 'POST') written = true;
-    await route.continue().catch(() => undefined);
+    await route.continue();
   });
-  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, (route) => (written && route.request().method() !== 'GET' ? route.abort() : route.continue()).catch(() => undefined));
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, (route) => (written && route.request().method() !== 'GET' ? route.abort() : route.continue()));
   await publishProduction(page);
   const live = await page.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -461,7 +460,7 @@ test('a production whose publishing page was closed before its save opens as pub
   const held = new Promise<void>((resolve) => { answer = resolve; });
   const second = await openSecondProductionPage(page, showId, {
     started: false,
-    prepare: (tab) => tab.route(/\/rest\/v1\/control_shows\?select=slug.*published_rev/, async (route) => { await held; await route.continue().catch(() => undefined); }),
+    prepare: (tab) => tab.route(/\/rest\/v1\/control_shows\?select=slug.*published_rev/, async (route) => { await held; await route.continue(); }),
   });
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
   await second.getByTestId('verb-take').click();

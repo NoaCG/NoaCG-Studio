@@ -44,7 +44,7 @@ export function NameBox({ label, names, value, onChange, testId, boxKey = '' }: 
 
   return (
     <div className="ctl-stepper ctl-names">
-      <button type="button" className="ctl-step" title="Previous name" onClick={() => step(-1)}>−</button>
+      <button type="button" className="ctl-step" data-held-runs="" title="Previous name" onClick={() => step(-1)}>−</button>
       <input
         className="ctl-num"
         type="text"
@@ -85,7 +85,7 @@ export function NameBox({ label, names, value, onChange, testId, boxKey = '' }: 
           }
         }}
       />
-      <button type="button" className="ctl-step" title="Next name" onClick={() => step(1)}>+</button>
+      <button type="button" className="ctl-step" data-held-runs="" title="Next name" onClick={() => step(1)}>+</button>
       {open && shown.length > 0 && (
         // A press here leaves the focus in the box, which would take the edit back first.
         <div ref={list} id={id} className="ctl-names-list" role="listbox" aria-label={label} onMouseDown={(e) => e.preventDefault()}>

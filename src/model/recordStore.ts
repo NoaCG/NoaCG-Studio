@@ -8,7 +8,9 @@
 //   <list>/<record id>              the record. A production's designs are taken out of it:
 //   <list>/<record id>/<design id>  one design of that production
 //   <list>//index                   which records there are, in order, and the revision of each part
-//   <list>//from                    what the text said when it was converted, to merge an older build's
+//   <list>//from                    what the text said when it was last the same as the records, to merge
+//                                   what an older build, or a tab that had not heard, wrote to it since
+//   <list>//unread/<record id>      a value that did not read, kept aside before its name was used again
 //
 // THE INDEX SAYS THE LIST IS STORED THIS WAY. Every write reads it in its own transaction, so a tab
 // that has not heard of the switch cannot store the text as if it were still the truth.
@@ -16,6 +18,15 @@
 // A REVISION NAMES CONTENT. It is a fresh token each time a record or a design is stored, kept in the
 // stored value and in the index. Two tabs compare revisions, never text. A record's own value is the
 // last word on it: the index is corrected from it when the library is opened.
+//
+// A DESIGN TAKEN OUT OF A PRODUCTION STAYS STORED until a page next starts (`sweep`). A tab that closes as it
+// saves, before it has heard of that, stores the production with the design still named, and without the
+// design's value the whole production would not read.
+//
+// WRITTEN BACK AS TEXT, THE RECORDS STAY AND ONLY THE INDEX GOES. A tab that closes as it saves commits
+// before it can read that the index is gone, and its save puts the index back. The library is then one of
+// records again, whole, and the text is merged into it from `//from`. With the other records deleted, that
+// one save would have been the whole library. A later conversion stores over them, for the same reason.
 
 import { HeldList, shareList } from './heldRecords.ts';
 import { uuid } from './id.ts';
@@ -134,7 +145,6 @@ export function putChanges(store: IDBObjectStore, key: RecordKey, list: string, 
       const partRev = named.get(part.id)!;
       if (old?.parts.get(part.id) !== partRev) store.put(JSON.stringify({ r: partRev, v: part }), partName(list, record.id, part.id));
     }
-    for (const id of old?.parts.keys() ?? []) if (!named.has(id)) store.delete(partName(list, record.id, id));
     store.put(JSON.stringify(parts ? { r: rev, g: [...named], v: { ...record, graphics: 0 } } : { r: rev, v: record }), recordName(list, record.id));
     entries.set(record.id, { rev, parts: named });
   }
@@ -290,12 +300,19 @@ export function copyRecords(store: IDBObjectStore, key: RecordKey, list: string,
   store.delete(indexName(list));
   return after;
 }
-/** Forget copies a conversion that never finished left behind. */
-export function clearRecords(store: IDBObjectStore, list: string): void { store.delete(listRange(list)); }
+/** Forget the records and designs `index` does not name: what an earlier time by record left. What did not
+ *  read stays aside. */
+export async function dropOthers(store: IDBObjectStore, list: string, index: RecordIndex): Promise<void> {
+  const named = new Set([...index.entries].flatMap(([id, { parts }]) => [recordName(list, id), ...[...parts.keys()].map((part) => partName(list, id, part))]));
+  for (const name of await asked(store.getAllKeys(listRange(list)))) {
+    if (!named.has(String(name)) && !String(name).startsWith(`${list}//`)) store.delete(name);
+  }
+}
 
 /** The switch: what changed since the copies were made, the index, and what the text said. */
-export function finishConversion(store: IDBObjectStore, key: RecordKey, list: string, text: string, copied: HeldList, now: HeldList, index: RecordIndex): RecordIndex {
+export async function finishConversion(store: IDBObjectStore, key: RecordKey, list: string, text: string, copied: HeldList, now: HeldList, index: RecordIndex): Promise<RecordIndex> {
   const after = putChanges(store, key, list, copied, now, index);
+  await dropOthers(store, list, after);
   noteText(store, list, text, now.records);
   return after;
 }
@@ -305,12 +322,39 @@ export function noteText(store: IDBObjectStore, list: string, text: string, reco
   store.put(JSON.stringify(convertedFrom(text, records as Rec[])), fromName(list));
 }
 
-/** Write a list back as one text, and forget its records. */
+/** Remove the designs that no production names. The stored productions say so, not the index: a tab that
+ *  closed as it saved may have left one that lacks what another tab had just added. No record is removed. */
+export async function sweep(store: IDBObjectStore, list: string, known: RecordIndex): Promise<void> {
+  const names = (await asked(store.getAllKeys(listRange(list)))).map(String).filter((name) => !name.startsWith(`${list}//`));
+  const isPart = (name: string) => name.slice(list.length + 1).includes('/');
+  const indexed = new Set([...known.entries].flatMap(([id, { parts }]) => [...parts.keys()].map((part) => partName(list, id, part))));
+  const loose = names.filter((name) => isPart(name) && !indexed.has(name));
+  if (!loose.length) return;
+  const records = names.filter((name) => !isPart(name)), named = new Set<string>();
+  for (const raw of await Promise.all(records.map((name) => asked(store.get(name))))) {
+    const { v, g } = JSON.parse(raw as string) as { v: Rec; g?: [string, string][] };
+    for (const [part] of g ?? []) named.add(partName(list, v.id, part));
+  }
+  for (const name of loose) if (!named.has(name)) store.delete(name);
+}
+
+/** Write a list back as one text. Its records stay (above), and what the text says is noted, so that they
+ *  can be told apart later. */
 export function writeBack(store: IDBObjectStore, list: string, held: HeldList): string {
   const text = JSON.stringify(held.records);
   store.put(text, list);
-  clearRecords(store, list);
+  noteText(store, list, text, held.records);
+  store.delete(indexName(list));
   return text;
+}
+
+/** Whether nothing is stored under the list's own name. */
+export const isGone = async (store: IDBObjectStore, list: string): Promise<boolean> => await asked(store.getKey(list)) === undefined;
+
+/** Whether `text` is the one last taken in: nothing in it waits to be merged. */
+export async function tookIn(store: IDBObjectStore, list: string, text: string): Promise<boolean> {
+  const raw = await asked(store.get(fromName(list)));
+  return typeof raw === 'string' && (JSON.parse(raw) as Converted).text === digest(text);
 }
 
 /**
@@ -349,9 +393,10 @@ export async function mergeOlderText(store: IDBObjectStore, list: string, text: 
 }
 
 /** Store a whole list this way, whatever is there. */
-export function putWhole(store: IDBObjectStore, key: RecordKey, list: string, held: HeldList): RecordIndex {
-  clearRecords(store, list);
-  return putChanges(store, key, list, EMPTY, held, NO_INDEX);
+export async function putWhole(store: IDBObjectStore, key: RecordKey, list: string, held: HeldList): Promise<RecordIndex> {
+  const index = putChanges(store, key, list, EMPTY, held, NO_INDEX);
+  await dropOthers(store, list, index);
+  return index;
 }
 export const emptyIndex = NO_INDEX;
 export const emptyList = EMPTY;

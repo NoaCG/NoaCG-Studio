@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { overlayCues, sceneCueMap } from '../../model/obsScenes';
@@ -585,11 +585,6 @@ function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId:
   );
 }
 
-/** Enter held on a button presses it again and again: that is no answer to a confirm. */
-const noRepeat = (e: KeyboardEvent) => {
-  if (e.repeat && e.key === 'Enter') e.preventDefault();
-};
-
 /**
  * A scene's Ready (obs-scene-operations AC-8): "Ready" with no difference and no button; otherwise
  * "Not ready" and one button that states its list. A scene on Program or at an unknown position asks
@@ -608,7 +603,7 @@ export function ReadyLine({ view, armed, sending, off = false, onPress }: { view
       <span className="live-dock-not-ready status-warn" data-testid="dock-not-ready">
         Not ready
       </span>
-      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} onKeyDown={noRepeat} disabled={sending || off} data-testid="dock-ready-press">
+      <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending || off} data-testid="dock-ready-press">
         {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
       </button>
       {armed && view.samples && (

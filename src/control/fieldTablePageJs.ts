@@ -325,7 +325,9 @@ function listTable(of) {
     });
     var end = tr.appendChild(tableElement('td', '', { 'class': 'flist-end' }));
     function button(sign, title, name, cell, press) {
-      end.appendChild(tableElement('button', sign, { type: 'button', title: title, 'aria-label': name, 'data-cell': row + '-' + cell })).onclick = function (e) { press(e.detail === 0); };
+      var b = end.appendChild(tableElement('button', sign, { type: 'button', title: title, 'aria-label': name, 'data-cell': row + '-' + cell }));
+      if (cell !== 'remove') b.setAttribute('data-held-runs', '');
+      b.onclick = function (e) { press(e.detail === 0); };
     }
     button('\u2191', 'Move up', 'Move row ' + (row + 1) + ' up', 'up', function (byKey) { move(row, -1, byKey); });
     button('\u2193', 'Move down', 'Move row ' + (row + 1) + ' down', 'down', function (byKey) { move(row, 1, byKey); });

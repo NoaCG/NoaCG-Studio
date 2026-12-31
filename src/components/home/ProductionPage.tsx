@@ -173,6 +173,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
+import { dropHeldEnter } from '../../control/heldEnter';
 import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
@@ -1213,6 +1214,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [lockedTests] = useState(heldTests);
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
+  // On every tab of the page, the dock and the phone page: their buttons press too.
+  useEffect(() => dropHeldEnter(window), []);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** What the Take button means, as each render draws it, and when something else changed that (#4835). */
@@ -8594,13 +8597,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
                 assets={show.graphics.flatMap(g=>g.soundConfig?.assets ?? [])}
                 visual={poolGraphic.type === 'picture' ? `picture:${String(editingView.values.f0 ?? '')}` : 'graphic'}
                 onSave={async (config,expected,source)=>{
-                  const current = loadShows().find(s=>s.id === show.id)?.graphics.find(g=>g.id === poolGraphic.id);
-                  const template = current?.template;
-                  if (!current || !template || template.js !== source.js || soundTopology(template) !== source.topology) throw new Error('The visual changed while the sound was preparing. Choose the trigger again.');
-                  const result = keptWrite(() => setGraphicSounds(show.id,poolGraphic.id,config,expected));
-                  setShows(result.shows);
-                  const failure = await result.kept;
-                  if (failure) throw new Error(failure);
+                  // Through the rundown's history, so it is a step of Undo and never "changed elsewhere" (#5257).
+                  let refused: string | null = null;
+                  const saved = await history.write(() => {
+                    const template = loadShows().find(s=>s.id === show.id)?.graphics.find(g=>g.id === poolGraphic.id)?.template;
+                    const result = !template || template.js !== source.js || soundTopology(template) !== source.topology
+                      ? { shows: loadShows(), error: 'The visual changed while the sound was preparing. Choose the trigger again.' }
+                      : setGraphicSounds(show.id,poolGraphic.id,config,expected);
+                    refused = result.error;
+                    return result;
+                  }, 'Edit sounds');
+                  if (!saved) throw new Error(refused ?? 'The sound was not saved. Try again.');
                 }}
               />
             )}

@@ -136,7 +136,9 @@ export async function openSecondProductionPage(page: Page, showId: string, optio
   await signIn(home);
   const second = await openProductionTab(home, showId, options);
   await home.close();
-  second.on('close', () => void device.close().catch(() => undefined));
+  // Awaited with the page: a browser still closing as the next test begins fails that test in 0 ms, because
+  // trace recording starts in every open one.
+  second.close = () => device.close();
   return second;
 }
 
