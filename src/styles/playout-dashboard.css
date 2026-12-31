@@ -299,11 +299,11 @@
    heading only where a section has a name worth reading (Outputs, Browser source). States wear the
    status's own dots and colours, so the panel speaks the header's language. */
 .pd-pp-status { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; font-size: 14px; font-weight: 700; }
-.pd-pp-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.pd-pp-section { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); display: grid; gap: 6px; }
 /* A grid item's minimum is its content, so a long output URL would push Copy out of the panel. */
 .pd-pp-section > * { min-width: 0; }
 /* The OBS scenes switch belongs to the link above it: no line between them. */
-.pd-pp-section--joined { margin-top: 6px; padding-top: 0; border-top: 0; }
+.pd-pp-section--joined { margin-top: 2px; padding-top: 0; border-top: 0; }
 .pd-pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pd-pp-head > .info-tip { margin: -4px auto -4px -4px; }
 .pd-pp-section .info-tip { display: inline-flex; }
