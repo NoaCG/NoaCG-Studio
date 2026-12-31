@@ -240,15 +240,17 @@ async function wayBack(place, css) {
   await until(() => place.inputValue(), '444');
   // The first press of a double click moves the slider. That is no change of its own.
   const { undo: before } = await view();
-  const slider = await window.locator('#rows [data-key="@x:range"]').boundingBox();
-  await window.mouse.dblclick(slider.x + slider.width * 0.8, slider.y + slider.height / 2);
+  // In a small window the list scrolls. Both rows are in sight for what follows.
+  const below = window.locator('#rows [data-key="@y:box"]');
+  const pressed = async () => { await below.scrollIntoViewIfNeeded(); const at = await window.locator('#rows [data-key="@x:range"]').boundingBox(); return [at.x + at.width * 0.8, at.y + at.height / 2]; };
+  await window.mouse.dblclick(...await pressed());
   await until(() => place.inputValue(), at);
   await until(async () => (await view()).undo, 'Position: as it was made');
   await window.click('#undo');
   await until(async () => (await view()).undo, before);
   await until(() => place.inputValue(), '444');
   // A slow hand, and another value on its way: the same one step, and the other value is kept.
-  const [x, y, below] = [slider.x + slider.width * 0.8, slider.y + slider.height / 2, window.locator('#rows [data-key="@y:box"]')];
+  const [x, y] = await pressed();
   const low = await below.inputValue();
   await below.fill('77');
   await window.mouse.click(x, y);
@@ -274,7 +276,7 @@ async function wayBack(place, css) {
   for (const next of ['Position: 445px', before]) { await window.click('#undo'); await until(async () => (await view()).undo, next); }
   await until(() => below.inputValue(), low);
   // One press does move it.
-  await window.mouse.click(slider.x + slider.width * 0.8, slider.y + slider.height / 2);
+  await window.mouse.click(...await pressed());
   await until(async () => (await view()).undo?.startsWith('Position: ') && (await place.inputValue()) !== '444', true);
   await all.click();
   await until(async () => css(), first);

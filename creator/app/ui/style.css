@@ -181,7 +181,9 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
   #presses { gap: 4px; }
   .chips { gap: 4px; }
   #write .chip { padding: 4px 6px; }
-  .chips #agent { order: -1; flex-basis: 100%; max-width: 100%; }
+  /* The agent has the first line, and the signs the second. */
+  .chips::before { content: ''; order: -1; flex: 0 0 100%; margin-top: -4px; }
+  .chips #agent { order: -2; flex: 0 1 auto; }
 }
 /* The sign alone, and never a cut word. */
 @container (max-width: 380px) { #style span { display: none; } }
