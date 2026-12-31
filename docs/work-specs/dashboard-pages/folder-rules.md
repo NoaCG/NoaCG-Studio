@@ -91,7 +91,7 @@ The pin of a folder takes the same words: "2 of 3" while a part is on air, "Out 
 | 14 one of three is up, or fails | F3 line 2: the row's own words | Node; browser |
 | 10 the connection is lost | lines 3 and 10, never "Off air" | Node |
 | 15 something comes on after another person's Out or All out | #4862; the button of the other page turns, and R3 holds a press on it for 0.7 s | Node; two pages on a published show |
-| 15 after sleep or a lost connection | #4862 F5 and F7 | two pages on a published show |
+| 15 after sleep or a lost connection | #4862 F5 and F7. A later part that was sent without a connection got no answer, so this page's button says "No reply" and offers Out until one press settles it, as a cue's own does | two pages on a published show |
 | 1 and 19 a double click | R3 | Node; browser |
 | 4 the folder is removed, renamed, or changes its cues or its kind | F1, F3 line 1, F4 | Node |
 | 11 a cue's Take has no answer | line 6 and F6, also with another cue marked there | Node |

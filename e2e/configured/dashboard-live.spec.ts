@@ -169,8 +169,13 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.waitForTimeout(4_500);
   await expect(button(page, 'Welcome')).not.toHaveAttribute('data-look', 'off');
   await page.context().setOffline(false);
-  await looks(page, 'Welcome', 'off', 45_000);
+  // Its late Take got no answer here, so this button goes on offering Out (press-rules R4), and one press settles it.
+  await expect(button(page, 'Welcome')).toContainText('No reply', { timeout: 45_000 });
+  await looks(page, 'Commentators', 'off', 30_000);
   await looks(other, 'Score and clock', 'off', 1_000);
+  await page.waitForTimeout(1_000);
+  await button(page, 'Welcome').click();
+  await looks(page, 'Welcome', 'off');
   expect(await plays(air)).toBe(entered + 1);
 
   // Nobody ends it: all of it comes on, and Out here takes all of it off.
