@@ -60,8 +60,10 @@ async function opening(page: Page, testId: string): Promise<Page> {
 async function openPlayout(page: Page): Promise<void> {
   await page.goto(`${SITE}/app`);
   await page.getByTestId('creation-wizard').locator('.gallery-close').click();
-  await page.locator('.tb-user').click();
-  await page.getByTestId('playout-settings-item').click();
+  await page.getByTestId('home-settings').click();
+  await expect(page.getByTestId('settings')).toBeVisible();
+  await page.getByTestId('settings-nav-playout').click();
+  await expect(page.getByTestId('settings-playout')).toBeVisible();
 }
 
 test('Safari pairs through the small window, keeps it over a reload, and opens it again after it was closed', async ({ page, rig }) => {
