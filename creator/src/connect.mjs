@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { agentEnv, AS_NODE, findAgent, fits, hasKey, launch, noacgEntry, noLibrary, PAID, readVersion } from './agents.mjs';
+import { hasNotes, inPlainWords, readyClaude } from './claude.mjs';
+import { canGetPart, hasPart, partVersion } from './part.mjs';
 import { AgentSession } from './session.mjs';
 
 /** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, get: string }>} `get` is the line that installs it in a terminal. `note` is no reason not to use it */
 export async function look(agent) {
+  if (agent.ownKey) return lookForOwn(agent);
   const found = await findAgent(agent);
   const { program = agent.name } = agent;
   return {
@@ -24,6 +27,13 @@ export async function look(agent) {
   };
 }
 
+/** One whose program Creator gets itself. `part`: it is not here yet, and a press gets it. */
+function lookForOwn({ id, name }) {
+  const here = hasPart();
+  const part = !here && canGetPart();
+  return { id, name, version: here ? partVersion() : null, file: null, problem: here ? null : part ? `${name} is not downloaded yet` : `${name} does not work on this kind of computer`, part, starting: false, note: null, hasKey: false, help: '', get: '' };
+}
+
 /** Every kind of sign-in that an agent reports. All but the first are billed by use. */
 const KINDS = ['account', 'api_key', 'gateway', 'external'];
 
@@ -31,15 +41,17 @@ const KINDS = ['account', 'api_key', 'gateway', 'external'];
  *  that the agent's own image model made. */
 export const toolServer = (agent, project, env = process.env) => {
   const pictures = agent.pictures?.(env);
-  return { name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save', ...(pictures ? ['--pictures-from', pictures] : [])], env: Object.entries({ ...AS_NODE, ...(env.NOACG_KEPT_PAGE && { NOACG_KEPT_PAGE: env.NOACG_KEPT_PAGE }) }).map(([name, value]) => ({ name, value })) };
+  return { name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save', ...(pictures ? ['--pictures-from', pictures] : [])], env: Object.entries({ ...AS_NODE, ...(agent.ownKey && { ANTHROPIC_API_KEY: '' }), ...(env.NOACG_KEPT_PAGE && { NOACG_KEPT_PAGE: env.NOACG_KEPT_PAGE }) }).map(([name, value]) => ({ name, value })) };
 };
 
 /** @param {object} options
  *  @param {boolean} [options.auto] the agent reviews its own steps
  *  @param {string|null} [options.pays] what the person chose: 'account', 'key' for the key in this computer's
  *   settings, or the one other kind of sign-in that they agreed to
- *  @param {boolean} [options.tools] whether it gets the NoaCG tools */
-export async function connect({ agent, project, resume, signal, auto, pays, tools = true, known, answer, ask, onEvent }) {
+ *  @param {boolean} [options.tools] whether it gets the NoaCG tools
+ *  @param {{ key: object, folder: string }} [options.own] what an agent that is paid by the person's own key needs, with `limit` */
+export async function connect({ agent, project, resume, signal, auto, pays, tools = true, known, answer, ask, onEvent, own, limit }) {
+  if (agent.ownKey) return connectOwn({ agent, project, resume, signal, auto, tools, known, answer, ask, onEvent, own, limit });
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
   const { env } = agentEnv(process.env, pays === 'key' ? agent : null, agent);
@@ -54,6 +66,33 @@ export async function connect({ agent, project, resume, signal, auto, pays, tool
   } catch (error) {
     if (/authenticat|log ?in|sign ?in/i.test(error.message)) error.message = `${error.message}. ${agent.signIn}`;
     throw error;
+  }
+}
+
+/** Claude, with the person's own key and no other payer. */
+async function connectOwn({ agent, project, tools, own, limit, ...rest }) {
+  let ready;
+  try {
+    const { problem } = await look(agent);
+    if (problem) throw new Error(`${problem}.`);
+    ready = await readyClaude({ ...own, limit });
+  } catch (error) {
+    // As for a start that fails (src/session.mjs).
+    error.kept = Boolean(rest.resume) && hasNotes(own.folder, rest.resume, project);
+    throw error;
+  }
+  const { start, secret, done, sumBefore, keeps, session, env } = ready;
+  try {
+    return await AgentSession.start({
+      ...rest, project, start, secret, sumBefore, keeps: (id) => keeps(id, project), env,
+      agent: { ...agent, session },
+      signIns: ['own_key'],
+      onDone: done,
+      // Each server of tools gets everything that its program has, so the key is taken out here.
+      mcpServers: tools ? [toolServer(agent, project, env)] : [],
+    });
+  } catch (error) {
+    throw inPlainWords(error);
   }
 }
 
