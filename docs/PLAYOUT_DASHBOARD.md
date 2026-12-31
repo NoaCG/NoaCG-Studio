@@ -67,7 +67,8 @@ pick takes 48. Apart from the pick right after a Take, no press waited more than
 other work, the page's one-second clock included.
 
 Opening a production from its card on Home (2026-12-31, the same machine, 100 cues): 336 ms the first time and
-190 after it before the bar came first, 24 since, with the whole page ready as soon as before.
+190 after it before the bar came first, 24 since. The buttons stood on the page 210 to 280 ms after the press
+before, 180 to 280 since (seven presses twice each, the first of each left out).
 
 ## 2. Layout — desktop
 
