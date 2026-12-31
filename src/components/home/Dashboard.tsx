@@ -582,14 +582,14 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, chose
   /** In Arrange a press chooses, and sends nothing. */
   onChoose: (() => void) | null;
 }) {
-  const why = said ?? state.refused;
+  const why = said ?? state.refused ?? state.under?.title;
   // Off, its name alone says enough; every other state has its word.
-  const word = state.look === 'off' ? (said ? 'Not sent' : '') : state.word;
+  const word = state.look === 'off' ? (said ? 'Not sent' : (state.under?.word ?? '')) : state.word;
   const style = { ...(color && state.own ? { '--pd-own': BUTTON_COLORS[color] } : {}), ...(edge && state.own ? { '--pd-edge': edge } : {}) } as CSSProperties;
   return (
     <button
       type="button"
-      className={`pd-key pd-key-${size} is-${state.look}${chosen ? ' chosen' : ''}${said ? ' said' : ''}${state.refused ? ' refused' : ''}`}
+      className={`pd-key pd-key-${size} is-${state.look}${chosen ? ' chosen' : ''}${said ? ' said' : ''}${state.refused ? ' refused' : ''}${state.under?.title && !said ? ' warns' : ''}`}
       style={style}
       data-board-button={button.id}
       data-cue={button.target}
@@ -598,7 +598,7 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, chose
       data-offer={state.offer ?? undefined}
       data-testid="dashboard-button"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[`${asks && state.offer === 'take' && !onChoose ? 'Hold: ' : ''}${name || state.word}`, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, state.also].filter(Boolean).join(', ')}
+      aria-label={[`${asks && state.offer === 'take' && !onChoose ? 'Hold: ' : ''}${name || state.word}`, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && word && word !== 'Not sent' ? word : null, state.also].filter(Boolean).join(', ')}
       title={why ?? state.also}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >

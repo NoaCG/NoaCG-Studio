@@ -441,7 +441,7 @@ The dashboard becomes the one screen a show is run from, in five steps after the
 2. **New button:** a cue is made on the page, for a graphic, a light or another device, a clip or an OBS scene, with the forms that exist. It is a normal cue, in one folder at the end of the rundown that Next, timed ends and
    stepping never reach, because each of its cues says so itself (*Only when pressed*, below). *Ask first* for a button that must not be pressed by mistake. With it, *Shy* cues (below).
 3. **The same pages on a phone and a Stream Deck:** phase 4.
-4. **Companion:** buttons of Bitfocus Companion on a page, with their name and, where Companion gives it, their state.
+4. **Companion** ([rules](companion-rules.md)): buttons of Bitfocus Companion on a page, with their name and, where Companion gives it, their state.
 5. **Several things in one press:** phase 5's trial first.
 
 Phase 2's searchable lists with *Update all* come right after step 1: an election has more choices than buttons.

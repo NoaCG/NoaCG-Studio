@@ -1462,7 +1462,7 @@ const setPages = (show: Show, pages: Show['dashboardPages']) => {
  * not hold them, so they stand in none.
  */
 export function makeCueButtons(showId: string, make: NewCue, place: (cueIds: readonly string[]) => PagesEdit): { shows: Show[]; error: string | null; step: MadeStep | null; loose: boolean } {
-  const ids = make.kind === 'items' ? make.items.map(() => uuid()) : [uuid()];
+  const ids = make.kind === 'items' ? make.items.map(() => uuid()) : make.kind === 'controls' ? make.cues.map(() => uuid()) : [uuid()];
   const refusal = make.kind === 'ograf' ? ografManifestRefusal(make.graphic.manifest) : null;
   if (refusal) return { shows: loadShows(), error: refusal, step: null, loose: false };
   const ograf = make.kind === 'ograf' ? ografCue(make.graphic, uuid(), ids[0]) : null;
@@ -1475,8 +1475,8 @@ export function makeCueButtons(showId: string, make: NewCue, place: (cueIds: rea
     if (make.kind === 'graphic') {
       const added = putNewCue(show, ids[0], make.sourceId, undefined, undefined, undefined);
       if (added !== true) return added || 'This graphic was removed.';
-    } else if (make.kind === 'control') {
-      show.cues = appendCue(show.cues ?? [], { id: ids[0], sourceId: '', source: 'control', label: make.label, values: {}, control: structuredClone(make.control) });
+    } else if (make.kind === 'controls') {
+      make.cues.forEach(({ label, control }, i) => { show.cues = appendCue(show.cues ?? [], { id: ids[i], sourceId: '', source: 'control', label, values: {}, control: structuredClone(control) }); });
     } else if (make.kind === 'items') {
       make.items.forEach((item, i) => { show.cues = appendCue(show.cues ?? [], pickedCue(playoutItemEntry(show, item, make.output), ids[i])); });
     } else ograf!.land(show, planned!);
@@ -1490,7 +1490,7 @@ export function makeCueButtons(showId: string, make: NewCue, place: (cueIds: rea
     step = { was: structuredClone(was), now: structuredClone(now), made: { cues: ids, items: (show.playoutItems ?? []).filter((i) => !items.has(i.id)).map((i) => i.id) } };
     setPages(show, now);
     return true;
-  }, false, undefined, planned ? typedBytes(planned.typed) : undefined, undefined, undefined, undefined, make.kind === 'control' ? new Map([[ids[0], JSON.stringify(make.control)]]) : undefined);
+  }, false, undefined, planned ? typedBytes(planned.typed) : undefined, undefined, undefined, undefined, make.kind === 'controls' ? new Map(make.cues.map(({ control }, i) => [ids[i], JSON.stringify(control)])) : undefined);
   return { shows, error, step: error ? null : step, loose };
 }
 

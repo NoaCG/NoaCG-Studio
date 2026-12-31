@@ -9,7 +9,7 @@
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
 // covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/components/home/{NewButtonPart,DashboardList,ListKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData}.ts
+// covers: src/components/home/{NewButtonPart,CompanionPicker,CompanionGrid,DashboardList,ListKey}.tsx, src/control/{companionPick,deviceSays}.ts, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData}.ts
 // covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
@@ -1379,5 +1379,78 @@ test('a light is made as a button on the page, fires, and Undo never takes a cue
   await row.getByTestId('cue-only-pressed').click();
   await expect(row.getByTestId('cue-only-pressed-sign')).toHaveCount(0);
   await expect.poll(async () => (await saved()).cues).toEqual(['Red wash', 'Turnout*']);
+  expect(errors).toEqual([]);
+});
+
+test('buttons of Companion are chosen over two pages, made together, and say what is wrong with them', async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'companion'] });
+  fake.companionPages = [
+    { page: 1, name: 'Cameras', buttons: [{ row: 0, column: 1, text: 'Wide' }, { row: 0, column: 2, text: 'Close' }] },
+    { page: 2, name: 'Clock', buttons: [{ row: 1, column: 0, text: '00:12' }] },
+  ];
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = m.createShowNamed('Studio');
+    m.setDashboard(show.id, true);
+    await commitDurableWrites();
+    return show.id;
+  });
+  await page.goto(`/app#/production/${id}`);
+  await page.getByTestId('view-dashboard').click();
+  const buttons = page.getByTestId('dashboard-button');
+  const button = (label: string) => buttons.filter({ has: page.getByText(label, { exact: true }) });
+  const picker = page.getByTestId('companion-picker');
+  await page.getByTestId('dashboard-start-new').click();
+  await expect(page.getByTestId('new-button-companion')).toHaveText(/From Companion/);
+  await page.getByTestId('new-button-companion').click();
+
+  // ── Chosen in this order, over two pages; the clock runs on meanwhile ──
+  await picker.getByRole('button', { name: 'Close' }).click();
+  await picker.getByTestId('companion-next').click();
+  await picker.getByRole('button', { name: '00:12' }).click();
+  fake.companionPages[1].buttons[0].text = '00:13';
+  await expect(picker.getByTestId('companion-picker-changes')).toContainText('00:13');
+  await picker.getByTestId('companion-previous').click();
+  await picker.getByRole('button', { name: 'Wide' }).click();
+  await expect(picker.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, 'companion-1-picker');
+  await picker.getByTestId('companion-picker-add').click();
+  await expect(picker).toHaveCount(0);
+  await expect(buttons).toHaveText([/Close/, /00:13/, /Wide/]);
+  expect(fake.companion, 'choosing presses nothing').toEqual([]);
+  await page.getByTestId('dashboard-undo').click();
+  await expect(buttons).toHaveCount(0);
+  await page.getByTestId('dashboard-redo').click();
+  await expect(buttons).toHaveCount(3);
+  await page.getByTestId('dashboard-arrange').click();
+
+  // ── Each presses its own place once; the clock's name is not asked about ──
+  fake.companionPages[1].buttons[0].text = '00:14';
+  await expect(button('00:13')).toContainText('00:14');
+  await button('00:13').click();
+  await expect.poll(() => fake.companion.map(({ page: p, row, column, name }) => [p, row, column, name])).toEqual([[2, 1, 0, undefined]]);
+  await button('Wide').click();
+  await expect(button('Wide')).toContainText('Sent');
+  expect(fake.companion.slice(1).map(({ page: p, row, column, name }) => [p, row, column, name])).toEqual([[1, 0, 1, 'Wide']]);
+
+  // ── Renamed in Companion: it says so before the press, and the press is tried once and refused ──
+  fake.companionPages[0].buttons[1].text = 'Tight';
+  await expect(button('Close')).toContainText('Renamed');
+  await shot(page, 'companion-2-renamed');
+  await button('Close').click();
+  await expect(button('Close')).toContainText('Not sent');
+  expect(fake.companion).toHaveLength(2);
+  const pages = fake.companionPages;
+  fake.companionPages = [];
+  await expect(button('Wide')).toContainText('No Companion');
+  fake.companionPages = pages;
+  await expect(button('Wide')).not.toContainText('No Companion');
   expect(errors).toEqual([]);
 });

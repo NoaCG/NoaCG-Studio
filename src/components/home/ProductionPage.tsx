@@ -515,6 +515,7 @@ import CompanionCueEditor from './CompanionCueEditor';
 import ObsSceneCueEditor from './ObsSceneCueEditor';
 import HttpCueEditor from './HttpCueEditor';
 import { useCompanionLook } from './useCompanionLook';
+import { deviceSays } from '../../control/deviceSays';
 import { useObsScenes } from './useObsScenes';
 import MidiCueEditor from './MidiCueEditor';
 
@@ -7319,7 +7320,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const member = serverMemberOf(cue);
       return { ...common, kind: 'server', target: member ? cue.sourceId : null, ...(member ?? { up: false, known: false, read: true }), folder: throughFolderOn(cue) };
     }
-    if (cue && isControlCue(cue)) return { ...common, kind: 'device', target: cue.id, owed: folderPlayout.owedOuts.get().has(cue.id), mark: oscMarks.part.get()[cue.id] };
+    if (cue && isControlCue(cue)) return { ...common, kind: 'device', target: cue.id, owed: folderPlayout.owedOuts.get().has(cue.id), mark: oscMarks.part.get()[cue.id], ...deviceSays(cue, companionLooks, obsLook.look) };
     const graphic = cue ? cueGraphicName(cue) : null;
     return {
       ...common,

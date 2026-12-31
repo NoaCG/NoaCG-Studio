@@ -18,7 +18,7 @@ export type PickedItem = Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number };
 /** What a new button is of. Each is an entry of the rundown's own + Add. */
 export type NewCue =
   | { kind: 'graphic'; sourceId: string }
-  | { kind: 'control'; label: string; control: ControlRecord }
+  | { kind: 'controls'; cues: readonly { label: string; control: ControlRecord }[] }
   | { kind: 'items'; items: readonly PickedItem[]; output?: { channel: number; layer: number } }
   | { kind: 'ograf'; graphic: { id: string; name?: string; manifest: OgrafItemData['manifest']; place?: OgrafPlace } };
 

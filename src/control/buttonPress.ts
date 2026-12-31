@@ -77,6 +77,10 @@ export interface DeviceFacts extends CommonFacts {
   owed: boolean;
   /** What its last send from this page came to (oscMarks.ts). */
   mark?: OscMark;
+  /** Why its Take may do nothing, from the last look at Companion or OBS (deviceSays.ts). It stops no press. */
+  warns?: { word: string; title: string };
+  /** What Companion has on its button now, where that is not the cue's name. */
+  shows?: string;
 }
 
 /** Of a cue's own button. */
@@ -121,6 +125,8 @@ export interface ButtonState {
   also?: string;
   /** Its Take is one message to a device. */
   sends?: boolean;
+  /** Under its name while it is off: a warning of its device, with why, or that device's own words. */
+  under?: { word: string; title?: string };
 }
 
 export const STILL_READING = 'Still reading what is on air. All out works now.';
@@ -196,10 +202,12 @@ function folderState(f: FolderFacts, state: Say): ButtonState {
 
 const MARK_WORDS = { sent: 'Sent', refused: 'Not sent', uncertain: 'No reply', failed: 'Failed' } as const;
 
-function deviceState({ owed, mark }: DeviceFacts, state: Say): ButtonState {
+function deviceState({ owed, mark, warns, shows }: DeviceFacts, state: Say): ButtonState {
   if (mark?.state === 'sending') return state(null, 'sending', 'Sending');
   if (owed) return state('out', 'owed', 'Out owed');
-  if (mark?.which !== 'take') return state('take', 'off', '');
+  const off = state('take', 'off', '');
+  if (warns && (mark?.which !== 'take' || mark.state === 'sent')) return { ...off, under: warns };
+  if (mark?.which !== 'take') return shows ? { ...off, under: { word: shows } } : off;
   return state('take', 'sent', mark.state === 'sent' ? `Sent ${clockText(mark.at).slice(0, 5)}` : MARK_WORDS[mark.state]);
 }
 

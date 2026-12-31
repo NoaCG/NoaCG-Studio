@@ -135,6 +135,7 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
       kind: b.kind === 'cue' || b.kind === 'folder' ? b.kind : 'newer',
       name: cut(look === 'gone' ? s.word : f.name),
       ...(look === 'off' || look === 'gone' ? {} : part('word', s.word)),
+      ...part('word', s.under?.title && s.under.word),
       look,
       ...(s.own ? own : {}),
       ...(s.offer ? { offer: s.offer } : {}),

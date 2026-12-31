@@ -840,3 +840,17 @@ test('a random walk: a press sends what was drawn at its down, a double click se
     }
   }
 });
+
+test('under a device\'s name: a warning before its own words, never instead of a press that says something', () => {
+  const warns = { word: 'Renamed', title: 'The button is now “Tight”.' };
+  const mark = (state, which = 'take') => ({ state, which, at: 0 });
+  const of = (over) => { const s = buttonState(lightOf(over)); return [s.look, s.offer, s.under?.word ?? s.word]; };
+  assert.deepEqual(of({ shows: '00:12' }), ['off', 'take', '00:12']);
+  assert.deepEqual(of({ shows: '00:12', warns }), ['off', 'take', 'Renamed']);
+  assert.deepEqual(of({ warns, mark: mark('sent') }), ['off', 'take', 'Renamed']);
+  assert.equal(of({ shows: '00:12', mark: mark('sent') })[0], 'sent');
+  assert.deepEqual(of({ warns, mark: mark('uncertain') }), ['sent', 'take', 'No reply']);
+  assert.deepEqual(of({ warns, mark: mark('refused') }), ['sent', 'take', 'Not sent']);
+  assert.deepEqual(of({ warns, mark: mark('sending') }), ['sending', null, 'Sending']);
+  assert.deepEqual(of({ warns, owed: true }), ['owed', 'out', 'Out owed']);
+});

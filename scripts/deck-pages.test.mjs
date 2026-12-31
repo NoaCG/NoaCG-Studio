@@ -144,3 +144,11 @@ test('a graphic with such a name keeps its own presses', () => {
   assert.equal(isDeckPress({ target: 'page:other' }, deck, deck), false);
   assert.equal(isDeckPress({ target: 'page:p1' }, NO_DECK, deck), true, 'removed since the key was drawn');
 });
+
+test('a warning of a device is on its key, and its changing words are not', () => {
+  const says = (over) => button(deckPages([{ id: 'p', name: '', groups: [{ id: 'g', name: '', size: 'N', buttons: [{ id: 'b', kind: 'cue', target: 'L' }] }] }], {
+    facts: () => ({ kind: 'device', cueId: 'L', name: 'Wide', target: 'L', owed: false, refused: null, ...over }), quick: () => undefined, list: () => LIST, live: true,
+  }), 'b').word;
+  assert.equal(says({ warns: { word: 'Renamed', title: 'Now “Tight”.' } }), 'Renamed');
+  assert.equal(says({ shows: '00:12' }), undefined);
+});

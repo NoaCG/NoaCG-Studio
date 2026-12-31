@@ -10,6 +10,7 @@ import { readCompanionPage, type PlayoutSettings } from '../../control/playoutLi
 import type { CompanionButtonWire, CompanionPageWire } from '../../control/playoutProtocol';
 import { companionControlOf } from '../../control/companionSend';
 import { useDeferredEdits } from './useDeferredEdits';
+import CompanionGrid from './CompanionGrid';
 import InfoTip from './InfoTip';
 import { practised } from '../../model/practicePage';
 
@@ -142,27 +143,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
         </label>
       </div>
 
-      <div className="pd-companion-pages" data-held-runs="">
-        <button type="button" aria-label="Previous page" disabled={shown <= 1} onClick={() => setShown(shown - 1)} data-testid="companion-previous">‹</button>
-        <span data-testid="companion-page">{shown}{page ? ` · ${page.name}` : ''}</span>
-        <button type="button" aria-label="Next page" disabled={!page || page.last} onClick={() => setShown(shown + 1)} data-testid="companion-next">›</button>
-      </div>
-      {page && (
-        <div className="pd-companion-grid" role="group" aria-label={`Buttons on page ${page.name}`} style={{ gridTemplateColumns: `repeat(${page.columns}, minmax(0, 72px))` }} data-testid="companion-grid">
-          {Array.from({ length: page.rows * page.columns }, (_, i) => {
-            const row = Math.floor(i / page.columns);
-            const column = i % page.columns;
-            const b = page.buttons.find((x) => x.row === row && x.column === column);
-            if (!b) return <span key={i} className="pd-companion-empty" />;
-            const name = b.text || `Button without text, row ${row}, column ${column}`;
-            return (
-              <button key={i} type="button" className="pd-companion-button" aria-pressed={picked(b)} aria-label={name} title={name} onClick={() => pick(b, page.name)} data-testid={`companion-button-${row}-${column}`}>
-                {b.image ? <img src={b.image} alt="" draggable={false} /> : <span>{b.text || '·'}</span>}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <CompanionGrid shown={shown} page={page} picked={picked} onPage={setShown} onPick={pick} />
       {page?.pictures === 'setting' && (
         <p className="hint" data-testid="companion-pictures">
           To see pictures here, turn on “Enable Button Subscriptions API” in Companion under Settings, Satellite. It also lets other programs on your network press any button.

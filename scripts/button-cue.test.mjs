@@ -47,7 +47,7 @@ const id = () => `n${++n}`;
 const now = () => m.loadShows().find((s) => s.id === show.id);
 const edit = (change) => { const next = structuredClone(now()); change(next); m.upsertShow(next); };
 const points = (ids) => (pages) => ids.reduce((list, target) => list && m.addButton(list[0].groups[0].id, { kind: 'cue', target }, id())(list), pages);
-const make = (what = { kind: 'control', ...m.newControl.http() }) => m.makeCueButtons(show.id, what, points);
+const make = (what = { kind: 'controls', cues: [m.newControl.http()] }) => m.makeCueButtons(show.id, what, points);
 const order = () => now().cues.map((c) => `${c.label}${c.folderId ? `@${c.folderId}` : ''}${c.onlyPressed ? '*' : ''}`);
 const buttons = () => (now().dashboardPages ?? []).flatMap((p) => p.groups.flatMap((g) => g.buttons.map((b) => b.target)));
 const back = (step, held = nothing) => m.takeBackDashboard(show.id, step, held);
@@ -70,6 +70,19 @@ test('one press: the cue, marked and in the folder, and its button', () => {
   assert.deepEqual(order(), ['Name', 'HTTP cue@buttons*', 'Name@buttons*']);
 });
 
+test('several buttons of Companion: a cue each, with its own place, and one step to undo', () => {
+  const { label, control } = m.newControl.companion();
+  const at = (name, column) => ({ label: name, control: { ...control, page: 2, column, name, pageName: 'Light' } });
+  const { step, error } = make({ kind: 'controls', cues: [at('Red', 3), at('Blue', 1)] });
+  assert.equal(error, null);
+  assert.equal(label, 'Companion cue');
+  assert.deepEqual(order(), ['Name', 'Red@buttons*', 'Blue@buttons*']);
+  assert.deepEqual(now().cues.slice(1).map((c) => c.control.column), [3, 1]);
+  assert.equal(buttons().length, 2);
+  back(step);
+  assert.deepEqual([order(), buttons()], [['Name'], []]);
+});
+
 test('several picked at once: a cue and a button each, in their order, and one step to undo', () => {
   const { step } = make({ kind: 'items', items: [clip('a'), clip('b')] });
   assert.deepEqual(order(), ['Name', 'a@buttons*', 'b@buttons*']);
@@ -83,7 +96,7 @@ test('several picked at once: a cue and a button each, in their order, and one s
 test('refused, nothing of it is there', () => {
   const before = JSON.stringify(now());
   // The group was removed on another screen.
-  assert.equal(m.makeCueButtons(show.id, { kind: 'control', ...m.newControl.http() }, () => () => null).error, m.DASHBOARD_CHANGED);
+  assert.equal(m.makeCueButtons(show.id, { kind: 'controls', cues: [m.newControl.http()] }, () => () => null).error, m.DASHBOARD_CHANGED);
   assert.equal(JSON.stringify(now()), before);
   assert.equal(make({ kind: 'graphic', sourceId: 'gone' }).error, 'This graphic was removed.');
   assert.equal(JSON.stringify(now()), before);
@@ -112,7 +125,7 @@ test('a folder that plays through and cannot hold it leaves the cue loose, at th
 });
 
 test('Undo takes the typed cue, Redo brings it back as it was typed, message and all', () => {
-  const { step } = make({ kind: 'control', ...m.newControl.midi() });
+  const { step } = make({ kind: 'controls', cues: [m.newControl.midi()] });
   const [cue] = step.made.cues;
   edit((s) => { s.folders[0].name = 'Lights'; });
   m.updateShowCueChecked(show.id, cue, { label: 'Blackout' });

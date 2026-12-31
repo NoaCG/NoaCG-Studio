@@ -1,12 +1,14 @@
 import { useRef, useState, type RefObject } from 'react';
 import { loadShows, newControl, type Show } from '../../model/shows';
+import type { CompanionControlV1 } from '../../model/controlCue';
 import type { NewCue } from '../../model/buttonCue';
 import type { GraphicDoc } from '../../model/library';
 import { practised } from '../../model/practicePage';
 import { obsSetUp } from '../../control/obsCues';
 import { ografSetUp } from '../../control/ografCues';
-import { playoutConfigured, vmixPairing, type PlayoutSettings } from '../../control/playoutLink';
+import { bridgePaired, playoutConfigured, vmixPairing, type PlayoutSettings } from '../../control/playoutLink';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
+import CompanionPicker from './CompanionPicker';
 import { obsItems, serverItems } from './pickedItems';
 
 /** What the page knows of the studio's servers, as the rundown's own + Add asks it. */
@@ -27,7 +29,7 @@ const DEVICES = [
   ['obsScene', 'OBS scene change', 'Changes the scene in OBS on Take, with a stinger or another transition you have in OBS.'],
 ] as const;
 
-type Picker = 'server' | 'audio' | 'obs' | 'ograf';
+type Picker = 'companion' | 'server' | 'audio' | 'obs' | 'ograf';
 
 /**
  * WHAT A NEW BUTTON CAN BE OF (docs/work-specs/dashboard-pages/new-button-rules.md N1): the entries of the rundown's + Add
@@ -48,7 +50,9 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
   const at = useRef<HTMLButtonElement | null>(null);
   const press = (of: Picker) => (e: { currentTarget: HTMLButtonElement }) => { at.current = e.currentTarget; setOpen((now) => (now === of ? null : of)); };
   const real = practised === null, caspar = playoutConfigured(settings);
+  const companion = real && bridgePaired(settings);
   const pickers: { id: Picker; label: string; help?: string; off?: boolean }[] = [
+    ...(companion ? [{ id: 'companion' as const, label: 'From Companion…', help: 'Buttons of Bitfocus Companion, for a mixer, camera or router.' }] : []),
     ...(real && casparOn ? [
       { id: 'server' as const, label: 'CasparCG files…', help: caspar ? undefined : 'Set up NoaCG Bridge in Playout settings.', off: !caspar },
       { id: 'audio' as const, label: 'Audio / effect…', help: 'A sound-only cue on its own audio layer.', off: !caspar },
@@ -58,7 +62,7 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
   ];
   const has = (name: string) => name.toLowerCase().includes(words);
   const graphics = show.graphics.filter((g) => has(g.name));
-  const devices = DEVICES.filter(([, label]) => has(label));
+  const devices = DEVICES.filter(([of, label]) => has(label) && !(companion && of === 'companion'));
   const shown = pickers.filter((p) => has(p.label));
   const row = (key: string, label: string, onClick: (e: { currentTarget: HTMLButtonElement }) => void, more?: { help?: string; off?: boolean }) => (
     <button key={key} type="button" disabled={disabled || more?.off} title={more?.help} onClick={onClick} data-testid={`new-button-${key}`}>
@@ -66,12 +70,13 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
       <em aria-hidden="true">+</em>
     </button>
   );
+  const saved = () => loadShows().find((s) => s.id === show.id);
   const picked = async (make: NewCue) => (await onMake(make)) === null;
   const common = { triggerRef: at as RefObject<HTMLElement | null>, onClose: () => setOpen(null) };
   return (
     <div className="pd-side-new">
     <div className="pd-side-list" data-testid="new-button-list">
-      {devices.map(([of, label, help]) => row(of, label, () => void onMake({ kind: 'control', ...newControl[of](loadShows().find((s) => s.id === show.id)) }), { help }))}
+      {devices.map(([of, label, help]) => row(of, label, () => void onMake({ kind: 'controls', cues: [newControl[of](saved())] }), { help }))}
       {shown.map((p) => row(p.id, p.label, press(p.id), p))}
       {graphics.length > 0 && (
         <div className="pd-side-graphic" role="group" aria-label="Graphics">
@@ -86,6 +91,7 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
       )}
       {graphics.length + shown.length + devices.length === 0 && <p>Nothing matches.</p>}
     </div>
+      {open === 'companion' && <CompanionPicker {...common} settings={settings} address={(newControl.companion(saved()).control as CompanionControlV1).address} onAdd={(cues) => picked({ kind: 'controls', cues })} />}
       {(open === 'server' || open === 'audio') && <PlayoutItemPicker
         key={vmixOn ? JSON.stringify([vmixPairing(settings), servers.vmixMediaRev]) : open}
         open
@@ -99,7 +105,7 @@ export default function NewButtonPart({ show, words, servers, disabled, onMake }
       {open === 'ograf' && <OgrafPicker
         open
         {...common}
-        itemsNow={() => loadShows().find((s) => s.id === show.id)?.playoutItems ?? []}
+        itemsNow={() => saved()?.playoutItems ?? []}
         onAdd={(graphic) => onMake({ kind: 'ograf', graphic })}
       />}
     </div>

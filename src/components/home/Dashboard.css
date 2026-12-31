@@ -67,6 +67,7 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key:is(.is-sending, .is-checking) > i { color: #cfd8e6; }
 .pd-key.is-gone { color: #a3adbd; }
 .pd-key:is(.is-owed, .is-missed), .pd-key:is(.is-owed, .is-missed):hover { background: #181d27; border-color: #cfd8e6; }
+.pd-key.warns > i { color: var(--amber); }
 .pd-key.said > i { text-decoration: underline; text-underline-offset: 2px; }
 .pd-key:is(.is-off, .is-sent).said { border-color: #cfd8e6; }
 /* A graphic's own controls (quick-rules.md). A figure stands between its two halves, each a whole press wide. */
