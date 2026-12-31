@@ -1882,6 +1882,7 @@
 
 /* The Browse step — the faceted template storefront (TEMPLATE_TAXONOMY_PROPOSAL §12). */
 .wz-browse-search {
+  text-overflow: ellipsis;
   width: 100%;
   padding: 10px 14px;
   border-radius: 8px;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { COMMAND } from '../../app/commandKey';
 import { FieldControl } from '../fields/FieldControl';
 import type { SpxTemplate } from '../../model/types';
 import type { EditorOperation } from './operations';
@@ -69,7 +70,7 @@ export default function AnimationNumber({ label, value, commit, session, build, 
     return () => { window.removeEventListener('keydown', escape, true); window.removeEventListener('blur', leave); document.removeEventListener('visibilitychange', hide); cancel(); };
   }, [cancel]);
   useEffect(() => { const g = scrub.current; if (g) { try { current(g); } catch { cancel(); } } });
-  return <label className={'ef-number' + (build ? ' ef-scrubbable' : '')} title={build ? 'Drag horizontally · Shift: 10× · Ctrl/Cmd: 0.1× · Escape: cancel' : undefined}
+  return <label className={'ef-number' + (build ? ' ef-scrubbable' : '')} title={build ? `Drag horizontally · Shift: 10× · ${COMMAND.replace('+', '')}: 0.1× · Escape: cancel` : undefined}
     onPointerDown={event => {
       if (!build || !previewTemplate || event.button !== 0 || event.pointerType === 'touch' || draft !== null || scrub.current) return;
       const node = event.currentTarget;

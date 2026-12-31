@@ -210,7 +210,7 @@ for (const pre of Array.from(document.querySelectorAll<HTMLPreElement>('.doc-bod
   button.addEventListener('click', () => {
     void copyText(pre.innerText).then((ok) => {
       window.clearTimeout(timer);
-      button.textContent = ok ? 'Copied' : 'Press Ctrl+C';
+      button.textContent = ok ? 'Copied' : 'Press Ctrl+C or ⌘C';
       button.classList.toggle('is-done', ok);
       timer = window.setTimeout(() => {
         button.textContent = 'Copy';
