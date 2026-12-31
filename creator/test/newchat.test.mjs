@@ -384,8 +384,10 @@ test('an agent new to the chat hears what is there, and a new graphic takes over
   await bench.send('Another', [], false, { fresh: true });
   assert.match(heard().at(-1), /The person chose a new look/);
   assert.doesNotMatch(heard().at(-1), /take over its/);
+  await bench.setStyle({ strength: 'Over the top' });
   await bench.send('Another', [], false, { fresh: true, like: 'strap' });
   assert.match(heard().at(-1), /look like the one in "strap"\. Look at that one first/);
+  assert.match(heard().at(-1), /a graphic that the new one should be like[^]*OVER THE TOP[^]*style counts only as far as it fits that graphic/);
   assert.equal((await view()).entries.findLast(({ type }) => type === 'person').like, 'strap');
   await bench.pickAgent('two');
   await bench.send('Hello');
