@@ -79,13 +79,16 @@ export interface DeviceFacts extends CommonFacts {
   mark?: OscMark;
 }
 
+/** Of a cue's own button. */
+export type CueFacts = GraphicFacts | ServerFacts | DeviceFacts;
+
 /** A folder that plays as one: Play through or All together. */
 export interface FolderFacts extends CommonFacts {
   kind: 'folder';
   /** What its row says of it; absent for one with no cues. */
   air?: FolderAir;
   /** Its cues, as their own buttons have them. */
-  members: readonly Exclude<ButtonFacts, FolderFacts>[];
+  members: readonly CueFacts[];
   /** Its own Take is still being sent (./folderPlayout.ts `running`). */
   running: boolean;
   /** It owes a device its Out message (`owesOut`); `outs`: such a message is on its way. */
@@ -95,8 +98,14 @@ export interface FolderFacts extends CommonFacts {
   missed: boolean;
 }
 
+/** A button of a kind that a newer version made: this one cannot say what it points at, and sends nothing for it. */
+export interface NewerFacts extends CommonFacts {
+  kind: 'newer';
+  target: null;
+}
+
 /** What the page knows of one button now. */
-export type ButtonFacts = GraphicFacts | ServerFacts | DeviceFacts | FolderFacts;
+export type ButtonFacts = GraphicFacts | ServerFacts | DeviceFacts | FolderFacts | NewerFacts;
 
 export interface ButtonState {
   /** What a press would do now. */
@@ -116,6 +125,7 @@ export interface ButtonState {
 
 export const STILL_READING = 'Still reading what is on air. All out works now.';
 export const MESSAGE_OUT = 'Its message is still being sent.';
+export const NEWER_BUTTON = 'Reload the page to use this button';
 
 /** Whether the cue is up as the page last heard it, whatever its own presses asked since; null when it is gone. */
 export const heardOn = (f: ButtonFacts): boolean | null =>
@@ -129,7 +139,7 @@ const says = (member: PinMember) => pinState({ gone: null, live: false }, [membe
 export function buttonState(f: ButtonFacts): ButtonState {
   const state: Say = (offer, look, word) =>
     ({ offer, look, word, refused: offer === 'take' ? f.refused : null, own: look === 'off' || look === 'sent' });
-  if (f.target === null) return state(null, 'gone', f.kind === 'folder' ? FOLDER_GONE : CUE_GONE);
+  if (f.target === null) return state(null, 'gone', f.kind === 'newer' ? NEWER_BUTTON : f.kind === 'folder' ? FOLDER_GONE : CUE_GONE);
   return f.kind === 'folder' ? folderState(f, state) : f.kind === 'graphic' ? graphicState(f, state) : f.kind === 'server' ? serverState(f, state) : { ...deviceState(f, state), sends: true };
 }
 

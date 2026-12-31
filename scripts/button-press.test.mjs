@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { BUTTON_COLORS, MESSAGE_OUT, STILL_READING, buttonState, createButtonPresses, ownColor } = await import('../src/control/buttonPress.ts');
+const { BUTTON_COLORS, MESSAGE_OUT, STILL_READING, buttonState, createButtonPresses, heardOn, ownColor } = await import('../src/control/buttonPress.ts');
 const { createDockPresses, dockRow, REFUSED_SHOW_MS, UNCONFIRMED_MS } = await import('../src/control/dockPress.ts');
 const { createTakesOut } = await import('../src/control/takesOut.ts');
 const { createMarkerSender } = await import('../src/control/markerSender.ts');
@@ -783,6 +783,20 @@ test('a press on a folder sends one folder Take or Out, holds its cues, and a do
   await click();
   assert.equal(notes.at(-1), 'This folder was removed.');
   assert.equal(sent.length, 2);
+});
+
+test('a button of a kind that a newer version made is grey, says to reload, and sends nothing', async () => {
+  const newer = { kind: 'newer', cueId: 'g1', name: 'This button', target: null, refused: null };
+  assert.deepEqual(buttonState(newer), { offer: null, look: 'gone', word: 'Reload the page to use this button', refused: null, own: false });
+  assert.equal(heardOn(newer), null);
+  const notes = [];
+  const dock = createDockPresses({ now: () => 0, setTimeout: () => 0, clearTimeout: () => {} });
+  const presses = createButtonPresses({ now: () => 5000, facts: () => newer, dock, ask: () => assert.fail('asked'), send: () => assert.fail('sent'), note: (text) => notes.push(text) });
+  presses.drew([['g1', null]]);
+  presses.down('b', 'g1', 5000);
+  presses.up('b');
+  await tick();
+  assert.deepEqual(notes, ['Reload the page to use this button.']);
 });
 
 // ── A random walk ───────────────────────────────────────────────────────────────────────────────

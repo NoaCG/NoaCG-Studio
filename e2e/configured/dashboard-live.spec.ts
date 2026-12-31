@@ -48,7 +48,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
-  await page.goto('/app?dashboard#/new');
+  await page.goto('/app#/new');
   await page.reload();
   await page.locator('[data-entry="template"]').click();
   await page.locator('[data-build-mode="kit"]').click();
@@ -68,7 +68,7 @@ test('a button on air follows both computers and the output, waits for the log a
     // A folder that plays as one, its second graphic eight seconds behind the first.
     const pair = ['Commentators', 'Score and clock'].map((label) => m.loadShows().find((s) => s.id === id)!.cues!.find((cue) => cue.label === label)!.id);
     const made = m.addFolderFromSelection(id, pair, 'Welcome');
-    const error = m.setFolderMode(id, made.folderId!, 'together').error ?? m.setCueDelay(id, pair[1], 8_000).error;
+    const error = m.setFolderMode(id, made.folderId!, 'together').error ?? m.setCueDelay(id, pair[1], 8_000).error ?? m.setDashboard(id, true).error;
     if (error) throw new Error(error);
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
@@ -103,7 +103,9 @@ test('a button on air follows both computers and the output, waits for the log a
   const other = await there.newPage();
   await signIn(other);
   await other.goto(page.url());
-  await other.getByTestId('view-dashboard').click({ timeout: 60_000 });
+  // Added on one computer, it is there on the other, which starts on the rundown (AC-12).
+  await expect(other.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+  await other.getByTestId('view-dashboard').click();
   await expect(other.getByTestId('dashboard-button')).toHaveCount(buttons, { timeout: 30_000 });
   await looks(other, 'Table 1', 'air', 30_000);
   await button(other, 'Table 2').click();
@@ -256,5 +258,34 @@ test('a button on air follows both computers and the output, waits for the log a
   await looks(other, 'Score and clock', 'air');
   await button(page, 'Welcome').click();
   for (const name of ['Welcome', 'Commentators', 'Score and clock']) await looks(other, name, 'off');
+
+  // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
+  const setup = async (press: string) => {
+    await page.getByTestId('production-setup').click();
+    await expect(page.getByTestId('setup-dashboard')).toHaveText(new RegExp(press));
+    await page.getByTestId('setup-dashboard').click();
+  };
+  await button(other, 'Table 1').click();
+  await looks(other, 'Table 1', 'air');
+  sent = 0;
+  await setup('Turn off the dashboard');
+  await expect(page.getByTestId('dashboard')).toHaveCount(0);
+  await expect(page.getByTestId('view-dashboard')).toHaveCount(0);
+  // One account's other computer reads what changed when somebody comes back to its window, at most every 30 s.
+  const comesBack = async (seen: () => Promise<void>) => expect(async () => {
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await seen();
+  }).toPass({ timeout: 80_000 });
+  await comesBack(() => expect(other.getByTestId('production-note')).toContainText('turned off on another screen', { timeout: 4_000 }));
+  await button(other, 'Table 1').click();
+  await looks(other, 'Table 1', 'off');
+  await other.getByTestId('view-rundown').click();
+  await expect(other.getByTestId('view-dashboard')).toHaveCount(0);
+  // Added again, the switch comes to the page that is open there, still on the rundown.
+  await setup('Add a dashboard');
+  await comesBack(() => expect(other.getByTestId('view-rundown')).toHaveAttribute('aria-pressed', 'true', { timeout: 4_000 }));
+  await other.getByTestId('view-dashboard').click();
+  await expect(other.getByTestId('dashboard-button')).toHaveCount(buttons);
+  expect(sent, 'neither press sends anything').toBe(0);
   await there.close();
 });

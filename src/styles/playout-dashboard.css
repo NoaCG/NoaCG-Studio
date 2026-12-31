@@ -3109,7 +3109,7 @@ span.pd-mv-name { cursor: default; }
      two in sync) beside the name with the ⋯ menu at its end, then the action buttons on a
      full-width line of their own. One row crushed the name to two letters: the two labelled
      buttons cost more width than a 390px viewport has left beside a thumbnail. 44px touch
-     targets, so open-app → tap "Open dashboard" is a real two-tap path to a control surface. */
+     targets, so open-app → tap "Open production" is a real two-tap path to a control surface. */
   .lib-row {
     grid-template-columns: 96px minmax(0, 1fr) max-content;
     grid-template-areas: 'thumb info menu' 'actions actions actions';

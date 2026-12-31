@@ -686,6 +686,9 @@ export interface Show {
    *  ./dashboardPages.ts). A member of its own and not of `profile`, which an older open tab rewrites
    *  without what it does not know. ADDITIVE OPTIONAL, not published; absent = no page made. */
   dashboardPages?: DashboardPage[];
+  /** Somebody added the dashboard to this production from the Setup menu (dashboard-pages phase 3). Absent: nothing
+   *  on the page names it. Turning it off keeps `dashboardPages`. */
+  dashboard?: true;
   /** Where messages go: the pool graphic id the operator chose in Messages, remembered so the
    *  next "Prepare cue on <graphic>" names it. Never guessed (control/messageStaging.ts).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */
@@ -1388,6 +1391,15 @@ export function editDashboardPages(showId: string, edit: PagesEdit): { shows: Sh
     return true;
   });
   return { shows, error, step: error ? null : step };
+}
+/** Add the dashboard to a production, or turn it off for everybody. Its pages stay either way. */
+export function setDashboard(showId: string, on: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (!!show.dashboard === on) return false;
+    if (on) show.dashboard = true;
+    else delete show.dashboard;
+    return true;
+  });
 }
 export const DASHBOARD_CHANGED = 'The dashboard changed on another screen. Nothing was changed.';
 

@@ -596,7 +596,7 @@ export default function ProductionsSection({
       data-team={team?.id}
     >
       <div className="prod-card-head">
-        {/* The NAME is the card's own door — reaching for "Open dashboard" for every
+        {/* The NAME is the card's own door — reaching for "Open production" for every
             open was an acceptance-round papercut. */}
         {renaming === r.id ? (
           <input
@@ -723,7 +723,7 @@ export default function ProductionsSection({
 
       <div className="prod-card-actions">
         <button className="primary" onClick={() => onOpen(r)} data-testid="open-production">
-          Open dashboard
+          Open production
         </button>
         {r.outputSlug && (
           <button
