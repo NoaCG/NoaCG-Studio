@@ -1346,6 +1346,23 @@ function timelineFunctionNames(template: SpxTemplate): string[] {
     .sort();
 }
 
+/** The functions a host calls on every graphic, by the names its script gives them. */
+const LIFECYCLE = ['play', 'stop', 'update', 'next'] as const;
+
+/**
+ * Whether `graphic.mjs` has to look the lifecycle functions up on the graphic's own window,
+ * because the script assigns one there (`window.play = function () { ... }`) or declares one
+ * nowhere this can see. On a page the bare name finds such a function. Inside `initTemplate` it
+ * finds only a declaration, so the graphic answered load() with "play is not defined" (issue
+ * #5279). All four together: one declared inside a function of its own reads as declared here and
+ * is out of reach there. One that `initTemplate` can reach shadows the look-up, as it always did.
+ */
+function lifecycleOnWindow(js: string): boolean {
+  return LIFECYCLE.some((name) =>
+    new RegExp(`\\bwindow\\s*(?:\\.\\s*${name}|\\[\\s*['"]${name}['"]\\s*\\])\\s*=(?!=)`).test(js) ||
+    !new RegExp(`\\b(?:function\\s+${name}\\s*\\(|(?:var|let|const)\\s+${name}\\b)`).test(js));
+}
+
 /** graphic.mjs: a readable Web Component wrapping the template's own runtime. */
 function graphicModule(template: SpxTemplate, lib: OgrafLibPaths = DEFAULT_LIB, appearance?: AppliedAppearance): string {
   const baked = appearance && !isIdentity(appearance) ? appearance : undefined;
@@ -1353,6 +1370,7 @@ function graphicModule(template: SpxTemplate, lib: OgrafLibPaths = DEFAULT_LIB, 
   const stepCount = ografStepCount(template);
   const machine = parseAnimData(template.js)?.machine;
   const timelineNames = timelineFunctionNames(template);
+  const onWindow: readonly string[] = lifecycleOnWindow(template.js) ? LIFECYCLE : [];
   const offStates = offStatesOf(template);
   // The main group's walk + id and the manifest's custom-action ids: what customAction()
   // accepts, and how the wrapper re-derives its step pointer after an event moved the
@@ -1579,7 +1597,7 @@ const OUT_MS = ${timedOutMs(template)};${liveTiming ? '' : `\nconst ENTRANCE_MS 
 // machine. All empty when this graphic has no state machine.
 const CUSTOM_ACTION_IDS = ${JSON.stringify(actionIds)};
 // The functions this graphic's timeline fires by name (see scopedWindow below).
-const TIMELINE_FUNCTIONS = ${JSON.stringify(timelineNames)};
+const TIMELINE_FUNCTIONS = ${JSON.stringify([...new Set([...timelineNames, ...onWindow])])};
 const MAIN_GROUP_ID = ${JSON.stringify(mainGroupId)};
 const MAIN_PATH = ${JSON.stringify(mainPath)};
 
@@ -1924,7 +1942,15 @@ function initTemplate(document, window, gsap, {
   setTimeout, setInterval, clearTimeout, clearInterval, requestAnimationFrame, cancelAnimationFrame,
   addEventListener, removeEventListener, ResizeObserver, MutationObserver, IntersectionObserver,
 }) {
-  window.noacgResolveSound = packageUrl;
+  window.noacgResolveSound = packageUrl;${onWindow.length ? `
+  // The script puts these on window, where a page's bare name finds them. Here it finds these.
+  const noacgAssigned = (name) => {
+    if (typeof window[name] === 'function') return window[name];
+    if (name === 'next') return () => false; // a graphic of one step needs none
+    throw new ReferenceError(name + ' is not defined');
+  };
+${onWindow.map((name) => `  function ${name}() { return noacgAssigned('${name}').apply(this, arguments); }`).join('\n')}
+  const noacgStandIns = new Set([${onWindow.join(', ')}]);` : ''}
   return (function () {
 ${template.js.replace(/^/gm, '  ')}
 
@@ -1941,7 +1967,7 @@ ${template.js.replace(/^/gm, '  ')}
 ${
   timelineNames.length
     ? timelineNames
-        .map((name) => `  window.${name} = (typeof ${name} === 'function') ? ${name} : window.${name};`)
+        .map((name) => `  window.${name} = (typeof ${name} === 'function'${onWindow.includes(name) ? ` && !noacgStandIns.has(${name})` : ''}) ? ${name} : window.${name};`)
         .join('\n')
     : '  // (this graphic\'s timeline names no function)'
 }

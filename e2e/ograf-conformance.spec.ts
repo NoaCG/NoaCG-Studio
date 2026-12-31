@@ -1261,6 +1261,69 @@ test("a mounted Graphic's timeline calls still fire — an operator action PAINT
   expect(result.after, 'select answered 200 and marked no answer row — the timeline call never fired').toBe(1);
 });
 
+test('a graphic that assigns its lifecycle to window plays like one that declares it (#5279)', async ({ page }) => {
+  // The ready-made soccer, ice hockey, StarCraft, Counter-Strike, Splatoon and boxing graphics are
+  // written this way. On a page `window.play = ...` is what a bare `play` finds; in the module it
+  // was not, so load() answered 500 and nothing was drawn.
+  await page.goto('/app');
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const packages = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const base = variantById('lt01')!.create({} as never);
+    // The entrance fires `update` by name too, which must reach the assigned one, not itself.
+    const data = parseAnimData(base.js)!;
+    data.steps[0].calls = [{ time: 0.05, call: 'update' }];
+    const scripts = {
+      assigned: spliceAnimData(base.js, data)!.replace(/^function (update|play|stop|next)\(/gm, 'window.$1 = function ('),
+      wrapped: `(function () {\n${base.js}\nwindow.play = play; window['stop'] = stop; window.update = update;\n})();`,
+      declared: base.js,
+    };
+    return Promise.all(Object.entries(scripts).map(async ([name, js]) =>
+      [name, await (await buildGraphicPackage({ ...base, name, js })).generateAsync({ type: 'base64' })] as const));
+  });
+  const beats: Record<string, unknown> = {};
+  for (const [name, zip] of packages) {
+    const origin = `http://ograf-${name}.local`;
+    await serve(page, await JSZip.loadAsync(zip, { base64: true }), origin, name);
+    beats[name] = await page.evaluate(async ({ origin, name }) => {
+      type Answer = Promise<{ statusCode: number; statusMessage?: string }>;
+      const mod = await import(`${origin}/graphic.mjs`);
+      customElements.define(`ograf-${name}`, mod.default);
+      const el = document.createElement(`ograf-${name}`) as HTMLElement & Record<'load' | 'playAction' | 'updateAction' | 'stopAction' | 'dispose', (p: unknown) => Answer>;
+      document.body.appendChild(el);
+      const text = () => graphicBody(el).querySelector('#f0')!;
+      const drawn = () => {
+        for (let at: Element | null = text(); at; at = at.parentElement) if (getComputedStyle(at).visibility === 'hidden' || Number(getComputedStyle(at).opacity) < 0.99) return false;
+        return true;
+      };
+      const settled = async (wanted: boolean) => { for (let n = 0; n < 200 && drawn() !== wanted; n++) await new Promise((r) => setTimeout(r, 25)); return drawn(); };
+      const load = await el.load({ renderType: 'realtime', data: { f0: 'Loaded Name' } });
+      if (load.statusCode !== 200) return { load };
+      const play = await el.playAction({});
+      const on = await settled(true);
+      const update = await el.updateAction({ data: { f0: 'Typed Name' } });
+      const shows = text().textContent;
+      // One step, so this Continue is past the end and takes it off.
+      const past = await el.playAction({});
+      const off = await settled(false);
+      await el.playAction({});
+      const again = await settled(true);
+      const stop = await el.stopAction({});
+      const gone = await settled(false);
+      await el.dispose({});
+      el.remove();
+      return { load, play, on, update, shows, past: past.statusCode, off, again, stop: stop.statusCode, gone };
+    }, { origin, name });
+  }
+  expect(beats.declared).toMatchObject({ load: { statusCode: 200 }, on: true, shows: 'Typed Name', off: false, again: true, gone: false });
+  expect(beats.assigned).toEqual(beats.declared);
+  expect(beats.wrapped).toEqual(beats.declared);
+  expect(errors).toEqual([]);
+});
+
 test('dispose() stops everything the graphic started, so no step call fires into a graphic that is gone', async ({ page }) => {
   // Killing the tweens of its own elements left the TIMELINES running: a step's calls fired after
   // dispose(), into a graphic whose elements were gone, and threw on the lookup.
