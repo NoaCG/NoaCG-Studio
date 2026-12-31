@@ -1708,3 +1708,19 @@ test('#2933: a practice page compares and records the texts the store holds, not
   assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), { ...fieldsOf(RECOVERED), label: 'Typed' });
   stop();
 });
+
+test('what is typed is stored only once the save before is answered, which a flush alone does not say', async () => {
+  const h = harness();
+  type(h, OPENER, 'f0', 'Bo');
+  void h.draft.flush();
+  assert.equal(await h.draft.flush(), true, 'nothing left to hand over');
+  let stored = false;
+  void h.draft.stored('c1').then(() => { stored = true; });
+  await h.draft.stored('c2');
+  await settle();
+  assert.equal(stored, false);
+  h.records.set('c1', { ...OPENER, values: { ...OPENER.values, f0: 'Bo' } });
+  h.writes[0].answer(true);
+  await settle();
+  assert.equal(stored, true);
+});

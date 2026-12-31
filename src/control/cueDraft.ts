@@ -160,6 +160,9 @@ export interface CueDraft {
   edit: (cue: CueRecord, patch: CueEdit) => void;
   /** Save now if a save is owed; answers whether the record holds the draft (true if nothing was owed). */
   flush: () => Promise<boolean>;
+  /** Resolves once nothing typed in `cueId` is still on its way to its record: `flush` answers for what
+   *  it hands over itself, not for a save before it. It may never, when that save fails: the caller limits it. */
+  stored: (cueId: string) => Promise<void>;
   /** Drop the draft unsaved. */
   cancel: () => void;
   /** The editor now shows `cueId` (or no cue). When that changed and the draft is another cue's,
@@ -472,6 +475,22 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     return answer;
   };
 
+  const stored = (cueId: string): Promise<void> => {
+    const done = () => {
+      const d = part.get();
+      const cue = d?.cueId === cueId ? io.record(cueId) : undefined;
+      return !d || d.cueId !== cueId || !cue || holds(cue, savedOf(d));
+    };
+    return new Promise((resolve) => {
+      if (done()) return resolve();
+      const stop = part.subscribe(() => {
+        if (!done()) return;
+        stop();
+        resolve();
+      });
+    });
+  };
+
   /** Save synchronously what is owed: pausing and teardown cannot await a microtask. The draft
    *  stays; no history survives this boundary. When the page may be gone (`hiding`), a save still
    *  out through the history is owed too: the history would write it only after the page is gone. */
@@ -601,6 +620,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       }, overdue ? FLUSH_DELAY_MS : FLUSH_LATEST_MS);
     },
     flush,
+    stored,
     // Nothing is owed without a draft, and the next edit owes its own.
     cancel: () => {
       stopTimers();
