@@ -327,5 +327,21 @@ test('a Basics tile leaves what is on air and the cue chosen for the next Take a
   await page.getByTestId('rundown-add').click();
   await page.getByTestId('basics-name').click();
   await expect(rows).toHaveCount(4);
+  await expect(rows.nth(3)).toHaveClass(/selected/);
   expect(await stored()).toHaveLength(2);
+
+  // The tile's own graphic on air: another press changes nothing of it, not even in the Program monitor.
+  await page.getByTestId('cue-field-f0').fill('Nora Test');
+  await page.getByTestId('verb-take').click();
+  await expect(rows.nth(3)).toHaveClass(/up-here|on-air/);
+  const basics = page.frameLocator('[data-testid="program-stage"] iframe[title="Name 2"]').locator('#f0');
+  await expect(basics).toHaveText('Nora Test');
+  await basics.evaluate((el) => { (el.ownerDocument.defaultView as unknown as { stayed: boolean }).stayed = true; });
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('basics-name').click();
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(4)).toHaveClass(/selected/);
+  await expect(rows.nth(3)).toHaveClass(/up-here|on-air/);
+  await expect(basics).toHaveText('Nora Test');
+  expect(await basics.evaluate((el) => (el.ownerDocument.defaultView as unknown as { stayed?: boolean }).stayed), 'the graphic on air was loaded again').toBe(true);
 });

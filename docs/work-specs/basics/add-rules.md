@@ -28,7 +28,7 @@ which the next press handles by taking the first, and a team's merge may move on
 
 The new cue goes where `addShowCue` puts one: into the folder that is open for new cues, refused with the
 same words when that folder may not take it, else at the end. It is selected, unless the press had to wait for
-the graphic and another cue was chosen meanwhile: the next Take stays that one's. Nothing is sent
+the graphic and another cue or folder was chosen meanwhile: the next Take stays that one's. Nothing is sent
 to the output, and the selected cue is not taken.
 
 ## A3. No name stands for a Basics graphic, or for one of the user's
@@ -55,7 +55,11 @@ already in the show needs no file, so its next cue works with no connection.
 
 ## A5. What stays as it is
 
-What is on air; the preview, except for the new selection; the rundown's order; the entries of the menu and
+What is on air, on every output: an output prepares the new graphic beside the ones it shows. The production
+page's own Program monitor loads its graphics again when a show gets one more, as it does for "Graphic from
+library...", so the first press of a tile redraws it; the next presses do not.
+
+Also the same: the preview, except for the new selection; the rundown's order; the entries of the menu and
 their keys; `addGraphicToShow` for every caller there is; publishing. A published show is changed by the
 add exactly as by "Graphic from library...".
 
@@ -69,9 +73,9 @@ add exactly as by "Graphic from library...".
 | Basics "Name" edited, renamed and moved to layer 7, press Name | one more cue; all three stay |
 | Its last cue deleted, the graphic still there, press Name | a cue on it |
 | Score with 3 to 2 on air, press Score | no new cue, the score stays |
-| Name on air, press Name | output and Program get no command and draw the same |
+| Name on air, press Name | output and Program get no command, nothing is loaded again |
 | Press twice in one frame, the graphic fetched | one graphic, two cues |
-| Press while another cue stands by | it still stands by, the new cue is selected |
+| Press while another cue is selected | the new cue is selected, the other stays where it was, not taken |
 | Basics "Name" and a library "Name" with entries, published | the panel offers no entries on the Basics one |
 | Basics "Name" deleted, Undo | `basics` is back |
 | No connection, the graphic already in the show | one more cue |
@@ -83,7 +87,7 @@ add exactly as by "Graphic from library...".
 | Published show: add, Take | seen in the output while another graphic stays up |
 | Older tab saves the show | `basics` is still there |
 | A Basics graphic with a library link, that library graphic added again | replaced through the link, `basics` stays |
-| Another cue chosen while the press waits for the graphic | that one stays selected |
+| Another cue (or folder, by reading only) chosen while the press waits for the graphic | that one stays selected |
 
 The published show, the case with no connection and the older tab were walked by hand on a local stack, where
 the older tab is a save that hands on what it does not know. The rest have tests: `scripts/basics-tiles.test.mjs`,

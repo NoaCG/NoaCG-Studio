@@ -455,8 +455,10 @@ export default function CueRundown({
     setBasicsWaiting([]);
     return () => { openShow.current = null; };
   }, [show.id]);
-  const selectedNow = useRef(selectedCueId);
-  useEffect(() => { selectedNow.current = selectedCueId; }, [selectedCueId]);
+  /** The cue or the folder that the next Take is for. */
+  const nextTake = selectedCueId ?? heldFolderId;
+  const nextTakeNow = useRef(nextTake);
+  useEffect(() => { nextTakeNow.current = nextTake; }, [nextTake]);
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
@@ -875,7 +877,7 @@ export default function CueRundown({
   /** A press on a Basics tile: a cue on the graphic the show has, or the graphic with its first cue. */
   const addBasics = async (tile: BasicsTile) => {
     const into = heldFolderId ?? undefined;
-    const selected = selectedCueId;
+    const before = nextTake;
     let result = addBasicsCue(show.id, tile, basicsTemplate(tile.id), into);
     if (result.needs) {
       setBasicsWaiting((ids) => [...ids, tile.id]);
@@ -889,8 +891,8 @@ export default function CueRundown({
     }
     setShows(result.shows);
     setRundownNote(result.error);
-    // Never away from a cue chosen during the wait: the next Take is that one's.
-    if (result.cueId && selectedNow.current === selected) selectCue(result.cueId);
+    // Never away from a cue or a folder chosen during the wait: the next Take is that one's.
+    if (result.cueId && nextTakeNow.current === before) selectCue(result.cueId);
   };
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
