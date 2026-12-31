@@ -897,11 +897,14 @@ export default function CueRundown({
   };
   /** The starter show into this empty rundown. */
   const addStarter = async (starter: Parameters<typeof addStarterCues>[1]): Promise<string | null> => {
+    if (openShow.current !== show.id) return null;
     const { shows: next, cueId, kept } = keptWrite(() => addStarterCues(show.id, starter));
     setShows(next);
-    if (cueId) selectCue(cueId);
+    const error = await kept;
+    if (openShow.current !== show.id) return null;
     // Said beside the rundown: the button is gone as soon as there are cues.
-    setRundownNote(await kept);
+    setRundownNote(error);
+    if (cueId && !error && !nextTakeNow.current) selectCue(cueId);
     return null;
   };
   // One definition owns both entry points: terminology, help, availability and action.

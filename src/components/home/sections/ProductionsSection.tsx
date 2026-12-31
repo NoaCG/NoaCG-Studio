@@ -363,10 +363,17 @@ export default function ProductionsSection({
     onOpen(show);
   };
 
+  /** The name as it is typed by the time the graphics are here; null once this section is gone. */
+  const nameNow = useRef<string | null>(newName);
+  useEffect(() => {
+    nameNow.current = newName;
+    return () => { nameNow.current = null; };
+  }, [newName]);
   /** The starter show: the typed name, or one of its own. */
   const createStarter = async (starter: Parameters<typeof storeStarter>[1]): Promise<string | null> => {
+    if (nameNow.current === null) return null;
     try {
-      const show = await storeStarter(newName.trim() || 'My show', starter);
+      const show = await storeStarter(nameNow.current.trim() || 'My show', starter);
       trackEvent('activation', 'pack');
       onChanged();
       onNewName('');

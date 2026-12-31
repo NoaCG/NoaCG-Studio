@@ -3,7 +3,8 @@ import { STARTER_TILES } from '../../model/basics';
 import { fetchStarter } from '../../packs/basicsFiles';
 
 /** The starter show in one press (docs/work-specs/basics/start-rules.md), on Home and in an empty rundown.
- *  `onReady` gets the graphics and answers with what went wrong, or null. Left meanwhile, nothing is made. */
+ *  `onReady` gets the graphics and answers with what went wrong, or null. It is called after the button is
+ *  gone too, and decides whether that means that the page was left: then nothing is made. */
 export default function StarterButton({ testid, className, disabled = false, onReady }: {
   testid: string;
   className?: string;
@@ -22,8 +23,9 @@ export default function StarterButton({ testid, className, disabled = false, onR
     setError(null);
     setHere(0);
     const starter = await fetchStarter(setHere).catch(() => null);
+    const error = starter ? await onReady(starter) : 'Could not get the graphics. Check the connection and try again.';
     if (!shown.current) return;
-    setError(starter ? await onReady(starter) : 'Could not get the graphics. Check the connection and try again.');
+    setError(error);
     setHere(null);
   }
 

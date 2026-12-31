@@ -1,7 +1,7 @@
 # Basics, phase 6: the starter show
 
-Significant class: it adds graphics and cues to a production, through the write that the tiles use. It
-puts nothing on air.
+High risk class, as the tiles: the empty rundown may be a published or a team production's. It puts nothing
+on air.
 
 ## S1. What it is
 
@@ -13,11 +13,12 @@ from a pack, whose install builds graphics without the mark.
 
 ## S2. Three doors, one show
 
-- **Home, New production:** "Start with basic graphics" makes a production with the typed name, or "My
+- **Home, New production:** "Start with basic graphics" makes a production with the name typed by then, or "My
   show", stored in one write, and opens it. Refused storage leaves nothing behind.
 - **An empty rundown:** the same button fills this production in one write and selects the first cue. A
   graphic of the set that is there already is used as it is. A production that got a cue meanwhile, from
-  another tab, is left alone and the page says so. The user's own graphics stay as they are.
+  another tab, is left alone and the page says so: the write decides on the production as it is stored.
+  Two people of one team who press at the same moment can give two sets (add-rules.md A2). The user's own graphics stay as they are.
 - **The wizard's ready shows:** "Basic graphics", with the confirmation that every ready show has.
 
 ## S3. The wait
