@@ -523,6 +523,88 @@ test('the exported controller: a press just after something else turned TAKE doe
   await ctl.close();
 });
 
+test('the exported controller holds a cue that asks first: TAKE, SPACE and Re-take want a second, or Take in the line, and Out never waits', async ({ page, context }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const downloading = page.waitForEvent('download');
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { downloadShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Late Show');
+    const tpl = variantsFor('lower-third')[0].create({});
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Guest' }).doc!.id });
+    const cue = shows.loadShows().find((s) => s.id === show.id)!.cues![0];
+    shows.updateShowCue(show.id, cue.id, { label: 'Guest', values: { f0: 'Guest' } });
+    shows.writeShowChange(show.id, (s) => ({ ...s, cues: s.cues!.map((c) => ({ ...c, askFirst: true as const })) }));
+    await downloadShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+  });
+  const zip = await JSZip.loadAsync(readFileSync(await (await downloading).path()));
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://ctl-asks.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#live-line')).toContainText('nothing on air');
+  await ctl.locator('.cue', { hasText: 'Guest' }).click();
+  await expect(ctl.locator('#pvw-label')).toHaveText('Guest');
+  const take = ctl.locator('#v-take');
+  const line = ctl.locator('#ask-first');
+  const plays = () => rows.filter((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'play').length;
+  const press = async (at: typeof take, ms: number) => {
+    await at.hover();
+    await ctl.mouse.down();
+    await ctl.waitForTimeout(ms);
+    await ctl.mouse.up();
+  };
+  const strike = async (key: string, ms: number) => {
+    await ctl.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await ctl.keyboard.down(key);
+    await ctl.waitForTimeout(ms);
+    await ctl.keyboard.up(key);
+  };
+  await expect(take).toContainText('Hold');
+  for (const [way, run] of [['TAKE', (ms: number) => press(take, ms)], ['SPACE', (ms: number) => strike(' ', ms)]] as const) {
+    await test.step(way, async () => {
+      const before = plays();
+      await run(150);
+      await expect(line).toContainText('Hold for one second');
+      await ctl.waitForTimeout(300);
+      expect(plays(), 'a short press sends nothing').toBe(before);
+      await run(1_250);
+      await expect(take).toContainText('TAKE OFF');
+      await ctl.waitForTimeout(500);
+      expect(plays()).toBe(before + 1);
+      await expect(take, 'the release is no press').toContainText('TAKE OFF');
+      await expect(line).toBeHidden();
+      await take.click();
+      await expect(take, 'Out never waits').not.toContainText('TAKE OFF');
+      await ctl.waitForTimeout(700);
+    });
+  }
+  // A click with no finger or key gets the line, and its Take needs no second press.
+  await take.evaluate((el: HTMLElement) => el.click());
+  await expect(line).toBeVisible();
+  await line.getByRole('button', { name: 'Take', exact: true }).click();
+  await expect(take).toContainText('TAKE OFF');
+  await ctl.waitForTimeout(500);
+  const up = plays();
+  await press(ctl.locator('#v-retake'), 150);
+  await expect(line).toBeVisible();
+  expect(plays()).toBe(up);
+  await press(ctl.locator('#v-retake'), 1_250);
+  await expect.poll(plays).toBe(up + 1);
+  // An Out ends the question that stands.
+  await press(ctl.locator('#v-retake'), 150);
+  await expect(line).toBeVisible();
+  await ctl.locator('#v-out').click();
+  await expect(line).toBeHidden();
+  await ctl.close();
+});
+
 // ── PLACE AND SIZE over the relay (docs/work-specs/playout-adjustments/spec.md, phase 1b) ──
 // The overlay a package ships for an adjusted graphic shows its default from load (the bake); the
 // controller's Take and ✎ Update carry the cue's own place and size on the row, which REPLACES the

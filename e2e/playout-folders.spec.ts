@@ -27,6 +27,7 @@
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
+// covers: src/components/home/useAskHold.ts, src/components/home/useAskHold.css, src/control/askFirst.ts, src/model/askFirst.ts
 // focus
 //
 // A RUNDOWN'S FOLDERS (docs/CLIP_PLAYBACK_PLAN.md §6.2, §6.5, §6.6 and §7, phase 4). The rundown half:
