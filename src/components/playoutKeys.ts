@@ -77,8 +77,8 @@ export interface VerbPress {
   /** When the operator pressed, on the event's own clock (control/takeTurned.ts): a click on the Take
    *  button or a key. */
   at?: number;
-  /** A hardware panel's key. */
-  panel?: true;
+  /** A hardware panel's key. `page`: one that is a verb button of a dashboard page, which hears it when nothing went. */
+  panel?: true | 'page';
 }
 
 /**

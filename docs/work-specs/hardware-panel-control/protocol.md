@@ -473,9 +473,12 @@ that predates it sends none, and a newer module says "No dashboard pages from th
 | `order` | every page there is, in order; a page that is not in it is gone |
 | `pages[]` | the pages that changed, each whole: at most 100 pages of 128 buttons (`more` on a page that has more), and at most 64 KiB of pages in one message, or one page |
 | `buttons[]` | in reading order: the place in the list is the key's number |
-| `kind` | `cue`, `folder`, `figure`, `control`, `list`; anything else is a button that this version cannot press |
+| `kind` | `cue`, `folder`, `figure`, `control`, `list`, `verb`; anything else is a button that this version cannot press |
 | `look` | what is lit: `off`, `on` (a choice's option that is on air), `air`, `practice`, `sending`, `checking`, `last` (not heard since), `up` (not on an output), `owed`, `missed`, `sent`, `gone` |
 | `offer` | a cue or a folder: what a press does, `take` or `out` |
+| `picks` | a cue or a folder whose press puts it on PREVIEW and sends nothing: its id. It has no `offer` |
+| `preview` | `true` on what is on PREVIEW |
+| `verb`, `about` | a verb button: `take`, `update`, `next`, `out`, `retake` or `all-out`, and the id of what it is about, whose name is its `value` |
 | `refused` | why a press would do nothing now |
 | `by` | a figure's step |
 | `counts` | `true` on an action where every press counts, as a figure's does |
@@ -489,10 +492,14 @@ and a module that holds an older one asks again. A change that no key shows, suc
 `cap: "step:<button id>"` with `args: {"delta": 1}` or `-1`, which is one press of its plus or minus whatever its step is.
 
 The page, after the claim and the press id: `stale` when `seen` is gone (a ring of 64), the button is no longer on any page, or what a press of it is
-changed since `seen` (what it points at, `offer`, the cue on air under it, its option, its step, what a list has waiting); `invalid` for a press of
+changed since `seen` (what it points at, `offer`, the cue on air under it, its option, its step, what a list has waiting, what a verb is about); `invalid` for a press of
 another shape; `not-allowed` with the button's own words when it is `refused`, or for a cue that asks first; `stale` while a panel's Take of the same cue
 still runs, and for a second press within 400 ms of a button that does not count. A list that must ask answers `ran` and settles `refused` with its question; the
 same panel's next press, a second or more later and within ten, is the answer. Otherwise the button's own function runs, and `result` and `settled` follow as in §10.4.
+
+A `take` carries `args: {"about": "<id>"}`: what the module's own last press of a `picks` button was for, at most two seconds before and whatever its answer,
+else the button's `about`. It is `stale` when that is not what is on PREVIEW now, or is missing; its `about` having changed since `seen` is no reason by itself.
+One that was `refused` as it was drawn and no longer is, about the same, is `stale`.
 
 The module refuses a key by itself for half a second after it became another button, its `offer` turned, a list's row or count changed, or the open page turned,
 and a second tap within 400 ms of a button that does not count.

@@ -128,7 +128,7 @@ export async function finishVmixAllOut(
   store: ServerPlayoutStore,
   settings: PlayoutSettings,
   watchPairing: (changed: () => void) => () => void,
-  allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>, report: (note: string) => void) => Promise<void>,
+  allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>, report: (note: string) => void) => Promise<boolean>,
   cut: (cue: ShowCue, scope: VmixAllOutCut) => Promise<ServerVerbOutcome | null>,
   /** What no cue of the rundown names (./serverState.ts `vmixWithoutCue`), and how each is cut. */
   unnamed: { held: readonly VmixUnnamed[]; cut: (held: VmixUnnamed | ServerTakeOut, scope: Pick<VmixAllOutCut, 'settings' | 'pairing' | 'current'> & { before?: string }) => Promise<string | null> } = { held: [], cut: async () => null },
@@ -136,7 +136,7 @@ export async function finishVmixAllOut(
   /** The Takes that were out at the press (./serverTakesOut.ts), cut by `unnamed.cut` too, each by the
    *  playback its own answer names. */
   outNow: readonly ServerTakeOut[] = [],
-): Promise<void> {
+): Promise<boolean> {
   const pairing = store.vmixBinding();
   const { onAir: original } = store.ownership.get();
   // Noted here for every cut: one Taken while an earlier cut is still out was pressed after All out.
@@ -162,8 +162,9 @@ export async function finishVmixAllOut(
     ofUnnamed = notes.filter(Boolean).join(' ');
     if (ofUnnamed) say();
   });
+  let cleared: boolean;
   try {
-    await allOut(async cue => {
+    cleared = await allOut(async cue => {
       const owner = original[cue.sourceId];
       if (!pairing || !owner?.instance || owner.cueId !== cue.id || owner.slot.adapter !== 'vmix' || !('player' in owner.slot)) return null;
       const { slot, instance } = owner;
@@ -183,6 +184,7 @@ export async function finishVmixAllOut(
     await Promise.allSettled([settled, ...ofLayers]);
     stop();
   }
+  return cleared && !ofUnnamed;
 }
 
 /** All out for a vMix playback this production took whose cue has left the rundown since

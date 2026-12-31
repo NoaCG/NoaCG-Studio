@@ -12,6 +12,7 @@ import type { CueLeft, QuickOffer } from './Dashboard';
 import NewButtonPart, { type NewCueServers } from './NewButtonPart';
 import type { NewCue } from '../../model/buttonCue';
 import { useDeferredEdits } from './useDeferredEdits';
+import { BOARD_VERBS } from '../../control/boardVerbs';
 import { BUTTON_COLORS } from '../../control/buttonPress';
 
 /** The kinds of buttons that Arrange lists. */
@@ -107,7 +108,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
     const own = button.kind === 'control' ? (control ? `${offer.name}: ${control.of ? `${control.of}, ` : ''}${control.name}` : offer ? `${offer.name}: gone` : 'Graphic removed') : undefined;
     const table = button.kind === 'list' ? show.datasets?.find((t) => t.id === button.target) : undefined;
     const fills = button.kind === 'list' ? lists.find((l) => l.table === button.target && l.option === button.option)?.cues ?? [] : [];
-    return shell(own ?? (button.kind === 'list' ? (table ? table.name : 'Table removed') : undefined) ?? cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
+    return shell(own ?? (button.kind === 'verb' ? BOARD_VERBS.find((v) => v.verb === button.target)?.text : undefined) ?? (button.kind === 'list' ? (table ? table.name : 'Table removed') : undefined) ?? cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
       <>
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
         {control?.kind === 'figure' && <NameBox key={button.id} label="One press counts" value={String(stepOfButton(button.by))} onCommit={(text) => { const by = Number(text); if (Number.isInteger(by) && by >= 1 && by <= STEP_MAX) onChange(patchButton(button.id, { by: by === 1 ? undefined : by })); }} testid="arrange-step" />}
@@ -163,6 +164,8 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
   const pick = (point: ButtonPoint) => { onAdd(point, instead); if (instead) setSwapping(null); };
   // What is looked for is looked for in all of it.
   const [showCues, showQuick, showLists] = (['cues', 'quick', 'lists'] as const).map((of) => part === of || words !== '' || (of === 'cues' && part === 'new'));
+  const verbs = BOARD_VERBS.filter((v) => v.text.toLowerCase().includes(words));
+  const verbsHere = new Set(page.groups.flatMap((g) => g.buttons.filter((b) => b.kind === 'verb').map((b) => b.target)));
   const tables = lists.filter((l) => l.name.toLowerCase().includes(words));
   const listsHere = new Set(page.groups.flatMap((g) => g.buttons.filter((b) => b.kind === 'list').map((b) => `${b.target} ${b.option ?? ''}`)));
   return shell(instead ? 'Use it for' : 'Add buttons', (
@@ -186,6 +189,15 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
       )}
       <input className="pd-side-find" type="search" value={find} placeholder="Find" aria-label={making ? 'Find what to make' : 'Find a cue, a folder, a quick button or a list'} onChange={(e) => setFind(e.target.value)} data-testid="arrange-find" />
       {making && <NewButtonPart show={show} words={words} servers={servers} disabled={readOnly} onMake={onMake} />}
+      {!making && showCues && verbs.length > 0 && (
+        <div className="pd-side-verbs" role="group" aria-label="Take and Out">
+          {verbs.map(({ verb, text }) => (
+            <button key={verb} type="button" onClick={() => pick({ kind: 'verb', target: verb })} aria-label={`Add ${text}${verbsHere.has(verb) ? ', already on this page' : ''}`} data-testid="arrange-add-verb">
+              {text} <em aria-hidden="true">{verbsHere.has(verb) ? '✓ ' : ''}+</em>
+            </button>
+          ))}
+        </div>
+      )}
       {!making && <div className="pd-side-list">
         {showCues && folders.map((f) => (
           <button key={f.id} type="button" onClick={() => pick({ kind: 'folder', target: f.id })} aria-label={isBoardFolder(f) ? `Add folder ${folderName(f)}${here.has(f.id) ? ', already on this page' : ''}` : `Folder ${folderName(f)}, one by one`} data-testid="arrange-add-folder">

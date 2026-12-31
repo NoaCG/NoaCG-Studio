@@ -56,7 +56,7 @@ import {
 } from '../../model/shows';
 import { dataChangeCount } from '../../model/dataChanges';
 import { BUTTONS_FOLDER, folderMode } from '../../model/showFolders';
-import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
+import { cursorRowId, folderName, folderRowId, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { answerFromAir } from '../../model/teamShowMerge';
@@ -177,9 +177,10 @@ import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { dropHeldEnter } from '../../control/heldEnter';
 import { rowAfter, type HeldRow } from '../../control/heldRow';
-import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
+import { folderListOf, leadsButton, takeMeaning, takeTurned, turnedNote, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import { BUTTON_GONE, NO_DECK, deckPages, type DeckOffer } from '../../control/deckPages';
+import { NOTHING_IN_PREVIEW, boardVerbState, NOTHING_WENT, settledAs, verbDone } from '../../control/boardVerbs';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
 import { OGRAF_STEPS_READER, actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
@@ -395,11 +396,11 @@ import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
-import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists } from './Dashboard';
+import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists, type BoardPreview } from './Dashboard';
 import { useDashboard } from './useDashboard';
 import { buttonState, ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
-import type { DashboardButton } from '../../model/dashboardPages';
+import { previewsFirst, type DashboardButton } from '../../model/dashboardPages';
 import { readDashboardView } from '../../model/dashboardView';
 import { editDashboardPages, makeCueButtons, setDashboard, setOnlyPressed, takeBackDashboard } from '../../model/shows';
 import type { MadeStep, NewCue } from '../../model/buttonCue';
@@ -4262,9 +4263,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const keepPlayout = ownsPlayout.current;
 
   const selectCue = useCallback(
-    (cueId: string) => {
+    (cueId: string, keepTyped?: 'keep typed') => {
       void flushDraft(); void historyRef.current?.closeGroup();
-      cancelDraft();
+      if (!keepTyped) cancelDraft();
       turned.picked();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
@@ -5708,6 +5709,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (!pageCanDispatch()) return;
     bridgeWatch.current?.wake();
     if (failed.length) setNote(`All out: ${failed.join(' ')}`);
+    return !failed.length;
   };
   /** A cue as a record holds it, else as the newest render does, else as pressed. */
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
@@ -5916,8 +5918,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     oweOut: oweOscOut,
     allOuts: folderPlayout.allOuts,
     outControl: async (cue) => {
-      const said = await folderPlayout.outCue(cue);
-      if (said) setNote(said);
+      const done = await folderPlayout.outCue(cue);
+      if (done?.note) setNote(done.note);
+      return done;
     },
     clearMisses,
     noteStep,
@@ -6589,7 +6592,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    * 'preview-then-take' mode a cue taken off air LANDS ON PREVIEW - the mixer cut - and a cue
    * not yet on PREVIEW goes there first, airing nothing.
    */
-  const onVerb = (key: PlayoutVerb, press?: VerbPress, answered = false): typeof PANEL_ASKS | Promise<unknown> | undefined => {
+  const onVerb = (key: PlayoutVerb, press?: VerbPress, answered = false): string | Promise<unknown> | undefined => {
     // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
     if (key === 'find') {
       const box = document.getElementById('rundown-find');
@@ -6618,11 +6621,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       turned: turned.held,
       taking: serverTakes.has,
     });
+    if (press?.panel === 'page' && decision.do === 'none') return NOTHING_WENT;
     const target = decision.do === 'take' ? cueTarget(decision.cue, key === 'retake' ? 'retake' : 'take')
       : decision.do === 'trigger' && !decision.refused ? cueTarget(decision.cue, 'play')
       : decision.do === 'folder-take' || decision.do === 'folder-step' ? folderTarget(rundown.folders.get(decision.folderId)!, decision.do === 'folder-take' ? 'folder' : 'step')
       : null;
-    const asked = gateTake(target, press?.at, { panel: press?.panel, again: () => verbNow.current?.(key, press) });
+    const asked = gateTake(target, press?.at, { panel: !!press?.panel, again: () => verbNow.current?.(key, press) });
     if (asked === 'held') return press?.panel ? PANEL_ASKS : undefined;
     if (asked === 'yes') answered = true;
     if (decision.do === 'out' || decision.do === 'out-and-stage') outEndsSample({ graphic: selectedGraphic });
@@ -6656,8 +6660,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         toggleHold(chipGraphic);
         return;
       case 'all-out':
-        void outAll();
-        return;
+        return outAll();
       case 'select-folder':
         selectFolder(decision.folderId, decision.rowId);
         revealCue(decision.reveal);
@@ -6676,8 +6679,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         void stepFolder(rundown.folders.get(decision.folderId)!).then(sayAired);
         return;
       case 'folder-out':
-        void outFolder(rundown.folders.get(decision.folderId)!);
-        return;
+        return outFolder(rundown.folders.get(decision.folderId)!);
       case 'folder-take':
         void takeFolder(rundown.folders.get(decision.folderId)!).then(sayAired);
         return;
@@ -6699,14 +6701,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'update':
-        void updateLive();
-        return;
+        return verbs.update(view);
       case 'next':
-        void nextLive(!!press?.panel);
-        return;
+        return nextLive(!!press?.panel);
       case 'out':
-        void outLive();
-        return;
+        return outLive();
       case 'server':
         void playoutVerb(decision.cue, decision.verb, decision.label);
         return;
@@ -6826,8 +6825,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
     out: async (cue) => {
       if (!isControlCue(cue)) return serverVerb(cue, 'out', `Out of ${cue.label}`);
-      const note = await folderPlayout.outCue(cue);
-      return note === null ? null : { ok: true, note };
+      const done = await folderPlayout.outCue(cue);
+      return done?.note ? { ok: true, note: done.note } : null;
     },
     server: (cue, verb) => serverVerb(cue, verb, `${verb === 'next' ? 'Next' : 'Update'} of ${cue.label}`),
     takeFolder, stepFolder, outFolder,
@@ -7543,25 +7542,49 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** THE PAGES ON A STREAM DECK (docs/work-specs/dashboard-pages/deck-rules.md): the same facts and the same sends as the
    *  board's, whether it is open here or not. */
   deckNow.current = !show.dashboard ? null : {
-    read: () => deckPages(show.dashboardPages ?? [], { facts: (b) => boardFacts(b, true), quick: quickGraphic, list: stateOfList, live: started && practised === null }),
+    read: () => deckPages(show.dashboardPages ?? [], { facts: (b) => boardFacts(b, true), quick: quickGraphic, list: stateOfList, verb: verbOfBoard, preview: boardPreview.on, live: started && practised === null }),
     act: ({ button, half }, panel) => {
       const b = show.dashboardPages?.flatMap((p) => p.groups.flatMap((g) => g.buttons)).find((own) => own.id === button);
       if (!b) return BUTTON_GONE;
       if (b.kind === 'list') return updateList(b, panel);
-      if (b.kind === 'control') return quickPart(quickGraphic(b.target), b, half, (what) => runQuick(b.target, what)).run();
-      const { offer, word } = buttonState(boardFacts(b, true));
-      if (!offer) return word;
-      const folder = b.kind === 'folder' ? folders.find((f) => f.id === b.target) : undefined;
-      const cue = b.kind === 'cue' ? boardCue(b.target) : undefined;
-      const takes = offer === 'out' ? null : folder ? folderTarget(folder, 'folder') : cue ? cueTarget(cue, 'play') : null;
-      if (gateTake(takes, undefined, { panel: true }) === 'held') return PANEL_ASKS;
-      const named = takes ? samplesIn(takes.cueIds) : [];
-      // `true`: what a panel turns is a surprise to who sits here, as with its other keys.
-      return pressBoard(b.target, offer, true).then((did): PressDone => {
-        sayPanelAired(named);
-        return did.ok ? { outcome: 'accepted' } : { outcome: did.uncertain || did.unheard ? 'unknown' : 'refused', note: did.note || (did.replaced ? 'A later press took its place.' : 'It was not sent.') };
-      });
+      if (b.kind === 'control') return quickPart(quickGraphic(b.target), b, half, (what) => runQuick(b.target, what)).run(performance.now());
+      if (b.kind === 'verb' && b.target !== 'take') {
+        const did = onVerb(b.target as PlayoutVerb, { repeat: false, panel: 'page' });
+        if (typeof did === 'string') return did;
+        const settled = b.target === 'all-out' ? Promise.resolve(did).then((cleared) => (cleared === true && !stillUp() ? { ok: true, note: '' } : null)) : Promise.resolve(did);
+        return settled.then((came) => verbDone(b.target, came));
+      }
+      const page = show.dashboardPages?.find((p) => p.groups.some((g) => g.buttons.includes(b)));
+      if (page && previewsFirst(page) && (b.kind === 'cue' || b.kind === 'folder')) {
+        boardPreview.put({ kind: b.kind, target: b.target });
+        return Promise.resolve({ outcome: 'accepted' });
+      }
+      if (b.kind !== 'verb') return sendForDeck(b);
+      return boardPreview.on ? sendForDeck(boardPreview.on, 'take') : NOTHING_IN_PREVIEW;
     },
+  };
+  /** Whether this page still has something up that All out takes off: a scene's own graphics stay. */
+  const stillUp = () => {
+    const stays = sceneGraphicNames(show);
+    return Object.keys(session.air.get().liveCue).some((g) => !stays.has(g)) || Object.keys(serverPlayout.ownership.get().onAir).length > 0;
+  };
+  /** A cue's or a folder's own Take or Out, for a panel. */
+  const sendForDeck = (b: Pick<DashboardButton, 'kind' | 'target'>, verb?: 'take'): Promise<PressDone> | string => {
+    const { offer, word } = buttonState(boardFacts(b, true));
+    // *Take* takes nothing off.
+    if (!offer || (verb && offer !== verb)) return word;
+    const stale = verb && boardPreview.turned(b.target, pressMade());
+    if (stale) return stale;
+    const folder = b.kind === 'folder' ? folders.find((f) => f.id === b.target) : undefined;
+    const cue = b.kind === 'cue' ? boardCue(b.target) : undefined;
+    const takes = offer === 'out' ? null : folder ? folderTarget(folder, 'folder') : cue ? cueTarget(cue, 'play') : null;
+    if (gateTake(takes, undefined, { panel: true }) === 'held') return PANEL_ASKS;
+    const named = takes ? samplesIn(takes.cueIds) : [];
+    // `true`: what a panel turns is a surprise to who sits here, as with its other keys.
+    return pressBoard(b.target, offer, true).then((did): PressDone => {
+      sayPanelAired(named);
+      return settledAs(did);
+    });
   };
   const switchDashboard = (on: boolean) => {
     const { kept, shows: next, error } = keptWrite(() => setDashboard(show.id, on));
@@ -7591,8 +7614,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     setShows(next);
     setRundownNote(null);
     const failure = await kept;
-    // Refused by the browser's storage, it is still on this page, as any other edit is.
-    setNote(failure ? `The button was not saved: ${failure}` : loose ? outsideButtons(next) : null);
+    // Refused by the browser's storage, it is taken off this page again: nothing was made.
+    if (failure) return { step: null, error: `The button was not saved: ${failure}` };
+    setNote(loose ? outsideButtons(next) : null);
     return { step, error: null };
   };
   /** Why Undo leaves this cue in the rundown: what viewers see of it, or may. */
@@ -7615,14 +7639,43 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     dropDraft();
     setShows(next);
     setRundownNote(null);
+    // Refused by the browser's storage, it is as it was: the step stays, with the only copy of what was typed.
     const failure = await kept;
-    setNote(failure ? `The dashboard was not saved: ${failure}` : loose ? outsideButtons(next) : null);
+    if (failure) return { ...none, error: `The dashboard was not saved: ${failure}` };
+    setNote(loose ? outsideButtons(next) : null);
     return { step, error: null, lost, stays };
   };
   /** The colour somebody gave the cue or its graphic, never the one every cue has by its channel. */
   const boardColor = (cue: ShowCue) => {
     const color = accentColor(cue.accentColor) ?? accentColor(show.graphicColors?.[cue.sourceId]);
     return color ? ownColor(color) : null;
+  };
+  /** PREVIEW and the verbs for the board (docs/work-specs/dashboard-pages/preview-rules.md). */
+  const boardPreview: BoardPreview = {
+    on: previewFolder ? { kind: 'folder', target: previewFolder.id } : previewCue ? { kind: 'cue', target: previewCue.id } : null,
+    put: ({ kind, target }) => {
+      // Drawn at once: the next press may be the Take of it.
+      flushSync(() => {
+        if (kind === 'folder') selectFolder(target, folderRowId(target));
+        // Its own text, typed and still being saved, is what the Take after this airs.
+        else selectCue(target, cueDraft.part.get()?.cueId === target ? 'keep typed' : undefined);
+        setStaged({ kind, id: target });
+      });
+      const row = rundown.rows.find((r) => r.id === (kind === 'folder' ? folderRowId(target) : (rundown.rowOf.get(target) ?? target)));
+      if (row) revealCue(rowTestId(row));
+    },
+    turned: (target, at) => {
+      const now = turned.held(target, at);
+      return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
+    },
+    facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
+    run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
+  };
+  /** A verb as its button on a page says it, for a panel. */
+  const verbOfBoard = (verb: string) => {
+    const { on } = boardPreview;
+    const of = on && boardFacts(on, true);
+    return boardVerbState(verb, { ...boardPreview.facts, preview: of && { id: of.cueId, label: of.name, state: buttonState(of) } });
   };
   const board = dashboard?.view === 'dashboard' && (
     <PanelBoundary name="dashboard">
@@ -7633,6 +7686,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         facts={boardFacts}
         ask={askBoard}
         send={pressBoard}
+        preview={boardPreview}
         quick={quickGraphic}
         runQuick={runQuick}
         lists={lists}

@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { BUTTON_GONE, DECK_BUTTONS_MAX, createTaps, deckChanged, deckPages, isDeckPress, judgeDeck, NO_DECK, wireDeck } = await import('../src/control/deckPages.ts');
+const { boardVerbState } = await import('../src/control/boardVerbs.ts');
+const { buttonState } = await import('../src/control/buttonPress.ts');
 
 const cueFacts = (id, over = {}) => ({ kind: 'graphic', cueId: id, name: `Cue ${id}`, target: 'Strap', refused: null, read: true, known: true, live: null, heardUp: null, next: null, ...over });
 const upOf = (id) => ({ live: id, heardUp: id, next: id });
@@ -29,10 +31,12 @@ const PAGES = [
   ] },
   { id: 'p2', name: '', groups: [{ id: 'g3', name: '', size: 'N', buttons: [{ id: 'b5', kind: 'cue', target: 'B' }, { id: 'b6', kind: 'control', target: 'gone', control: 'next' }, { id: 'b7', kind: 'light', target: 'x' }] }] },
 ];
-const read = ({ cues = {}, quick = {}, list = {}, live = true, pages = PAGES } = {}) => deckPages(pages, {
+const read = ({ cues = {}, quick = {}, list = {}, live = true, pages = PAGES, preview = null } = {}) => deckPages(pages, {
   facts: ({ kind, target }) => (kind === 'cue' ? cueFacts(target, cues[target]) : { kind: 'newer', cueId: target, name: 'This button', target: null, refused: null }),
   quick: (id) => (id === 'bug' ? { ...QUICK, ...quick } : undefined),
   list: () => ({ ...LIST, ...list }),
+  verb: (verb) => boardVerbState(verb, { preview: preview && { id: preview, label: `Cue ${preview}`, state: buttonState(cueFacts(preview, cues[preview])) }, view: { selectedCue: null, editingCue: null, airCue: null, allowed: {}, allOutEnabled: false }, folder: null }),
+  preview: preview && { kind: 'cue', target: preview },
   live,
 });
 const button = (deck, id) => deck.pages.flatMap((p) => p.buttons).find((b) => b.id === id);
@@ -146,9 +150,43 @@ test('a graphic with such a name keeps its own presses', () => {
 });
 
 test('a warning of a device is on its key, and its changing words are not', () => {
-  const says = (over) => button(deckPages([{ id: 'p', name: '', groups: [{ id: 'g', name: '', size: 'N', buttons: [{ id: 'b', kind: 'cue', target: 'L' }] }] }], {
+  const says = (over, more) => button(deckPages([{ id: 'p', name: '', ...more, groups: [{ id: 'g', name: '', size: 'N', buttons: [{ id: 'b', kind: 'cue', target: 'L' }] }] }], {
     facts: () => ({ kind: 'device', cueId: 'L', name: 'Wide', target: 'L', owed: false, refused: null, ...over }), quick: () => undefined, list: () => LIST, live: true,
   }), 'b').word;
   assert.equal(says({ warns: { word: 'Renamed', title: 'Now “Tight”.' } }), 'Renamed');
   assert.equal(says({ shows: '00:12' }), undefined);
+  assert.equal(says({ warns: { word: 'Renamed', title: 'Now “Tight”.' } }, { press: 'preview' }), 'Renamed', 'also where a press goes to Preview');
+});
+
+const FIRST = [{ id: 'p1', name: 'Match', press: 'preview', groups: [{ id: 'g', name: '', size: 'N', buttons: [{ id: 'a', kind: 'cue', target: 'A' }, { id: 'b', kind: 'cue', target: 'B' }, { id: 't', kind: 'verb', target: 'take' }, { id: 'n', kind: 'verb', target: 'next' }] }] }];
+
+test('preview-rules.md O2: a key of a Preview first page puts its cue in Preview, on air and off, and Take says what is there', () => {
+  const deck = read({ pages: FIRST, preview: 'A', cues: { B: { ...upOf('B'), refused: 'No' } } });
+  assert.deepEqual(button(deck, 'a'), { id: 'a', kind: 'cue', name: 'Cue A', word: 'Preview', look: 'off', picks: 'A', preview: true });
+  assert.deepEqual(button(deck, 'b'), { id: 'b', kind: 'cue', name: 'Cue B', word: 'On air', look: 'air', picks: 'B' }, 'no Out, and no refusal');
+  assert.deepEqual(button(deck, 't'), { id: 't', kind: 'verb', name: 'Take', value: 'Cue A', look: 'off', verb: 'take', about: 'A' });
+  assert.equal(button(deck, 'n').counts, true);
+  assert.deepEqual(judgeDeck(press('event:b'), deck, read({ pages: FIRST })), { run: { button: 'b', half: 0 } }, 'on air or not is no change');
+  assert.deepEqual(judgeDeck(press('event:t', { about: 'A' }), deck, deck).run.takes, 'A', 'another panel waits for it, as for the cue itself');
+});
+
+test('preview-rules.md O2: Take goes for what the press says it is for, whatever is in Preview', () => {
+  const at = (preview, cues) => read({ pages: FIRST, preview, cues });
+  const take = (now, then, about) => { const j = judgeDeck(press('event:t', about ? { about } : {}), now, then); return j.run ? j.run.takes : j.refused; };
+  assert.equal(take(at('A'), at('A'), 'A'), 'A');
+  assert.equal(take(at('B'), at('A'), 'A'), 'stale', 'somebody else moved Preview');
+  assert.equal(take(at('B'), at('A'), 'B'), 'B', 'this deck did');
+  assert.equal(take(at('B'), at(null), 'B'), 'B', 'the first pick of all');
+  assert.equal(take(at('A'), at('A'), 'B'), 'stale', 'its cue B was refused, is late, or somebody put A back');
+  assert.equal(take(at('A'), at('A')), 'stale', 'it does not say');
+  assert.equal(take(at(null), at('A'), 'A'), 'stale', 'it was removed');
+  assert.equal(take(at('A', { A: upOf('A') }), at('A'), 'A'), 'not-allowed', 'on air it takes nothing off');
+  assert.equal(take(at('A'), at('A', { A: upOf('A') }), 'A'), 'stale', 'grey as it was drawn');
+  assert.equal(deckChanged(at('A'), at('B')), true);
+});
+
+test('a page that turns to Preview first makes other buttons of its cues', () => {
+  const straight = [{ ...FIRST[0], press: undefined }];
+  assert.equal(judgeDeck(press('event:a'), read({ pages: straight }), read({ pages: FIRST })).refused, 'stale');
+  assert.equal(judgeDeck(press('event:a'), read({ pages: FIRST }), read({ pages: straight })).refused, 'stale');
 });

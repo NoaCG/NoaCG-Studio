@@ -120,14 +120,16 @@ const until = async (read, ok, what) => {
 /** One case: a source that stays up, then the same page reloaded twice and a fresh one. */
 async function play(browser, html, [, b, script, , { untimed, note, quick } = {}]) {
   const rows = [];
-  const read = [0, 0];
+  const read = { after: 0, answered: 0 };
   const serve = async (context) => {
-    await context.route('http://relay.test/**', (route) => {
+    await context.route('http://relay.test/**', async (route) => {
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith('/relay/')) return route.fulfill({ contentType: 'text/html', body: html[b.id] });
       const after = Number(url.searchParams.get('after') ?? 0);
-      if (url.pathname === '/relay/log') read[0] = after;
-      return route.fulfill({ json: { ok: true, v: 1, head: rows.length, log: 0, rows: rows.filter((r) => r.id > after) } });
+      const log = url.pathname === '/relay/log';
+      if (log) read.after = after;
+      await route.fulfill({ json: { ok: true, v: 1, head: rows.length, log: 0, rows: rows.filter((r) => r.id > after) } });
+      if (log) read.answered += 1;
     });
     const page = await context.newPage();
     // A template that cannot take one value, as a script of somebody's own does.
@@ -143,10 +145,13 @@ async function play(browser, html, [, b, script, , { untimed, note, quick } = {}
   try {
     const live = await serve(one);
     await live.goto('http://relay.test/');
+    // It follows the log before the first row is sent: its boot read and one poll are answered. A
+    // source opened between the values and the Play goes on air with the artwork's own figures.
+    await until(() => read.answered, (answered) => answered >= 2, 'the source follows the log');
     for (const sent of script(words(b)).map((s) => [s].flat())) {
       const at = Date.now();
       rows.push(...sent.map((msg, i) => ({ id: rows.length + 1 + i, graphic: 'board', stream: 'program', msg, ...(untimed ? {} : { at }) })));
-      await until(() => read[0], (after) => after >= rows.length, 'the row was read');
+      await until(() => read.after, (after) => after >= rows.length, 'the row was read');
       await live.waitForTimeout(sent.at(-1).t === 'update' || (quick && sent.at(-1).t === 'event') ? 150 : 700);
     }
     await live.waitForTimeout(900); // its note is written half a second after the last row

@@ -2,7 +2,7 @@
 // how two people's edits of it are merged.
 //
 // A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue,
-// a folder, one control of a graphic (quick-rules.md) or a table (list-rules.md) and carries no values. The list is an arrangement:
+// a folder, one control of a graphic (quick-rules.md), a table (list-rules.md) or a verb (preview-rules.md) and carries no values. The list is an arrangement:
 // no output reads it, so it is no unpublished change (./publishedRecord.ts).
 //
 // THE MERGE works on the pages, the groups and the buttons rather than on whole pages, so two people can
@@ -26,8 +26,8 @@ export type DashboardColor = 'blue' | 'teal' | 'green' | 'purple' | 'sand' | 'wh
 
 export interface DashboardButton {
   id: string;
-  kind: 'cue' | 'folder' | 'control' | 'list';
-  /** The cue's or the folder's id, the pool graphic's that has the control, or the table's. */
+  kind: 'cue' | 'folder' | 'control' | 'list' | 'verb';
+  /** The cue's or the folder's id, the pool graphic's that has the control, the table's, or the verb (control/boardVerbs.ts). */
   target: string;
   /** A graphic's control by its lasting id: `event:…`, `step:…`, `foreign:…` (control/panelActions.ts) or `next`. */
   control?: string;
@@ -65,8 +65,13 @@ export interface DashboardGroup {
 export interface DashboardPage {
   id: string;
   name: string;
+  /** What a press of a cue or a folder does here (preview-rules.md P1). Absent: straight to air. */
+  press?: 'preview';
   groups: DashboardGroup[];
 }
+
+/** A press of a cue here goes to PREVIEW and sends nothing. So does one on a page with a value that only a newer version knows. */
+export const previewsFirst = (page: Pick<DashboardPage, 'press'>): boolean => page.press !== undefined;
 
 /** The id of a production's first page, whoever makes it: two people who fill an empty dashboard at the
  *  same moment then made one page, and the merge keeps one. Every later page has a random id. */

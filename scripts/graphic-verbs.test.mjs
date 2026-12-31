@@ -1369,7 +1369,7 @@ test('All out stops the folders first, cuts each server cue in turn, clears the 
   // Clearing… holds until the answer; the marker moves only on it.
   assert.deepEqual(r.liveCue(), { Strap: 'c1', Score: 's1' });
   r.sends[0].answer.resolve({ ...noneLeft });
-  await clearing;
+  assert.equal(await clearing, false, 'one is still on');
   assert.deepEqual(r.liveCue(), {});
   assert.deepEqual(r.log.filter(([k]) => k === 'landed'), [['landed', 'Strap', ''], ['landed', 'Score', '']], 'each Out settles its press');
   assert.deepEqual(r.log.filter(([k]) => k === 'headsStillOn' || k === 'clearing').slice(-2), [['headsStillOn', 'slug-1', 'Strap,Score', 5000], ['clearing', false]]);
@@ -1396,7 +1396,7 @@ test('All out clears the OGraf places at once and never waits for them; one that
   await settle();
   assert.equal(r.sends[0].allOut, true, 'the NoaCG graphics clear with the OGraf server still silent');
   r.sends[0].answer.resolve({ ...noneLeft });
-  await clearing;
+  assert.equal(await clearing, true);
   assert.deepEqual(r.liveCue(), {});
   assert.deepEqual(r.notes, []);
   places.resolve(['Studio A · Layer 1 did not clear: No answer.']);
@@ -1426,7 +1426,7 @@ test('All out answered with a graphic pressed again keeps that graphic up; a fai
   const b = r2.verbs.allOut();
   await settle();
   r2.sends[0].answer.reject(new Error('down'));
-  await b;
+  assert.equal(await b, false);
   assert.deepEqual(r2.liveCue(), { Strap: 'c1' });
   assert.deepEqual(r2.notes, ['bridge: All out failed: down']);
   assert.deepEqual(r2.log.at(-1), ['clearing', false]);

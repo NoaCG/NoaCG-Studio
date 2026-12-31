@@ -4,7 +4,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PanelClient } from '../panel.js'
-import { CHANGED_MS, JUST_CHANGED, NO_BUTTON, NO_PAGES, OPEN_PAGE, PAGE_GONE, type PageKey } from '../deck.js'
+import {
+	CHANGED_MS,
+	DOUBLE_TAP_MS,
+	JUST_CHANGED,
+	NO_BUTTON,
+	NO_PAGES,
+	OPEN_PAGE,
+	OWN_PICK_MS,
+	PAGE_GONE,
+	type PageKey,
+} from '../deck.js'
 import type { ActionPress } from '../protocol.js'
 import {
 	AMBER,
@@ -410,4 +420,155 @@ test('a payload that is not one, or that this module cannot read whole, breaks n
 		'the ones after it keep their places',
 	)
 	assert.match((await panel.pressButton(at(1))).sentence, /Changed just now|Update the NoaCG module/)
+})
+
+const pick = (id: string, over: Json = {}): Json => ({
+	id,
+	kind: 'cue',
+	name: id.toUpperCase(),
+	look: 'off',
+	picks: `cue-${id}`,
+	...over,
+})
+const take = (about: string | null, over: Json = {}): Json => ({
+	id: 'take',
+	kind: 'verb',
+	verb: 'take',
+	name: 'Take',
+	look: 'off',
+	...(about ? { about: `cue-${about}`, value: about.toUpperCase() } : { refused: 'Nothing in preview.' }),
+	...over,
+})
+const first = (...buttons: Json[]): Json => ({ id: 'match', name: 'Match', buttons })
+
+test('a page where a press goes to Preview: the cue is green, and Take is the lightest key and says what it takes', async () => {
+	const { panel } = await deck(
+		whole([
+			first(pick('anna', { preview: true }), pick('ben', { look: 'air' }), take('anna'), take(null, { id: 'grey' })),
+		]),
+	)
+	assert.deepEqual(
+		[1, 2, 3, 4].map((n) => pageButtonStyle(panel, at(n)).bgcolor),
+		[GREEN, RED, WHITE, BLACK],
+	)
+	assert.deepEqual(pageButtonStyle(panel, at(3)), { text: 'Take\\nANNA', color: BLACK, bgcolor: WHITE })
+})
+
+test('a cue and Take right after it both go, before the key says so and just after', async () => {
+	const { relay, clock, panel, sent } = await deck(whole([first(pick('anna'), pick('ben'), take(null))]))
+	assert.equal((await panel.pressButton(at(3))).ok, false, 'nothing is in Preview')
+	assert.equal((await panel.pressButton(at(1))).ok, true)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+	assert.deepEqual(
+		sent().map((p) => p.cap),
+		['event:anna', 'event:take'],
+	)
+	// Its own pick is drawn: Take is no new button.
+	await clock.advance(CHANGED_MS)
+	await panel.pressButton(at(2))
+	relay.emit(
+		'pages',
+		change(first(pick('anna'), pick('ben', { preview: true }), take('ben')), 3_000_002, 3_000_001, ['match']),
+	)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+	// Somebody else moved it: that is one.
+	relay.emit(
+		'pages',
+		change(first(pick('anna', { preview: true }), pick('ben'), take('anna')), 3_000_003, 3_000_002, ['match']),
+	)
+	await clock.advance(CHANGED_MS - 1)
+	assert.equal((await panel.pressButton(at(3))).sentence, JUST_CHANGED)
+	await clock.advance(1)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+})
+
+test('Take that turned grey for the cue this deck picked is refused with its words', async () => {
+	const { relay, panel, sent } = await deck(whole([first(pick('anna'), take(null))]))
+	await panel.pressButton(at(1))
+	relay.emit(
+		'pages',
+		change(
+			first(pick('anna', { preview: true }), take('anna', { refused: 'ANNA is up already.' })),
+			3_000_002,
+			3_000_001,
+			['match'],
+		),
+	)
+	assert.equal((await panel.pressButton(at(2))).sentence, 'ANNA is up already.')
+	assert.equal(sent().length, 1)
+})
+
+test('Take says what it is for: what this deck pressed last, also when that never got to Preview', async () => {
+	const { clock, panel, sent } = await deck(whole([first(pick('anna', { preview: true }), pick('ben'), take('anna'))]))
+	await panel.pressButton(at(3))
+	await clock.advance(DOUBLE_TAP_MS)
+	// The page refused it, it is late, or somebody put Anna back: the key says Anna all along.
+	await panel.pressButton(at(2))
+	await panel.pressButton(at(3))
+	await clock.advance(OWN_PICK_MS)
+	await panel.pressButton(at(3))
+	assert.deepEqual(
+		sent().map((p) => [p.cap, p.args]),
+		[
+			['event:take', { about: 'cue-anna' }],
+			['event:ben', {}],
+			['event:take', { about: 'cue-ben' }],
+			['event:take', { about: 'cue-anna' }],
+		],
+	)
+})
+
+test('Out that names another cue is another key, also just after a pick, and so is a Take that was grey', async () => {
+	const { relay, clock, panel, sent } = await deck(
+		whole([
+			first(
+				pick('anna'),
+				take('ben', { id: 'out', verb: 'out', name: 'Out' }),
+				take('anna', { refused: 'ANNA is up already.' }),
+			),
+		]),
+	)
+	await panel.pressButton(at(1))
+	relay.emit(
+		'pages',
+		change(
+			first(pick('anna'), take('anna', { id: 'out', verb: 'out', name: 'Out' }), take('anna')),
+			3_000_002,
+			3_000_001,
+			['match'],
+		),
+	)
+	assert.equal((await panel.pressButton(at(2))).sentence, JUST_CHANGED)
+	assert.equal((await panel.pressButton(at(3))).sentence, JUST_CHANGED)
+	assert.equal(sent().length, 1)
+	await clock.advance(CHANGED_MS)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+})
+
+test('a cue key that the module refuses is still what Take is for, and one that is gone leaves Take for nothing', async () => {
+	const start = first(pick('anna', { preview: true }), pick('ben'), take('anna'))
+	const cases: [string, Json, string | undefined][] = [
+		['renamed just now', first(pick('anna'), pick('ben', { name: 'BENJAMIN' }), take('anna')), 'cue-ben'],
+		['refused', first(pick('anna'), pick('ben', { refused: 'This cue was deleted' }), take('anna')), 'cue-ben'],
+		[
+			'another button now',
+			first(pick('anna'), { id: 'x', kind: 'control', name: 'Goal', look: 'off' }, take('anna')),
+			undefined,
+		],
+		['gone', first(pick('anna'), take('anna')), undefined],
+	]
+	for (const [what, then, about] of cases) {
+		const { relay, clock, panel, sent } = await deck(whole([start]))
+		relay.emit('pages', change(then, 3_000_002, 3_000_001, ['match']))
+		// Not the wait of a key that changed: what is asked here is what Take is for.
+		if (what === 'refused') await clock.advance(CHANGED_MS)
+		assert.equal((await panel.pressButton(what === 'gone' ? at(9) : at(2))).ok, false, what)
+		if (what === 'gone') await clock.advance(CHANGED_MS)
+		await panel.pressButton(what === 'gone' ? at(2) : at(3))
+		assert.deepEqual(
+			sent().map((p) => [p.cap, p.args]),
+			[['event:take', about ? { about } : {}]],
+			what,
+		)
+	}
 })

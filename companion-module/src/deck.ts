@@ -10,10 +10,12 @@ export const OPEN_PAGE = '__open__'
 export const DOUBLE_TAP_MS = 400
 /** How long a key that became another button is refused: nobody has read it yet (K5). */
 export const CHANGED_MS = 500
+/** For this long after this deck put a cue in Preview, its Take is for that cue, whatever the key says. */
+export const OWN_PICK_MS = 2000
 const PAGES_MAX = 100
 const BUTTONS_MAX = 128
 
-export type DeckKind = 'cue' | 'folder' | 'figure' | 'control' | 'list' | 'newer'
+export type DeckKind = 'cue' | 'folder' | 'figure' | 'control' | 'list' | 'verb' | 'newer'
 export type Half = 'main' | 'minus'
 
 export interface DeckButton {
@@ -27,6 +29,13 @@ export interface DeckButton {
 	color?: number
 	look: string
 	offer?: 'take' | 'out'
+	/** A press puts it in Preview and nothing more: its cue's or folder's id. */
+	picks?: string
+	/** It is what is in Preview. */
+	preview?: true
+	/** Take, Out or another verb, and the id of what it is about. */
+	verb?: string
+	about?: string
 	refused?: string
 	by: number
 	/** Every press counts: a second one at once is no double tap. */
@@ -53,7 +62,7 @@ export interface DeckMessage {
 	pages: DeckPage[]
 }
 
-const KINDS: DeckKind[] = ['cue', 'folder', 'figure', 'control', 'list']
+const KINDS: DeckKind[] = ['cue', 'folder', 'figure', 'control', 'list', 'verb']
 /** What `panel_press` takes after `event:`, and in a target after `page:`. */
 const PRESSABLE = /^\P{Cc}{1,96}$/u
 
@@ -61,6 +70,7 @@ function readButton(b: unknown): DeckButton | null {
 	if (!isObject(b) || typeof b.id !== 'string' || !PRESSABLE.test(b.id)) return null
 	const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
 	const [of, value, word, refused] = [text(b.of), text(b.value), text(b.word), text(b.refused)]
+	const [picks, verb, about] = [text(b.picks), text(b.verb), text(b.about)]
 	return {
 		id: b.id,
 		kind: KINDS.includes(b.kind as DeckKind) ? (b.kind as DeckKind) : 'newer',
@@ -73,6 +83,10 @@ function readButton(b: unknown): DeckButton | null {
 			: {}),
 		look: text(b.look) ?? 'off',
 		...(b.offer === 'take' || b.offer === 'out' ? { offer: b.offer } : {}),
+		...(picks ? { picks } : {}),
+		...(b.preview === true ? { preview: true as const } : {}),
+		...(verb ? { verb } : {}),
+		...(about ? { about } : {}),
 		...(refused ? { refused } : {}),
 		by: num(b.by) ?? 1,
 		...(b.counts === true || b.kind === 'figure' ? { counts: true as const } : {}),
@@ -116,7 +130,21 @@ export const JUST_CHANGED = 'Changed just now: look at the key and press again'
 
 /** What a press of a key is, as somebody reads it: another text is another button. A list's row and what waits is what it sends. */
 const readAs = (b: DeckButton | undefined) =>
-	b ? [b.id, b.kind, b.name, b.of, b.offer, b.by, ...(b.kind === 'list' ? [b.value, b.word] : [])].join('\n') : ''
+	b
+		? [
+				b.id,
+				b.kind,
+				b.name,
+				b.of,
+				b.offer,
+				b.picks,
+				b.about,
+				// A Take that was grey and goes now is another key; the others only say more or less.
+				b.verb === 'take' ? !!b.refused : '',
+				b.by,
+				...(b.kind === 'list' ? [b.value, b.word] : []),
+			].join('\n')
+		: ''
 
 /** What a key holds: its page (or the open one), its place counted from 1, and which half of a figure. */
 export interface PageKey {
@@ -136,6 +164,8 @@ export class Deck {
 	readonly #changed = new Map<string, number>()
 	#turned = -Infinity
 	#open: string | null = null
+	/** What this deck put in Preview last, and when. */
+	#picked = { target: '', at: -Infinity }
 	#shape = ''
 
 	get version(): number {
@@ -196,7 +226,11 @@ export class Deck {
 			const before = was?.find((x) => x.id === p.id)
 			const places = Math.max(p.buttons.length, before?.buttons.length ?? 0)
 			for (let i = 0; i < places; i++)
-				if (readAs(p.buttons[i]) !== readAs(before?.buttons[i])) this.#changed.set(`${p.id}\n${i + 1}`, now)
+				if (
+					readAs(p.buttons[i]) !== readAs(before?.buttons[i]) &&
+					!this.#ownDoing(p.buttons[i], before?.buttons[i], now)
+				)
+					this.#changed.set(`${p.id}\n${i + 1}`, now)
 		}
 		for (const [place, at] of this.#changed) if (now - at > CHANGED_MS) this.#changed.delete(place)
 		if (!pages.some((p) => p.id === this.#open)) {
@@ -207,6 +241,27 @@ export class Deck {
 			this.#open = next
 		}
 		this.#shape = JSON.stringify(pages.map((p) => [p.id, p.name, p.buttons.map((b) => [b.kind, b.name, b.by])]))
+	}
+
+	/** Take came to name the very cue that this deck put in Preview, and nothing else of it changed. */
+	#ownDoing(b: DeckButton | undefined, was: DeckButton | undefined, now: number): boolean {
+		if (b?.verb !== 'take' || !was || now - this.#picked.at >= OWN_PICK_MS || b.about !== this.#picked.target)
+			return false
+		const rest = { about: '', refused: '' }
+		return was.about !== b.about && readAs({ ...b, ...rest }) === readAs({ ...was, ...rest })
+	}
+	/** This deck pressed a key that puts `target` in Preview, whatever comes of it; '' when nobody can say which. */
+	picks(target: string, now: number): void {
+		this.#picked = { target, at: now }
+	}
+
+	/** What a press of this Take is for: what this deck put in Preview just now, also when that never got there, else what the key says. */
+	takes(b: DeckButton, now: number): string | undefined {
+		return now - this.#picked.at < OWN_PICK_MS ? this.#picked.target : b.about
+	}
+	/** This key of Take does not say yet what a press of it is for. */
+	behind(b: DeckButton, now: number): boolean {
+		return b.verb === 'take' && this.takes(b, now) !== b.about
 	}
 
 	/** Open the page before or after; false at the end. */
@@ -248,12 +303,13 @@ export class Deck {
 export function pressOf(
 	key: PageKey,
 	{ button, page }: { button: DeckButton; page: DeckPage },
+	about?: string,
 ): { target: string; cap: string; args: Record<string, unknown> } {
 	const figure = button.kind === 'figure'
 	return {
 		target: `page:${page.id}`,
 		cap: `${figure ? 'step' : 'event'}:${button.id}`,
-		args: figure ? { delta: key.half === 'minus' ? -1 : 1 } : {},
+		args: figure ? { delta: key.half === 'minus' ? -1 : 1 } : button.verb === 'take' && about ? { about } : {},
 	}
 }
 
@@ -267,7 +323,11 @@ export const rowOf = (key: PageKey, at: { button: DeckButton; page: DeckPage }):
 export function keyText(key: PageKey, b: DeckButton): string {
 	if (b.kind === 'figure')
 		return key.half === 'minus' ? `${b.name}\\n-${b.by}` : [b.name, b.value, `+${b.by}`].filter(Boolean).join('\\n')
-	return [b.name, b.kind === 'list' ? b.value : undefined, b.kind === 'control' ? undefined : b.word]
+	return [
+		b.name,
+		b.kind === 'list' || b.kind === 'verb' ? b.value : undefined,
+		b.kind === 'control' ? undefined : b.word,
+	]
 		.filter(Boolean)
 		.join('\\n')
 }

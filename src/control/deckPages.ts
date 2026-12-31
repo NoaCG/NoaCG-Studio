@@ -9,8 +9,9 @@
 //
 // Runtime imports carry `.ts`, so scripts/deck-pages.test.mjs runs this in Node.
 
-import { pointKey, type DashboardButton, type DashboardPage } from '../model/dashboardPages.ts';
+import { pointKey, previewsFirst, type DashboardButton, type DashboardPage } from '../model/dashboardPages.ts';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonOffer, type ButtonState } from './buttonPress.ts';
+import type { BoardVerbState, OnPreview } from './boardVerbs';
 import type { ListState } from './listButton';
 import type { ActionPress, PressDone } from './panelActions';
 import { quickPart, quickState, type QuickGraphic } from './quickButton.ts';
@@ -31,7 +32,7 @@ const WORDS_MAX = 80;
 /** One button as a key shows it. */
 export interface DeckButton {
   id: string;
-  kind: 'cue' | 'folder' | 'figure' | 'control' | 'list' | 'newer';
+  kind: 'cue' | 'folder' | 'figure' | 'control' | 'list' | 'verb' | 'newer';
   name: string;
   /** The graphic, where the name is a control's. */
   of?: string;
@@ -43,6 +44,13 @@ export interface DeckButton {
   look: ButtonState['look'] | 'on';
   /** A cue or a folder: what a press does. */
   offer?: ButtonOffer;
+  /** A cue or a folder whose press puts it on PREVIEW and sends nothing: its id. It has no `offer`. */
+  picks?: string;
+  /** It is what is on PREVIEW. */
+  preview?: true;
+  /** Take, Out or another verb, and the id of what it is about, whose name is its `value`. */
+  verb?: string;
+  about?: string;
   /** Why a press would do nothing now. */
   refused?: string;
   /** A figure's step. */
@@ -67,14 +75,19 @@ export interface DeckPages {
   targets: ReadonlyMap<string, string>;
   /** What a double tap on a button that does not count would do twice. Never sent. */
   once: ReadonlyMap<string, string>;
+  /** What each *Take* is about, and whether it was grey. Never sent. */
+  takes: ReadonlyMap<string, { about: string | null; grey: boolean }>;
 }
 
-export const NO_DECK: DeckPages = { pages: [], does: new Map(), targets: new Map(), once: new Map() };
+export const NO_DECK: DeckPages = { pages: [], does: new Map(), targets: new Map(), once: new Map(), takes: new Map() };
 
 export interface DeckReaders {
   facts: (b: Pick<DashboardButton, 'kind' | 'target'>) => ButtonFacts;
   quick: (graphicId: string) => QuickGraphic | undefined;
   list: (b: DashboardButton) => ListState;
+  verb: (verb: string) => BoardVerbState;
+  /** What the page has on PREVIEW. */
+  preview: OnPreview | null;
   /** Up reaches an output: only then is it red. */
   live: boolean;
 }
@@ -84,7 +97,7 @@ const part = <K extends string>(key: K, value: string | null | undefined): { [P 
 const nothing = async (): Promise<PressDone> => ({ outcome: 'refused' });
 
 /** One button, and what a press of it is. */
-function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; does: string; once: string | null } {
+function deckButton(b: DashboardButton, r: DeckReaders, first: boolean, anyFirst: boolean): { shows: DeckButton; does: string; once: string | null } {
   const own = b.color ? { color: BUTTON_COLORS[b.color] } : {};
   if (b.kind === 'control') {
     const g = r.quick(b.target);
@@ -126,9 +139,50 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
       once: pointKey(b),
     };
   }
+  if (b.kind === 'verb') {
+    const s = r.verb(b.target);
+    const counts = b.target === 'next';
+    return {
+      shows: {
+        id: b.id,
+        kind: 'verb',
+        name: cut(s.text),
+        ...part('value', s.name),
+        look: 'off',
+        ...own,
+        verb: b.target,
+        ...(s.about ? { about: s.about } : {}),
+        ...part('refused', s.refused),
+        ...(counts ? { counts: true as const } : {}),
+      },
+      // What a Take is about is judged by itself (`judgeDeck`).
+      does: JSON.stringify(['verb', b.target, b.target === 'take' ? null : s.about]),
+      once: counts ? null : `${b.target} ${s.about}`,
+    };
+  }
   const f = r.facts(b);
   const s = buttonState(f);
   const look = s.look === 'air' && !r.live ? 'up' : s.look;
+  const preview = anyFirst && look !== 'gone' && r.preview?.kind === b.kind && r.preview.target === b.target;
+  if (first && (b.kind === 'cue' || b.kind === 'folder')) {
+    return {
+      shows: {
+        id: b.id,
+        kind: b.kind,
+        name: cut(look === 'gone' ? s.word : f.name),
+        ...(look === 'gone' ? {} : part('word', look === 'off' ? (preview ? 'Preview' : null) : s.word)),
+        ...part('word', s.under?.title && s.under.word),
+        look,
+        ...(s.own ? own : {}),
+        picks: b.target,
+        ...(preview ? { preview: true as const } : {}),
+        ...(f.target === null ? part('refused', s.word) : {}),
+      },
+      does: JSON.stringify(['preview', b.kind, b.target, f.target]),
+      // One cue, another and the first again, however fast: the last press is what is on PREVIEW.
+      once: null,
+    };
+  }
   return {
     shows: {
       id: b.id,
@@ -139,6 +193,7 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
       look,
       ...(s.own ? own : {}),
       ...(s.offer ? { offer: s.offer } : {}),
+      ...(preview ? { preview: true as const } : {}),
       ...part('refused', s.refused ?? (s.offer ? null : s.word)),
     },
     does: JSON.stringify([b.kind, b.target, f.target, s.offer]),
@@ -148,14 +203,16 @@ function deckButton(b: DashboardButton, r: DeckReaders): { shows: DeckButton; do
 
 /** Every page as a panel's keys show it, its buttons in reading order (K1). */
 export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): DeckPages {
-  const does = new Map<string, string>(), targets = new Map<string, string>(), once = new Map<string, string>();
+  const does = new Map<string, string>(), targets = new Map<string, string>(), once = new Map<string, string>(), takes = new Map<string, { about: string | null; grey: boolean }>();
+  const anyFirst = pages.some(previewsFirst);
   return {
     pages: pages.slice(0, DECK_PAGES_MAX).map((p) => {
       const all = p.groups.flatMap((g) => g.buttons);
       const buttons = all.slice(0, DECK_BUTTONS_MAX).map((b) => {
-        const made = deckButton(b, r);
+        const made = deckButton(b, r, previewsFirst(p), anyFirst);
         does.set(b.id, made.does);
         targets.set(b.id, b.target);
+        if (made.shows.verb === 'take') takes.set(b.id, { about: made.shows.about ?? null, grey: made.shows.refused !== undefined });
         if (made.once !== null) once.set(b.id, made.once);
         return made.shows;
       });
@@ -164,6 +221,7 @@ export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): Deck
     does,
     targets,
     once,
+    takes,
   };
 }
 
@@ -207,7 +265,7 @@ export function wireDeck(was: DeckPages | null, now: DeckPages, m: { pagesVer: n
 }
 
 export const deckChanged = (was: DeckPages | null, now: DeckPages): boolean =>
-  !was || JSON.stringify(was.pages) !== JSON.stringify(now.pages) || was.does.size !== now.does.size || [...now.does].some(([id, does]) => was.does.get(id) !== does);
+  !was || JSON.stringify(was.pages) !== JSON.stringify(now.pages) || was.does.size !== now.does.size || [...now.does].some(([id, does]) => was.does.get(id) !== does) || [...now.takes].some(([id, t]) => was.takes.get(id)?.about !== t.about);
 
 /** THE DOUBLE TAP on a key (deck-rules.md K5), as the board drops one: whether the same thing went less than `TAKE_BOUNCE_MS` ago. */
 export function createTaps() {
@@ -243,17 +301,22 @@ export interface DeckOffer {
 export const isDeckPress = (press: Pick<ActionPress, 'target'>, now: DeckPages, then: DeckPages | undefined): boolean =>
   press.target.startsWith(DECK_PAGE) && [now, then].some((d) => d?.pages.some((p) => p.id === press.target.slice(DECK_PAGE.length)));
 
-/** Judge a press against the button as it is and as its key showed it (K4). */
+/** Judge a press against the button as it is and as its key showed it (K4). A *Take* says itself what it is for (`args.about`):
+ *  what its key said, or what the same deck picked since, whatever came of that pick. */
 export function judgeDeck(press: Pick<ActionPress, 'cap' | 'args'>, now: DeckPages, then: DeckPages | undefined): { refused: 'stale' | 'not-allowed' | 'invalid'; note: string } | { run: DeckRun } {
   const [kind, button] = [press.cap.slice(0, press.cap.indexOf(':')), press.cap.slice(press.cap.indexOf(':') + 1)];
   if (!then) return { refused: 'stale', note: 'the key was drawn too long ago' };
   const shown = now.pages.flatMap((p) => p.buttons).find((b) => b.id === button);
   if (!shown) return { refused: 'stale', note: BUTTON_GONE };
-  if (then.does.get(button) !== now.does.get(button)) return { refused: 'stale', note: `${shown.name} changed since the key was drawn` };
+  const changed = { refused: 'stale', note: `${shown.name} changed since the key was drawn` } as const;
+  if (then.does.get(button) !== now.does.get(button)) return changed;
+  const take = now.takes.get(button), drawn = then.takes.get(button);
+  // Grey as it was drawn, it was no Take that was pressed.
+  if (take && ((take.about ?? undefined) !== press.args.about || (take.about === drawn?.about && drawn.grey && !take.grey))) return changed;
   const { delta } = press.args;
   const half = kind === 'step' ? (delta === 1 || delta === -1 ? delta : null) : kind === 'event' ? 0 : null;
   if (half === null || (half !== 0) !== (shown.kind === 'figure')) return { refused: 'invalid', note: `${shown.name} is not pressed like that` };
   if (shown.refused) return { refused: 'not-allowed', note: shown.refused };
   const once = now.once.get(button);
-  return { run: { button, half, ...(once !== undefined ? { once } : {}), ...(shown.offer === 'take' ? { takes: now.targets.get(button) } : {}) } };
+  return { run: { button, half, ...(once !== undefined ? { once } : {}), ...(shown.offer === 'take' ? { takes: now.targets.get(button) } : take?.about ? { takes: take.about } : {}) } };
 }

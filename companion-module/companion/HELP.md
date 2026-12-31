@@ -101,6 +101,7 @@ A graphic's key also shows what its last press came to:
 - **The page open on this deck** is one set of keys for all your pages, with two keys that turn them. Companion's own pages stay where they are.
 - A key is red only while its cue is on air, and green for a choice that is on air. Dark amber means that it is being sent or that nobody can say. It has its button's own colour while it is off, and grey words when the page would not run it now.
 - It turns amber when a press was refused, and shows a **?** when nobody answered. The `last_press` variable says why.
+- On a page that is **Preview first**, a cue's key puts it in Preview and nothing more: the key is green, and red while the cue is on air. The page's **Take** key says what it would send and is white while it can. It never takes anything off; that is what **Out** is for.
 - A list's key is its Update. When the page is not sure, the key turns amber and `last_press` holds the question: read it, then press again within ten seconds to send.
 - For half a second after a key became another button, or its press changed between Take and Out, a press of it is refused. A double tap goes once. A figure's plus and minus count every press.
 - A cue that asks first is not taken from a key: the production page asks, and somebody answers there.

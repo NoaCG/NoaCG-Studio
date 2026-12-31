@@ -85,7 +85,11 @@ export function pageButtonStyle(panel: PanelClient, key: PageKey): { text?: stri
 					? PRACTICE
 					: UNSURE.includes(b.look)
 						? DARK_AMBER
-						: b.color
+						: b.preview
+							? GREEN
+							: b.color
+	// Take that would go is the lightest key there is, as on the page.
+	if (!b.refused && b.verb === 'take' && lit === undefined) return { text, color: BLACK, bgcolor: WHITE }
 	if (!b.refused) return { text, color: WHITE, bgcolor: lit ?? BLACK }
 	return lit === undefined ? { text, color: GREY, bgcolor: BLACK } : { text, color: GREYED, bgcolor: dimmed(lit) }
 }

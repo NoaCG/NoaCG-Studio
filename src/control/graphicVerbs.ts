@@ -366,7 +366,7 @@ export interface GraphicPage {
   /** How many All outs the session has had (control/folderPlayout.ts `allOuts`). */
   allOuts?: () => number;
   /** Out on an OSC cue: send the On Out message it owes, its outcome said on the note line. */
-  outControl?: (cue: ShowCue) => Promise<void>;
+  outControl?: (cue: ShowCue) => Promise<DockOutcome | null>;
   /** The folders' bookkeeping a Take of a cue does (control/folderPlayout.ts). */
   clearMisses: (ids: readonly string[]) => void;
   noteStep: (cue: ShowCue) => void;
@@ -382,7 +382,8 @@ export interface GraphicPage {
    *  graphics a waiting folder could still send, and the message its rows carry. */
   endFolders?: (clears: readonly string[]) => Ending | null;
   /** `cut`: the slots, by address, that All out has cut already. */
-  outUnnamed: (cut?: ReadonlySet<string>) => Promise<void>;
+  /** False when one of them did not clear. */
+  outUnnamed: (cut?: ReadonlySet<string>) => Promise<boolean | void>;
   /** Clear this rundown's places on an OGraf server, all at once (control/ografVerbs.ts `clearOgraf`):
    *  each that did not clear, in words. Never waited for: one clear there may take 7 s. */
   clearOgraf?: () => Promise<string[]>;
@@ -499,8 +500,8 @@ export interface GraphicVerbs {
   sendsOf: (graphic: string) => number;
   /** A send of this page to this graphic is still out: what air holds of it may yet be taken back. */
   sendOut: (graphic: string) => boolean;
-  /** 'uncertain': a server cue's Take that may still air. */
-  take: (cue: ShowCue, press?: number) => Promise<'uncertain' | void>;
+  /** 'uncertain': a Take that may still air. 'failed': one that did not go. Its note says why. */
+  take: (cue: ShowCue, press?: number) => Promise<'uncertain' | 'failed' | void>;
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts).
    *  `made`: the press it is one command of, a scene's Ready (`pressed`). By 'lost': a button whose Take of this
    *  cue was sent here and never answered (./takesOut.ts), so its Out goes though the marker went back. */
@@ -532,7 +533,8 @@ export interface GraphicVerbs {
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
    *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
   step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
-  out: (sel: VerbSelection) => Promise<void>;
+  /** Null where there was nothing to take off. */
+  out: (sel: VerbSelection) => Promise<DockOutcome | null>;
   takeOff: (graphic: string) => Promise<void>;
   /** `say` hears its sentence in place of the note line (control/phoneVerbs.ts). `made`: the press it is
    *  part of (`allOutPressed`). */
@@ -540,7 +542,8 @@ export interface GraphicVerbs {
   /** An agent's All out where a folder may have members waiting: these graphics off and the folders of
    *  every page ended, in one press as the page's own (./folderPlayout.ts `endAll`). */
   outAll: (graphics: readonly string[], ending: Ending) => Promise<DockOutcome>;
-  allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<void>;
+  /** Whether all of it surely went off, as far as this waited: false with any failure or doubt that it says. */
+  allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<boolean>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
    *  own cue is, for a layer whose cue the selection could not draw. `limit`: shared figures not taken by
    *  then are given up. */
@@ -1633,7 +1636,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const sent = await p.controlSend(cue, 'Take');
       if (sent === true) p.noteStep(cue);
       if (sent !== false) p.oweOut?.(cue, since);
-      return;
+      return sent === true ? undefined : sent === false ? 'failed' : 'uncertain';
     }
     if (isServerCue(cue)) {
       const went = await p.playoutVerb(cue, 'take', 'Take');
@@ -1641,12 +1644,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         p.clearMisses([cue.id]);
         p.noteStep(cue);
       }
-      return went === 'uncertain' ? went : undefined;
+      return went === true ? undefined : went || 'failed';
     }
     const taken = await takeGraphicWith({ ...s, dropLate: TAKE_AGAIN }, p, cue, 'Take');
-    if (!taken) return;
+    if (!taken) return 'failed' as const;
     if (taken.ok) p.noteStep(cue);
     else s.note(taken.note);
+    return taken.ok || taken.replaced ? undefined : taken.uncertain ? 'uncertain' as const : 'failed' as const;
   };
 
   const update = async (sel: VerbSelection): Promise<PressDone> => {
@@ -2237,21 +2241,21 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return notLanded(taken.note, taken);
   };
 
-  const out = async (sel: VerbSelection) => {
+  const out: GraphicVerbs['out'] = async (sel) => {
     const s = sender();
     const p = page();
     const { selectedCue, selectedGraphic: graphic } = sel;
     if (selectedCue && isControlCue(selectedCue)) {
-      await p.outControl?.(selectedCue);
-      return;
+      return await p.outControl?.(selectedCue) ?? null;
     }
     if (isServerCue(selectedCue)) {
-      if (sel.selectedPlayoutLive) await p.playoutVerb(selectedCue, 'out', 'Out');
-      return;
+      if (!sel.selectedPlayoutLive) return null;
+      const went = await p.playoutVerb(selectedCue, 'out', 'Out');
+      return went === true ? { ok: true, note: '' } : notLanded('', went ? { uncertain: true } : {});
     }
-    if (!graphic) return;
+    if (!graphic) return null;
     outPressed(s.press, graphic);
-    if (sel.selectedLayerLive) await clearOne(s, graphic);
+    return sel.selectedLayerLive ? clearOne(s, graphic) : null;
   };
 
   /** A named graphic's Out and what it came to, whichever cue holds it (a multiview card's row). */
@@ -2304,7 +2308,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  plays on a slot this rundown uses that no cue names, then every graphic this page or the
    *  server's heads say is up, in one send. */
   const allOut: GraphicVerbs['allOut'] = async (server, takes) => {
-    if (!session.alive()) return;
+    if (!session.alive()) return false;
     const doubt = takesUnanswered();
     const s = sender();
     // What another page puts on air from here on is newer than this All out (#5092).
@@ -2328,6 +2332,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const cutFailures: string[] = [];
     let lastCutNote = '';
     const beside: Promise<string | null>[] = [];
+    /** A cut that failed, said by its own sender. */
+    let unsure = false;
     for (const layer of p.livePlayoutLayers) {
       const how = takes?.of(layer.cue);
       if (how === 'cut') continue;
@@ -2336,7 +2342,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         continue;
       }
       if (!server) {
-        await p.playoutVerb(layer.cue, 'out', 'All out', { cut: true });
+        if (await p.playoutVerb(layer.cue, 'out', 'All out', { cut: true }) !== true) unsure = true;
         continue;
       }
       const cut = await server.cut(layer.cue);
@@ -2354,6 +2360,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const said = [...cutFailures, ...takeFailures, ...oscFailures, ...ografFailures, graphicSaid, leftSaid].filter(Boolean).join(' ');
       const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
+      return !said && !unloaded && !unsure;
     };
     void ografCleared?.then((failures) => {
       ografFailures = failures;
@@ -2368,7 +2375,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       cutFailures.push(failure);
       return report();
     });
-    await p.outUnnamed(takes?.slots);
+    if (await p.outUnnamed(takes?.slots) === false) unsure = true;
     // WHAT THE SERVER SAYS IS ON, not only what this page believes (AC-13): a graphic whose cue
     // marker went missing, or one a renderer kept across a republish, is cleared too, and so is one a
     // Take of this page may have put up, whatever the Take came to (#5089).
@@ -2414,7 +2421,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       bridged = p.clearThroughBridge(slow).then((said) => {
         if (said === slow) return;
         unloaded = said;
-        return report();
+        void report();
       });
     };
     try {
@@ -2439,14 +2446,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       settleOuts(sent);
       if (!sent.ok) {
         await report(await p.clearThroughBridge(sent.note));
-        return;
+        return false;
       }
       // A graphic this page pressed again while the All out was on its way stays as that later
       // press left it (the server skipped it, protocol 2): the heads are not asked about it.
       const off = cleared.filter((g) => !leftAlone(sent).includes(g));
       // Clearing… until the heads say each is off; one still on is named, never assumed gone.
       const still = s.published ? await io.headsStillOn(s.published, off, ALL_OUT_CONFIRM_MS) : [];
-      await report(still.length > 0 ? await p.clearThroughBridge(`All out did not clear ${io.nameList(still)}`) : undefined);
+      return await report(still.length > 0 ? await p.clearThroughBridge(`All out did not clear ${io.nameList(still)}`) : undefined);
     } finally {
       // Released already at 4 s: a later All out may be clearing now.
       if (!bridged) p.clearing(false);
