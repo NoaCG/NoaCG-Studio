@@ -235,4 +235,7 @@ Publishing and the output's address are part of it. What it finds becomes work o
 ## Phase notes
 
 A possible later step: "Check my show", one list of outputs, missing devices and sample names left in.
+Phase 3: the word in front of the ticker stands at the foot of the picture, below the title-safe line, so
+`noacg validate` warns about it. That is the look that was chosen; Adjust moves it up where a screen crops.
+
 Working examples of the seven new or changed graphics are in `packs/basics/parts`.
