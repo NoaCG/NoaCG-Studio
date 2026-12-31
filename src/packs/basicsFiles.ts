@@ -1,6 +1,6 @@
 // THE GRAPHICS BEHIND THE BASICS TILES (docs/work-specs/basics/add-rules.md A4): one file each, fetched once
 // the page is idle and kept while it is open, so a press needs no connection from then on.
-import { parsePack } from '../packs/graphicsPack';
+import { parsePack } from './graphicsPack';
 import { BASICS } from '../model/basics';
 import type { SpxTemplate } from '../model/types';
 import { validateProductionTemplate } from '../validation/productionGate';
@@ -20,7 +20,7 @@ async function load(id: string, priority: 'high' | 'low'): Promise<SpxTemplate> 
   const { pack, error } = parsePack(await response.text());
   const template = pack?.graphics[0]?.template;
   if (!template) throw new Error(error ?? `Basics ${id}: no graphic`);
-  // The gate every graphic passes on its way into a production (./productionAdmission.ts).
+  // The gate every graphic passes on its way into a production (control/productionAdmission.ts).
   const gate = validateProductionTemplate(template);
   if (!gate.ok) throw new Error(gate.errors.map((e) => e.message).join(' '));
   kept.set(id, template);

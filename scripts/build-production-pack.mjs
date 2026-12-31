@@ -193,7 +193,7 @@ function buildOne(packDir, outDir, manifest) {
     process.exit(1);
   }
   if ((manifest ?? readManifest(packDir)).each) {
-    // One file a graphic, for a page that fetches them one at a time (src/control/basicsFiles.ts).
+    // One file a graphic, for a page that fetches them one at a time (src/packs/basicsFiles.ts).
     const into = join(outDir, slug);
     rmSync(into, { recursive: true, force: true });
     mkdirSync(into, { recursive: true });
