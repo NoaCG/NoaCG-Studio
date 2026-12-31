@@ -7961,7 +7961,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         page={drawnPage(show, picked)?.id ?? PINS}
         pages={phonePages(show)}
         onPage={(next) => {
-          endFirst();
+          askHold.end();
+          setFirstAsk(null);
           setSampleAsk(null);
           setAirAsk(null);
           writePhonePick(id, next);

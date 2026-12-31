@@ -1,5 +1,5 @@
 import { pageFoot } from '../save/StorageAlertNotice';
-import { useCallback, useRef, type ReactNode } from 'react';
+import { Fragment, useCallback, useRef, type ReactNode } from 'react';
 import BrandLogo from '../BrandLogo';
 import HoldButton from './HoldButton';
 import LiveCard from './LiveCard';
@@ -91,19 +91,20 @@ export default function Phone({ name, page, pages, onPage, instead, locked, onUn
       <header className="phone-head">
         <BrandLogo size={22} />
         {instead || pages.length === 0 ? <strong title={name}>{name}</strong> : (
-          <select value={page} onChange={(e) => onPage(e.target.value)} aria-label={`${name}, what to show`} data-testid="phone-page-pick">
+          <select value={page} onChange={(e) => { onPage(e.target.value); body.current?.scrollTo(0, 0); }} aria-label={`${name}, what to show`} data-testid="phone-page-pick">
             <option value={PINS}>Pinned</option>
             {pages.map((p) => <option key={p.id} value={p.id}>{p.name || 'Untitled page'}</option>)}
           </select>
         )}
         {!instead && !locked && <button type="button" onClick={onLock} data-testid="phone-lock">Lock</button>}
-        {!instead && <HoldButton className="phone-allout" label={clearing ? 'Clearing…' : 'All out'} prefix={clearing ? '' : undefined} disabled={allOutOff} onHold={onAllOut} testId="verb-out-all" />}
+        {!instead && <HoldButton key={page} className="phone-allout" label={clearing ? 'Clearing…' : 'All out'} prefix={clearing ? '' : undefined} disabled={allOutOff} onHold={onAllOut} testId="verb-out-all" />}
       </header>
       <main className="phone-body" ref={body}>
         {instead ? (
           <p className="phone-instead" data-testid="phone-instead">{instead}</p>
         ) : (
-          <>
+          // Another page is other buttons: a hold on one of these ends.
+          <Fragment key={page}>
             {cards.length > 0 && (
               <div className="pd-card-stack">
                 {cards.map((b) => b.card && <LiveCard key={b.graphic} block={b} card={b.card} pin={noPin} />)}
@@ -114,7 +115,7 @@ export default function Phone({ name, page, pages, onPage, instead, locked, onUn
             {more && <p className="phone-more">More on the computer.</p>}
             {also.length > 0 && <h2>Also on air</h2>}
             {also.map((r) => row(r, onOut))}
-          </>
+          </Fragment>
         )}
       </main>
       {!instead && (

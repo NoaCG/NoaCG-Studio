@@ -7,6 +7,7 @@
 import type { DashboardPage } from '../model/dashboardPages';
 import type { Show } from '../model/shows';
 import { pinnedGraphicsOf, pinnedItemsOf, type PinnedItem } from '../model/profile.ts';
+import { pageLocal } from '../model/practicePage.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
 
 /** The pins, picked on purpose. */
@@ -56,7 +57,7 @@ const key = (showId: string) => `spx-gfx-phone-page:${showId}`;
 /** What was picked on this phone for this show. */
 export function readPhonePick(showId: string): string | null {
   try {
-    return localStorage.getItem(key(showId));
+    return pageLocal().getItem(key(showId));
   } catch {
     return null;
   }
@@ -64,7 +65,7 @@ export function readPhonePick(showId: string): string | null {
 
 export function writePhonePick(showId: string, picked: string): void {
   try {
-    localStorage.setItem(key(showId), picked);
+    pageLocal().setItem(key(showId), picked);
   } catch {
     // No room, or no storage: it lasts until the page is closed.
   }
