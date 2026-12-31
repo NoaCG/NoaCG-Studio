@@ -287,7 +287,8 @@ the values they lead to.
 Creator, the `noacg` tool and the bridge write, so it says `supportsNonRealTime: true` whenever the
 graphic can be sought, and stays live only otherwise. It asks for more than the export dialog does:
 nothing that shows the time of day, which is 1970 in a seek, no CSS animation that the code starts,
-and no SVG animation elements, GIF pictures or `<marquee>`, which run on the page's clock.
+and no SVG animation elements, moving pictures (GIF, animated PNG, WebP and SVG files) or
+`<marquee>`, which run on the page's clock.
 `graphic.mjs` is the same file either way, so a
 live renderer plays both alike. The package's README says which one it is.
 

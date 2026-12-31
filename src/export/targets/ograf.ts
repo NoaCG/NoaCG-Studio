@@ -28,7 +28,8 @@ import { eventButtons, kindForField, type ControlButton } from '../../control/co
 import { stripLiveData } from '../../control/liveData';
 import { stripRealtimeControl } from '../../control/realtimeControl';
 import { sourceHash } from '../../model/contentHash';
-import type { Ftype, SpxField, SpxTemplate, TemplateType } from '../../model/types';
+import { assetBytes } from '../../model/foreignPackage';
+import type { AssetFile, Ftype, SpxField, SpxTemplate, TemplateType } from '../../model/types';
 import { RENDER_RUNTIME_JS, GSAP_DETACH_JS } from '../../render/runtimeScript';
 import { addReferencedFonts, projectFormatReadme } from '../common';
 import { slug } from '../../model/slug';
@@ -736,18 +737,38 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
  *  code itself starts on the page. A plain `Date.now()` is the seek's own time, as countdowns use it. */
 const OWN_CLOCK_JS = /\bnew\s+Date\s*(?:\(\s*(?:\)|Date\s*\.\s*now)|(?![\s(\w]))|\bIntl\s*\.\s*DateTimeFormat\b|\.style\s*\.\s*(?:webkitA|a)nimation\w*\s*=(?!\s*(['"])(?:none)?\1)|setProperty\(\s*['"](?:-webkit-)?animation/;
 /** Markup that moves by itself: SVG's own animation, and what only the browser times. */
-const OWN_CLOCK_HTML = /<(?:animate|animateTransform|animateMotion|set|marquee)\b/i;
-// Not asked of the code: a QR code is drawn as a still GIF there.
-const GIF = /\.gif(?:$|["')?#])|data:image\/gif/i;
+const OWN_CLOCK_HTML = /(?:<|%3C)(?:animate|animateTransform|animateMotion|set|marquee)\b/i;
+/** The pictures that the page carries as data. Not asked of the code: a QR code is drawn as a still GIF there. */
+const DATA_PICTURES = /data:image\/[\w.+-]+(?:;[\w=-]+)*;base64,[\w+/=]+/gi;
+
+/** Whether a picture file moves by itself: the browser times it, and no seek reaches into it. */
+async function movesByItself(picture: AssetFile): Promise<boolean> {
+  const bytes = typeof picture.data === 'string' && !picture.data.startsWith('data:') ? new TextEncoder().encode(picture.data) : await assetBytes(picture);
+  if (!bytes) return false;
+  const start = String.fromCharCode(...bytes.subarray(0, 4));
+  const has = (word: string) => {
+    for (let at = bytes.indexOf(word.charCodeAt(0)); at !== -1; at = bytes.indexOf(word.charCodeAt(0), at + 1)) {
+      if ([...word].every((letter, i) => bytes[at + i] === letter.charCodeAt(0))) return true;
+    }
+    return false;
+  };
+  if (start === 'GIF8') return true;
+  if (start === '\x89PNG') return has('acTL');
+  if (start === 'RIFF') return has('ANIM');
+  if (!/\.svg$|^data:image\/svg/i.test(picture.path)) return false;
+  const svg = new TextDecoder().decode(bytes);
+  return OWN_CLOCK_HTML.test(svg) || /@keyframes/i.test(svg);
+}
 
 /**
  * Whether the graphic package may say that it plays in an editing program too. Nobody chose that
  * for it, so it is stricter than an export somebody asked for.
  */
-function playsInEditor(template: SpxTemplate): boolean {
-  return validateOgrafOfflineCompatibility(template).compatible &&
-    !OWN_CLOCK_JS.test(template.js) && !OWN_CLOCK_HTML.test(template.html) &&
-    !GIF.test(`${template.html}\n${template.css}`) && !template.assets?.some(({ path }) => GIF.test(path));
+async function playsInEditor(template: SpxTemplate): Promise<boolean> {
+  if (!validateOgrafOfflineCompatibility(template).compatible || OWN_CLOCK_JS.test(template.js) || OWN_CLOCK_HTML.test(`${template.html}\n${template.css}`)) return false;
+  const carried = (`${template.html}\n${template.css}`.match(DATA_PICTURES) ?? []).map((data) => ({ path: data.slice(0, 30), data }));
+  for (const picture of [...(template.assets ?? []), ...carried]) if (await movesByItself(picture)) return false;
+  return true;
 }
 
 // ── The Web Component entry point ────────────────────────────────────────────
@@ -2584,7 +2605,7 @@ export async function addOgrafPackage(
   opts: OgrafPackageOptions = {},
 ): Promise<Record<string, unknown>> {
   template = { ...template, js: preparePlacedTextOutput(prepareOutRuntime(template.js)), css: upgradeFontCss(template.css) };
-  if (opts.editorToo && usage === 'live' && playsInEditor(template)) usage = 'both';
+  if (opts.editorToo && usage === 'live' && await playsInEditor(template)) usage = 'both';
   if (usage !== 'live') {
     const compatibility = validateOgrafOfflineCompatibility(template);
     if (!compatibility.compatible) {

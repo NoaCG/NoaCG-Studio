@@ -1167,6 +1167,8 @@ test('the graphic package says that an editing program can play it, only when it
     const flags = (zip: { file(path: string): { async(as: 'string'): Promise<string> } | null }) =>
       zip.file('hairline/hairline.ograf.json')!.async('string').then((text) => JSON.parse(text));
     const css = (more: string) => ({ ...plain, css: `${plain.css}\n${more}` });
+    const withPicture = (path: string, data: string | Blob) => ({ ...plain, assets: [...(plain.assets ?? []), { path, data }] });
+    const svg = (inside: string) => `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg">${inside}</svg>`)}`;
     const spin = '@keyframes spin{to{rotate:360deg}}';
     const cases = {
       plain,
@@ -1194,6 +1196,12 @@ test('the graphic package says that an editing program can play it, only when it
       runningTime: { ...plain, js: `${plain.js}\nfunction since(at){return Date.now()-at;}` },
       marquee: { ...plain, html: plain.html.replace('</body>', '<marquee>News</marquee></body>') },
       gif: { ...plain, assets: [...(plain.assets ?? []), { path: 'images/wave.gif', data: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' }] },
+      svgFileMoves: withPicture('images/logo.svg', svg('<circle r="4"><animate attributeName="r" to="9" dur="1s"/></circle>')),
+      svgFileKeyframes: withPicture('images/logo.svg', new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes a{to{r:9}}</style></svg>'])),
+      svgInCss: css(`.a{background:url("${svg('<animate attributeName="x" to="9" dur="1s"/>')}")}`),
+      animatedPng: withPicture('images/a.png', `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\n....acTL....')}`),
+      svgFileStill: withPicture('images/logo.svg', svg('<circle r="4"/>')),
+      stillPng: withPicture('images/a.png', `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\n....IDAT....')}`),
       givenTime: { ...plain, js: `${plain.js}\nfunction year(at){return new Date(at).getFullYear();}` },
       svgAnimation: { ...plain, html: plain.html.replace('</body>', '<svg><circle r="4"><animate attributeName="r" to="9" dur="1s"/></circle></svg></body>') },
       random: { ...plain, js: `${plain.js}\nMath.random();` },
@@ -1214,7 +1222,7 @@ test('the graphic package says that an editing program can play it, only when it
     return { out, live: (await flags(live)).supportsNonRealTime, sameCode: await code(live) === await code(both) };
   });
   // The longhand names are not read as endless: what cannot be told apart stays live only.
-  const plays = ['plain', 'endless', 'none', 'addressInComment', 'transition', 'stoppedByCode', 'runningTime', 'givenTime'];
+  const plays = ['plain', 'endless', 'none', 'addressInComment', 'transition', 'stoppedByCode', 'runningTime', 'svgFileStill', 'stillPng', 'givenTime'];
   expect(Object.keys(said.out).filter((name) => said.out[name])).toEqual(plays);
   expect(said).toMatchObject({ live: false, sameCode: true });
 });
