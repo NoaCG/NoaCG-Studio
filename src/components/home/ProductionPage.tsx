@@ -60,7 +60,7 @@ import { keptWrite } from '../../model/keptWrite';
 import { answerFromAir } from '../../model/teamShowMerge';
 import { TeamProductionEdits } from './useDeferredEdits';
 import { uuid } from '../../model/id';
-import { accountCasparDefault, cueColor, destinationUrl, graphicsRouteColor, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
+import { accentColor, accountCasparDefault, cueColor, destinationUrl, graphicsRouteColor, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
 import { readDefaultOutput } from '../../backend/auth';
 import { CueAccentControl } from './RundownColors';
 import {
@@ -381,6 +381,11 @@ import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
+import Dashboard, { type BoardHandle } from './Dashboard';
+import { useDashboard } from './useDashboard';
+import { ownColor, type ButtonFacts, type ButtonOffer } from '../../control/buttonPress';
+import type { PagesEdit } from '../../model/dashboardEdit';
+import { editDashboardPages } from '../../model/shows';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
@@ -718,6 +723,8 @@ const MEASURE_GRID_OFF =
   typeof sessionStorage !== 'undefined' &&
   sessionStorage.getItem('noacg-measure-multiview-off') === '1';
 
+/** A page whose clock stood still this long was asleep. */
+const SLEPT_MS = 10_000;
 /** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
 const DOCK_PRESS_IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
@@ -1752,12 +1759,25 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
   useEffect(() => () => cardOutPresses.dispose(), [cardOutPresses]);
-  /** The Takes a live card's Play is held by (control/takesOut.ts, #4685). */
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
-  const takesOut = useMemo(() => createTakesOut(DOCK_PRESS_IO), [id]);
+  /** The verbs and the dashboard as this page has them, for what is made before them. */
+  const verbsNow = useRef<GraphicVerbs | null>(null);
+  const boardHandle = useRef<BoardHandle | null>(null);
+  const dashboard = useDashboard(id);
+  /** The Takes a live card's Play and a dashboard button are held by (control/takesOut.ts, #4685). */
+  const takesOut = useMemo(() => {
+    const verbs = () => verbsNow.current!;
+    return createTakesOut({
+      ...DOCK_PRESS_IO,
+      mayBeUp: (graphic, cueId) => verbs().mayBeUp(graphic, cueId),
+      next: (graphic) => verbs().onLayer(graphic),
+      ended: (cueId) => boardHandle.current?.over(cueId),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
+  }, [id]);
   useEffect(() => () => takesOut.dispose(), [takesOut]);
   const takesNow = useSyncExternalStore(takesOut.subscribe, takesOut.get);
-  useEffect(() => takesOut.reconcile(liveCue), [takesOut, liveCue]);
+  // After every render, not only when the marker moved: what a press came to can say it with the marker as it was.
+  useEffect(() => takesOut.reconcile(liveCue));
   /** The phone page was away, and has not read the log since: what it shows is what it last heard. */
   const [phoneBehind, setPhoneBehind] = useState(false);
   const wokeUp = useRef(() => {});
@@ -1765,6 +1785,28 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     setPhoneBehind(true);
     if (hostedSlug) readLogNow(hostedSlug);
   };
+  // A dashboard is pressed without looking at the rundown, so after a hidden tab or a computer that slept its
+  // buttons say that what is on air is not known until the log is read again.
+  const boardOpen = dashboard?.view === 'dashboard';
+  /** The rundown is folded away or covered: no key adds, moves or removes a cue nobody sees. */
+  const rundownHidden = boardOpen && (dashboard.folded || dashboard.side !== null);
+  useEffect(() => {
+    if (!boardOpen || !hostedSlug) return;
+    let last = Date.now();
+    const seen = () => {
+      if (document.visibilityState === 'visible') wokeUp.current();
+    };
+    const beat = window.setInterval(() => {
+      const slept = Date.now() - last > SLEPT_MS;
+      last = Date.now();
+      if (slept) seen();
+    }, 2_000);
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      window.clearInterval(beat);
+      document.removeEventListener('visibilitychange', seen);
+    };
+  }, [boardOpen, hostedSlug]);
   /** The phone page's lock and its presses (control/phonePresses.ts), or the presses of the Live dock's cards, for this production. */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const phonePresses = useMemo(() => createPhonePresses({ ...DOCK_PRESS_IO, stopSending: () => { stopSending(); wokeUp.current(); } }, dock ? DOCK_CARDS : ON_PHONE), [id, dock]);
@@ -4311,6 +4353,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   const verbPage = useRef<GraphicPage | null>(null);
   const verbs = useMemo(() => createGraphicVerbs(session, { ...GRAPHIC_VERB_IO, seenEnds: folderPlayout.seenEnds }, () => verbSender.current!, () => verbPage.current!), [session, folderPlayout]);
+  verbsNow.current = verbs;
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
   /** What the phone page's buttons do (control/phoneVerbs.ts). */
   const phonePage = useRef<PhonePage | null>(null);
@@ -5566,6 +5609,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     record?.cues?.find((c) => c.id === taken.id) ?? cuesRef.current.find((c) => c.id === taken.id) ?? taken;
   verbPage.current = {
     takeOut: takesOut.follow,
+    tookOff: takesOut.off,
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
@@ -6281,6 +6325,20 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return up ? partyOf(up) : { graphic };
   };
 
+  /** A graphic cue played by its own press, not the selection's, and what it came to said. `again`: what a press
+   *  dropped as late asks for. */
+  const playGraphic = async (cue: ShowCue, label: string, again?: string) => {
+    const r = await verbs.pressGraphic(cue, label, true, undefined, again);
+    if (!r || r.replaced) return r;
+    // A note naming what is still up beside it stays: that is not over with this cue.
+    const graphic = r.unconfirmed || r.note.startsWith('✓') ? cueGraphicName(cue) : null;
+    // Its Out may have gone before the Take's answer came.
+    if (graphic && session.air.get().liveCue[graphic] !== cue.id) return r;
+    setNote(r.note);
+    playSaid.current = graphic ? { graphic, cueId: cue.id, note: r.note } : null;
+    return r;
+  };
+
   /** This operator's Clear or Next (`event` null) on a card, noted when it ends the one the Take button
    *  stands for: seeing it go and pressing Take for the next is no late press. */
   const notePressEnds = (graphic: string, event: string | null) => {
@@ -6312,6 +6370,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return;
     }
     // Editing the rundown (docs/CLIP_PLAYBACK_PLAN.md §20.2): its keys are the editor's, and air nothing.
+    if (rundownHidden && ['copy', 'cut', 'paste', 'folder-new'].includes(key)) return;
     if (editVerb(key)) return;
     const decision = decideVerb(key, press, {
       ...view,
@@ -6372,18 +6431,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           void controlSend(cue, label).then((sent) => sent !== false && oweOscOut(cue, since));
         }
         else if (isServerCue(cue)) void serverVerb(cue, 'take', label, { direct: true }).then((r) => r && setNote(r.note));
-        else {
-          void verbs.pressGraphic(cue, label, true).then((r) => {
-            if (!r || r.replaced) return;
-            // A note naming what is still up beside it stays: that is not over with this cue.
-            const graphic = r.unconfirmed || r.note.startsWith('✓') ? cueGraphicName(cue) : null;
-            // Its Out may have gone before the Take's answer came.
-            if (graphic && session.air.get().liveCue[graphic] !== cue.id) return;
-            setNote(r.note);
-            playSaid.current = graphic ? { graphic, cueId: cue.id, note: r.note } : null;
-            sayAired();
-          });
-        }
+        else void playGraphic(cue, label).then((r) => r && !r.replaced && sayAired());
         return;
       }
       case 'hold':
@@ -6999,6 +7047,74 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });
+  /** PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md). What one shows is control/buttonPress.ts, on
+   *  these facts; what it sends is a shortcut's own Play and the Live dock's own Out. */
+  const boardCues = dashboard?.view === 'dashboard' ? new Map(cues.map((c) => [c.id, c])) : null;
+  const boardFacts = (cueId: string, judged: boolean): ButtonFacts => {
+    const cue = boardCues?.get(cueId);
+    const graphic = cue && isGraphicCue(cue) ? cueGraphicName(cue) : null;
+    return {
+      cueId,
+      name: cue?.label ?? 'This cue',
+      graphic,
+      read: !hostedSlug || liveRecovered,
+      known: airKnown.current,
+      live: graphic ? (session.air.get().liveCue[graphic] ?? null) : null,
+      heardUp: graphic ? verbs.heardUp(graphic) : null,
+      next: graphic ? verbs.onLayer(graphic) : null,
+      mayBeUp: !!graphic && practised === null && verbs.mayBeUp(graphic, cueId),
+      taking: takesOut.of(cueId),
+      held: started ? undefined : 'local',
+      practice: practised !== null,
+      refused: judged && cue && graphic ? cuePlayRefusal(cue) : null,
+    };
+  };
+  /** A Take of our sample name asks first, as a pin's does. */
+  const askBoard = (cueId: string, at: number) => {
+    const cue = boardCues?.get(cueId);
+    return cue ? sampleAsks.press(sampleIo, cueTarget(cue, 'play'), at) : 'go';
+  };
+  const pressBoard = async (cueId: string, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
+    const cue = boardCues?.get(cueId);
+    const gone = { ok: false, note: `${cue?.label ?? 'This cue'}: its graphic is no longer in this production.` };
+    if (!cue) return gone;
+    // The rundown stays where the operator left it, as with a cue shortcut.
+    window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
+    if (!answered) askedPress(action, partyOf(cue));
+    return action === 'out' ? verbs.press(cue, 'out', takesOut.of(cue.id) === 'unanswered' ? 'lost' : 'button') : ((await playGraphic(cue, `Play now ${cue.label}`, 'press the button again')) ?? gone);
+  };
+  const editDashboard = (change: PagesEdit) => {
+    const { kept, shows: next, step, error } = keptWrite(() => editDashboardPages(show.id, change));
+    if (error) return { step: null, error };
+    setShows(next);
+    void kept.then((failure) => failure && setNote(`The dashboard was not saved: ${failure}`));
+    return { step, error: null };
+  };
+  /** The colour somebody gave the cue or its graphic, never the one every cue has by its channel. */
+  const boardColor = (cue: ShowCue) => {
+    const color = accentColor(cue.accentColor) ?? accentColor(show.graphicColors?.[cue.sourceId]);
+    return color ? ownColor(color) : null;
+  };
+  const board = dashboard?.view === 'dashboard' && (
+    <PanelBoundary name="dashboard">
+      <Dashboard
+        key={show.id}
+        show={show}
+        state={dashboard}
+        facts={boardFacts}
+        ask={askBoard}
+        send={pressBoard}
+        note={setNote}
+        edit={editDashboard}
+        colorOf={boardColor}
+        readOnly={!authoringAllowed}
+        live={started && practised === null}
+        shown={!sub}
+        onEditCue={(cueId) => { selectCue(cueId); dashboard.setSide('arrange-cue'); }}
+        handle={boardHandle}
+      />
+    </PanelBoundary>
+  );
   const pressAllOut = () => { turned.asked('off'); void outAll(); };
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
@@ -7737,9 +7853,15 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         } else void writeRundown(() => renameShowChecked(show.id, name), 'Rename production', 'The name was not saved');
       }}
       onKey={onVerb}
+      dashboard={dashboard}
       onEditKey={key => {
+        if (dashboard?.view === 'dashboard' && dashboard.editKeyRef.current) {
+          dashboard.editKeyRef.current(key);
+          return true;
+        }
         if (!canAuthorAccount()) return false;
         if (key === 'delete') {
+          if (rundownHidden) return false;
           const ids = editIds();
           if (!ids.length) return false;
           void removeCues(ids); return true;
@@ -8036,6 +8158,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             §2). Everything an operator edits lives in here - the cue editor, the
             actions, the controls panel and the activity log - and only this box scrolls, so
             the stage head above it and the rundown beside it never move. */}
+        {board}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
         {pinStrip && <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div>}

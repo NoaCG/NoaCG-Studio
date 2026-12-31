@@ -6835,6 +6835,7 @@ async function buttonsOn(r, cues) {
   const dock = createDockPresses(timers);
   const takes = createTakesOut({ ...timers, mayBeUp: verbs.mayBeUp, next: verbs.onLayer, ended: dock.over });
   r.page.takeOut = takes.follow;
+  r.page.tookOff = takes.off;
   r.page.cueById = (id) => cues.find((c) => c.id === id);
   const said = [];
   const facts = (id) => {
@@ -6844,12 +6845,9 @@ async function buttonsOn(r, cues) {
   const send = async (id, action) => {
     const cue = cues.find((c) => c.id === id);
     if (action === 'take') return verbs.pressGraphic(cue, cue.label ?? id, true);
-    const landed = takes.ending();
-    const out = await verbs.press(cue, 'out', takes.of(id) === 'unanswered' ? 'lost' : 'button');
-    if (out.ok) landed([cue.graphic]);
-    return out;
+    return verbs.press(cue, 'out', takes.of(id) === 'unanswered' ? 'lost' : 'button');
   };
-  const presses = createButtonPresses({ now: timers.now, facts, dock, send, note: (text) => said.push(text) });
+  const presses = createButtonPresses({ now: timers.now, facts, dock, ask: () => 'go', send, note: (text) => said.push(text) });
   const draw = () => { takes.reconcile(r.liveCue()); presses.drew(cues.map((c) => [c.id, buttonState(facts(c.id)).offer])); };
   draw();
   return {
@@ -6871,6 +6869,16 @@ async function buttonsOn(r, cues) {
     },
   };
 }
+test('a dashboard button starts no next cue, and its marker tells no page to count down to one', async () => {
+  for (const [then, told] of [['out', { then: 'out', ms: 2000 }], ['out-next', { then: 'out', ms: 2000 }], ['next', undefined]]) {
+    const r = slowRig({ fast: true, liveCue: {} });
+    const b = await buttonsOn(r, [graphicCue('c1', 'Strap', {}, { auto: { then, after: 2 } })]);
+    await b.press('c1');
+    await release(r);
+    assert.deepEqual(r.sends[0].batches[0].find((item) => item.msg.t === 'cue').msg.auto, told, then);
+  }
+});
+
 const BUTTON_CUES = () => [graphicCue('c1', 'Strap'), graphicCue('c2', 'Strap')];
 
 test('a dashboard button: another screen\'s cue ends a Take given up only if it was heard after that Take left the page', async () => {
@@ -6954,6 +6962,25 @@ test('a dashboard button: a Take with no answer keeps its Out after 30 seconds, 
   assert.equal(c.state('c1').offer, 'take');
 });
 
+test('a dashboard button: a row heard while the reloaded page still catches up may be older than its Take, so it does not end it', async () => {
+  for (const [booting, offer, word] of [[true, 'out', 'No reply'], [false, 'take', 'Off air']]) {
+    const r = slowRig({ fast: true, liveCue: {} });
+    const b = await buttonsOn(r, [...BUTTON_CUES(), graphicCue('x', 'Strap')]);
+    const boot = booting ? beginBootRead(r.session) : null;
+    await b.press('c1');
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'x', oid: 'older' } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'x' } } }));
+    await b.answer(0, Object.assign(new Error('no answer'), { unanswered: true, items: r.sends[0].batches[0] }));
+    assert.deepEqual([b.state('c1').offer, b.state('c1').word], [offer, word]);
+    boot?.end();
+    if (!booting) continue;
+    // Which of the two airs is not known: the Out goes, and says that the other may have gone off.
+    await b.press('c1');
+    assert.match(sentOf(r).at(-1), /Strap:stop/);
+    assert.match(r.notes.at(-1), /another cue on Strap may have gone off instead/);
+  }
+});
+
 test('a dashboard button: that Out leaves alone a cue heard or taken there since the Take', async () => {
   // Another screen's, heard before the page drew it.
   const theirs = await lostOver([...BUTTON_CUES(), graphicCue('x', 'Strap')]);
@@ -7011,6 +7038,53 @@ test('a dashboard button: an Out the server refused as out of date says why and 
   assert.equal(b.said.length, 1);
   await b.press('c1', 500);
   assert.equal(r.sends.length, 2);
+});
+
+test('a dashboard button: every way to take a graphic off ends the unanswered Takes pressed there before it, once it landed', async () => {
+  const lost = (r, i) => Object.assign(new Error('no answer'), { unanswered: true, dropped: true, items: r.sends[i].batches[0] });
+  const ways = {
+    out: (r) => r.verbs.press(graphicCue('c1', 'Strap'), 'out', 'button'),
+    selected: (r) => r.verbs.out({ selectedCue: graphicCue('c1', 'Strap'), selectedGraphic: 'Strap', selectedLayerLive: true }),
+    card: (r) => r.verbs.outGraphic('Strap'),
+    delete: (r) => r.verbs.takeOff('Strap'),
+    all: (r) => r.verbs.allOut(),
+    agent: (r) => r.verbs.outAll(['Strap'], { graphics: [], ends: null, missed() {} }),
+  };
+  for (const [name, off] of Object.entries(ways)) {
+    for (const lands of [true, false]) {
+      const r = rig({ fast: true, liveCue: { Strap: 'x' } });
+      const cues = [graphicCue('c1', 'Strap'), graphicCue('x', 'Strap')];
+      const b = await buttonsOn(r, cues);
+      await b.press('c1');
+      await b.answer(0, lost(r, 0));
+      assert.equal(b.state('c1').word, 'No reply', name);
+      if (name === 'out') r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+      void off(r);
+      await settle();
+      assert.equal(r.sends.length, 2, name);
+      await b.answer(1, lands ? undefined : new Error('refused'));
+      assert.equal(b.state('c1').word, lands ? 'Off air' : 'No reply', `${name} ${lands}`);
+    }
+  }
+});
+
+test('a dashboard button: an Out ends no Take pressed after it, and All out none of a graphic it leaves on', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'c1' } });
+  const b = await buttonsOn(r, BUTTON_CUES());
+  void r.verbs.outGraphic('Strap');
+  await settle();
+  await b.press('c2');
+  await b.answer(0);
+  assert.equal(b.state('c2').word, 'Sending');
+  const kept = rig({ fast: true, liveCue: { Strap: 'x', Score: 'y' } });
+  kept.page.sceneGraphics = () => new Set(['Strap']);
+  const k = await buttonsOn(kept, BUTTON_CUES());
+  await k.press('c1');
+  await k.answer(0, Object.assign(new Error('no answer'), { unanswered: true, dropped: true, items: kept.sends[0].batches[0] }));
+  void kept.verbs.allOut();
+  await settle();
+  await k.answer(1);
+  assert.equal(k.state('c1').word, 'No reply');
 });
 
 // ── Whether the page still catches up is asked without reading (#5181, evidence/fix-5181.md) ─────

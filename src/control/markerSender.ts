@@ -29,6 +29,8 @@ export interface MarkerSenderDeps {
   mark: (graphic: string, cue: string | null) => void;
   /** Whether this sender's sends go in order per graphic (protocol 2). */
   ordered: () => boolean;
+  /** Whether the page still catches up on rows from before it opened: one heard then may be older than its presses. */
+  catchingUp?: () => boolean;
   /** The id a marker press is sent with (a test names it after the press's number). */
   mintOid?: (n: number) => string;
 }
@@ -185,7 +187,7 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         if (item.msg.t !== 'cue' || applied?.(item.msg)) continue;
         const cue = (item.msg as { cue?: string | null }).cue ?? null;
         markers = foreignMarker(markers, item.graphic, cue);
-        if (cue) {
+        if (cue && !deps.catchingUp?.()) {
           heardAfter.set(item.graphic, markerPresses);
           lost.delete(item.graphic);
         }
