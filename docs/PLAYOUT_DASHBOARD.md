@@ -55,6 +55,8 @@ picture shows must be true: a busy state may say "Publishing", nothing may say d
   build with nothing else running. Compare with the build before the change on the same machine.
 - **Long work after a press:** draw the answer first, then start the work (`src/app/afterPaint.ts`).
   State set before a chain of awaits that never leaves the page is not drawn until all of it is done.
+- **Opening the page:** a production opened inside the app draws its bar (the name and the ways out) first and
+  the page right after it (`OpenedProduction.tsx`). The bar says nothing about air. A page load draws it whole.
 - **Redraws:** a click should draw the page once. An updater that returns the value it was given still
   costs a redraw; `useQuietState` in `ProductionPage.tsx` avoids it.
 
@@ -63,6 +65,10 @@ Where it stood on 2026-12-30 (middle press, cloud machine, Chrome, 22 cues with 
 panel 24, Publish changes 40, a switch in the panel 88 (its save copies the production). With 100 cues a
 pick takes 48. Apart from the pick right after a Take, no press waited more than a few milliseconds for
 other work, the page's one-second clock included.
+
+Opening a production from its card on Home (2026-12-31, the same machine, 100 cues): 336 ms the first time and
+190 after it before the bar came first, 24 since. The buttons stood on the page 210 to 280 ms after the press
+before, 180 to 280 since (seven presses twice each, the first of each left out).
 
 ## 2. Layout — desktop
 
@@ -940,15 +946,17 @@ empty. The action slot keeps its width, so Setup and ■ All out never move.
 
 **The Playout panel is about output.** A press on the status opens it: problems first, then each
 renderer with its state and command path ("Check now" checks again without publishing), then
-the browser source (the output URL, Copy, and the Template file for hosts that cannot take a
-link), then CasparCG: its switch, the Bridge (Download and Pair when it is missing) and the slot
+the browser source (the output URL, Copy, the Template file for hosts that cannot take a
+link, and **One link per OBS scene**, which needs no Bridge), then **NoaCG Bridge**: the switches for
+vMix, CasparCG and, once it is set up, OBS, each beside its name, with an (i) that says what they do; then the Bridge (Download and Pair when it is missing) and the slot
 with Load and Unload. Turning CasparCG on never removes the browser source.
 
 **The other links are in Setup › Links…**: the presenter link (private) and the
 audience link with its readable name (public), each marked as such.
 
-**Stop publishing is in the ⋯ beside Publish** (#5031, `home/StopPublishing.tsx`), drawn once the
-production is published. At 480 px and narrower it gives way to a due action such as Publish changes, and Home's
+**Stop publishing is in the ⋯ right after the status** (#5031, `home/StopPublishing.tsx`), before the
+action slot, whose reserved width would otherwise part the two. It is drawn once the production is
+published. At 480 px and narrower it gives way to a due action such as Publish changes, and Home's
 card still has it. It always asks, naming what is on air and what stops working, and a yes takes
 the graphics off air, waits for an open output and stops (#5041, docs/CLOUD_PLAYOUT.md). The question hangs from the
 header, takes no focus and covers neither Take, Out nor All out. The links persist

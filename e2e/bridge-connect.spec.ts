@@ -2474,7 +2474,7 @@ test('the OBS row is absent until OBS is set up', async ({ page }) => {
   await expect(page.getByTestId('obs-output-switch')).toHaveCount(0);
 });
 
-test('OBS via Bridge is quiet without a Bridge, and its switch hides the row, keeps the scene and sends nothing', async ({ page }) => {
+test('the OBS row is quiet without a Bridge, and its switch hides the row, keeps the scene and sends nothing', async ({ page }) => {
   await seedOnce(page, { obs: { scene: 'Game' } });
   const obs = fakeObs({ program: 'Game' });
   const bridge = await fakeBridge(page, { obs, missing: true });

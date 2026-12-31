@@ -47,6 +47,10 @@ export type ButtonPoint = Pick<DashboardButton, 'kind' | 'target' | 'control' | 
 /** One text for what a button is for: two buttons of one cue, or of one control, share it. Never its step: that moves the same figure. */
 export const pointKey = (b: ButtonPoint): string => (b.kind === 'control' ? [b.target, b.control ?? '', b.option ?? ''].join('\n') : b.target);
 
+/** What a button's state is kept by: what it points at, which other buttons of it share. Any other kind is
+ *  its own, so that it neither shows nor takes away the state of a cue it points at. */
+export const buttonKey = (b: Pick<DashboardButton, 'id' | 'kind' | 'target'>): string => (b.kind === 'cue' || b.kind === 'folder' ? b.target : b.id);
+
 export interface DashboardGroup {
   id: string;
   /** May be empty. */

@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
-import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
+import { buttonKey, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
 import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
@@ -84,12 +84,12 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     const byButton = new Map<string, string>();
     const byTarget = new Map<string, DashboardButton>();
     for (const p of pages) for (const g of p.groups) for (const b of g.buttons) {
-      byButton.set(b.id, b.target);
-      byTarget.set(b.target, b);
+      byButton.set(b.id, buttonKey(b));
+      byTarget.set(buttonKey(b), b);
     }
     return { byButton, byTarget };
   }, [pages]);
-  const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.target)));
+  const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map(buttonKey)));
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
   for (const [target, button] of targets.byTarget) drawn.set(target, buttonState(facts(button, openTargets.has(target))));
@@ -101,7 +101,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
   cancelNow.current = cancel;
   useLayoutEffect(() => cancelNow.current(), [openId, arranging]);
 
-  const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(b.target)?.look === 'air'));
+  const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(buttonKey(b))?.look === 'air'));
 
   // ── Edits, and Undo over this Arrange ────────────────────────────────────
   const [undos, setUndos] = useState<PagesStep[]>([]);
@@ -217,9 +217,10 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
 
   const empty = !hasButtons(pages);
   const canFill = empty && !readOnly && (show.cues ?? []).some(isBoardCue);
+  const cueOf = (b: DashboardButton) => (b.kind === 'cue' ? cues.get(b.target) : undefined);
   const nameOfButton = (b: DashboardButton) => {
     const folder = b.kind === 'folder' && folders.get(b.target);
-    return folder ? folderName(folder) : (cues.get(b.target)?.label ?? '');
+    return folder ? folderName(folder) : (cueOf(b)?.label ?? '');
   };
   const nameOf = (p: DashboardPage | null) => p?.name || 'Untitled page';
   const dotted = (side: readonly DashboardPage[]) => (side.some(onAir) ? ' pd-airs' : '');
@@ -303,10 +304,10 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
                     button={b}
                     size={b.size ?? group.size}
                     name={nameOfButton(b)}
-                    state={drawn.get(b.target)!}
+                    state={drawn.get(buttonKey(b))!}
                     color={b.color ?? null}
-                    edge={(() => { const cue = cues.get(b.target); return cue && !b.color ? colorOf(cue) : null; })()}
-                    said={presses.marks.get(b.target)?.note ?? null}
+                    edge={(() => { const cue = cueOf(b); return cue && !b.color ? colorOf(cue) : null; })()}
+                    said={presses.marks.get(buttonKey(b))?.note ?? null}
                     chosen={chosen?.kind === 'button' && chosen.id === b.id}
                     onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
                   />

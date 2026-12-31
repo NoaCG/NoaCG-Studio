@@ -970,6 +970,11 @@ export function loadEditableShow(id: string, teamId: string | undefined): Show |
   return editable(id, (s) => s.teamId === teamId);
 }
 
+/** The name of a production this browser has, for a surface that shows nothing else of it. */
+export function productionName(id: string): string | undefined {
+  return editable(id)?.name;
+}
+
 /** The first production `readEditable` lists that is not deleted, has this id and is `wanted`, as a copy. */
 function editable(id: string, wanted: (show: Show) => boolean = () => true): Show | undefined {
   const team = loadTeamShow(id);
