@@ -1361,8 +1361,8 @@ function patchShow(showId: string, mutate: (show: Show, at: string) => boolean):
 export function setGraphicSounds(showId: string, graphicId: string, sounds: ProductionSounds, expected: string): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, show => {
     const graphic = show.graphics.find(g => g.id === graphicId);
-    if (!graphic) throw new Error('This visual was removed.');
-    if (JSON.stringify(graphic.soundConfig ?? null) !== expected) throw new Error('Sounds changed elsewhere. Choose the trigger again.');
+    if (!graphic) return 'This visual was removed.';
+    if (JSON.stringify(graphic.soundConfig ?? null) !== expected) return 'Sounds changed elsewhere. Choose the trigger again.';
     graphic.soundConfig = sounds;
     return true;
   });

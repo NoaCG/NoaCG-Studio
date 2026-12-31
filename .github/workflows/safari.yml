@@ -36,7 +36,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:e2e
+      - run: npm ci && npm run build
+        working-directory: cli
       - run: sudo safaridriver --enable
+
+      # Safari keeps only a secure page from a program on the same computer, so the way to NoaCG Bridge
+      # is walked on an https address of this machine, with a certificate made here for this run.
+      - name: A secure address on this machine
+        run: |
+          mkdir "$RUNNER_TEMP/keys"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=studio.example" \
+            -addext "subjectAltName=DNS:studio.example" -addext "extendedKeyUsage=serverAuth" \
+            -keyout "$RUNNER_TEMP/keys/key.pem" -out "$RUNNER_TEMP/keys/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/keys/cert.pem"
+          echo "127.0.0.1 studio.example" | sudo tee -a /etc/hosts
 
       - name: Walk, in English and in Finnish
         id: walk
@@ -44,7 +57,7 @@ jobs:
           npx vite preview --outDir dist-e2e --port 4173 --strictPort --host 127.0.0.1 &
           for i in $(seq 40); do curl -fs http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           status=0
-          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/en || status=1
+          node scripts/safari-walk.mjs http://127.0.0.1:4173 safari-pictures/en https://studio.example:4443 "$RUNNER_TEMP/keys" || status=1
           # The decimal mark follows the language of the Mac, and Finnish writes a comma.
           defaults write -g AppleLanguages -array fi-FI
           defaults write -g AppleLocale fi_FI

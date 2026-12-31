@@ -163,6 +163,9 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
   const visibles = [];
   const hiddens = [];
   let outOfView = false;
+  /** In Safari without its small window: this tab reaches no Bridge. */
+  let apart = false;
+  const aparts = [];
   /** Readings held by the test: `hold` makes the next `/state` wait until the test answers it. */
   const held = [];
   let hold = false;
@@ -188,7 +191,7 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
       calls.push(`state ${channel}`);
       // A held reading answers with the slot as it is when the test lets it go, or, held with
       // `asSent`, as it was when it went out (a slow Bridge).
-      const reply = () => ({ result: { state: 'ok', detail: '' }, reply: { ok: true, channel, session: 'b1', ...(server.link ? { link: server.link } : {}), observedAt: 0, slots: channel === s.channel ? [server.layer] : [] } });
+      const reply = () => (server.noWindow ? { result: { state: 'server', detail: '', noWindow: true } } : { result: { state: 'ok', detail: '' }, reply: { ok: true, channel, session: 'b1', ...(server.link ? { link: server.link } : {}), observedAt: 0, slots: channel === s.channel ? [server.layer] : [] } });
       if (!hold) return Promise.resolve(reply());
       const sent = reply();
       return new Promise((resolve) => held.push(() => resolve(asSent ? sent : reply())));
@@ -266,6 +269,11 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
     // One clock for the whole browser, a millisecond on at every look, so "after" is never a tie.
     now: () => (browser.clock += browser.step),
     hidden: () => outOfView,
+    cutOff: () => apart,
+    onCutOff: (run) => {
+      aparts.push(run);
+      return () => aparts.splice(aparts.indexOf(run), 1);
+    },
     onHidden: (run) => {
       const h = { run, live: true };
       hiddens.push(h);
@@ -348,6 +356,12 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
     show: () => {
       outOfView = false;
     },
+    /** Safari's small window closes, or opens again. */
+    cutOff: (now) => {
+      apart = now;
+      for (const run of [...aparts]) run();
+    },
+    aparts,
     /** The live status subscription answers. */
     answer: (result) => subs.filter((s) => s.live).at(-1).onStatus(result),
     update: (change = {}) => {
@@ -1633,6 +1647,114 @@ test('a lead tab going out of view hands the reload to a tab in view', async () 
   c.hide();
   await restartServer(c);
   assert.equal(c.calls.filter((x) => x === 'reload').length, 1);
+});
+
+test('a Safari tab without its small window leaves the reload to a tab that has one, and waits for it no more (#5250)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  const b = await reopened(browser, server);
+  a.cutOff(true);
+  // Cut off, and still not in line at its next readings.
+  await a.readSlot();
+  a.update({ checkAgain: 1 });
+  await settle();
+  assert.equal([...browser.locks.values()].flat().length, 1, 'only the tab with a window is in line');
+  await restartServer(b);
+  assert.equal(b.calls.filter((c) => c === 'reload').length, 1);
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 0);
+  // With its window again it stands in line, behind the other.
+  a.cutOff(false);
+  assert.equal([...browser.locks.values()].flat().length, 2);
+  a.watch.stop();
+  assert.equal(a.aparts.length, 0);
+});
+
+test('a closed Safari window is no outage: a CLEAR meanwhile stays cleared, in this tab and in every other (#5250)', async () => {
+  const gone = { state: 'permission', detail: 'Safari needs the small NoaCG Bridge window.', noWindow: true };
+  const browser = newBrowser();
+  const server = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  const b = await reopened(browser, server);
+  a.cutOff(true);
+  a.answer(gone);
+  await b.readSlot();
+  a.answer(gone);
+  // Another client clears the output while A has no window.
+  server.layer = EMPTY;
+  for (let i = 0; i < 3; i += 1) { a.answer(gone); await b.readSlot(); }
+  // And A's window opens again: its last answer from before may still come in.
+  a.cutOff(false);
+  a.answer(gone);
+  a.answer(OK);
+  await settle();
+  for (let i = 0; i < 3; i += 1) await a.readSlot();
+  for (const t of [a, b]) assert.equal(t.calls.filter((c) => c === 'reload').length, 0);
+
+  // One tab alone, whose last answer without a window comes in after the window is back.
+  const alone = newBrowser();
+  const s2 = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser: alone, server: s2 })).watch.stop();
+  const c = await reopened(alone, s2);
+  c.cutOff(true);
+  s2.layer = EMPTY;
+  c.cutOff(false);
+  c.answer(gone);
+  c.answer(OK);
+  await settle();
+  for (let i = 0; i < 3; i += 1) await c.readSlot();
+  assert.equal(c.calls.filter((x) => x === 'reload').length, 0);
+});
+
+test('a slot reading lost with the Safari window is no outage, though the window is already back (#5250)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  server.noWindow = true;
+  await a.readSlot();
+  delete server.noWindow;
+  server.layer = EMPTY;
+  for (let i = 0; i < 3; i += 1) await a.readSlot();
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 0);
+});
+
+test('a server restarted while the Safari window was closed is still seen once it is open again (#5250)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage, link: 'l1' };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  await a.readSlot();
+  a.cutOff(true);
+  a.answer({ state: 'permission', detail: '', noWindow: true });
+  Object.assign(server, { layer: EMPTY, link: 'l2' });
+  a.cutOff(false);
+  a.answer(OK);
+  await settle();
+  for (let i = 0; i < 2; i += 1) await a.readSlot();
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 1);
+});
+
+test('a Safari window that closes while a reload is out hands the lead over once that reload has ended (#5250)', async () => {
+  const browser = newBrowser();
+  const server = { layer: ourPage };
+  (await loadedRig({ browser, server })).watch.stop();
+  const a = await reopened(browser, server);
+  const b = await reopened(browser, server);
+  let end;
+  a.reloading.answer = () => new Promise((resolve) => { end = resolve; });
+  await restartServer(a);
+  assert.equal(a.calls.filter((c) => c === 'reload').length, 1);
+  const lock = [...browser.locks.values()].flat();
+  a.cutOff(true);
+  assert.equal(lock[0].held(), true, 'not under a reload that is out');
+  end({ state: 'ok', detail: '' });
+  await settle();
+  assert.equal(lock[0].held(), false);
+  assert.equal([...browser.locks.values()].flat().length, 1);
+  b.watch.stop();
 });
 
 test('a lead that went out of view before another tab opened hands the reload to it (#2251)', async () => {

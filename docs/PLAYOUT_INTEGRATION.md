@@ -183,7 +183,8 @@ Two practical notes:
 
 - On the hosted studio, Chrome asks once whether `noacg.studio` may reach your local network.
   The pairing page says so before you click, and the answer sticks. A self-hosted NoaCG on the
-  studio LAN is never asked. Safari refuses this outright - there, use the terminal route below.
+  studio LAN is never asked. Safari goes through a small window
+  that pairing opens (`docs/BRIDGE.md` §1e).
 - Everything works without any of this. `noacg caspar play --url "<output URL>"` sends the same
   command with no browser involved at all, and loading the URL by hand in the CasparCG Client
   remains exactly as supported as it was.

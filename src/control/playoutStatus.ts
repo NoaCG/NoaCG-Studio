@@ -52,6 +52,8 @@ export type StatusTone = ReadyTone;
 export interface SlotReading {
   holds: 'ours' | 'other' | 'empty' | 'unreadable' | 'failed';
   detail?: string;
+  /** Not read because Safari's small window failed, which says nothing of the server (`PlayoutResult.noWindow`). */
+  noWindow?: true;
 }
 
 /** One line of the panel: what was checked, how it stands, and what to do when it is not fine. */

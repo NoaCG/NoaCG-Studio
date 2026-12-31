@@ -32,9 +32,10 @@ import type { Handover } from '../update/launch.js';
 import type { Updates } from '../update/updates.js';
 
 /** The page that pairs a browser with this Bridge: a query route the studio renders instead of
- *  itself. The code is one-time and short-lived; the token never travels in a URL. */
+ *  itself. The code is one-time and short-lived; the token never travels in a URL. `window=1` says
+ *  that this Bridge has the small window Safari needs (../playout/pageWindow.ts). */
 export function pairingUrl(port: number, code: string): string {
-  return `${noacgUrl()}/app?bridge=${port}&code=${encodeURIComponent(code)}`;
+  return `${noacgUrl()}/app?bridge=${port}&code=${encodeURIComponent(code)}&window=1`;
 }
 
 /** The window's second step: the page says what it found. */

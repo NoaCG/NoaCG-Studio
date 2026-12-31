@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import BrandLogo from './BrandLogo';
+import { windowRefusal } from './BridgeWindow';
 import CopyPairingLink from './CopyPairingLink';
 import InfoLine from './InfoLine';
 import BridgeConnectStep from './BridgeConnectStep';
+import { bridgeWindowAt } from '../control/bridgeWindow';
 import { isFirefox, isSafari, localNetworkGateApplies, localNetworkPermission, pairBridge, parseBridgePair, type PlayoutResult } from '../control/playoutLink';
 
 /**
@@ -27,16 +29,23 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
   const [result, setResult] = useState<PlayoutResult | null>(null);
   const gated = request ? localNetworkGateApplies(window.location.origin, `http://127.0.0.1:${request.port}`) : false;
   // Safari reaches no program on this computer from a secure page and has nothing to allow
-  // (docs/BRIDGE.md §1b), so it is said before a press, unless this Safari knows the permission.
+  // (docs/BRIDGE.md §1b), unless this Safari knows the permission. It goes through the Bridge's small
+  // window, which the press opens; a Bridge without one is said before a press.
   const [permission, setPermission] = useState<PermissionState | 'unknown'>('unknown');
   useEffect(() => void localNetworkPermission().then(setPermission), []);
-  const cannotPair = gated && window.location.protocol === 'https:' && permission === 'unknown' && isSafari();
+  const walled = gated && window.location.protocol === 'https:' && permission === 'unknown' && isSafari();
+  const cannotPair = walled && !request?.window;
 
   const connect = async () => {
     if (!request) return;
     setBusy(true);
     setResult(null);
     try {
+      if (walled) {
+        // First in the press, or Safari blocks it.
+        const opened = await bridgeWindowAt(`http://127.0.0.1:${request.port}`).open();
+        if (opened !== 'ready') return setResult({ state: 'permission', detail: windowRefusal(opened) });
+      }
       setResult(await pairBridge(request));
     } finally {
       setBusy(false);
@@ -106,6 +115,8 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
       >
         {!gated
           ? 'Press Pair to let this browser use NoaCG Bridge.'
+          : walled
+            ? 'Press Pair. Safari opens a small window to NoaCG Bridge. Leave it open.'
           : isFirefox()
             ? 'Press Pair, then answer Allow when Firefox asks to access other apps and services on this device.'
             : 'Press Pair, then answer Allow when the browser asks about your local network.'}

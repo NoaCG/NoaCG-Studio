@@ -3,12 +3,17 @@
 // something else. .github/workflows/safari.yml runs it once a week; no landing waits for it.
 //
 //   sudo safaridriver --enable && node scripts/safari-walk.mjs <base URL of the e2e build> <pictures folder>
+//
+// With a public https address as a third argument it also walks to NoaCG Bridge through Safari's small
+// window (docs/BRIDGE.md §1e). The address must lead to this computer with a certificate it trusts, whose
+// key.pem and cert.pem lie in the folder named fourth; the built Bridge (cli/dist) runs in this process.
 import { execFileSync, spawn } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:https';
 import { join } from 'node:path';
 
-const [base = 'http://127.0.0.1:4173', out = 'safari-pictures'] = process.argv.slice(2);
+const [base = 'http://127.0.0.1:4173', out = 'safari-pictures', site, keys] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const PORT = 4799;
 const child = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit', windowsHide: true });
@@ -152,6 +157,81 @@ for (const form of ['records', 'text', 'records', 'text']) await step(`the libra
 }, { moved: 'done', same: true, byRecord: form === 'records' });
 await step('editor', async () => { await go(`${base}/app?editor=foundation#/editor-foundation`); await find('.ef-shell'); return true; });
 for (const page of ['', 'tools.html', 'docs.html', 'templates.html', 'whats-new.html']) await step(`website ${page || 'front page'}`, async () => { await go(`${base}/${page}`); await wait(1500); return js(() => document.documentElement.scrollWidth <= innerWidth); }, true);
+
+if (site) {
+  const { createBridgeServer } = await import('../cli/dist/playout/server.js');
+  const { casparcgAdapter } = await import('../cli/dist/playout/adapters/casparcg.js');
+  const { PairingCodes } = await import('../cli/dist/playout/token.js');
+  const { fakeCasparServer } = await import('../cli/test/_fakeCasparServer.mjs');
+  createServer({ key: readFileSync(join(keys, 'key.pem')), cert: readFileSync(join(keys, 'cert.pem')) }, async (ask, answer) => {
+    const page = await fetch(base + ask.url);
+    answer.writeHead(page.status, { 'content-type': page.headers.get('content-type') ?? '' });
+    answer.end(Buffer.from(await page.arrayBuffer()));
+  }).listen(Number(new URL(site).port), '127.0.0.1');
+  const pairings = new PairingCodes();
+  const caspar = await fakeCasparServer({ media: { WALK: { kind: 'movie', seconds: 60, fps: 25 } } });
+  createBridgeServer({ token: 'safari-walk', origins: [new URL(site).origin], adapters: [casparcgAdapter], version: 'walk', pairings }, console.log).listen(8899, '127.0.0.1');
+  const reads = (css, ms) => find(css, ms).then((element) => call('GET', `${S}/element/${element}/text`));
+  const windows = () => call('GET', `${S}/window/handles`);
+  const page = await call('GET', `${S}/window`);
+  const settings = async () => {
+    await go(`${site}/app#/home`);
+    await call('POST', `${S}/refresh`, {});
+    await click(test('home-settings'));
+    await click(test('settings-nav-playout'));
+    await find(test('settings-playout'));
+  };
+  /** What "Test connection" comes to, and how long it took. */
+  const asks = async () => {
+    await click(test('playout-test'));
+    await wait(1500);
+    return js((css) => document.querySelector(css)?.getAttribute('data-state'), test('playout-result'));
+  };
+  await step('Safari keeps a secure page from the Bridge', async () => {
+    await go(`${site}/tools.html`);
+    return js(() => fetch('http://127.0.0.1:8899/health').then(() => 'reached', () => 'refused'));
+  }, 'refused');
+  await step('pairing through the small window', async () => {
+    await go(`${site}/app?bridge=8899&code=${pairings.mint().code}&window=1`);
+    await click(test('bridge-pair-connect'));
+    const said = await reads(test('bridge-pair-done'));
+    await js((port) => {
+      const kept = JSON.parse(localStorage.getItem('spx-gfx-caspar'));
+      localStorage.setItem('spx-gfx-caspar', JSON.stringify({ ...kept, host: '127.0.0.1', amcpPort: port }));
+    }, caspar.port);
+    return [said, (await windows()).length];
+  }, ([said, open]) => Boolean(said) && open === 2);
+  const small = (await windows()).find((handle) => handle !== page);
+  await step('the server answers after a reload, without a press', async () => { await settings(); return [await asks(), (await windows()).length]; }, ['ok', 2]);
+  await step('and with the small window minimised', async () => {
+    await call('POST', `${S}/window`, { handle: small });
+    await call('POST', `${S}/window/minimize`, {});
+    await call('POST', `${S}/window`, { handle: page });
+    await wait(5000);
+    return asks();
+  }, 'ok');
+  await step('an action reaches the server once', async () => {
+    const before = caspar.seen.length;
+    const said = await js(async () => {
+      const { act, loadPlayoutSettings } = await window.__noacgImport('/src/control/playoutLink.ts');
+      const { state } = await act(loadPlayoutSettings(), { verb: 'take', slot: { adapter: 'casparcg', channel: 1, layer: 30 }, item: { kind: 'media', name: 'WALK' } });
+      return state;
+    });
+    return [said, caspar.seen.slice(before).filter((line) => /WALK/.test(line)).length];
+  }, ['ok', 1]);
+  await step('closed, it is offered, and one press brings it back', async () => {
+    await call('POST', `${S}/window`, { handle: small });
+    await call('DELETE', `${S}/window`);
+    await call('POST', `${S}/window`, { handle: page });
+    const closed = Date.now();
+    await find(test('bridge-window-open'));
+    const offered = Date.now() - closed;
+    const without = await asks();
+    await click(test('bridge-window-open'));
+    await wait(2500);
+    return { offered, without, again: await asks() };
+  }, ({ offered, without, again }) => offered < 5000 && without === 'permission' && again === 'ok');
+}
 
 writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 1));
 await call('DELETE', S).catch(() => undefined);
