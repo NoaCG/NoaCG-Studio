@@ -12,7 +12,8 @@ const NAME = 'noacg-set';
 const MARK = new RegExp(`<meta name="${NAME}" content="([^" ]+) ([^" ]+) (\\d{1,3})( shared)?" ?/?>`);
 
 /** Where Studio begins to count, and the highest layer that it has. What stays behind the others begins lower. */
-const [FIRST, MOST, BEHIND] = [20, 100, 10];
+export const FIRST = 20;
+const [MOST, BEHIND] = [100, 10];
 
 /** The page with its mark. A copy in another folder is a graphic of its own.
  *  @param {{ set: string, layer: number, shared?: boolean }} of `shared`: others of the whole set have this number too
@@ -22,6 +23,9 @@ export function marked(html, { set, layer, shared }, folder) {
   const head = /<head[^>]*>/i.exec(html);
   return head ? `${html.slice(0, head.index + head[0].length)}\n  ${mark}${html.slice(head.index + head[0].length)}` : `${mark}\n${html}`;
 }
+
+/** Whether a set gave this page a number, whatever it is. */
+export const isMarked = (html) => MARK.test(String(html));
 
 /** What the mark of a page says, or null for a graphic that no set gave a number.
  *  @param {string} folder where the page is. A version counts as what it is a version of */

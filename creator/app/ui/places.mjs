@@ -2,15 +2,17 @@
 import { by, fresh, make } from './dom.mjs';
 
 const NAMES = {
-  studio: ['NoaCG', 'On air, OBS, vMix'],
-  asitcame: ['', 'This graphic'],
-  spx: ['SPX', 'The whole show'],
-  casparcg: ['CasparCG', 'This graphic'],
-  ograf: ['OGraf', 'This graphic'],
-  still: ['Picture (PNG)', 'This graphic'],
-  stinger: ['Stinger', 'This graphic'],
-  pack: ['NoaCG package', 'The whole show'],
+  studio: ['NoaCG Playout', 'Run your show, in OBS, CasparCG, vMix and more'],
+  spx: ['SPX', 'Templates and a rundown'],
+  casparcg: ['CasparCG', 'HTML templates'],
+  ograf: ['OGraf', 'For programs with OGraf'],
+  asitcame: ['', 'The way it came'],
+  still: ['Picture (PNG)', 'Transparent still image'],
+  stinger: ['Stinger', 'Transparent transition video'],
+  pack: ['Backup file', 'Graphics and cues, to keep or to share'],
 };
+/** What stands above the first of each kind. */
+const KINDS = { 'Other playout programs': ['spx', 'casparcg', 'ograf'], Files: ['asitcame', 'still', 'stinger', 'pack'] };
 let there = [];
 let place = null;
 let goes; // what studio.mjs does when another place opens
@@ -20,7 +22,7 @@ export const opens = () => place;
 /** @param {string|null} name null for none: the panel does not open with what it showed the last time */
 export function openPlace(name) {
   place = name;
-  for (const tab of by('places').children) {
+  for (const tab of by('places').querySelectorAll('button')) {
     const now = tab.dataset.to === name;
     tab.ariaSelected = String(now);
     // The Tab key goes to the open one, and the arrow keys to the others.
@@ -38,11 +40,12 @@ export function drawPlaces(can, kind = '') {
   there = Object.keys(NAMES).filter(can);
   if (!fresh('places', there, kind)) return;
   const held = by('places').contains(document.activeElement);
-  by('places').replaceChildren(...there.map((name) => {
+  const headings = new Map(Object.entries(KINDS).map(([heading, those]) => [those.find((name) => there.includes(name)), heading]));
+  by('places').replaceChildren(...there.flatMap((name) => {
     const tab = make('button', { type: 'button', id: `to-${name}`, role: 'tab', ariaSelected: String(name === place), tabIndex: name === place ? 0 : -1, onclick: () => { if (place !== name) openPlace(name); } }, NAMES[name][0] || kind, make('small', {}, NAMES[name][1]));
     tab.dataset.to = name;
     tab.setAttribute('aria-controls', 'place');
-    return tab;
+    return headings.has(name) ? [make('small', { class: 'kind', role: 'presentation' }, headings.get(name)), tab] : [tab];
   }));
   if (held) by(`to-${place}`)?.focus();
 }

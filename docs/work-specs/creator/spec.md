@@ -222,7 +222,7 @@ of the wording with operators and newcomers.
   cues in their order, through `noacg pack --for spx`.
 - A transition graphic can be saved as a stinger for OBS or CasparCG, through `noacg stinger`. The window shows the
   command's own setup steps and its own refusal, and never works out the cut itself.
-  The NoaCG package can be downloaded from the menu.
+  The graphics and their running order can be saved as a backup file from the menu.
 - The person sets the order, folders and pins of the set in the summary, or asks the agent for them.
 - The result says "Added. Nothing is on air until you press Take." and has "Open in Studio".
 - The summary shows how much of the account's storage is used and what the set adds.
@@ -594,10 +594,19 @@ Three versions and upright video worked. The repairs after it:
   empty cell: Creator took every difference for a change by hand. Now it writes down what a person really wrote into a
   connected graphic (`hand` in `material/data.json`), and only that stays.
 - **Export** is the one button for everything that leaves Creator. It opens a panel with the places at the side: NoaCG
-  Studio, SPX, CasparCG, OGraf, a picture, a stinger for a transition, and the NoaCG package. A place that has nothing
-  to take is not there, only NoaCG Studio stays and says why a graphic made elsewhere cannot go. The panel opens where
-  something went last, in every project. An adding that Studio has not confirmed and a stinger with news come before
-  that. Studio is asked about the account only when its place is open.
+  Playout, then the other playout programs (SPX, CasparCG, OGraf), then files (a picture, a stinger for a transition, the
+  backup file). A place that has nothing to take is not there, only NoaCG Playout stays and says why a graphic made
+  elsewhere cannot go. The panel opens where something went last, in every project, unless that was one picture or movie.
+  An adding that has no answer yet and a stinger with news come before that. Studio is asked about the account only when
+  its place is open.
+- **Which graphics** go is one choice, shown in the row above the picture and at the top of Export: all, only the one on
+  the picture, or some. A tick chooses, and so does a click with Ctrl or ⌘. A chosen picture has a blue border and a filled
+  tick. The amber line means only that it is on the picture. "Show together" puts the chosen ones on the picture at once.
+- Several graphics for CasparCG or OGraf are one ZIP with a folder for each. Each one gets the whole check first. One
+  with a fault is repaired, left out, or goes all the same, as the person says. SPX and Playout take none with a fault.
+- **Backup file**: the graphics, their cues, folders and pins, in the format that NoaCG Playout opens. Creator opens it
+  too, and puts its running order behind the one of the project. A name that is taken gets a number. The panel and the
+  import name what is not in it, such as shared data and equipment cues.
 - **Picture (PNG)**, under "Export": the graphic as it stands on the picture, with the values that
   were typed and the buttons that were pressed since the last Play, in its full size and with a transparent background. It
   is a backup without NoaCG, and something to show for an approval. It is `noacg screenshot --background transparent`, so
