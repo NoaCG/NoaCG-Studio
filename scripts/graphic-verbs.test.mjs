@@ -7583,3 +7583,58 @@ test('#4934: a One-by-one folder\'s last press leaves a graphic taken since on, 
   assert.deepEqual(wentOut(r), ['take Strap']);
   assert.deepEqual([f.said, r.session.folders.get().folderSteps], [['✓ Opening: back to its first cue'], { F: null }]);
 });
+
+test('#4934: another cue taken while a stopped Take\'s late Out waits stays, and is named', async () => {
+  const r = rig();
+  const f = folderOver(r);
+  const run = f.fp.take(f.folder);
+  await settle();
+  void f.fp.out(f.folder);
+  await settle();
+  f.take('a');
+  await settle();
+  await lands(r, 0);
+  f.take('z');
+  await settle();
+  const all = r.sends.length;
+  await lands(r, all - 2);
+  await lands(r, all - 1);
+  await run;
+  assert.equal(r.sends.length, all);
+  assert.match(f.said.at(-1), /\bZ is on Strap now/);
+});
+
+test('#4934: a graphic taken since stays when another cue pressed on it after that is refused', async () => {
+  for (const fast of [true, false]) {
+    for (const where of ['Out', 'stopped Take']) {
+      for (const pressed of ['before the late look', 'while it waits']) {
+        const r = rig({ fast });
+        const f = folderOver(r, { clip: where === 'Out' });
+        let run;
+        if (where === 'Out') f.take('a');
+        else run = f.fp.take(f.folder);
+        await settle();
+        const out = f.fp.out(f.folder);
+        await settle();
+        for (let i = 1; i < r.sends.length; i += 1) await lands(r, i);
+        const late = async () => { if (where === 'Out') { f.clipOut.resolve(); await settle(); } else await lands(r, 0); };
+        if (where === 'Out') await lands(r, 0);
+        f.take('a');
+        await settle();
+        const again = r.sends.length - 1;
+        if (pressed === 'while it waits') await late();
+        else await lands(r, again);
+        f.take('z');
+        await settle();
+        const other = r.sends.length - 1;
+        if (pressed === 'while it waits') await lands(r, again);
+        else await late();
+        await fails(r, other);
+        await (run ?? out);
+        const name = `${where}, ${pressed}, ${fast}`;
+        assert.equal(r.sends.length - 1, other, `${name}: no Out follows`);
+        assert.equal(r.liveCue().Strap, 'a', name);
+      }
+    }
+  }
+});

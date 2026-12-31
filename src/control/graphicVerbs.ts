@@ -1379,8 +1379,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const lastTaken = new Map<string, string>();
   /** The same, of the Takes somebody pressed: only these end a pressed Take that still waits (T4, T5). */
   const handTakes = new Map<string, number>();
-  /** The newest of those that landed. */
-  const handLanded = new Map<string, number>();
+  /** The newest of those that landed, and its cue. */
+  const handLanded = new Map<string, { press: number; cue: string }>();
   /** Each graphic's newest Take, sent or not. */
   const takesMade = new Map<string, number>();
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {
@@ -1476,7 +1476,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     const latest = lookStands(graphic);
     const sent = await sending;
-    if (byHand && (sent.ok ? reachedOutput(sent, graphic) : sent.landed)) newest(handLanded, graphic, s.folder ?? order);
+    if (byHand && (sent.ok ? reachedOutput(sent, graphic) : sent.landed) && (s.folder ?? order) >= (handLanded.get(graphic)?.press ?? 0)) handLanded.set(graphic, { press: s.folder ?? order, cue: cue.id });
     if (!sent.ok) {
       // The Take's own call landed and a later one of only Outs did not (more graphics up on the layer
       // than one call takes): it is taken, and what may still be up beside it is named.
@@ -1850,7 +1850,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
   /** One command of a press (`made`), an Out that leaves late: whether a Take pressed since has the graphic.
    *  That Take's answer is waited for, 4 s at most: one that failed holds nothing, and the Out goes. A newer Take
-   *  pressed while it waits is waited for in its turn (#4934). */
+   *  pressed while it waits is waited for in its turn, and refused, leaves the graphic to the one that landed (#4934). */
   const takenSince = async (graphic: string, made: number): Promise<boolean> => {
     if ((handTakes.get(graphic) ?? 0) <= made) return false;
     for (let seen = made, newestTake = handTakes.get(graphic) ?? 0; newestTake > seen; newestTake = handTakes.get(graphic) ?? 0) {
@@ -1860,7 +1860,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       await Promise.race([Promise.all(rule.outs(graphic)), limit]);
       io.clearTimeout(timer);
     }
-    return (handLanded.get(graphic) ?? 0) > made && onLayer(graphic) === lastTaken.get(graphic);
+    const landed = handLanded.get(graphic);
+    const at = onLayer(graphic);
+    return !!landed && landed.press > made && !!at && (at === landed.cue || at === lastTaken.get(graphic));
   };
   const takenAfter: GraphicVerbs['takenAfter'] = (graphic, made) => (handTakes.get(graphic) ?? 0) > made && takenSince(graphic, made);
   const allOutPressed = () => (outs.all = pressed());
