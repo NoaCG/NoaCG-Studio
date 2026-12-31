@@ -56,7 +56,9 @@ async function storeByRecord(...tabs: Page[]): Promise<void> {
     await tab.evaluate(() => { window.location.hash = '#/home'; });
     await expect(tab.getByTestId('home-page')).toBeVisible();
   }
+  await expect.poll(() => tabs[0].evaluate(async () => (await navigator.locks.query()).held!.some((lock) => lock.name === 'noacg-library-format'))).toBe(false);
   expect(await tabs[0].evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records'))).toBe('done');
+  for (const tab of tabs) await expect.poll(() => tab.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord())).toBe(true);
   for (const [i, tab] of tabs.entries()) await tab.evaluate((hash) => { window.location.hash = hash; }, at[i]);
 }
 
@@ -146,7 +148,6 @@ test('a word typed as the page closes is kept while another tab is still reading
   await third.goto('/app#/home');
   await awaitDurableReady(third);
   await storeByRecord(page, data);
-  await expect.poll(() => data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord())).toBe(true);
   await hold(page);
   await cell.fill('Full time');
   await data.close();

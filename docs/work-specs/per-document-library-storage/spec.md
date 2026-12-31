@@ -342,7 +342,8 @@ it on Home. It lands off. The rules are in #5262. What the owner does by hand, a
 - `library_form_results` counts how the moves went, per day.
 - **The site must never go back to a build from before 2026-12-22** (#3895) once anybody is stored by record.
 - Signed-out browsers are not asked yet. They come last, as a group of their own.
-- One stored value: Chrome 159 stored and read back 280 million characters (measured 2026-12-29), so the
+- One stored value: Chrome 159 stored and read back 280 million characters (measured 2026-12-29; which characters
+  was not noted, and some take twice the room), so the
   ceiling above is an older Chrome's. A list that is refused as one text stays by record, whole.
 
 ## Not in this plan
