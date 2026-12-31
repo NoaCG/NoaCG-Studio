@@ -126,7 +126,10 @@ const ACCEPTED_CLASSES = {
     'on both asserted by 0196\'s self-check. ' +
     'release_downloads (0209) holds the public download totals of each released version, written only by the ' +
     'service role from the hourly count, with every client privilege revoked and the absence asserted by ' +
-    '0209\'s self-check.',
+    '0209\'s self-check. ' +
+    'library_form_results (0210) counts how moves of a library to its other stored form went, per day and without ' +
+    'an account, written only by library_form, with every client privilege revoked and the absence asserted by ' +
+    '0210\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
@@ -294,7 +297,9 @@ const ACCEPTED_CLASSES = {
     'production page\'s side of agent operation: each first checks that the caller owns the production or is ' +
     'in its team now and is not suspended, and acts only on a pass for what the production is now: a rehearsal, or that publication. ' +
     '#3436 (0178): review_share, review_share_state and review_unshare each act only on the caller\'s own ' +
-    'graphic, found by auth.uid(). The table they write has no client privilege, and 0178\'s self-check calls all three as someone else.',
+    'graphic, found by auth.uid(). The table they write has no client privilege, and 0178\'s self-check calls all three as someone else. ' +
+    'library_form (0210) answers one word about the caller\'s own account, found by auth.uid(), from a switch no client ' +
+    'may read, and adds one to a daily count.',
   auth_leaked_password_protection:
     'HaveIBeenPwned checking requires a paid plan. Revisit when the project moves to Pro. ' +
     '(Enabled on 2026-08-13, so this class should stay empty - a member returning means it was ' +

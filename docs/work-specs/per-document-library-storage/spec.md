@@ -330,7 +330,7 @@ with `noacg-library-format` in localStorage, and since step 3 the server can ask
 
 ### Step 3, the switch (#5262)
 
-`library_form` (migration 0210) answers an account which form its library should have, and `src/app/libraryForm.ts` follows
+`library_form` (migration 0210) answers an account which form its library should have, and `src/backend/libraryForm.ts` follows
 it on Home. It lands off. The rules are in #5262. What the owner does by hand, and what it needs first:
 
 - **First** this change and the repairs of #5263 and #5265 have been live for a week, and a move there and back has worked on

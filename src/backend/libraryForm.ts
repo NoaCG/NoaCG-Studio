@@ -9,8 +9,8 @@
 //   answer leaves the typed choice to decide. The signed-out library has only the typed choice.
 // - The answer counts only for the account whose library is open, looked at again before each step.
 
-import { getSignedInUserId } from '../backend/auth';
-import { getSupabase } from '../backend/supabase';
+import { getSignedInUserId } from './auth';
+import { getSupabase } from './supabase';
 import { accountKey } from '../model/accountScope';
 import { libraryFormat, libraryInUse, moveLibrary, type LibraryForm } from '../model/durableStore';
 

@@ -1,4 +1,4 @@
-// guards: src/app/libraryForm.ts
+// guards: src/backend/libraryForm.ts
 //
 // Which form a library is asked into, for which account, and what is said about it (#5262). The server and the
 // move itself are stood in for: the move is scripts/library-format.test.mjs, the answer is migration 0210's
@@ -18,7 +18,7 @@ const standIns = {
     export const moveLibrary = async (form, may) => { world.may = may; world.moves.push(form); return world.move(form, may); };`,
 };
 const bundle = await rolldown({
-  input: fileURLToPath(new URL('../src/app/libraryForm.ts', import.meta.url)),
+  input: fileURLToPath(new URL('../src/backend/libraryForm.ts', import.meta.url)),
   platform: 'node',
   plugins: [{ name: 'stand-ins', resolveId: (id) => (id in standIns ? `\0${id}` : null), load: (id) => (id.startsWith('\0') ? standIns[id.slice(1)] : null) }],
 });

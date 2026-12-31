@@ -5,7 +5,7 @@ set statement_timeout = '30s';
 --
 -- WHY. A library stored one value per record makes a save as cheap as what it changed, and today only a setting
 -- typed in the browser moves one there. This lets the libraries of accounts move in groups, and back
--- (docs/work-specs/per-document-library-storage/spec.md, step 3; the page's side is src/app/libraryForm.ts).
+-- (docs/work-specs/per-document-library-storage/spec.md, step 3; the page's side is src/backend/libraryForm.ts).
 --
 -- THE SWITCH is the row `library_form` in system_settings:
 --   {"form": "stay" | "records" | "text", "share": 0-100, "accounts": ["<account id>", ...]}
@@ -16,7 +16,8 @@ set statement_timeout = '30s';
 --
 -- `library_form` answers one word for the caller's own account, never the share or who is named. With the question
 -- the page may say how its last move went. That is counted per day, without an account, as a hint for people;
--- nothing acts on it, because any signed-in person could send a wrong word.
+-- nothing acts on it, because any signed-in person could send a wrong word. A suspended account is not counted, but
+-- gets its answer: the way back is for its saved work too.
 --
 -- NOT LIVE PATH. Asked by the Home page only. One new table, one new function.
 -- Revert: drop both; a page that gets no answer moves nothing.
@@ -44,7 +45,7 @@ declare
 begin
   if v_me is null then return 'stay'; end if;
   if p_result in ('records done', 'records no-room', 'records cannot', 'records failed',
-                  'text done', 'text no-room', 'text cannot', 'text failed') then
+                  'text done', 'text no-room', 'text cannot', 'text failed') and not public.is_suspended() then
     insert into public.library_form_results as r (result) values (p_result)
       on conflict (day, result) do update set times = least(r.times, 2147483646) + 1;
   end if;
@@ -69,7 +70,10 @@ declare
   v_b uuid := '00000000-0210-4000-8000-000000000002';
   v_was text := current_setting('request.jwt.claims', true);
   v_case record;
-  v_n integer;
+  v_id uuid;
+  v_fifth boolean;
+  v_n integer := 0;
+  v_left integer := 0;
   function_name constant text := 'public.library_form(text)';
 begin
   if has_function_privilege('anon', function_name, 'execute') or not has_function_privilege('authenticated', function_name, 'execute')
@@ -78,7 +82,6 @@ begin
     raise exception '0210: the grants are not as they should be';
   end if;
   begin
-    delete from public.system_settings where key = 'library_form';
     perform set_config('request.jwt.claims', json_build_object('sub', v_a, 'role', 'authenticated')::text, true);
     if public.library_form() <> 'stay' then raise exception '0210: no row must mean stay'; end if;
     insert into public.system_settings (key, value) values ('library_form', '{}');
@@ -102,22 +105,19 @@ begin
     perform set_config('request.jwt.claims', json_build_object('sub', v_b, 'role', 'authenticated')::text, true);
     if public.library_form() <> 'stay' then raise exception '0210: an account that is not named moved'; end if;
     -- A share is that share, and a larger one keeps everybody who was in.
-    create temporary table form_probe on commit drop as
-      select gen_random_uuid() as id, false as fifth, false as half from generate_series(1, 2000);
-    for v_case in select id from form_probe loop
-      perform set_config('request.jwt.claims', json_build_object('sub', v_case.id, 'role', 'authenticated')::text, true);
+    for v_case in select generate_series(1, 2000) loop
+      v_id := gen_random_uuid();
+      perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated')::text, true);
       update public.system_settings set value = '{"form": "records", "share": 20}' where key = 'library_form';
-      update form_probe set fifth = public.library_form() = 'records' where id = v_case.id;
+      v_fifth := public.library_form() = 'records';
       update public.system_settings set value = '{"form": "records", "share": 50}' where key = 'library_form';
-      update form_probe set half = public.library_form() = 'records' where id = v_case.id;
+      if v_fifth then v_n := v_n + 1; end if;
+      if v_fifth and public.library_form() <> 'records' then v_left := v_left + 1; end if;
     end loop;
-    select count(*) into v_n from form_probe where fifth and not half;
-    if v_n > 0 then raise exception '0210: a larger share left % out', v_n; end if;
-    select count(*) into v_n from form_probe where fifth;
+    if v_left > 0 then raise exception '0210: a larger share left % out', v_left; end if;
     if v_n not between 280 and 520 then raise exception '0210: a share of 20 took % of 2000', v_n; end if;
 
     -- Counted, once each time, and only the known words.
-    delete from public.library_form_results;
     perform public.library_form('records done'), public.library_form('records done'), public.library_form('text failed'), public.library_form('something else');
     if (select jsonb_object_agg(result, times) from public.library_form_results) is distinct from '{"records done": 2, "text failed": 1}' then
       raise exception '0210: the results are counted wrong';

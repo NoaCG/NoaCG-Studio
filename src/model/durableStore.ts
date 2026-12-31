@@ -1794,7 +1794,7 @@ async function restoreRecords(target: IDBDatabase): Promise<void> {
 
 // ── One value per record, or one text (docs/work-specs/per-document-library-storage) ─────────────
 //
-// Nothing is converted unless it was asked for: by the server for an account (app/libraryForm.ts), or by
+// Nothing is converted unless it was asked for: by the server for an account (backend/libraryForm.ts), or by
 // `libraryFormat`, a choice no surface sets.
 // Every build from this one on reads and writes both forms, whichever the library is in.
 
@@ -1985,7 +1985,7 @@ async function sweepRecords(key: RecordKey): Promise<void> {
 }
 
 /** Once the app is open, and once per page: take in what an older build wrote, on any page, as another tab's
- *  write is. The library changes its form only where app/libraryForm.ts asks for it. */
+ *  write is. The library changes its form only where backend/libraryForm.ts asks for it. */
 export async function settleLibrary(copyOf: (record: Record<string, unknown>) => unknown): Promise<void> {
   conflictCopy = copyOf;
   await hydrateDurableStore();

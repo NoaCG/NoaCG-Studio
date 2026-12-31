@@ -1,8 +1,8 @@
 // focus
-// covers: {src/model/{durableStore,recordStore,heldRecords,library,shows,packets}.ts,src/app/libraryForm.ts,src/components/home/useProductionOpen.ts,src/main.tsx}
+// covers: {src/model/{durableStore,recordStore,heldRecords,library,shows,packets}.ts,src/backend/libraryForm.ts,src/components/home/useProductionOpen.ts,src/main.tsx}
 //
 // THE LIBRARY STORED ONE VALUE PER RECORD (src/model/recordStore.ts), beside a library stored as one
-// text per list. A browser changes over where it was asked to (src/app/libraryForm.ts): most of these specs
+// text per list. A browser changes over where it was asked to (src/backend/libraryForm.ts): most of these specs
 // ask for it themselves. In Firefox and WebKit: .github/workflows/library-form.yml.
 
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
@@ -574,7 +574,7 @@ test('the library takes the form it was asked for on Home, there and back, and w
   await page.evaluate(() => localStorage.setItem('noacg-library-format', 'records'));
   // What a person at Home sees of it: nothing. So the page is asked itself, as it is when Home is shown.
   const follow = (tab: Page) => tab.evaluate(async () => {
-    const { ASK_EVERY_MS, followLibraryForm } = await __noacgImport('/src/app/libraryForm.ts');
+    const { ASK_EVERY_MS, followLibraryForm } = await __noacgImport('/src/backend/libraryForm.ts');
     const w = window as unknown as { __later?: number };
     w.__later = (w.__later ?? Date.now()) + 2 * ASK_EVERY_MS;
     await followLibraryForm(() => location.hash.startsWith('#/home'), w.__later);

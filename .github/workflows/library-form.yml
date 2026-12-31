@@ -9,7 +9,7 @@ on:
     paths:
       - 'src/model/durableStore.ts'
       - 'src/model/recordStore.ts'
-      - 'src/app/libraryForm.ts'
+      - 'src/backend/libraryForm.ts'
       - 'src/components/home/useProductionOpen.ts'
       - 'e2e/library-format.spec.ts'
       - 'playwright.engines.config.ts'

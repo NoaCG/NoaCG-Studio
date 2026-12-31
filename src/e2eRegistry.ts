@@ -36,7 +36,7 @@ import * as m32 from './ai/stubProvider.ts';
 import * as m33 from './ai/svgInterpretation/client.ts';
 import * as m34 from './ai/svgInterpretation/contract.ts';
 import * as m35 from './ai/telemetry.ts';
-import * as m36 from './app/libraryForm.ts';
+import * as m36 from './backend/libraryForm.ts';
 import * as m37 from './app/router.ts';
 import * as m38 from './assets/assetInfo.ts';
 import * as m39 from './assets/embeddedMedia.ts';
@@ -327,7 +327,7 @@ export const MODULES: Record<string, unknown> = {
   '/src/ai/svgInterpretation/client.ts': m33,
   '/src/ai/svgInterpretation/contract.ts': m34,
   '/src/ai/telemetry.ts': m35,
-  '/src/app/libraryForm.ts': m36,
+  '/src/backend/libraryForm.ts': m36,
   '/src/app/router.ts': m37,
   '/src/assets/assetInfo.ts': m38,
   '/src/assets/embeddedMedia.ts': m39,

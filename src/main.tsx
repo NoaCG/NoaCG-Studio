@@ -94,7 +94,7 @@ async function boot(): Promise<void> {
 /** Take in what an older build stored, then keep the library in the form it should have. A production's own
  *  pages can have a graphic on air, so that changes on Home only. */
 async function settleStorage(): Promise<void> {
-  const [{ makeConflictCopy }, { followLibraryForm }, { useRouter }] = await Promise.all([import('./backend/sync'), import('./app/libraryForm'), import('./app/router')]);
+  const [{ makeConflictCopy }, { followLibraryForm }, { useRouter }] = await Promise.all([import('./backend/sync'), import('./backend/libraryForm'), import('./app/router')]);
   await settleLibrary((body) => makeConflictCopy({ kind: 'graphic', id: '', updatedAt: '', deleted: false, body }).body as Record<string, unknown>);
   if (practised !== null) return;
   const follow = () => void followLibraryForm(() => useRouter.getState().route.view === 'home');

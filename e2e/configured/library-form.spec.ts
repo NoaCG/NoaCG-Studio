@@ -1,4 +1,4 @@
-// covers: src/app/libraryForm.ts, supabase/migrations/0210_library_form.sql
+// covers: src/backend/libraryForm.ts, supabase/migrations/0210_library_form.sql
 import { test, expect, type Page } from '@playwright/test';
 import { haveCreds, haveServiceKey, settleSync, signIn } from './_helpers';
 import { admin, isLocalStack } from './_five';
