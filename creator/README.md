@@ -178,7 +178,12 @@ program again after every change, and the Linux package belongs to the computer'
   is set up. Without a choice by the person, the test turns on the light form for its conversation.
 - What a person's own agent settings allow never reaches this program. The receipt counts such calls.
 - Grok names no modes over ACP. Creator tells it at the start, and at each change, that it may not approve everything
-  (`ownModes` in `src/agents.mjs`). Without that a person's own settings count, which can approve everything.
+  (`ownModes` in `src/agents.mjs`). Without that a person's own settings count, which can approve everything. It also
+  reads the settings of Claude Code, one of which approves everything in spite of that, so those are left out (`env`).
+- Grok can decide by itself to make a plan first. It then changes no file until the plan is approved in its own window,
+  also in later turns. Creator takes it out of that when it begins and before each turn.
+- A message to Grok that begins with "/" is a command to its program, and `/always-approve` turns all questions off.
+  Creator puts words of its own before such a message (`hasCommands`).
 - Grok reports every tool of a tool server as `UseTool`, and gives its model the pictures of a tool.
 - Antigravity reports every tool of a tool server as the command `call_mcp_tool`.
 - Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when

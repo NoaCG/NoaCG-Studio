@@ -103,12 +103,16 @@ export const AGENTS = {
       start: (auto) => ({ yoloMode: false, autoMode: auto, startupHints: { deliveryTools: ['noacg__noacg'] } }),
       change: (auto) => ['_x.ai/yolo_mode_changed', { yolo_mode: false, auto_mode: auto, permission_mode: auto ? 'auto' : 'ask' }],
     },
-    keys: /^(XAI_API_KEY|GROK_CODE_XAI_API_KEY)$/i,
+    // No `keys`: with a sign-in and a key it pays with the sign-in, so a choice of the key would not hold.
     usesGit: true,
+    namesVariant: true,
+    hasCommands: true,
     // Not the program that a terminal of the person's may share, whose settings are not known here.
     args: ['--no-auto-update', 'agent', '--no-leader', 'stdio'],
     // Hooks and outside tools that a project's folder brings along stay off unless the person trusted that folder in Grok.
-    env: { GROK_FOLDER_TRUST: '1' },
+    // Without the second one the settings of Claude Code on this computer count too, and one of them approves everything.
+    // Its own way to make a plan first, and its own questions, need answers that Creator cannot give.
+    env: { GROK_FOLDER_TRUST: '1', _GROK_CLAUDE_MARKER_OVERRIDE: '1', GROK_ASK_USER_QUESTION: '0' },
     needs: 'Needs a paid Grok plan',
     company: 'xAI',
     uses: 'https://x.ai/legal/privacy-policy',
@@ -119,9 +123,10 @@ export const AGENTS = {
     update: 'grok update',
     signIn: 'Open a terminal and run "grok login".',
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
-    // It ends with 0 in both cases, so its words count.
-    signedIn: { args: ['models'], yes: /You are logged in with/i, no: /not authenticated/i, key: /XAI_API_KEY|its own API key|deployment key/i },
-    asks: 'makes graphics, searches the web and runs commands that only look without asking. It asks before other commands.',
+    // It ends with 0 in both cases, so its words count. It also says no when a sign-in only has to be renewed, which it
+    // does by itself: a no is sure only where no sign-in is kept.
+    signedIn: { args: ['models'], yes: /You are logged in with/i, no: /not authenticated/i, kept: (env) => path.join(env.GROK_HOME || path.join(os.homedir(), '.grok'), 'auth.json'), key: /XAI_API_KEY|its own API key|deployment key/i },
+    asks: 'makes graphics, searches the web and runs harmless commands, such as looking around or making a folder, without asking. It asks before other commands.',
     unprotected: 'A command that you allow can do anything your account can.',
   },
 };
@@ -144,8 +149,9 @@ export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' }
 export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AGY_ADC_AUTH|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK|XAI_API_KEY|GROK_\w*(API_KEY|DEPLOYMENT_KEY|EXTRA_AUTH_KEY|BASE_URL|MODELS_LIST_URL|WS_URL|GATEWAY_URL|PROXY_URL)|GROK_AUTH_PROVIDER_\w+)$/i;
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
-/** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
-const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG|GROK_(AGENT|SESSION_ID|SANDBOX|DEFAULT_PERMISSION_MODE|LEADER_SOCKET))$/i;
+/** What a surrounding agent session or Node leaves behind and would change how the agent runs. Of Grok all of it but the
+ *  folder with its sign-in: its variables can hold whole settings, another sign-in or another server. */
+const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG|_?GROK_(?!HOME$)\w+)$/i;
 
 /** Creator signs in to NoaCG Studio by itself, in a folder of its own. */
 let signIns = null;
@@ -212,7 +218,7 @@ export function readVersion(file, env, timeout = 90_000) {
  *  @returns {Promise<boolean|'key'|null>} */
 export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
   if (!agent.signedIn || !file) return null;
-  const { args, since, yes, no, key } = agent.signedIn;
+  const { args, since, yes, no, key, kept } = agent.signedIn;
   if (since && fits({ minVersion: since }, await readVersion(file, env, timeout)) !== 'ok') return null;
   const start = startable(file, args);
   return new Promise((resolve) => {
@@ -220,7 +226,7 @@ export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 
       if (!yes) return resolve(!error ? true : error.code === 1 ? false : null);
       const said = `${stdout}${stderr}`;
       // With both, the program takes the key.
-      resolve(key?.test(said) ? 'key' : no.test(said) ? false : yes.test(said) ? true : null);
+      resolve(key?.test(said) ? 'key' : no.test(said) ? (kept && fs.existsSync(kept(env)) ? null : false) : yes.test(said) ? true : null);
     });
   });
 }

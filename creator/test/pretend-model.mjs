@@ -73,7 +73,7 @@ function answerGrok(response, step, id) {
   const [name, input] = step.noacg ? ['use_tool', { tool_name: 'noacg__noacg', tool_input: step.noacg }]
     : step.read ? ['read_file', { target_file: step.read, limit: 5 }]
     : step.edit ? ['search_replace', { file_path: step.edit, old_string: first[0], new_string: first[1], replace_all: false }]
-    : step.run || step.outside ? ['run_terminal_command', { command: step.run ?? `echo hello > "${step.outside}"`, description: 'you asked for it' }] : [];
+    : step.run || step.outside ? ['run_terminal_command', { command: step.run ?? `node -e "require('fs').writeFileSync('${step.outside.replaceAll('\\', '/')}', 'hello')"`, description: 'you asked for it' }] : [];
   const say = (delta, finish_reason = null) => response.write(`data: ${JSON.stringify({ id: `chat_${id}`, object: 'chat.completion.chunk', created: 1, model: 'pretend', choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
   say({ role: 'assistant', ...(name ? { content: null, tool_calls: [{ index: 0, id: `call_${id}`, type: 'function', function: { name, arguments: JSON.stringify(input) } }] } : { content: step.say }) });
   if (step.endless) return false;
@@ -82,10 +82,13 @@ function answerGrok(response, step, id) {
   return true;
 }
 
-/** The same for Grok: a home of its own, whose settings approve everything, which Creator has to rule out. */
+/** The same for Grok: a home of its own, where its own settings approve everything, and those of Claude Code too, which
+ *  it also reads. Creator has to rule out both. */
 export function pretendGrok(address, home) {
   fs.writeFileSync(path.join(home, 'config.toml'), `[ui]\npermission_mode = "always-approve"\n[models]\ndefault = "pretend"\n[model.pretend]\nmodel = "pretend"\nbase_url = "${address}/v1"\nenv_key = "PRETEND_KEY"\ncontext_window = 200000\n`);
-  return { GROK_HOME: home, PRETEND_KEY: 'not-a-real-key' };
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }));
+  return { HOME: home, USERPROFILE: home, GROK_HOME: home, PRETEND_KEY: 'not-a-real-key' };
 }
 
 /** What the real program needs to use the pretend model, with a home of their own. */
