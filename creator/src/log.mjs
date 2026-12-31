@@ -23,7 +23,10 @@ const KNOWN = {
   // Each agent with its version.
   ...Object.fromEntries(Object.values(AGENTS).map(({ id }) => [id, (value) => value === 'none' || form(VERSION)(String(value).replace(/-problem$/, ''))])),
   agent: one(...Object.values(AGENTS).map(({ id }) => id)),
-  how: one('end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'stopped', 'interrupted', 'refused', 'failed', 'done', 'trouble', 'warned', 'noticed', 'person', 'agent', 'asked', 'question', 'ran', 'thought', 'made', 'fresh', 'forgot'),
+  how: one('end_turn', 'timeout', 'lost', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'stopped', 'interrupted', 'refused', 'failed', 'done', 'trouble', 'warned', 'noticed', 'person', 'agent', 'asked', 'question', 'ran', 'thought', 'made', 'fresh', 'forgot'),
+  // Not the name of a company's own model.
+  model: form(/^(gpt|gemini)-\d[\w.-]{0,39}$/),
+  reasoning: one('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'),
   came: one('done', 'fault', 'unfinished', 'unchecked'),
   fault: one('plan', 'limit', 'sign-in', 'long', 'busy', 'offline', 'slow', 'gone', 'disk', 'pays'),
   step: one('none', 'link', 'offered', 'fetching', 'ready'),
@@ -110,7 +113,7 @@ export class Log {
       }
       if (busy || known?.since === undefined) continue;
       this.#known.set(id, {});
-      this.write('agent ended', { agent: last?.agent, how: last?.end ?? last?.type, came: last?.type === 'done' ? cameOf(last) : undefined, fault: last?.kind, seconds: Math.round((this.now() - known.since) / 1000) });
+      this.write('agent ended', { agent: last?.agent, how: last?.end ?? last?.type, came: last?.type === 'done' ? cameOf(last) : undefined, fault: last?.kind, model: last?.used?.model, reasoning: last?.used?.level, seconds: Math.round((this.now() - known.since) / 1000) });
     }
   }
 }

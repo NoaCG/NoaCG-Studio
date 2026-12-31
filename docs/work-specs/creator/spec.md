@@ -567,6 +567,25 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   is behind its default, its own word stays. A new project begins with the model that the agent recommends, also when
   the agent's own conversations begin with another one, and with that one when the agent recommends none. From the
   first message on the project stays with it until the person chooses another.
+- **"New chat" (30 December).** It stands above the chat and on the empty canvas, and renews every agent of the project at
+  once. It can be pressed when no work goes on and no message is on its way.
+  - A message that was cut off by a closed window, a fault or a lost connection, or that never reached the agent, becomes a
+    waiting message first, with its files and with what the person answered meanwhile. It goes only when the person sends
+    it, and tells the agent that it was asked before. A message that was stopped, finished or undone does not come back.
+  - The project is written before the chat, in one step, with a mark. When Creator ends in between, the next opening
+    finishes the new chat, and nothing is doubled. When the project cannot be written, nothing has changed.
+  - The earlier text stays in the same file. "Earlier chats" shows it.
+  - The plus button starts no new chat. It makes another graphic in this one.
+- **One look for a show (30 December).** With a message from the empty canvas, and with the first message of an agent that
+  has no conversation here, goes a note that names the project's graphics and one of them to look at: the first that went to
+  Studio, else the first whose check passed. It stays the same one. The message, the brand file, the house rules and the
+  chosen look come first. A graphic made elsewhere, an untouched start and an undecided version are never that one.
+- **The reasoning level (30 December).** The button under the message shows the model and how long it thinks, and its menu
+  holds the levels that the agent offers for that model. A choice is kept for the project and model, and new projects begin
+  with it. Without a choice the agent's own setting stays: Creator sends a level only after it changed the model itself, and
+  then the one in the agent's settings file, else the model's default. Where that file cannot be read it sends none. It
+  writes no settings of an agent. "Ultra" and "Persistent" are offered only to a person who has them set already. Each
+  finished message keeps its model and level, and the log has them.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
 - **No bare templates.** A new graphic comes on the picture when it is done: when the agent's work ends, or, of several

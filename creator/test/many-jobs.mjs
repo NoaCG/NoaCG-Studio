@@ -113,7 +113,7 @@ const ACTIONS = {
   async outside() { fs.mkdirSync(path.join(folder, 'strap'), { recursive: true }); fs.writeFileSync(path.join(folder, 'strap', 'note.txt'), String(chance())); },
   async agent() { await bench.pickAgent(pick(['one', 'two'])); },
   async auto() { await bench.setAuto(chance() < 0.6); },
-  async fresh() { await bench.newConversation(); },
+  async fresh() { await bench.newChat(); },
   async two() {
     const first = bench.send('Think longer');
     await wait(chance() * 300);

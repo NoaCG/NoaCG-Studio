@@ -17,10 +17,13 @@ let mode = 'auto';
 /** What it takes by itself, and what its row "Default" leads to. A test changes them in the middle. */
 const usual = () => ({ own: 'large', behind: 'Large 3', ...(fs.existsSync(`${memory}.usual`) && JSON.parse(fs.readFileSync(`${memory}.usual`, 'utf8'))) });
 let model = usual().own;
+/** How long each model thinks: `levels` has the choices of each, and `level` what it begins with. */
+let level = usual().level ?? 'low';
+const levels = () => { const all = usual().levels?.[model]; return all ? [{ id: 'reasoning_effort', name: 'Reasoning effort', category: 'thought_level', type: 'select', currentValue: all.includes(level) ? level : level = all[0], options: all.map((value) => ({ value, name: value })) }] : []; };
 /** It leaves the mode that it was given, again and again. */
 let stubborn = false;
 let stop = () => {};
-const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: usual().alone ? 'Large' : 'Default (recommended)', description: usual().behind }, ...(usual().without ? [] : [{ value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }]), { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: usual().alone ? 'Large' : 'Default (recommended)', description: usual().behind }, ...(usual().without ? [] : [{ value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }]), { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }, ...levels()];
 const COLORS = { type: 'object', properties: {
   question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
   question_0_custom: { type: 'string', title: 'Other' },
@@ -102,6 +105,7 @@ async function answer(sessionId, prompt) {
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
   const think = (words) => update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: words } });
   fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text ?? `[${part.type}]`)]));
+  if (process.env.STAND_IN_WHOLE) fs.appendFileSync(process.env.STAND_IN_WHOLE, `${JSON.stringify(prompt.map((part) => part.text ?? '').join('\n'))}\n`);
   const graphic = process.env.STAND_IN_GRAPHIC;
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
   if (prompt.some((part) => /the person wants three versions/.test(part.text))) {
@@ -435,7 +439,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     if (mode !== params.modeId) update(params.sessionId, { sessionUpdate: 'current_mode_update', currentModeId: mode });
     send({ id, result: {} });
   } else if (method === 'session/set_config_option') {
-    model = params.value;
+    if (params.configId === 'model') model = params.value; else if (wrong === 'no-level') return send({ id, error: { code: -32603, message: 'No such level' } }); else { level = params.value; fs.appendFileSync(`${memory}.set`, `${level}\n`); }
     send({ id, result: { configOptions: settings() } });
   } else if (method === 'session/cancel') stop();
   else if (method === 'session/prompt') {

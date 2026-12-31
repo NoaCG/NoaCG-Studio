@@ -286,6 +286,11 @@ export class Own {
   async take(project) {
     const [given, ask] = [this.#given, this.#ask];
     this.#clear();
+    return this.pack(project, given, ask);
+  }
+
+  /** @param {object[]} given what is beside a message @param {boolean} ask whether the agent asks first */
+  async pack(project, given, ask) {
     const all = await brought(project.folder);
     const kept = (await this.#tables(project)).filter(({ again }) => again).map(({ name }) => name);
     const filled = this.bench.graphics.filter(({ name }) => project.sheets?.[name]).map(({ title }) => title);
@@ -308,6 +313,24 @@ export class Own {
     this.#given = [...given, ...this.#given];
     this.#ask ||= ask;
     this.bench.onChange();
+  }
+
+  /** What was beside a message that waits again, without what is gone.
+   *  @param {{ given?: string[], brought?: { given: object[], ask: boolean } }} entry an older one has only the names
+   *  @returns {Promise<{ given: object[], ask: boolean, names: string[], gone: string[] }>} */
+  async again(project, { given: names = [], brought: had }) {
+    const all = had ? had.given : (await brought(project.folder)).filter(({ name, kind }) => names.includes(name) && kind !== 'table');
+    const given = await this.#there(project, all);
+    const labels = given.map(({ name, label = name }) => label);
+    return { given, ask: had?.ask ?? false, names: labels, gone: names.filter((name) => !labels.includes(name)) };
+  }
+
+  /** What came back from a message that no agent got goes with that one again, and stays beside no other.
+   *  @param {{ given: object[], ask: boolean }[]} those what these messages have now */
+  freed({ id }, those) {
+    const free = ([given, ask]) => [given.filter(({ name }) => !those.some((one) => one.given.some((had) => had.name === name))), ask && !those.some((one) => one.ask)];
+    if (this.bench.project?.id === id) [this.#given, this.#ask] = free([this.#given, this.#ask]);
+    else if (this.#left.has(id)) this.#left.set(id, free(this.#left.get(id)));
   }
 
   /** Undo can take away a file that is beside the message. */
