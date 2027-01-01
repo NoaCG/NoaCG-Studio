@@ -75,8 +75,8 @@ export interface DeckPages {
   targets: ReadonlyMap<string, string>;
   /** What a double tap on a button that does not count would do twice. Never sent. */
   once: ReadonlyMap<string, string>;
-  /** What each *Take* is about, and whether it was grey. Never sent. */
-  takes: ReadonlyMap<string, { about: string | null; grey: boolean }>;
+  /** What each *Take* is about, what that holds (a folder's cues), and whether it was grey. Never sent. */
+  takes: ReadonlyMap<string, { about: string | null; holds: string | null; grey: boolean }>;
 }
 
 export const NO_DECK: DeckPages = { pages: [], does: new Map(), targets: new Map(), once: new Map(), takes: new Map() };
@@ -203,7 +203,7 @@ function deckButton(b: DashboardButton, r: DeckReaders, first: boolean, anyFirst
 
 /** Every page as a panel's keys show it, its buttons in reading order (K1). */
 export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): DeckPages {
-  const does = new Map<string, string>(), targets = new Map<string, string>(), once = new Map<string, string>(), takes = new Map<string, { about: string | null; grey: boolean }>();
+  const does = new Map<string, string>(), targets = new Map<string, string>(), once = new Map<string, string>(), takes = new Map<string, { about: string | null; holds: string | null; grey: boolean }>();
   const anyFirst = pages.some(previewsFirst);
   return {
     pages: pages.slice(0, DECK_PAGES_MAX).map((p) => {
@@ -212,7 +212,7 @@ export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): Deck
         const made = deckButton(b, r, previewsFirst(p), anyFirst);
         does.set(b.id, made.does);
         targets.set(b.id, b.target);
-        if (made.shows.verb === 'take') takes.set(b.id, { about: made.shows.about ?? null, grey: made.shows.refused !== undefined });
+        if (made.shows.verb === 'take') takes.set(b.id, { about: made.shows.about ?? null, holds: r.preview ? r.facts(r.preview).target : null, grey: made.shows.refused !== undefined });
         if (made.once !== null) once.set(b.id, made.once);
         return made.shows;
       });
@@ -265,7 +265,7 @@ export function wireDeck(was: DeckPages | null, now: DeckPages, m: { pagesVer: n
 }
 
 export const deckChanged = (was: DeckPages | null, now: DeckPages): boolean =>
-  !was || JSON.stringify(was.pages) !== JSON.stringify(now.pages) || was.does.size !== now.does.size || [...now.does].some(([id, does]) => was.does.get(id) !== does) || [...now.takes].some(([id, t]) => was.takes.get(id)?.about !== t.about);
+  !was || JSON.stringify(was.pages) !== JSON.stringify(now.pages) || was.does.size !== now.does.size || [...now.does].some(([id, does]) => was.does.get(id) !== does) || [...now.takes].some(([id, t]) => was.takes.get(id)?.about !== t.about || was.takes.get(id)?.holds !== t.holds);
 
 /** THE DOUBLE TAP on a key (deck-rules.md K5), as the board drops one: whether the same thing went less than `TAKE_BOUNCE_MS` ago. */
 export function createTaps() {
@@ -311,8 +311,8 @@ export function judgeDeck(press: Pick<ActionPress, 'cap' | 'args'>, now: DeckPag
   const changed = { refused: 'stale', note: `${shown.name} changed since the key was drawn` } as const;
   if (then.does.get(button) !== now.does.get(button)) return changed;
   const take = now.takes.get(button), drawn = then.takes.get(button);
-  // Grey as it was drawn, it was no Take that was pressed.
-  if (take && ((take.about ?? undefined) !== press.args.about || (take.about === drawn?.about && drawn.grey && !take.grey))) return changed;
+  // Grey as it was drawn, it was no Take that was pressed; and a folder with other cues in it is another thing to take.
+  if (take && ((take.about ?? undefined) !== press.args.about || (take.about === drawn?.about && ((drawn.grey && !take.grey) || drawn.holds !== take.holds)))) return changed;
   const { delta } = press.args;
   const half = kind === 'step' ? (delta === 1 || delta === -1 ? delta : null) : kind === 'event' ? 0 : null;
   if (half === null || (half !== 0) !== (shown.kind === 'figure')) return { refused: 'invalid', note: `${shown.name} is not pressed like that` };

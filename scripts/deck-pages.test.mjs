@@ -183,6 +183,9 @@ test('preview-rules.md O2: Take goes for what the press says it is for, whatever
   assert.equal(take(at('A', { A: upOf('A') }), at('A'), 'A'), 'not-allowed', 'on air it takes nothing off');
   assert.equal(take(at('A'), at('A', { A: upOf('A') }), 'A'), 'stale', 'grey as it was drawn');
   assert.equal(deckChanged(at('A'), at('B')), true);
+  const other = at('A', { A: { target: 'another graphic' } });
+  assert.equal(take(other, at('A'), 'A'), 'stale', 'what it plays, or what is in its folder, changed since');
+  assert.equal(deckChanged(at('A'), other), true);
 });
 
 test('a page that turns to Preview first makes other buttons of its cues', () => {
