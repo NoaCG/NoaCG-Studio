@@ -460,6 +460,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const [state, marks] = await Promise.all([bench.view(), bench.marks()]);
     const known = own.filter(({ name }) => state.checks?.[name] === 'fault');
     if (known.length && !anyway) return heldFile(known, own.length - known.length, await faultKey(known.map(({ name }) => folderOf(name))));
+    // Not by their titles: versions share one.
+    const typed = await Promise.all(own.map((one) => typedIn(project, one)));
     const file = await where(own.length > 1 ? `${calledFor(own)} for ${place === 'ograf' ? 'OGraf' : 'CasparCG'}.zip` : `${path.basename(folderOf(own[0].name))}.zip`);
     if (!file || making || bench.project !== project) return false;
     const mine = { project: project.id, place, done: 0, all: own.length, stop: new AbortController() };
@@ -468,7 +470,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     try {
       let key;
       const made = await studio.onCopy(project.folder, own.map(({ name }) => name), (folders) => zip(folders, {
-        ograf: place === 'ograf', signal: mine.stop.signal, progress: (done) => { mine.done = done; onChange(); },
+        ograf: place === 'ograf', typed: own.map(({ name }, at) => ({ entry: bench.graphic(name).entry, values: typed[at] })), signal: mine.stop.signal, progress: (done) => { mine.done = done; onChange(); },
         // Only with the very faults that the person read about.
         anyway: async (faults) => { key = await faultKey(faults.map((at) => folders[at])); return key === anyway; },
       }));
@@ -482,8 +484,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         return { held: { ...held, unreadable: lost.map(({ title }) => seen(title)) } };
       }
       await replaceWhole(file, (name) => fs.writeFile(name, made.bytes));
-      const live = (made.live ?? []).map((at) => seen(own[at].title));
-      return live.length ? { saved: written(file), live } : written(file);
+      const [live, unsaid] = [made.live ?? [], made.own ?? []].map((all) => all.map((at) => seen(own[at].title)));
+      return live.length || unsaid.length ? { saved: written(file), ...(live.length && { live }), ...(unsaid.length && { unsaid }) } : written(file);
     } finally { making = null; onChange(); }
   };
   /** The layers of the graphics for a package, the same as in a new rundown. */
@@ -766,8 +768,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const part = isPart(names, upright ?? undefined);
         // In one with a fault it can be unknown what belongs to what. "Add to Playout" says the fault.
         try {
-          const file = await readRundown(bench.project.folder);
-          return file ? behind(file, { titles: own.map(({ title }) => title), all: bench.graphics.map(({ title }) => title), part, spx: upright !== null, elsewhere: bench.graphics.filter((one) => one.elsewhere && !ours(bench.graphics).some(({ title }) => title.trim() === one.title.trim())).map(({ title }) => title) }) : [];
+          const { project } = bench;
+          const file = await readRundown(project.folder);
+          if (!file) return [];
+          // With several cues nobody can tell which one is meant.
+          const typed = Object.keys(await typedOf(project, own)).filter((title) => !isOnly(file, title));
+          return [...typed.map((title) => `what you typed in the fields of “${seen(title)}” (it has several cues)`), ...behind(file, { titles: own.map(({ title }) => title), all: bench.graphics.map(({ title }) => title), part, spx: upright !== null, elsewhere: bench.graphics.filter((one) => one.elsewhere && !ours(bench.graphics).some(({ title }) => title.trim() === one.title.trim())).map(({ title }) => title) })];
         } catch { return []; }
       },
       /** What the person has to know before a backup: it is written whatever there is.

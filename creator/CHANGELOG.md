@@ -18,7 +18,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - See which model works and how long it thinks, and choose another level of reasoning beside the model.
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
-- What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
+- What you type below a picture stays with the project, also after you close it. A file for OGraf or CasparCG starts with these words. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
 - Choose how far a new graphic may go, under Style beside the message: Normal, Extra, or Over the top for look and movement that go far on purpose. What you write yourself counts more.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works, a line above the message says for how long, and which graphic it changed last.
@@ -29,7 +29,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Click a text on the picture to change it there. It begins with the words that the picture shows, and Undo brings back what you typed before.
 - After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
 - Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back.
-- A question of an agent, a used up plan and anything that failed stand beside the picture, with what you can do.
+- A question of an agent, a used up plan, and anything that failed or was cut off stand beside the picture, with what you can do.
 - Choose another agent at any time, also while one works. It takes your next message. After a limit, one press lets another agent go on.
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
 - The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.

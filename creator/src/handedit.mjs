@@ -212,6 +212,9 @@ export async function setName(folder, entry, name) {
   await writeWhole(file, withName(await read(file), name));
 }
 
+/** Whether a page has this name already. */
+export const isNamed = (html, name) => /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim() === escaped(name);
+
 /** The page with another name. */
 export function withName(html, name) {
   const title = /(<title>)[^<]*(<\/title>)/i.exec(html);
