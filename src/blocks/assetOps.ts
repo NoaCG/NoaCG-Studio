@@ -167,7 +167,7 @@ export function moveAsset(
 
   // ./-prefixed references are covered automatically (the bare path is a substring).
   const re = new RegExp(escapeRe(fromPath), 'g');
-  const rewrite = (code: string) => code.replace(re, newPath);
+  const rewrite = (code: string) => code.replace(re, () => newPath);
 
   return {
     template: {
