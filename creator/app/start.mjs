@@ -13,6 +13,7 @@ import { saveAll } from '../src/closing.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
+import { tidyClaude } from '../src/claude.mjs';
 import { KEYS_PAGE, OwnKey, SPENT_PAGE } from '../src/own-key.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
@@ -213,6 +214,8 @@ export async function start(options = {}) {
   // On Linux without a keyring the words that it encrypts with are known to everybody.
   const able = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
   const key = new OwnKey({ file: path.join(data, 'claude-key'), fetch, crypt: { able, encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) } });
+  const keyed = { key, folder: path.join(data, 'claude'), get: (how) => getPart({ fetch, ...how }) };
+  tidyClaude(keyed);
   const bench = new Workbench({
     data,
     documents: path.join(options.trial ? data : app.getPath('documents'), 'NoaCG Creator'),
@@ -223,7 +226,7 @@ export async function start(options = {}) {
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null, agent).env),
     levels: (agent, file) => readLevels(agent, file),
     ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : agent.ownKey ? null : undefined),
-    keyed: { key, folder: path.join(data, 'claude'), get: (how) => getPart({ fetch, ...how }) },
+    keyed,
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     tryOut: async (graphic) => { const { ok, output } = await templates.tryOut(graphic); return { ok, output }; },
     picture: (graphic) => templates.picture(graphic),
