@@ -388,6 +388,8 @@ input.tick:checked, #whichones input:checked { border-color: #3aa0ff; background
 #rows [type=color] { flex: none; width: 34px; height: 28px; padding: 3px; }
 #rows select { flex: 1 1 0; min-width: 0; padding: 4px 3px 4px 5px; font-size: 13px; }
 #rows select + select { flex-grow: 1.15; }
+#rows .face small { display: none; flex: none; color: var(--mid); font-size: 12.5px; }
+#rows .getting small { display: inline; }
 #everywhere { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; cursor: pointer; }
 #everywhere input { accent-color: var(--amber); margin: 0; }
 #rows .unit { flex: none; min-width: 18px; color: var(--dim); font-size: 12px; }

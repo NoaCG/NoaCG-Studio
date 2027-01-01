@@ -23,7 +23,7 @@ import { besides, count as made, cuesOf, doubles, follow, labelsOf, makeTheRest,
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
-import { changedIn, colorOf, nameOf, putBack, rowName, sharing, tune, tuned, usesOf } from './tune.mjs';
+import { changedIn, colorOf, facesOf, isTypeface, nameOf, putBack, rowName, setFace, sharing, tune, tuned, usesOf } from './tune.mjs';
 import { handedOn } from './layers.mjs';
 import { nameFor, titlesApart, versionsOf } from './versions.mjs';
 import { isOne, olderOnes, suggestedOne } from './models.mjs';
@@ -1663,7 +1663,7 @@ export class Workbench {
   tuned(graphic) {
     const [folder, size] = [this.#ownFolder(graphic), this.#shape(graphic)];
     const made = this.#made(graphic).then((was) => changedIn(folder, size, was));
-    return Promise.all([tuned(folder, size), this.#sharing(graphic), made, usesOf(folder, size)]).then(([all, shared, changed, uses]) => ({ ...all, shared, made: changed, uses }));
+    return Promise.all([tuned(folder, size), this.#sharing(graphic), made, usesOf(folder, size), this.#typefacesFor(folder)]).then(([all, shared, changed, uses, typefaces]) => ({ ...all, shared, made: changed, uses, faces: facesOf(all), typefaces }));
   }
   /** The values that were set in Tune, as they were made. */
   async #made(graphic) { return (await this.#need().history.made())[graphic] ?? {}; }
@@ -1686,6 +1686,19 @@ export class Workbench {
       await (all.some((one) => 'phase' in one) ? work() : stage.shownAlready(graphic, work));
       for (const one of all) for (const name of shared[one.name] ?? []) await tune(this.#ownFolder(name), this.#shape(name), one);
       return [graphic, ...others];
+    }, { tuned: true });
+  }
+
+  /** Another typeface for the whole graphic, or for its labels or numbers when those have one of their own.
+   *  @param {string} change.name which of them, as the graphic calls it
+   *  @param {() => Promise<boolean>} [change.wear] as for `setTypeface` */
+  setFace({ graphic, name, family, wear = async () => false }) {
+    return this.step(`Typeface: ${family}`, async ({ stage }) => {
+      await stage.shownAlready(graphic, async () => {
+        await setFace(this.#ownFolder(graphic), this.#shape(graphic), name, family, this.addTypeface);
+        return Boolean(await (async () => wear())().catch(() => false));
+      });
+      return [graphic];
     }, { tuned: true });
   }
 
@@ -1716,7 +1729,7 @@ export class Workbench {
       const all = await plan();
       for (const [name, one] of all) {
         const work = () => putBack(one.folder, one.size, one.made, one.changed, name === graphic ? parts : []);
-        await (name !== graphic || one.changed.some((key) => ['@in', '@out'].includes(key)) ? work() : stage.shownAlready(graphic, work));
+        await (name !== graphic || one.changed.some((key) => ['@in', '@out'].includes(key) || isTypeface(key)) ? work() : stage.shownAlready(graphic, work));
       }
       return [...all.keys()];
     }, { tuned: true });
@@ -1943,12 +1956,17 @@ export class Workbench {
   /** What can be edited by hand of an element. `text` is null when only the agent can change it. */
   async about(graphic, selector) {
     const folder = this.#ownFolder(graphic);
-    const css = await fs.readFile(path.join(folder, 'css', 'template.css'), 'utf8').catch(() => '');
     return {
       ...await styleSet(folder, selector),
       text: await textOf(folder, this.#entry(graphic), selector),
-      typefaces: [...new Set([...typefacesIn(css), ...TYPEFACES])].sort((a, b) => a.localeCompare(b)),
+      typefaces: await this.#typefacesFor(folder),
     };
+  }
+
+  /** The typefaces to choose from: those that the graphic has, and some more. */
+  async #typefacesFor(folder) {
+    const css = await fs.readFile(path.join(folder, 'css', 'template.css'), 'utf8').catch(() => '');
+    return [...new Set([...typefacesIn(css), ...TYPEFACES])].sort((a, b) => a.localeCompare(b));
   }
 
   /** The values that the fields of a graphic start with in its files. */

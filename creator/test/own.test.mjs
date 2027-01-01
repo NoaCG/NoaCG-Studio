@@ -2032,6 +2032,16 @@ test('Basics comes in the colors that were chosen, and one change reaches all gr
   await bench.tuneBack('name', null, true);
   await bench.settled();
   assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  // A typeface is for one graphic, and has the same way back.
+  const faceOf = async (name) => { const { faces, made } = await bench.tuned(name); return [faces[0].family, made['font-heading']]; };
+  await bench.setFace({ graphic: 'name', name: 'font-heading', family: 'Anton' });
+  await bench.settled();
+  assert.equal((await bench.view()).undo, 'Typeface: Anton');
+  assert.deepEqual([await faceOf('name'), await faceOf('title')], [['Anton', 'Sora'], ['Sora', undefined]]);
+  await bench.tuneBack('name', ['font-heading']);
+  await bench.settled();
+  assert.equal((await bench.view()).undo, 'Typeface: as it was made');
+  assert.deepEqual(await faceOf('name'), ['Sora', undefined]);
   // How solid it is goes back in each graphic to its own.
   const solid = { name: 'rgba(1, 2, 3, 0.8)', title: 'rgba(1, 2, 3, 0.5)' };
   for (const [name, value] of Object.entries(solid)) {

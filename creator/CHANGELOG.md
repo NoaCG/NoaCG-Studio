@@ -11,6 +11,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
   one typeface for all of it.
 - Change a color once, and it changes in every graphic that has the same one.
 - Tune shows the animation, a few colors and the position first, and the rest behind “More”. Double-click a slider, or press the small arrow beside a value, and it is as it was made. “Reset all” does it for the whole page, and Undo brings your changes back.
+- Choose another typeface for a whole graphic in Tune, just above “Text size”. For a single text, click it on the picture.
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Press “New chat” above the chat, and every agent starts fresh. Your graphics and files stay, a message that was cut off waits for your press, and the earlier chats are there to read.
