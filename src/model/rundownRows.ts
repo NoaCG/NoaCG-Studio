@@ -163,6 +163,25 @@ export interface DropPlan {
   refused: string | null;
 }
 
+/** A place above a row is directly after the SHOWN row above it: over the hidden cues between the two, as far as they
+ *  are in the same folder, or in none (docs/work-specs/dashboard-pages/new-button-rules.md S5). */
+function aboveHidden(cues: readonly ShowCue[], view: RundownView, hidden: ReadonlySet<string>, place: Place): Place {
+  const folderOf = (c: ShowCue) => (c.folderId && view.folders.has(c.folderId) ? c.folderId : null);
+  let from = cues.length;
+  let folder: string | null = null;
+  if ('before' in place) {
+    from = cues.findIndex((c) => c.id === place.before);
+    if (from < 0) return place;
+    folder = folderOf(cues[from]);
+  } else if ('beforeFolder' in place) {
+    const first = cues.findIndex((c) => c.folderId === place.beforeFolder);
+    if (first >= 0) from = first;
+  } else if (!('end' in place)) return place;
+  let at = from;
+  while (at > 0 && hidden.has(cues[at - 1].id) && folderOf(cues[at - 1]) === folder) at--;
+  return at < from ? { before: cues[at].id } : place;
+}
+
 /**
  * WHERE A DRAG LANDS, from the row the pointer is over and which third of it. The middle third is
  * the drag as it always was: a row moving down lands after the row, one moving up before it. The
@@ -170,13 +189,14 @@ export interface DropPlan {
  * top quarter lands above the folder, outside it, and the rest last in it, open or collapsed, as
  * "Move into" does (docs/CLIP_PLAYBACK_PLAN.md §20.2). A folder dragged onto another folder lands
  * beside it, never inside, and so does a selection holding a whole folder. Null when the drop would
- * change nothing.
+ * change nothing. `hidden`: cues with no row now, which the drop goes above (`aboveHidden`).
  */
 export function planDrop(
   record: { cues?: readonly ShowCue[]; folders?: readonly ShowFolder[]; playoutItems?: readonly Pick<PlayoutItem, 'id' | 'kind' | 'mediaKind'>[] },
   view: RundownView,
   what: Movable,
   aim: { rowId: string; band: DropBand } | 'end',
+  hidden: ReadonlySet<string> = new Set(),
 ): DropPlan | null {
   let place: Place;
   let mark: DropMark;
@@ -243,6 +263,7 @@ export function planDrop(
       mark = { rowId: row.id, edge: 'before' in place ? 'before' : 'after', inside: !!row.folderId };
     }
   }
+  if (hidden.size && !emptyWhat) place = aboveHidden(record.cues ?? [], view, hidden, place);
   const refused = placeRefusal(record, what, place);
   const moves = emptyWhat
     ? orderEmptyFolder(record.cues ?? [], record.folders, (what as { folderId: string }).folderId, place)

@@ -32,6 +32,7 @@ export default function FolderRow({
   clash,
   replaced,
   drop,
+  hidden,
   menuOpen,
   tabIndex,
   onSelect,
@@ -79,6 +80,8 @@ export default function FolderRow({
   /** With OBS scenes on (obs-scenes OS1a R1): whether this folder is a scene, and its menu items.
    *  `onCopy` is null until the production is published (it has no link yet). */
   scene: { on: boolean; copied: boolean; onToggle: () => void; onCopy: (() => void) | null; shared: boolean; onShared: () => void } | null;
+  /** How many of its cues this person has hidden (model/shyCues.ts). */
+  hidden: number;
   onDragStart: (e: DragEvent<HTMLDivElement>) => void;
   onDragEnd: () => void;
 }) {
@@ -145,6 +148,7 @@ export default function FolderRow({
         <span className="pd-folder-count" title={count === total ? cues(count) : `${count} of the folder's ${cues(total)}`} data-testid="folder-count">
           {count}
         </span>
+        {hidden > 0 && <span className="pd-folder-count" data-testid="folder-hidden">{hidden} hidden</span>}
         {row.run > 0 && (
           <span className="pd-folder-cont" title="An older build or a teammate's edit split this folder. The next move puts its cues back together.">
             (continued)

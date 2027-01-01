@@ -355,6 +355,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/practicePage.ts': 'the module that chooses',
     'src/model/prefs.ts': LOOKS,
     'src/model/project.ts': ACCOUNT,
+    'src/model/shyCues.ts': LOOKS,
     'src/model/storageHealth.ts': ACCOUNT,
   }, 'This module keeps something in the browser that an ordinary page would find.');
 });
