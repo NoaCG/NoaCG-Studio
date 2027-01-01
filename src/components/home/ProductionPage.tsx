@@ -4449,7 +4449,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
   /** What was counted or typed here and is gone with a row that another computer chose (control/choiceNotice.ts). */
-  const choiceNotice = useMemo(() => createChoiceNotice(), [id]);
+  const [choiceNotice] = useState(createChoiceNotice);
   useEffect(() => {
     if (!show) return;
     const air = session.air.get();
@@ -5259,13 +5259,18 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     });
     if (values && by !== 'undone' && practised === null && canAuthorAccount()) {
       verbs.cueTyped(cueId, values, by === 'filled');
-      if (by === 'filled') { rowChosen(show.id, [cueId]); choiceNotice.chose(cueId, values); }
+      if (by === 'filled') choseRow([[cueId, values]]);
       else choiceNotice.wrote(cueId, values);
     }
     cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
     clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
+  /** A row chosen on this page for these cues, from a list, *Load row* or a spreadsheet (model/rowChoice.ts). */
+  const choseRow = (values: readonly (readonly [cueId: string, values: Record<string, string>])[]) => {
+    rowChosen(id, values.map(([cueId]) => cueId));
+    for (const [cueId, own] of values) choiceNotice.chose(cueId, own);
+  };
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
     phoneWrote.current = phone;
@@ -7463,10 +7468,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       }, true);
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
-    if (practised === null) {
-      rowChosen(show.id, values.keys());
-      for (const [cueId, own] of values) choiceNotice.chose(cueId, own);
-    }
+    if (practised === null) choseRow([...values]);
     for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, undone || practised !== null); }
     return true;
   };
@@ -9401,6 +9403,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             air={bookAir}
             fresh={savedShow}
             write={(mutation) => writeRundown(mutation, 'Cues from a spreadsheet', 'The cues were not changed')}
+            wrote={(changes) => choseRow(changes.map((c) => [c.id, c.values]))}
             note={setRundownNote}
             hosted={!!hostedSlug && !autoPublish.active}
             onClose={() => setCueBookOpen(false)}

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { createChoiceNotice, OWN_EDIT_MS } = await import('../src/control/choiceNotice.ts');
-const { rowChosen, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
+const { rowChosen, rowsChosen, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
 const { cueFieldsKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2027-01-01T12:00:00.000Z';
@@ -232,6 +232,82 @@ test('10: a table removed or edited meanwhile, and a list added by the chooser',
   assert.equal(line(merge(base, ours, counted).doc), line(ours), 'the list is only ours');
   assert.equal(line(merge(base, ours, { ...counted, datasets: [] }).doc), line(ours));
   assert.equal(line(merge(base, ours, { ...counted, datasets: [table([...ZERO, ['New', 'X', '0', 'Y', '0', '0']])] }).doc), line(ours));
+});
+
+test('7: a cue that only one side has keeps its figure', () => {
+  const of = (...cues) => ({ dashboardPages: pages(list(cues)) });
+  const two = (s) => ({ ...s, cues: s.cues.slice(0, 2), ...of('topic', 'score') });
+  const base = two(show(ZERO, 0)), chose = two(show(ZERO, 1));
+  const added = { ...put(show(ZERO, 0), 'score', { f2: '3' }), ...of(...ALL) };
+  added.cues[2].values.f6 = '80';
+  now();
+  for (const [ours, theirs] of [[chose, added], [added, chose]]) {
+    const { doc, lost } = merge(base, ours, theirs);
+    assert.equal(line(doc), `${line(chose)} | 80`);
+    assert.doesNotMatch(lost.join(), /Voted/);
+  }
+  const all = show(ZERO, 0), without = two(show(ZERO, 1)), counted = put(all, 'turnout', { f6: '81' }, { note: 'x' });
+  for (const [ours, theirs] of [[without, counted], [counted, without]]) {
+    const { doc, lost } = merge(all, ours, theirs);
+    const kept = doc.cues.find((c) => c.id === 'turnout');
+    assert.ok(kept ? kept.values.f6 === '81' : lost.join().includes('Turnout'), 'kept as it is, or said');
+  }
+});
+
+test('1: the same parties everywhere, and a district name that is not in the table', () => {
+  const chose = show(PARTIES, 1);
+  for (const f0 of ['Old Town (prel.)', '']) {
+    const base = put(show(PARTIES, 0), 'topic', { f0 }), counted = put(base, 'score', { f2: '3' });
+    now();
+    assert.equal(line(merge(base, chose, counted).doc), line(chose), 'this page knows that it chose');
+    const onTop = put(chose, 'score', { f2: '1' });
+    assert.equal(line(merge(base, onTop, counted).doc), line(onTop), 'and counted');
+    const early = merge(base, counted, chose);
+    assert.equal(line(early.doc), line(chose));
+    assert.deepEqual(early.lost, ['“Points 1” in the cue “Score”']);
+    old();
+    assert.equal(line(merge(base, chose, counted).doc), line(counted));
+    assert.equal(rowsChosen(base, chose)[0].name, 'Harbour');
+  }
+  // The name put right and a vote counted in one save.
+  const base = show(PARTIES, 0), both = put(put(base, 'topic', { f0: 'Old Town (prel.)' }), 'score', { f2: '3' });
+  now();
+  const late = merge(base, both, chose);
+  assert.equal(line(late.doc), line(chose));
+  assert.match(late.lost.join(), /District.*Points 1/);
+  assert.equal(line(merge(base, chose, both).doc), line(chose));
+});
+
+test('a cue that the choice left alone keeps the other count', () => {
+  const only = { dashboardPages: pages(list(['score', 'turnout'])) };
+  const base = show(COUNTED, 0, only), loaded = show(COUNTED, [0, 1, 0], only), counted = put(base, 'turnout', { f6: '81' });
+  const want = put(loaded, 'turnout', { f6: '81' });
+  const lists = { dashboardPages: pages(list(['topic', 'score'], 'a'), list(['score', 'turnout'], 'b')) };
+  for (const [from, chose, whole] of [[base, loaded, want], [show(COUNTED, 0, lists), show(COUNTED, [1, 1, 0], lists), put(show(COUNTED, [1, 1, 0]), 'turnout', { f6: '81' })]]) {
+    const other = { ...counted, dashboardPages: from.dashboardPages };
+    rowChosen('s', ['topic', 'score']);
+    for (const [ours, theirs] of [[chose, other], [other, chose]]) {
+      const { doc, lost } = merge(from, ours, theirs);
+      assert.deepEqual([line(doc), lost], [line(whole), []]);
+    }
+  }
+});
+
+test('a table or a page of another shape stops no save', () => {
+  const odd = [
+    { datasets: [{ ...table(ZERO), rows: [{ id: 'x' }] }] }, { datasets: [{ id: 't', name: 'T', rows: [] }] },
+    { datasets: [{ ...table(ZERO), columns: [{ key: 'c0' }, { key: 'c1', label: 7 }] }] }, { datasets: [null] },
+    { dashboardPages: pages(null, list(ALL)) }, { dashboardPages: { p: 1 } },
+    { graphics: [{ ...GRAPHICS[0], template: { fields: [{ field: 'f0', title: 5, ftype: 'textfield' }] } }, ...GRAPHICS.slice(1)] },
+  ];
+  for (const extra of odd) {
+    now();
+    const base = show(ZERO, 0, extra);
+    for (const at of [settleRows, rowsChosen]) {
+      assert.doesNotThrow(() => at === rowsChosen ? rowsChosen(base, show(ZERO, 1, extra))
+        : settleRows({ base, ours: show(ZERO, 1, extra), theirs: put(base, 'score', { f2: '3' }) }, { back: new Set() }), JSON.stringify(extra).slice(0, 80));
+    }
+  }
 });
 
 test('a show without tables merges as before', () => {

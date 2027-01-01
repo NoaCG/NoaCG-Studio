@@ -46,7 +46,7 @@ export function createChoiceNotice() {
           return `${text(was, cueId, field) || 'empty'} for ${title} in ${cue.label}`;
         });
         const more = gone.length - words.length;
-        return `${name} was chosen on another computer. Your ${words.join(' and ')}${more > 0 ? ` and ${more} more` : ''} ${gone.length > 1 ? 'are' : 'is'} gone, made for ${before}.`;
+        return `${name || 'Another row'} was chosen on another computer. Your ${words.join(' and ')}${more > 0 ? ` and ${more} more` : ''} ${gone.length > 1 ? 'are' : 'is'} gone${before ? `, made for ${before}` : ''}.`;
       }
       return null;
     },

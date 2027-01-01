@@ -2,7 +2,8 @@
 // has, which one its cues hold, which one is on air, what waits to be sent and what a press of Update asks first.
 //
 // It writes and sends nothing: choosing is the page's own write into the cues, and Update is one verb
-// (./graphicVerbs.ts `updateTexts`). Which column fills which field is ./cueData.ts, the editor's own Load row.
+// (./graphicVerbs.ts `updateTexts`). Which column fills which field is ../model/datasetFields.ts, as for the
+// editor's own Load row.
 //
 // Runtime imports carry `.ts`, so scripts/list-button.test.mjs runs it in Node.
 
