@@ -393,6 +393,7 @@ export function programItems(
     // The match clock before the row's own effect, with a time the event carries, as the output has it.
     const matchHeld = match && msg.t === 'event' ? carried?.[match.field] : undefined;
     const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
+    const prior = speaking[item.graphic];
     const folded: Record<string, string> = {};
     for (const own of declared) {
       const { field } = own;
@@ -403,11 +404,11 @@ export function programItems(
     const staged = msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } } : item;
     const press = one(staged, counts && staged.msg.t === 'update' ? staged.msg : counts, beside);
     stood(press);
-    const effect = counts && declaredClocksEffect({ msg: counts, created_at: item.created_at }, declared, { ...before, ...speaking[item.graphic] }, now, press, match);
+    const effect = counts && declaredClocksEffect({ msg: counts, created_at: item.created_at }, declared, { ...before, ...speaking[item.graphic] }, now, press, match, { prior, match: clocks[item.graphic] });
     if (!effect) continue;
     speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...effect.before, ...effect.after } };
     if (Object.keys(effect.before).length > 0) out.splice(first, 0, { graphic: item.graphic, msg: { t: 'update', data: effect.before } });
-    if (Object.keys(effect.after).length > 0) out.push({ graphic: item.graphic, msg: { t: 'update', data: effect.after } });
+    if (Object.keys(effect.after).length > 0) out.push({ graphic: item.graphic, msg: { t: 'update', data: effect.after, ...(effect.settle ? { settle: true } : {}) } });
   }
   const same = clocks === air.clocks && speaking === air.speaking && stands === air.stands;
   return { air: same ? air : { ...air, clocks, speaking, ...(stands ? { stands } : {}) }, out, counted };

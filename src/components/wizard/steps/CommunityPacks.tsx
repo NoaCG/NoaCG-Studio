@@ -84,7 +84,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  *  an update: the live version stays. A live pack takes its waiting update with it. */
 function withdrawCopy(p: MyPack, updateWaits: boolean): string {
   if (p.state !== 'live') {
-    return p.version > 1 ? 'It leaves the review queue now. The live version stays on the shelf.' : 'It leaves the review queue now.';
+    return p.version > 1 ? 'It leaves the review queue now. The published version stays on the shelf.' : 'It leaves the review queue now.';
   }
   const update = updateWaits ? ' and its waiting update is withdrawn with it' : '';
   return `It leaves the shelf now${update}. Productions people already installed from it stay theirs.`;

@@ -83,6 +83,9 @@ export interface BoardHandle {
   picking: () => boolean;
 }
 
+/** A second click this soon is the same press twice. */
+const DOUBLE_MS = 500;
+
 /**
  * PAGES OF BUTTONS in the place of the cue editor (docs/work-specs/dashboard-pages/board-rules.md): the
  * page strip, the open page's groups, and Arrange. What a button says and what a press does is
@@ -472,10 +475,26 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   // Its button is gone, or the board was left: nothing stands open for it.
   const listGone = state.side === 'list' && !rowsOf;
   useEffect(() => { if (listGone) setSide(null); }, [listGone, setSide]);
-  const toggleList = (id: string) => {
+  /** When its rows were opened: the second click of a double one leaves them open. */
+  const listOpened = useRef(0);
+  const closeRows = () => {
+    // Its person closes it: its *Find* box did not vanish under their hands (components/playoutKeys.ts).
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.closest('.pd-side')) at.blur();
+    setOpenList(null);
+    setSide(null);
+  };
+  const toggleList = (id: string, at: number) => {
     const shut = state.side === 'list' && openList === id;
-    setOpenList(shut ? null : id);
-    setSide(shut ? null : 'list');
+    if (shut && at - listOpened.current < DOUBLE_MS) {
+      // The second click took the focus from *Find*, and what is typed next would be the show's keys.
+      if (!window.matchMedia('(pointer: coarse)').matches) document.querySelector<HTMLElement>('.pd-side .pd-side-find')?.focus();
+      return;
+    }
+    if (shut) { closeRows(); return; }
+    listOpened.current = at;
+    setOpenList(id);
+    setSide('list');
   };
   const listKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => (
     <ListKey
@@ -486,7 +505,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       color={b.color ?? null}
       marks={presses.quickMarks}
       open={rowsOf?.id === b.id}
-      onOpen={() => toggleList(b.id)}
+      onOpen={(at) => toggleList(b.id, at)}
       chosen={chosen?.kind === 'button' && chosen.id === b.id}
       onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
     />
@@ -629,7 +648,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           press={presses}
           onChoose={(rowId) => lists.choose(rowsOf, rowId)}
           onUndo={lists.undo(rowsOf)}
-          onClose={() => setSide(null)}
+          onClose={closeRows}
         />
       )}
       {state.side === 'arrange' && page && (
