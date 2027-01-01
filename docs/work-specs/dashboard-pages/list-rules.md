@@ -86,7 +86,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 ## L6. Two people
 
 - The choice is a cue edit: the other computer sees it when it sees any cue edit, and its button then shows the same row and what waits.
-- Both change one cue at the same moment, also one by a choice and one by a plus: the whole text of the earlier save stands, as with every cue edit. That can leave the cues with different rows; the button says so, and *Update all* asks.
+- Both change one cue at the same moment, also one by a choice and one by a plus: the whole text of the earlier save stands, as with every cue edit. A point that this computer had already heard on air before the row was chosen is no such moment: the choice stands (#5305). Each cue is judged by itself. That can leave the cues with different rows; the button says so, and *Update all* asks.
 - Both press *Update all*: the same values twice. Nothing moves the second time.
 - If one updates while the other chooses, the one that updates sends what its page showed.
 

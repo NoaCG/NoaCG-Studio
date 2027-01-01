@@ -1693,7 +1693,7 @@ export default function CueEditor({
   editTarget: 'preview' | 'air';
   setEditTarget: Dispatch<SetStateAction<'preview' | 'air'>>;
   authoringAllowed: boolean;
-  editDraft: (patch: Partial<Pick<CueEditorView, 'label' | 'note'>> & { values?: Record<string, string> }) => void;
+  editDraft: (patch: Partial<Pick<CueEditorView, 'label' | 'note'>> & { values?: Record<string, string> }, by?: 'typed' | 'filled' | 'undone') => void;
   /** Whether a list of the cue is ordered by hand, and how to save it. */
   orderFor: (cue: ShowCue, key: string) => SharedOrder;
   /** What Clear all took from each cue: every write into a cue tells it. */
@@ -1839,7 +1839,7 @@ export default function CueEditor({
         editDraft({ values: Object.fromEntries(full.map((key) => [key, empty[key]])) });
         clearedCues.cleared(editingCue.id, held);
       },
-      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back.map((key) => [key, restored(key)])) }) : null,
+      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back.map((key) => [key, restored(key)])) }, 'undone') : null,
       none: Object.keys(empty).length === 0,
     };
   };
@@ -2024,7 +2024,7 @@ export default function CueEditor({
             format={format}
             values={currentValues}
             graphicName={poolGraphic.name}
-            onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) })}
+            onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) }, 'filled')}
           />
         </div>
       );
@@ -2107,7 +2107,7 @@ export default function CueEditor({
           store={sourceStatus}
           fieldsOf={fieldsOf}
           onPreview={onConnectPreview}
-          onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) })}
+          onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) }, 'filled')}
           ownReader={ownReader}
           fed={fed.filter((source) => source.kind !== 'youtube')}
           onDisconnect={(source) => disconnect(Object.keys(bound).filter((f) => isSourcePath(source.id, bound[f])))}
