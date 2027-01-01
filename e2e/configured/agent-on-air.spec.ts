@@ -160,6 +160,20 @@ test('an agent operates a published production on air, and nothing airs that nob
     expect(await run('all-out')).toBe('all-out: done.');
     await expect.poll(() => run(), { timeout: 15_000 }).toContain('No graphic is on.');
 
+    // A cue that asks first waits for the person's yes: an agent's All out ends that too, with nothing up.
+    const asksFirst = (on: boolean) => page.evaluate(async ([id, cue, asks]) => {
+      const { writeShowChange } = await __noacgImport('/src/model/shows.ts');
+      writeShowChange(id, (s) => ({ ...s, cues: s.cues!.map((c) => (c.id === cue ? { ...c, askFirst: asks ? (true as const) : undefined } : c)) }));
+    }, [showId, cues.ben, on] as const);
+    await asksFirst(true);
+    await pick('Ben');
+    await expect(page.getByTestId('verb-take')).toHaveAccessibleName(/Hold/);
+    await page.getByTestId('verb-take').click();
+    await expect(page.getByTestId('first-ask')).toBeVisible();
+    expect(await run('all-out')).toContain('No graphic was up.');
+    await expect(page.getByTestId('first-ask')).toHaveCount(0);
+    await asksFirst(false);
+
     // ── AC-10: the page's live link is lost ──
     expect(await run('take', 'Anna')).toBe('take Anna: done.');
     await expect(name).toHaveText('Anna Ek', { timeout: 15_000 });
