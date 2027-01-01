@@ -324,9 +324,9 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     );
     const template = IMPORTED_SVG.create({ ...options, designSvg });
     const empty = mapping.boxes.filter((b) => !b.layer);
-    // `static:` text is kept as drawn on purpose, so it counts as text here. `noacg scaffold` reads the
-    // words "no text layers" in this note to leave out its "never redraw the artwork".
-    const textless = !mapping.behaviour && !/<(?:\w+:)?text[\s>]/.test(pictures.markup);
+    // The importer offers `static:` text too, and no text that is hidden or unused. `noacg scaffold` reads
+    // the words "no text layers" in this note to leave out its "never redraw the artwork".
+    const textless = !mapping.behaviour && imported.candidates.length === 0;
     const notes = [
       'Imported as the studio imports a dropped SVG by default: the layer names, then the drawing itself, decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour

@@ -267,6 +267,7 @@ test('an SVG scaffold says when nobody can change a word in it', async ({ page }
     const of = async (inner: string) => (await window.noacgBridge.scaffold({ svg: svg(inner), fileName: 'strap.svg' })).notes.join(' ');
     return {
       shapes: await of('<path id="Words" d="M130 870h20v50h-20z" fill="#fff"/>'),
+      unseen: await of(`<defs>${text('Old')}</defs><g display="none">${text('Draft')}</g><path id="Words" d="M130 870h20v50h-20z" fill="#fff"/>`),
       live: await of(text('Name')),
       kept: await of(text('static:Name')),
     };
@@ -274,6 +275,7 @@ test('an SVG scaffold says when nobody can change a word in it', async ({ page }
   const gap = 'the SVG has no text layers';
   expect(notes.shapes).toContain('Operator fields: none.');
   expect(notes.shapes).toContain(gap);
+  expect(notes.unseen, 'text that nobody sees is no text to change').toContain(gap);
   expect(notes.live).not.toContain(gap);
   expect(notes.kept).toContain('Operator fields: none.');
   expect(notes.kept).not.toContain(gap);
