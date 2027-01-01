@@ -5,7 +5,7 @@ import type { SpxTemplate } from '../../../model/types';
 import type { ImportedTemplateResult } from '../../../model/importTemplate';
 import { declaredFieldLabels, readForeignPackage } from '../../../model/foreignPackage';
 import { resolveShowName, type Show } from '../../../model/shows';
-import { librarySaveEffect, type LibraryNameEntry } from '../../../model/library';
+import { librarySaveEffect, type LibraryNameEntry, type LibrarySaveEffect } from '../../../model/library';
 import { poolPlacement } from '../../../model/poolIdentity';
 import type { ReimportItem } from '../../../templates/importedDesign/reimport';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
@@ -89,13 +89,16 @@ interface Props {
    *  The wizard re-reads it on every library change while this step is up, so what the step
    *  says and what the save does come from one list at one moment. */
   libraryIndex?: LibraryNameEntry[];
-  /** The field ids the graphic about to be created carries. Compared against the pool copy
+  /** The field ids the graphic about to be created carries. A `reimport` brings its own, because
+   *  the save gives every matched layer its earlier id back. Compared against the pool copy
    *  being replaced, so the dialog can name the cue values that stop addressing a field. */
   fields?: string[];
   /** REIMPORT over the graphic this name holds (spec "Reimport", AC-15): the earlier work the new
    *  version cannot carry. Non-empty, the doors save a separate graphic (`separateName`) unless the
    *  reader replaces anyway, which first keeps the earlier one as `copyName`. */
   reimport?: {
+    /** The field ids the save writes: a matched layer's earlier id, never a removed one's. */
+    fields: string[];
     /** Names this list against its target, so a tick given to one list never carries to another. */
     sig: string;
     unresolved: ReimportItem[];
@@ -274,7 +277,7 @@ export default function FinishStep({
   packageOnly = false,
   madeId = null,
   libraryIndex = [],
-  fields = [],
+  fields: builtFields = [],
   reimport = null,
 }: Props) {
   // The picker's selection: an existing production's id, or 'new'. Preselect the context
@@ -317,12 +320,24 @@ export default function FinishStep({
   const pendingShow =
     pendingDest?.kind === 'existing' ? productions.find((p) => p.id === pendingDest.id) : undefined;
   const graphicName = name.trim() || namePlaceholder;
+  const fields = reimport?.fields ?? builtFields;
   // The LIBRARY half of the question below, and the production picked cannot answer it: walking
   // back in and then picking a DIFFERENT production still writes to the record the first pass
   // made, and a name the library already holds is that graphic whoever made it and whenever.
   // ONE call (model/library.ts `librarySaveEffect`) answers it, and the save makes the same
   // call, so the sentences below cannot promise something the write does not do.
-  const effect = librarySaveEffect(libraryIndex, graphicName, madeId);
+  const named = librarySaveEffect(libraryIndex, graphicName, madeId);
+  // A REIMPORT that cannot carry everything never writes over by default (walkState.ts
+  // saveBuiltGraphic): the doors save a separate graphic, and replacing is the reader's choice.
+  // Shown whatever the effect: the save reconciles this walk's own record too.
+  const unresolved = reimport?.unresolved ?? [];
+  const [choice, setChoice] = useState<{ sig: string; replace: boolean } | null>(null);
+  const replace = choice && choice.sig === reimport?.sig ? choice.replace : reimport?.replace ?? false;
+  // That separate graphic is a NEW record under a free name, so every sentence below, the
+  // production's included, is asked about that one and not about the graphic the name holds.
+  const separate = unresolved.length > 0 && !replace ? reimport!.separateName : null;
+  const effect: LibrarySaveEffect = separate ? { kind: 'mint', targetId: null } : named;
+  const savedAs = separate ?? graphicName;
   // WHERE THE PRESS PUTS IT IN THE PRODUCTION, asked of the rule the write itself uses
   // (model/poolIdentity.ts `poolPlacement`, through shows.ts `addGraphicToShow`), so the dialog
   // cannot predict a different pool than the press makes. Usually it REPLACES the copy the
@@ -333,13 +348,13 @@ export default function FinishStep({
   // written, or one not minted yet, which no pool copy can hold.
   const target = effect.targetId;
   const placement = pendingShow
-    ? poolPlacement(pendingShow.graphics, { name: graphicName, type: 'blank', graphicId: target ?? NOT_YET_SAVED })
+    ? poolPlacement(pendingShow.graphics, { name: savedAs, type: 'blank', graphicId: target ?? NOT_YET_SAVED })
     : null;
   const replacedCopy = placement && placement.replace >= 0 ? pendingShow?.graphics[placement.replace] : undefined;
   const replacing = !!replacedCopy;
   // The name the production keeps for it: a replaced copy keeps its own, which differs from the
   // field after the walk renamed its record; a name another graphic holds there takes a free one.
-  const pooledAs = placement?.name ?? graphicName;
+  const pooledAs = placement?.name ?? savedAs;
   // The production's own picture graphic, moved aside so this one can take the name.
   const movedAside = placement?.rename ?? null;
   // A record ALREADY UNDER THIS NAME is replaced: the walk's own on a second press, or the one
@@ -354,12 +369,6 @@ export default function FinishStep({
   // below, one layer up: any production pooling that record has cues whose values address its
   // fields, and this version has no field for these.
   const strandedInLibrary = effect.kind === 'over' ? strandedBy(effect.holder.fields, fields) : [];
-  // A REIMPORT that cannot carry everything never writes over by default (walkState.ts
-  // saveBuiltGraphic): the doors save a separate graphic, and replacing is the reader's choice.
-  // Shown whatever the effect: the save reconciles this walk's own record too.
-  const unresolved = reimport?.unresolved ?? [];
-  const [choice, setChoice] = useState<{ sig: string; replace: boolean } | null>(null);
-  const replace = choice && choice.sig === reimport?.sig ? choice.replace : reimport?.replace ?? false;
   // WHAT BOTH DOOR FACES SAY ABOUT THE LIBRARY: one sentence, because neither door's title
   // says it saves. Written out per case rather than assembled, because these sentences are the
   // product and a reader should be able to edit one.
@@ -367,7 +376,9 @@ export default function FinishStep({
     ? `Renames the graphic you just saved to ${graphicName} first.`
     : savingOver
       ? `Saves over ${graphicName} in your library first.`
-      : 'Saved to your library first.';
+      : separate
+        ? `Saved to your library as ${separate} first.`
+        : 'Saved to your library first.';
   // WHAT THE REPLACEMENT DOES TO THE CUES ALREADY PREPARED. A cue's values are a flat map by
   // field id, and the payload a take sends is exactly that map: a key the new version has no
   // field for is ignored on air, and a field it adds starts from its own default. So the cues
@@ -605,8 +616,8 @@ export default function FinishStep({
           testid="wz-finish-production-confirm"
         >
           <p className="wz-confirm-lead">
-            <strong>{graphicName}</strong> {replacing ? 'goes back into' : 'goes into'} this production
-            {pooledAs !== graphicName && <> as <strong>{pooledAs}</strong></>}:
+            <strong>{savedAs}</strong> {replacing ? 'goes back into' : 'goes into'} this production
+            {pooledAs !== savedAs && <> as <strong>{pooledAs}</strong></>}:
           </p>
           {/* THE PART THAT EARNS THE DIALOG. The dropdown above can be walked past without
               being read; this cannot. */}
@@ -628,7 +639,9 @@ export default function FinishStep({
                 ? `The graphic you just saved is renamed to ${graphicName}. Its data rows stay.`
                 : savingOver
                 ? `${graphicName} is saved over the version in your library. Its data rows stay.`
-                : `${graphicName} is saved to your library.`}
+                : `${savedAs} is saved to your library.`}
+              {separate && <> {graphicName} and its cues stay as they are.</>}
+              {unresolved.length > 0 && replace && <> The earlier one is kept as {reimport!.copyName}.</>}
             </li>
             <li>
               {replacing
@@ -657,6 +670,9 @@ export default function FinishStep({
           </ul>
           {savingOver && (
             <p className="hint">Meant a separate graphic? Cancel and give it its own name.</p>
+          )}
+          {separate && (
+            <p className="hint">Meant to replace {graphicName}? Cancel and tick Replace anyway.</p>
           )}
         </WizardConfirm>
       )}
