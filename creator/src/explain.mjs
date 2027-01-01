@@ -2,7 +2,7 @@
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
 import { openedPicture } from './pictures.mjs';
-import { commandOf, goesOutside, makesPicture, noacgCall, pathsOf, SECRETS, webCall } from './policy.mjs';
+import { commandOf, goesOutside, makesPicture, noacgCall, pathsOf, placeInProject, SECRETS, SETS, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -20,14 +20,16 @@ const EFFECTS = [
  * @param {string} name the agent, as the person knows it
  * @param {object} request from the session: what kind of call it is
  * @param {object} call everything the agent told about it
+ * @param {string} [project] its folder: a file in it is told by its place there
  * @returns {{ text: string, may: string[], places: string[], details: string, command?: string, web?: boolean }}
  */
-export function explain(name, request, call) {
+export function explain(name, request, call, project) {
   const details = describe(request, call);
   const args = noacgCall(call);
-  const places = pathsOf(call);
+  const places = pathsOf(call).map((file) => (project && placeInProject(project, file)) || file);
   const raw = call.rawInput ?? {};
   const say = (text, may = []) => ({ text: `${name} wants to ${text}`, may, places, details });
+  const where = request.why === SETS ? 'a settings file of this project' : 'a file outside this project';
   if (args?.command === 'save') return say('save a graphic to your NoaCG library');
   if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
   if (args) return say('use the NoaCG tools on a place outside this project');
@@ -36,11 +38,11 @@ export function explain(name, request, call) {
     return raw.serverName === 'noacg' ? say('use the NoaCG tools, and does not say for which step') : { ...say('use a tool that is not part of Creator'), command: plain(raw.description ?? raw.serverName) };
   }
   if (typeof raw.server === 'string' && !call._meta?.claudeCode) return { ...say('use a tool that is not part of Creator'), command: plain([raw.server, raw.tool].filter(Boolean).join(': ')) };
-  if (request.what === 'edit') return say(places.length ? 'change a file outside this project' : 'change a file, and does not say which one');
+  if (request.what === 'edit') return places.length ? say(`change ${where}`) : say('change a file, and does not say which one');
   if (call.noacgTool && call.title === 'doom_loop') return say('take the same step again. It may be stuck');
   if (goesOutside(call)) return say('go to a folder outside this project');
   if (request.why === SECRETS) return say('read a file that can hold keys or passwords');
-  if (request.what === 'read') return say(places.length ? 'read a file outside this project' : 'read a file, and does not say which one');
+  if (request.what === 'read') return places.length ? say(`read ${where}`) : say('read a file, and does not say which one');
   if (request.what === 'command') {
     const command = commandOf(raw) || call.title || '';
     if (!command) return say('take a step that it does not describe');

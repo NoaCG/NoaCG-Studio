@@ -1035,7 +1035,7 @@ export class Conversation {
         ...(agent.ownKey && { limit: this.#most - this.#used }),
         known: this.known,
         answer: async (request, call) => {
-          const about = explain(agent.name, request, call);
+          const about = explain(agent.name, request, call, this.project);
           return this.#ask(request, { type: 'question', agent: agent.id, ...about });
         },
         ask: (form) => this.#ask(form, { type: 'asked', agent: agent.id, ...form }),
@@ -1129,7 +1129,7 @@ export class Conversation {
   /** An agent runs commands without a question in its own auto mode, and in Ask those that it or its own
    *  settings hold for harmless. The chat shows them, one line for those in a row. */
   #ran(agent, call, request) {
-    const { command, details, web } = explain(agent.name, request, call);
+    const { command, details, web } = explain(agent.name, request, call, this.project);
     const what = command || details;
     const last = this.#lately('ran', agent);
     if (last && Boolean(last.web) === Boolean(web)) this.#tell(last, { count: (last.count ?? 1) + 1, command: `${last.command}\n\n${what}`.slice(-20_000) });

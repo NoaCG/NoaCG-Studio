@@ -34,14 +34,20 @@ const SETTINGS = /^(\.|(_agents?|opencode\.jsonc?)[. ]*$)/iu;
 /** Often holds keys. */
 const SECRET = /\.env(\.[^\\/]*)?[. ]*$/iu;
 
-/** Inside the project, links included. A place for an agent's settings does not count. */
-export function insideProject(project, file) {
-  if (typeof file !== 'string' || !file || file.includes('\0')) return false;
+/** Where a file is in the project, with "/" between the folders, links included, or null for one that is not in it. */
+export function placeInProject(project, file) {
+  if (typeof file !== 'string' || !file || file.includes('\0')) return null;
   const root = fs.realpathSync.native(project);
   const relative = path.relative(root, realPlace(path.resolve(root, file)));
-  if (path.isAbsolute(relative)) return false;
-  const parts = relative.split(path.sep);
-  return !parts.some((part) => SETTINGS.test(part) || part.includes(':'));
+  return path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' ? null : relative.split(path.sep).join('/');
+}
+
+/** Inside the project, links included. A place for an agent's settings does not count. An empty file that only keeps
+ *  its folder is none. */
+export function insideProject(project, file) {
+  const parts = placeInProject(project, file)?.split('/');
+  if (parts?.at(-1) === '.gitkeep') parts.pop();
+  return Boolean(parts) && !parts.some((part) => SETTINGS.test(part) || part.includes(':'));
 }
 
 const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
@@ -89,6 +95,8 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 /** OpenCode asks about a folder outside the project apart from what it wants there. */
 export const goesOutside = (call) => Boolean(call.noacgTool) && call.kind === 'other' && typeof call.rawInput?.parentDir === 'string';
+/** In the project, and still a question. */
+export const SETS = 'such a file can hold settings';
 export const SECRETS = 'such a file often holds keys';
 
 /** Every file a call names. */
@@ -159,5 +167,5 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
   if (what === 'read' && paths.some((file) => SECRET.test(file))) return { allow: false, what, why: SECRETS };
   return paths.every((file) => insideProject(project, file) || (what === 'read' && shown && path.resolve(project, file) === shown))
     ? { allow: true, what, why: 'inside the project' }
-    : { allow: false, what, why: 'outside the project' };
+    : { allow: false, what, why: paths.every((file) => placeInProject(project, file) !== null) ? SETS : 'outside the project' };
 }
