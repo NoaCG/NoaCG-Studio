@@ -517,6 +517,7 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
   assert.match(write('strap/a.css:x')[1], /a hidden part of a file of this project/);
   const said = (one) => explain('Claude', decide(one, project), one, project).text;
   assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: 'strap' } }), 'Claude wants to search for files, maybe outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: elsewhere } }), 'Claude wants to read a file outside this project');
   assert.deepEqual([write(path.join(project, 'strap', 'fonts', '.gitkeep'))[0], write(path.join(project, 'strap', 'css', 'template.css'))[0]], [true, true]);
 });
 

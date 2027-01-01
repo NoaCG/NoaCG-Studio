@@ -1897,7 +1897,7 @@ export class Workbench {
         const { step } = await history.turn({ whole: all, label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async ({ still, writes }) => {
           const others = all.filter((name) => name !== graphic);
           for (const name of others) await remove(name, still);
-          writes([RUNDOWN, `${FOLDER}/${LINKS}`, base]);
+          writes([RUNDOWN, `${FOLDER}/${LINKS}`, ...(graphic === base ? [] : [base])]);
           for (const name of others) await this.own.forget(project.folder, name);
           await follow(project.folder, (rundown) => {
             let now = besides(rundown, titles.filter((one) => one !== original && one !== plain));

@@ -1343,6 +1343,44 @@ test('a file that somebody saves just before it goes stays', async () => {
   assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap']]);
 });
 
+test('one Undo brings all of it back when a removal and its way back both fail', async () => {
+  await open();
+  await bench.settled();
+  const was = whole();
+  const { rename } = files;
+  bench.own.forget = async () => { delete bench.own.forget; files.rename = async (from, to) => { if (to.startsWith(path.join(project, 'strap'))) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); }; throw new Error('The disk is full'); };
+  let how;
+  try { how = await bench.removeGraphics(['strap']); } finally { files.rename = rename; }
+  assert.equal(how.error, 'This went only by half. Undo brings back what is missing.');
+  await bench.undo();
+  assert.deepEqual(whole(), was);
+});
+
+test('a file that is saved between the two looks of a removal stays too', async () => {
+  await open();
+  const css = path.join(project, 'strap', 'css', 'template.css');
+  const { rename } = files;
+  let n = 0;
+  // The note that work begins is saved between them.
+  files.rename = async (from, to) => { await rename(from, to); if (to.endsWith('history.json') && !n) { n = 1; fs.writeFileSync(css, 'mine'); } };
+  let how;
+  try { how = await bench.removeGraphics(['strap']); } finally { files.rename = rename; }
+  assert.equal(n, 1);
+  assert.match(how.error, /nothing was removed/);
+  assert.equal(fs.readFileSync(css, 'utf8'), 'mine');
+});
+
+test('keeping the original takes back nothing that somebody saved in it when it fails', async () => {
+  await open();
+  fs.cpSync(path.join(project, 'strap'), path.join(project, 'strap-version-2'), { recursive: true });
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  await bench.settled();
+  const css = path.join(project, 'strap', 'css', 'template.css');
+  bench.own.forget = async () => { delete bench.own.forget; fs.writeFileSync(css, 'mine'); throw new Error('The disk is full'); };
+  assert.equal(await bench.keepVersion('strap'), 'strap');
+  assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap', 'strap-version-2']]);
+});
+
 test('what was written before a removal failed can be done again, and the project is as before', async () => {
   await open();
   fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
