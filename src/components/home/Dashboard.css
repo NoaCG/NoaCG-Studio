@@ -147,6 +147,7 @@ button.pd-key.pd-list { padding: 6px 9px; }
 .pd-side-list small { display: block; font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-list-rows button.is-air { box-shadow: inset 5px 0 0 #ef4444; }
 .pd-list-rows button em { color: inherit; font-size: 12px; font-weight: 700; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.pd-list-rows button[aria-pressed='true'] em { color: inherit; }
 .pd-side-tick { display: flex; align-items: center; gap: 9px; min-height: 34px; color: var(--text); font-size: 14px; }
 .pd-side-tick input { width: 18px; min-height: 18px; margin: 0; }
 .pd-board-empty { width: 100%; padding: 22px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--text-dim); font-size: 14px; }

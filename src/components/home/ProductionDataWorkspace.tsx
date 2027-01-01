@@ -331,7 +331,7 @@ export default function ProductionDataWorkspace({
             </p>
           </div>
         )}
-        {undo && !asked && !importNote && (
+        {undo && !asked && (
           <p className="status-ok pd-data-note" data-testid="table-replaced">
             ✓ “{undo.now.name}” replaced. Cues keep their text until a row is chosen again.{' '}
             <button type="button" onClick={() => void undoReplace(undo)} data-testid="table-undo">Undo</button>
