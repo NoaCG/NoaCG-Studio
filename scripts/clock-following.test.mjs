@@ -1,4 +1,4 @@
-// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/assets/settlePress.ts, src/control/localReceiver.ts, src/blocks/animMigration.ts, packs/home-ice/parts/scorebug.js
+// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/assets/settlePress.ts, src/control/localReceiver.ts, src/control/receiverScript.ts, src/blocks/animMigration.ts, packs/home-ice/parts/scorebug.js
 //
 // A CLOCK THAT ONLY FOLLOWS THE MATCH CLOCK (#5375). A hockey penalty given while the match clock ran
 // stood still until the next Start, and came back in full at the Stop. Every case runs on an output's
@@ -16,7 +16,7 @@ import { needsServerInstantAtZero } from '../src/control/matchClockWire.ts';
 import './lib/tsResolve.mjs';
 
 const { applyMessageJs } = await import('../src/control/localReceiver.ts');
-const { SETTLE_PRESS_JS } = await import('../src/assets/settlePress.ts');
+const { controlReceiverScript } = await import('../src/control/receiverScript.ts');
 const { prepareOutRuntime } = await import('../src/blocks/animMigration.ts');
 const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockVerbRows };`)();
 const T = 1_800_000_000_000;
@@ -143,7 +143,11 @@ test('one button that sets the match time and gives a penalty reads the time it 
 });
 
 test('every receiver runs the press first, then the value, in any group, whatever one of them throws', () => {
-  for (const js of [applyMessageJs(false), `${SETTLE_PRESS_JS}\nfunction apply(m) { if (m.settle) settlePress(); update(JSON.stringify(m.data)); }`]) {
+  const exported = `var channel, window = {}, location = { search: '' }, setInterval = function () {};
+    function BroadcastChannel() { channel = this; this.postMessage = function () {}; }
+    ${controlReceiverScript('Bug', 'bug').replace(/<\/?script[^>]*>/g, '')}
+    function apply(m) { channel.onmessage({ data: m }); }`;
+  for (const js of [applyMessageJs(false), exported]) {
     const ran = [];
     const timeline = (name, { time = 0, paused = false } = {}) => ({ time: (to) => (to === undefined ? time : (ran.push(name), name === 'broken' && assert.fail('its own code'))), paused: () => paused });
     const noacgGroupTl = { main: timeline('main'), bad: timeline('broken'), pen: timeline('pen'), begun: timeline('begun', { time: 0.4 }), held: timeline('held', { paused: true }) };

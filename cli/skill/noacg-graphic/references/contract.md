@@ -592,9 +592,9 @@ A clock with `clockStart` as its only start event, `clockStop` among its stops a
 runs with the match clock. Give it a time while the match clock runs, by a button's `set` or by
 typing, and NoaCG sends it running from that instant; given while the match clock stands, it waits
 for Start. Code of your own that puts such a clock back at a press must leave a value with a start
-time in it alone: it came running. Put the call at the start of its state's timeline, for a later
-one has the last word. Another playout server sends the plain time, so start the clock yourself
-there.
+time in it alone: it came running. Put the call at the start of its state's timeline, with no fade,
+push or wipe on the arrow: a later call has the last word. Another playout server sends the plain
+time, so start the clock yourself there.
 
 **What can happen twice with the same values starts by a button, never by typing.** Number 14 gets a
 second 2:00: typed again, 14 and 2:00 are what the graphic has already, and it cannot tell that from
