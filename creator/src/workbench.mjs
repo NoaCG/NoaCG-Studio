@@ -8,13 +8,14 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { FORMER, rules } from './agents.mjs';
 import { wipeKey } from './claude.mjs';
+import { heldNote, isHeld, removeFolder } from './removal.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { House } from './house.mjs';
-import { FOLDER } from './material.mjs';
+import { FOLDER, LINKS } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
@@ -1799,6 +1800,26 @@ export class Workbench {
     }
   }
 
+  /** Before anything of these goes, and while their pictures are still there. */
+  async #refuseHeld(names) {
+    for (const name of names) if (await isHeld(this.#folder(name))) throw new Error(heldNote(this.graphics.find((one) => one.name === name)?.title ?? name));
+  }
+  /** What a removal of these changes, for the history. */
+  #partsOf(names) { return [...names, RUNDOWN, `${FOLDER}/${LINKS}`]; }
+  /** After a removal that failed: these have the spreadsheets that they had. */
+  async #sheetsBack(names, was = {}) {
+    const now = this.project.sheets ?? {};
+    const next = { ...now, ...Object.fromEntries(names.filter((name) => was[name]).map((name) => [name, was[name]])) };
+    for (const name of names) if (!was[name]) delete next[name];
+    if (!isDeepStrictEqual(now, next)) await this.remember({ sheets: next });
+  }
+  /** One that could not be shown right after that, because its file is still held, is tried again for a while. */
+  #showAgain(open, names, waits = [500, 1500, 4000, 10_000]) {
+    const missing = names.filter((name) => existsSync(path.join(open.project.folder, name)) && !open.stage.graphics.some((one) => one.name === name));
+    if (!missing.length || !waits.length || open.leaving) return;
+    setTimeout(() => { void this.#follow(open).catch(() => {}).then(() => this.#showAgain(open, names, waits.slice(1))); }, waits[0]).unref();
+  }
+
   /** All of them in one step, or none. Undo brings them back.
    *  @returns {Promise<{ at?: string, titles?: string[], error?: string, busy?: boolean }>} `at` is the step */
   async removeGraphics(names) {
@@ -1813,14 +1834,15 @@ export class Workbench {
       await this.#refuseWithGit(all);
       const said = all.map((name) => this.graphics.find((one) => one.name === name).title);
       const titles = this.#titlesOnlyOf(all);
+      await this.#refuseHeld(all);
       // Their previews hold the folders open.
       await this.#letGo(open, all);
       const was = this.project.sheets;
       let gone = false;
       try {
-        const { step } = await history.turn({ whole: true, label: all.length > 1 ? `Remove ${all.length} graphics` : `Remove ${said[0]}`, by: 'person' }, async () => {
+        const { step } = await history.turn({ whole: this.#partsOf(all), label: all.length > 1 ? `Remove ${all.length} graphics` : `Remove ${said[0]}`, by: 'person' }, async () => {
           // The files first: only they can be held by another program.
-          for (const folder of folders) await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
+          for (const [i, folder] of folders.entries()) await removeFolder(folder, said[i]);
           for (const name of all) await this.own.forget(project.folder, name);
           await follow(project.folder, (rundown) => besides(rundown, titles));
         });
@@ -1829,9 +1851,9 @@ export class Workbench {
         told = { at: step?.at, titles: said };
       } catch (error) {
         // One was held after others were gone. They came back, and so do their spreadsheets.
-        if (!gone) await this.remember({ sheets: was });
+        if (!gone) await this.#sheetsBack(all, was);
         throw error;
-      } finally { await this.#follow(open); }
+      } finally { await this.#follow(open); if (!gone) this.#showAgain(open, all); }
       for (const name of all) open.owed.delete(name);
       await this.#keepOwed(open);
       if (open.owed.size) this.#planCheck(open);
@@ -1860,13 +1882,15 @@ export class Workbench {
       const plain = titles.find((one) => title.startsWith(`${one} `) && /^\d+$/.test(title.slice(one.length + 1))) ?? title;
       const page = this.#entry(graphic);
       let chosen = null;
+      const called = new Map(this.graphics.map((one) => [one.name, one.title]));
+      await this.#refuseHeld(all);
       // Their previews hold the folders open.
       await this.#letGo(open, all);
-      const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
+      const remove = (name) => removeFolder(path.join(project.folder, name), called.get(name) ?? name);
+      const was = this.project.sheets;
       try {
-        const was = this.project.sheets;
         const keepLayer = await handedOn(path.join(project.folder, base), base);
-        const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
+        const { step } = await history.turn({ whole: this.#partsOf([...new Set([...all, base])]), label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
           for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
           await follow(project.folder, (rundown) => {
             let now = besides(rundown, titles.filter((one) => one !== original && one !== plain));
@@ -1887,7 +1911,10 @@ export class Workbench {
         open.words.set(step?.at, { ...Object.fromEntries(all.map((name) => [name])), [kept]: this.#typed.get(project.id)?.[graphic] });
         this.#swapWords(open, step?.at);
         await this.own.recorded(step, was, history.steps, graphic === base ? undefined : base);
-      } finally { await this.#follow(open); }
+      } catch (error) {
+        if (!chosen) { kept = graphic; await this.#sheetsBack([...new Set([...all, base])], was); }
+        throw error;
+      } finally { await this.#follow(open); if (!chosen) this.#showAgain(open, all); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
       await open.talk.touched(all, chosen);

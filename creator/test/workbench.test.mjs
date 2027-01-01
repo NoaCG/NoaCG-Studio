@@ -1,6 +1,8 @@
 // What the window can do, without the window: a stand-in agent and a check that only renews a file.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import files from 'node:fs/promises';
 import os from 'node:os';
@@ -16,7 +18,7 @@ import { foundIn, Workbench } from '../src/workbench.mjs';
 import { until as waitUntil } from './until.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
-const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
+const test = (name, ...more) => nodeTest(name, { timeout: 60_000, ...(more.length > 1 && more[0]) }, more.at(-1));
 const PAGE = '<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
 /** What the page of a graphic is called, or its folder. */
 const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
@@ -1282,6 +1284,89 @@ test('a graphic with a Git history of its own is not removed, because undo could
   await bench.keepVersion('strap-version-1');
   assert.match((await bench.view()).notice, /Git history of its own/);
   assert.ok(fs.existsSync(path.join(project, 'strap', 'deep', '.git')));
+});
+
+/** Everything in the project, to the letter. */
+const whole = () => Object.fromEntries(fs.readdirSync(project, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((at) => [path.relative(project, at), fs.readFileSync(at, 'utf8')]));
+const names = () => bench.graphics.map(({ name }) => name);
+/** Another program holds this file, as it is on Windows. `asks` and `goes`: whether it is refused to the question, and to the removal. */
+function hold(file, { asks = true, goes = true } = {}) {
+  const { rename, rm } = files;
+  const refuse = () => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' }); };
+  files.rename = async (from, to) => (asks && from === file && to === file ? refuse() : rename(from, to));
+  files.rm = async (at, options) => {
+    if (!goes || !file.startsWith(`${at}${path.sep}`)) return rm(at, options);
+    for (const one of fs.readdirSync(at)) if (!file.startsWith(path.join(at, one))) await rm(path.join(at, one), options);
+    return refuse();
+  };
+  return () => Object.assign(files, { rename, rm });
+}
+
+test('graphics go together or not at all when another program holds a file of one', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  await bench.settled();
+  const [was, undo] = [whole(), (await bench.view()).undo];
+  const held = path.join(project, 'strap', 'index.html');
+  for (const how of [{}, { asks: false }]) {
+    const back = hold(held, how);
+    let went;
+    try { went = await bench.removeGraphics(['reporter', 'strap']); } finally { back(); }
+    assert.equal(went.error, '“strap” cannot be removed now, so nothing was removed. Another program may be using one of its files. Close it there and try again.');
+    assert.deepEqual([went.at, whole(), names(), (await bench.view()).undo], [undefined, was, ['reporter', 'strap'], undo], JSON.stringify(how));
+  }
+  // Held for a moment only, as by a virus scanner.
+  const back = hold(held, { goes: false });
+  setTimeout(back, 400);
+  await bench.removeGraphics(['reporter', 'strap']);
+  assert.deepEqual([names(), Object.keys(whole())], [[], ['rundown.json']]);
+  await bench.undo();
+  assert.deepEqual(whole(), was);
+});
+
+test('what somebody else saves while a removal fails stays', async () => {
+  await open();
+  const other = path.join(project, 'reporter', 'index.html');
+  const back = hold(path.join(project, 'strap', 'index.html'), { asks: false });
+  const { rm } = files;
+  files.rm = async (...what) => { fs.writeFileSync(other, 'mine'); return rm(...what); };
+  try { await bench.removeGraphics(['strap']); } finally { files.rm = rm; back(); }
+  assert.deepEqual([read('reporter', 'index.html'), read('strap', 'css', 'template.css')], ['mine', 'b { color: red }\n']);
+  assert.equal((await bench.view()).undo, 'Changed outside Creator');
+});
+
+test('one version is kept only when all the others can go', async () => {
+  await open();
+  for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  await bench.settled();
+  const [was, undo] = [whole(), (await bench.view()).undo];
+  for (const how of [{}, { asks: false }]) for (const file of ['strap', 'strap-version-3']) {
+    const back = hold(path.join(project, file, 'index.html'), how);
+    try { assert.equal(await bench.keepVersion('strap-version-2'), 'strap-version-2'); } finally { back(); }
+    assert.match((await bench.view()).notice, /cannot be removed now, so nothing was removed/);
+    assert.deepEqual([whole(), names(), (await bench.view()).undo], [was, ['reporter', 'strap', 'strap-version-2', 'strap-version-3'], undo], `${file} ${JSON.stringify(how)}`);
+  }
+  assert.equal(await bench.keepVersion('strap-version-2'), 'strap');
+  assert.deepEqual(names(), ['reporter', 'strap']);
+});
+
+test('a file that a real program holds on Windows keeps its graphic, and the picture is there again', { skip: process.platform !== 'win32' }, async () => {
+  await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
+  const was = whole();
+  const file = path.join(project, 'strap', 'index.html');
+  const holder = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'Read'); 'held'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await once(holder.stdout, 'data');
+    assert.match((await bench.removeGraphics(['reporter', 'strap'])).error, /“.+” cannot be removed now, so nothing was removed/);
+    assert.deepEqual(whole(), was);
+    assert.deepEqual(names(), ['reporter', 'strap']);
+  } finally { holder.stdin.end('\n'); await once(holder, 'exit'); }
+  await bench.removeGraphics(['reporter', 'strap']);
+  assert.deepEqual([names(), whole()], [[], {}]);
+  await bench.undo();
+  assert.deepEqual([names(), whole()], [['reporter', 'strap'], was]);
 });
 
 test('the order of the cues follows a graphic that is renamed or removed, in the same step of undo', async () => {

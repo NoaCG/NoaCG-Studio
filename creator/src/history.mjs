@@ -14,7 +14,7 @@ const ARRIVING = '.noacg-creator-';
 const MOST = 2 * 1024 ** 3;
 /** Windows refuses while another program has the file open, and a virus scanner opens each new one.
  *  On a busy computer that takes seconds. */
-const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
+export const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
 /** A file changed this recently could change again without a new time on it. */
 const TOO_FRESH = 2_000_000_000n;
 
@@ -189,15 +189,16 @@ export class History {
    * Runs something that changes the project and keeps it as one step, whatever happens inside: an
    * agent's turn together with the `noacg validate` after it, or one edit by hand. What someone else
    * changed before it gets a step of its own first.
-   * @param {{ label: string, by: string, tuned?: boolean, amend?: boolean, even?: boolean, whole?: boolean }} about `amend` adds to the newest step instead,
+   * @param {{ label: string, by: string, tuned?: boolean, amend?: boolean, even?: boolean, whole?: string[] }} about `amend` adds to the newest step instead,
    *   for what follows from it later: the check after an edit by hand. `even` when no file changes there is a step.
-   *   `whole` when half of it must not stay: after a fault its files are as they were, and there is nothing to do again.
+   *   `whole` when half of it must not stay: the folders and files of the project that the work changes. After a fault these
+   *   are as they were. What somebody else changed beside them meanwhile stays, and is a step of its own.
    *   `tuned` when a person set values of a graphic, for `remember`
    * @param {() => Promise<T>} work
    * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed, unless `even`
    * @template T
    */
-  turn({ label, by, tuned = false, amend = false, even = false, whole = false }, work) {
+  turn({ label, by, tuned = false, amend = false, even = false, whole }, work) {
     const about = { label, by, ...(tuned && { tuned }) };
     return this.#alone(async () => {
       const noticed = await this.#notice();
@@ -206,11 +207,11 @@ export class History {
         const result = await work();
         return { result, step: await this.#keep(about, { amend, even }), noticed };
       } catch (error) {
-        const step = await this.#keep(about, { amend });
-        if (whole && step) {
-          await this.#move(-1);
-          this.#steps = this.#steps.slice(0, this.#at + 1);
-          await this.#save();
+        if (!whole) await this.#keep(about, { amend });
+        else {
+          // Without its files as they were the half of it is a step, so that Undo brings them back.
+          try { await this.#back(whole); } catch (cause) { await this.#keep(about); throw new Error('It went only by half, because another program uses files of this project. Undo brings back what is missing.', { cause }); }
+          await this.#keep({ label: 'Changed outside Creator', by: 'other' });
         }
         throw error;
       }
@@ -319,6 +320,15 @@ export class History {
     this.#at = to;
     await this.#save();
     return { moved: true, noticed: null, step };
+  }
+
+  /** Puts these folders and files back as they were at the newest step. */
+  async #back(places) {
+    const mine = (name) => places.some((place) => name === place || name.startsWith(`${place}/`));
+    const [was, disk] = [await this.#tree(this.#at), await this.#scan()];
+    const to = { files: new Map([...was.files].filter(([name]) => mine(name))), dirs: new Set([...[...was.dirs].filter(mine), ...[...disk.dirs].filter((name) => !mine(name))]) };
+    await this.#whole(to);
+    await this.#apply({ files: new Map([...disk.files].filter(([name]) => mine(name))) }, to);
   }
 
   /** Turns the project from one moment into another. Nothing that is in neither of them is touched.
