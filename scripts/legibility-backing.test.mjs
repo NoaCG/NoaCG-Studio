@@ -99,6 +99,69 @@ const FIXTURES = [
   },
 ];
 
+/**
+ * A DRAWING'S BAR (#5424): in an SVG the bar stands beside its text, painted before it, so no
+ * ancestor holds it. `shapes` come before the text, `after` behind it in the document and so over
+ * it on screen. `ratio` is whether the colour behind the text is known.
+ */
+const BAR = 'x="200" y="700" width="900" height="110"';
+/** One white pixel. */
+const PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=';
+const DRAWINGS = [
+  { name: 'a bar drawn before the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'a close bar, inside the box of the line', backed: true, ratio: true, shapes: '<rect x="215" y="722" width="900" height="66" fill="#0a0c10"/>' },
+  { name: 'a slanted bar, drawn as a path in a moved group', backed: true, ratio: true, shapes: '<g transform="translate(100 600)"><path d="M130 90H1000L960 220H90Z" fill="#0a0c10"/></g>' },
+  { name: 'a bar and a text that are turned together', backed: true, ratio: true, group: 'transform="rotate(-12 600 750)"', shapes: `<rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'the nearest of two bars', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#ffffff"/><g><rect ${BAR} fill="#0a0c10"/></g>` },
+  { name: 'a bar with a white half painted over it', backed: true, ratio: false, shapes: `<rect ${BAR} fill="#0a0c10"/><rect x="200" y="700" width="250" height="110" fill="#ffffff"/>` },
+  { name: 'a bar with a clipped shape painted over it', backed: true, ratio: false, shapes: `<clipPath id="half"><rect width="450" height="1080"/></clipPath><rect ${BAR} fill="#0a0c10"/><rect ${BAR} fill="#ffffff" clip-path="url(#half)"/>` },
+  { name: 'a bar with a patch beside the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/><rect x="1000" y="700" width="100" height="110" fill="#ffffff"/>` },
+  { name: 'a bar with a faint white painted over it', backed: true, ratio: false, shapes: `<rect ${BAR} fill="#0a0c10"/><rect ${BAR} fill="#ffffff" opacity="0.4"/>` },
+  { name: 'a see-through bar over another bar', backed: true, ratio: false, shapes: `<rect ${BAR} fill="#ffffff"/><rect ${BAR} fill="#0a0c10" opacity="0.6"/>` },
+  { name: 'a see-through bar over a picture', backed: true, ratio: false, shapes: `<image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/><rect ${BAR} fill="#0a0c10" opacity="0.6"/>` },
+  { name: 'a see-through bar over nothing', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10" fill-opacity="0.8"/>` },
+  { name: 'a bar with a pattern painted over it', backed: true, ratio: false, shapes: `<pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#ffffff"/></pattern><rect ${BAR} fill="#0a0c10"/><rect ${BAR} fill="url(#dots)"/>` },
+  { name: 'a bar with a thick line painted over it', backed: true, ratio: false, shapes: `<rect ${BAR} fill="#0a0c10"/><line x1="200" x2="1100" y1="755" y2="755" stroke="#ffffff" stroke-width="40"/>` },
+  { name: 'a bar with an outline and a line under the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10" stroke="#ffffff" stroke-width="4"/><line x1="200" x2="1100" y1="806" y2="806" stroke="#ffffff" stroke-width="4"/>` },
+  { name: 'a pattern with no bar', backed: false, ratio: false, shapes: `<pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#ffffff"/></pattern><rect ${BAR} fill="url(#dots)"/>` },
+  { name: 'a bar with a picture painted over it', backed: true, ratio: false, group: 'fill="none"', shapes: `<rect ${BAR} fill="#0a0c10"/><image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/>` },
+  { name: 'a bar with a picture beside the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/><image x="1000" y="700" width="100" height="110" href="${PICTURE}"/>` },
+  { name: 'a bar with a reused shape painted over it', backed: true, ratio: false, shapes: `<defs><rect id="again" ${BAR} fill="#ffffff"/></defs><rect ${BAR} fill="#0a0c10"/><use href="#again"/>` },
+  { name: 'a bar painted over a picture', backed: true, ratio: true, shapes: `<image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/><rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'a picture with no bar, which can be see-through', backed: false, ratio: false, shapes: `<image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/>` },
+  { name: 'a bar with a gradient', backed: true, ratio: false, shapes: `<linearGradient id="grad"><stop stop-color="#000"/><stop offset="1" stop-color="#333"/></linearGradient><rect ${BAR} fill="url(#grad)"/>` },
+  { name: 'a gradient that is see-through all over', backed: false, ratio: false, shapes: `<linearGradient id="grad"><stop stop-opacity="0"/><stop offset="1" stop-opacity="0"/></linearGradient><rect ${BAR} fill="url(#grad)"/>` },
+  { name: 'a gradient with the stops of another', backed: true, ratio: false, shapes: `<linearGradient id="stops"><stop stop-color="#000"/><stop offset="1" stop-color="#333"/></linearGradient><linearGradient id="grad" href="#stops"/><rect ${BAR} fill="url(#grad)"/>` },
+  { name: 'a bar with a filter that changes its colour', backed: false, ratio: false, shapes: `<rect ${BAR} fill="#0a0c10" style="filter: invert(1)"/>` },
+  { name: 'a bar with a blend', backed: false, ratio: false, shapes: `<rect ${BAR} fill="#0a0c10" style="mix-blend-mode: screen"/>` },
+  { name: 'a bar with a shadow', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10" style="filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5))"/>` },
+  { name: 'a bar with a shadow from a drawing program', backed: true, ratio: true, shapes: `<filter id="shadow"><feFlood flood-opacity="0" result="none"/><feOffset in="SourceAlpha" dy="4"/><feGaussianBlur stdDeviation="4"/><feBlend in2="none" result="drop"/><feBlend in="SourceGraphic" in2="drop" result="shape"/></filter><g filter="url(#shadow)"><rect ${BAR} fill="#0a0c10"/></g>` },
+  { name: 'a bar with a shadow in one step', backed: true, ratio: true, shapes: `<filter id="one"><feDropShadow dy="4"/></filter><rect ${BAR} fill="#0a0c10" filter="url(#one)"/>` },
+  { name: 'a bar outside the edge of a drawing inside the drawing', backed: false, ratio: false, shapes: `<svg width="100" height="100" overflow="hidden"><rect ${BAR} fill="#0a0c10"/></svg>` },
+  { name: 'a bar that is blurred', backed: false, ratio: false, shapes: `<filter id="blur"><feGaussianBlur in="SourceGraphic" stdDeviation="40"/></filter><rect ${BAR} fill="#0a0c10" filter="url(#blur)"/>` },
+  { name: 'a group that fades in both', backed: true, ratio: true, group: 'opacity="0"', shapes: `<rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'nothing drawn but the text', backed: false, ratio: false, shapes: '' },
+  { name: 'a bar behind half of the text', backed: false, ratio: false, shapes: '<rect x="200" y="700" width="250" height="110" fill="#0a0c10"/>' },
+  { name: 'a frame, which is open in the middle', backed: false, ratio: false, shapes: '<path fill-rule="evenodd" d="M100 600H1200V900H100ZM190 690H1110V820H190Z" fill="#0a0c10"/>' },
+  { name: 'an outline with no fill', backed: false, ratio: false, shapes: `<rect ${BAR} fill="none" stroke="#0a0c10" stroke-width="4"/>` },
+  { name: 'a bar too faint to hide footage', backed: false, ratio: false, shapes: `<g opacity="0.4"><rect ${BAR} fill="#0a0c10"/></g>` },
+  { name: 'a bar that is cut by a clip', backed: false, ratio: false, shapes: `<clipPath id="cut"><rect width="10" height="10"/></clipPath><rect ${BAR} fill="#0a0c10" clip-path="url(#cut)"/>` },
+  { name: 'a shape kept for a clip, never painted', backed: false, ratio: false, shapes: `<clipPath id="kept"><rect ${BAR} fill="#0a0c10"/></clipPath>` },
+  { name: 'a bar drawn over the text', backed: false, ratio: false, shapes: '', after: `<rect ${BAR} fill="#0a0c10"/>` },
+];
+
+/** Measure one drawing in the test page itself. Runs in the browser. */
+const MEASURE_DRAWING = ({ shapes, after = '', group = '', ink }) => {
+  document.getElementById('fx')?.remove();
+  const host = document.createElement('div');
+  host.id = 'fx';
+  host.innerHTML = `<style>body { margin: 0; background: transparent; } svg { position: absolute; left: 0; top: 0; }</style>
+    <svg width="1920" height="1080" viewBox="0 0 1920 1080"><g ${group}>${shapes}<text id="f0" x="230" y="780" font-family="Arial" font-size="72" font-weight="800" fill="${ink}">MATCHDAY</text>${after}</g></svg>`;
+  document.body.appendChild(host);
+  const report = window.NOACG_READ.measureReadability(document, { width: 1920, height: 1080, mode: 'standard', target: { profile: 'tv' } });
+  return { codes: report.findings.map((f) => f.code), contrast: report.readings.find((r) => r.snippet === 'MATCHDAY')?.contrast ?? null };
+};
+
 /** Measure one fixture in the test page itself. Runs in the browser. */
 const MEASURE_FIXTURE = ({ css, ink }) => {
   document.getElementById('fx')?.remove();
@@ -190,8 +253,12 @@ const measured = await withBundledPage(SPECS, async (page) => {
       onWhite: await page.evaluate(MEASURE_FIXTURE, { css: fixture.css, ink: '#ffffff' }),
     });
   }
+  const drawings = [];
+  for (const drawing of DRAWINGS) drawings.push({ ...drawing, onWhite: await page.evaluate(MEASURE_DRAWING, { ...drawing, ink: '#ffffff' }) });
   return {
     fixtures,
+    drawings,
+    darkOnBar: await page.evaluate(MEASURE_DRAWING, { shapes: `<rect ${BAR} fill="#0a0c10"/>`, ink: '#16181c' }),
     // The same slab with text barely distinguishable from it: the contrast rule can only reach
     // this once a backing resolves, so it is the proof that the widening MEASURES rather than
     // merely falls silent.
@@ -266,6 +333,16 @@ test('a pseudo-element backs text only when it is opaque, behind it, and covers 
       `${fixture.name}: a contrast ratio should be reported exactly when a backing resolves`,
     );
   }
+});
+
+test('a drawn shape backs a text only when it is solid, painted before it, and behind all of it', () => {
+  for (const { name, backed, ratio, onWhite } of measured.drawings) {
+    assert.equal(onWhite.codes.includes('text-unprotected-over-video'), !backed, name);
+    assert.equal(typeof onWhite.contrast === 'number', ratio, `${name}: its contrast`);
+    // White on near-black: the text's own fill is measured, and against the nearest bar.
+    if (ratio) assert.ok(onWhite.contrast > 15, `${name}: ${onWhite.contrast}`);
+  }
+  assert.ok(measured.darkOnBar.codes.includes('text-low-contrast'), 'dark words on a dark bar');
 });
 
 test('text on a slab it barely clears now fails the contrast floor', () => {
