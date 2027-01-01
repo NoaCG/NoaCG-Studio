@@ -128,8 +128,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      sizes, colours, the length of every bar and its distance to the edges, and tell them about small type rather than enlarge it.
      Look at it large, part by part, and build every shape and text where it stands there. Panels follow
      longer texts, and with the picture's own words they stand as drawn. Each text becomes a field that
-     starts with those words, in the nearest face (`noacg fonts add` takes any Google font: Arimo for Arial
-     or Helvetica, Gelasio for Georgia, Tinos for Times). Leave out what is only behind the graphic:
+     starts with those words, in the nearest face (`noacg fonts add` takes any Google font: for a system
+     font, the one drawn to the same widths). Leave out what is only behind the graphic:
      footage, a grey or checkered ground.
      **Size and place.** A picture in the shape of the screen, from 720p to 8K, is the whole frame: each
      part keeps its place, scaled to 1920x1080. An upright one is 1080x1920. A cropped one tells neither.
