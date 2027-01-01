@@ -7,6 +7,7 @@ import path from 'node:path';
 import { AS_NODE, noLibrary, VERSION } from './agents.mjs';
 import { companySettings, STOPS } from './company.mjs';
 import { hasPart, partArgs, partEnv, partProgram } from './part.mjs';
+import { guardKey, wipeForGood, wipeKey } from './wipe.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -50,16 +51,25 @@ export function claudeEnv({ key, folder, scratch, base = process.env, platform =
 
 const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
+const working = new Set(); // the folders for the moment of the programs that run now
+
+/** Deletes what programs that are gone wrote for the moment. @returns {boolean} whether there was any */
+function clearLeft(folder) {
+  const tmp = path.join(folder, 'tmp');
+  const left = (fs.existsSync(tmp) ? fs.readdirSync(tmp) : []).map((one) => path.join(tmp, one)).filter((one) => !working.has(one));
+  for (const one of left) try { fs.rmSync(one, { recursive: true, force: true }); } catch { /* a later start */ }
+  return left.length > 0;
+}
+
+/** When Creator starts: after it was ended by force, a command's output and the notes can still hold the key. */
+export function tidyClaude({ key, folder }) { if (clearLeft(folder)) wipeForGood(folder, key.secret); }
+
 /** The folder with what `claudeEnv` names. */
 export function readyFolder(folder, extra) {
   for (const name of ['claude', 'anthropic', 'tmp']) fs.mkdirSync(path.join(folder, name), { recursive: true });
   // A sign-in can never have come here. One that somebody put here goes.
   fs.rmSync(path.join(folder, 'claude', '.credentials.json'), { force: true });
-  // Of a start that was broken off.
-  for (const one of fs.readdirSync(path.join(folder, 'tmp'))) {
-    const old = path.join(folder, 'tmp', one);
-    try { if (Date.now() - fs.statSync(old).mtimeMs > 7 * 24 * 3600_000) fs.rmSync(old, { recursive: true, force: true }); } catch { /* another one took it */ }
-  }
+  clearLeft(folder);
   fs.writeFileSync(path.join(folder, 'commands.sh'), Object.entries(extra).map(([name, value]) => `export ${name}=${quoted(value)}\n`).join(''));
 }
 
@@ -134,10 +144,17 @@ export async function readyClaude({ key, folder, limit, company = companySetting
   wipeKey(folder, secret);
   const scratch = fs.mkdtempSync(path.join(folder, 'tmp', '-').slice(0, -1));
   const start = launchClaude();
+  working.add(scratch);
+  const unguard = guardKey([scratch, path.join(folder, 'claude', 'projects')], secret);
+  let over = false;
   const done = (ended) => {
+    if (!ended) { wipeKey(folder, secret); return; }
+    if (over) return;
+    over = true;
+    unguard();
+    working.delete(scratch);
     // What it wrote for the moment goes with it.
-    if (ended) try { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); } catch { /* a later start */ }
-    wipeKey(folder, secret);
+    wipeForGood(folder, secret, scratch);
   };
   return { start, secret, done, sumBefore: (id) => notedCost(folder, id), keeps: (id, project) => hasNotes(folder, id, project), session: claudeSession({ limit }), env: { ...claudeEnv({ key: secret, folder, scratch }), ...start.env, ...extra } };
 }
@@ -147,25 +164,4 @@ export function inPlainWords(error) {
   if (error.plain) return error;
   const found = new RegExp(`${STOPS}(.*)`).exec(error.detail ?? '')?.[1];
   return found ? byCompany(found.trim()) : error;
-}
-
-/** Claude Code keeps what a command printed. A command can print the key, so it is taken out of there: by as many other
- *  letters, in place, because its program can be writing at the end of the same file. */
-export function wipeKey(folder, secret) {
-  if (!secret) return;
-  const bytes = Buffer.from(secret);
-  const over = Buffer.from('[your API key]'.padEnd(bytes.length, '-').slice(0, bytes.length));
-  let names = [];
-  try { names = fs.readdirSync(folder, { recursive: true, withFileTypes: true }); } catch { return; }
-  for (const one of names) {
-    if (!one.isFile()) continue;
-    try {
-      const file = path.join(one.parentPath, one.name);
-      const all = fs.readFileSync(file);
-      let at = all.indexOf(bytes);
-      if (at === -1) continue;
-      const open = fs.openSync(file, 'r+');
-      try { for (; at !== -1; at = all.indexOf(bytes, at + bytes.length)) fs.writeSync(open, over, 0, over.length, at); } finally { fs.closeSync(open); }
-    } catch { /* gone meanwhile */ }
-  }
 }

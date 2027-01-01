@@ -92,6 +92,8 @@ async function connectOwn({ agent, project, tools, own, limit, ...rest }) {
       mcpServers: tools ? [toolServer(agent, project, env)] : [],
     });
   } catch (error) {
+    // One that never began tells nobody that it ended.
+    done(true);
     throw inPlainWords(error);
   }
 }
