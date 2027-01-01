@@ -463,6 +463,7 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
       if (s.display === 'none') shown = false;
       if (s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
       if (s.mixBlendMode !== 'normal' || !keepsPaint(s.filter, root)) whole = false;
+      if (n.localName === 'svg' && s.overflow !== 'visible') whole = false; // a drawing inside it cuts at its own edge
     }
     const matrix = shown ? shape.getScreenCTM() : null;
     if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;

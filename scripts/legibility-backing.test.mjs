@@ -137,6 +137,7 @@ const DRAWINGS = [
   { name: 'a bar with a shadow', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10" style="filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5))"/>` },
   { name: 'a bar with a shadow from a drawing program', backed: true, ratio: true, shapes: `<filter id="shadow"><feFlood flood-opacity="0" result="none"/><feOffset in="SourceAlpha" dy="4"/><feGaussianBlur stdDeviation="4"/><feBlend in2="none" result="drop"/><feBlend in="SourceGraphic" in2="drop" result="shape"/></filter><g filter="url(#shadow)"><rect ${BAR} fill="#0a0c10"/></g>` },
   { name: 'a bar with a shadow in one step', backed: true, ratio: true, shapes: `<filter id="one"><feDropShadow dy="4"/></filter><rect ${BAR} fill="#0a0c10" filter="url(#one)"/>` },
+  { name: 'a bar outside the edge of a drawing inside the drawing', backed: false, ratio: false, shapes: `<svg width="100" height="100" overflow="hidden"><rect ${BAR} fill="#0a0c10"/></svg>` },
   { name: 'a bar that is blurred', backed: false, ratio: false, shapes: `<filter id="blur"><feGaussianBlur in="SourceGraphic" stdDeviation="40"/></filter><rect ${BAR} fill="#0a0c10" filter="url(#blur)"/>` },
   { name: 'a group that fades in both', backed: true, ratio: true, group: 'opacity="0"', shapes: `<rect ${BAR} fill="#0a0c10"/>` },
   { name: 'nothing drawn but the text', backed: false, ratio: false, shapes: '' },
