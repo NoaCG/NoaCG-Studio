@@ -345,6 +345,8 @@ test('a button on air follows both computers and the output, waits for the log a
   await waits(page, 2);
   await score(other).getByTestId('dashboard-plus').click();
   await says('83');
+  // The output can have the point before this computer has heard of it, and nothing could be asked about it then.
+  await expect(score(page).locator('b')).toHaveText('83');
   await waits(page, 2);
   await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
   await says('83');
