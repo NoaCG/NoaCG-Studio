@@ -1,3 +1,4 @@
+// covers: src/control/keyOwner.ts
 // covers: src/components/home/{ProductionPage,PlayoutMonitors,CueRundown}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/control/{controlModel,hostedControl}.ts

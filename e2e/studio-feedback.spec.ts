@@ -1,5 +1,5 @@
 // covers: src/components/{AccountSaveNotice,SyncStatus,PlayoutSettingsDialog}.tsx, src/components/syncReading.ts
-// covers: src/components/playoutKeys.ts, src/components/home/{ProductionPage,CueRundown,RundownColors,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu}.tsx
+// covers: src/components/playoutKeys.ts, src/control/keyOwner.ts, src/components/home/{ProductionPage,CueRundown,RundownColors,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/model/{shows,outputSetup}.ts
 // covers: src/styles/wizard-and-dialogs.css
