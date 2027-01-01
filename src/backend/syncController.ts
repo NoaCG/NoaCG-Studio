@@ -10,8 +10,9 @@ import { createReadLog } from './readLog';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
-import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
+import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, closingTaken, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
 import { onReserveCopy } from '../model/accountScope';
+import { LIBRARY_NOT_OPEN } from '../model/reserveWords';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
 import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './sync';
@@ -306,6 +307,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
   try {
     // Manual checks can arrive before autosave. Confirm the working revision first.
     window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
+    await closingTaken();
     const refused = await commitDurableWrites();
     // Claimed here, so announce it as an unclaimed one would be: the save failed, not the sync. The
     // library is back at its last good copy, and the pass sends that.
@@ -355,11 +357,15 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     if (result.failures.length > 0) {
       // The pass completed and the bookmark advanced, but some records could not be applied —
       // surface them (SyncStatus shows the detail in its panel). They retry next pass.
-      const shown = result.failures.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
-      const extra = result.failures.length > shown.length ? '; …' : '';
+      // What the reserve copy has no room for has one cause and one remedy, so it is said once.
+      const listed = result.failures.filter((f) => f.message !== LIBRARY_NOT_OPEN);
+      const shown = listed.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
+      const extra = listed.length > shown.length ? '; …' : '';
+      const said = listed.length < result.failures.length ? [LIBRARY_NOT_OPEN] : [];
+      if (listed.length > 0) said.push(`${listed.length} record${listed.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`);
       setState({
         phase: 'error',
-        detail: `${result.failures.length} record${result.failures.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`,
+        detail: said.join(' '),
         last: result,
         // A first pass whose pulls the store refused has not brought the library either.
         firstPass,

@@ -26,7 +26,7 @@ function load(file, stubs, window = new EventTarget(), timers = [], browser = {}
   return exports;
 }
 let tabs = 0;
-function controller(timers = [], browser = { navigator: {} }) {
+function controller(timers = [], browser = { navigator: {} }, closing = Promise.resolve()) {
   const tab = `tab-${++tabs}`;
   const writes = {};
   const window = new EventTarget(), passes = [];
@@ -40,11 +40,12 @@ function controller(timers = [], browser = { navigator: {} }) {
     './auth': { getSignedInUserId: async () => user, subscribeAuth: cb => { auth = cb; }, consumeDeliberateSignOut: () => true },
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
     '../model/durableStore': { libraryInUse: () => 'owner', canAuthorAccount: () => true,
-      commitDurableWrites: async () => null, markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
+      commitDurableWrites: async () => null, closingTaken: () => closing, markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
       changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false,
       changeWrote: (event) => event.wrote, ownWrites: () => ({ ...writes }) },
     './storage': { LocalStorageProvider: class {} },
     '../model/accountScope': { onReserveCopy: () => false },
+    '../model/reserveWords': { LIBRARY_NOT_OPEN: 'The library did not open.' },
     '../model/keptWrite': {},
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
@@ -80,6 +81,29 @@ test('a completed read with an unrelated apply failure still answers its caller'
   await tick(); h.passes[0].resolve({ failures: [{ kind: 'graphic', name: 'Other', message: 'not applied' }] });
   assert.equal((await answer).completed, true);
   assert.equal(h.api.getSyncState().phase, 'error');
+});
+
+test('a pass reads the library once what closed pages noted is in it (#5405)', async () => {
+  const closing = deferred(), h = controller([], { navigator: {} }, closing.promise);
+  void h.api.syncNow();
+  await tick();
+  assert.equal(h.passes.length, 0);
+  closing.resolve();
+  await tick();
+  assert.equal(h.passes.length, 1);
+  h.passes[0].resolve(result()); await tick();
+});
+
+test('what the reserve copy had no room for is said once, and every other failure is still listed (#5406)', async () => {
+  const refused = (name) => ({ kind: 'graphic', name, message: 'The library did not open.' });
+  const said = async (failures) => {
+    const h = controller(), answer = h.api.syncNow();
+    await tick(); h.passes[0].resolve({ failures }); await answer;
+    assert.equal(h.api.getSyncState().phase, 'error');
+    return h.api.getSyncState().detail;
+  };
+  assert.equal(await said([refused('A'), refused('B')]), 'The library did not open.');
+  assert.equal(await said([refused('A'), { kind: 'show', name: 'C', message: 'refused' }, refused('B')]), 'The library did not open. 1 record failed to sync — show "C": refused');
 });
 
 test('opening a library list looks in the cloud without a window focus: once per gesture, once per 30 s', async () => {

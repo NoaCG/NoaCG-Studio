@@ -47,6 +47,7 @@ import type { DashboardPage } from './dashboardPages';
 import { takeBack, type PagesEdit, type PagesStep } from './dashboardEdit.ts';
 import { comingBack, putBackMade, takeOutMade, type CueStays, type MadeCues, type MadeStep, type NewCue } from './buttonCue.ts';
 import { uuid } from './id';
+import { storageFull } from './reserveWords';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
@@ -902,7 +903,7 @@ function storePersonal(write: () => DurableValue): string | null {
     notifyDataChanged(teamOnly);
     return null;
   } catch {
-    return 'Browser storage is full — remove a graphic from the show or delete an old show.';
+    return storageFull('Browser storage is full — remove a graphic from the show or delete an old show.');
   }
 }
 

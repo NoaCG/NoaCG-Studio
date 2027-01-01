@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useStorageAlert } from '../../store/storageAlert';
 import { formatBytes, measureStorage } from '../../model/storageHealth';
 import { storageEstimate } from '../../model/durableStore';
+import { onReserveCopy } from '../../model/accountScope';
 import { useRouter } from '../../app/router';
 import StorageAlertNotice from './StorageAlertNotice';
 import { useModalGate } from '../spaceKey';
@@ -17,6 +18,9 @@ import { useModalGate } from '../spaceKey';
  *
  * A graphic that failed its own checks (`refused`) is told here too, without the storage part:
  * removing saved work would not help it.
+ *
+ * On the reserve copy (model/accountScope.ts) it leaves the candidates out: the library is whole and
+ * out of reach, and removing something makes no difference to it (#5406).
  *
  * It offers no delete button of its own. Deletion belongs to the surfaces that already own it
  * (Home's library rows, a production's page, the saved-videos modal), each with its own two-step
@@ -37,7 +41,7 @@ export default function StorageAlertDialog() {
   useModalGate(asked);
   // Measured when the dialog opens, not on every render: the numbers describe the moment the
   // write failed, and re-measuring under the user would make the list move as they read it.
-  const report = useMemo(() => (asked && !alert.refused ? measureStorage() : null), [asked, alert]);
+  const report = useMemo(() => (asked && !alert.refused && !onReserveCopy() ? measureStorage() : null), [asked, alert]);
   const pressedOnBackdrop = useRef(false);
 
   // How much room the BROWSER says there is. There is no synchronous quota API, so this
@@ -138,9 +142,11 @@ export default function StorageAlertDialog() {
 
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button onClick={close} data-testid="storage-alert-close">Close</button>
-            <button className="primary" onClick={goHome} data-testid="storage-alert-home">
-              Open my graphics
-            </button>
+            {!onReserveCopy() && (
+              <button className="primary" onClick={goHome} data-testid="storage-alert-home">
+                Open my graphics
+              </button>
+            )}
           </div>
         </div>
       </div>

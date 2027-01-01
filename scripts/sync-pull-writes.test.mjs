@@ -120,7 +120,7 @@ function browser() {
     './deviceIds': { readDeviceIds: () => ({ ids: [], writable: true }), writeDeviceIds: (value) => JSON.stringify(value) },
   }, { localStorage: { getItem: (k) => noted.get(k) ?? null, setItem: (k, v) => noted.set(k, v) }, sessionStorage: { getItem: () => null, setItem: () => {} } });
   const videoProject = load('model/videoProject.ts', {
-    './durableStore': store, './keptWrite': {}, './heldRecords.ts': { readHeld: (_key, text) => JSON.parse(text), writeHeld: (_key, value) => JSON.stringify(value), storedAsRead: () => () => undefined },
+    './durableStore': store, './keptWrite': {}, './reserveWords': { storageFull: (words) => words }, './heldRecords.ts': { readHeld: (_key, text) => JSON.parse(text), writeHeld: (_key, value) => JSON.stringify(value), storedAsRead: () => () => undefined },
   });
   const { LocalStorageProvider } = load('backend/storage.ts', {
     '../model/packets': {}, '../model/accountProfile': {}, '../model/brand': {}, '../model/shows': {}, '../model/showSyncMerge': {},
