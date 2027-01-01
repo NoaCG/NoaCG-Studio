@@ -321,7 +321,7 @@ export default function ProductionDataWorkspace({
           <div className="pd-data-ask" role="alert" data-testid="table-ask">
             {choices.map(({ table, plan }) => (
               <p key={table.id}>
-                <span>{replaceWords(table, plan, asked.file, fills)}{choices.length > 1 && onDashboard(table) ? ' It is on the dashboard.' : ''}</span>
+                <span>{replaceWords(table, plan, asked.file, fills)}{tablesNamed(datasets, asked.name).length > 1 && onDashboard(table) ? ' It is on the dashboard.' : ''}</span>
                 <button type="button" onPointerDown={() => { pressed.current = { table, plan }; }} onClick={(e) => {
                   const read = e.detail > 0 && pressed.current?.table.id === table.id ? pressed.current : { table, plan };
                   pressed.current = null;

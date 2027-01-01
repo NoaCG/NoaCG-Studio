@@ -489,6 +489,7 @@ test('a file brought in again asks, and replacing keeps the list on the dashboar
   await bring('artists.csv', newer);
   await expect(ask.getByTestId('table-replace')).toHaveCount(1);
   await expect(ask).toContainText('“artists” (3 rows)');
+  await expect(ask, 'which of the two it is').toContainText('It is on the dashboard.');
   // Another file takes the place of the one that is asked about.
   await bring('artists.csv', 'Name\nLeo Berg\n');
   await expect(ask.getByTestId('table-replace')).toHaveCount(2);

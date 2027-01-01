@@ -286,6 +286,8 @@ test('a row whose table changed while it is on air says what is on air (#5422)',
   const turnout = up('t', { f2: '61' }, { f2: '58' }, { fields: [TURNOUT], figures: new Set() });
   assert.deepEqual(marks([up('x', north, north), turnout]), { a: '' });
   assert.deepEqual(marks([turnout]), { b: '' });
+  // Two graphics on two rows: each row is compared with its own.
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' }), up('y', south, south)]), { a: '38', b: '' });
   // Two graphics that show two things: both are said.
   assert.deepEqual(marks([up('x', north, { ...north, f1: '38' }), up('y', north, { ...north, f1: '39' })]), { a: '38 · 39' });
   const twins = table([row('a', 'North', '40'), row('b', 'North', '50')]);
