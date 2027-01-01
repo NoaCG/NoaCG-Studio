@@ -248,7 +248,7 @@ export class AgentSession {
         this.#endWaiting();
         reject(new Error(`${this.agent.name} stopped (${why})`));
         // What it had started goes on without it, unless somebody ends that.
-        if (this.state === 'lost') void this.kill();
+        if (this.state === 'lost') void this.kill().then(() => this.onDone(true));
       };
       child.once('error', (error) => gone(error.code ?? error.message));
       child.once('exit', (code, signal) => { this.#root.ended = Date.now(); gone(signal ?? `code ${code}`); });

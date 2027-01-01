@@ -41,6 +41,8 @@ export interface DashboardButton {
   color?: DashboardColor;
   /** Absent: as the group. */
   size?: DashboardSize;
+  /** What a press of a cue or a folder does (preview-rules.md P1). Absent: as the page. */
+  press?: 'air' | 'preview';
 }
 
 /** What a button is for. */
@@ -65,13 +67,16 @@ export interface DashboardGroup {
 export interface DashboardPage {
   id: string;
   name: string;
-  /** What a press of a cue or a folder does here (preview-rules.md P1). Absent: straight to air. */
+  /** What a press of a cue or a folder does here, where its button has no choice of its own. Absent: straight to air. */
   press?: 'preview';
   groups: DashboardGroup[];
 }
 
-/** A press of a cue here goes to PREVIEW and sends nothing. So does one on a page with a value that only a newer version knows. */
+/** The page's choice. A value that only a newer version knows is PREVIEW, which sends nothing. */
 export const previewsFirst = (page: Pick<DashboardPage, 'press'>): boolean => page.press !== undefined;
+/** Whether a press of this button goes to PREVIEW and sends nothing. What is no cue and no folder has no choice. */
+export const toPreview = (page: Pick<DashboardPage, 'press'>, b: Pick<DashboardButton, 'kind' | 'press'>): boolean =>
+  (b.kind === 'cue' || b.kind === 'folder') && (b.press === undefined ? previewsFirst(page) : b.press !== 'air');
 
 /** The id of a production's first page, whoever makes it: two people who fill an empty dashboard at the
  *  same moment then made one page, and the merge keeps one. Every later page has a random id. */
@@ -119,8 +124,9 @@ const text = (value: unknown): string =>
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v) ?? '';
 const same = (a: unknown, b: unknown): boolean => a === b || text(a) === text(b);
 
-/** What a button points at is one choice, in several members. */
-const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by', 'cues'];
+/** What a button points at is one choice, in several members. What its press does is part of it: a choice made for one
+ *  cue never lands on another that somebody pointed the button at meanwhile. */
+const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by', 'cues', 'press'];
 
 /**
  * Merge our pages onto the saved ones, from the version both started from. `lost`: something we changed

@@ -3161,12 +3161,12 @@ test('All together with no Bridge set up: a folder with a server cue waits with 
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
 });
 
-test('Out on a folder takes its graphics off at once, and a graphic taken again while a clip is slow to go stays (#4934)', async ({ page }) => {
+test('Out on a folder takes its graphics off at once, and a graphic or clip taken again while another clip is slow to go stays (#4934, #5274)', async ({ page }) => {
   await seedSettings(page);
   const fake = await fakeBridge(page);
   await production(page, TOGETHER_MEDIA, {
     graphics: [{ name: 'Strap' }],
-    folders: [{ labels: ['VT', 'BED', 'Strap'], name: 'Opening', mode: 'together' }],
+    folders: [{ labels: ['BED', 'VT', 'Strap'], name: 'Opening', mode: 'together' }],
   });
   await holdFolder(page, 'Opening');
   await expect(page.getByTestId('verb-take')).toBeEnabled();
@@ -3176,15 +3176,21 @@ test('Out on a folder takes its graphics off at once, and a graphic taken again 
   const release = holdBed(fake, 'out');
   await page.keyboard.press('0');
   await expect(up).toHaveCount(0);
+  await expect(cue(page, 'VT')).not.toContainText('ON AIR');
   await expect(cue(page, 'BED')).toContainText('ON AIR');
   await selectCue(page, 'Strap');
   await parkFocusOffControls(page);
   await page.keyboard.press(' ');
   await expect(up).toBeVisible();
+  await selectCue(page, 'VT');
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'VT')).toContainText('ON AIR');
   release();
   await expect(cue(page, 'BED')).not.toContainText('ON AIR');
   await expect(page.getByTestId('production-note')).toHaveText('✓ Out: Opening');
   await expect(up).toBeVisible();
+  await expect(cue(page, 'VT')).toContainText('ON AIR');
 });
 
 test("Out on a folder uses each clip's own fade out; All out cuts, as it always did", async ({ page }) => {

@@ -24,6 +24,8 @@ export interface BoardPresses {
   over: (cueId: string) => void;
   /** The page of buttons turned, or Arrange opened: a finger that is down then sends nothing. */
   cancel: () => void;
+  /** A finger is down on a cue that goes to PREVIEW. */
+  picking: () => boolean;
   onPointerDown: (e: PointerEvent) => void;
   onKeyDown: (e: KeyboardEvent) => void;
   onClick: (e: MouseEvent) => void;
@@ -94,9 +96,11 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       window.setTimeout(letGo);
     };
     const lost = (e: globalThis.PointerEvent) => {
-      last.current = performance.now();
+      if (e.type !== 'pointermove') last.current = performance.now();
       if (fingers.current.delete(e.pointerId)) { presses.up(null, e.pointerId); quick.up(null, e.pointerId); }
     };
+    /** A mouse whose up was never heard, as after the menu of a right click: it is up. */
+    const moved = (e: globalThis.PointerEvent) => { if (e.pointerType === 'mouse' && e.buttons === 0) lost(e); };
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       last.current = performance.now();
@@ -128,6 +132,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
     window.addEventListener(HELD_EVENT, full);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', lost, true);
+    window.addEventListener('pointermove', moved, true);
     window.addEventListener('keydown', key, true);
     window.addEventListener('keyup', key, true);
     window.addEventListener('blur', away);
@@ -136,6 +141,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       window.removeEventListener(HELD_EVENT, full);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', lost, true);
+      window.removeEventListener('pointermove', moved, true);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('keyup', key, true);
       window.removeEventListener('blur', away);
@@ -163,6 +169,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       presses.cancel();
       quick.cancel();
     },
+    picking: quick.picking,
     onPointerDown(e) {
       if (e.button !== 0) return;
       press(e, (button, cueId) => {

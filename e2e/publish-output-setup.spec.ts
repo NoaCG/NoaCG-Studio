@@ -677,7 +677,8 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   const opensOutput=async(url:string)=>{const air=await page.context().newPage();const response=await air.goto(url);expect(response?.ok()).toBe(true);await expect(air).toHaveTitle('Output');await air.close();};
 
   // A link from NoaCG Creator opens the panel with the OBS steps unfolded, once: a reload shows the page as ever.
-  await page.goto(`${origin}/app#/production/${id}/obs`);await page.reload();
+  // It opens a page of its own. On the page open here only the hash would change, and the page takes `/obs` off it at once.
+  await page.goto('about:blank');await page.goto(`${origin}/app#/production/${id}/obs`);
   await expect(panel.getByTestId('obs-overlay-steps')).toBeVisible();
   await expect(panel.getByTestId('panel-publish')).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>location.hash)).toBe(`#/production/${id}`);

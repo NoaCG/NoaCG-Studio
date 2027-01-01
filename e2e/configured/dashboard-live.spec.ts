@@ -541,32 +541,36 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await looks(page, 'Second name', 'off');
   await page.getByTestId('space-mode').setChecked(false);
 
-  // The page turns straight to air on one computer, and a press made on the other as it is drawn sends nothing.
+  // The page turns straight to air on one computer, where one button gets its own choice, and a press made on the other as it is drawn sends nothing.
   await other.evaluate(() => {
     const at = document.querySelector('[data-testid="dashboard"]')!;
     new MutationObserver((_, seen) => {
-      if (document.querySelector('[data-testid="dashboard-press"]')) return;
+      if (document.querySelector('[data-board-button="b-Turnout"] .pvw')) return;
       seen.disconnect();
       const el = document.querySelector('[data-board-button="b-Turnout"]')!;
       el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       window.setTimeout(() => { for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 })); }, 50);
-    }).observe(at, { childList: true, subtree: true });
+    }).observe(at, { childList: true, attributes: true, subtree: true });
   });
   sent = 0;
   await page.evaluate(async (id) => {
     const m = await __noacgImport('/src/model/shows.ts');
-    m.editDashboardPages(id, (pages) => pages.map(({ press: _press, ...rest }) => rest));
+    m.editDashboardPages(id, (pages) => pages.map(({ press: _press, ...rest }) => ({ ...rest, groups: rest.groups.map((g) => ({ ...g, buttons: g.buttons.map((b) => (b.id === 'b-Seats' ? { ...b, press: 'preview' as const } : b)) })) })));
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
   }, showId);
   await expect(async () => {
     await other.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(other.getByTestId('dashboard-press')).toHaveCount(0, { timeout: 4_000 });
+    await expect(button(other, 'Turnout').locator('.pvw')).toHaveCount(0, { timeout: 4_000 });
   }).toPass({ timeout: 80_000 });
   await expect(other.getByTestId('production-note')).toContainText('just changed on another screen');
   await pause(other);
   expect(sent).toBe(0);
+  await expect(button(other, 'Seats').locator('.pvw')).toBeVisible();
+  await button(other, 'Seats').click();
+  await pause(other);
+  expect(sent, 'Seats still goes to Preview').toBe(0);
   await button(other, 'Turnout').click();
   await looks(page, 'Turnout', 'air');
   await page.getByTestId('verb-out-all').click();

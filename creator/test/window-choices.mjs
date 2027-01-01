@@ -47,11 +47,12 @@ if (pictures) fs.mkdirSync(pictures, { recursive: true });
 const MODELS = [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.1-sol', 'GPT-6.1-Sol'], ['gpt-6-astra', 'GPT-6-Astra'], ['gpt-6-luna', 'GPT-6-Luna']].map(([value, name]) => ({ value, name }));
 fs.writeFileSync(path.join(root, 'memory.json.usual'), JSON.stringify({ own: 'gpt-6.3-astra', level: 'low', models: MODELS, levels: Object.fromEntries(MODELS.map(({ value }) => [value, ['low', 'medium', 'high']])) }));
 fs.writeFileSync(path.join(root, 'signed.txt'), 'yes');
-const app = await _electron.launch({
+const start = () => _electron.launch({
   executablePath: electron,
   args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
   env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: ready, CREATOR_TWO: '1' },
 });
+let app = await start();
 const size = (width, height, zoom = 1) => app.evaluate(({ BrowserWindow }, [w, h, z]) => { const one = BrowserWindow.getAllWindows().find((all) => all.isVisible()); one.setSize(w, h); one.webContents.setZoomFactor(z); }, [width, height, zoom]);
 
 /** Three versions by two agents. The first gives up, and that is seen without the chat. */
@@ -94,6 +95,14 @@ async function lacking() {
   // Each has a title of its own, so that a cue and a production know which one is meant.
   assert.equal(new Set((await view()).graphics.map(({ title }) => title)).size, 3);
   await see('4 all three');
+  // The name that the person gives one of them stands there too, until it is undone.
+  const labels = () => window.locator('#strip .set [aria-pressed] > span').allInnerTexts();
+  await until(labels, ['Version 1', 'Version 2', 'Version 3']);
+  await window.evaluate(() => window.creator.do('rename', 'clock-version-2', 'Final strap'));
+  await until(labels, ['Version 1', 'Final strap', 'Version 3']);
+  await see('4a one has a name');
+  await window.click('#undo');
+  await until(labels, ['Version 1', 'Version 2', 'Version 3']);
 }
 
 /** The last of two agents has its limit before it begins, so its version stands with the answer of the first one. */
@@ -140,6 +149,15 @@ async function looks() {
   await window.click('#attention button:has-text("Leave it")');
   await until(() => window.isVisible('#attention'), false);
   assert.equal((await window.locator('#talk > *').last().innerText()).includes('Done'), false);
+  // Nor one that was stopped before there was any of it.
+  await window.click('#another');
+  await say('Explain in about a thousand words');
+  await until(async () => (await view()).state, 'working');
+  await window.click('#stop');
+  await window.waitForSelector('#attention:has-text("Stopped"):has-text("Nothing was made yet.") button:has-text("Try again")');
+  await see('5d stopped');
+  await window.click('#attention button:has-text("Leave it")');
+  await until(() => window.isVisible('#attention'), false);
   await window.click('#strip button:has-text("Version 1")');
 }
 
@@ -172,6 +190,14 @@ const shut = async () => { for (let i = 0; i < 3 && await window.isVisible('#who
 async function agents() {
   await window.click('#agent');
   await see('7 the agent and its models');
+  await size(1366, 720, 1.5);
+  await shut();
+  await window.click('#agent');
+  await see('7b in a low window');
+  assert.ok(await window.evaluate(() => document.getElementById('who').getBoundingClientRect().top >= 0), 'the top of the menu is out of sight');
+  await size(1600, 1000);
+  await shut();
+  await window.click('#agent');
   const model = window.locator('#who select').first();
   assert.deepEqual(await model.locator('option').allTextContents(), ['GPT-6.3-Astra (default)', 'GPT-6.2-Sol', 'GPT-6-Luna', 'Older models…']);
   await model.selectOption({ label: 'Older models…' });
@@ -220,6 +246,27 @@ async function agents() {
   await idle();
 }
 
+/** What Creator's own end cut off stands beside the picture at the next start. */
+async function cutOff() {
+  await window.click('#agent');
+  await window.click('#who label:has-text("Stand-in")');
+  await shut();
+  await say('Explain in about a thousand words');
+  await window.waitForSelector('#talk .thought, #talk .agent.thought');
+  app.process().kill('SIGKILL');
+  await app.waitForEvent('close').catch(() => {});
+  app = await start();
+  window = await app.firstWindow();
+  window.setDefaultTimeout(20_000);
+  await window.click('#list button:has-text("Evening news")');
+  await window.waitForSelector('#attention:has-text("Creator was closed before Stand-in was done")');
+  await see('11 cut off');
+  await window.click('#attention button:has-text("Go on with it")');
+  await until(async () => (await view()).entries.findLast(({ type }) => type === 'person').text, 'Go on with it.');
+  await idle();
+  assert.equal(await window.isVisible('#attention'), false);
+}
+
 try {
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
@@ -232,6 +279,7 @@ try {
   await looks();
   await bins();
   await agents();
+  await cutOff();
   assert.deepEqual(wrong, []);
   assert.ok(fs.existsSync(project));
   console.log('What was not made, the look, the bins and the agents are right.');
