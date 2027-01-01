@@ -88,6 +88,22 @@ export function renamed(rundown, from, to) {
   };
 }
 
+/** The rundown after a graphic was duplicated. The copy gets one cue, with what the first one of the original says, right
+ *  after the original's and in the same folder, and it follows the same live values. */
+export function duplicated(rundown, from, to) {
+  const at = rundown.cues.findLastIndex((cue) => titleOf(cue) === text(from));
+  const bound = Object.entries(rundown.bindings ?? {}).find(([title]) => text(title) === text(from))?.[1];
+  const next = { ...rundown, ...(bound && { bindings: { ...rundown.bindings, [to]: bound } }) };
+  if (at < 0) return next;
+  const last = labelOf(rundown.cues[at]);
+  const first = rundown.cues.find((cue) => titleOf(cue) === text(from));
+  return {
+    ...next,
+    cues: rundown.cues.toSpliced(at + 1, 0, { ...first, graphic: to, label: to }),
+    ...(rundown.folders && { folders: rundown.folders.map((one) => (one.cues?.includes(last) ? { ...one, cues: one.cues.toSpliced(one.cues.indexOf(last) + 1, 0, to) } : one)) }),
+  };
+}
+
 /** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
  *  Cues that say nothing but the name are there for each version, and one of them is enough. */
 export function replaced(rundown, original, kept) {

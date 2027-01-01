@@ -222,3 +222,16 @@ export async function handedOn(folder, name) {
     await fs.writeFile(page, marked(await fs.readFile(page, 'utf8'), mark, name));
   };
 }
+
+/** A graphic was duplicated: on air the copy behaves as the original does now. Where the set lets the original give way, the
+ *  copy takes its number in the set. Otherwise it gets a layer of its own, and the running order says what it does.
+ *  @param {object[]} graphics of `aboutLayers`, all that were there before, with the original at `at`
+ *  @param {string} title of the copy
+ *  @returns {{ mark: object | null, change: ((rundown: object | null) => object) | null }} `mark` for its page */
+export function asOriginal(graphics, at, title, rundown) {
+  const { mark, transition } = graphics[at];
+  const part = partsNow(graphics, rundown)[at];
+  if (mark && part === false && !Object.hasOwn(staysIn(rundown) ?? {}, graphics[at].title)) return { mark, change: null };
+  const change = !transition && (staysIn(rundown) || part !== true) ? (now) => stayingNow(now, graphics, title, part) : null;
+  return { mark: null, change };
+}

@@ -70,7 +70,7 @@
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
     <div class="row"><div id="state" hidden></div><span class="space"></span><div id="choice" class="row" role="group" aria-label="Choose graphics" hidden></div><button type="button" id="large" class="quiet" aria-pressed="false" aria-label="Large picture" title="Large picture"><svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5 9.5 6.5M6.5 13.5h-4v-4M2.5 13.5l4-4"/></svg></button></div>
-    <div id="strip"></div>
+    <div id="strip" role="toolbar" aria-label="Small pictures"></div>
     <div id="attention" role="group" aria-label="Needs you" hidden></div>
     <div id="stage">
     <div id="room">
@@ -91,6 +91,7 @@
 </main>
 <form id="about" popover>
   <input id="called" aria-label="Name" maxlength="80">
+  <button type="button" id="duplicate">Duplicate</button>
   <button type="button" id="upright">Make one for upright video</button>
   <button type="button" id="showfolder">Show folder</button>
   <button type="button" id="onlythis">Keep only this version</button>

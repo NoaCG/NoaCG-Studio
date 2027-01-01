@@ -19,12 +19,14 @@ import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, cuesOf, doubles, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
+import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue, writeRundown } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
 import { changedIn, colorOf, facesOf, isTypeface, nameOf, putBack, rowName, setFace, sharing, tune, tuned, usesOf } from './tune.mjs';
-import { handedOn } from './layers.mjs';
+import { aboutLayers, asOriginal, handedOn, markedAnew } from './layers.mjs';
+import { namesFor } from './backup.mjs';
+import { freeName } from './starts.mjs';
 import { nameFor, titlesApart, versionsOf } from './versions.mjs';
 import { isOne, olderOnes, suggestedOne } from './models.mjs';
 
@@ -1751,6 +1753,37 @@ export class Workbench {
       const still = (project[REMEMBERED.still] ?? []).filter((one) => one.title === title);
       if (still.length) await this.rememberFor(project.id, { [REMEMBERED.still]: [...project[REMEMBERED.still], ...still.flatMap((one) => [{ ...one, title: name }, ...one.label === title ? [{ ...one, title: name, label: name }] : []])].slice(-100) });
     });
+  }
+
+  /** A second graphic that is as this one is now, without an agent. A spreadsheet stays with the first.
+   *  @returns {Promise<string | null>} its folder */
+  async duplicate(graphic) {
+    let made = null;
+    const title = this.graphics.find((one) => one.name === graphic)?.title;
+    const { kept } = await this.step(`Duplicate ${title}`, async ({ project }) => {
+      if (graphic === '.') throw new Error('This graphic is the whole project.');
+      const from = this.#ownFolder(graphic);
+      const rundown = await readRundown(project.folder).catch(() => undefined);
+      const own = this.graphics.filter(({ elsewhere }) => !elsewhere);
+      const [name] = namesFor([title], this.graphics.map((one) => one.title), rundown);
+      const about = await aboutLayers(own.map((one) => path.join(project.folder, one.name)), own.map((one) => one.name), own.map((one) => one.title));
+      const { mark, change } = asOriginal(about, own.findIndex((one) => one.name === graphic), name, rundown);
+      made = await freeName(project.folder, name, Object.keys(project.elsewhere ?? {}));
+      const to = path.join(project.folder, made);
+      try {
+        await fs.cp(from, to, { recursive: true, verbatimSymlinks: true, filter: (file) => path.basename(file).toLowerCase() !== '.git' });
+        const entry = this.#entry(graphic);
+        await setName(to, entry, name);
+        if (mark) await writeWhole(path.join(to, entry), markedAnew(await fs.readFile(path.join(to, entry), 'utf8'), made, mark.layer));
+      } catch (error) { await fs.rm(to, { recursive: true, force: true, maxRetries: 5 }); throw error; }
+      await follow(project.folder, (now) => duplicated(now, title, name));
+      // One that cannot be read stays as it is.
+      if (change && rundown !== undefined) await writeRundown(project.folder, change(await readRundown(project.folder)));
+      if (project.ours?.includes(graphic)) await this.remember({ ours: [...project.ours, made] });
+      this.keepTyped(project.id, made, this.#typed.get(project.id)?.[graphic] ?? {});
+      return [made];
+    });
+    return kept ? made : null;
   }
 
   /** The name of a graphic from elsewhere is only Creator's. Its files stay as they are. */

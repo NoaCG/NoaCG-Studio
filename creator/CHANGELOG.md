@@ -26,7 +26,9 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like. Every version is a graphic of its own. When one was not made, its place says why, with “Try again”.
 - The picture stays large in a small window: on a laptop its fields stand beside it, and the arrows above it show the picture alone. Esc goes back.
-- Right-click a small picture to rename or remove that graphic. Notices can be closed.
+- Right-click a small picture to rename, duplicate or remove that graphic. Notices can be closed.
+- Duplicate a graphic for a second one in the same look, without an agent. It has the same words and colors, a name of its own, and a cue after the one of the first. A spreadsheet stays with the first.
+- With the keyboard, Tab goes to the graphic that is on the picture and then to the plus, and the arrow keys go along the row.
 - Click a text on the picture to change it there. It begins with the words that the picture shows, and Undo brings back what you typed before.
 - After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
 - Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back.

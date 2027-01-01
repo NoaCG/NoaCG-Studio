@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BASICS } from '../src/basics.mjs';
-import { handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markIn, staying, stayingNow } from '../src/layers.mjs';
+import { asOriginal, handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markIn, partsNow, staying, stayingNow } from '../src/layers.mjs';
 import { KITS, readBasics, readSet, write } from '../src/starts.mjs';
 
 const of = (set, layer) => ({ set, layer });
@@ -195,4 +195,19 @@ test('no take of a show lands unseen under an older full picture', () => {
   };
   assert.deepEqual(under(titles.map((_, i) => 20 + i)), ['Bracket', 'Break', 'Bracket']);
   assert.deepEqual(under(layersFrom(titles.map((title) => one(title)), { cues: [], stays: { Score: true } })), []);
+});
+
+test('a copy does on air what its original does', () => {
+  const show = [one('Name', -20), one('Title', -20), one('Corner', 30), one('List', 18), one('Own', 0), one('Wipe', 0)];
+  const copy = (title, rundown = null) => {
+    const { mark, change } = asOriginal(show, show.findIndex((each) => each.title === title), 'Copy', rundown);
+    const now = change ? change(rundown) : rundown;
+    const all = [...show, { title: 'Copy', mark, transition: title === 'Wipe' }];
+    return [partsNow(all, now).at(-1), partsNow(show, rundown)[show.findIndex((each) => each.title === title)], partsNow(all, now).slice(0, -1), partsNow(show, rundown)];
+  };
+  for (const rundown of [null, { cues: [], stays: { Own: true } }, { cues: [], stays: { Name: true, Corner: false } }]) for (const { title } of show) {
+    const [is, was, others, before] = copy(title, rundown);
+    assert.equal(is, was, title);
+    assert.deepEqual(others, before, `${title}: the others stay as they were`);
+  }
 });
