@@ -51,6 +51,7 @@ import {
   holdOverdue,
   ledgerDrift,
   ManagementApiError,
+  poolerLookup,
   plan,
   liveHold,
   livePathHeader,
@@ -1736,4 +1737,21 @@ test('a client function an ordinary file created joins the live surface with a l
   } finally {
     setLiveSurface(replaced);
   }
+});
+
+// 2027-01-01: `supabase link` could not read the pooler's address, said "Finished" all the same, and
+// the push stopped with "IPv6 is not supported". The run has to say why, and its log is public.
+test('the pooler lookup says what kind of answer came, and never the answer itself', async () => {
+  const primary = { database_type: 'PRIMARY', connection_string: 'postgres://user.secretref@host:6543/postgres' };
+  const answer = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
+  const cases = [
+    [answer(200, [{ database_type: 'READ_REPLICA' }, primary]), 'readable'],
+    [answer(200, [{ database_type: 'READ_REPLICA', connection_string: 'secretref' }]), 'NOT usable, the answer names no primary database'],
+    [answer(200, { message: 'secretref' }), 'NOT usable, the answer names no primary database'],
+    [answer(403, { message: 'secretref lacks a permission' }), 'NOT readable, HTTP 403'],
+    [answer(500, null), 'NOT readable, HTTP 500'],
+    [async () => { throw new TypeError('secretref'); }, 'NOT readable, the request failed'],
+    [async () => { throw Object.assign(new Error('secretref'), { name: 'AbortError' }); }, 'NOT readable, no answer in time'],
+  ];
+  for (const [ask, said] of cases) assert.equal(await poolerLookup('ref', 'token', ask), said);
 });
