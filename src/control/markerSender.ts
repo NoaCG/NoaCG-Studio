@@ -213,6 +213,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
     mayBeUp: (graphic: string, cue: string): boolean => !!lost.get(graphic)?.has(cue),
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],
+    /** What this page's presses out there name, the newest last; null for an Out. */
+    outOn: (graphic: string): (string | null)[] => [...(waiting.get(graphic)?.values() ?? [])],
     /** Those of them where one of the presses is a Take, also with an Out of it out behind. */
     takesOut: (): string[] => [...waiting].filter(([, presses]) => [...presses.values()].some((cue) => cue !== null)).map(([graphic]) => graphic),
   };
