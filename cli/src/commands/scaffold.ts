@@ -202,7 +202,7 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
     // ON AN SVG THE ARTWORK IS THE GRAPHIC (#768): the road is the names, never a redraw.
     out.say(
       'svg' in req
-        ? 'Next: `noacg validate ' + outDir + ' --screenshots ./shots` and look at the frames. To change what maps, rename layers in a copy of the SVG and scaffold again into a new folder; never redraw the artwork.'
+        ? 'Next: `noacg validate ' + outDir + ' --screenshots ./shots` and look at the frames. To change what maps, rename layers in a copy of the SVG and scaffold again into a new folder' + (notes.some((n) => n.includes('no text layers')) ? '.' : '; never redraw the artwork.')
         : 'Next: design it (edit the sources), then `noacg validate ' + outDir + ' --screenshots ./shots`.',
     );
     return EXIT_OK;

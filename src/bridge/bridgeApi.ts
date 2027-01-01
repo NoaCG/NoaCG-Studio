@@ -324,6 +324,10 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     );
     const template = IMPORTED_SVG.create({ ...options, designSvg });
     const empty = mapping.boxes.filter((b) => !b.layer);
+    // The importer offers `static:` text too, and no text that is hidden or unused. The words in a
+    // `choice:` are switched by its dropdown. `noacg scaffold` reads the words "no text layers" in this
+    // note to leave out its "never redraw the artwork".
+    const textless = !mapping.behaviour && imported.candidates.length === 0 && !template.fields.some((f) => f.ftype === 'dropdown');
     const notes = [
       'Imported as the studio imports a dropped SVG by default: the layer names, then the drawing itself, decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour
@@ -335,6 +339,10 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
         ? [`It may be ${mapping.looksLike.map((id) => `"${id}"`).join(' or ')}. If so, scaffold again into a new folder with --as ${mapping.looksLike[0]}.`]
         : []),
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
+      ...(textless
+        ? ['Nobody can change a word in this graphic: the SVG has no text layers. If it shows words, they are shapes or part of a picture, unless a note below says otherwise. Shapes: in a copy of the SVG, replace only those with <text> layers that say the same in the same place, and scaffold it into a new folder. A picture: rebuild the graphic from it, each text a field.']
+        : []),
+      ...imported.notices,
       ...(mapping.filled !== undefined
         ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']
         : []),

@@ -86,6 +86,7 @@ The agent is told about both with its next message.
 ## What a person brings
 
 A Photoshop file stays where it is: its layers, its finished picture and a report come into `material` as a folder.
+An Illustrator file comes as the PDF that it holds.
 Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
 agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
 table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
