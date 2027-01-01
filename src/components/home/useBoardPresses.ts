@@ -23,6 +23,8 @@ export interface BoardPresses {
   over: (cueId: string) => void;
   /** The page of buttons turned, or Arrange opened: a finger that is down then sends nothing. */
   cancel: () => void;
+  /** A finger is down on a cue that goes to PREVIEW. */
+  picking: () => boolean;
   onPointerDown: (e: PointerEvent) => void;
   onKeyDown: (e: KeyboardEvent) => void;
   onClick: (e: MouseEvent) => void;
@@ -162,6 +164,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       presses.cancel();
       quick.cancel();
     },
+    picking: quick.picking,
     onPointerDown(e) {
       if (e.button !== 0) return;
       press(e, (button, cueId) => {
