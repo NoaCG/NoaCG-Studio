@@ -76,10 +76,9 @@ export interface AirCorrections {
   /** Somebody types these values into a cue on this page, told before its draft has them. What is carried into
    *  the draft, a teammate's save or a press of this page, is not typed. */
   typedIn: (cueId: string, values: Values) => void;
-  /** Values chosen for a cue on this page, now in it, by this `choice`. */
-  chosen: (cueId: string, values: Values, choice: object) => void;
-  /** That choice was taken back: it is no edit any more, also of a field that it left as it was. */
-  unchosen: (choice: object) => void;
+  /** A row of values chosen for a cue on this page. It is one edit, also of a field that it left as it was,
+   *  until it is taken back. */
+  chosen: (cueId: string, values: Values) => void;
   /** Which text of a cue's field stands where `theirs`, a saved value that replaced `base`, is a count of
    *  another page that this page heard, after `base`. 'ours': it was typed or chosen here after that count,
    *  and nothing of another page was heard for the field since. 'theirs': nobody edited the field here
@@ -135,14 +134,26 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   const lastMet = (field: string, value: string) => (met.get(field) ?? []).map((m) => m.value).lastIndexOf(value);
   /** Per cue and field, the moment another page was last heard. */
   const heardAt = new Map<string, number>();
-  /** Per cue and field, the edits made here: when each began, every text it had, and the choice that made it. */
-  type Edit = { began: number; texts: Set<string>; last: string; when: number; open: boolean; choice?: object };
+  /** Per cue and field, the edits made here: when each began, every text it had, and the fields of the row it came
+   *  with. `gone`: that row was taken back. */
+  type Edit = { began: number; texts: Set<string>; last: string; when: number; open: boolean; row?: string[]; gone?: true };
   const edits = new Map<string, Edit[]>();
-  const editBegins = (field: string, text: string, choice?: object) => {
+  const editBegins = (field: string, text: string, row?: string[]) => {
     const list = edits.get(field) ?? [];
-    list.push({ began: (moment += 1), texts: new Set([text]), last: text, when: io.now(), open: !choice, choice });
+    list.push({ began: moment, texts: new Set([text]), last: text, when: io.now(), open: !row, row });
     if (list.length > EDITS_MAX) list.shift();
     edits.set(field, list);
+  };
+
+  /** A row is an edit while the cue holds it, or what was edited over it since: no Undo of it has to be told. */
+  const rowsTakenBack = (cueId: string) => {
+    const holds = (key: string, since: number) => {
+      const shown = io.shown(cueId, key);
+      return shown !== undefined && !!edits.get(at(cueId, key))?.some((edit) => !edit.gone && edit.began >= since && edit.texts.has(shown));
+    };
+    for (const [field, list] of edits) if (field.startsWith(at(cueId, ''))) {
+      for (const edit of list) if (edit.row && !edit.row.every((key) => holds(key, edit.began))) edit.gone = true;
+    }
   };
 
   const into = (texts: Map<string, Set<string>>, field: string, text: string) => void texts.set(field, (texts.get(field) ?? new Set<string>()).add(text));
@@ -294,6 +305,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       }
     },
     typedIn: (cueId, values) => {
+      rowsTakenBack(cueId);
       for (const [key, text] of Object.entries(values)) {
         const field = at(cueId, key), before = io.shown(cueId, key);
         if (text === before) continue;
@@ -304,14 +316,15 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
           if (edit.texts.size > PAST_MAX) edit.texts.delete([...edit.texts][0]);
           edit.last = text;
           edit.when = io.now();
-        } else editBegins(field, text);
+        } else {
+          moment += 1;
+          editBegins(field, text);
+        }
       }
     },
-    chosen: (cueId, values, choice) => {
-      for (const [key, text] of Object.entries(values)) editBegins(at(cueId, key), text, choice);
-    },
-    unchosen: (choice) => {
-      for (const [field, list] of edits) edits.set(field, list.filter((edit) => edit.choice !== choice));
+    chosen: (cueId, values) => {
+      moment += 1;
+      for (const [key, text] of Object.entries(values)) editBegins(at(cueId, key), text, Object.keys(values));
     },
     read: (cues = []) => {
       for (const { id, values } of cues) {
@@ -336,13 +349,15 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       return Math.min(mine, other) <= before ? null : mine > other ? 'ours' : 'theirs';
     },
     counted: (cueId, key, base, ours, theirs) => {
+      rowsTakenBack(cueId);
       const field = at(cueId, key);
       const list = met.get(field) ?? [];
       const count = list.map((m) => (m.count ? m.value : null)).lastIndexOf(theirs);
       if (count < 0 || count <= lastMet(field, base) || io.now() - list[count].when >= COUNT_PROOF_MS) return null;
       const made = edits.get(field) ?? [], newest = made[made.length - 1];
       // Ours as it was before is an edit only where that is what was typed or chosen last, and no Undo.
-      const mine = ours === base ? made.slice(-1).filter((edit) => edit.last === ours) : made.filter((edit) => edit.texts.has(ours));
+      const stand = made.filter((edit) => !edit.gone);
+      const mine = ours === base ? stand.slice(-1).filter((edit) => edit.last === ours) : stand.filter((edit) => edit.texts.has(ours));
       if (mine.some((edit) => edit.began > (heardAt.get(field) ?? 0))) return 'ours';
       return ours === base && !(newest && io.now() - newest.when < COUNT_PROOF_MS) ? 'theirs' : null;
     },

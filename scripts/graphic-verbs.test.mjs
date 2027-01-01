@@ -7765,7 +7765,7 @@ function listRig({ holds = [NORTH, NORTH], airs = { Strap: NORTH, Board: NORTH }
   const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values, same: ['name', 'votes'].filter((key) => !(key in values)) }));
   const sentData = (i) => r.sends[i].batches.flat().map((item) => [item.graphic, item.msg.t, item.msg.data]);
   const on = (graphic) => { const cue = now(graphic === 'Strap' ? 'c1' : 'c2'); return sel({ selectedGraphic: graphic, selectedLayerLive: true, airCue: cue, editingCue: cue, editingIsLive: true }); };
-  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, values, values); } };
+  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, values); } };
   return { ...r, cues, asked, sentData, on, choose };
 }
 
@@ -7839,7 +7839,7 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
     'chosen first': (x) => { x.choose(); counts(x, '41'); },
     'put back': (x) => { counts(x, '41'); x.choose(); counts(x, '41'); },
     'a row\'s fields in one update': (x) => { hears(x, { t: 'update', data: { name: 'North', votes: '41' } }); x.choose(); },
-    'an Undo': (x) => { counts(x, '41'); x.saved.c1 = { ...SOUTH }; x.verbs.cueChosen('c1', SOUTH); },
+    'an Undo': (x) => { counts(x, '41'); x.saved.c1 = { ...SOUTH }; x.verbs.cueChosen('c1', SOUTH, true); },
     'this page\'s own command': (x) => { x.sentHere = true; counts(x, '41'); x.choose(); },
   };
   for (const [what, steps] of Object.entries(older)) {
@@ -7859,9 +7859,9 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
       const put = choiceBack({ was: new Map([['c1', NORTH]]), wrote: new Map([['c1', same]]), aired: new Map() }, [{ id: 'c1', values: x.saved.c1, figures: new Set(['votes']) }]).get('c1');
       assert.deepEqual(put, { name: NORTH.name });
       x.saved.c1 = { ...x.saved.c1, ...put };
-      x.verbs.cueChosen('c1', put);
-      x.verbs.choiceUndone(same);
+      x.verbs.cueChosen('c1', put, true);
     }
+    x.verbs.cueTyped('c1', { name: 'Northern' });
     x.saved.c1 = { ...x.saved.c1, name: 'Northern' };
     return merged(x, counted);
   };
@@ -7874,6 +7874,15 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
   filled.verbs.cueTyped('c1', same, true);
   filled.saved.c1 = { ...same };
   assert.deepEqual(merged(filled, counted), [same, 0]);
+  filled.verbs.cueTyped('c1', { name: 'Typed' });
+  filled.saved.c1 = { ...same, name: 'Typed' };
+  assert.deepEqual(merged(filled, counted), [filled.saved.c1, 0], 'typed over the row');
+  filled.saved.c1 = { ...same };
+  assert.deepEqual(merged(filled, counted), [same, 0], 'and that undone in the rundown');
+  filled.saved.c1 = { ...NORTH };
+  filled.verbs.cueTyped('c1', { name: 'Northern' });
+  filled.saved.c1 = { ...NORTH, name: 'Northern' };
+  assert.deepEqual(merged(filled, counted), [{ ...counted, name: 'Northern' }, 0], 'the row undone there');
   const cleared = listRig();
   counts(cleared, '41');
   cleared.verbs.cueTyped('c1', { votes: '' });
@@ -8126,7 +8135,7 @@ test('a row chosen ends another page’s figure that was still held for the cue'
   for (const chosen of [true, false]) {
     const r = correctedRig();
     r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
-    if (chosen) r.verbs.cueChosen('c1', { f0: 'South' }, {});
+    if (chosen) r.verbs.cueChosen('c1', { f0: 'South' });
     r.draft.c1 = { f0: 'South' };
     const updating = r.update();
     await settle();

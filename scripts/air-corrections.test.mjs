@@ -355,10 +355,10 @@ function countRig() {
       r.at.aired = { ...r.at.aired, f0 };
     }
   };
-  const choose = (f0, choice = {}) => {
+  const choose = (f0) => {
     r.save({ f0 });
     r.edited(['f0']);
-    r.corrections.chosen('c1', { f0 }, choice);
+    r.corrections.chosen('c1', { f0 });
   };
   /** Typed by somebody, where the rig's `type` alone is a draft that moved. */
   const carry = r.type;
@@ -494,12 +494,8 @@ test('a text that is the common one is an edit too where it was typed or chosen 
   const retyped = countRig();
   retyped.count('5');
   retyped.type({ f0: '72' });
-  const [first, second] = [{}, {}];
-  retyped.choose('71', first);
-  for (let press = 0; press < 2; press += 1) retyped.choose('71', second);
-  retyped.corrections.unchosen(second);
-  assert.equal(retyped.over('71', '5'), true, 'another row with the same figure stands');
-  retyped.corrections.unchosen(first);
+  retyped.choose('71');
+  retyped.save({ f0: '72' });
   assert.equal(retyped.over('72', '5'), true, 'the edit before the choice taken back stands');
   assert.equal(retyped.over('71', '5'), false);
   const undone = countRig();
