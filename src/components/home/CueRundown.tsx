@@ -847,7 +847,7 @@ export default function CueRundown({
     if (!at) return;
     const key = at === 'end' ? 'end' : `${at.rowId}:${at.band}`;
     if (aim?.key === key) return;
-    setAim({ key, rowId: at === 'end' ? 'end' : at.rowId, plan: planDrop(show, rundown, what, at) });
+    setAim({ key, rowId: at === 'end' ? 'end' : at.rowId, plan: planDrop(show, rundown, what, at, shy.hidden) });
   };
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -859,7 +859,7 @@ export default function CueRundown({
     const carried = dragWhat.current;
     const what: Movable | null = carried && 'cueIds' in carried ? carried : cueId ? { cueId } : folderId ? { folderId } : carried;
     const at = aimAt(e) ?? (aim ? (aim.rowId === 'end' ? 'end' : null) : null);
-    const plan = what && at ? planDrop(show, rundown, what, at) : (aim?.plan ?? null);
+    const plan = what && at ? planDrop(show, rundown, what, at, shy.hidden) : (aim?.plan ?? null);
     endDrag();
     if (!what || !plan) return;
     if (plan.refused) {
