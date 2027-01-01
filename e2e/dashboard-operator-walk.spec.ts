@@ -1238,8 +1238,12 @@ test('an election night: a district chosen from a list changes nothing on air un
   await expect(asks, 'a yes is for the whole list').toHaveCount(0);
 
   // The next district, graphic by graphic: no question. Then apart again, by SPACE, answered in the line.
-  await cue('Turnout').click();
-  await cue('District').click();
+  // A second click within half a second is a double click, and takes nothing off.
+  await page.waitForTimeout(800);
+  for (const label of ['Turnout', 'District']) {
+    await cue(label).click();
+    await expect(cue(label)).toHaveAttribute('data-look', 'off');
+  }
   await choose('District 2403');
   // A button that has just turned back to Take takes nothing.
   await page.waitForTimeout(800);
