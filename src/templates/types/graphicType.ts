@@ -26,6 +26,7 @@ import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import type { TemplatePart } from '../../model/structure';
 import type { StyleTag } from '../../model/fonts';
+import { figureText } from '../../model/fieldModel';
 import { fieldPlanOf } from '../../model/wizard';
 import type {
   AnimPresetId,
@@ -792,7 +793,7 @@ function legalFieldValue(field: TypeField, raw: unknown): string | undefined {
       return match?.value;
     }
     case 'number':
-      return Number.isFinite(Number(value)) && value !== '' ? String(Number(value)) : undefined;
+      return Number.isFinite(Number(value)) && value !== '' ? figureText({}, value) : undefined;
     case 'toggle': {
       if (/^(true|yes|on|1)$/i.test(value)) return 'true';
       if (/^(false|no|off|0)$/i.test(value)) return 'false';

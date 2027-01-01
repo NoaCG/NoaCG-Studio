@@ -68,7 +68,8 @@ const isList = (press: BoundPress): press is { path: string; add: string } | { p
  *  `retypeLeaf`'s types. A list press answers null when the lines do not change (it writes nothing)
  *  and 'not a list' when the leaf holds something other than plain values. */
 function pressWrite(tree: JsonObject, press: BoundPress): TreeWrite | null | 'not a list' {
-  if ('by' in press) return { path: press.path, text: adjustedValue(getPath(tree, press.path) as string | number | null | undefined, press.by, press.min), verb: 'adjust' };
+  // Counted as the database counts (0180), which writes 13.5 for 12.50 and 1: unlike `adjustedValue`, no zero stays at the end (#5378).
+  if ('by' in press) return { path: press.path, text: String(Number(adjustedValue(getPath(tree, press.path) as string | number | null | undefined, press.by, press.min))), verb: 'adjust' };
   if ('text' in press) return { path: press.path, text: press.text, verb: 'set' };
   const leaf = getPath(tree, press.path);
   const lines = leaf === undefined || leaf === null || (Array.isArray(leaf) && leaf.length === 0) ? '' : formatValue(leaf);

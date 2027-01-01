@@ -1379,12 +1379,14 @@ function adjustedValue(current, delta, min) {
     const part = found && (found[2] || found[3]) || "";
     const power = Number(found && found[4] || 0);
     const sized = /\d/.test(whole + part) ? (/\d/.test(whole) ? whole : whole + "0") + "." + (part || "0") + "e" + power : "0";
-    return { figure: Number(sized), places: Math.max(0, part.length - power) };
+    return { figure: Number(sized), places: Math.max(0, part.length - power), two: part.length === 2 && !(found && found[4]) };
   };
   const from = read(current === null || current === void 0 ? "" : String(current));
   const by = read(String(delta));
-  if (delta < 0 && typeof min === "number" && from.figure + delta < min) return String(Math.min(from.figure, min));
-  return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
+  const sum = Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places))));
+  const figure = delta < 0 && typeof min === "number" && from.figure + delta < min ? Math.min(from.figure, min) : sum;
+  const shown = figure.toFixed(2);
+  return typeof current === "string" && from.two && Number(shown) === figure ? shown : String(figure);
 }
 var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
 
@@ -1471,6 +1473,7 @@ function endsCard(main, cur, event) {
   });
 }
 function turnedNote(name, now) {
+  if (now === "pressed") return `${name} had just been pressed on the dashboard, so this press did nothing. Press again if you mean it.`;
   if (now === "moved") return `The selection had just moved to ${name} by itself, so that press did nothing. Press again to use it.`;
   if (now === "on") return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   if (now === "off") return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;

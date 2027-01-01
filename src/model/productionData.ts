@@ -569,9 +569,15 @@ export function parseLiteral(text: string): JsonValue {
  */
 export function reparseLeaf(previous: JsonValue | undefined, text: string): JsonValue {
   if (Array.isArray(previous) && isLeafValue(previous)) {
-    return text === '' ? [] : text.split('\n').map((line) => parseLiteral(line));
+    return text === '' ? [] : text.split('\n').map((line, i) => reparseScalar(previous[i] ?? previous[0], line));
   }
-  return parseLiteral(text);
+  return reparseScalar(previous, text);
+}
+
+/** A text that was "19.30" and is now "22.30" stays text: as a number it would air 22.3 (#5378). */
+function reparseScalar(previous: JsonValue | undefined, text: string): JsonValue {
+  const value = parseLiteral(text);
+  return typeof previous === 'string' && typeof value === 'number' && String(value) !== text.trim() ? text.trim() : value;
 }
 
 /** Parse a whole tree from the raw JSON view. Anything that is not an object is refused. */

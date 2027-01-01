@@ -415,6 +415,15 @@ export function looksNumeric(sample: string): boolean {
   return /^[-+]?\d+([.,]\d+)?$/.test(sample.trim());
 }
 
+/** Is this layer a time of day written with a dot, "19.30"? Only its name can say so (#5378): 12.50
+ *  is just as likely a price. "Start" counts alone, so a start number is none, nor is a time out. */
+export function dottedTime(sample: string, name: string): boolean {
+  if (!/^([01]?\d|2[0-4])\.[0-5]\d$/.test(sample.trim())) return false;
+  const words = name.replace(/(\p{Ll})(?=\p{Lu})/gu, '$1 ').toLowerCase().match(/\p{L}+/gu) ?? [];
+  if (words.length === 1 && words[0] === 'start') return true;
+  return words.some((word, i) => /^(time|clock|klo|kello|aika)$/.test(word) && !/^outs?$/.test(words[i + 1] ?? ''));
+}
+
 /** Does this sample look like a clock readout — M:SS or H:MM:SS ("10:00", "1:05:00")?
  *  Such a layer can be bound as a countdown; the mapping step offers the choice. */
 export function looksClock(sample: string): boolean {
@@ -1985,7 +1994,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
       marked,
       drawing,
       namedByGroup: fromGroup,
-      numeric: looksNumeric(sample),
+      numeric: looksNumeric(sample) && !dottedTime(sample, label),
       clock: looksClock(sample),
       ...placeOf(el),
     };

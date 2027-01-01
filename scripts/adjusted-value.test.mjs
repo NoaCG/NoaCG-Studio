@@ -51,9 +51,13 @@ const TABLE = [
   ['2.5', 1, '3.5'], ['7.5', -1, '6.5'], ['0.5', -1, '-0.5'], ['-0.5', 1, '0.5'], ['-2.5', 1, '-1.5'], ['.5', 1, '1.5'], [2.5, 1, '3.5'],
   ['2.5', 0.5, '3'], ['2', 0.5, '2.5'],
   // Decimals, with no noise.
-  ['0.1', 0.2, '0.3'], ['1.1', 2.2, '3.3'], ['0.3', -0.1, '0.2'], ['9.95', 0.05, '10'], ['1.005', 1, '2.005'],
+  ['0.1', 0.2, '0.3'], ['1.1', 2.2, '3.3'], ['0.3', -0.1, '0.2'], ['9.95', 0.05, '10.00'], ['1.005', 1, '2.005'],
   // A decimal comma is read, and answered with a point: a number box and a ranking read no comma.
   ['2,5', 1, '3.5'], ['7,25', -1, '6.25'], ['2,5', 0.5, '3'],
+  // Written with two decimals, it keeps two (#5378): a price, a result, a time with a dot. No other does.
+  ['12.50', 1, '13.50'], ['13.00', -1, '12.00'], ['12.75', 0.25, '13.00'], ['2.50', 0.5, '3.00'], ['22.30', 1, '23.30'], ['0.50', -0.5, '0.00'],
+  ['-0.50', 1, '0.50'], ['7,50', 1, '8.50'], ['12.50 EUR', 1, '13.50'], ['12.50', 0.125, '12.625'], ['12.5', 0.25, '12.75'],
+  [12.75, 0.25, '13'], ['3.0', 1, '4'], ['1.250', 1, '2.25'], ['1.50e1', 1, '16'], ['1.5e-1', 0.85, '1'],
   // What a number box takes: an exponent, on the figure and on the step.
   ['1e3', 1, '1001'], ['1.5e-1', 0.1, '0.25'], ['0', 1e-7, '1e-7'],
   // Whole numbers, and what never was a number, as before.
@@ -70,7 +74,7 @@ for (const [name, sum] of builds) {
 // A lowering press stops at the graphic's own `min` (#4083), and raises nothing.
 const FLOOR = [
   ['0', -1, 0, '0'], ['1', -1, 0, '0'], ['0.5', -1, 0, '0'], ['1.5', -1, 0, '0.5'], ['5', -3, 3, '3'], ['', -1, 0, '0'],
-  ['-3', -1, 0, '-3'], ['-3', 1, 0, '-2'], ['0', 1, 0, '1'], ['0', -1, undefined, '-1'], ['-1', -1, -2, '-2'], ['-2', -1, -2, '-2'],
+  ['0.50', -1, 0, '0.00'], ['0.50', -1, 0.125, '0.125'], ['12.50', -5, 10, '10.00'], ['-3', -1, 0, '-3'], ['-3', 1, 0, '-2'], ['0', 1, 0, '1'], ['0', -1, undefined, '-1'], ['-1', -1, -2, '-2'], ['-2', -1, -2, '-2'],
 ];
 for (const [name, sum] of builds) {
   test(`${name} stops a lowering press at the lowest figure declared`, () => {
@@ -92,6 +96,10 @@ test('presses add up: ten of 0.1 make 1, and as many back make 0', () => {
 
 test('a press on shared data keeps the half point and the type of the value', () => {
   assert.deepEqual(foldPresses({ a: 2.5, b: '2.5', c: '2,5' }, ['a', 'b', 'c'].map((path) => ({ path, by: 1 }))), { a: 3.5, b: '3.5', c: '3.5' });
+});
+
+test('a press on shared data is counted as the database counts it, with no zero at the end', () => {
+  assert.deepEqual(foldPresses({ a: '12.50', b: 12.5 }, ['a', 'b'].map((path) => ({ path, by: 1 }))), { a: '13.5', b: 13.5 });
 });
 
 test('no surface has a sum of its own', () => {

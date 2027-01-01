@@ -1032,7 +1032,10 @@ GRAPHICS.forEach(function (g) {
       function bump(dir) {
         if (holds(function () { bump(dir); })) return;
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
-        input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
+        // 12.50 stays two decimals, at the field's own limit too.
+        var next = adjustedValue(state[c.key], dir * s, c.pressMin);
+        var kept = clamp(c, Number(next));
+        input.value = kept === Number(next) ? next : /\\.\\d\\d$/.test(next) && Number(kept.toFixed(2)) === kept ? kept.toFixed(2) : String(kept);
         delete waiting[c.key];
         keepWaiting();
         onChange(c.key, input.value);

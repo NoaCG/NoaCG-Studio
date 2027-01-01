@@ -82,8 +82,15 @@ export interface FieldDescriptor {
 /** How a list of our own designs parts a line (control/listShapes.ts `listLines`). */
 export type ListReading = 'first' | 'last' | 'spaced' | 'fixture' | 'second';
 
+/** A figure as its field holds it in text: inside the bounds, and with two decimals where it was
+ *  written with two ("12.50"), the rule a press follows (control/adjustedValue.ts). */
+export function figureText(d: Pick<FieldDescriptor, 'min' | 'max'>, text: string): string {
+  const n = clampToField(d, Number(text));
+  return /\.\d\d$/.test(text.trim()) && Number(n.toFixed(2)) === n ? n.toFixed(2) : String(n);
+}
+
 /** Clamp a number to a descriptor's advisory bounds. */
-export function clampToField(d: FieldDescriptor, n: number): number {
+export function clampToField(d: Pick<FieldDescriptor, 'min' | 'max'>, n: number): number {
   let v = n;
   if (d.min != null) v = Math.max(d.min, v);
   if (d.max != null) v = Math.min(d.max, v);

@@ -1996,6 +1996,7 @@ export default function CueEditor({
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
         onChange={(v) => typeValue(d.key, String(v), !!columns)}
+        asText
         onEmpty={() => editDraft({ values: { [d.key]: '' } })}
         setsClock={setsClock(d.key)}
         order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
@@ -2365,6 +2366,7 @@ export default function CueEditor({
                 descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
                 value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
                 onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
+                asText
                 onEmpty={() => editDraft({ values: { [d.key]: '' } })}
                 testIdPrefix="cue-field"
               />
