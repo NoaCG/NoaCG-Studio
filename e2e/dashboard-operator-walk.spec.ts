@@ -1431,7 +1431,7 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
       { id: 'first', name: 'Show', press: 'preview', groups: [group('g1', 'Next', cues), group('g2', 'Air', ['take', 'update', 'next', 'out', 'retake', 'all-out'].map(verb))] },
       { id: 'p2', name: 'Quick', groups: [group('g3', 'At once', [{ ...of('Turnout'), id: 'b2-turnout' }, { ...verb('out'), id: 'v2-out' }])] },
       // Each button for itself, and two of one cue that differ.
-      { id: 'p3', name: 'Both', groups: [group('g4', 'Both', [{ ...of('Name'), id: 'b3-name', press: 'preview' }, { ...of('Name'), id: 'b3-name-air' }, { ...of('Turnout'), id: 'b3-turnout' }])] },
+      { id: 'p3', name: 'Both', groups: [group('g4', 'Both', [{ ...of('Name'), id: 'b3-name', press: 'preview' }, { ...of('Name'), id: 'b3-name-air' }, { ...of('Turnout'), id: 'b3-turnout' }, { ...of('OSC cue'), id: 'b3-light' }])] },
     ] as never);
     await commitDurableWrites();
     return showId;
@@ -1561,7 +1561,7 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   // ── Both kinds on one page (P1), and TAKE beside the monitors with them (P8) ──
   await page.getByTestId('dashboard-next').click();
   await page.getByTestId('dashboard-next').click();
-  await expect(marks).toHaveText(['→ PVW', '→ AIR', '→ AIR']);
+  await expect(marks).toHaveText(['→ PVW', '→ AIR', '→ AIR', '→ AIR']);
   const on = (id: string) => page.locator(`[data-board-button="${id}"]`);
   const barTake = page.getByTestId('verb-take');
   await spaceFirst.setChecked(false);
@@ -1601,6 +1601,35 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   await expect(on('b3-name')).toHaveAttribute('data-look', 'up');
   await on('b3-name-air').click();
   await expect(on('b3-name'), 'its own button takes it off').toHaveAttribute('data-look', 'off');
+  // Another button pressed in between changes nothing of that, and TAKE itself waits as SPACE does.
+  await page.waitForTimeout(900);
+  await on('b3-name').click();
+  await expect(on('b3-name')).toHaveAttribute('aria-label', 'Name, Preview, in preview');
+  await barTake.click();
+  await expect(on('b3-name')).toHaveAttribute('data-look', 'up');
+  await page.waitForTimeout(900);
+  await evaluateInPage(page, () => {
+    for (const id of ['b3-name', 'b3-light']) for (const type of ['pointerdown', 'pointerup']) {
+      const el = document.querySelector(`[data-board-button="${id}"]`)!;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+    }
+    document.querySelector<HTMLElement>('[data-testid="verb-take"]')!.click();
+  });
+  await page.waitForTimeout(900);
+  await expect(on('b3-name')).toHaveAttribute('data-look', 'up');
+  await on('b3-name-air').click();
+  await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
+  // A mouse whose up was never heard holds nothing once it moves without a button.
+  await evaluateInPage(page, () => {
+    document.querySelector('[data-board-button="b3-name"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0 }));
+  });
+  await page.waitForTimeout(900);
+  await barTake.click();
+  await expect(on('b3-name')).toHaveAttribute('data-look', 'up');
+  await on('b3-name-air').click();
+  await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
   // SPACE while a finger is on a button that goes to PREVIEW: nothing airs.
   await page.waitForTimeout(900);
   await tapAndSpace('b3-name', 'while down');

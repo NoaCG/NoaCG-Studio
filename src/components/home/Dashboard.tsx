@@ -253,12 +253,9 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     const open = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.id)));
     // The open page went, and this one stands in its place: the page kept is then still the one before.
     const instead = was.id !== null && was.id !== openId && openId !== kept;
-    for (const id of [...targets.picks.keys(), ...targets.byButton.keys()]) {
-      const turned = (targets.picks.has(id) ? was.all : was.picks).has(id);
-      if (!turned && !(instead && open.has(id))) continue;
-      changedAt.current.set(id, performance.now());
-      if (open.has(id)) cancelNow.current();
-    }
+    const turned = [...targets.picks.keys(), ...targets.byButton.keys()].filter((id) => (targets.picks.has(id) ? was.all : was.picks).has(id));
+    for (const id of instead ? [...turned, ...open] : turned) changedAt.current.set(id, performance.now());
+    if (turned.some((id) => open.has(id))) cancelNow.current();
   }, [targets, page, openId, kept]);
 
   const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(buttonKey(b))?.look === 'air'));
@@ -713,7 +710,7 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, picks
       data-offer={state.offer ?? undefined}
       data-testid="dashboard-button"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[`${asks && state.offer === 'take' && !onChoose && !picks ? 'Hold: ' : ''}${name || state.word}`, picks ? 'Preview' : state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, previewed && word !== 'In preview' ? 'in preview' : null, picks ? null : state.also].filter(Boolean).join(', ')}
+      aria-label={[`${asks && state.offer === 'take' && !onChoose && !picks ? 'Hold: ' : ''}${name || state.word}`, picks ? 'Preview' : state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, previewed ? 'in preview' : null, picks ? null : state.also].filter(Boolean).join(', ')}
       title={why ?? state.also}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >
