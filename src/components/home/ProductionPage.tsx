@@ -5634,14 +5634,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     });
     return { taken, cut };
   };
+  /** An All out ends every hold and every question of a press, whoever pressed it. */
+  const endAsks = () => {
+    setSampleAsk(null);
+    setFirstAsk(null);
+    askHold.end();
+  };
   /** Clear the screen — the one an operator reaches for under pressure, which is why it sits apart
    *  from the others, in the header, and a named verb a hardware panel can press (`all-out`). A layer
    *  this rundown does not use is never touched (control/graphicVerbs.ts `allOut`). */
   const outAll = () => {
-    // No hold and no question goes on, whoever pressed it.
-    setSampleAsk(null);
-    setFirstAsk(null);
-    askHold.end();
+    endAsks();
     if (!pageCanDispatch()) return verbs.allOut();
     const { taken, cut: takesCut } = stopTakes();
     const vmixIo = (settings: PlayoutSettings, pairing: ReturnType<ServerPlayoutStore['vmixBinding']>) => ({
@@ -6850,6 +6853,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     sampleOf: (cue) => samplesIn([cue.id])[0]?.name ?? null,
     offer: panelOffer(),
     allOutKeeps: sceneGraphicNames(show),
+    endAsks,
     movedBy: verbs.movedBy,
     verbs,
     ...(hostedSlug
