@@ -91,6 +91,8 @@ still opens. A build from before them installs the cue with its plain `values` a
 out what its own import would refuse, and names it.
 
 Cues that are not graphics (server items, OSC, HTTP and MIDI) are not carried, and the export says so.
+Nor are tables, the dashboard, linked data sources and audience questions: the export names each, and that
+"Duplicate production" keeps them (#5410).
 
 **Folders and pins (optional, additive; show-control-surfaces AC-6).** Beside the top-level
 rundown a pack may carry the folders and pins its operator needs, by cue label and folder name:
