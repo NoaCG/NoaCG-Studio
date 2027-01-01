@@ -1296,6 +1296,28 @@ test('an election night: a district chosen from a list changes nothing on air un
   await page.getByTestId('mix-yes').click();
   await air('Turnout', 'Turnout in District 2406');
   await expect(asks).toHaveCount(0);
+  // A press that goes to Preview sends nothing, so it asks nothing. The Take of what is there asks.
+  await title('Turnout in District 2407');
+  await page.getByTestId('view-dashboard').click();
+  await page.waitForTimeout(800);
+  await cue('Turnout').click();
+  await expect(cue('Turnout')).toHaveAttribute('data-look', 'off');
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }).click();
+  await page.getByTestId('dashboard-arrange').click();
+  await page.waitForTimeout(800);
+  sent = await log.count();
+  await cue('Turnout').click();
+  await expect(cue('Turnout').locator('.pvw')).toBeVisible();
+  await expect(asks).toHaveCount(0);
+  expect(await log.count()).toBe(sent);
+  await page.waitForTimeout(800);
+  await page.getByTestId('verb-take').click();
+  await expect(asks).toContainText('District has District 2403 on air, Turnout has District 2407. Take anyway?');
+  expect(await log.count()).toBe(sent);
+  await page.getByTestId('mix-yes').click();
+  await air('Turnout', 'Turnout in District 2407');
+  await expect(asks).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
