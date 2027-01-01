@@ -110,7 +110,7 @@ async function whole(file) {
   if (fault || root?.split(':').at(-1) !== 'svg') throw new Error(`${path.basename(file)} is damaged${parser.line && fault ? ` near line ${/^(\d+):/.exec(fault.message)?.[1] ?? parser.line}` : ''}, so it cannot be used. Export it again from the program that made it.`);
 }
 
-/** Copies a file into the project. @returns {Promise<{ name: string, kind: string, use?: string, guessed?: true }>} `guessed`: the person has not chosen the use */
+/** Copies a file into the project. @returns {Promise<{ name: string, kind: string, label?: string, use?: string, guessed?: true }>} `label`: its own name, where the copy has another one. `guessed`: the person has not chosen the use */
 export async function bring(project, file) {
   const kind = kindOf(file);
   if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, Photoshop and Illustrator files, typefaces, tables, documents, video, sound and NoaCG packages.`);
