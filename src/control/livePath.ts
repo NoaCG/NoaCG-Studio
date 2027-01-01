@@ -429,6 +429,10 @@ export interface LiveEntry {
   fol?: number;
   /** An operator page that hears the scene positions broadcast (migration 0171). */
   pos?: number;
+  /** A production page whose dashboard buttons follow where each says its press goes
+   *  (docs/work-specs/dashboard-pages/preview-rules.md R): 1, and a higher number once it follows
+   *  more. Absent from an older page, where every press goes straight to air. */
+  dash?: number;
 }
 
 /** What a scene link says about itself: its scene id, whether the payload it holds knows that
@@ -540,7 +544,7 @@ export function liveEntry(
   surface: string,
   roads: { log: boolean | null; cmd: boolean | null },
   stats?: LiveEntry['stats'],
-  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol' | 'pos'>,
+  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol' | 'pos' | 'dash'>,
 ): LiveEntry {
   return {
     kind,
@@ -606,6 +610,7 @@ export function readLiveEntry(meta: unknown): LiveEntry | null {
     ...(scene ? { scene } : {}),
     ...(m.fol === 1 ? { fol: 1 } : {}),
     ...(m.pos === 1 ? { pos: 1 } : {}),
+    ...(typeof m.dash === 'number' && Number.isInteger(m.dash) && m.dash > 0 ? { dash: m.dash } : {}),
   };
 }
 
