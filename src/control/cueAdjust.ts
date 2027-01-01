@@ -849,8 +849,20 @@ export function publishedAppearance(
   return !isIdentity(applied) || cues.some((c) => c.graphic === cue.graphic && c.appearance) ? IDENTITY : undefined;
 }
 
-/** The qualification a measuring frame applies (preview/measureDocument.ts `Qualify`). */
-export const MEASURE_QUALIFY = { read: readMeasurement, step: qualifyStep, gapMs: QUALIFY_GAP_MS };
+/** When a measuring frame reads once more between the two answers: words that swing stand in one
+ *  place twice, just before a turn and just after it, and never three times (#5246). Not half the
+ *  gap, which a movement that repeats every 125 ms would pass too. */
+export const QUALIFY_MIDDLE_MS = 90;
+
+/** The qualification a measuring frame applies (preview/measureDocument.ts `Qualify`). `hold` keeps
+ *  of the first answer what the middle one agrees with, so that all three must agree. */
+export const MEASURE_QUALIFY = {
+  read: readMeasurement,
+  step: qualifyStep,
+  hold: (first: Measurement, middle: Measurement) => qualify(middle, first),
+  gapMs: QUALIFY_GAP_MS,
+  middleMs: QUALIFY_MIDDLE_MS,
+};
 
 /** How many comparisons a frame that nobody waits for gets to find the words at rest. */
 export const PATIENT_TRIES = 12;

@@ -1,7 +1,7 @@
 // MEASURE A GRAPHIC IN A FRAME OF ITS OWN (docs/work-specs/playout-adjustments/spec.md, "What is
 // measured, honestly"): a composed document at its own resolution, settled with the values and
-// measured twice 250 ms apart (./settleGraphic.ts `measureGraphic`, qualified by
-// control/cueAdjust.ts `qualifyStep`), a graphic that can only play at the end of its entrance
+// measured twice 250 ms apart and once between (./settleGraphic.ts `measureGraphic`, qualified by
+// control/cueAdjust.ts `MEASURE_QUALIFY`), a graphic that can only play at the end of its entrance
 // (./walkToRest.ts). Two callers: the production page's background measurer
 // (components/home/measureCue.ts) and an output resolving a Take's preset against its own box
 // (output/placeOnOutput.ts, live-publishing W1).
@@ -11,7 +11,7 @@
 // intersect the viewport, and a design that comes to rest on its own clock would then never settle.
 // On an output, whose window is the picture, `invisible` also gives it no opacity.
 
-import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE } from './previewProtocol';
+import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE } from './previewProtocol.ts';
 
 let serial = 0;
 
@@ -22,7 +22,11 @@ export interface Qualify<M> {
   step: (first: M | null, m: M, tries: number) => { done: M | null } | { giveUp: true } | { again: M; tries: number };
   /** The same for a graphic that settled by playing, where the caller can wait longer for it. */
   played?: Qualify<M>['step'];
+  /** What of an answer still counts after one more between it and the next. */
+  hold: (first: M, middle: M) => M;
   gapMs: number;
+  /** When the one between is asked, in the gap: it adds no wait. */
+  middleMs: number;
 }
 
 export interface MeasureDocument {
@@ -66,10 +70,11 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
     /** What an impatient caller would have taken by now: the answer when the cap comes first. */
     let sofar: M | null = null;
     let asked = -1;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let between = -1;
+    let timers: ReturnType<typeof setTimeout>[] = [];
     const done = (m: M | null) => {
       clearTimeout(cap);
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
       window.removeEventListener('message', onMessage);
       iframe.remove();
       resolve(m);
@@ -83,7 +88,15 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
       if (ev.source !== iframe.contentWindow) return;
       const msg = ev.data as { type?: string; id?: number; played?: boolean } | undefined;
       if (msg && msg.type === PREVIEW_RESTYLED_TYPE && asked < 0) return settle();
-      if (!msg || msg.type !== PREVIEW_BOX_TYPE || msg.id !== asked) return;
+      if (!msg || msg.type !== PREVIEW_BOX_TYPE) return;
+      if (msg.id === between) {
+        // It only takes away from the first answer. The document answers in order, so it comes before
+        // the next one or not at all (nothing to measure), and then the two decide.
+        const middle = qualify.read(msg);
+        if (first && middle) first = qualify.hold(first, middle);
+        return;
+      }
+      if (msg.id !== asked) return;
       const m = qualify.read(msg);
       if (!m) return done(null);
       if (msg.played && qualify.played) ask = qualify.played;
@@ -94,10 +107,11 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
       if ('giveUp' in step) return done(null);
       first = step.again;
       tries = step.tries;
-      timer = setTimeout(() => {
-        asked = ++serial;
-        postPreviewCmd(iframe.contentWindow, { cmd: 'measure', id: asked });
-      }, qualify.gapMs);
+      const measure = () => {
+        postPreviewCmd(iframe.contentWindow, { cmd: 'measure', id: ++serial });
+        return serial;
+      };
+      timers = [setTimeout(() => (between = measure()), qualify.middleMs), setTimeout(() => (asked = measure()), qualify.gapMs)];
     };
     window.addEventListener('message', onMessage);
     iframe.addEventListener('load', () => {
