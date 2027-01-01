@@ -281,6 +281,26 @@ const NAMING = () => {
   };
 };
 
+/** Runs in the browser: how large a drawing is on the frame, and where the template puts it. */
+const PLACES = () => {
+  const D = window.NOACG_DRAFT;
+  const size = (width, height, resolution = { width: 1920, height: 1080 }) => {
+    const read = window.NOACG_SVG.importSvgMarkup(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><text x="10" y="50">Hello</text></svg>`);
+    const draft = { ...window.__importDraft(read), ...D.svgDraftFromImport(read, { resolution, previous: { name: '', designSvg: null } }) };
+    const { css } = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: D.svgDesignOptions(draft), resolution: { ...resolution, label: '' } });
+    const root = css.slice(css.indexOf('.imported-design {'));
+    return `${draft.designSvg.width}x${draft.designSvg.height} ${['left', 'top', 'right', 'bottom'].map((side) => new RegExp(`\\n  ${side}: ([^;]+)`).exec(root.slice(0, root.indexOf('}')))?.[1]).join(' ')}`;
+  };
+  return {
+    whole: [[1280, 720], [1920, 1080], [3840, 2160], [7680, 4320]].map((one) => size(...one)),
+    upright: [[720, 1280], [1080, 1920]].map((one) => size(...one, { width: 1080, height: 1920 })),
+    on720: size(3840, 2160, { width: 1280, height: 720 }),
+    on4K: [[1280, 720], [1920, 1080]].map((one) => size(...one, { width: 3840, height: 2160 })),
+    strap: size(940, 158),
+    across: size(1920, 100),
+  };
+};
+
 /** The wizard walk's own small files, and what each must read as. `expect` is the case's sidecar:
  *  written from the promise the retired test stated, never from this harness's output. A row is
  *  the reader's candidate t0, t1, ... as the step names them. */
@@ -517,10 +537,12 @@ const LIBRARY = new URL(import.meta.url).searchParams.has('library');
 if (!LIBRARY) {
   const started = Date.now();
   let naming = null;
+  let places = null;
   let readings = null;
   let unmeasurableOutline = null;
   const raws = await recordInPage(corpus, LADDER_VALUES, async (page) => {
     naming = await page.evaluate(NAMING);
+    places = await page.evaluate(PLACES);
     readings = {};
     for (const r of READINGS) {
       readings[r.name] = await page.evaluate(RECORD, { markup: r.markup, origin: ORIGIN, ladder: {} })
@@ -614,6 +636,17 @@ if (!LIBRARY) {
     assert.deepEqual(naming.drops, ['Quiz board', 'Quiz board', 'Final', 'Scoreboard', '']);
     const empty = { designSvg: null, svgFields: [], svgImages: [], svgOutlines: [], svgBehaviour: null, svgExtras: [], svgStretch: { on: false, shapeId: null }, svgSmallest: undefined, svgFonts: [], variantId: null, category: null };
     assert.deepEqual(naming.clears, [{ ...empty, name: '' }, { ...empty, name: 'Final' }]);
+  });
+
+  test('a drawing of the whole frame covers it at any size, a strap stands low on the left, and a wide strip stays inside', () => {
+    assert.deepEqual(places, {
+      whole: Array(4).fill('1920x1080 0 0  '),
+      upright: Array(2).fill('1080x1920 0 0  '),
+      on720: '1280x720 0 0  ',
+      on4K: Array(2).fill('3840x2160 0 0  '),
+      strap: '940x158 120px   119px',
+      across: '1920x100 calc(50% + 0px)   119px',
+    });
   });
 
   for (const { name, retired, expect } of READINGS) {

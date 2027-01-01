@@ -56,13 +56,16 @@ where each moment of the graphic is drawn as its own hidden layer.
 
 - **1920x1080, transparent background.** The safe choice. Artwork the size of the frame lands
   exactly where you drew it.
+- **Another size of the same shape**, from 1280x720 to 8K, is the whole frame too. It is scaled to
+  cover it, so everything keeps its place.
 - **A smaller artboard** (a 1040x190 lower third, say) comes in as a floating object. The wizard's
   zone picker places it. Handy when the same bug goes in different corners.
 - **Millimetres, points or inches are fine.** Inkscape defaults to millimetres, and so does most
   print software. The file is read at its real size, not at the bare number in it. A
-  338.67 x 190.5 mm page is a 1280 x 720 graphic.
+  338.67 x 190.5 mm page is 1280 x 720, so it covers the frame.
 
-Your artwork sets the size of the graphic. NoaCG never rescales your geometry behind your back.
+Apart from a drawing of the whole frame, your artwork sets the size of the graphic. NoaCG scales it only when
+it is larger than the frame.
 
 ## 3. What each layer becomes
 

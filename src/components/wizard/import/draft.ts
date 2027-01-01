@@ -1987,8 +1987,12 @@ export function svgDraftFromImport(
   // Fit-to-frame like the raster path: a larger canvas scales DOWN to the
   // frame (vector — nothing is lost); the viewBox in the markup is untouched,
   // only the design-space size the box is sized by changes.
+  // A drawing of the frame's own shape from 720p up is the whole frame, whatever its size: the
+  // empty space in it says where the graphic stands, so a smaller one scales UP to cover.
+  const least = Math.min(res.width / 1.5, res.width > res.height ? 1280 : 720);
+  const wholeFrame = result.width >= least && Math.abs((result.width * res.height) / (result.height * res.width) - 1) < 0.005;
   const fit =
-    result.width > res.width || result.height > res.height
+    wholeFrame || result.width > res.width || result.height > res.height
       ? Math.min(res.width / result.width, res.height / result.height)
       : 1;
   // The rows and the behaviour: the answers a proposal may later replace (svgDropAnswers).
@@ -1996,8 +2000,8 @@ export function svgDraftFromImport(
   const fresh: SvgDropPatch = {
     designSvg: {
       ...result,
-      width: Math.round(result.width * fit),
-      height: Math.round(result.height * fit),
+      width: wholeFrame ? res.width : Math.round(result.width * fit),
+      height: wholeFrame ? res.height : Math.round(result.height * fit),
     },
     ...answers,
     // The switches and choices the names declare outright (`show:`, `choice:`).
