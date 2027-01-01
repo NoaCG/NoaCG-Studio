@@ -474,6 +474,42 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await verb(page, 'out').click();
   await looks(other, 'Second name', 'off');
 
+  // With SPACE previews first, what is on Preview is not what is selected: taken off air by the other computer, a
+  // Take made as that is drawn does not put it back on.
+  await pause(page);
+  await page.getByTestId('space-mode').setChecked(true);
+  await button(page, 'Second name').click();
+  await verb(page, 'take').click();
+  await looks(other, 'Second name', 'air');
+  await page.getByTestId('view-rundown').click();
+  await page.getByTestId('select-cue').filter({ hasText: 'Turnout' }).first().click();
+  await page.getByTestId('view-dashboard').click();
+  await expect(verb(page, 'take')).toHaveText('TakeSecond name');
+  await looks(page, 'Second name', 'air');
+  await pause(page);
+  sent = 0;
+  await page.evaluate(() => {
+    const at = document.querySelector('[data-board-button="b-Second name"]')!;
+    new MutationObserver((_, seen) => {
+      if (at.getAttribute('data-look') !== 'off') return;
+      seen.disconnect();
+      const el = document.querySelector('[data-board-button="v-take"]')!;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+    }).observe(at, { attributes: true });
+  });
+  await button(other, 'Second name').click();
+  await verb(other, 'out').click();
+  await expect(page.getByTestId('production-note')).toContainText('The button for Second name had just changed back to Take');
+  await pause(page);
+  await looks(other, 'Second name', 'off', 1_000);
+  expect(sent, 'the Out of the other computer alone').toBe(1);
+  await verb(page, 'take').click();
+  await looks(other, 'Second name', 'air');
+  await verb(other, 'out').click();
+  await looks(page, 'Second name', 'off');
+  await page.getByTestId('space-mode').setChecked(false);
+
   // The page turns straight to air on one computer, and a press made on the other as it is drawn sends nothing.
   await other.evaluate(() => {
     const at = document.querySelector('[data-testid="dashboard"]')!;
