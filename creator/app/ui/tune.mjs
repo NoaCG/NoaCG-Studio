@@ -65,6 +65,8 @@ export function startTune(ask, show, hide, changed) {
     parts: (at) => pieces.get(names[at]) ?? [],
     replay: (half, at) => void replay(half, names[at], hide),
   });
+  // Rows that are drawn anew start at the top of the list.
+  by('rows').addEventListener('scroll', () => { scrolled = by('rows').scrollTop; });
   watch = new MutationObserver(arrange);
   watch.observe(by('rows'), { childList: true });
   window.addEventListener('pointerdown', () => { inUse = null; }, true);
@@ -135,6 +137,7 @@ let everywhere = true; // a color is changed in all graphics that have the same 
 let count = 0; // of all graphics
 let about = null; // what the rows were read from, with what is kept beside them
 let watch;
+let scrolled = 0; // how far down in the list the person is
 let hideOf;
 let inUse = null; // the control that somebody is at. Rows that are drawn anew take it away
 const more = { colors: false, sizes: false }; // what stands open
@@ -198,7 +201,6 @@ function arrange() {
   const place = by('rows');
   const all = [...place.querySelectorAll('.row:not(.tint)')];
   if (!about || !all.length) return;
-  const top = place.scrollTop;
   ways = [];
   const rowOf = new Map(all.map((row) => [row, row.querySelector('[data-key]')]).filter(([, control]) => control).map(([row, control]) => [keyOf(control), row]));
   const take = (...keys) => keys.map((key) => rowOf.get(key)).filter(Boolean);
@@ -230,7 +232,7 @@ function arrange() {
   renew();
   // This was no news about the rows.
   watch.takeRecords();
-  place.scrollTop = top;
+  place.scrollTop = scrolled;
   // What was in use is there again. A way back that was taken leaves the person at its value.
   if (!inUse || !(document.activeElement === document.body || place.contains(document.activeElement))) return;
   const find = (key) => [...place.querySelectorAll('[data-key]')].find((one) => one.dataset.key === key && !one.disabled && one.checkVisibility());
@@ -288,7 +290,7 @@ export function drawTune(view, graphic) {
   const from = `${view.project.id} ${graphic.name} ${graphic.stamp} ${view.state === 'idle'}`;
   if (from === read) return;
   const at = numberOf(graphic.name);
-  if (!read.startsWith(`${view.project.id} ${graphic.name} `)) { about = null; Object.assign(more, { colors: false, sizes: false }); rows.pick(at); }
+  if (!read.startsWith(`${view.project.id} ${graphic.name} `)) { about = null; scrolled = 0; Object.assign(more, { colors: false, sizes: false }); rows.pick(at); }
   read = from;
   void rows.refresh(false, at);
 }

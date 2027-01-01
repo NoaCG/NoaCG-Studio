@@ -39,6 +39,10 @@ export const BASICS: readonly BasicsTile[] = [
   { id: 'end', name: 'Thank you', layer: 70, more: true },
 ];
 
+/** The starter show's running order: every graphic of the set once (start-rules.md S1). */
+const STARTER = ['start', 'corner', 'title', 'name', 'names', 'topic', 'text', 'list', 'score', 'timer', 'countdown', 'ticker', 'end'];
+export const STARTER_TILES: readonly BasicsTile[] = STARTER.flatMap((id) => BASICS.find((tile) => tile.id === id) ?? []);
+
 type Pool = readonly Pick<SavedGraphic, 'id' | 'layer' | 'basics' | 'sceneCopyOf'>[];
 
 /** The show's own graphic of a tile: the first, and never an OBS scene's copy, which stays its scene's. */

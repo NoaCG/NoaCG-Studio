@@ -1,6 +1,7 @@
 // Shows a template from elsewhere as it is on the disk. It only reads. What such a template expects around it,
 // an SPX server, an OGraf player or CasparCG, is added to the answer and never to a file.
 import { createReadStream, watch } from 'node:fs';
+import { pipeline } from 'node:stream';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -125,7 +126,9 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
     }
     // It may have grown by now.
     if (!size) return void response.end();
-    createReadStream(file, part ?? { end: size - 1 }).on('error', () => response.destroy()).pipe(response);
+    // A page can go away before this or in the middle of it. The file must not stay open then: Windows lets nobody replace it.
+    if (response.destroyed) return;
+    pipeline(createReadStream(file, part ?? { end: size - 1 }), response, () => {});
   };
   const server = http.createServer((request, response) => { answer(request, response).catch(() => response.destroy()); });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });

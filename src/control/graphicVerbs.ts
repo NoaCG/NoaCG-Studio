@@ -82,7 +82,7 @@ import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
 import { SHARED_NOT_MOVED, SOURCE_FIGURE, changedNote, correctionKeptNote, correctionReplacedNote, leftOnNote, liveSelection, namedOnce, offAirNote, severalNote, unheldNote } from './liveControls.ts';
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
-import type { AiredFirst } from '../model/teamShowMerge';
+import type { AiredFirst, CountHeard } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
 import { directCue } from '../model/cueShortcuts.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
@@ -513,8 +513,12 @@ export interface GraphicVerbs {
   /** A dashboard list's Update: exactly these `texts` of these cues, in one send, while the list's other fields
    *  (`same`) still hold on air what their cue holds, also in its cues that nothing is sent of (`beside`). */
   updateTexts: (asked: readonly ListWait[], beside?: readonly ListWait[]) => Promise<PressDone>;
-  /** A row was chosen into these fields of the cue: a figure of another page still held for them ends here. */
-  cueChosen: (cueId: string, fields: readonly string[]) => void;
+  /** A row was chosen into the cue, or a choice `undone`, which wrote these values: a figure of another page
+   *  still held for their fields ends here. */
+  cueChosen: (cueId: string, values: Readonly<Record<string, string>>, undone?: boolean) => void;
+  /** Somebody types these values into the cue, told before its draft has them. `filled`: they come as one row,
+   *  a bank's or a source's, whose unchanged values are part of it. */
+  cueTyped: (cueId: string, values: Readonly<Record<string, string>>, filled?: boolean) => void;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
    *  it reached the output with no other screen's figure heard over it meanwhile
    *  (control/resultFollow.ts, #3423, #4281). `mark`: the round and its vote total;
@@ -566,6 +570,8 @@ export interface GraphicVerbs {
   /** Which of two values both sides of a save gave a cue's field is the newer by the presses on air
    *  (model/teamShowMerge.ts `AiredFirst`). */
   airedFirst: AiredFirst;
+  /** Which text stands where a saved value is a count this page heard (model/teamShowMerge.ts `CountHeard`). */
+  countHeard: CountHeard;
   /** This page changed its record other than by typing in the draft (place and size, a typed form,
    *  Undo): what changed is its own, and never held as another page has it on air. */
   cuesEdited: (before: EditedRundown, after: EditedRundown) => void;
@@ -816,6 +822,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (msg.t !== 'update' || !cue || keys.some((key) => key.startsWith('#') || votes.includes(key))) return [];
     return Object.keys(cuesOwn(graphic, cueId, page().cueView(cue).values)).some((key) => !keys.includes(key)) ? keys : [];
   };
+  /** Those of them that are one count: a number moved by an action, or by an update of that field only. Text
+   *  that was put right alone, and a row's fields sent together, are not. */
+  const countsOf = (msg: { t: string }, figures: Record<string, string>, alone: readonly string[]): readonly string[] =>
+    msg.t === 'update' && Object.keys(figures).length > 1 ? [] : alone.filter((key) => /^-?\d+([.,]\d+)?$/.test(figures[key].trim()));
   // `behind` marks this page's own Takes, Updates and Outs of a graphic as still out, all of which
   // the next live press there waits for too (`afterPress`): a press never overlaps one unless its own
   // fallback lets it go.
@@ -1014,7 +1024,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const mark = msg.t === 'update' ? readVoteMark((msg as { vote?: unknown }).vote) : null;
       if (mark) heardVote(graphic, mark);
     }
-    for (const { graphic, msg } of others) {
+    for (const item of others) {
+      const { graphic, msg } = item;
+      const own = !foreign.includes(item);
       const out = followsOut.get(graphic);
       const said = out && figuresOf(msg);
       if (said && Object.entries(out.data).some(([key, value]) => said[key] !== undefined && said[key] !== value)) out.replaced = true;
@@ -1024,14 +1036,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const { cue } = msg as { cue?: string | null };
         const parts = lastUpdates.get(graphic);
         lastUpdates.delete(graphic);
-        if (cue && cue !== airing && parts) corrections.heard(graphic, cue, cuesOwn(graphic, cue, partsOn(graphic, cue, parts)));
+        if (cue && cue !== airing && parts) corrections.heard(graphic, cue, cuesOwn(graphic, cue, partsOn(graphic, cue, parts)), [], own ? null : []);
         continue;
       }
       const parts = partsOf(msg);
       if (Object.keys(parts).length === 0 || (msg as { vote?: unknown }).vote !== undefined) continue;
       if (msg.t === 'update') lastUpdates.set(graphic, parts);
       const named = others.find((item) => item.graphic === graphic && item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
-      if (airing && (!named || named.cue === airing)) corrections.heard(graphic, airing, cuesOwn(graphic, airing, partsOn(graphic, airing, parts)), movedAlone(graphic, airing, msg, parts));
+      if (airing && (!named || named.cue === airing)) {
+        const alone = movedAlone(graphic, airing, msg, parts);
+        corrections.heard(graphic, airing, cuesOwn(graphic, airing, partsOn(graphic, airing, parts)), alone, own ? null : countsOf(msg, parts, alone));
+      }
     }
     settleDoubts(items);
     // A Take that got no answer and is heard now committed after all: its live candidate is the
@@ -2849,6 +2864,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!graphic || page().voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: ours }))) return null;
     return corrections.newer(graphic, cueId, field, base, ours, theirs);
   };
+  const countHeard: CountHeard = (cueId, field, base, ours, theirs) => {
+    const p = page();
+    const cue = p.cueById?.(cueId);
+    // The cue may be off air by now: its graphic says whether the field is its own.
+    const graphic = cue && p.graphicOf(cue);
+    if (!graphic || p.voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: theirs }))) return null;
+    return corrections.counted(cueId, field, base, ours, theirs);
+  };
   const cuesEdited: GraphicVerbs['cuesEdited'] = (before, after) => {
     for (const { id, keys } of editedParts(before, after)) corrections.edited(id, keys);
   };
@@ -2856,7 +2879,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  const cueChosen: GraphicVerbs['cueChosen'] = (cueId, fields) => corrections.edited(cueId, fields);
+  const cueChosen: GraphicVerbs['cueChosen'] = (cueId, values, undone) => {
+    corrections.edited(cueId, Object.keys(values));
+    if (!undone) corrections.chosen(cueId, values);
+  };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => (filled ? corrections.chosen(cueId, values) : corrections.typedIn(cueId, values)), followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, countHeard, cuesEdited, looksEdited };
 }
