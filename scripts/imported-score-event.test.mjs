@@ -46,7 +46,7 @@ registerHooks({
   },
 });
 
-const { eventButtons, eventLegality, isEventLegal, pressSend, adjustedValue, movedKeys, withPressMins } = await import('../src/control/controlModel.ts');
+const { eventButtons, eventLegality, isEventLegal, pressSend, adjustedValue, movedKeys, withPressMins, withTypedFigures } = await import('../src/control/controlModel.ts');
 const { parseAnimData, spliceAnimData } = await import('../src/blocks/animData.ts');
 const { ografContract } = await import('../src/control/ografContract.ts');
 const { createGraphicVerbs } = await import('../src/control/graphicVerbs.ts');
@@ -724,6 +724,20 @@ test('a -1 at the lowest figure keeps it on the wire and in the cue, by button, 
   assert.deepEqual(free.sends.map((send) => ({ ...send.batches[0][0].msg.data })), [{ f1: '0' }, { f3: '-1' }], 'the − stops, and one with no lowest figure does not');
   const shared = await less({ bound: { f1: 'match.home', f3: 'match.away' }, tree: { f1: '0', f3: '0' } });
   assert.deepEqual(shared.pressed.flat(), [{ path: 'match.home', by: -1, min: 0 }, { path: 'match.away', by: -1 }]);
+});
+
+test('a score typed on the board keeps no zero its sums would read as thousands (#5426)', () => {
+  const field = (js, defaultValue = '0', kind = 'number') => withTypedFigures([{ key: 'f1', kind, defaultValue }], js)[0].asTyped;
+  const js = runs.twoClock.js;
+  assert.deepEqual(field(js), { counted: true });
+  assert.deepEqual(field(js, '19.30'), { counted: true, time: true });
+  assert.equal(field(js, '0', 'text'), undefined);
+  // Read as anything else, or by a table this build cannot read, the figure is written as before.
+  assert.equal(field(js.replace('"kind": "number"', '"kind": "row-pick"')), undefined);
+  assert.equal(field(js.replace('var NOACG_BEHAVIOUR = {', 'var NOACG_BEHAVIOUR = {{')), undefined);
+  assert.deepEqual(field(''), {});
+  assert.deepEqual(['19.30', '00.15', '24.00'].map((v) => field('', v)), Array(3).fill({ time: true }));
+  assert.deepEqual(['9.30', '19.75', '12.5', '0', '112.50'].map((v) => field('', v)), Array(5).fill({}));
 });
 
 test('a lowest figure for a field the button does not move is no machine, and OGraf carries a good one', () => {

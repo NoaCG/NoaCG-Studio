@@ -290,6 +290,7 @@ import {
   openerOf,
   fieldDescriptors,
   withPressMins,
+  withTypedFigures,
   formatMachineState,
   isEventLegal,
   isShowing,
@@ -3928,7 +3929,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       out.set(g.name, {
         buttons,
         js: tpl.js,
-        descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
+        descriptors: withTypedFigures(withPressMins(fieldDescriptors(tpl.fields), buttons), tpl.js),
         path: continueEvents(tpl.js),
         legality: eventLegality(tpl.js),
         openers: eventOpeners(tpl.js),
@@ -5973,7 +5974,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     bridgeWatch.current?.wake();
   };
 
-  const descriptors = editorTemplate ? withListShapes(withPressMins(fieldDescriptors(editorTemplate.fields), events), editorTemplate) : [];
+  const descriptors = editorTemplate ? withListShapes(withTypedFigures(withPressMins(fieldDescriptors(editorTemplate.fields), events), editorTemplate.js), editorTemplate) : [];
   /** The edited graphic's layer, and who else is on it when two graphics share it. */
   const editedLayer = poolGraphic ? graphicLayer(poolGraphic) : 0;
   // NEWER DESIGN IN LIBRARY, AND UPDATE (live-publishing O4, designs/G1.md section 2): the copy is

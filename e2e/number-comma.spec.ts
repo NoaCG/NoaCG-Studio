@@ -1,6 +1,6 @@
 // covers: src/control/{adjustedValue,numberComma,controlPanelHtml,productionControllerHtml}.ts, src/components/fields/FieldControl.tsx, src/main.tsx
 import { test, expect, chromium, type Locator, type Page } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from './_create';
+import { addToProductionFromFinish, bootstrapGraphic, openProductionWithCurrent } from './_create';
 
 /** Type over what stands in a number box. */
 async function typeOver(box: Locator, text: string) {
@@ -204,7 +204,7 @@ test('12.50 stays two decimals typed, pressed and on air (#5378)', async ({ page
   await page.getByTestId('live-number-f2-down').click();
   await expect(figure).toHaveText('12.50');
   // Every decimal typed goes out, and comes back after a reload (#5426).
-  for (const typed of ['20.0', '58.320', '09.05', '21.10']) {
+  for (const typed of ['20.0', '58.320', '21.10']) {
     await typeOver(box, typed);
     await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f2')).toHaveText(typed);
     await page.getByTestId('verb-update').click();
@@ -222,6 +222,26 @@ test('12.50 stays two decimals typed, pressed and on air (#5378)', async ({ page
   await expect(figure).toHaveText('21.10');
   await page.reload();
   await expect(box).toHaveValue('21.10');
+});
+
+test('an imported 19.30 that is a number airs the time typed, its first zero too (#5426)', async ({ page }) => {
+  const text = (id: string, y: number, words: string) => `<text id="${id}" x="960" y="${y}" font-family="Georgia" font-size="60" fill="#fff" text-anchor="middle">${words}</text>`;
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080"><rect x="500" y="300" width="920" height="480" fill="#16363b"/>${text('Name', 560, 'Aino')}${text('Doors', 700, '19.30')}</svg>`;
+  await page.goto('/app');
+  await page.locator('[data-entry="import-graphic"]').click();
+  await page.locator('.wz-drop input[type="file"]').setInputFiles({ name: 'next-up.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(drawing) });
+  await page.getByTestId('wz-skip-to-finish').click();
+  await addToProductionFromFinish(page);
+  const box = page.getByTestId('cue-field-f1');
+  await expect(box).toHaveAttribute('type', 'number');
+  await page.getByTestId('verb-take').click();
+  const time = page.frameLocator('[data-testid="program-stage"] iframe').locator('#f1');
+  await expect(time).toHaveText('19.30');
+  for (const typed of ['21.10', '09.05', '20.00']) {
+    await typeOver(box, typed);
+    await page.getByTestId('verb-update').click();
+    await expect(time).toHaveText(typed);
+  }
 });
 
 test('a refused figure goes back to what Clear all put in the box meanwhile (#4944)', async ({ page }) => {

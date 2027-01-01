@@ -85,15 +85,29 @@ for (const [name, sum] of builds) {
   });
 }
 
-test('a number box keeps every decimal typed, and two where a limit moves the figure (#5426)', () => {
+test('a number box keeps two written decimals inside its limits', () => {
   for (const within of [figureWithin, page.figureWithin, builtPage.figureWithin]) {
     for (const [text, min, max, want] of [
       ['12.50', undefined, undefined, '12.50'], ['13.50', 0, 10, '10.00'], ['-1.50', 0, 10, '0.00'], ['12.50', 0, 10.125, '10.125'],
-      ['12.5', undefined, undefined, '12.5'], ['20.0', undefined, undefined, '20.0'], ['58.320', 0, 100, '58.320'], ['0.1234567890123456789012345', null, null, '0.1234567890123456789012345'],
-      ['11', null, 10, '10'], ['11.0', null, 10, '10'], ['20.0', null, 20, '20.0'], ['07', null, null, '7'], ['007.50', null, null, '7.50'], ['09.05', null, null, '09.05'], ['09.05', null, 8, '8.00'], ['09.5', null, null, '9.5'], ['09.75', null, null, '9.75'], ['-09.05', null, null, '-9.05'], ['.50', null, null, '0.50'], ['+1.50', null, null, '1.50'],
-      ['-0.00', null, null, '0.00'], ['-0', null, null, '0'], ['-2.0', null, null, '-2.0'], ['1e3', null, null, '1000'], ['1.50e1', null, null, '15'], ['5.', null, null, '5'], [' 2.0 ', null, null, '2.0'],
+      ['12.5', undefined, undefined, '12.5'], ['3.0', undefined, undefined, '3'], ['11', null, 10, '10'], ['1.250', null, null, '1.25'], ['07', null, null, '7'],
     ]) assert.equal(within(text, min, max), want, `${text} in ${min} to ${max}`);
   }
+});
+
+test('a figure typed in a field that airs keeps every decimal typed (#5426)', () => {
+  const [plain, counted, time] = [{}, { counted: true }, { time: true }];
+  for (const [text, typed, want, min, max] of [
+    ['20.0', plain, '20.0'], ['58.320', plain, '58.320'], ['0.1234567890123456789012345', plain, '0.1234567890123456789012345'], ['20.0', plain, '20.0', 0, 20],
+    // A limit moved it, so it was not typed.
+    ['11.0', plain, '10', 0, 10], ['13.50', plain, '10.00', 0, 10],
+    // As before: no decimals, a sign, an exponent, zeros in front.
+    ['07', plain, '7'], ['-0', plain, '0'], ['1e3', plain, '1000'], ['1.50e1', plain, '15'], ['5.', plain, '5'],
+    ['007.50', plain, '7.50'], ['07.25', plain, '7.25'], ['.50', plain, '0.50'], ['+1.50', plain, '1.50'], ['-0.00', plain, '0.00'], ['-2.0', plain, '-2.0'],
+    // A point before three decimals is a thousands mark to a design's own sums.
+    ['20.0', counted, '20.0'], ['12.50', counted, '12.50'], ['12.500', counted, '12.5'], ['3.000', counted, '3'], ['12.345', counted, '12.345'],
+    // Only a field drawn as a time keeps the zero in front.
+    ['09.05', time, '09.05'], ['09.05', plain, '9.05'], ['09.5', time, '9.5'], ['09.75', time, '9.75'], ['-09.05', time, '-9.05'], ['21.10', time, '21.10'],
+  ]) assert.equal(figureWithin(text, min, max, typed), want, `${text} typed in ${JSON.stringify(typed)}`);
 });
 
 test('a press on shared data stops there too', () => {

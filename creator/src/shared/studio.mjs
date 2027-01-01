@@ -1372,17 +1372,18 @@ var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
 // src/model/figureWithin.ts
-function figureWithin(text2, min, max) {
-  const typed2 = Number(text2);
-  let figure = typed2;
+function figureWithin(text2, min, max, typed2) {
+  const from = Number(text2);
+  let figure = from;
   if (typeof min === "number") figure = Math.max(min, figure);
   if (typeof max === "number") figure = Math.min(max, figure);
   const written = /^[+-]?(\d*)\.(\d+)$/.exec(text2.trim());
-  if (!written) return String(figure);
-  if (figure === typed2 && /^0\d\.[0-5]\d$/.test(text2.trim())) return text2.trim();
-  if (figure === typed2) return (figure < 0 ? "-" : "") + (written[1].replace(/^0+(?=\d)/, "") || "0") + "." + written[2];
-  const two = figure.toFixed(2);
-  return written[2].length === 2 && Number(two) === figure ? two : String(figure);
+  if (typed2 && written && figure === from && !(typed2.counted && written[2].length > 2)) {
+    if (typed2.time && /^0\d\.[0-5]\d$/.test(text2.trim())) return text2.trim();
+    return (figure < 0 ? "-" : "") + (written[1].replace(/^0+(?=\d)/, "") || "0") + "." + written[2];
+  }
+  const shown = figure.toFixed(2);
+  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
 }
 
 // src/control/adjustedValue.ts
