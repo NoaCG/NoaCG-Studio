@@ -1354,6 +1354,16 @@ test('one Undo brings all of it back when a removal and its way back both fail',
   assert.equal(how.error, 'This went only by half. Undo brings back what is missing.');
   await bench.undo();
   assert.deepEqual(whole(), was);
+  // Also when nothing was written yet, and what was undone before stays undone.
+  await bench.setColor({ graphic: 'reporter', selector: '#f0', color: '#FF8800' });
+  await bench.undo();
+  files.rename = async (from, to) => { if (from !== to && to.startsWith(path.join(project, 'strap'))) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); };
+  const { rm } = files;
+  files.rm = async (at, ...more) => { if (at === path.join(project, 'strap', 'css', 'template.css')) { await rm(at, ...more); throw new Error('The disk is gone'); } return rm(at, ...more); };
+  try { how = await bench.removeGraphics(['strap']); } finally { Object.assign(files, { rename, rm }); }
+  assert.equal(how.error, 'This went only by half. Undo brings back what is missing.');
+  await bench.undo();
+  assert.deepEqual(whole(), was);
 });
 
 test('a file that is saved between the two looks of a removal stays too', async () => {

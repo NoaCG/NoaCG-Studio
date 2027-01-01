@@ -342,8 +342,7 @@ export class History {
     } catch (cause) {
       // One step for all that is missing, so that one Undo brings it back.
       const steps = this.#steps;
-      if (half) this.#steps = steps.slice(0, -1);
-      this.#at = this.#steps.length - 1;
+      if (half) { this.#steps = steps.slice(0, -1); this.#at = this.#steps.length - 1; }
       half = await this.#keep(about).catch(() => null) ?? half;
       if (half && !this.#steps.some(({ at }) => at === half.at)) { this.#steps = steps; this.#at = steps.length - 1; }
       throw new Error(`${BUSY.has(cause.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ' Undo brings back what is missing.' : ''}`, { cause });
