@@ -5240,6 +5240,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAir: editingIsLive,
       fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
     });
+    if (values && practised === null && canAuthorAccount()) verbs.cueTyped(cueId, values);
     cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
     clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
@@ -7412,8 +7413,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const listFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) =>
     [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const stateOfList = (b: DashboardButton) => listState(...listFacts(b), airKnown.current, listChoices.get(b.id));
-  /** The same values into every cue of a list, in one write, drawn before anything else can be pressed. */
-  const fillCues = (values: ReadonlyMap<string, Record<string, string>>, undone?: Choice): boolean => {
+  /** The same values into every cue of a list, by this `choice` or by taking it back, in one write, drawn before
+   *  anything else can be pressed. */
+  const fillCues = (values: ReadonlyMap<string, Record<string, string>>, choice: Choice, undone = false): boolean => {
     let error: string | null = null;
     flushSync(() => {
       if (practised !== null) return values.forEach((own, cueId) => practice.pressed(cueId, own));
@@ -7426,8 +7428,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       }, true);
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
-    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, !!undone); }
-    undone?.wrote.forEach((wrote, cueId) => verbs.choiceUndone(cueId, wrote));
+    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, undone || practised !== null ? undefined : choice); }
+    if (undone) verbs.choiceUndone(choice);
     return true;
   };
   /** Why nothing can be chosen here now, said once. */
@@ -7452,8 +7454,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const before = listChoices.get(b.id);
     // The row that was chosen already, pressed twice: Undo goes on taking back what the first press did.
     const again = !!before && own.every((c) => !values.has(c.id) || (JSON.stringify(before.wrote.get(c.id)) === JSON.stringify(values.get(c.id)) && Object.entries(values.get(c.id)!).every(([key, value]) => (c.values[key] ?? '') === value)));
-    listChoices.set(b.id, again ? before : chosen);
-    if (fillCues(values)) return;
+    const choice = again ? before : chosen;
+    listChoices.set(b.id, choice);
+    if (fillCues(values, choice)) return;
     if (before) listChoices.set(b.id, before);
     else listChoices.delete(b.id);
   };
@@ -7462,7 +7465,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const choice = listChoices.get(b.id), back = choiceBack(choice, listNow.current(b)[1]);
     if (!choice || !back) return;
     listChoices.delete(b.id);
-    if (!fillCues(back, choice)) listChoices.set(b.id, choice);
+    if (!fillCues(back, choice, true)) listChoices.set(b.id, choice);
   };
   /** A press of a list's Update. Where the page cannot be sure, the first one only asks (L4). */
   const updateList = async (b: DashboardButton): Promise<PressDone> => {

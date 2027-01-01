@@ -355,13 +355,19 @@ function countRig() {
       r.at.aired = { ...r.at.aired, f0 };
     }
   };
-  const choose = (f0) => {
+  const choose = (f0, choice = {}) => {
     r.save({ f0 });
     r.edited(['f0']);
-    r.corrections.chosen('c1', { f0 });
+    r.corrections.chosen('c1', { f0 }, choice);
+  };
+  /** Typed by somebody, where the rig's `type` alone is a draft that moved. */
+  const carry = r.type;
+  const type = (values) => {
+    r.corrections.typedIn('c1', values);
+    carry(values);
   };
   const stands = (ours, theirs, base = '2') => r.corrections.counted('c1', 'f0', base, ours, theirs);
-  return { ...r, count, choose, stands, over: (...of) => stands(...of) === 'ours' };
+  return { ...r, count, choose, type, carry, stands, over: (...of) => stands(...of) === 'ours' };
 }
 
 test('an edit made over a count heard before it is the newer, until another page is heard again (#5305)', () => {
@@ -447,26 +453,27 @@ test('what proves no order: a text, an Undo, a figure from before the common one
   assert.equal(old.over('71', '5'), false);
 });
 
-test('a press of this page written into the open editor is no typing, and one made on the edit is as new as the edit (#5305)', () => {
+test('what is carried into the open editor is no typing, and a press made on the edit is as new as the edit (#5305)', () => {
   const pressed = countRig();
   pressed.type({ f1: 'Guest' });
-  pressed.take('c1', { f0: '3' }, { f0: '3' });
-  pressed.at.aired = { ...pressed.at.aired, f0: '3' };
-  pressed.count('2');
-  pressed.type({ f0: '3' });
-  assert.equal(pressed.over('3', '2', '1'), false);
+  for (const f0 of ['3', '4']) {
+    pressed.take('c1', { f0 }, { f0 });
+    pressed.at.aired = { ...pressed.at.aired, f0 };
+  }
+  pressed.count('5');
+  for (const f0 of ['3', '4']) pressed.carry({ f0 });
+  assert.equal(pressed.stands('4', '5'), null, 'two presses of this page, written late');
+  const saved = countRig();
+  saved.type({ f1: 'Guest' });
+  saved.count('5', '6');
+  saved.carry({ f0: '5' });
+  assert.equal(saved.stands('5', '6', '5'), 'theirs', 'the other page\'s save');
   const on = countRig();
   on.count('5');
   on.choose('71');
   on.retake();
   on.take('c1', { f0: '72' }, { f0: '72' });
   assert.equal(on.over('72', '5'), true);
-  const long = countRig();
-  long.take('c1', { f0: '3' }, { f0: '3' });
-  long.at.now += CORRECTION_KEPT_MS;
-  long.count('5', '6');
-  long.type({ f0: '3' });
-  assert.equal(long.over('3', '6', '5'), true, 'typed, though a press once gave the same figure');
 });
 
 test('a text that is the common one is an edit too where it was typed or chosen last (#5305)', () => {
@@ -483,8 +490,12 @@ test('a text that is the common one is an edit too where it was typed or chosen 
   const retyped = countRig();
   retyped.count('5');
   retyped.type({ f0: '72' });
-  retyped.choose('71');
-  retyped.corrections.unchosen('c1', { f0: '71' });
+  const [first, second] = [{}, {}];
+  retyped.choose('71', first);
+  for (let press = 0; press < 2; press += 1) retyped.choose('71', second);
+  retyped.corrections.unchosen(second);
+  assert.equal(retyped.over('71', '5'), true, 'another row with the same figure stands');
+  retyped.corrections.unchosen(first);
   assert.equal(retyped.over('72', '5'), true, 'the edit before the choice taken back stands');
   assert.equal(retyped.over('71', '5'), false);
   const undone = countRig();
@@ -492,6 +503,15 @@ test('a text that is the common one is an edit too where it was typed or chosen 
   for (const f0 of ['2', '25']) undone.type({ f0 });
   undone.save({ f0: '2' });
   assert.equal(undone.stands('2', '5'), null, 'an Undo');
+});
+
+test('a count decides nothing once both hold an edit made after it (#5305)', () => {
+  const r = countRig();
+  r.count('5');
+  r.choose('71');
+  assert.equal(r.over('71', '5'), true);
+  r.type({ f0: '72' });
+  assert.equal(r.stands('72', '5', '71'), null, 'put back to 5 over the 71 that both had');
 });
 
 test('a command of this page heard back is neither a count nor another page (#5305)', () => {
