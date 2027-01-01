@@ -1032,7 +1032,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Rows a reloaded page still catches up on may be older than its presses. A stop that only ends a
     // waiting folder took nothing off (T6).
     if (!bootCatchingUp(session)) for (const { graphic, msg } of foreign) if (msg.t === 'stop' && !(msg as { ends?: { idle?: boolean } }).ends?.idle) outs.heard.set(graphic, pressed());
-    for (const { graphic, msg } of foreign) if (msg.t === 'cue' && (msg as { cue?: string | null }).cue) takenElsewhere.set(graphic, (takenElsewhere.get(graphic) ?? 0) + 1);
+    if (!bootCatchingUp(session)) for (const { graphic, msg } of foreign) if (msg.t === 'cue' && (msg as { cue?: string | null }).cue) takenElsewhere.set(graphic, (takenElsewhere.get(graphic) ?? 0) + 1);
     for (const { graphic, msg } of items) {
       const mark = msg.t === 'update' ? readVoteMark((msg as { vote?: unknown }).vote) : null;
       if (mark) heardVote(graphic, mark);
@@ -2199,7 +2199,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outsAnswered = async (graphic: string): Promise<void> => {
     let timer: unknown;
     const limit = new Promise<void>((resolve) => { timer = io.setTimeout(resolve, RESEND_WINDOW_MS); });
-    await Promise.race([Promise.all(rule.outs(graphic)), limit]);
+    await Promise.race([Promise.all([...rule.outs(graphic), markers.answered(graphic)]), limit]);
     io.clearTimeout(timer);
   };
   /** One command of a press (`made`), an Out that leaves late: whether a Take pressed since has the graphic.

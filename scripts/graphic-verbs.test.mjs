@@ -8187,9 +8187,9 @@ test('a graphic’s send is out until it is answered, whatever the answer', asyn
 const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
 
 /** A folder of graphic cues, with a clip whose Out waits for the test, on the rig's real verbs. */
-function folderOver(r, { mode = 'together', clip = false, ids = ['a'], template = false, inOrder = r.verbs.inOrder } = {}) {
+function folderOver(r, { mode = 'together', clip = false, ids = ['a'], template = false, inOrder = r.verbs.inOrder, places = {} } = {}) {
   const folder = { id: 'F', name: 'Opening', mode };
-  const at = { a: 'Strap', b: 'Score', z: 'Strap' };
+  const at = { a: 'Strap', b: 'Score', z: 'Strap', ...places };
   const graphics = ids.map((id) => graphicCue(id, at[id], {}, { folderId: 'F' }));
   const vt = { id: 'vt', sourceId: 'vt', source: 'playout', label: 'vt', values: {}, folderId: 'F' };
   const item = { id: 'vt', adapter: 'casparcg', kind: template ? 'template' : 'media', name: 'VT', channel: 2, layer: 10 };
@@ -8199,6 +8199,9 @@ function folderOver(r, { mode = 'together', clip = false, ids = ['a'], template 
   const said = [];
   const outputs = { why: null };
   let owed = {};
+  // The page reads the marker it last drew, one turn of the loop behind the session.
+  let drawn = r.liveCue();
+  r.session.air.subscribe(() => setImmediate(() => { drawn = r.liveCue(); }));
   let onAir = clip ? { vt: { cueId: 'vt', slot: { adapter: 'casparcg', channel: 2, layer: 10 } } } : {};
   const { verbs } = r;
   const page = {
@@ -8212,7 +8215,7 @@ function folderOver(r, { mode = 'together', clip = false, ids = ['a'], template 
     together: { items: [item], addressOf: () => '2-10', graphicOf: (c) => (c.graphic ? { name: c.graphic, layer: c.graphic === 'Strap' ? 20 : 30 } : null), ability: () => null, blockerOf: () => null, controlBlockerOf: () => null },
     ownership: () => ({ onAir, unidentified: [] }),
     openTakes: () => [], unmarked: () => [], airsAt: () => null, owedTakes: () => owed,
-    liveCueOf: r.liveCue,
+    liveCueOf: () => drawn, liveCueNow: r.liveCue,
     setLiveCue: (fold) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: fold(parts.air.liveCue) } })),
     serverVerb: async (c, verb) => {
       if (verb !== 'out') return null;
@@ -8228,7 +8231,7 @@ function folderOver(r, { mode = 'together', clip = false, ids = ['a'], template 
   };
   const fp = createFolderPlayout(r.session, { now: () => 1000 }, () => page);
   const cueOf = (id) => cues.find((c) => c.id === id);
-  return { fp, folder, said, clipOut, outputs, cueOf, owes: (map) => { owed = map; }, take: (id) => void verbs.takeGraphic(cueOf(id), 'Take') };
+  return { fp, page, folder, said, clipOut, outputs, cueOf, owes: (map) => { owed = map; }, take: (id) => void verbs.takeGraphic(cueOf(id), 'Take') };
 }
 /** The commands that left, in order: `take` or `out` with the graphic. */
 const wentOut = (r) => r.sends.map((s) => { const items = s.batches.flat(); return `${items.some((i) => i.msg.t === 'play') ? 'take' : 'out'} ${[...new Set(items.map((i) => i.graphic))].join('+')}`; });
@@ -8767,4 +8770,90 @@ test('#5274: the Out of a Take in doubt is the folder\'s only one for that graph
     if (outs === 3) await lands(r, 2);
     await Promise.all([run, done]);
   }
+});
+
+test('#5274: a folder\'s Out waits for the Outs of a step and of a Take on the same layer too', async () => {
+  for (const answer of [fails, lands]) {
+    const r = rig({ fast: true, liveCue: { Strap: 'a' } });
+    const f = folderOver(r);
+    void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'stop' } }, { graphic: 'Strap', msg: { t: 'cue', cue: null } }]], 'Out');
+    await settle();
+    const done = f.fp.out(f.folder);
+    await settle();
+    assert.equal(r.sends.length, 1, 'it waits');
+    await answer(r, 0);
+    const outs = answer === fails ? 1 : 0;
+    assert.equal(r.sends.length - 1, outs);
+    if (outs) await lands(r, 1);
+    await done;
+    assert.equal(r.liveCue().Strap, undefined);
+  }
+});
+
+test('#5274: a stopped Take sends no Out of its own where the folder\'s Out waited and settled it', async () => {
+  for (const fast of [true, false]) for (const theirs of [false, true]) {
+    const r = rig({ fast, liveCue: { Strap: 'z' } });
+    const f = folderOver(r);
+    const run = f.fp.take(f.folder);
+    await settle();
+    const done = f.fp.out(f.folder);
+    await settle();
+    if (theirs) elsewhere(r, 'a');
+    await lands(r, 0);
+    assert.equal(r.sends.length, theirs ? 1 : 2);
+    if (!theirs) await lands(r, 1);
+    await Promise.all([run, done]);
+    assert.equal(r.sends.length, theirs ? 1 : 2);
+    assert.equal(r.liveCue().Strap, theirs ? 'a' : undefined);
+  }
+});
+
+test('#5274: the dashboard\'s folder button takes off whichever of two cues on one graphic landed', async () => {
+  const r = rig();
+  const f = folderOver(r, { ids: ['a', 'b'], places: { b: 'Strap' } });
+  f.take('a');
+  await settle();
+  f.take('b');
+  await settle();
+  const own = ['a', 'b'].map((id) => ({ cue: f.cueOf(id), send: () => r.verbs.press(f.cueOf(id), 'out', 'button') }));
+  const done = f.fp.out(f.folder, own);
+  await settle();
+  const sent = r.sends.length;
+  for (let i = 0; i < sent; i += 1) await lands(r, i);
+  await done;
+  assert.deepEqual(wentOut(r), ['take Strap', 'take Strap', 'out Strap']);
+  assert.equal(r.liveCue().Strap, undefined);
+});
+
+test('#5274: a Take replayed while a reloaded page catches up is not another screen\'s newer one', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'a' } });
+  const w = bootingWire(r);
+  await w.resolved({ Strap: 'a' });
+  const f = folderOver(r);
+  f.take('z');
+  await settle();
+  const done = f.fp.out(f.folder);
+  await settle();
+  w.hear([{ graphic: 'Strap', msg: { t: 'cue', cue: 'a', oid: 'older' } }]);
+  await fails(r, 0);
+  assert.equal(r.sends.length, 2);
+  await lands(r, 1);
+  await done;
+  w.stop();
+});
+
+test('#5274: a folder\'s Out tells the other pages that it is over where its graphic only waits', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'a' } });
+  const f = folderOver(r, { clip: true });
+  f.page.others = { graphics: ['Strap'], readLog: () => {}, sendsOf: r.verbs.sendsOf };
+  void r.verbs.outGraphic('Strap');
+  await settle();
+  const done = f.fp.out(f.folder);
+  await settle();
+  assert.equal(r.sends[1].batches.flat()[0].msg.ends?.of, 'F');
+  await lands(r, 0);
+  await lands(r, 1);
+  f.clipOut.resolve();
+  await done;
+  assert.equal(r.sends.length, 2);
 });

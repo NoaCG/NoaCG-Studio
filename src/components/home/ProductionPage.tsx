@@ -6142,6 +6142,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     judgeOut: verbs.judgeOut,
     pressed: verbs.pressed,
     takenAfter: verbs.takenAfter,
+    liveCueNow: () => session.air.get().liveCue,
     outOver: verbs.outOver,
     answered: verbs.answered,
     inOrder: verbs.inOrder,
