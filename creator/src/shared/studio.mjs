@@ -2101,7 +2101,7 @@ function xmlText(raw) {
 }
 var attrs = (text2) => {
   const out = {};
-  for (const m of text2.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2];
+  for (const m of text2.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2] ?? m[3];
   return out;
 };
 var runs = (xml2) => xmlText(
@@ -2164,7 +2164,7 @@ async function openXlsx(bytes) {
   const part = async (path) => await zip.file(path)?.async("string") ?? null;
   const workbook = await part("xl/workbook.xml");
   if (!workbook) return NOT_A_WORKBOOK;
-  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*"(1|true)"/.test(workbook);
+  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](1|true)["']/.test(workbook);
   const parts = /* @__PURE__ */ new Map();
   for (const m of (await part("xl/_rels/workbook.xml.rels") ?? "").matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);

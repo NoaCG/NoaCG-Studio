@@ -4,6 +4,7 @@ import { loadShows, type Show } from '../../model/shows';
 import { BRING_KEY, bringFor, readBringStash, type BringNote, type BringStash } from './bringOnSignIn';
 import { carryProduction, installProduction } from './bringProduction';
 import { raiseStorageAlert } from '../../store/storageAlert';
+import { storageFull } from '../../model/reserveWords';
 import { clearBringSlotFor, pendingBring, setPublishOnOpen, spendBring } from './signInBringNote';
 
 /**
@@ -70,7 +71,7 @@ export function useBroughtProduction(io: {
       if (!liveDataKept) {
         raiseStorageAlert({
           action: `Moving “${show.name}” into your account`,
-          error: 'This browser had no room for the shared data.',
+          error: storageFull('This browser had no room for the shared data.'),
           outcome: 'The production is in your account, but its shared data is back at its starting values. Check it before you publish.',
         });
       } else if (due.publish) setPublishOnOpen(show.id);
