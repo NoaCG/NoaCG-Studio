@@ -430,8 +430,8 @@ export interface LiveEntry {
   /** An operator page that hears the scene positions broadcast (migration 0171). */
   pos?: number;
   /** A production page whose dashboard buttons follow where each says its press goes
-   *  (docs/work-specs/dashboard-pages/preview-rules.md R): 1. Absent from an older page, where every
-   *  press goes straight to air. */
+   *  (docs/work-specs/dashboard-pages/preview-rules.md R): 1, and a higher number once it follows
+   *  more. Absent from an older page, where every press goes straight to air. */
   dash?: number;
 }
 
@@ -610,7 +610,7 @@ export function readLiveEntry(meta: unknown): LiveEntry | null {
     ...(scene ? { scene } : {}),
     ...(m.fol === 1 ? { fol: 1 } : {}),
     ...(m.pos === 1 ? { pos: 1 } : {}),
-    ...(m.dash === 1 ? { dash: 1 } : {}),
+    ...(typeof m.dash === 'number' && Number.isInteger(m.dash) && m.dash > 0 ? { dash: m.dash } : {}),
   };
 }
 
