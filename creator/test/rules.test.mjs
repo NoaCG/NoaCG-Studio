@@ -518,6 +518,8 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
   assert.match(write('strap/a.css:x')[1], /a hidden part of a file of this project/);
   const said = (one) => explain('Claude', decide(one, project), one, project).text;
   assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: 'strap' } }), 'Claude wants to search for files, maybe outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: 'KEY=..*', path: 'strap/.env' } }), 'Claude wants to read a file that can hold keys or passwords');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: '.claude/settings.json' } }), 'Claude wants to read a settings file of this project');
   assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: elsewhere } }), 'Claude wants to read a file outside this project');
   // Small models write a place on Windows like this. It is the same place, in the project or not.
   assert.deepEqual(['/C:/a/b.css', '\\c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a'].map((file) => withDrive(file, 'win32')), ['C:/a/b.css', 'c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a']);

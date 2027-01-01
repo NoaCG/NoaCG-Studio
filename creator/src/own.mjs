@@ -1459,7 +1459,8 @@ export class Own {
     // Studio counts by the folders where nothing is said.
     const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
     const about = broken ? [] : await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
-    if (!broken && stays !== 'other' && lieAsThere(next, about, { stays, layers }, here)) lost = lost.filter((one) => one !== OVER);
+    // What replaces what is the same only where nothing else was before.
+    if (!broken && (stays !== 'other' || !graphics.length) && lieAsThere(next, about, { stays, layers }, here)) lost = lost.filter((one) => one !== OVER);
     // One with a fault is for the person or the agent to repair, and stays as it is.
     else if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
     else if (!broken) {

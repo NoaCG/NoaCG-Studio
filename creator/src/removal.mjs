@@ -35,7 +35,7 @@ export const heldNote = (title) => `“${title}” cannot be removed now, so not
 
 /** Removes a folder, one file after the other, so that nothing goes any more after the first that stays. An empty folder
  *  that a program still looks into may stay: it is no graphic any more.
- *  @param {(at: string) => Promise<void>} still throws for a file that somebody else saved since it was kept */
+ *  @param {(name: string) => Promise<void>} still throws for a file that somebody else saved since it was kept, by its name in the folder */
 export async function removeFolder(folder, title, still) {
   const unhistoric = ({ at }) => path.relative(folder, at).split(path.sep).some((part) => NOT_OURS.has(part.toLowerCase()));
   const all = await inside(folder);
@@ -45,7 +45,7 @@ export async function removeFolder(folder, title, still) {
     if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) return void await patiently(() => fs.rm(folder, { force: true }), 15);
     for (const { at } of files) {
       await patiently(async () => {
-        try { await still(at); } catch (error) { if (await fs.lstat(at).catch(() => null)) throw new Error(heldNote(title), { cause: error }); return; }
+        try { await still(path.relative(folder, at).split(path.sep).join('/')); } catch (error) { if (await fs.lstat(at).catch(() => null)) throw new Error(heldNote(title), { cause: error }); return; }
         await fs.rm(at, { force: true });
       }, 15);
     }

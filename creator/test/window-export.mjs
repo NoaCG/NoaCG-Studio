@@ -135,6 +135,21 @@ async function zips() {
   assert.equal(Object.values(manifests.find(({ file }) => path.basename(file) === 'strap.ograf.json').schema.properties)[0].default, 'Mira Vale');
   assert.equal(fs.readFileSync(page, 'utf8'), was);
   await see('7b saved as OGraf');
+  // A page that keeps its words where Creator cannot write them: the person hears it also with the panel closed.
+  const odd = was.replace(/("field":\s*"f0"[^}]*?),\s*"value":\s*"[^"]*"/, '$1').replace(/(id="f0"[^>]*>)[^<]*/, '$1<i>Mira</i>');
+  assert.notEqual(odd, was);
+  fs.writeFileSync(page, odd);
+  await window.keyboard.press('Escape');
+  await window.waitForTimeout(1500);
+  await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Ada Moon');
+  await exportTo('ograf');
+  await window.click('#ograf');
+  await window.keyboard.press('Escape');
+  await until(() => window.innerText('#drawing span'), 'The OGraf file is without what you typed', 90);
+  await see('7c without the words');
+  await exportTo('ograf');
+  assert.match(await window.innerText('#saved'), /Saved as ograf\.zip[^]*What you typed below “Strap” is not in the file/);
+  fs.writeFileSync(page, was);
   await window.keyboard.press('Escape');
 }
 

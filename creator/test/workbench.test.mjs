@@ -1347,18 +1347,12 @@ test('one Undo brings all of it back when a removal and its way back both fail',
   await open();
   await bench.settled();
   const was = whole();
-  const { rename } = files;
-  bench.own.forget = async () => { delete bench.own.forget; files.rename = async (from, to) => { if (to.startsWith(path.join(project, 'strap'))) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); }; throw new Error('The disk is full'); };
+  const { rename, rm } = files;
   let how;
-  try { how = await bench.removeGraphics(['strap']); } finally { files.rename = rename; }
-  assert.equal(how.error, 'This went only by half. Undo brings back what is missing.');
-  await bench.undo();
-  assert.deepEqual(whole(), was);
-  // Also when nothing was written yet, and what was undone before stays undone.
+  // What was undone before stays undone.
   await bench.setColor({ graphic: 'reporter', selector: '#f0', color: '#FF8800' });
   await bench.undo();
   files.rename = async (from, to) => { if (from !== to && to.startsWith(path.join(project, 'strap'))) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); };
-  const { rm } = files;
   files.rm = async (at, ...more) => { if (at === path.join(project, 'strap', 'css', 'template.css')) { await rm(at, ...more); throw new Error('The disk is gone'); } return rm(at, ...more); };
   try { how = await bench.removeGraphics(['strap']); } finally { Object.assign(files, { rename, rm }); }
   assert.equal(how.error, 'This went only by half. Undo brings back what is missing.');
@@ -1382,30 +1376,45 @@ test('a file that is saved between the two looks of a removal stays too', async 
 
 test('keeping the original takes back nothing that somebody saved in it when it fails', async () => {
   await open();
-  fs.cpSync(path.join(project, 'strap'), path.join(project, 'strap-version-2'), { recursive: true });
+  for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
   await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
   await bench.settled();
   const css = path.join(project, 'strap', 'css', 'template.css');
-  bench.own.forget = async () => { delete bench.own.forget; fs.writeFileSync(css, 'mine'); throw new Error('The disk is full'); };
-  assert.equal(await bench.keepVersion('strap'), 'strap');
-  assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap', 'strap-version-2']]);
+  const back = hold(path.join(project, 'strap-version-3', 'index.html'), { asks: false });
+  fs.writeFileSync(css, 'mine');
+  try { assert.equal(await bench.keepVersion('strap'), 'strap'); } finally { back(); }
+  assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap', 'strap-version-2', 'strap-version-3']]);
 });
 
-test('what was written before a removal failed can be done again, and the project is as before', async () => {
+test('a fault after all is removed leaves one step, and Undo takes it back with nothing lost', async () => {
   await open();
   fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
   await bench.settled();
   await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
   const was = whole();
-  const full = (meanwhile = () => {}) => { bench.own.forget = async () => { delete bench.own.forget; meanwhile(); throw new Error('The disk is full'); }; };
-  full();
-  assert.equal((await bench.removeGraphics(['strap'])).error, 'The disk is full');
-  assert.deepEqual([whole(), names()], [was, ['reporter', 'strap']]);
-  assert.equal((await bench.view()).redo, 'Remove strap, not finished');
-  // What somebody else saved meanwhile stays as it is.
-  full(() => fs.writeFileSync(path.join(project, 'reporter', 'index.html'), 'mine'));
-  await bench.removeGraphics(['strap']);
-  assert.deepEqual(whole(), { ...was, [path.join('reporter', 'index.html')]: 'mine' });
+  bench.own.forget = async () => { delete bench.own.forget; fs.writeFileSync(path.join(project, 'reporter', 'index.html'), 'mine'); throw new Error('The disk is full'); };
+  assert.equal((await bench.removeGraphics(['strap'])).error, 'This went only by half. Undo brings back what is missing.');
+  assert.deepEqual([names(), fs.readFileSync(path.join(project, 'reporter', 'index.html'), 'utf8'), (await bench.view()).undo], [['reporter'], 'mine', 'Remove strap, not finished']);
+  await bench.undo();
+  assert.deepEqual([whole(), (await bench.view()).redo], [was, 'Remove strap, not finished']);
+});
+
+test('graphics go also through a link to the project, and when two of their files are one on the disk', async (t) => {
+  const id = await open();
+  fs.cpSync(path.join(project, 'strap'), path.join(project, 'clock'), { recursive: true });
+  const css = ['strap', 'clock'].map((name) => path.join(project, name, 'css', 'template.css'));
+  fs.rmSync(css[1]);
+  fs.linkSync(...css);
+  await bench.settled();
+  await bench.close();
+  const moved = `${project} moved`;
+  fs.renameSync(project, moved);
+  fs.symlinkSync(moved, project, 'junction');
+  t.after(() => fs.rmSync(project, { force: true }));
+  await bench.open(id);
+  await bench.settled();
+  assert.equal((await bench.removeGraphics(['strap', 'clock'])).error, undefined);
+  assert.deepEqual(names(), ['reporter']);
 });
 
 test('one version is kept only when all the others can go', async () => {

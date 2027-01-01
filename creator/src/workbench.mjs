@@ -15,7 +15,7 @@ import { knownIn, outAgain } from './elsewhere.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { House } from './house.mjs';
-import { FOLDER, LINKS } from './material.mjs';
+import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
@@ -1845,8 +1845,8 @@ export class Workbench {
       try {
         const { step } = await history.turn({ whole: all, label: all.length > 1 ? `Remove ${all.length} graphics` : `Remove ${said[0]}`, by: 'person' }, async ({ still, writes }) => {
           // The files first: only they can be held by another program.
-          for (const [i, folder] of folders.entries()) await removeFolder(folder, said[i], still);
-          writes([RUNDOWN, `${FOLDER}/${LINKS}`]);
+          for (const [i, folder] of folders.entries()) await removeFolder(folder, said[i], (name) => still(`${all[i]}/${name}`));
+          writes();
           for (const name of all) await this.own.forget(project.folder, name);
           await follow(project.folder, (rundown) => besides(rundown, titles));
         });
@@ -1890,14 +1890,14 @@ export class Workbench {
       await this.#refuseHeld(graphic === base ? all.filter((name) => name !== graphic) : all);
       // Their previews hold the folders open.
       await this.#letGo(open, all);
-      const remove = (name, still) => removeFolder(path.join(project.folder, name), called.get(name) ?? name, still);
+      const remove = (name, still) => removeFolder(path.join(project.folder, name), called.get(name) ?? name, (file) => still(`${name}/${file}`));
       const was = this.project.sheets;
       try {
         const keepLayer = await handedOn(path.join(project.folder, base), base);
         const { step } = await history.turn({ whole: all, label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async ({ still, writes }) => {
           const others = all.filter((name) => name !== graphic);
           for (const name of others) await remove(name, still);
-          writes([RUNDOWN, `${FOLDER}/${LINKS}`, ...(graphic === base ? [] : [base])]);
+          writes();
           for (const name of others) await this.own.forget(project.folder, name);
           await follow(project.folder, (rundown) => {
             let now = besides(rundown, titles.filter((one) => one !== original && one !== plain));

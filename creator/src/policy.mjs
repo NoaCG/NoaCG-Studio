@@ -183,10 +183,9 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
   const paths = pathsOf(call);
-  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: paths.some((file) => placeInProject(project, file) === null) ? 'outside the project' : SEARCHES };
-  if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
   if (what === 'read' && paths.some((file) => SECRET.test(file))) return { allow: false, what, why: SECRETS };
-  return paths.every((file) => insideProject(project, file) || (what === 'read' && shown && path.resolve(project, file) === shown))
-    ? { allow: true, what, why: 'inside the project' }
-    : { allow: false, what, why: lieInside(project, paths.filter((file) => !insideProject(project, file))) ?? 'outside the project' };
+  const asked = paths.filter((file) => !insideProject(project, file) && !(what === 'read' && shown && path.resolve(project, file) === shown));
+  if (asked.length) return { allow: false, what, why: lieInside(project, asked) ?? 'outside the project' };
+  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: SEARCHES };
+  return paths.length ? { allow: true, what, why: 'inside the project' } : { allow: false, what, why: 'it does not say which file' };
 }

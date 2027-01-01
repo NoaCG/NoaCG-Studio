@@ -2236,6 +2236,18 @@ test('a whole set comes back from a backup on its own layers, and each page says
   assert.match(fs.readFileSync(path.join(project, 'corner-2', 'index.html'), 'utf8'), /<title>corner 2<\/title>/);
 });
 
+test('two layers that graphics of a set share come back from its backup without a word', async () => {
+  const of = (name, layer) => ({ name, css: 'a{}', js: '1', layer, html: marked(PAGE.replace('<head>', `<head><title>${name}</title>`), { set: 'basics', layer, shared: true }, name) });
+  const graphics = [of('name', 20), of('title', 20), of('logo', 25), of('clock', 25)];
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.deepEqual([await readRundown(project), (await bench.view()).notice ?? null], [null, null]);
+  // Beside others that were there it is said.
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.match((await bench.view()).notice, /Not taken from the file: .*replace each other/);
+});
+
 test('a graphic from a backup stays up where the project names those that do, also when its layer is the same', async () => {
   for (const name of ['bug', 'strap']) await bench.own.add([backup(`${name}.json`, { graphics: [{ name, html: TITLED.replace(/<title>[^<]*/, `<title>${name}`), css: 'a{}', js: '1' }] })]);
   await bench.settled();
