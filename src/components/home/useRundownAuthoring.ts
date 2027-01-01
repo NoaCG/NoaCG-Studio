@@ -235,6 +235,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       setNote(refused);
       return;
     }
+    setNote(null);
+    const held = () => loadShows().find((s) => s.id === show.id)?.graphics.find((g) => g.name === template.name)?.template.assets.length ?? 0;
+    const had = held();
     // One write, so one Undo takes the pictures back whole.
     const saved = await writeNow(() => {
       let next: { shows: Show[]; error: string | null } = addGraphicToShow(show.id, template, { into });
@@ -257,7 +260,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         })), into);
       }
       return next;
-    }, 'Add pictures', 'The pictures were not all added');
+    }, 'Add pictures', () => (held() > had ? 'The pictures were added, but not all of their cues were saved' : 'The pictures were not added'));
     if (!saved) return;
     const skipped = files.length - chosen.length;
     setNote(
@@ -326,7 +329,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
    * which then ends. Waiting could lose it: the operator may leave, or a teammate's change may come first.
    * True once this browser holds it. `undoable: false`: it also changes what Undo does not bring back.
    */
-  const writeNow = async (mutation: () => { shows: Show[]; error: string | null }, label: string, failed: string, undoable = true): Promise<boolean> => {
+  const writeNow = async (mutation: () => { shows: Show[]; error: string | null }, label: string, failed: string | (() => string), undoable = true): Promise<boolean> => {
     let flushed = true;
     if (undoable && (!show.teamId || (history.idle() && !typingOwed()))) {
       const at = Date.now();
@@ -346,7 +349,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     setOwnShows(shows);
     const failure = error ?? await kept;
     // What was typed and not saved has its own note, which stays.
-    if (draftOwner.current === show.id && (failure || flushed)) setRundownNote(failure && !error ? `${failed}: ${failure}` : failure);
+    if (draftOwner.current === show.id && (failure || flushed)) setRundownNote(failure && !error ? `${typeof failed === 'string' ? failed : failed()}: ${failure}` : failure);
     return !failure;
   };
 

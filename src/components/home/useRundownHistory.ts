@@ -14,6 +14,8 @@ import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWho
 type WriteResult = Pick<EditAnswer, 'shows' | 'error' | 'edited'> & { refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
 type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean; at: number; emptied?: number };
+/** What a write that failed is called, asked once it is known what of it stayed. */
+type Failed = string | (() => string);
 type Typing = {
   cueId: string;
   text: string | null;
@@ -291,7 +293,7 @@ export function useRundownHistory(
     if (result === 'too-large') callbacks.current.note('This edit is too large to undo. Undo history was cleared.');
     changed();
   }
-  const perform = async (write: (options?: CueDraftWriteOptions) => WriteResult, label: string, held?: Group, failed = label, save?: DraftSave, at = Date.now(), stored?: () => void): Promise<boolean> => {
+  const perform = async (write: (options?: CueDraftWriteOptions) => WriteResult, label: string, held?: Group, failed: Failed = label, save?: DraftSave, at = Date.now(), stored?: () => void): Promise<boolean> => {
     const draft = save?.typing ?? null;
     const current = fresh(); if (!current) return false;
     let before = rundownSlice(current);
@@ -423,7 +425,7 @@ export function useRundownHistory(
         return false;
       }
       refusals.current += 1;
-      callbacks.current.note(result.refused ?? `${failed}: ${error}`); return false;
+      callbacks.current.note(result.refused ?? `${typeof failed === 'string' ? failed : failed()}: ${error}`); return false;
     }
     if (!intended || !accepted || !acceptedSlice || !sameRundown(acceptedSlice, intended)) {
       // Changed elsewhere while the save was out: the typed text that landed stays typed (D5).
@@ -591,7 +593,7 @@ export function useRundownHistory(
   };
   /** `at`: when it was asked for, where that is before this call. `stored`: told once this browser holds the write,
    *  before a team has taken it. The caller then says what came of it. */
-  const write = (mutation: () => WriteResult, label: string, failed = label, at = Date.now(), stored?: () => void): Promise<boolean> => {
+  const write = (mutation: () => WriteResult, label: string, failed: Failed = label, at = Date.now(), stored?: () => void): Promise<boolean> => {
     void closeGroup();
     editedAt.current = Math.max(editedAt.current, at);
     return enqueue(() => perform(mutation, label, undefined, failed, undefined, at, stored), false);
