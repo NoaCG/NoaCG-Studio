@@ -4458,6 +4458,17 @@ test('a landed Take of the cue settles what a press with no answer left open; a 
   await taking;
   assert.deepEqual((await taken.update()).data, WHOLE);
 
+  // The same when the Take lands first and the press ends without an answer after it.
+  const late = await plusThenUpdate({ fast: true });
+  await late.press();
+  const taking2 = late.r.verbs.take(late.view().editingCue);
+  await settle();
+  late.r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await taking2;
+  late.r.sends[0].answer.reject(NO_ANSWER());
+  await settle();
+  assert.deepEqual((await late.update()).data, WHOLE);
+
   const heard = await plusThenUpdate({ fast: true });
   await heard.press(NO_ANSWER());
   await heard.update();
