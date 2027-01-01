@@ -162,12 +162,23 @@ const FIRST = [{ id: 'p1', name: 'Match', press: 'preview', groups: [{ id: 'g', 
 
 test('preview-rules.md O2: a key of a Preview first page puts its cue in Preview, on air and off, and Take says what is there', () => {
   const deck = read({ pages: FIRST, preview: 'A', cues: { B: { ...upOf('B'), refused: 'No' } } });
-  assert.deepEqual(button(deck, 'a'), { id: 'a', kind: 'cue', name: 'Cue A', word: 'Preview', look: 'off', picks: 'A', preview: true });
-  assert.deepEqual(button(deck, 'b'), { id: 'b', kind: 'cue', name: 'Cue B', word: 'On air', look: 'air', picks: 'B' }, 'no Out, and no refusal');
+  assert.deepEqual(button(deck, 'a'), { id: 'a', kind: 'cue', name: 'Cue A', word: 'In preview', look: 'off', picks: 'A', goes: 'preview', preview: true });
+  assert.deepEqual(button(deck, 'b'), { id: 'b', kind: 'cue', name: 'Cue B', word: 'On air', look: 'air', picks: 'B', goes: 'preview' }, 'no Out, and no refusal');
   assert.deepEqual(button(deck, 't'), { id: 't', kind: 'verb', name: 'Take', value: 'Cue A', look: 'off', verb: 'take', about: 'A' });
   assert.equal(button(deck, 'n').counts, true);
   assert.deepEqual(judgeDeck(press('event:b'), deck, read({ pages: FIRST })), { run: { button: 'b', half: 0 } }, 'on air or not is no change');
   assert.deepEqual(judgeDeck(press('event:t', { about: 'A' }), deck, deck).run.takes, 'A', 'another panel waits for it, as for the cue itself');
+});
+
+test('preview-rules.md O2: each key follows its own button, says so, and a changed choice refuses the press', () => {
+  const both = structuredClone(FIRST);
+  both[0].groups[0].buttons[1].press = 'air';
+  const deck = read({ pages: both, preview: 'B' });
+  assert.deepEqual(button(deck, 'b'), { id: 'b', kind: 'cue', name: 'Cue B', word: 'In preview', look: 'off', offer: 'take', goes: 'air', preview: true });
+  assert.equal(button(deck, 'a').goes, 'preview');
+  assert.ok(!('goes' in button(deck, 't')));
+  for (const [now, then] of [[deck, read({ pages: FIRST })], [read({ pages: FIRST }), deck]]) assert.equal(judgeDeck(press('event:b'), now, then).refused, 'stale');
+  assert.ok(!('goes' in button(read(), 'b1')), 'nothing of the show goes to PREVIEW');
 });
 
 test('preview-rules.md O2: Take goes for what the press says it is for, whatever is in Preview', () => {

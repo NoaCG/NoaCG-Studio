@@ -16,6 +16,8 @@ export const SAID_MS = 6000;
 /** How long a question stands: a second press within it is the answer (list-rules.md L4). */
 export const ASK_MS = 10_000;
 
+export const STILL_DOWN = 'Another button was still down, so nothing was sent.';
+
 /** One pressable part of a button, as it is at this moment. */
 export interface QuickPart {
   /** Its graphic, control and option: two buttons of one control share their marks. */
@@ -63,6 +65,8 @@ export interface QuickPresses {
   down: (id: string, at: number, by?: number | string) => void;
   up: (id: string | null, by?: number | string) => void;
   cancel: () => void;
+  /** A finger is down on a cue that goes to PREVIEW: a Take now would be about the one before. */
+  picking: () => boolean;
   /** A click with no down, as a screen reader makes it. */
   click: (id: string, at: number) => void;
   /** The board is there: also again after `dispose`, as React's development build mounts it twice. */
@@ -131,6 +135,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     else mark(key, null);
   };
 
+  const picking = () => [...held.values()].some((h) => h?.picks);
   const down: QuickPresses['down'] = (id, at, by = 0) => {
     const part = io.part(id);
     held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set, picks: part.picks, refused: !!part.refused });
@@ -141,7 +146,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     if (!h || h.id !== id) return;
     const part = io.part(id);
     if (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
-    if (part.takes && [...held.values()].some((other) => other?.picks)) return say(part, 'Another button was still down, so nothing was sent.');
+    if (part.takes && picking()) return say(part, STILL_DOWN);
     if (part.refused) return say(part, part.refused);
     // Grey as the finger went down: it was no Take that was pressed.
     if (part.takes && h.refused) return say(part, `${h.name} changed while you pressed, so nothing was sent.`);
@@ -153,6 +158,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     down,
     up,
     cancel: () => held.clear(),
+    picking,
     click(id, at) {
       down(id, at, 'click');
       up(id, 'click');

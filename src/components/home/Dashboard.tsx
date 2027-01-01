@@ -4,7 +4,7 @@ import { uuid } from '../../model/id';
 import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '../../model/buttonCue';
 import { asksFirst } from '../../model/askFirst';
 import { onlyPressed } from '../../model/onlyPressed';
-import { buttonKey, pointKey, previewsFirst, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
+import { buttonKey, pointKey, previewsFirst, toPreview, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
 import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, setPress, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
@@ -32,8 +32,6 @@ import './Dashboard.css';
 
 const NO_PAGES: readonly DashboardPage[] = [];
 const NO_CUES: readonly ShowCue[] = [];
-/** What a press of a cue does on a page. */
-const PRESS_WORDS = ['Straight to air', 'Preview first'] as const;
 const ARRANGING = 'Arranging: nothing was sent.';
 const CHANGED_SINCE = 'Some of it was changed on another screen since, and stays as it is there.';
 
@@ -82,6 +80,8 @@ export interface BoardPreview {
 export interface BoardHandle {
   /** This cue's Take that was not confirmed is over (control/takesOut.ts `ended`). */
   over: (cueId: string) => void;
+  /** A finger is down on a cue that goes to PREVIEW: TAKE and SPACE wait for it (preview-rules.md P8). */
+  picking: () => boolean;
 }
 
 /**
@@ -151,20 +151,6 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     ownEdit.current = false;
   });
 
-  // ── What a press does here (preview-rules.md P) ──────────────────────────
-  const first = !!page && previewsFirst(page);
-  const anyFirst = pages.some(previewsFirst);
-  /** When somebody else changed it on the open page. */
-  const pressChanged = useRef(-Infinity);
-  const drawnPress = useRef({ id: openId, first });
-  useLayoutEffect(() => {
-    const was = drawnPress.current;
-    drawnPress.current = { id: openId, first };
-    // Also where the open page went and this one stands in its place: the page kept is then still the one before.
-    const turnedHere = was.id !== openId && openId === kept;
-    if (was.id !== null && was.first !== first && !turnedHere && !ownEdit.current) pressChanged.current = performance.now();
-  }, [openId, first, kept]);
-
   // ── The buttons ──────────────────────────────────────────────────────────
   const targets = useMemo(() => {
     const byButton = new Map<string, string>();
@@ -174,7 +160,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     /** Each list, by its own id and by its Update's. */
     const byList = new Map<string, DashboardButton>();
     const verbs = new Map<string, string>();
-    /** The cues and folders on a page whose presses go to PREVIEW. */
+    /** The cues and folders whose presses go to PREVIEW. */
     const picks = new Map<string, OnPreview>();
     for (const p of pages) for (const g of p.groups) for (const b of g.buttons) {
       if (b.kind === 'verb') {
@@ -189,12 +175,14 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
         for (const half of [-1, 1, 0] as const) controls.set(half ? halfOf(b.id, half) : b.id, { button: b, half });
         continue;
       }
-      if (previewsFirst(p) && (b.kind === 'cue' || b.kind === 'folder')) picks.set(b.id, { kind: b.kind, target: b.target });
+      if ((b.kind === 'cue' || b.kind === 'folder') && toPreview(p, b)) picks.set(b.id, { kind: b.kind, target: b.target });
       else byButton.set(b.id, buttonKey(b));
       byTarget.set(buttonKey(b), b);
     }
     return { byButton, byTarget, controls, byList, verbs, picks };
   }, [pages]);
+  /** Once one press goes to PREVIEW, every cue's button says where its own goes (preview-rules.md P2). */
+  const marked = targets.picks.size > 0;
   const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map(buttonKey)));
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
@@ -246,14 +234,29 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     if (list) return updateOf(list);
     return pressed ? partOf(pressed) : null;
   };
+  const drawnPicks = useRef<{ id: string | null; picks: ReadonlyMap<string, unknown>; all: ReadonlyMap<string, unknown> } | null>(null);
+  /** When each button was drawn that somebody else had changed between air and PREVIEW. */
+  const changedAt = useRef(new Map<string, number>());
   const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf,
-    heldBack: (button, at) => (at < pressChanged.current + TURN_HOLD_MS && (targets.byButton.has(button) || targets.picks.has(button)) ? 'What a press does on this page was just changed on another screen, so nothing was sent.' : null) });
-  useImperativeHandle(handle, () => ({ over: presses.over }), [presses.over]);
+    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null) });
+  useImperativeHandle(handle, () => ({ over: presses.over, picking: presses.picking }), [presses.over, presses.picking]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;
   const cancelNow = useRef(cancel);
   cancelNow.current = cancel;
-  useLayoutEffect(() => cancelNow.current(), [openId, arranging, first]);
+  useLayoutEffect(() => cancelNow.current(), [openId, arranging]);
+  // A press that now goes elsewhere than it did, by somebody else's hand (preview-rules.md P7).
+  useLayoutEffect(() => {
+    const was = drawnPicks.current;
+    drawnPicks.current = { id: openId, picks: targets.picks, all: targets.byButton };
+    if (ownEdit.current || !was) return;
+    const open = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.id)));
+    // The open page went, and this one stands in its place: the page kept is then still the one before.
+    const instead = was.id !== null && was.id !== openId && openId !== kept;
+    const turned = [...targets.picks.keys(), ...targets.byButton.keys()].filter((id) => (targets.picks.has(id) ? was.all : was.picks).has(id));
+    for (const id of instead ? [...turned, ...[...open].flatMap((id) => [id, halfOf(id, -1), halfOf(id, 1), sendOf(id)])] : turned) changedAt.current.set(id, performance.now());
+    if (turned.some((id) => open.has(id))) cancelNow.current();
+  }, [targets, page, openId, kept]);
 
   const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(buttonKey(b))?.look === 'air'));
 
@@ -542,11 +545,11 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-turns={1} data-testid="dashboard-next">›</button>
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
-        {page && arranging && !readOnly ? (
-          <span className="pd-strip-choice" role="group" aria-label="A press of a cue goes" data-testid="dashboard-press-choice">
-            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={first === to} onClick={() => { if (first !== to) change(setPress(page.id, to, uuid)); }}>{PRESS_WORDS[to ? 1 : 0]}</button>)}
+        {page && arranging && !readOnly && (
+          <span className="pd-strip-choice" role="group" aria-label="A press on this page goes" data-testid="dashboard-press-choice">
+            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'Preview first' : 'Straight to air'}</button>)}
           </span>
-        ) : anyFirst && page && <span className={`pd-strip-press${first ? ' previews' : ''}`} data-testid="dashboard-press">{PRESS_WORDS[first ? 1 : 0]}</span>}
+        )}
         <span className="pd-strip-space" />
         {arranging ? (
           <>
@@ -598,8 +601,9 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
                     edge={(() => { const cue = cueOf(b); return cue && !b.color ? colorOf(cue) : null; })()}
                     said={presses.marks.get(buttonKey(b))?.note ?? null}
                     asks={(() => { const cue = cueOf(b); return !!cue && asksFirst(cue); })()}
-                    picks={first && (b.kind === 'cue' || b.kind === 'folder')}
-                    previewed={anyFirst && preview.on?.kind === b.kind && preview.on.target === b.target}
+                    picks={targets.picks.has(b.id)}
+                    marked={marked && (b.kind === 'cue' || b.kind === 'folder')}
+                    previewed={marked && preview.on?.kind === b.kind && preview.on.target === b.target}
                     chosen={chosen?.kind === 'button' && chosen.id === b.id}
                     onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
                   />
@@ -673,7 +677,7 @@ function chooseBySpace(e: ReactKeyboardEvent) {
 }
 
 /** One button. It is never disabled: a press that can do nothing says why. */
-function BoardButton({ button, size, name, state, color, edge, said, asks, picks, previewed, chosen, onChoose }: {
+function BoardButton({ button, size, name, state, color, edge, said, asks, picks, marked, previewed, chosen, onChoose }: {
   button: DashboardButton;
   size: 'S' | 'N' | 'L';
   name: string;
@@ -687,6 +691,8 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, picks
   asks: boolean;
   /** A press puts it on PREVIEW and sends nothing. */
   picks: boolean;
+  /** It says where a press goes. */
+  marked: boolean;
   /** It is there. */
   previewed: boolean;
   chosen: boolean;
@@ -695,12 +701,12 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, picks
 }) {
   const why = said ?? state.refused ?? state.under?.title;
   // Off, its name alone says enough; every other state has its word.
-  const word = state.look === 'off' ? (said ? 'Not sent' : state.under?.title ? state.under.word : previewed ? 'Preview' : (state.under?.word ?? '')) : state.word;
+  const word = state.look === 'off' ? (said ? 'Not sent' : state.under?.title ? state.under.word : previewed ? 'In preview' : (state.under?.word ?? '')) : state.word;
   const style = { ...(color && state.own ? { '--pd-own': BUTTON_COLORS[color] } : {}), ...(edge && state.own ? { '--pd-edge': edge } : {}) } as CSSProperties;
   return (
     <button
       type="button"
-      className={`pd-key pd-key-${size} is-${state.look}${chosen ? ' chosen' : ''}${said ? ' said' : ''}${state.refused ? ' refused' : ''}${state.under?.title && !said ? ' warns' : ''}${previewed ? ' previewed' : ''}`}
+      className={`pd-key pd-key-${size} is-${state.look}${chosen ? ' chosen' : ''}${said ? ' said' : ''}${state.refused ? ' refused' : ''}${state.under?.title && !said ? ' warns' : ''}${previewed ? ' previewed' : ''}${marked ? ' marked' : ''}`}
       style={style}
       data-board-button={button.id}
       data-cue={button.target}
@@ -715,6 +721,7 @@ function BoardButton({ button, size, name, state, color, edge, said, asks, picks
     >
       <span>{name || state.word}</span>
       {name && word && <i>{word}</i>}
+      {marked && <b className={picks ? 'pd-goes pvw' : 'pd-goes'} aria-hidden="true">{picks ? '→ PVW' : '→ AIR'}</b>}
     </button>
   );
 }

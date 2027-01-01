@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Show } from '../../model/shows';
-import { buttonKey, pointKey, type ButtonPoint, type DashboardColor, type DashboardPage, type DashboardSize } from '../../model/dashboardPages';
+import { buttonKey, pointKey, previewsFirst, toPreview, type ButtonPoint, type DashboardColor, type DashboardPage, type DashboardSize } from '../../model/dashboardPages';
 import { isBoardCue, isBoardFolder, buttonToPage, groupToPage, moveButton, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { canAuthorAccount } from '../../model/durableStore';
 import { uuid } from '../../model/id';
@@ -110,6 +110,12 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
     const fills = button.kind === 'list' ? lists.find((l) => l.table === button.target && l.option === button.option)?.cues ?? [] : [];
     return shell(own ?? (button.kind === 'verb' ? BOARD_VERBS.find((v) => v.verb === button.target)?.text : undefined) ?? (button.kind === 'list' ? (table ? table.name : 'Table removed') : undefined) ?? cue?.label ?? (folder ? folderName(folder) : button.kind === 'folder' ? 'Folder removed' : button.kind === 'cue' ? 'Cue deleted' : 'A newer button'), (
       <>
+        {(button.kind === 'cue' || button.kind === 'folder') && (
+          <Part label="A press goes">
+            <button type="button" aria-pressed={button.press === undefined} onClick={() => onChange(patchButton(button.id, { press: undefined }))}>As the page: {previewsFirst(page) ? 'Preview' : 'air'}</button>
+            {(['air', 'preview'] as const).map((to) => <button key={to} type="button" aria-pressed={button.press !== undefined && toPreview(page, button) === (to === 'preview')} onClick={() => onChange(patchButton(button.id, { press: to }))}>{to === 'air' ? 'Straight to air' : 'To Preview'}</button>)}
+          </Part>
+        )}
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
         {control?.kind === 'figure' && <NameBox key={button.id} label="One press counts" value={String(stepOfButton(button.by))} onCommit={(text) => { const by = Number(text); if (Number.isInteger(by) && by >= 1 && by <= STEP_MAX) onChange(patchButton(button.id, { by: by === 1 ? undefined : by })); }} testid="arrange-step" />}
         {fills.length > 0 && (

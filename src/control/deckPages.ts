@@ -9,7 +9,7 @@
 //
 // Runtime imports carry `.ts`, so scripts/deck-pages.test.mjs runs this in Node.
 
-import { pointKey, previewsFirst, type DashboardButton, type DashboardPage } from '../model/dashboardPages.ts';
+import { pointKey, toPreview, type DashboardButton, type DashboardPage } from '../model/dashboardPages.ts';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonOffer, type ButtonState } from './buttonPress.ts';
 import type { BoardVerbState, OnPreview } from './boardVerbs';
 import type { ListState } from './listButton';
@@ -46,6 +46,8 @@ export interface DeckButton {
   offer?: ButtonOffer;
   /** A cue or a folder whose press puts it on PREVIEW and sends nothing: its id. It has no `offer`. */
   picks?: string;
+  /** A cue or a folder, once one press of the show goes to PREVIEW: where a press of this one goes (preview-rules.md P2). */
+  goes?: 'air' | 'preview';
   /** It is what is on PREVIEW. */
   preview?: true;
   /** Take, Out or another verb, and the id of what it is about, whose name is its `value`. */
@@ -97,7 +99,7 @@ const part = <K extends string>(key: K, value: string | null | undefined): { [P 
 const nothing = async (): Promise<PressDone> => ({ outcome: 'refused' });
 
 /** One button, and what a press of it is. */
-function deckButton(b: DashboardButton, r: DeckReaders, first: boolean, anyFirst: boolean): { shows: DeckButton; does: string; once: string | null } {
+function deckButton(b: DashboardButton, r: DeckReaders, picks: boolean, marked: boolean): { shows: DeckButton; does: string; once: string | null } {
   const own = b.color ? { color: BUTTON_COLORS[b.color] } : {};
   if (b.kind === 'control') {
     const g = r.quick(b.target);
@@ -163,18 +165,21 @@ function deckButton(b: DashboardButton, r: DeckReaders, first: boolean, anyFirst
   const f = r.facts(b);
   const s = buttonState(f);
   const look = s.look === 'air' && !r.live ? 'up' : s.look;
-  const preview = anyFirst && look !== 'gone' && r.preview?.kind === b.kind && r.preview.target === b.target;
-  if (first && (b.kind === 'cue' || b.kind === 'folder')) {
+  const goes = marked && look !== 'gone' && (b.kind === 'cue' || b.kind === 'folder') ? { goes: picks ? ('preview' as const) : ('air' as const) } : {};
+  const preview = marked && look !== 'gone' && r.preview?.kind === b.kind && r.preview.target === b.target;
+  const shown = look === 'off' ? (preview ? 'In preview' : null) : s.word;
+  if (picks) {
     return {
       shows: {
         id: b.id,
-        kind: b.kind,
+        kind: b.kind as 'cue' | 'folder',
         name: cut(look === 'gone' ? s.word : f.name),
-        ...(look === 'gone' ? {} : part('word', look === 'off' ? (preview ? 'Preview' : null) : s.word)),
+        ...(look === 'gone' ? {} : part('word', shown)),
         ...part('word', s.under?.title && s.under.word),
         look,
         ...(s.own ? own : {}),
         picks: b.target,
+        ...goes,
         ...(preview ? { preview: true as const } : {}),
         ...(f.target === null ? part('refused', s.word) : {}),
       },
@@ -188,11 +193,12 @@ function deckButton(b: DashboardButton, r: DeckReaders, first: boolean, anyFirst
       id: b.id,
       kind: b.kind === 'cue' || b.kind === 'folder' ? b.kind : 'newer',
       name: cut(look === 'gone' ? s.word : f.name),
-      ...(look === 'off' || look === 'gone' ? {} : part('word', s.word)),
+      ...(look === 'gone' ? {} : part('word', shown)),
       ...part('word', s.under?.title && s.under.word),
       look,
       ...(s.own ? own : {}),
       ...(s.offer ? { offer: s.offer } : {}),
+      ...goes,
       ...(preview ? { preview: true as const } : {}),
       ...part('refused', s.refused ?? (s.offer ? null : s.word)),
     },
@@ -204,12 +210,12 @@ function deckButton(b: DashboardButton, r: DeckReaders, first: boolean, anyFirst
 /** Every page as a panel's keys show it, its buttons in reading order (K1). */
 export function deckPages(pages: readonly DashboardPage[], r: DeckReaders): DeckPages {
   const does = new Map<string, string>(), targets = new Map<string, string>(), once = new Map<string, string>(), takes = new Map<string, { about: string | null; holds: string | null; grey: boolean }>();
-  const anyFirst = pages.some(previewsFirst);
+  const marked = pages.some((p) => p.groups.some((g) => g.buttons.some((b) => toPreview(p, b))));
   return {
     pages: pages.slice(0, DECK_PAGES_MAX).map((p) => {
       const all = p.groups.flatMap((g) => g.buttons);
       const buttons = all.slice(0, DECK_BUTTONS_MAX).map((b) => {
-        const made = deckButton(b, r, previewsFirst(p), anyFirst);
+        const made = deckButton(b, r, toPreview(p, b), marked);
         does.set(b.id, made.does);
         targets.set(b.id, b.target);
         if (made.shows.verb === 'take') takes.set(b.id, { about: made.shows.about ?? null, holds: r.preview ? r.facts(r.preview).target : null, grey: made.shows.refused !== undefined });

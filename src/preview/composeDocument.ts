@@ -40,6 +40,7 @@ import {
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
 import { SETTLE_MOTION_JS } from '../assets/settleMotion';
+import { matchesOf } from '../model/regexMatches';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -54,6 +55,20 @@ export function stripLocalAssetTags(html: string): string {
     .replace(/<link\b[^>]*href=["'](?:\.\/)?(?:css\/|js\/)[^"']*["'][^>]*>/gi, '')
     // <script src="js/..."></script> (gsap, template.js, any local js)
     .replace(/<script\b[^>]*src=["'](?:\.\/)?(?:js\/|css\/)[^"']*["'][^>]*>\s*<\/script>/gi, '');
+}
+
+/** Stands where the script goes until the document is put together (scriptInPlace). */
+const SCRIPT_SLOT = '<!--noacg-template-js-->';
+
+/** The html with the slot where its own tag runs js/template.js. Null where that is the end of the
+ *  page, as the preview runs it: no tag (one in a comment is none), or one the browser holds back
+ *  until the page is read. Two tags run the script twice, so neither place alone says what happens. */
+function scriptPlace(html: string): { inHead: boolean; html: string } | null {
+  const read = html.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length));
+  const tags = matchesOf(read, /<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi);
+  if (tags.length !== 1 || /\s(?:defer|async)\b|\stype\s*=\s*["']?\s*module\b/i.test(tags[0][0])) return null;
+  const [{ 0: tag, index }] = tags;
+  return { inHead: index < read.search(/<\/head>/i), html: html.slice(0, index) + SCRIPT_SLOT + html.slice(index + tag.length) };
 }
 
 /** What a document drawn again and again needs beside the runtime (`ComposeOptions.redrawn`), for the
@@ -102,6 +117,12 @@ export interface ComposeOptions {
   /** Only output documents opt in. Authoring and monitor compositions are silent. */
   sound?: 'program';
   soundQuiet?: boolean;
+  /**
+   * Run the template's script where its own tag loads it, as an exported HTML package does, instead
+   * of at the end of the body. In the head no element exists yet, so a script that looks for one
+   * while it loads fails there and nowhere else. The runtime bench only (#5254).
+   */
+  scriptInPlace?: boolean;
   /**
    * Authoring/pasteboard mode — the EDITOR PREVIEW ONLY. Render the canvas inset by this pad
    * (canvas px) inside a larger viewport so content positioned OUTSIDE the canvas (an
@@ -220,7 +241,8 @@ export function composeDocument(template: SpxTemplate, options: ComposeOptions =
   // Inline uploaded assets (assets/foo.png -> data URL) so the preview renders media
   // without a server. The exported package keeps the relative paths + real files.
   // `inset` rewritten into longhands for CasparCG 2.3's Chromium 71, which drops it (assets/cssCompat.ts).
-  let html = expandInsetInMarkup(stripLocalAssetTags(inlineAssetRefs(template.html, template.assets)));
+  const place = options.scriptInPlace ? scriptPlace(template.html) : null;
+  let html = expandInsetInMarkup(stripLocalAssetTags(inlineAssetRefs(place?.html ?? template.html, template.assets)));
   const css = expandInset(inlineAssetRefs(options.authoring ? authoringCompositionCss(template.css, template.resolution) : template.css, template.assets));
 
   const { width, height } = template.resolution;
@@ -284,8 +306,12 @@ window.addEventListener('unhandledrejection', function (ev) {
   // GSAP must load before the template JS. Put both at the end of <head> if possible. The
   // authoring style comes LAST so it overrides the template's own resetCanvasCss.
   const headInjection = `${colorSchemeTag}\n${assetShimTag}${flexGapTag}\n${gsapTag}${lottieTag}\n${styleTag}\n${authoringStyleTag ? `${authoringStyleTag}\n` : ''}`;
-  if (/<\/head>/i.test(html)) {
-    html = html.replace(/<\/head>/i, `${headInjection}</head>`);
+  // Every insertion is a function: in a replacement string the graphic's own `$'` or `$&` is a pattern (#5328).
+  if (place?.inHead) {
+    // What the script needs comes before it, and the rest of the head after it, as in the package.
+    html = html.replace(SCRIPT_SLOT, () => `${headInjection}${SCRIPT_SLOT}`);
+  } else if (/<\/head>/i.test(html)) {
+    html = html.replace(/<\/head>/i, () => `${headInjection}</head>`);
   } else {
     html = headInjection + html;
   }
@@ -1384,15 +1410,20 @@ window.addEventListener('unhandledrejection', function (ev) {
 </script>`
     : '';
 
-  // Error capture + template JS go right before </body> so the DOM exists when functions run.
+  // Error capture + template JS go right before </body> so the DOM exists when functions run, unless
+  // the caller asked for the place the package runs it (scriptInPlace).
+  const scriptTags = `${captureTag}\n${jsTag}`;
+  const atEnd = place ? '' : scriptTags;
   if (/<\/body>/i.test(html)) {
     html = html.replace(
       /<\/body>/i,
-      `${captureTag}\n${jsTag}${settleTag}${liveControlTag}${simulateTag}${canvasControlTag}\n</body>`,
+      () => `${atEnd}${settleTag}${liveControlTag}${simulateTag}${canvasControlTag}\n</body>`,
     );
   } else {
-    html = html + captureTag + jsTag + settleTag + liveControlTag + simulateTag + canvasControlTag;
+    html = html + atEnd + settleTag + liveControlTag + simulateTag + canvasControlTag;
   }
+
+  if (place) html = html.replace(SCRIPT_SLOT, () => scriptTags);
 
   return html;
 }

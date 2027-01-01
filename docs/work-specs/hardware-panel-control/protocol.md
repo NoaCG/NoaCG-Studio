@@ -477,6 +477,7 @@ that predates it sends none, and a newer module says "No dashboard pages from th
 | `look` | what is lit: `off`, `on` (a choice's option that is on air), `air`, `practice`, `sending`, `checking`, `last` (not heard since), `up` (not on an output), `owed`, `missed`, `sent`, `gone` |
 | `offer` | a cue or a folder: what a press does, `take` or `out` |
 | `picks` | a cue or a folder whose press puts it on PREVIEW and sends nothing: its id. It has no `offer` |
+| `goes` | on a cue or a folder, once a press of any of the show's goes to PREVIEW: `air` or `preview`, where a press of this one goes |
 | `preview` | `true` on what is on PREVIEW |
 | `verb`, `about` | a verb button: `take`, `update`, `next`, `out`, `retake` or `all-out`, and the id of what it is about, whose name is its `value` |
 | `refused` | why a press would do nothing now |

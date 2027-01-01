@@ -31,6 +31,8 @@ export interface DeckButton {
 	offer?: 'take' | 'out'
 	/** A press puts it in Preview and nothing more: its cue's or folder's id. */
 	picks?: string
+	/** Where a press goes, once one press of the show goes to Preview. */
+	goes?: 'air' | 'preview'
 	/** It is what is in Preview. */
 	preview?: true
 	/** Take, Out or another verb, and the id of what it is about. */
@@ -84,6 +86,7 @@ function readButton(b: unknown): DeckButton | null {
 		look: text(b.look) ?? 'off',
 		...(b.offer === 'take' || b.offer === 'out' ? { offer: b.offer } : {}),
 		...(picks ? { picks } : {}),
+		...(b.goes === 'air' || b.goes === 'preview' ? { goes: b.goes } : {}),
 		...(b.preview === true ? { preview: true as const } : {}),
 		...(verb ? { verb } : {}),
 		...(about ? { about } : {}),
@@ -327,6 +330,7 @@ export function keyText(key: PageKey, b: DeckButton): string {
 		b.name,
 		b.kind === 'list' || b.kind === 'verb' ? b.value : undefined,
 		b.kind === 'control' ? undefined : b.word,
+		b.goes && (b.goes === 'preview' ? '→ PVW' : '→ AIR'),
 	]
 		.filter(Boolean)
 		.join('\\n')

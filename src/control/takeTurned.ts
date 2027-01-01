@@ -161,8 +161,9 @@ export function endsCard(main: EndingGroup, cur: string | undefined, event: stri
   });
 }
 
-/** Why the press did nothing, and what to press instead. */
-export function turnedNote(name: string, now: 'on' | 'off' | 'step' | 'moved'): string {
+/** Why the press did nothing, and what to press instead. `pressed`: its own button on the dashboard was, just before. */
+export function turnedNote(name: string, now: 'on' | 'off' | 'step' | 'moved' | 'pressed'): string {
+  if (now === 'pressed') return `${name} had just been pressed on the dashboard, so this press did nothing. Press again if you mean it.`;
   if (now === 'moved') return `The selection had just moved to ${name} by itself, so that press did nothing. Press again to use it.`;
   if (now === 'on') return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   // Says what the button did, not that it left air: a Take that was dropped turns it back too, and never aired.
