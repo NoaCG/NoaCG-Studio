@@ -6615,7 +6615,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
-      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : null),
+      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : onBoard.afterMiss(target, at) ? 'missed' : null),
       taking: serverTakes.has,
     });
     const target = decision.do === 'take' ? cueTarget(decision.cue, key === 'retake' ? 'retake' : 'take')
@@ -7632,9 +7632,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       if (row) revealCue(rowTestId(row));
     },
     turned: (target, at) => {
-      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at);
+      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at) ?? (onBoard.afterMiss(target, at) ? 'missed' : null);
       return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
     },
+    missed: () => onBoard.missed(previewDrawn.current?.target ?? null),
     facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
     run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
   };

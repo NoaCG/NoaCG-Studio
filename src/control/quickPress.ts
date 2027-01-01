@@ -57,6 +57,8 @@ export interface QuickPressIo {
   part: (id: string) => QuickPart | null;
   /** The status line. */
   note: (text: string) => void;
+  /** A press that was to put something on PREVIEW did nothing: what was there before still is. */
+  missed?: () => void;
 }
 
 export interface QuickPresses {
@@ -145,6 +147,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     held.delete(by);
     if (!h || h.id !== id) return;
     const part = io.part(id);
+    if (h.picks && (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set || part.refused)) io.missed?.();
     if (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
     if (part.takes && picking()) return say(part, STILL_DOWN);
     if (part.refused) return say(part, part.refused);
@@ -157,7 +160,10 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     marks,
     down,
     up,
-    cancel: () => held.clear(),
+    cancel: () => {
+      if (picking()) io.missed?.();
+      held.clear();
+    },
     picking,
     click(id, at) {
       down(id, at, 'click');

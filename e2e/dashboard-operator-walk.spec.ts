@@ -1860,6 +1860,22 @@ test('what a Preview first page does when something changes just before Take: th
   await expect(seats).toHaveAttribute('data-look', 'off');
   await elsewhere('press');
   await expect(mark).toHaveText('→ PVW');
+  // What was on PREVIEW before is still there: the Take for Seats airs nothing of it, and SPACE after that does.
+  await pause();
+  await take.click();
+  await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  await page.waitForTimeout(900);
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  expect(await logRows.count()).toBe(rows);
+  await take.click();
+  await expect(pair).toHaveAttribute('data-look', 'up');
+  // An Out with a second finger, while the first is still on another button.
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await out.click();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await pause();
+  rows = await logRows.count();
 
   // ── The open page is deleted, and the one that takes its place goes straight to air ──
   await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');

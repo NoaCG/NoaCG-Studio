@@ -37,7 +37,7 @@ export interface BoardPresses {
  * The end of a press is heard on the window, not on the button: a button that is taken away under a
  * finger would never hear it, and every later press on the board would do nothing.
  */
-export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf, heldBack }: {
+export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf, heldBack, missed }: {
   /** The state of every cue that has a button on any page, as this render draws it. */
   drawn: ReadonlyMap<string, ButtonState>;
   /** The newest facts, not those of the drawing. */
@@ -51,9 +51,11 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
   quickOf: (button: string) => QuickPart | null;
   /** Why a press of a cue made then does nothing: what a press does here just changed on another screen. */
   heldBack: (button: string, at: number) => string | null;
+  /** A press that was, or may have been, to put something on PREVIEW did nothing. */
+  missed: () => void;
 }): BoardPresses {
-  const page = useRef({ facts, ask, send, note, cueOf, quickOf, heldBack });
-  page.current = { facts, ask, send, note, cueOf, quickOf, heldBack };
+  const page = useRef({ facts, ask, send, note, cueOf, quickOf, heldBack, missed });
+  page.current = { facts, ask, send, note, cueOf, quickOf, heldBack, missed };
   const [{ dock, presses, quick }] = useState(() => {
     const dock = createDockPresses(TIMERS);
     const presses = createButtonPresses({
@@ -65,7 +67,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       note: (text) => page.current.note(text),
     });
     // Not for a finger that is on a cue: the two kinds hold their presses apart (quick-rules.md Q3).
-    const quick = createQuickPresses({ ...TIMERS, now: () => performance.now(), part: (id) => page.current.quickOf(id), note: (text) => page.current.note(text) });
+    const quick = createQuickPresses({ ...TIMERS, now: () => performance.now(), part: (id) => page.current.quickOf(id), note: (text) => page.current.note(text), missed: () => page.current.missed() });
     return { dock, presses, quick };
   });
   useEffect(() => {
@@ -154,7 +156,10 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
     const button = buttonOf(e.target as Element);
     if (!button) return;
     const why = page.current.heldBack(button, e.timeStamp);
-    if (why) return page.current.note(why);
+    if (why) {
+      if (!page.current.quickOf(button)?.verb) page.current.missed();
+      return page.current.note(why);
+    }
     const cueId = page.current.cueOf(button);
     if (cueId || page.current.quickOf(button)) run(button, cueId);
   };
