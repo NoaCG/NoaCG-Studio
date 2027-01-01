@@ -6,11 +6,6 @@
       "since": "2027-01-01",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/53145904797"
-    },
-    "e2e/playout-adjust.spec.ts": {
-      "since": "2027-01-01",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/53115148168"
     }
   },
   "released": {
@@ -289,6 +284,10 @@
     "e2e/pack-import.spec.ts": {
       "count": 1,
       "last": "2026-11-13"
+    },
+    "e2e/playout-adjust.spec.ts": {
+      "count": 2,
+      "last": "2027-01-01"
     },
     "e2e/playout-cues.spec.ts": {
       "count": 7,
