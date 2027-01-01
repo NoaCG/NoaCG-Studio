@@ -1559,11 +1559,12 @@ export class Workbench {
     return { ...how, none: none || how.busy === true };
   }
 
-  #move(way, at, may = () => true) {
+  #move(way, at, may) {
     this.#stopCheck();
     return this.#next(async (open) => {
       const { history } = open;
-      if (!may(history)) return void (open.owed.size && this.#planCheck(open));
+      if (may && !may(history)) return void (open.owed.size && this.#planCheck(open));
+      open.notice = null;
       if (at && history.steps.find((step) => step.now)?.at !== at) throw new Error('Something else was changed since. Undo takes back the newest change first.');
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
@@ -1594,7 +1595,7 @@ export class Workbench {
         await this.#keepOwed(open);
       }
       if (open.owed.size) this.#planCheck(open);
-    });
+    }, { keepNotice: Boolean(may) });
   }
 
   /** The new text takes the place of what a person typed in the box of this text, and undo brings that back.

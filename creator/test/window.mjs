@@ -254,6 +254,7 @@ async function wayBack(place, css) {
   // The list stays where the person is in it when its rows are drawn anew.
   const down = () => window.evaluate(() => document.getElementById('rows').scrollTop);
   const was = await down();
+  assert.ok(was > 0 || await window.evaluate(() => { const { scrollHeight, clientHeight } = document.getElementById('rows'); return scrollHeight <= clientHeight; }), 'the list is scrolled');
   await window.mouse.dblclick(...press);
   await until(() => place.inputValue(), at);
   await until(async () => (await view()).undo, 'Position: as it was made');
@@ -286,7 +287,12 @@ async function wayBack(place, css) {
   assert.equal(await below.inputValue(), '88');
   await below.press('Enter');
   await until(async () => css().includes('bottom: 88px'), true);
-  for (const next of ['Position: 445px', before]) { await window.click('#undo'); await until(async () => (await view()).undo, next); }
+  // Two presses close together, and a change right after them: the change stays.
+  await window.evaluate(async () => { for (let i = 0; i < 2; i += 1) document.getElementById('undo').click(); await window.creator.do('text', 'lower-third', '#f0', 'At once'); });
+  await window.waitForTimeout(700);
+  assert.equal((await view()).undo, 'Text: At once');
+  await window.click('#undo');
+  await until(async () => (await view()).undo, before);
   await until(() => below.inputValue(), low);
   // One press does move it.
   await window.mouse.click(...await pressed());
