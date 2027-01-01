@@ -617,8 +617,8 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await expect(page.getByTestId('dashboard-older')).toBeVisible({ timeout: 40_000 });
   await expect(page.getByTestId('arrange-older')).toContainText('Reload that page first');
   expect(served).toBe(1);
-  await page.getByRole('button', { name: 'To Preview', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'To Preview', exact: true }), 'said, not refused').toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }).click();
+  await expect(page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }), 'said, not refused').toHaveAttribute('aria-pressed', 'true');
   if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/older.png` });
   await there.unroute(older);
   await other.reload();
