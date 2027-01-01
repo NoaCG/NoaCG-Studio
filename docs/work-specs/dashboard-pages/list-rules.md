@@ -77,7 +77,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 
 ## L5. The list itself
 
-- A press of the left part opens the list at the right, over the rundown, where *Edit cue* opens. It stays open after a choice, so that the next district is one press and *Update all* is at its top. ✕, Escape and another press of the button close it.
+- A press of the left part opens the list at the right, over the rundown, where *Edit cue* opens. It stays open after a choice, so that the next district is one press and *Update all* is at its top. ✕, Escape and another press of the button close it. A second press within half a second is the same press twice, and leaves it open.
 - *Find* looks in every cell of a row. It is ready to type in after a mouse or key press, not after a finger, whose keyboard would cover the list. Enter chooses the first match; it sends nothing. The table's order is kept.
 - A row shows its name and what its next two columns hold. 200 rows are drawn; past them, "300 more. Type to find."
 - The list follows the table as it is edited. It closes if its button is removed or Arrange opens.
@@ -92,7 +92,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 
 ## L7. Adding one
 
-- The add list has a third part, *Lists*: every table that fills a cue. A press adds the button with every cue the table fills, by the rundown's order. For a two-sided graphic there is one line for each side.
+- The add list has a third part, *Lists*: every table that fills a cue. Each names the cues it fills. A press adds the button with all of them, by the rundown's order. For a two-sided graphic there is one line for each side.
 - Selecting the button in *Arrange* shows its cues under *Fills*, with a tick each.
 - *Fill from the rundown* adds none: a table of teams would fill cues nobody means.
 
