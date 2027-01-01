@@ -84,6 +84,7 @@ import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
 import { catchUpTimes, createLateness, NOW } from './lateness';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
+import { createReportResend } from './reportResend';
 import { answersPing, PING_LATE_MS, type PingAck, type PrepRequest } from '../control/prepareLive';
 import { createPreparer } from './prepare';
 import { createPrepHold } from './prepHold';
@@ -96,7 +97,7 @@ import { FRAME_LOAD_MS, createOutputStage, heldLine } from './stage';
 import { lookOfOlderDesign, placeOnDesign, reportedLook, type AppliedAppearance } from '../control/cueAdjust';
 import { createSwapper } from './swap';
 import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, demandFor, giveUp, heldLate, isCancelled, isTake, liveStep, quietEntrances, releaseMode, type Failure, type HeldRow, type HoldFailure } from './hold';
-import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
+import { epochTag, listed, ranFor, readRun, type HeldEntry, type RunReport } from '../control/runReport';
 import { drawTag, settledStart, withSettled } from './settled';
 import { CATCH_UP_TIMING, readGraphic, stoodStill, wait } from './catchUp';
 import { createObsRoad } from './obsRoad';
@@ -752,6 +753,7 @@ async function boot(): Promise<void> {
       for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
+      resend.forget(graphic);
       readyChanged();
     },
     changed: () => preparer.refresh(),
@@ -1017,6 +1019,77 @@ async function boot(): Promise<void> {
    *  after it, so a stream of changes (a feed, a clock) never starves it (G2 section 1). */
   const firstUnreported = new Map<string, number>();
   const REPORT_MAX_WAIT_MS = 2_000;
+  /** One graphic's report, from what the page holds now. `again`: the one before was not stored, so
+   *  it goes out though nothing changed. False when nothing went out. */
+  const writeReport = (graphic: string, again = false): boolean => {
+    // ONLY A GRAPHIC THAT RAN EVERYTHING IT WAS SENT REPORTS (G2 section 2, R2): one held,
+    // failed, waiting in the stage, not hosted or not loaded writes nothing, so no bank passes
+    // work this output has not run. Asked at the moment of writing.
+    if (seqMode && !reportable(graphic)) {
+      forcedReports.delete(graphic);
+      return false;
+    }
+    // A HELD GRAPHIC NEVER REPORTS (E1.1, `typedRefused`): its bank stays before the refused
+    // command, so a reboot replays that command and is held again, rather than recovering
+    // the previous cue's values from a baseline past it. Asked at the moment of writing, so
+    // a report scheduled before the hold banks nothing either.
+    if (typedRefused.has(graphic)) {
+      forcedReports.delete(graphic);
+      return false;
+    }
+    // A graphic AIRING TYPED DATA banks the envelope it last applied and its steps in `state`,
+    // with no native data (E1.2b, control/outputRecovery.ts `reportedTyped`): a reboot rebuilds
+    // it from them, and its bank moves on like any other graphic's.
+    const airingTyped = typed.airing.has(graphic);
+    const data = airingTyped ? {} : (mergedData.get(graphic) ?? {});
+    // The place and size held applied ride the report's `state` (playout adjustments: stored
+    // as sent, so no migration): what a boot restores, never newer preparation (rule 4).
+    const machine = stage.states.get(graphic) ?? null;
+    const look = stage.reported(graphic);
+    // The design it was sent for goes with it, for a restart on a newer one (`replaced`).
+    const design = look?.from ? placedOn.get(graphic) : '';
+    const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
+    // WITH NO POSE, THE STEPS SINCE ITS ENTRANCE ARE WHERE IT STANDS: a graphic with no state
+    // machine (a hand-written template) reports them, native or typed, and a boot steps it back
+    // there (`onWithoutPose`). An imported package answers for its own step (`ograf`).
+    const steps = stepsSince.get(graphic);
+    const stepped = !machine?.groups && steps !== undefined && !packages.has(graphic) ? { ...(withLook ?? {}), steps } : withLook;
+    const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : stepped;
+    // AN IMPORTED OGRAF PACKAGE reports what its Graphic answered (E3.2a, control/ografOutcome.ts):
+    // the instance, its last call and where it is. This is the output's word, the only one the
+    // production page shows as confirmed.
+    const ograf = stage.ografOutcomes.get(graphic);
+    const withOgraf = ograf ? { ...(typedState ?? {}), ograf } : typedState;
+    // WHAT THIS OUTPUT HAS RUN (G2 section 1): every page judges its light from it.
+    const state = seqMode ? { ...(withOgraf ?? {}), run: runNow() } : withOgraf;
+    // Up here since before a republish: what it holds, never that it is on air (#4859).
+    const told = carried.has(graphic) ? carriedState(state) : state;
+    // Byte-identical truth needs no second write (the 1 s state poll answers every second),
+    // unless the write is due for its baseline.
+    // The run report is left out of the comparison, so a graphic writes only when it changed or
+    // ran something since its last report; never because another graphic moved the cursor.
+    const key = JSON.stringify([data, withOgraf]);
+    const forced = forcedReports.delete(graphic);
+    const ran = unreportedRun.delete(graphic);
+    if (!again && !forced && !ran && key === lastReported.get(graphic)) return false;
+    lastReported.set(graphic, key);
+    if (seqMode) {
+      banked(graphic);
+      resend.sent(graphic, lastAppliedSeq, controlOutputReportSeq(outputSlug, graphic, data, told, { seq: lastAppliedSeq, epoch: followEpoch, event: lastAppliedId }));
+    } else void controlOutputReport(outputSlug, graphic, data, state, lastAppliedId);
+    return true;
+  };
+  /** Reports that were not stored, written again (./reportResend.ts, #5338). On the numbered log only:
+   *  a report on the older one does not say how far its output had run. */
+  const resend = createReportResend({
+    // A change on its way carries the report itself, and drops this one once it is written.
+    write: (graphic) => !changedReports.has(graphic) && reportable(graphic) && writeReport(graphic, true),
+    now: () => performance.now(),
+    level: (lostAt) => logJoined === true && logRead !== null && (lostAt === null || logRead > lostAt),
+  });
+  /** When the last read that reached the end of the log was asked; null while one is out or the
+   *  last one did not get there. */
+  let logRead: number | null = null;
   const scheduleReport = (graphic: string, force = false, rebank = false) => {
     if (force) {
       forcedReports.add(graphic);
@@ -1037,61 +1110,7 @@ async function boot(): Promise<void> {
           reportTimers.delete(graphic);
           changedReports.delete(graphic);
           firstUnreported.delete(graphic);
-          // ONLY A GRAPHIC THAT RAN EVERYTHING IT WAS SENT REPORTS (G2 section 2, R2): one held,
-          // failed, waiting in the stage, not hosted or not loaded writes nothing, so no bank passes
-          // work this output has not run. Asked at the moment of writing.
-          if (seqMode && !reportable(graphic)) {
-            forcedReports.delete(graphic);
-            return;
-          }
-          // A HELD GRAPHIC NEVER REPORTS (E1.1, `typedRefused`): its bank stays before the refused
-          // command, so a reboot replays that command and is held again, rather than recovering
-          // the previous cue's values from a baseline past it. Asked at the moment of writing, so
-          // a report scheduled before the hold banks nothing either.
-          if (typedRefused.has(graphic)) {
-            forcedReports.delete(graphic);
-            return;
-          }
-          // A graphic AIRING TYPED DATA banks the envelope it last applied and its steps in `state`,
-          // with no native data (E1.2b, control/outputRecovery.ts `reportedTyped`): a reboot rebuilds
-          // it from them, and its bank moves on like any other graphic's.
-          const airingTyped = typed.airing.has(graphic);
-          const data = airingTyped ? {} : (mergedData.get(graphic) ?? {});
-          // The place and size held applied ride the report's `state` (playout adjustments: stored
-          // as sent, so no migration): what a boot restores, never newer preparation (rule 4).
-          const machine = stage.states.get(graphic) ?? null;
-          const look = stage.reported(graphic);
-          // The design it was sent for goes with it, for a restart on a newer one (`replaced`).
-          const design = look?.from ? placedOn.get(graphic) : '';
-          const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
-          // WITH NO POSE, THE STEPS SINCE ITS ENTRANCE ARE WHERE IT STANDS: a graphic with no state
-          // machine (a hand-written template) reports them, native or typed, and a boot steps it back
-          // there (`onWithoutPose`). An imported package answers for its own step (`ograf`).
-          const steps = stepsSince.get(graphic);
-          const stepped = !machine?.groups && steps !== undefined && !packages.has(graphic) ? { ...(withLook ?? {}), steps } : withLook;
-          const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : stepped;
-          // AN IMPORTED OGRAF PACKAGE reports what its Graphic answered (E3.2a, control/ografOutcome.ts):
-          // the instance, its last call and where it is. This is the output's word, the only one the
-          // production page shows as confirmed.
-          const ograf = stage.ografOutcomes.get(graphic);
-          const withOgraf = ograf ? { ...(typedState ?? {}), ograf } : typedState;
-          // WHAT THIS OUTPUT HAS RUN (G2 section 1): every page judges its light from it.
-          const state = seqMode ? { ...(withOgraf ?? {}), run: runNow() } : withOgraf;
-          // Up here since before a republish: what it holds, never that it is on air (#4859).
-          const told = carried.has(graphic) ? carriedState(state) : state;
-          // Byte-identical truth needs no second write (the 1 s state poll answers every second),
-          // unless the write is due for its baseline.
-          // The run report is left out of the comparison, so a graphic writes only when it changed or
-          // ran something since its last report; never because another graphic moved the cursor.
-          const key = JSON.stringify([data, withOgraf]);
-          const forced = forcedReports.delete(graphic);
-          const ran = unreportedRun.delete(graphic);
-          if (!forced && !ran && key === lastReported.get(graphic)) return;
-          lastReported.set(graphic, key);
-          if (seqMode) banked(graphic);
-          void (seqMode
-            ? controlOutputReportSeq(outputSlug, graphic, data, told, { seq: lastAppliedSeq, epoch: followEpoch, event: lastAppliedId })
-            : controlOutputReport(outputSlug, graphic, data, state, lastAppliedId));
+          writeReport(graphic);
         },
         delay,
       ),
@@ -1911,6 +1930,8 @@ async function boot(): Promise<void> {
         // report of it still waiting here is no longer needed (a change still reports). A scene
         // link banks only the graphics it holds (R7).
         if (inScope(row.graphic)) banked(row.graphic, seq);
+        const run = readRun((row.msg.state as { run?: unknown } | null | undefined)?.run);
+        if (run && run.o !== identity.id && run.e === epochTag(followEpoch)) resend.heard(row.graphic, ranFor(run, row.graphic));
         if (forcedReports.has(row.graphic) && !changedReports.has(row.graphic)) {
           clearTimeout(reportTimers.get(row.graphic));
           reportTimers.delete(row.graphic);
@@ -2391,6 +2412,7 @@ async function boot(): Promise<void> {
       readyChanged();
     });
     following = true;
+    let logAsked = 0;
     followSeqLog({
       showId: resolved.id,
       from: lastAppliedSeq,
@@ -2398,6 +2420,8 @@ async function boot(): Promise<void> {
       tail: async (after, epoch) => {
         catchUp.reading();
         lateness.reading();
+        logRead = null;
+        logAsked = performance.now();
         const tail = await untilAnswered(() => controlOutputTailSeq(outputSlug, after, epoch), { limit: 5 });
         // An empty read reached the log's end, and the follow hands an empty refill to no one.
         if (tail.ok && !tail.value.reset && tail.value.rows.length === 0) markHeld(gap.emptyRead());
@@ -2442,6 +2466,7 @@ async function boot(): Promise<void> {
       onLevel: () => {
         catchUp.level();
         lateness.level();
+        logRead = logAsked;
       },
       onFollower: (read) => void (readLog = read),
       // REPUBLISHED under the same address (unpublish + publish keeps the id and the slugs): a new
@@ -2464,6 +2489,7 @@ async function boot(): Promise<void> {
         snapshotAt.clear();
         lastAppliedSeq = 0;
         lastReported.clear();
+        resend.reset();
         bankedAt.clear();
         sinceBank.clear();
         for (const graphic of holds.keys()) staleFrom.add(graphic);
