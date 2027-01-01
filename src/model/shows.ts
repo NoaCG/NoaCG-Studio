@@ -4891,8 +4891,8 @@ export function setShowOutputSetup(showId: string, setup: ProductionOutputSetup)
     return true;
   });
 }
-export function setCueAccentColor(showId: string, cueId: string, color: string | null): Show[] {
-  return patchShow(showId, show => {
+export function setCueAccentColor(showId: string, cueId: string, color: string | null): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, show => {
     const cue = show.cues?.find(c => c.id === cueId);
     if (!cue) return false;
     const value = accentColor(color);
