@@ -143,7 +143,7 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await setOutputSeen(new Date().toISOString());
   await page.goto('/app#/home/productions');
   const card = page.getByTestId(`production-row-${showId}`);
-  await expect(card.getByTestId('production-badge')).toHaveText('● Live');
+  await expect(card.getByTestId('production-badge')).toHaveText('Published');
   await expect(card.getByTestId('production-last-use')).toHaveText('Last used today');
   const stop = async () => {
     await card.getByRole('button', { name: `More actions for ${showName}` }).click();
@@ -232,7 +232,7 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await setOutputSeen(hourAgo());
 
   await yes.click();
-  await expect(card.getByTestId('production-badge')).toHaveText('Idle');
+  await expect(card.getByTestId('production-badge')).toHaveText('Not published');
   await expect(card.getByTestId('stop-publishing-error')).toHaveCount(0);
   await expect(card.getByTestId('production-last-use')).toHaveCount(0);
   expect(await publishedRowCount(), 'the publication is gone').toBe(0);

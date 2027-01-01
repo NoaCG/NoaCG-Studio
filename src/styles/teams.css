@@ -11,7 +11,7 @@
 /* The chip. One component (components/teams/TeamChip.tsx) renders it everywhere, so the amber
    outline reads as "this belongs to a team" wherever it appears - a production card, the
    production header, the dialog. A TINT and a hairline, never a fill: amber is the on-air
-   accent (Brand Manual §3) and a solid amber badge on a card would out-shout the ● Live badge
+   accent (Brand Manual §3) and a solid amber badge on a card would out-shout the Published badge
    that actually means something is airing. */
 .team-chip {
   display: inline-flex;
