@@ -9,6 +9,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setValues } from '../src/handedit.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { layersFor, marked } from '../src/layers.mjs';
 import { fault, readRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
@@ -2217,6 +2218,22 @@ test('which graphic of a backup lies over which comes back, and beside others it
   await bench.settled();
   assert.equal((await readRundown(project)).stays, undefined);
   assert.match((await bench.view()).notice, /Not taken from the file: which graphic lies over which\./);
+});
+
+test('a whole set comes back from a backup on its own layers, and each page says of itself what it said', async () => {
+  const of = (name, layer, shared) => ({ name, css: 'a{}', js: '1', layer, html: marked(PAGE.replace('<head>', `<head><title>${name}</title>`).replace('"DataFields":', `"description": "About ${name}", "DataFields":`), { set: 'basics', layer, shared }, name) });
+  const graphics = [of('corner', 30), of('list', 18), of('name', 20, true), of('title', 20, true)];
+  const layers = async () => layersFor(bench.graphics.map(({ name }) => path.join(project, name)), bench.graphics.map(({ name }) => name), bench.graphics.map(({ title }) => title), await readRundown(project));
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.deepEqual([await layers(), await readRundown(project), (await bench.view()).notice ?? null], [[30, 18, 20, 20], null, null]);
+  for (const { name, html } of graphics) assert.equal(fs.readFileSync(path.join(project, name, 'index.html'), 'utf8'), html);
+  // Once more beside them, where the names are taken.
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.equal((await readRundown(project))?.stays, undefined);
+  assert.doesNotMatch((await bench.view()).notice, /Not taken/);
+  assert.match(fs.readFileSync(path.join(project, 'corner-2', 'index.html'), 'utf8'), /<title>corner 2<\/title>/);
 });
 
 test('a backup in a ZIP brings its cues, and of several files it says that the cues stay', async () => {

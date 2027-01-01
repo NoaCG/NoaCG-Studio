@@ -2,7 +2,7 @@
 // (src/packs/graphicsPack.ts of NoaCG Studio), and it can come from anybody: only what is known here is read, and
 // what stays behind has a name.
 import { deliveredDuration, readHandover } from './shared/studio.mjs';
-import { FIRST, isMarked, layersFrom, staying, stayingNow } from './layers.mjs';
+import { FIRST, isMarked, layersFrom, partsNow, stayingNow } from './layers.mjs';
 import { fault, labelsOf, RUNDOWN } from './show.mjs';
 
 /** More rows than this are no show. */
@@ -115,6 +115,14 @@ function staysBy(all, cues) {
   return every.over || !but.over ? every : but;
 }
 
+/** Whether the graphics of a backup have the very layers of the file without a word about them, as a whole set does.
+ *  @param {object | null} rundown with their cues @param {object[]} about of `aboutLayers`
+ *  @param {Map<string, number>} layers of `showIn` @param {Map<string, string>} names of those that came: in the file, and here */
+export function lieAsThere(rundown, about, layers, names) {
+  const now = layersFrom(about, rundown);
+  return now !== null && [...names].every(([was, title]) => layers.get(was) === now[about.findIndex((one) => one.title === title)]);
+}
+
 /**
  * The running order after graphics of a backup came to it, with a word for those that stay up where one is needed.
  * @param {object | null} rundown with their cues
@@ -146,8 +154,8 @@ export function stayingAs(rundown, about, { stays, layers }, names) {
     return own.some((a) => own.some((b) => Math.sign(had[a] - had[b]) !== Math.sign(has[a] - has[b])));
   };
   // A set says it by itself, as long as its graphics have their folders.
-  const now = new Map(staying(about, rundown).map((one) => [one.title, one]));
-  const differs = [...names].some(([was, title]) => { const one = now.get(title); return one && stays && Object.hasOwn(stays, was) && ((stays[was] !== false) !== one.on || (stays[was] === 'behind') !== Boolean(one.behind)); });
+  const now = partsNow(about, rundown);
+  const differs = [...names].some(([was, title]) => { const part = now[about.findIndex((one) => one.title === title)]; return part !== 'over' && stays && Object.hasOwn(stays, was) && stays[was] !== part; });
   const wanted = differs ? write(stays) : rundown;
   const said = !moves(wanted);
   const next = said ? wanted : rundown;
