@@ -2203,7 +2203,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
     if (words.includes(name) || words.includes(uncounted(name))) return;
     if (given.some((other, at) => at !== i && other === name)) return;
     // A text the drawing hides is no field here, and may be the one that shows next time.
-    if (layers.some(({ el, name: other }) => other === name && /^(text|tspan)$/i.test(el.tagName) && textLayerOf(el) !== own)) return;
+    if (layers.some(({ el, name: other }) => other === name && el.closest('text') && textLayerOf(el) !== own)) return;
     if (layers.some(({ el, name: other }) => el !== nameSources[i] && other !== name && (other === uncounted(name) || uncounted(other) === name))) return;
     nodes[i].setAttribute(SVG_NAME_ATTR, name);
   });

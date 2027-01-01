@@ -676,6 +676,10 @@ test('a name that is no evidence, or speaks against the place, never moves one f
   const twins = (shown: Line, hidden: Line) => drawing([shown, hidden]).replace(/<text(?=[^>]*>OFF )/, '<text display="none"');
   expect(await sameName(page, twins(['Guest', 'Anna', 70, 100], ['Guest', 'OFF Ben', 70, 150]), twins(['Guest', 'Ben', 75, 155], ['Guest', 'OFF Anna', 70, 100])), 'a hidden twin')
     .toEqual(none('removed Guest'));
+  // The same on curved texts, where the path inside the text carries the name.
+  const curve = (words: string, y: number, rest: string, fill: string) => `<text font-size="30" fill="${fill}"${rest}><textPath href="#arc" data-name="Guest" startOffset="${y}">${words}</textPath></text>`;
+  const arcs = (...texts: string[]) => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" font-family="sans-serif"><defs><path id="arc" d="M50 300 Q600 50 1200 300"/></defs>${texts.join('')}</svg>`;
+  expect((await sameName(page, arcs(curve('Anna', 10, '', '#ffffff'), curve('Ben', 300, ' display="none"', '#ffffff')), arcs(curve('Anna', 10, ' display="none"', '#ffcc00'), curve('Ben', 300, '', '#ffcc00')))).kept, 'a hidden curved twin').toEqual({});
   expect(await sameName(page, [['Live 2', 'Live', 70, 100]], [['Live 2', 'Anna', 90, 150]]), 'own words, numbered').toEqual(none('removed Live 2'));
   // A name of the group around it: another text may sit there next time.
   const strap = await sameName(page, [[null, 'Anna', 70, 100, undefined, 'Strap']], [[null, 'LIVE', 400, 60, undefined, 'Strap'], ['Title', 'Anna', 75, 105, undefined, 'Strap']]);
