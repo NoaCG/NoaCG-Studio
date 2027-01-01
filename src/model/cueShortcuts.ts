@@ -91,41 +91,81 @@ export const VERB_KEYS: ReadonlySet<string> = new Set(OPERATOR_KEYS);
 const MODIFIER_CODES = /^(?:Shift|Control|Alt|Meta|OS|AltGraph|CapsLock|NumLock|ScrollLock|Fn)/;
 const BROWSER_F_KEYS = new Set(['F5', 'F11', 'F12']);
 const BROWSER_CTRL = new Set(['KeyN', 'KeyT', 'KeyW', 'Tab']);
+/** Kept by the browser too, but given to cues until issue #5340: no longer given, still read and fired. */
+const BROWSER_CTRL_SINCE = new Set(['KeyR', 'PageUp', 'PageDown']);
+const ALT_GR = 'Ctrl+Alt is AltGr on many keyboards.';
+const BROWSER_KEEPS = 'The browser keeps Ctrl+N, R, T, W, Tab, Page Up and Page Down.';
+/** The keypad keys that are no digit, by position: `+` there is another key than the main `+`. */
+const KEYPAD_LABELS: Record<string, string> = { NumpadAdd: 'Num+', NumpadSubtract: 'Num-', NumpadMultiply: 'Num*', NumpadDivide: 'Num/', NumpadDecimal: 'Num.' };
 
 /** The label a layout prints on a physical key: a digit by position (Shift+1 prints "!"), a letter
  *  as this layout prints it (AZERTY's A on KeyQ, Å on BracketLeft) or by position where a modifier
- *  changed the character, else the key's own name. */
-function labelOf(p: ShortcutPress): string {
+ *  changed the character, else the key's own name. A dead key names no character: `dead` is what to
+ *  call it, its position without one. */
+function labelOf(p: ShortcutPress & { dead?: string | null }): string {
   const digit = /^Digit(\d)$/.exec(p.code);
   if (digit) return digit[1];
   const numpad = /^Numpad(\d)$/.exec(p.code);
   if (numpad) return `Num${numpad[1]}`;
+  if (KEYPAD_LABELS[p.code]) return KEYPAD_LABELS[p.code];
   if (/^F\d{1,2}$/.test(p.code)) return p.code;
   if (/^\p{L}$/u.test(p.key)) return p.key.toUpperCase();
   const letter = /^Key([A-Z])$/.exec(p.code);
   if (letter) return letter[1];
+  if (p.key === 'Dead') return p.dead ?? p.code;
+  // The stored form's own separators, in words.
+  if (p.key === ':') return 'Colon';
+  if (p.key === '@') return 'At';
   if (p.key.length === 1) return p.key.toUpperCase();
   return p.key.slice(0, 16);
 }
+
+/** What a browser's keyboard map (`navigator.keyboard.getLayoutMap`) prints on a dead key, or null
+ *  where it cannot tell: no map, no visible character, or one that another key has too. */
+export function deadKeyLabel(map: ReadonlyMap<string, string> | null, code: string): string | null {
+  const char = map?.get(code);
+  if (!map || !char || !/^[^\s\p{M}:@]$/u.test(char)) return null;
+  return [...map].some(([other, c]) => other !== code && c === char) ? null : char;
+}
+
+/** Windows hides Shift held with a keypad digit or decimal key while Num Lock is on: the press arrives as the arrow
+ *  (or Home, Delete...) with no Shift. Without this a cue on the plain digit would take it. */
+export function keypadHidesShift(p: { code: string; key: string; numLock?: boolean }): boolean {
+  return !!p.numLock && /^Numpad(?:\d|Decimal)$/.test(p.code) && p.key.length > 1;
+}
+
+/** A press in the shortcut dialog. `dead` is what the key prints when it is a dead key. */
+export type DialogPress = ShortcutPress & { meta?: boolean; altGraph?: boolean; numLock?: boolean; dead?: string | null };
+type ShortcutAnswer = { value: string } | { refused: string } | null;
 
 /**
  * What a press in the shortcut dialog assigns, or why it cannot, in one line; null for a press
  * that is not an answer (a modifier on its own, Tab, Enter, Escape, Cmd). `verbKeys` are the
  * operator's own keys, which no cue may take, with or without Shift.
  */
-export function shortcutFromPress(
-  p: ShortcutPress & { meta?: boolean },
-  verbKeys: ReadonlySet<string> = VERB_KEYS,
-): { value: string } | { refused: string } | null {
+export function shortcutFromPress(p: DialogPress, verbKeys: ReadonlySet<string> = VERB_KEYS): ShortcutAnswer {
+  const answer = keyAnswer(p, verbKeys);
+  if (!answer || 'refused' in answer) return answer;
+  // The page ignores AltGr presses, and the key's position alone would fire on the plain key.
+  if (p.altGraph) return { refused: ALT_GR };
+  if (keypadHidesShift(p)) return { refused: 'Windows hides Shift on the keypad.' };
+  // By the key's name too: with Num Lock off, keypad 9 and 3 are Page Up and Page Down to the browser.
+  if (p.ctrl && (BROWSER_CTRL_SINCE.has(p.code) || BROWSER_CTRL_SINCE.has(p.key))) return { refused: BROWSER_KEEPS };
+  return answer;
+}
+
+/** The part of the dialog's answer that a saved shortcut owes too (`shortcutRefusal`). */
+function keyAnswer(p: DialogPress, verbKeys: ReadonlySet<string>): ShortcutAnswer {
   if (p.meta || MODIFIER_CODES.test(p.code) || !p.code) return null;
   if (!p.ctrl && !p.alt && (p.code === 'Tab' || p.code === 'Enter' || p.code === 'NumpadEnter' || p.code === 'Escape')) return null;
-  if (p.ctrl && p.alt) return { refused: 'Ctrl+Alt is AltGr on many keyboards.' };
+  if (p.ctrl && p.alt) return { refused: ALT_GR };
   if (BROWSER_F_KEYS.has(p.code)) return { refused: 'F5, F11 and F12 belong to the browser.' };
-  if (p.ctrl && BROWSER_CTRL.has(p.code)) return { refused: 'The browser keeps Ctrl+N, T, W and Tab.' };
+  if (p.ctrl && BROWSER_CTRL.has(p.code)) return { refused: BROWSER_KEEPS };
   if (p.ctrl && (['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY'].includes(p.code) || (p.code === 'KeyK' && !p.shift))) return { refused: 'The rundown uses Ctrl+C, X, V, Z, Y and K.' };
   // The rundown's own Delete (playoutKeys `useRundownEditKeys`), which a cue would take first.
   if (!p.ctrl && !p.alt && !p.shift && p.code === 'Delete') return { refused: 'The rundown uses Delete.' };
-  if (!p.ctrl && !p.alt && (verbKeys.has(p.key.toLowerCase()) || [...verbKeys].some((key) => codesOf(key).includes(p.code)))) {
+  // These keypad keys are judged by position alone: a digit types an arrow without Num Lock, Divide its own `/`.
+  if (!p.ctrl && !p.alt && ((!/^Numpad(?:\d|Divide)$/.test(p.code) && verbKeys.has(p.key.toLowerCase())) || [...verbKeys].some((key) => codesOf(key).includes(p.code)))) {
     return { refused: `${labelOf(p) === ' ' || p.code === 'Space' ? 'Space' : labelOf(p)} is an operator key.` };
   }
   const label = labelOf(p);
@@ -134,7 +174,8 @@ export function shortcutFromPress(
 }
 
 /** Why a SAVED shortcut from another file cannot be used here, or null: the dialog's own answer to
- *  the press it stands for, so a file never brings a key the dialog refuses. */
+ *  the press it stands for, so a file never brings a key the dialog refuses. The one exception is
+ *  what the dialog gave before issue #5340 (BROWSER_CTRL_SINCE and the older labels): still read. */
 export function shortcutRefusal(stored: unknown): string | null {
   const value = normalizeCueShortcut(stored);
   const unusable = 'That key cannot be a shortcut.';
@@ -144,11 +185,14 @@ export function shortcutRefusal(stored: unknown): string | null {
   const press = m
     ? { code: m[2], key: m[3], ctrl: m[1].includes('ctrl'), alt: m[1].includes('alt'), shift: m[1].includes('shift') }
     : { code: /\d/.test(char) ? `Digit${char}` : `Key${char.toUpperCase()}`, key: char, ctrl: false, alt: false, shift: value.startsWith('shift+') };
-  const answer = shortcutFromPress(press);
+  const answer = keyAnswer({ ...press, dead: 'Dead' }, VERB_KEYS);
   if (!answer) return unusable;
   if ('refused' in answer) return answer.refused;
   // A label that is not its key's own would show the operator one key and fire on another.
-  return m && answer.value !== value ? unusable : null;
+  // A keypad key's label was once what it typed: `+`, `,` or, without Num Lock, `Delete`.
+  // Only the keypad's own `/` may read `/`: that character is an operator key everywhere else.
+  const older = !!m && !!KEYPAD_LABELS[m[2]] && /^(?:[^\p{L}\d]|Delete)$/u.test(m[3]) && (m[3] !== '/' || m[2] === 'NumpadDivide');
+  return m && answer.value !== value && !older ? unusable : null;
 }
 
 /** Where an operator key sits, so another layout cannot reach it by position: `r` is KeyR, `0`

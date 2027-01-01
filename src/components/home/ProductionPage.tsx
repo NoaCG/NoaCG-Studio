@@ -9302,6 +9302,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
         onOnlyPressed={(cueIds, on) => void writeRundown(() => setOnlyPressed(show.id, cueIds, on), 'Only when pressed')}
+        writeShortcut={(mutation) => writeRundown(mutation, 'Keyboard shortcut', 'The shortcut was not saved')}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
         fillingRef={fillingRef}

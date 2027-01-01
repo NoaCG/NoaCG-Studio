@@ -257,6 +257,7 @@ export default function CueRundown({
   newFolder,
   newEmptyFolder,
   onOnlyPressed,
+  writeShortcut,
   duplicateCues,
   importSheet,
   fillFile,
@@ -414,6 +415,8 @@ export default function CueRundown({
   newEmptyFolder: () => Promise<boolean>;
   /** Put cues outside the running order, or back in it (model/onlyPressed.ts). */
   onOnlyPressed: (cueIds: readonly string[], on: boolean) => void;
+  /** A cue's keyboard shortcut (home/CueShortcutDialog.tsx), true once it is saved. */
+  writeShortcut: (mutation: () => { shows: Show[]; error: string | null }) => Promise<boolean>;
   /** Copies of the selected cues right after the last of them, selected when they land. */
   duplicateCues: (cueIds: readonly string[]) => Promise<void>;
   /** Take the selected cues out of their folders. */
@@ -2056,7 +2059,7 @@ export default function CueRundown({
           <p key={credit} className="pd-credit" data-testid="pack-credit">{credit}</p>
         ))}
       </div>
-      {shortcutCue && cues.find(c => c.id === shortcutCue) && <CueShortcutDialog key={shortcutCue} show={show} cue={cues.find(c => c.id === shortcutCue)!} setShows={setShows} onClose={() => setShortcutCue(null)} />}
+      {shortcutCue && cues.find(c => c.id === shortcutCue) && <CueShortcutDialog key={shortcutCue} show={show} cue={cues.find(c => c.id === shortcutCue)!} write={writeShortcut} onClose={() => setShortcutCue(null)} />}
     </aside>
   );
 }

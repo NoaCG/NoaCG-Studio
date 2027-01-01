@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from '../control/spaceMode';
 import { loadPrefs, savePrefs } from '../model/prefs';
-import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
+import { cueShortcutBindings, keypadHidesShift, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
 import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
 import { releasePlaces } from './home/strayPress';
@@ -313,12 +313,15 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       // matched by the key's position with its Ctrl, Alt and Shift (D13), or by the character for
       // a shortcut saved before positions were (`v`, `shift+f`).
       let verb = e.ctrlKey || e.metaKey || e.altKey ? undefined : KEY_MAP[e.key.toLowerCase()];
+      const ids = e.metaKey ? [] : pressIdentities({ code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
+      // Keypad 8 and 2 type an arrow while Num Lock is off: a cue that has the key takes it, as it does on 7 or 9.
+      if ((verb === 'select-prev' || verb === 'select-next') && /^Numpad/.test(e.code) && shortcuts[ids[0]]
+        && !keypadHidesShift({ code: e.code, key: e.key, numLock: e.getModifierState('NumLock') })) verb = undefined;
       if (!verb) {
         if (document.querySelector(HOLDS_KEYS)) return;
         // Ctrl+K by the letter the layout prints, or by position where that is not a Latin letter.
         const k = e.key.toLowerCase() === 'k' || (e.code === 'KeyK' && !/^[a-z]$/i.test(e.key));
         const find = !e.altKey && (e.ctrlKey || e.metaKey ? k && !e.shiftKey : e.key === FIND_KEY);
-        const ids = e.metaKey ? [] : pressIdentities({ code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
         const cue = ids.filter((id) => id.includes('@') || !cueShortcutReserved(id)).map((id) => shortcuts[id]).find(Boolean);
         if (cue) { e.preventDefault(); if (!e.repeat) onKey('trigger-cue', { repeat: false, cue, at: e.timeStamp }); }
         else if (find) { e.preventDefault(); if (!e.repeat) onKey('find', { repeat: false }); }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { setCueShortcut, type Show, type ShowCue } from '../../model/shows';
-import { keptWrite } from '../../model/keptWrite';
-import { cueShortcutHolders, cueShortcutParts, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
+import { loadEditableShow, setCueShortcut, type Show, type ShowCue } from '../../model/shows';
+import { cueShortcutHolders, cueShortcutParts, deadKeyLabel, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
 import { useModalGate } from '../spaceKey';
 
 /**
@@ -10,7 +9,13 @@ import { useModalGate } from '../spaceKey';
  * page cannot have says why in one line; a key another cue holds offers "Move it here". Tab,
  * Enter and Escape keep their dialog meanings, so the dialog stays usable from the keyboard.
  */
-export default function CueShortcutDialog({ show, cue, onClose, setShows }: { show: Show; cue: ShowCue; onClose: () => void; setShows: (shows: Show[]) => void }) {
+export default function CueShortcutDialog({ show, cue, onClose, write }: {
+  show: Show;
+  cue: ShowCue;
+  onClose: () => void;
+  /** The rundown's own write, so a key is a step of Undo and never "changed elsewhere" (#5341). */
+  write: (mutation: () => { shows: Show[]; error: string | null }) => Promise<boolean>;
+}) {
   useModalGate();
   const capture = useRef<HTMLDivElement>(null);
   const [key, setKey] = useState<string | null>(normalizeCueShortcut(cue.hotkey));
@@ -18,17 +23,31 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
   const [taken, setTaken] = useState<{ value: string; by: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => capture.current?.focus(), []);
+  // What is printed on a dead key, where the browser can tell (Chrome, Edge). A press never waits for it.
+  const layout = useRef<ReadonlyMap<string, string> | null>(null);
+  useEffect(() => {
+    const keyboard = (navigator as { keyboard?: { getLayoutMap?: () => Promise<ReadonlyMap<string, string>> } }).keyboard;
+    keyboard?.getLayoutMap?.().then((map) => { layout.current = map; }, () => undefined);
+  }, []);
 
   const save = async (value: string | null, move = false) => {
     setBusy(true);
     try {
-      const result = keptWrite(() => setCueShortcut(show.id, cue.id, value, { move }));
-      const failure = await result.kept;
-      if (failure) throw new Error(failure);
-      setShows(result.shows);
+      let refused: string | null = null;
+      const saved = await write(() => {
+        const result = setCueShortcut(show.id, cue.id, value, { move });
+        refused = result.error;
+        return result;
+      });
+      // A team's save can fail, or merge a teammate's change, with the key already in use on this page.
+      const here = !saved && !refused && show.teamId
+        ? loadEditableShow(show.id, show.teamId)?.cues?.find((c) => c.id === cue.id) : undefined;
+      const inUse = !!here && normalizeCueShortcut(here.hotkey) === value;
+      if (!saved && !inUse) throw new Error(refused ?? 'The shortcut was not saved. Try again.');
       setKey(value);
       setTaken(null);
-      setSaid(value ? { tone: 'ok', text: 'Assigned' } : null);
+      if (!saved) setSaid({ tone: 'bad', text: `${value ? 'The key works' : 'The key is removed'} here. See the note in the rundown about the team.` });
+      else setSaid(value ? { tone: 'ok', text: 'Assigned' } : null);
     } catch (e) {
       setSaid({ tone: 'bad', text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -43,9 +62,10 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
       onClose();
       return;
     }
-    const answer = shortcutFromPress(
-      { code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey },
-    );
+    const answer = shortcutFromPress({
+      code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey,
+      altGraph: e.getModifierState('AltGraph'), numLock: e.getModifierState('NumLock'), dead: deadKeyLabel(layout.current, e.code),
+    });
     if (!answer) return;
     e.preventDefault();
     e.stopPropagation();

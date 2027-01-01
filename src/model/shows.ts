@@ -3023,11 +3023,11 @@ export function setOnlyPressed(showId: string, cueIds: readonly string[], on: bo
 export function setCueShortcut(showId: string, cueId: string, value: string | null, options: { move?: boolean } = {}): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, show => {
     const cue = show.cues?.find(c => c.id === cueId);
-    if (!cue) throw new Error('This cue was removed.');
+    if (!cue) return 'This cue was removed.';
     const key = value === null ? null : normalizeCueShortcut(value);
-    if (value !== null && !key) throw new Error('That key cannot be a shortcut.');
+    if (value !== null && !key) return 'That key cannot be a shortcut.';
     const holders = key ? cueShortcutHolders(show.cues ?? [], cueId, key) : [];
-    if (holders.length && !options.move) throw new Error(`Used by ${holders[0].label}`);
+    if (holders.length && !options.move) return `Used by ${holders[0].label}`;
     for (const holder of holders) delete holder.hotkey;
     if (key) cue.hotkey = key; else delete cue.hotkey;
     return true;
