@@ -447,9 +447,10 @@ import BrandLogo from '../BrandLogo';
 import { publishActions, publishFacts, publishedFacts, useProductionPublish } from './useProductionPublish';
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
-import SampleNameQuestion, { PressQuestion } from './SampleNameQuestion';
+import SampleNameQuestion, { DrawnQuestion, PressQuestion } from './SampleNameQuestion';
 import { createChoiceNotice } from '../../control/choiceNotice';
 import { rowChosen, rowsRead } from '../../model/rowChoice';
+import { createMixAsks, mixesOf } from '../../control/mixedRows';
 import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, type SampleAsk, type SampleGateIo, type SampleTarget } from '../../control/sampleName';
 import { removalCues } from '../../control/removalAir';
 import { partOut } from '../../control/removalRun';
@@ -1176,6 +1177,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [sampleAsk, setSampleAsk] = useState<SampleAsk | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production
   const sampleAsks = useMemo(() => createSampleAsks(), [id]);
+  /** The press that would leave two rows of one table on air, until it is answered (control/mixedRows.ts, #5387). */
+  const [mixAsk, setMixAsk] = useState<SampleAsk | null>(null);
+  const [mixAsks] = useState(createMixAsks);
+  /** As `sampleFirst`, and for an Update the same press once more. */
+  const updateNow = useRef<(() => Promise<void>) | null>(null);
+  const mixHeld = useRef<{ first: string | null; again?: () => void }>({ first: null });
   /** The line of a cue that asks first (control/askFirst.ts), until it is answered. */
   const [firstAsk, setFirstAsk] = useState<FirstAsk | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production
@@ -4464,6 +4471,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   }, [choiceNotice, session, show]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
   useEffect(() => answerFromAir(id, verbs.airedFirst, verbs.countHeard), [id, verbs]);
+  // A yes to two rows ends with the rows it was about.
+  useEffect(() => mixAsks.settle((listId) => {
+    const list = show?.dashboardPages?.flatMap((p) => p.groups).flatMap((g) => g.buttons).find((b) => b.id === listId);
+    return list ? listNow.current(list) : null;
+  }), [mixAsks, show]);
   rundownEdited.current = verbs.cuesEdited;
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
@@ -5642,7 +5654,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // what each sends, waits on and reads after the wait. ✎ Update sends the cue's whole value set;
   // ± bumps one number field on air (a bound field moves the production tree instead).
   const takeCue = verbs.take;
-  const updateLive = async () => { await verbs.update(view); };
+  const updateLive = async () => { if (gateUpdate() !== 'held') await verbs.update(view); };
+  updateNow.current = updateLive;
   const bumpLive = (fieldKey: string, delta: number) => verbs.bump(view, fieldKey, delta);
   /** An imported package's step row, from what the outputs last said of it. */
   const stepsOf = (graphic: string, sel: VerbSelection): OgrafStepsView | null => {
@@ -5685,6 +5698,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** An All out ends every hold and every question of a press, whoever pressed it. */
   const endAsks = () => {
     setSampleAsk(null);
+    setMixAsk(null);
     setFirstAsk(null);
     askHold.end();
   };
@@ -5766,6 +5780,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     };
   };
   const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));
+  const listFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) =>
+    [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const listStaged = (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined): string[] =>
     (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) =>
       stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id), sameRow, !verbs.sendOut(cueGraphicName(cue) ?? '')));
@@ -6270,16 +6286,29 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     ? sampleStands(sampleAsk, sampleNamed(sampleAsk.named.map((n) => n.cueId))) : [];
   const asksSample = askStands.length > 0 ? sampleAsk : null;
   if (sampleAsk && !asksSample) setSampleAsk(null);
+  const listButtons = () => (practised !== null ? [] : (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list'));
+  /** The lists that would show two rows once these are sent, and nobody said yes to. */
+  const mixesIn = (cueIds: readonly string[]) => mixesOf(listButtons(), listFacts, (listId) => listChoices.get(listId), cueIds).filter((m) => mixAsks.unanswered(m.list, m.held));
+  const mixNamed = (cueIds: readonly string[]) => mixesIn(cueIds).map((m) => ({ cueId: m.list, name: m.held }));
+  // Ends as the sample name's does. A Take's also once its cue is up, and an Update's once it is not.
+  const mixOver = (ask: SampleAsk): boolean => {
+    if (ask.kind === 'folder' || ask.kind === 'step') return !folders.some((f) => f.id === ask.id);
+    const cue = cues.find((c) => c.id === ask.id);
+    return !cue || cueOnAirNow(cue) !== (ask.kind === 'retake' || ask.kind === 'update');
+  };
+  const asksMix = mixAsk && mixAsk.show === show.id && !removal && !(phone && phoneState.locked) && !mixOver(mixAsk) && sampleStands(mixAsk, mixNamed(mixAsk.cueIds)).length > 0 ? mixAsk : null;
+  if (mixAsk && !asksMix) setMixAsk(null);
   /** Why somebody's own hiding of this cue stands back (new-button-rules.md S3), as far as only the page knows: its Take is
    *  under way, an Out is owed, a clip on air goes on to it, or a question here is about it. */
   const mustShowCue = (cueId: string): boolean =>
-    takingCue(cueId) || folderPlayout.owedOuts.get().has(cueId) || !!asksSample?.cueIds.includes(cueId) || !!asksFirstNow?.cueIds.includes(cueId)
+    takingCue(cueId) || folderPlayout.owedOuts.get().has(cueId) || !!asksSample?.cueIds.includes(cueId) || !!asksMix?.cueIds.includes(cueId) || !!asksFirstNow?.cueIds.includes(cueId)
     || (!!removal && removalCues(removal, cues).some((c) => c.id === cueId))
     || Object.values(serverPlayout.ownership.get().onAir).some((up) => {
       const next = up.cueId ? playNextFor(cues.find((c) => c.id === up.cueId) ?? null) : null;
       return !!next?.ok && next.next.cue.id === cueId;
     });
-  const sampleIo: SampleGateIo = { show: show.id, standing: asksSample, named: sampleNamed, set: setSampleAsk, alone: () => { authoring.setRemovalAsk(null); setFirstAsk(null); } };
+  const sampleIo: SampleGateIo = { show: show.id, standing: asksSample, named: sampleNamed, set: setSampleAsk, alone: () => { authoring.setRemovalAsk(null); setFirstAsk(null); setMixAsk(null); } };
+  const mixIo: SampleGateIo = { show: show.id, standing: asksMix, named: mixNamed, set: setMixAsk, alone: () => { authoring.setRemovalAsk(null); setFirstAsk(null); setSampleAsk(null); } };
   const cueTarget = <K extends FirstTarget['kind']>(cue: ShowCue, kind: K) => ({ kind, id: cue.id, cueIds: [cue.id] });
   /** The cues a folder's Take would take, or the one of its next step. */
   const folderTakes = (folder: ShowFolder, kind: 'folder' | 'step'): string[] => {
@@ -6288,7 +6317,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return next.kind === 'take' ? [next.cueId] : [];
   };
   /** The same as a press asks about it; null for one that is refused, which says why itself. */
-  const folderTarget = (folder: ShowFolder, kind: 'folder' | 'step'): SampleTarget | null => {
+  const folderTarget = (folder: ShowFolder, kind: 'folder' | 'step'): (FirstTarget & SampleTarget) | null => {
     const cueIds = folderTakes(folder, kind);
     const cue = kind === 'step' ? cues.find((c) => c.id === cueIds[0]) : undefined;
     return (kind === 'folder' ? takeBlockerFor(folder) : !cue || stepBlocker(cue)) ? null : { kind, id: folder.id, cueIds };
@@ -6313,14 +6342,25 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     ids: cues.filter(asksFirst).map((c) => c.id),
     key: (cueId) => (asking.current.ids.includes(cueId) ? firstKey({ id: cueId, cueIds: [cueId] }, firstFacts) ?? undefined : undefined),
   };
-  const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); } };
-  /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then our own sample name. */
+  const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); setMixAsk(null); } };
+  /** A press that would leave two rows of one table on air. */
+  const gateMix = (target: SampleTarget, at?: number, again?: () => void): 'go' | 'held' | 'yes' => {
+    const asked = mixAsks.press(mixIo, target, at);
+    if (asked === 'held') mixHeld.current = { first: firstAsks.passed(), again };
+    return asked;
+  };
+  const gateUpdate = (at?: number) =>
+    editingCue && editingIsLive ? gateMix({ kind: 'update', id: editingCue.id, cueIds: [editingCue.id] }, at, () => void updateNow.current?.()) : 'go';
+  /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then two rows of one table, then
+   *  our own sample name. */
   const gateTake = (target: FirstTarget | null, at?: number, by?: FirstPress): 'go' | 'held' | 'yes' => {
     if (firstAsks.press(firstIo, target, by) === 'held') return 'held';
-    if (target?.kind === 'retake' || target?.kind === 'test' || by?.panel) return 'go';
-    const asked = sampleAsks.press(sampleIo, target as SampleTarget | null, at);
+    if (!target || target.kind === 'test') return 'go';
+    const mixed = gateMix(target as SampleTarget, at);
+    if (mixed === 'held' || target.kind === 'retake' || by?.panel) return mixed;
+    const asked = sampleAsks.press(sampleIo, target as SampleTarget, at);
     if (asked === 'held') sampleFirst.current = firstAsks.passed();
-    return asked;
+    return asked === 'go' ? mixed : asked;
   };
   /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
   const writeDeviceCue: typeof writeRundown = (...edit) => {
@@ -6555,6 +6595,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const outEndsSample = (of: TakeParty) => {
     const graphicOf = (cueId: string) => { const cue = cues.find((c) => c.id === cueId); return cue && isGraphicCue(cue) ? cueGraphicName(cue) : null; };
     if (asksSample && outEndsAsk(asksSample, of, graphicOf)) setSampleAsk(null);
+    if (asksMix && outEndsAsk({ ...asksMix, named: asksMix.cueIds.map((cueId) => ({ cueId })) }, of, graphicOf)) setMixAsk(null);
     if (asksFirstNow && outEndsAsk({ ...asksFirstNow, named: asksFirstNow.cueIds.map((cueId) => ({ cueId })) }, of, graphicOf)) setFirstAsk(null);
     askHold.end();
   };
@@ -6742,7 +6783,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'update':
-        void updateLive();
+        if (gateUpdate(press?.at) === 'held') return press?.panel ? PANEL_ASKS : undefined;
+        void verbs.update(view);
         return;
       case 'next':
         void nextLive(!!press?.panel);
@@ -6914,6 +6956,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return draft?.cueId === cueId && Object.keys(draft.values).length > 0;
     },
     sampleOf: (cue) => samplesIn([cue.id])[0]?.name ?? null,
+    mixes: (cue) => mixesIn([cue.id]).length > 0,
     offer: panelOffer(),
     allOutKeeps: sceneGraphicNames(show),
     endAsks,
@@ -7454,8 +7497,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button, limit);
   };
   /** LISTS (docs/work-specs/dashboard-pages/list-rules.md): what one shows is control/listButton.ts, on these facts. */
-  const listFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) =>
-    [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const stateOfList = (b: DashboardButton) => listState(...listFacts(b), airKnown.current, listChoices.get(b.id));
   /** The same values into every cue of a list, in one write, drawn before anything else can be pressed. */
   const fillCues = (values: ReadonlyMap<string, Record<string, string>>, undone = false): boolean => {
@@ -7786,25 +7827,32 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (note) setNote(note);
   };
   /** Yes to the question: the Take it asked about, judged as it stands now (control/sampleName.ts). */
-  const answerSample = () => {
-    const { kind, id: of } = asksSample ?? {};
+  const answerSample = () => answerNamed(asksSample, sampleAsks, sampleIo, sampleFirst.current);
+  const answerMix = () => answerNamed(asksMix, mixAsks, mixIo, mixHeld.current.first);
+  const answerNamed = (ask: SampleAsk | null, asks: Pick<typeof sampleAsks, 'answer'>, io: SampleGateIo, passed: string | null) => {
+    const { kind, id: of } = ask ?? {};
     const folder = kind === 'folder' || kind === 'step' ? folders.find((f) => f.id === of) : undefined;
     const cue = cues.find((c) => c.id === of);
     if (folder && (kind === 'folder' || kind === 'step')) {
       const takes = folderTakes(folder, kind);
       const next = cues.find((c) => c.id === takes[0]);
-      const { send, note } = sampleAsks.answer(sampleIo, { what: folderName(folder), takes, refused: kind === 'folder' ? takeBlockerFor(folder) : next ? stepBlocker(next) : null });
+      const { send, note } = asks.answer(io, { what: folderName(folder), takes, refused: kind === 'folder' ? takeBlockerFor(folder) : next ? stepBlocker(next) : null });
       if (note) setNote(note);
-      if (send) firstAsks.resume(firstIo, sampleFirst.current, { kind, id: folder.id, cueIds: takes }, () => void (kind === 'step' ? stepFolder(folder) : takeFolder(folder)));
+      if (send) firstAsks.resume(firstIo, passed, { kind, id: folder.id, cueIds: takes }, () => {
+        if (gateTake(folderTarget(folder, kind)) !== 'held') void (kind === 'step' ? stepFolder(folder) : takeFolder(folder));
+      });
       return;
     }
     if (!cue) return;
-    const refused = (phone || kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null);
-    const { send, note } = sampleAsks.answer(sampleIo, { what: cue.label, takes: [cue.id], refused });
+    // One that is up is judged by its own press.
+    const refused = kind === 'retake' || kind === 'update' ? null : (phone || kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null);
+    const { send, note } = asks.answer(io, { what: cue.label, takes: [cue.id], refused });
     if (note) setNote(note);
     if (!send) return;
-    // It asked first before the name was asked about, so this yes is the second.
-    firstAsks.resume(firstIo, sampleFirst.current, cueTarget(cue, 'take'), () => {
+    if (kind === 'update') return mixHeld.current.again?.();
+    // It asked first before this was asked about, so this yes is the second.
+    firstAsks.resume(firstIo, passed, cueTarget(cue, kind === 'retake' ? 'retake' : 'take'), () => {
+      if (kind === 'retake') return pressRetake(cue);
       if (phone) phonePlay(cue.id);
       else if (dock || operate) pressBoundCue(cue.id, 'take');
       else void onVerb(kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
@@ -7830,6 +7878,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   });
   const firstLine = asksFirstNow && <PressQuestion text={firstQuestion(asksFirstNow, firstNames(asksFirstNow, cueById), firstFolder ? folderName(firstFolder) : null)} yes={asksFirstNow.kind === 'test' ? 'Send' : 'Take'} onYes={() => answerFirst(asksFirstNow)} onNo={() => setFirstAsk(null)} testId="first" />;
   const sampleQuestion = asksSample && <SampleNameQuestion name={askStands[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
+  const mixNow = asksMix && mixesIn(asksMix.cueIds)[0];
+  const mixVerb = asksMix?.kind === 'update' ? 'Update anyway' : 'Take anyway';
+  const mixQuestion = mixNow && <DrawnQuestion text={`${mixNow.text} ${mixVerb}?`} yes={mixVerb} onDrawn={mixAsks.drew} onYes={answerMix} onNo={() => setMixAsk(null)} testId="mix" />;
+  const pressAsks = mixQuestion || sampleQuestion || firstLine;
   const airAsks = airAsk
     ? <PressQuestion text={airQuestion(airAsk, airKnown.current)} yes="Send" onYes={airAsk.yes} onNo={() => setAirAsk(null)} testId="air" />
     : null;
@@ -7982,7 +8034,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         // What the selection keys act on: the page's own selection, its first cue until one is picked.
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note ?? publication.note}
-        question={sampleQuestion || firstLine}
+        question={pressAsks}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         now={now}
@@ -7990,8 +8042,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         scenes={obsSceneList}
         update={offered && { ...offered, can: offered.can && !compactCard.startOff }}
         noUpdate={noOfferWords(airKnown.current ? waiting : null, airWords ?? (opening ? 'checking what is on air' : null))}
-        onUpdate={(offer) =>
-          phoneVerbs.bump(
+        onUpdate={(offer) => {
+          const press = () => phoneVerbs.bump(
             offer.graphic,
             async () => {
               // Only the cue and the texts the button named; the verb judges both again as they leave.
@@ -8000,8 +8052,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             },
             `Update, ${offer.label}`,
             'update',
-          )
-        }
+          );
+          if (gateMix({ kind: 'update', id: offer.cueId, cueIds: [offer.cueId] }, undefined, press) !== 'held') press();
+        }}
         cards={blockViews}
         cardLine={(blockViews.length > 0 || offered) && ((!publication.refusal && phoneAway) || airChecking) || (phonePressLine(phoneState.marks) ?? cardNote ?? airUnseen)}
         cardQuestion={airAsks}
@@ -8071,7 +8124,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         onAllOut={phoneVerbs.allOut}
         allOutOff={compactCard.outOff || !view.allOutEnabled}
         clearing={clearing}
-        question={sampleQuestion || firstLine || airAsks}
+        question={pressAsks || airAsks}
         waiting={hostedSlug && (show.sources ?? []).some((s) => (s.kind === 'sheet' || s.kind === 'file') && fillsByName(s) && sourcePaths(show.bindings, s.id).length > 0) && (
           <PhoneWaiting
             slug={hostedSlug}
@@ -8263,7 +8316,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         onReady={sendSceneReadyNow}
         now={now}
         note={[rundownNote, note].filter(Boolean).join(' · ') || null}
-        question={sampleQuestion || firstLine}
+        question={pressAsks}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         onAllOut={pressAllOut}
@@ -8778,7 +8831,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             {!sub && productionNote}
             <div ref={rundownFeedback} className="pd-rundown-feedback" />
             {!sub && removal && <RemovalQuestion ask={removal} cues={cues} graphicByPoolId={graphicByPoolId} items={playoutItems} onYes={() => void confirmRemoval()} onNo={() => authoring.setRemovalAsk(null)} />}
-            {!sub && (sampleQuestion || firstLine)}
+            {!sub && pressAsks}
           </div>
         </div>
 

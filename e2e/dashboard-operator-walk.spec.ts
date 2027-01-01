@@ -802,7 +802,6 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await settle();
   await score1.click();
   await expect(score1).toHaveAttribute('data-offer', 'out');
-  await page.getByTestId('verb-out-all').click();
   await expect(score1).toHaveAttribute('data-look', 'off');
 
   // A key that a cue of the show has for itself plays that cue and turns no page (case 22).
@@ -1084,8 +1083,8 @@ test('an election night: a district chosen from a list changes nothing on air un
     const pack = await __noacgImport('/src/packs/graphicsPack.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
     const show = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
-    const rows = Array.from({ length: 2500 }, (_, i) => [`District ${i + 1}`, String(20 + (i % 60)), `Ann ${i + 1} | HAR | Blue | ${500 + i}\nBo ${i + 1} | OLD | Red | ${400 + i}`, String(30 + (i % 50))]);
-    shows.importShowDataset(show.id, { header: ['District', 'District counted (%)', 'Candidates: name | party | colour | votes, or a share with % | elected (yes)', 'Turnout (%)'], rows }, { name: 'Districts' });
+    const rows = Array.from({ length: 2500 }, (_, i) => [`District ${i + 1}`, String(20 + (i % 60)), `Ann ${i + 1} | HAR | Blue | ${500 + i}\nBo ${i + 1} | OLD | Red | ${400 + i}`, String(30 + (i % 50)), `Turnout in District ${i + 1}`]);
+    shows.importShowDataset(show.id, { header: ['District', 'District counted (%)', 'Candidates: name | party | colour | votes, or a share with % | elected (yes)', 'Turnout (%)', 'Turnout heading'], rows }, { name: 'Districts' });
     const { useRouter } = await __noacgImport('/src/app/router.ts');
     useRouter.getState().navigate({ view: 'production', id: show.id });
   });
@@ -1203,6 +1202,64 @@ test('an election night: a district chosen from a list changes nothing on air un
   await expect(list).not.toContainText('Changed');
   await expect(list).toContainText('District 2402');
   await expect(note.filter({ hasText: 'another computer' })).toHaveCount(0);
+
+  // ── Two graphics of the list that hold two districts: a Take asks once, by every way, and sends once (#5387) ──
+  await page.keyboard.press('Escape');
+  const asks = page.getByTestId('mix-ask');
+  const heading = page.locator('input[data-testid^="cue-field-"]').and(page.locator('[value^="Turnout in District"]')).first();
+  const title = async (text: string) => {
+    await page.getByTestId('select-cue').filter({ hasText: 'Turnout' }).first().click();
+    await heading.fill(text);
+    await settleDurableWrites(page);
+  };
+  const choose = async (name: string) => {
+    await open.click();
+    await find.fill(name);
+    await row(name).click();
+    await page.keyboard.press('Escape');
+    await expect(list).toContainText(name);
+  };
+  for (const label of ['District', 'Turnout']) await expect(cue(label)).toHaveAttribute('data-look', 'off');
+  await page.getByTestId('view-rundown').click();
+  await title('Turnout in District 2401');
+  await page.getByTestId('view-dashboard').click();
+  let sent = await log.count();
+  await cue('Turnout').dblclick();
+  await expect(asks).toContainText('District has District 2402, Turnout has District 2401. Take anyway?');
+  await shot(page, 'list-4-two-rows');
+  expect(await log.count(), 'a double click is no answer').toBe(sent);
+  await page.waitForTimeout(800);
+  await cue('Turnout').click();
+  await air('Turnout', 'Turnout in District 2401');
+  await expect(asks).toHaveCount(0);
+  await cue('District').click();
+  await air('District', 'District 2402');
+  await expect(asks, 'a yes is for the whole list').toHaveCount(0);
+
+  // The next district, graphic by graphic: no question. Then apart again, by SPACE, answered in the line.
+  await cue('Turnout').click();
+  await cue('District').click();
+  await choose('District 2403');
+  await cue('District').click();
+  await air('District', 'District 2403');
+  await page.getByTestId('view-rundown').click();
+  await title('Turnout in District 2404');
+  sent = await log.count();
+  await page.getByTestId('select-cue').filter({ hasText: 'Turnout' }).first().click();
+  await page.keyboard.press('Space');
+  await expect(asks).toContainText('District has District 2403 on air, Turnout has District 2404. Take anyway?');
+  await page.getByTestId('mix-no').click();
+  await expect(asks).toHaveCount(0);
+  expect(await log.count()).toBe(sent);
+  await page.keyboard.press('Space');
+  await page.getByTestId('mix-yes').click();
+  await air('Turnout', 'Turnout in District 2404');
+  // An Update of one of them asks the same, and a figure alone does not.
+  await title('Turnout in District 2405');
+  await page.getByTestId('verb-update').click();
+  await expect(asks).toContainText('Update anyway?');
+  await page.getByTestId('mix-yes').click();
+  await air('Turnout', 'Turnout in District 2405');
   expect(errors).toEqual([]);
 });
 
