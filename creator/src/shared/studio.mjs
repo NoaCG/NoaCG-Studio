@@ -1471,6 +1471,7 @@ function endsCard(main, cur, event) {
   });
 }
 function turnedNote(name, now) {
+  if (now === "pressed") return `${name} had just been pressed on the dashboard, so this press did nothing. Press again if you mean it.`;
   if (now === "moved") return `The selection had just moved to ${name} by itself, so that press did nothing. Press again to use it.`;
   if (now === "on") return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   if (now === "off") return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;
@@ -1480,7 +1481,7 @@ var TAKE_TURNED_PAGE_JS = `var takeTurned = (${String(takeTurned)});
 var turnedNote = (${String(turnedNote)});
 var endsCard = (${String(endsCard)});`;
 
-// src/control/controlModel.ts
+// src/model/fieldDescriptors.ts
 function kindForField(f) {
   switch (f.ftype) {
     case "textfield":
@@ -1523,6 +1524,8 @@ function fieldDescriptors(fields, { includeHidden = false } = {}) {
   }
   return out;
 }
+
+// src/control/controlModel.ts
 function eventButtons(js) {
   const machine = parseAnimData(js)?.machine;
   if (!machine) return [];

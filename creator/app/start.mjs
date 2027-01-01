@@ -402,6 +402,7 @@ export async function start(options = {}) {
     resend: (id, number = null, agent = null) => bench.resend(String(id), { number: number === null ? null : Number(number), agent: agent && String(agent) }),
     letgo: (id, number) => bench.letGo(String(id), number === undefined || number === null ? undefined : Number(number)),
     draft: (id, text) => bench.keepDraft(String(id), String(text)),
+    shown: (id, graphic) => bench.keepShown(String(id), String(graphic)),
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),

@@ -910,6 +910,16 @@ test('the model of a project never changes by itself, also when the agent begins
   assert.deepEqual(await now(), ['small', 'default', 1]);
 });
 
+test('the graphic that was on the picture is known after the next start', async () => {
+  const id = await open();
+  assert.equal((await bench.view()).shown, null);
+  await Promise.all([bench.keepShown(id, 'topic'), bench.keepShown(id, 'guest')]);
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).shown, 'guest');
+});
+
 test('what is written and not sent is there after the next start', async () => {
   const id = await open();
   bench.keepDraft(id, 'Half a');

@@ -1402,7 +1402,9 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
     cueTextKey(now ?? {}, proof.cueId) === proof.after);
   // An ordinary text change can revoke a sent draft even if the text later matches again.
   const continuing = cueDrafts.filter(sentDraft => latestDrafts.some(draft => draft.lineage === sentDraft.lineage));
-  const merged = mergeTeamShow(base, doc, theirs, new Date().toISOString(), continuing);
+  /** Somebody else saved after a save of ours that may have landed: they may have answered the row we chose. */
+  const inDoubt = !!doubt && head.updatedBy !== userId;
+  const merged = mergeTeamShow(base, doc, theirs, new Date().toISOString(), continuing, [], [], undefined, { inDoubt });
   // The operator may have typed on while the save was out; that edit is merged on top rather
   // than overwritten by the result.
   let next = merged.doc;
@@ -1423,7 +1425,8 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
       }
       return remoteText === proof.before ? [proof] : [];
     });
-    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied, merged.textLost, merged.connections);
+    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied, merged.textLost, merged.connections,
+      { inDoubt, first: { base, theirs, rows: merged.rows } });
     next = again.doc;
     applied = again.appliedDrafts ?? [];
     lost = [...new Set([...lost, ...again.lost])];
@@ -1434,7 +1437,7 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
   // OS1b C2: two teammates' cues of one graphic merged into two OBS scenes get a copy each.
   next = separateMergedScenes(next, theirs);
   // This account's newer version is as a rule the save whose answer was lost: later work goes over it.
-  const over = doubt && head.updatedBy !== userId ? putOver(base, now ? teamDoc(now) : doc, theirs, next) : [];
+  const over = inDoubt ? putOver(base, now ? teamDoc(now) : doc, theirs, next) : [];
   uncertain.delete(id);
   if (lost.length > 0 || gathered || over.length > 0) {
     const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

@@ -200,7 +200,7 @@ export interface CueDraft {
    *  goes on over `to` when they changed other parts of it; answers false, and changes nothing, when
    *  both changed the same part (with `oneText`, the name or any value). True too when this cue is
    *  not the one typed in. */
-  carried: (cueId: string, from: CueFields, to: CueFields, oneText?: boolean) => boolean;
+  carried: (cueId: string, from: CueFields, to: CueFields, oneText?: boolean, rowFields?: readonly string[]) => boolean;
   /** A press of this page wrote values into its cue, which moved from `from` to `to` (#4592). The typing
    *  goes on over them; a field typed otherwise than the cue held it keeps what was typed. */
   pressed: (press: CuePress, from: CueRecord, to: CueRecord) => void;
@@ -713,10 +713,10 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       for (const sending of unanswered) if (sending.draft === d) sending.draft = next;
       replaceDraft(next);
     },
-    carried: (cueId, from, to, oneText) => {
+    carried: (cueId, from, to, oneText, rowFields) => {
       const d = part.get();
       if (!d || d.cueId !== cueId) return true;
-      const text = carriedCueText(from, fieldsOf(d), to, oneText);
+      const text = carriedCueText(from, fieldsOf(d), to, oneText, rowFields);
       if (!text) return false;
       const next: DraftPart = { cueId, label: text.label, note: text.note ?? '', values: text.values };
       const sent = [...unanswered].filter(sending => sending.draft === d);
