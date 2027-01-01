@@ -99,15 +99,18 @@ const signInButtons = (id, how = 'quiet') => {
 // ── Chat ──
 
 const labelOf = (number) => (number ? `Version ${number}` : 'Original');
+/** A version goes by its number until the person gives it a name. */
+const versionOf = ({ title, version }) => (version.named ? title : labelOf(version.number));
 /** What a graphic is called in the row. With versions of several designs its own name goes along. */
-const calledOf = ({ title, version }) => {
-  if (!version) return title;
+const calledOf = (one) => {
+  const { title, version } = one;
+  if (!version || version.named) return title;
   const sets = new Set(view.graphics.map((one) => one.version?.all[0]).filter(Boolean));
   return sets.size > 1 ? `${title}, ${labelOf(version.number)}` : labelOf(version.number);
 };
 const titleOf = (name, titles) => {
   const one = view.graphics.find((graphic) => graphic.name === name);
-  if (one) return one.version ? labelOf(one.version.number) : one.title;
+  if (one) return one.version ? versionOf(one) : one.title;
   // One that was not chosen.
   const number = /-version-(\d+)$/.exec(name)?.[1];
   // One that is gone, by an undo or because it was removed, keeps the name that the person knows.
@@ -266,7 +269,8 @@ function done(entry, open, last) {
   if (copy) lines.push(did(NOTE, copy));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (offer) lines.push(offer);
-  else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
+  // What was cut off has it beside the picture, until it is closed there.
+  else if ((entry.end === 'lost' || (entry.end === 'interrupted' && entry.left)) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   const fields = !offer && !bad.length && !lacking.length && buttonsOf(entry);
   if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
   if (fields && !lost && !view.cannot.length) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
@@ -354,6 +358,17 @@ function trouble(entry, _open, last, onCanvas = false, lacking = false) {
       onCanvas && [make('span', { class: 'space' }), make('button', { class: 'quiet', onclick: () => { dismissed.add(entry.id); draw(); } }, 'Close')]));
 }
 
+/** What the picture does not show by itself: a new graphic that was stopped before there was any of it, and work that
+ *  Creator's own end cut off. */
+function cutOff(entry) {
+  if (entry.left || view.state !== 'idle' || !newest(entry) || undone(entry)) return null;
+  if (entry.end === 'interrupted') return [`${ENDS.interrupted(agentName(entry.agent))}.`];
+  const asked = view.entries.slice(0, view.entries.indexOf(entry)).findLast(({ type }) => type === 'person');
+  // Of several agents each has an answer of its own.
+  const none = view.entries.slice(view.entries.indexOf(asked)).every(({ changed, gone, rows }) => ![changed, gone, rows].some((one) => one?.length));
+  return entry.end === 'stopped' && asked && none && (asked.fresh || !view.graphics.length) ? ['Stopped', 'Nothing was made yet.'] : null;
+}
+
 /** What a message asked for and did not bring, with the reason. */
 function lacks(entry) {
   if (undone(entry)) return null;
@@ -365,6 +380,13 @@ function lacks(entry) {
   const faulty = view.entries.slice(from, next < 0 ? undefined : next).filter(({ type, kind }) => type === 'trouble' && OWN_FAULT.includes(kind)).map((one) => one.agent);
   const card = (title, why, number, agent) => make('div', { class: 'lacks' }, did(WARN, title, true), make('p', {}, why),
     idle && make('div', { class: 'row' }, make('button', { class: 'first', onclick: ({ target }) => once(target, 'resend', entry.id, number) }, 'Try again'), goOnWith(entry.id, number, agent, ...faulty), make('span', { class: 'space' }), make('button', { class: 'quiet', onclick: () => act('letgo', entry.id, number) }, 'Leave it')));
+  const cut = cutOff(entry);
+  if (cut) {
+    const [title, why] = cut;
+    return make('div', { class: 'lacks cut' }, did(WARN, title), why && make('p', {}, why), make('div', { class: 'row' },
+      entry.end === 'stopped' ? make('button', { class: 'first', onclick: ({ target }) => once(target, 'resend', entry.id) }, 'Try again') : make('button', { class: 'first', onclick: ({ target }) => once(target, 'send', 'Go on with it.') }, 'Go on with it'),
+      make('span', { class: 'space' }), make('button', { class: 'quiet', onclick: () => act('letgo', entry.id, null) }, 'Leave it')));
+  }
   if (entry.nothing && newest(entry)) return card('Nothing was made', entry.nothing, null, entry.agent);
   return now.length ? now.map(({ number, why, agent }) => card(`${labelOf(number)} was not made`, `${agentName(agent)}: ${why}`, number, agent)) : null;
 }
@@ -381,7 +403,7 @@ function drawAttention() {
   const lack = open || state !== 'idle' ? null : last?.type === 'done' ? last : last?.type === 'trouble' ? entries.slice(entries.findLastIndex(({ type }) => type === 'person')).findLast(({ type }) => type === 'done') : null;
   // A question has nothing of these, and what is half typed in it stays.
   const about = open?.type !== 'asked' && view.agents.map(({ id, signedIn, problem, pays, autoMissing }) => [id, signedIn, problem, pays, autoMissing]);
-  if (!fresh('attention', project, open, wrong, lack && [lack.id, lack.nothing, undone(lack)], view.unmade, state, about, about && [view.auto, signing], wrong && since.get(wrong.agent))) return;
+  if (!fresh('attention', project, open, wrong, lack && [lack.id, lack.nothing, undone(lack), cutOff(lack)], view.unmade, state, about, about && [view.auto, signing], wrong && since.get(wrong.agent))) return;
   const box = by('attention');
   const missing = [lack && lacks(lack)].flat().filter(Boolean);
   // The reason stands with each of these. A fault that needs more than another try stays beside them.
@@ -886,7 +908,7 @@ function drawPicture() {
   drawLook();
   if (fresh('strip', view.unmade, shown, together, picks.choice(), blank, place?.key, making, ended.map((name) => [name, checkOf(name)]), view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
-      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, together ? picks.isChosen(one.name) : one.name === shown, (event) => { if (picks.holds(event) && graphics.length > 1) picks.also(one.name, shown); else lookAt(one.name); });
+      const button = tile(one.version ? versionOf(one) : one.title, one.thumbnail, together ? picks.isChosen(one.name) : one.name === shown, (event) => { if (picks.holds(event) && graphics.length > 1) picks.also(one.name, shown); else lookAt(one.name); });
       const how = ended.includes(one.name) && checkOf(one.name);
       if (how) button.firstChild.append(how === 'fault' ? make('b', { class: 'bad', title: 'Needs attention' }, icon(WARN)) : make('b', { title: 'Done' }, icon(CHECK)));
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
@@ -985,9 +1007,10 @@ async function throwAway(names) {
   say({ kind: 'done', title: `${called} removed` }, undefined, { name: 'Undo', press: () => { if (of === project) void act('undo', gone.at); } });
 }
 /** Keeps one version under the name that they share. */
-async function keepOnly({ name, version }) {
+async function keepOnly(one) {
+  const { name, version } = one;
   const others = version.all.length - 1;
-  if (!await sure(`Keep only ${labelOf(version.number)}?`, `The other ${others > 1 ? `${others} go` : 'one goes'}. Undo brings ${others > 1 ? 'them' : 'it'} back.`, 'Keep only this')) return;
+  if (!await sure(`Keep only ${versionOf(one)}?`, `The other ${others > 1 ? `${others} go` : 'one goes'}. Undo brings ${others > 1 ? 'them' : 'it'} back.`, 'Keep only this')) return;
   const kept = await act('keepversion', name);
   if (!kept || !view.graphics.some((one) => one.name === kept)) return;
   shown = kept;

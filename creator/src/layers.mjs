@@ -27,6 +27,10 @@ export function marked(html, { set, layer, shared }, folder) {
 /** Whether a set gave this page a number, whatever it is. */
 export const isMarked = (html) => MARK.test(String(html));
 
+/** The page of a graphic that comes back from a backup, where its folder can have another name now.
+ *  @param {number} layer of the file. A copy that somebody made in another folder has a mark that counts for nothing, and another layer */
+export const markedAnew = (html, folder, layer) => html.replace(MARK, (all, set, _of, number, shared = '') => (Number(number) === layer ? `<meta name="${NAME}" content="${set} ${folder} ${number}${shared}" />` : all));
+
 /** What the mark of a page says, or null for a graphic that no set gave a number.
  *  @param {string} folder where the page is. A version counts as what it is a version of */
 export function markIn(html, folder) {
@@ -183,6 +187,15 @@ export function staying(graphics, rundown) {
     const beside = lifted.find(({ title }) => title === one.title);
     return [{ title: one.title, on: (!stays && !one.mark) || parts[i] !== false, ...(stays?.[one.title] === 'behind' && { behind: true }), ...(beside && { with: beside.with }) }];
   });
+}
+
+/** What the next Take does to each graphic as things are: true where it stays up, false where it goes, 'behind' where it
+ *  stays behind the others, and 'over' for a transition. Unlike in `staying` the word of a set counts for 'behind' too.
+ *  @param {object[]} graphics of `aboutLayers`, all of the project @param {object | null} rundown */
+export function partsNow(graphics, rundown) {
+  const stays = staysIn(rundown);
+  const parts = partsOf(graphics, stays ?? {});
+  return graphics.map(({ mark, transition }, i) => (stays || mark || transition ? parts[i] : true));
 }
 
 /** The running order after the person said it of one graphic. Before the first time each one that no set gave a number
