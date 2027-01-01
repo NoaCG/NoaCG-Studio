@@ -524,7 +524,7 @@ graphic that you have chosen is selected in the queue list and it's in the progr
 press space again, it disappears from the program and is just in the preview. It works like a cut
 button on a mixer."* The other mode is today's toggle, unchanged.
 
-**The setting.** A checkbox, **`SPACE` previews first**, in the verb bar under the on-air chip on
+**The setting.** A checkbox, **Rundown: `SPACE` to Preview**, in the verb bar under the on-air chip on
 both surfaces (`components/SpaceModeToggle.tsx`, and the controller's own copy). It sits
 beside the key it changes, not on a settings screen, for the reason the playout layer sits in the
 cue editor: the operator decides this with a hand on the key. Unchecked is the default. It is a

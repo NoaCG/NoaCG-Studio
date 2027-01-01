@@ -8,7 +8,8 @@ import type { SpaceMode } from './playoutKeys';
  * same reasoning that keeps the playout layer in the cue editor).
  *
  * Unchecked is the default and today's behaviour; checked is the owner's mixer cut. The words
- * describe the press, never the mode's internal name. A click leaves focus on the box, and the
+ * describe the press, never the mode's internal name, and name the rundown: the buttons of a dashboard
+ * have a choice of their own (docs/work-specs/dashboard-pages/preview-rules.md P1). A click leaves focus on the box, and the
  * next SPACE is still the verb: `typingInto` in playoutKeys.ts does not count a checkbox as
  * typing, so nothing here has to steal focus back.
  */
@@ -30,7 +31,7 @@ export function SpaceModeToggle({
         data-testid={testId}
       />
       <span>
-        <kbd>SPACE</kbd> previews first
+        Rundown: <kbd>SPACE</kbd> to Preview
       </span>
     </label>
   );

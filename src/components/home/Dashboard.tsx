@@ -550,8 +550,9 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
         {page && arranging && !readOnly && (
-          <span className="pd-strip-choice" role="group" aria-label="A press on this page goes" data-testid="dashboard-press-choice">
-            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'Preview first' : 'Straight to air'}</button>)}
+          <span className="pd-strip-choice" role="group" aria-label="Buttons on this page go" data-testid="dashboard-press-choice">
+            <span>Buttons:</span>
+            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'To Preview' : 'Straight to air'}</button>)}
           </span>
         )}
         {page && arranging && !readOnly && olderPage && <span className="pd-strip-older" title="This show is also open in an older NoaCG page, where every press goes straight to air. Reload that page first." data-testid="dashboard-older">Older page open</span>}

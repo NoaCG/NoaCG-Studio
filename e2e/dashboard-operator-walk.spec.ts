@@ -1686,7 +1686,7 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   const choice = page.getByTestId('dashboard-press-choice');
   const choose = (name: string) => choice.getByRole('button', { name }).click();
   const own = page.getByRole('group', { name: 'A press goes' });
-  await choose('Preview first');
+  await choose('To Preview');
   await expect(marks).toHaveText(['→ PVW']);
   await expect(page.getByTestId('dashboard-verb'), 'no Take is added').toHaveCount(1);
   await button('Turnout').click();
