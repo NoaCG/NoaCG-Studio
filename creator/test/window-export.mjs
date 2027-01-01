@@ -117,6 +117,13 @@ async function zips() {
   assert.equal(fs.existsSync(stopped), false);
   // What an editing program cannot play is named, and saved all the same.
   const ograf = await saveAs('ograf.zip');
+  // What stands below a picture goes into the file, and the graphic itself stays as it is.
+  const page = path.join(project, 'strap', fs.readdirSync(path.join(project, 'strap')).find((name) => /\.html$/.test(name) && name !== 'controlpanel.html'));
+  const was = fs.readFileSync(page, 'utf8');
+  await window.keyboard.press('Escape');
+  await window.click(tile('Strap'));
+  await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Mira Vale');
+  await exportTo('ograf');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as ograf.zip")', { timeout: 90_000 });
   assert.ok(await window.isVisible('#saved button:has-text("Show in folder")'));
@@ -125,7 +132,24 @@ async function zips() {
   assert.deepEqual(manifests.map(({ file }) => path.basename(file)).sort(), ['Strap upright.ograf.json', 'clock.ograf.json', 'score.ograf.json', 'strap.ograf.json']);
   const said = (await window.innerText('#saved')).split('\n').find((line) => line.includes('DaVinci Resolve')) ?? '';
   for (const { name, supportsNonRealTime } of manifests) assert.equal(said.includes(`“${name}”`), !supportsNonRealTime, name);
+  assert.equal(Object.values(manifests.find(({ file }) => path.basename(file) === 'strap.ograf.json').schema.properties)[0].default, 'Mira Vale');
+  assert.equal(fs.readFileSync(page, 'utf8'), was);
   await see('7b saved as OGraf');
+  // A page that keeps its words where Creator cannot write them: the person hears it also with the panel closed.
+  const odd = was.replace(/("field":\s*"f0"[^}]*?),\s*"value":\s*"[^"]*"/, '$1').replace(/(id="f0"[^>]*>)[^<]*/, '$1<i>Mira</i>');
+  assert.notEqual(odd, was);
+  fs.writeFileSync(page, odd);
+  await window.keyboard.press('Escape');
+  await window.waitForTimeout(1500);
+  await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Ada Moon');
+  await exportTo('ograf');
+  await window.click('#ograf');
+  await window.keyboard.press('Escape');
+  await until(() => window.innerText('#drawing span'), 'The OGraf file is without what you typed', 90);
+  await see('7c without the words');
+  await exportTo('ograf');
+  assert.match(await window.innerText('#saved'), /Saved as ograf\.zip[^]*What you typed below “Strap” is not in the file/);
+  fs.writeFileSync(page, was);
   await window.keyboard.press('Escape');
 }
 
@@ -138,7 +162,7 @@ async function spx() {
   await until(() => window.innerText('#spx'), 'Save for SPX');
   await see('8 SPX by shape');
   await window.click('#gowide');
-  await until(() => window.innerText('#spxbehind'), 'Not in this file: folders, pins, and notes.');
+  await until(() => window.innerText('#spxbehind'), 'Not in this file: what you typed in the fields of “Strap” (it has several cues), folders, pins, and notes.');
   await window.keyboard.press('Escape');
 }
 

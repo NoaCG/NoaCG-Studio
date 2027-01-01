@@ -575,6 +575,7 @@ async function smallWindows() {
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#strip'), true);
   await size(was.width, was.height, 1);
+  await until(async () => (await looks()).wide, was.width);
 }
 
 /** The bar on the picture begins with the word that the picture shows, and Undo brings a typed word back that it replaced. */
@@ -1303,6 +1304,10 @@ async function firstShow(kept, site) {
   await see('9a the first show');
   await smallWindows();
   await window.click('#strip button:has-text("Topic")');
+  // The page makes room for the controls of this graphic when they come, and the tabs move with it.
+  await window.frameLocator('#fields iframe').getByText('Small line').waitFor();
+  const tab = async () => JSON.stringify(await window.locator('#totune').boundingBox());
+  await until(async () => { const before = await tab(); await window.waitForTimeout(300); return await tab() === before; }, true);
   await window.click('#totune');
   await window.waitForSelector('#everywhere:has-text("In all 8 graphics") input:checked');
   await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
