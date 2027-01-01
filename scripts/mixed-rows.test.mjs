@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const { createMixAsks, mixesOf } = await import('../src/control/mixedRows.ts');
+const { answerHeld, createMixGate } = await import('../src/control/mixGate.ts');
+const { createFirstAsks } = await import('../src/control/askFirst.ts');
 
 const NAME = { key: 'f0', label: 'Name' };
 const VOTES = { key: 'f1', label: 'Votes', kind: 'number' };
@@ -161,4 +163,105 @@ test('a yes ends with the rows it was about', () => {
   const gone = yes();
   gone.asks.settle(() => null);
   assert.equal(gone.press('score'), 'held');
+});
+
+/** A page whose press is held by the gate, and what it sends. */
+function gated(cues) {
+  const gate = createMixGate();
+  const sent = [];
+  const notes = [];
+  const now = { ask: null, cues, folders: ['f'], edited: null, quiet: false, show: 's', passed: null, at: 0 };
+  const io = () => {
+    const known = {
+      show: now.show, edited: now.edited, quiet: now.quiet, folder: (id) => now.folders.includes(id),
+      up: (id) => now.cues.find((c) => c.id === id)?.live ?? null,
+      named: (ids) => mixesOf([list], facts(now.cues), () => undefined, ids).filter((m) => gate.unanswered(m.list, m.held)).map((m) => ({ cueId: m.list, name: m.held })),
+    };
+    now.ask = gate.stands(now.ask, known);
+    return { ...known, standing: now.ask, set: (ask) => { now.ask = ask; }, alone: () => {}, passed: () => now.passed };
+  };
+  const drawn = (did) => { if (now.ask) gate.drew(now.at); return did; };
+  return {
+    now, sent, notes, stands: () => io().standing !== null,
+    press: (kind, id, { later = 1000, again, cueIds = [id] } = {}) => { now.at += later; return drawn(gate.press(io(), { kind, id, cueIds }, now.at, again)); },
+    update: (later = 1000) => { now.at += later; return drawn(gate.update(io(), now.at)); },
+    answer: (extra = {}, first = createFirstAsks()) => {
+      const here = io();
+      const ask = here.standing;
+      const cue = now.cues.find((c) => c.id === ask?.id);
+      const firstIo = { show: 's', cue: (id) => now.cues.find((c) => c.id === id), up: (c) => c.live, seen: (c) => c.values, hold: () => false, set: () => {}, note: (text) => notes.push(text), alone: () => {} };
+      answerHeld(ask && { kind: ask.kind, what: cue?.label ?? ask.id, takes: ask.cueIds, refused: () => null, target: { kind: 'take', id: ask.id, cueIds: ask.cueIds }, run: () => (ask.again ?? (() => sent.push(`${ask.kind} ${ask.id}`)))(), ...extra }, (so) => gate.answer(here, so), first, firstIo, ask?.first ?? null);
+      return sent;
+    },
+  };
+}
+
+test('the question ends with its cue, its folder, its show, or a press that is no longer the same', () => {
+  const ends = (change, kind = 'take', id = 'topic', from = split()) => {
+    const p = gated(from);
+    if (kind === 'update') p.now.edited = id;
+    assert.equal(kind === 'update' ? p.update() : p.press(kind, id, { cueIds: ['topic'] }), 'held');
+    assert.equal(p.stands(), true);
+    change(p.now);
+    assert.equal(p.stands(), false);
+    assert.deepEqual(p.answer(), [], 'an ended question sends nothing');
+  };
+  const onAir = () => [up('topic', HARBOUR, OLD), up('score', OLD)];
+  ends((now) => { now.cues = [cue('score', OLD)]; });
+  ends((now) => { now.cues = [up('topic', HARBOUR), cue('score', OLD)]; });
+  ends((now) => { now.cues = [cue('topic', HARBOUR), up('score', OLD)]; }, 'retake', 'topic', onAir());
+  ends((now) => { now.cues = [cue('topic', OLD), cue('score', OLD)]; });
+  ends((now) => { now.show = 'other'; });
+  ends((now) => { now.quiet = true; });
+  ends((now) => { now.folders = []; }, 'folder', 'f');
+  ends((now) => { now.edited = 'score'; }, 'update', 'topic', onAir());
+  ends((now) => { now.edited = null; }, 'update', 'topic', onAir());
+});
+
+test('a yes sends the press that was held, once', () => {
+  const p = gated(split());
+  p.press('play', 'topic');
+  assert.deepEqual(p.answer(), ['play topic']);
+  assert.deepEqual(p.answer(), ['play topic'], 'no question, nothing more');
+  const refused = gated(split());
+  refused.press('take', 'topic');
+  assert.deepEqual(refused.answer({ refused: () => 'its clip is missing.' }), []);
+  assert.deepEqual(refused.notes, ['Take was not sent: its clip is missing.']);
+  const gone = gated(split());
+  gone.press('folder', 'f', { cueIds: ['topic'] });
+  assert.deepEqual(gone.answer({ what: 'Opening', takes: ['score'] }), []);
+  assert.match(gone.notes[0], /^Take was not sent: Opening has changed/);
+});
+
+test('an Update asks for the cue it sends, and goes on as the same Update', () => {
+  const onAir = () => [up('topic', HARBOUR, OLD), up('score', OLD)];
+  const idle = gated(onAir());
+  assert.equal(idle.update(), 'go', 'no cue that is up is edited');
+  const own = gated(onAir());
+  own.now.edited = 'topic';
+  assert.equal(own.update(), 'held');
+  assert.equal(own.update(200), 'held', 'too early to answer');
+  assert.equal(own.stands(), true);
+  assert.deepEqual(own.answer({ refused: () => 'it is on air.' }), ['update topic'], 'what refuses a Take is not asked');
+  assert.equal(own.update(), 'go');
+  // The phone's button names its own cue, whatever the page edits.
+  const phone = gated(onAir());
+  phone.now.edited = 'score';
+  assert.equal(phone.press('update', 'topic', { again: () => phone.sent.push('phone') }), 'held');
+  phone.now.edited = null;
+  assert.deepEqual(phone.answer(), ['phone']);
+});
+
+test('a cue that asked first is not asked about again', () => {
+  const passed = [];
+  const first = { resume: (io, key, target, run) => { passed.push(key); run(); } };
+  const p = gated(split());
+  p.now.passed = 'its key';
+  p.press('take', 'topic');
+  p.now.passed = null;
+  const own = p.now.ask;
+  assert.equal(p.press('take', 'topic', { later: 200 }), 'held');
+  assert.equal(p.now.ask, own, 'a press too early leaves what the question holds');
+  assert.deepEqual(p.answer({}, first), ['take topic']);
+  assert.deepEqual(passed, ['its key']);
 });
