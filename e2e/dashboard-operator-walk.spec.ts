@@ -1571,10 +1571,12 @@ test('what a Preview first page does when something changes just before Take: th
     const { id: showId } = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
     const cue = (label: string) => m.loadShows().find((s) => s.id === showId)!.cues!.find((c) => c.label === label)!;
     m.addShowCue(showId, cue('Turnout').sourceId, { label: 'Stop stream', askFirst: true });
+    const { folderId } = m.addFolderFromSelection(showId, [cue('Results strip').id, cue('Headline').id], 'Pair');
+    m.setFolderMode(showId, folderId!, 'together');
     m.setDashboard(showId, true);
     const of = (label: string) => ({ id: `b-${label}`, kind: 'cue', target: cue(label).id });
     const verb = (target: string) => ({ id: `v-${target}`, kind: 'verb', target });
-    const page = (pid: string, press?: 'preview') => ({ id: pid, name: pid, ...(press && { press }), groups: [{ id: `g-${pid}`, name: '', size: 'N', buttons: ['Name', 'Turnout', 'Seats', 'Stop stream'].map((label) => ({ ...of(label), id: `${pid}-${label}` })).concat(['take', 'out', 'all-out'].map((v) => ({ ...verb(v), id: `${pid}-${v}` })) as never) }] });
+    const page = (pid: string, press?: 'preview') => ({ id: pid, name: pid, ...(press && { press }), groups: [{ id: `g-${pid}`, name: '', size: 'N', buttons: ['Name', 'Turnout', 'Seats', 'Stop stream'].map((label) => ({ ...of(label), id: `${pid}-${label}` })).concat(['take', 'out', 'all-out'].map((v) => ({ ...verb(v), id: `${pid}-${v}` })) as never).concat({ id: `${pid}-pair`, kind: 'folder', target: folderId! } as never) }] });
     m.editDashboardPages(showId, () => [page('first', 'preview'), page('straight')] as never);
     await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     return showId;
@@ -1657,9 +1659,10 @@ test('what a Preview first page does when something changes just before Take: th
   // ── Another window takes the cue in Preview out of the show, and Take is pressed as the next one is drawn ──
   const other = await context.newPage();
   await other.goto('/app');
-  const elsewhere = (what: 'cue' | 'press' | 'page') => other.evaluate(async ({ id, what }) => {
+  const elsewhere = (what: 'cue' | 'press' | 'page' | 'folder') => other.evaluate(async ({ id, what }) => {
     const m = await __noacgImport('/src/model/shows.ts');
     if (what === 'cue') m.removeShowCue(id, m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Turnout')!.id);
+    else if (what === 'folder') m.moveCueIntoFolder(id, m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Results')!.id, m.loadShows().find((s) => s.id === id)!.folders![0].id);
     else m.editDashboardPages(id, (pages) => (what === 'page' ? pages.filter((p) => p.id !== 'first') : pages.map((p) => ({ ...p, press: p.press ? undefined : 'preview' }))) as never);
     await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
   }, { id, what });
@@ -1674,11 +1677,30 @@ test('what a Preview first page does when something changes just before Take: th
   await page.getByTestId('space-mode').setChecked(false);
   await turnout.click();
   await expect(take).toHaveText('TakeTurnout');
-  const rows = await logRows.count();
+  let rows = await logRows.count();
   await tapWhenGone('[data-board-button="first-take"]', 'Turnout', 'first-take');
   await elsewhere('cue');
   await expect(note).toContainText('by itself, so that press did nothing');
   expect(await logRows.count()).toBe(rows);
+
+  // ── A folder in Preview gets another cue while Take is held: what would air is not what was pressed ──
+  const pair = page.locator('[data-board-button="first-pair"]');
+  await pair.click();
+  await expect(take).toHaveText('TakePair');
+  await take.hover();
+  await page.mouse.down();
+  await elsewhere('folder');
+  await pause();
+  await page.mouse.up();
+  await expect(note).toContainText('Pair changed while you pressed');
+  await pause();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await take.click();
+  await expect(pair).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await pause();
+  rows = await logRows.count();
 
   // ── The choice changes under a finger: nothing is sent, on either kind of page ──
   await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
