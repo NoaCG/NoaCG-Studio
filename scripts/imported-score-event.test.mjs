@@ -734,7 +734,7 @@ test('a score typed on the board keeps no zero its sums would read as thousands 
   assert.equal(field(js, '0', 'text'), undefined);
   // Read as anything else, or by a table this build cannot read, the figure is written as before.
   assert.equal(field(js.replace('"kind": "number"', '"kind": "row-pick"')), undefined);
-  assert.equal(field(js.replace('var NOACG_BEHAVIOUR = {', 'var NOACG_BEHAVIOUR = {{')), undefined);
+  assert.equal(field(js.replace('var NOACG_BEHAVIOUR = {', 'var NOACG_BEHAVIOUR = { oops')), undefined);
   assert.deepEqual(field(''), {});
   assert.deepEqual(['19.30', '00.15', '24.00'].map((v) => field('', v)), Array(3).fill({ time: true }));
   assert.deepEqual(['9.30', '19.75', '12.5', '0', '112.50'].map((v) => field('', v)), Array(5).fill({}));
