@@ -1922,6 +1922,11 @@ span.pd-mv-name { cursor: default; }
 .pd-data-import:hover { border-color: var(--accent); }
 .pd-data-import input { display: none; }
 .pd-data-note { margin: 0 0 12px; max-width: 760px; }
+.pd-data-ask { margin: 0 0 12px; max-width: 760px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 6px; }
+.pd-data-ask p { display: flex; align-items: center; gap: 8px; margin: 0; }
+.pd-data-ask p + p { margin-top: 8px; }
+.pd-data-ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pd-data-ask button { flex: none; }
 
 /* THE AUDIENCE WORKSPACE. One row per submission, and the row is built around the fact that
    there are TWO texts in it: what was sent (evidence, never edited) and what would go on air

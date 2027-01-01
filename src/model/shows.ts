@@ -39,7 +39,7 @@ import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readO
 import type { JsonValue } from './productionData';
 import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedAsRead, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
-import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
+import { sameValue, cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
@@ -3637,9 +3637,9 @@ export function removeDatasetColumn(showId: string, datasetId: string, columnKey
  * binding is by name (`datasetValuesForFields`), so a spreadsheet whose columns are already
  * called "Question" / "Answer A" binds to the quiz boards with no mapping step, and one whose
  * columns are called something else says so instead of pretending. What lands is ORDINARY
- * dataset rows — editable, synced with the production, with no link back to the file. There is
- * deliberately no "re-import from source": a live file dependency would put the show's data
- * somewhere the show does not travel.
+ * dataset rows — editable, synced with the production, with no link back to the file: a live file
+ * dependency would put the show's data somewhere the show does not travel. A newer version of the
+ * file replaces the table instead (`replaceShowDataset`).
  *
  * `kind` stays 'generic' unless the caller says otherwise, because kind only picks starter
  * columns and an import brings its own.
@@ -3678,6 +3678,18 @@ export function importShowDataset(
     return true;
   });
   return { shows, datasetId, error: null };
+}
+
+/** What a replace says when the table is no longer the one that was asked about. */
+export const TABLE_CHANGED = 'The table changed meanwhile.';
+/** One table for another of the same identity (./tableReplace.ts), only while it is still `was`, also where another
+ *  tab saved since. */
+export function replaceShowDataset(showId: string, was: ShowDataset, now: ShowDataset): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (!sameValue(datasetOf(show, was.id), was)) return TABLE_CHANGED;
+    show.datasets = show.datasets!.map((ds) => (ds.id === was.id ? structuredClone(now) : ds));
+    return true;
+  }, true);
 }
 
 /**
