@@ -1,7 +1,7 @@
 // guards: src/model/cueShortcuts.ts, src/control/serverState.ts, src/control/panelFeedback.ts, scripts/compare-studio-media.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { directCue, cueShortcutBindings, cueShortcutLabel, normalizeCueShortcut, pressIdentities, sameCueShortcut, shortcutFromPress } from '../src/model/cueShortcuts.ts';
+import { directCue, cueShortcutBindings, cueShortcutLabel, deadKeyLabel, keypadHidesShift, normalizeCueShortcut, pressIdentities, sameCueShortcut, shortcutFromPress } from '../src/model/cueShortcuts.ts';
 import { applyAccepted, applyReading, applyClearedSlot, NO_OWNERSHIP, remainingAt } from '../src/control/serverState.ts';
 import { judgePress } from '../src/control/panelFeedback.ts';
 import { compareClips, packetFacts } from './compare-studio-media.mjs';
@@ -74,6 +74,45 @@ test('cue shortcuts: physical keys with Ctrl, Alt and Shift, Nordic letters, and
   assert.deepEqual(press('Backspace', 'Backspace'), { value: '@Backspace:Backspace' });
   assert.deepEqual(press('KeyQ', 'a'), { value: '@KeyQ:A' }, 'AZERTY: the key labelled A');
   assert.deepEqual(press('KeyK', 'k', { alt: true }), { value: 'alt+@KeyK:K' });
+});
+
+// Issue #5340: six keys that were named, refused or read wrongly.
+test('cue shortcuts: dead keys, `:` and `@`, the keypad, AltGr and the keys the browser keeps', () => {
+  const press = (code, key, more = {}) => shortcutFromPress({ code, key, ctrl: false, alt: false, shift: false, ...more });
+  // A dead key is called what the keyboard map prints on it, else its position: never one name for two keys.
+  const finnish = new Map([['Equal', '´'], ['BracketRight', '¨'], ['Backslash', "'"], ['KeyA', 'a']]);
+  const dead = (code, map) => press(code, 'Dead', { dead: deadKeyLabel(map, code) });
+  assert.deepEqual([dead('Equal', finnish), dead('BracketRight', finnish)], [{ value: '@Equal:´' }, { value: '@BracketRight:¨' }]);
+  assert.deepEqual([dead('Equal', null), dead('BracketRight', null)], [{ value: '@Equal:Equal' }, { value: '@BracketRight:BracketRight' }]);
+  for (const answer of [undefined, '\u0301', ':', ' ', "'"]) {
+    assert.deepEqual(dead('Equal', new Map([...finnish, ['Equal', answer]])), { value: '@Equal:Equal' }, 'no character of its own');
+  }
+  assert.deepEqual(press('BracketRight', 'Dead', { shift: true, dead: '¨' }), { value: 'shift+@BracketRight:¨' });
+  assert.equal(sameCueShortcut('@Equal:Dead', '@Equal:´'), true, 'the older name is the same key');
+  // The stored form's separators, in words.
+  assert.deepEqual(press('Period', ':', { shift: true }), { value: 'shift+@Period:Colon' });
+  assert.equal(normalizeCueShortcut('shift+@Period:Colon'), 'shift+@Period:Colon');
+  assert.equal(cueShortcutLabel('shift+@Period:Colon'), 'Shift+Colon');
+  assert.deepEqual(press('Quote', '@', { shift: true }), { value: 'shift+@Quote:At' });
+  // The page ignores AltGr, so the plain key would fire what was saved from it.
+  assert.match(press('Semicolon', '@', { altGraph: true }).refused, /AltGr/);
+  assert.match(press('BracketRight', '~', { altGraph: true }).refused, /AltGr/);
+  // The keypad: named as one, judged by position, Num Lock on or off.
+  for (const [code, key, label] of [['NumpadAdd', '+', 'Num+'], ['NumpadSubtract', '-', 'Num-'], ['NumpadMultiply', '*', 'Num*'], ['NumpadDivide', '/', 'Num/'], ['NumpadDecimal', ',', 'Num.'], ['NumpadDecimal', 'Delete', 'Num.'], ['Numpad8', '8', 'Num8'], ['Numpad8', 'ArrowUp', 'Num8'], ['Numpad2', 'ArrowDown', 'Num2'], ['Numpad9', 'PageUp', 'Num9']]) {
+    assert.deepEqual(press(code, key), { value: `@${code}:${label}` });
+  }
+  assert.equal(sameCueShortcut('@NumpadAdd:Num+', '@Minus:+'), false);
+  assert.match(press('Slash', '/').refused, /operator key/);
+  assert.match(press('Numpad0', '0').refused, /operator key/);
+  // Num Lock on and a named key: Windows has hidden the Shift that is held.
+  assert.match(press('Numpad8', 'ArrowUp', { numLock: true }).refused, /hides Shift/);
+  assert.deepEqual(press('Numpad8', '8', { numLock: true }), { value: '@Numpad8:Num8' });
+  assert.equal(keypadHidesShift({ code: 'ArrowUp', key: 'ArrowUp', numLock: true }), false);
+  // The browser's reload and its tabs, the keypad's Page Up included.
+  for (const shift of [false, true]) for (const [code, key] of [['KeyR', 'r'], ['PageUp', 'PageUp'], ['PageDown', 'PageDown'], ['Numpad9', 'PageUp']]) {
+    assert.match(press(code, key, { ctrl: true, shift }).refused, /browser/);
+  }
+  assert.deepEqual(press('PageUp', 'PageUp'), { value: '@PageUp:PageUp' });
 });
 
 test('an old letter shortcut and a new one on the same key are one shortcut', () => {

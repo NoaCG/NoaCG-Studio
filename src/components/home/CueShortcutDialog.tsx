@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { setCueShortcut, type Show, type ShowCue } from '../../model/shows';
 import { keptWrite } from '../../model/keptWrite';
-import { cueShortcutHolders, cueShortcutParts, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
+import { cueShortcutHolders, cueShortcutParts, deadKeyLabel, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
 import { useModalGate } from '../spaceKey';
 
 /**
@@ -18,6 +18,12 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
   const [taken, setTaken] = useState<{ value: string; by: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => capture.current?.focus(), []);
+  // What is printed on a dead key, where the browser can tell (Chrome, Edge). A press never waits for it.
+  const layout = useRef<ReadonlyMap<string, string> | null>(null);
+  useEffect(() => {
+    const keyboard = (navigator as { keyboard?: { getLayoutMap?: () => Promise<ReadonlyMap<string, string>> } }).keyboard;
+    keyboard?.getLayoutMap?.().then((map) => { layout.current = map; }, () => undefined);
+  }, []);
 
   const save = async (value: string | null, move = false) => {
     setBusy(true);
@@ -43,9 +49,10 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
       onClose();
       return;
     }
-    const answer = shortcutFromPress(
-      { code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey },
-    );
+    const answer = shortcutFromPress({
+      code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey,
+      altGraph: e.getModifierState('AltGraph'), numLock: e.getModifierState('NumLock'), dead: deadKeyLabel(layout.current, e.code),
+    });
     if (!answer) return;
     e.preventDefault();
     e.stopPropagation();

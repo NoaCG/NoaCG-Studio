@@ -94,7 +94,7 @@ async function openShortcut(page: Page, label: string) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
-async function pressKey(page: Page, key: string | { code: string; key: string }, target?: ReturnType<Page['getByRole']>) {
+async function pressKey(page: Page, key: string | { code: string; key: string; shiftKey?: boolean; repeat?: boolean; modifierNumLock?: boolean }, target?: ReturnType<Page['getByRole']>) {
   if (typeof key === 'string') {
     if (target) await target.press(key);
     else await page.keyboard.press(key);
@@ -102,8 +102,8 @@ async function pressKey(page: Page, key: string | { code: string; key: string },
   }
   const where = target ?? page.locator('body');
   await where.evaluate((el, k) => {
-    el.dispatchEvent(new KeyboardEvent('keydown', { key: k.key, code: k.code, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new KeyboardEvent('keyup', { key: k.key, code: k.code, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new KeyboardEvent('keyup', { ...k, repeat: false, bubbles: true, cancelable: true }));
   }, key);
 }
 async function assign(page: Page, label: string, key: string | { code: string; key: string }) {
@@ -308,6 +308,77 @@ test('shortcuts bind by position with Ctrl, Alt and Shift, take Å, Ä and Ö, a
   await page.waitForTimeout(300);
   expect(takes()).toBe(fired);
   await page.screenshot({ path: 'test-results/studio-shortcut-labels.png' });
+});
+
+// Issue #5340. The arrow a keypad digit types without Num Lock, the hidden Shift of Windows, and a dead key.
+test('a keypad key fires its cue with Num Lock off, and moves the selection only where no cue has it', async ({ page }) => {
+  const { bridge, id } = await rehearsal(page);
+  const takes = () => bridge.actions.filter((a) => a.verb === 'take' && a.slot.layer === 5).length;
+  const selected = () => page.locator('.pd-cue', { has: page.locator('[aria-current="true"]') }).getAttribute('data-row');
+  const up = { code: 'Numpad8', key: 'ArrowUp' };
+  await page.locator('.pd-cue').last().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  const last = await selected();
+  await pressKey(page, up);
+  await expect.poll(selected).not.toBe(last);
+  expect(takes(), 'no cue has the key').toBe(0);
+
+  await assign(page, 'VICTORY', up);
+  await expect(page.locator('.pd-cue', { hasText: 'VICTORY' }).locator('.pd-cue-hotkey')).toHaveText('Num8');
+  await page.locator('.pd-cue').last().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await pressKey(page, up);
+  for (let i = 0; i < 3; i++) await pressKey(page, { ...up, repeat: true });
+  await expect.poll(takes).toBe(1);
+  expect(await selected(), 'the selection stays').toBe(last);
+  // Num Lock on and still an arrow: Shift is held, and the cue on the plain key is not meant.
+  await pressKey(page, { ...up, modifierNumLock: true });
+  await expect.poll(selected).not.toBe(last);
+  // The arrow key itself is never the keypad's.
+  await page.locator('.pd-cue').last().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(selected).not.toBe(last);
+  // An open menu keeps the key from the cue.
+  await page.locator('.pd-cue', { hasText: 'VICTORY' }).getByTestId('cue-menu').click();
+  await pressKey(page, up);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(takes()).toBe(1);
+
+  // The keypad's `/` opens Find until a cue has it.
+  const divide = { code: 'NumpadDivide', key: '/' };
+  await parkFocusOffControls(page);
+  await pressKey(page, divide);
+  await expect(page.getByTestId('rundown-find')).toBeFocused();
+  await assign(page, 'VICTORY', divide);
+  await parkFocusOffControls(page);
+  await pressKey(page, divide);
+  await expect.poll(takes).toBe(2);
+  // A dead key has a name of its own, and Shift with full stop on a Finnish keyboard is a key too.
+  for (const key of [{ code: 'Equal', key: 'Dead' }, { code: 'Period', key: ':', shiftKey: true }]) {
+    const before = takes();
+    await assign(page, 'VICTORY', key);
+    await expect(page.locator('.pd-cue', { hasText: 'VICTORY' }).locator('.pd-cue-hotkey')).not.toHaveText(/Dead|Num/);
+    await parkFocusOffControls(page);
+    await pressKey(page, key);
+    await expect.poll(takes).toBe(before + 1);
+  }
+  // Ctrl+R was given once: it still fires where a show has it, and is not given again.
+  await page.evaluate(async (show) => {
+    const { loadShows, setCueShortcut } = await __noacgImport('/src/model/shows.ts');
+    setCueShortcut(show, loadShows().find((s) => s.id === show)!.cues!.find((c) => c.label === 'VICTORY')!.id, 'ctrl+@KeyR:R');
+  }, id);
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.locator('.pd-cue', { hasText: 'VICTORY' }).locator('.pd-cue-hotkey')).toHaveText('Ctrl+R');
+  await parkFocusOffControls(page);
+  const fired = takes();
+  await page.keyboard.press('Control+KeyR');
+  await expect.poll(takes).toBe(fired + 1);
+  const dialog = await openShortcut(page, 'VICTORY');
+  await pressKey(page, 'Control+KeyR', dialog.getByRole('textbox'));
+  await expect(dialog.getByRole('alert')).toContainText('The browser keeps');
 });
 
 test('unidentified producer diagnostics leave rundown geometry fixed and allow explicit clearing without cue ownership', async ({ page }) => {
