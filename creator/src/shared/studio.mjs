@@ -1373,11 +1373,16 @@ var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)
 
 // src/model/figureWithin.ts
 function figureWithin(text2, min, max) {
-  let figure = Number(text2);
+  const typed2 = Number(text2);
+  let figure = typed2;
   if (typeof min === "number") figure = Math.max(min, figure);
   if (typeof max === "number") figure = Math.min(max, figure);
-  const shown = figure.toFixed(2);
-  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
+  const written = /^[+-]?(\d*)\.(\d+)$/.exec(text2.trim());
+  if (!written) return String(figure);
+  if (figure === typed2 && /^0\d\.[0-5]\d$/.test(text2.trim())) return text2.trim();
+  if (figure === typed2) return (figure < 0 ? "-" : "") + (written[1].replace(/^0+(?=\d)/, "") || "0") + "." + written[2];
+  const two = figure.toFixed(2);
+  return written[2].length === 2 && Number(two) === figure ? two : String(figure);
 }
 
 // src/control/adjustedValue.ts

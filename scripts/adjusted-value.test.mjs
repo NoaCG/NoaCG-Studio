@@ -85,11 +85,13 @@ for (const [name, sum] of builds) {
   });
 }
 
-test('a number box keeps two written decimals inside its limits', () => {
+test('a number box keeps every decimal typed, and two where a limit moves the figure (#5426)', () => {
   for (const within of [figureWithin, page.figureWithin, builtPage.figureWithin]) {
     for (const [text, min, max, want] of [
       ['12.50', undefined, undefined, '12.50'], ['13.50', 0, 10, '10.00'], ['-1.50', 0, 10, '0.00'], ['12.50', 0, 10.125, '10.125'],
-      ['12.5', undefined, undefined, '12.5'], ['3.0', undefined, undefined, '3'], ['11', null, 10, '10'], ['1.250', null, null, '1.25'], ['07', null, null, '7'],
+      ['12.5', undefined, undefined, '12.5'], ['20.0', undefined, undefined, '20.0'], ['58.320', 0, 100, '58.320'], ['0.1234567890123456789012345', null, null, '0.1234567890123456789012345'],
+      ['11', null, 10, '10'], ['11.0', null, 10, '10'], ['20.0', null, 20, '20.0'], ['07', null, null, '7'], ['007.50', null, null, '7.50'], ['09.05', null, null, '09.05'], ['09.05', null, 8, '8.00'], ['09.5', null, null, '9.5'], ['09.75', null, null, '9.75'], ['-09.05', null, null, '-9.05'], ['.50', null, null, '0.50'], ['+1.50', null, null, '1.50'],
+      ['-0.00', null, null, '0.00'], ['-0', null, null, '0'], ['-2.0', null, null, '-2.0'], ['1e3', null, null, '1000'], ['1.50e1', null, null, '15'], ['5.', null, null, '5'], [' 2.0 ', null, null, '2.0'],
     ]) assert.equal(within(text, min, max), want, `${text} in ${min} to ${max}`);
   }
 });

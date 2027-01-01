@@ -203,11 +203,25 @@ test('12.50 stays two decimals typed, pressed and on air (#5378)', async ({ page
   await expect(box).toHaveValue('13.50');
   await page.getByTestId('live-number-f2-down').click();
   await expect(figure).toHaveText('12.50');
+  // Every decimal typed goes out, and comes back after a reload (#5426).
+  for (const typed of ['20.0', '58.320', '09.05', '21.10']) {
+    await typeOver(box, typed);
+    await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f2')).toHaveText(typed);
+    await page.getByTestId('verb-update').click();
+    await expect(figure).toHaveText(typed);
+    await box.press('Tab');
+    await expect(box).toHaveValue(typed);
+  }
   // A half point counts as it always has.
   await typeOver(box, '2.5');
   await page.getByTestId('verb-update').click();
   await page.getByTestId('live-number-f2-up').click();
   await expect(figure).toHaveText('3.5');
+  await typeOver(box, '21.10');
+  await page.getByTestId('verb-update').click();
+  await expect(figure).toHaveText('21.10');
+  await page.reload();
+  await expect(box).toHaveValue('21.10');
 });
 
 test('a refused figure goes back to what Clear all put in the box meanwhile (#4944)', async ({ page }) => {
