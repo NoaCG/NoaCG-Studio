@@ -1060,12 +1060,12 @@ function zipping(zip, { checks = {}, place } = {}) {
   const folder = fs.mkdtempSync(path.join(root, 'zipping-'));
   for (const name of ['strap', 'clock', 'bug']) { fs.mkdirSync(path.join(folder, name)); fs.writeFileSync(path.join(folder, name, 'index.html'), name); }
   const it = { folder, asked: [], kept: [], where: null, changes: 0, checks };
-  it.bench = { ...bench, project: { id: 'zips', name: 'Evening', folder }, graphics: [...bench.graphics, { name: 'bug', title: 'Bug' }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'spx' } }], graphic: (name) => ({ folder: path.join(folder, name) }), view: async () => ({ checks: it.checks }), keepChecks: async (all) => { it.kept.push(all); } };
+  it.bench = { ...bench, project: { id: 'zips', name: 'Evening', folder }, graphics: [...bench.graphics, { name: 'bug', title: 'Bug' }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'spx' } }], graphic: (name) => ({ folder: path.join(folder, name), entry: 'index.html' }), view: async () => ({ checks: it.checks }), keepChecks: async (all) => { it.kept.push(all); } };
   const parts = studioActions({ ...rest, bench: it.bench, onChange: () => { it.changes += 1; },
     studio: { onCopy: (_, names, work) => work(names.map((name) => path.join(folder, name))) },
     where: async (name) => { it.where = name; return place === undefined ? path.join(folder, name) : place; },
     zip: async (folders, options) => { it.asked.push(folders.map((one) => path.basename(one))); return zip(folders, options, it); } });
-  return Object.assign(it, { zip: parts.actions.zip, stop: parts.actions.stopzip, also: parts.also });
+  return Object.assign(it, { zip: parts.actions.zip, behind: parts.actions.behind, stop: parts.actions.stopzip, also: parts.also });
 }
 const made = async () => ({ bytes: Buffer.from('zip'), faults: [], unreadable: [] });
 
@@ -1078,6 +1078,26 @@ test('one ZIP for CasparCG or OGraf has the chosen graphics, and a part has a na
   assert.equal(fs.readFileSync(path.join(it.folder, 'clock.zip'), 'utf8'), 'zip');
   assert.equal(it.also().making, null);
   for (const none of [[], ['theirs'], ['../else']]) await assert.rejects(it.zip('ograf', none), /Choose a graphic first/);
+});
+
+test('a file for CasparCG or OGraf gets the words below each picture, also of versions with one title', async () => {
+  const typed = [];
+  const it = zipping(async (_, options) => { typed.push(options.typed); return made(); });
+  Object.assign(it.bench, {
+    graphics: [{ name: 'strap', title: 'Strap' }, { name: 'bug', title: 'Strap' }, { name: 'clock', title: 'Clock' }],
+    valuesOf: async () => ({ f0: 'Maya', f1: 'Guest' }),
+    typedIn: (name) => ({ fields: { strap: { f0: { value: 'Mira', was: 'Maya' } }, bug: { f0: { value: 'Ben', was: 'Maya' }, f1: { value: 'Host', was: 'Somebody' } } }[name] ?? {} }),
+  });
+  for (const place of ['ograf', 'casparcg']) await it.zip(place, ['strap', 'bug', 'clock']);
+  const wanted = [{ f0: 'Mira' }, { f0: 'Ben' }, {}].map((values) => ({ entry: 'index.html', values }));
+  assert.deepEqual(typed, [wanted, wanted], 'and not the one whose file says something else since');
+  // In the files with cues the words go into the cue, as long as there is no doubt into which one.
+  const cues = (...labels) => fs.writeFileSync(path.join(it.folder, 'rundown.json'), JSON.stringify({ cues: labels.map((label) => ({ graphic: 'Strap', label })) }));
+  it.bench.graphics = it.bench.graphics.toSpliced(1, 1);
+  cues('Maya');
+  assert.deepEqual(await it.behind(null, ['strap', 'clock']), []);
+  cues('Maya', 'Ben');
+  for (const shape of [null, false]) assert.deepEqual(await it.behind(shape, ['strap', 'clock']), ['what you typed in the fields of “Strap” (it has several cues)']);
 });
 
 test('a graphic with a fault goes only after the person read of it, and only with that very fault', async () => {
