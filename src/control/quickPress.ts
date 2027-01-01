@@ -148,7 +148,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     held.delete(by);
     if (!h) return;
     if (h.id !== id) {
-      if (!h.picks || !stayed) return;
+      if (!h.picks || (!stayed && io.part(h.id))) return;
       io.missed?.();
       return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
     }

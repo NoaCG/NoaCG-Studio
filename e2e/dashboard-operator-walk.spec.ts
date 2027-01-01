@@ -1901,6 +1901,24 @@ test('what a Preview first page does when something changes just before Take: th
   await pause();
   expect(await logRows.count()).toBe(rows);
   await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  // And where SPACE previews first, with the cursor of the rundown on another cue than PREVIEW has.
+  await page.getByTestId('space-mode').check();
+  await pair.click();
+  await page.getByTestId('view-rundown').click();
+  await page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Turnout' }).first().getByTestId('select-cue').click();
+  await page.getByTestId('view-dashboard').click();
+  await expect(take).toContainText('Pair');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ AIR');
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ PVW');
+  await pause();
+  await page.getByTestId('verb-take').click();
+  await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  await expect(take).toContainText('Pair');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await page.getByTestId('space-mode').uncheck();
 
   // ── The open page is deleted, and the one that takes its place goes straight to air ──
   await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');
