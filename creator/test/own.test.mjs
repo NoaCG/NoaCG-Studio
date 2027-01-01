@@ -84,6 +84,60 @@ test('a file goes with the message, and only with that one', async () => {
   assert.equal(heard(), 'Hello again');
 });
 
+test('a file chosen to become a graphic is one at once, and a soft fade is the movement nobody asked for', async () => {
+  assert.equal(await bench.own.add([file('Our logo strap.png', 'a'), file('sheet.pdf', '%PDF-1.4'), file('Anton.ttf', 'c'), file('guests.csv', CSV)], [], 'artwork'), 2);
+  // One that cannot be used, or while the agent works, is none.
+  assert.equal(await bench.own.add([file('broken.svg', '<svg>')], [], 'artwork'), 0);
+  const working = bench.send('Explain in about');
+  for (let i = 0; i < 500 && (await bench.view()).state !== 'working'; i += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  assert.equal(await bench.own.add([file('late.png', 'b')], [], 'artwork'), 0);
+  await bench.stop();
+  await working;
+  await bench.own.add([file('Our logo strap.png', 'a'), file('sheet.pdf', '%PDF-1.4')], [], 'artwork');
+  await bench.send('Make this graphic into a template');
+  assert.match(heard(), /Our logo strap\.png" is the person's own graphic as a finished picture/);
+  assert.match(heard(), /sheet\.pdf" holds the person's own graphic as a finished page\. Rebuild that same graphic/);
+  assert.equal(heard().match(/fade in and out softly as a whole/g).length, 2, 'once with each message');
+});
+
+test('a graphic made from a picture says how it moves, where that is the soft fade', async () => {
+  const step = (name, from, to) => ({ name, duration: 0.5, layers: { '.name': { opacity: [{ time: 0, value: from }, { time: 0.5, value: to, ease: 'sine.out' }] } } });
+  const js = (...steps) => `var NOACG_ANIM = ${JSON.stringify({ root: '.strap', speed: 1, steps })};\n`;
+  const make = async (name, steps, use) => {
+    fs.mkdirSync(path.join(project, name, 'js'), { recursive: true });
+    fs.writeFileSync(path.join(project, name, 'js', 'template.js'), js(...steps));
+    fs.mkdirSync(path.join(project, name, 'css'));
+    fs.writeFileSync(path.join(project, name, 'css', 'template.css'), '.strap { left: 0; }');
+    if (use) { await bench.own.add([file(`${name}.png`, name)]); bench.own.use(`${name}.png`, use); }
+    bench.say(null);
+    await bench.send(`Write ${name}/index.html: <title>${name}</title>`);
+    assert.ok((await bench.view()).graphics.some((one) => one.name === name));
+    return (await bench.view()).notice;
+  };
+  const fade = [step('In', 0, 1), step('Out', 1, 0)];
+  assert.match(await make('strap', fade, 'artwork'), /“strap” fades in and out\. Under “Tune”/);
+  assert.equal(await make('photo', fade, 'picture'), null);
+  assert.equal(await make('still', [], 'artwork'), null);
+  // A bar that grows while the text fades is more than a fade.
+  const grows = fade.map((one, i) => ({ ...one, layers: { ...one.layers, '.bar': { width: [{ time: 0, value: i ? 400 : 0 }, { time: 0.5, value: i ? 0 : 400 }] } } }));
+  assert.equal(await make('grows', grows, 'artwork'), null);
+});
+
+test('a place on the screen goes with a picture that becomes a graphic, and with no other', async () => {
+  await bench.own.add([file('strap.png', 'a'), file('photo.png', 'b')]);
+  bench.own.use('strap.png', 'artwork');
+  const place = { x: 120, y: 826, width: 940, height: 158 };
+  for (const name of ['strap.png', 'photo.png']) bench.own.place(name, place);
+  for (const wrong of [{ ...place, x: 1000 }, { ...place, y: -1 }, { ...place, width: '940' }, {}]) bench.own.place('strap.png', wrong);
+  assert.deepEqual((await bench.view()).given.map(({ place: at }) => at), [place, place]);
+  assert.deepEqual(await bench.own.look('strap.png'), { src: 'data:image/png;base64,YQ==' });
+  assert.equal(await bench.own.look('../project.json'), null);
+  await bench.send('Here it is');
+  assert.match(heard(), /strap\.png" is the person's own graphic.*the picture covers x 120 to 1060 and y 826 to 984\. Put it exactly there/);
+  assert.equal(heard().match(/where it stands on the screen/g).length, 1);
+  assert.equal(await bench.own.look('strap.png'), null, 'only what is beside the message');
+});
+
 test('a file goes with the message it was beside, also when that one waits', async () => {
   await bench.own.add([file('logo.png', 'a')]);
   const first = bench.send('Hello');
