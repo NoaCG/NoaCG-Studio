@@ -132,11 +132,12 @@ export async function composeRenderDocument(
     `<style id="noacg-inline-css">\n${css}\n</style>`,
   ].join('\n') + '\n';
 
-  if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `${headInjection}</head>`);
+  // Functions, so a `$'` or `$&` in the graphic's own text is not read as a pattern (#5328).
+  if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, () => `${headInjection}</head>`);
   else html = headInjection + html;
 
   const jsTag = `<script id="noacg-template-js">\n${js}\n</script>`;
-  if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${jsTag}\n</body>`);
+  if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, () => `${jsTag}\n</body>`);
   else html = html + jsTag;
 
   return html;
