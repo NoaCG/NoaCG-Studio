@@ -1493,7 +1493,7 @@ var TAKE_TURNED_PAGE_JS = `var takeTurned = (${String(takeTurned)});
 var turnedNote = (${String(turnedNote)});
 var endsCard = (${String(endsCard)});`;
 
-// src/control/controlModel.ts
+// src/model/fieldDescriptors.ts
 function kindForField(f) {
   switch (f.ftype) {
     case "textfield":
@@ -1536,6 +1536,8 @@ function fieldDescriptors(fields, { includeHidden = false } = {}) {
   }
   return out;
 }
+
+// src/control/controlModel.ts
 function eventButtons(js) {
   const machine = parseAnimData(js)?.machine;
   if (!machine) return [];

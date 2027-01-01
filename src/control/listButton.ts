@@ -2,13 +2,14 @@
 // has, which one its cues hold, which one is on air, what waits to be sent and what a press of Update asks first.
 //
 // It writes and sends nothing: choosing is the page's own write into the cues, and Update is one verb
-// (./graphicVerbs.ts `updateTexts`). Which column fills which field is ./cueData.ts, the editor's own Load row.
+// (./graphicVerbs.ts `updateTexts`). Which column fills which field is ../model/datasetFields.ts, as for the
+// editor's own Load row.
 //
 // Runtime imports carry `.ts`, so scripts/list-button.test.mjs runs it in Node.
 
 import type { DashboardButton } from '../model/dashboardPages';
 import type { ShowDataset } from '../model/shows';
-import { cueDataRows, datasetMatches, hasSideFields } from './cueData.ts';
+import { columnsFilled, datasetMatches, hasSideFields } from '../model/datasetFields.ts';
 import { ASK_MS } from './quickPress.ts';
 
 type Values = Readonly<Record<string, string>>;
@@ -98,9 +99,7 @@ const cell = (values: Values, key: string) => values[key] ?? '';
 /** Field to column, of what the table fills in this cue; empty where it fills nothing. */
 function fillOf(table: ShowDataset, cue: Pick<ListCue, 'fields' | 'others' | 'typed'>, side: string | undefined): Record<string, string> {
   if (cue.typed) return {};
-  const ids = { ...table, rows: [{ id: 'columns', values: Object.fromEntries(table.columns.map((c) => [c.key, c.key])) }] };
-  const row = cueDataRows([...cue.fields], [ids]).find((r) => r.side === null || r.side === side);
-  return Object.fromEntries(Object.entries(row?.values ?? {}).filter(([key]) => !(key in cue.others)));
+  return Object.fromEntries(Object.entries(columnsFilled(table, [...cue.fields], hasSideFields([...cue.fields]) ? side ?? null : null)).filter(([key]) => !(key in cue.others)));
 }
 
 interface Fill { cue: ListCue; fill: Record<string, string> }

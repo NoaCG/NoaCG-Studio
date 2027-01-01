@@ -9,7 +9,7 @@ import { loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBook
 import { canPickFiles, canSaveFiles, pickFile, saveNewWorkbook } from '../../control/fileHandles';
 import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } from '../../control/fileSource';
 import { uuid } from '../../model/id';
-import { loadShows, writeCueBook, type Show } from '../../model/shows';
+import { loadShows, writeCueBook, type CueBookEdit, type Show } from '../../model/shows';
 import { useModalGate } from '../spaceKey';
 import { fedFiles } from './MakeSheet';
 
@@ -87,7 +87,7 @@ function Line({ line, ticked, onTick }: { line: CueLine; ticked: boolean; onTick
   );
 }
 
-export default function CueBookDialog({ show, air, fresh, write, note, hosted, onClose }: {
+export default function CueBookDialog({ show, air, fresh, write, wrote, note, hosted, onClose }: {
   show: Show;
   /** What is on air at this moment, read again right before the write. */
   air: () => BookAir;
@@ -95,6 +95,8 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
   fresh: () => Promise<Show | null>;
   /** One authoring write of the rundown, an Undo step. */
   write: (mutation: () => { shows: Show[]; error: string | null }) => Promise<boolean>;
+  /** What that write put into each cue that was there before. */
+  wrote: (changes: CueBookEdit['changes']) => void;
   note: (text: string) => void;
   /** Published, and sent by Publish changes. */
   hosted: boolean;
@@ -252,8 +254,10 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     }
     let refused: string | null = null;
     const kept = await write(() => {
-      const result = writeCueBook(show.id, (stored) => agreedEdit(stored, book, how, list, ticked, air()));
+      let edit: CueBookEdit | string = '';
+      const result = writeCueBook(show.id, (stored) => (edit = agreedEdit(stored, book, how, list, ticked, air())));
       refused = result.error;
+      if (!refused && typeof edit !== 'string') wrote((edit as CueBookEdit).changes);
       return result;
     });
     const now = loadShows().find((s) => s.id === show.id);

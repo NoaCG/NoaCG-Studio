@@ -36,6 +36,8 @@ export const REMEMBERED = {
   boxes: 'boxes',
   /** What a person typed below the pictures, by the folder of the graphic. */
   typed: 'typed',
+  /** The folder of the graphic that the person looked at last. */
+  shown: 'shown',
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
