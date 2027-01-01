@@ -33,6 +33,10 @@ const V2 = V1.replace('#243b5a', '#7a1f2b')
 /** Version three: the role layer deleted. */
 const V3 = V1.replace(/\s*<text[^>]*id="role">Guest role<\/text>/, '');
 
+/** Version two with the role layer deleted: the badge is built under the name's earlier id, and the
+ *  name under the role's. */
+const V2_NO_ROLE = V2.replace(/\s*<text[^>]*id="role">Guest role<\/text>/, '');
+
 /** Version four: the role drawn twice, exactly alike. */
 const V4 = V1.replace('</svg>', '  <text x="70" y="166" font-size="22" id="role">Guest role</text>\n</svg>');
 
@@ -643,6 +647,16 @@ test('a removed layer saves the new version beside the earlier one; Replace anyw
   await expect(review).toContainText('Not carried over to this version: Job title.');
   await expect(review).toContainText('saves this one as Guest 2');
   await expect(page.getByTestId('wz-finish-name-taken')).toHaveCount(0);
+  // The production door says the same before the press: a new graphic beside the earlier one (#5435).
+  await expect(page.getByTestId('wz-finish-production-go')).toContainText('Saved to your library as Guest 2 first.');
+  await page.getByTestId('wz-finish-production-go').click();
+  const confirm = page.getByTestId('wz-finish-production-confirm');
+  await expect(confirm).toContainText('Add it to this production?');
+  await expect(confirm).toContainText('Guest 2 goes into this production:');
+  await expect(confirm).toContainText('Guest 2 is saved to your library. Guest and its cues stay as they are.');
+  await expect(confirm).not.toContainText('takes its place');
+  await expect(page.getByTestId('wz-finish-production-confirm-go')).toHaveText('Add it and go there');
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   // Saved separately through Export first; Finish then carries the name it was saved under, so
   // the production door that follows adds that graphic rather than renaming it back over Guest.
   await page.getByTestId('wz-finish-export').click();
@@ -660,19 +674,23 @@ test('a removed layer saves the new version beside the earlier one; Replace anyw
   expect(now.pool.sort()).toEqual(['Guest', 'Guest 2']);
   expect(now.poolGuest).toEqual(before.poolGuest);
 
-  await reimportToFinish(page, v3);
+  // With the badge in front, no id of the new build is missing among the earlier ones: only the
+  // reconciled ids tell that the role's cue values are lost.
+  await reimportToFinish(page, asFile(V2_NO_ROLE, 'v2-no-role'));
   await page.getByTestId('wz-finish-reimport-replace').check();
   await expect(page.getByTestId('wz-finish-reimport')).toContainText('keeps the earlier one as Guest copy');
   // The production door's one confirmation names the dropped field (#2412); the add then replaces
   // the production's copy with no second question.
   await page.getByTestId('wz-finish-production-go').click();
-  await expect(page.getByTestId('wz-finish-production-confirm')).toContainText('Cue values for role no longer match');
+  await expect(confirm).toContainText('Replace it in this production?');
+  await expect(confirm).toContainText('The earlier one is kept as Guest copy.');
+  await expect(confirm).toContainText('Cue values for role no longer match');
   await page.getByTestId('wz-finish-production-confirm-go').click();
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
   now = await state(page);
-  expect(now.poolGuest).toEqual(['f0 name']);
+  expect(now.poolGuest).toEqual(['f2 badge', 'f0 name']);
   const replaced = now.library.find((g) => g.id === earlier.id)!;
-  expect(replaced.fields).toEqual(['f0 name Guest name']);
+  expect(replaced.fields).toEqual(['f2 badge LIVE', 'f0 name Presenter']);
   // The earlier version stays recoverable as its own graphic, work included.
   const copy = now.library.find((g) => g.name === 'Guest copy')!;
   expect({ ...copy, id: earlier.id, name: earlier.name }).toEqual(earlier);

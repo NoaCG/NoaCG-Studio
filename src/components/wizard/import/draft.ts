@@ -2641,7 +2641,7 @@ export function reimportIo(
 let reviewCache: { built: SpxTemplate; id: string; at: string; result: SvgReimport | null } | null = null;
 
 /** What Finish says about a reimport over the graphic `name` holds (FinishStep `reimport`), or
- *  null when the save is the ordinary one or carries everything. */
+ *  null when the save is the ordinary one. */
 export function finishReimport(built: SpxTemplate | null, name: string, library: LibraryNameEntry[], madeId: string | null, memory: WalkMemory) {
   // The save's own test (`reimportTarget`), so Finish and the save agree.
   const target = reimportTarget(librarySaveEffect(library, name, madeId), memory.made, library);
@@ -2650,9 +2650,8 @@ export function finishReimport(built: SpxTemplate | null, name: string, library:
   if (reviewCache?.built !== built || reviewCache.id !== held.id || reviewCache.at !== held.updatedAt) {
     reviewCache = { built, id: held.id, at: held.updatedAt, result: svgReimported({ template: held.template, baseline: held.baseline }, built) };
   }
-  const unresolved = reviewCache.result?.unresolved ?? [];
-  const silenced = reviewCache.result?.silenced ?? [];
-  if (unresolved.length === 0 && silenced.length === 0) return null;
+  if (!reviewCache.result) return null;
+  const { unresolved, silenced, template } = reviewCache.result;
   // A Replace anyway tick belongs to the list it was given for, on this target. With no list
   // shown the tick is left as it was, and the save honours it only when its own list carries the
   // same signature (shell/walkState.ts `saveBuiltGraphic`, #1987 point 1), so a tick can never
@@ -2664,6 +2663,7 @@ export function finishReimport(built: SpxTemplate | null, name: string, library:
   }
   return {
     sig,
+    fields: template.fields.map((f) => f.field),
     unresolved,
     silenced,
     separateName: freeName(library.map((g) => g.name), name),
