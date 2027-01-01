@@ -65,8 +65,11 @@ const lieInside = (project, files) => {
   return places.includes(null) ? null : places.some((place) => place.includes(':')) ? HIDDEN : SETS;
 };
 
-/** The same for the person to read: what lies elsewhere by its real place, where a link leads to. */
-export const placeToRead = (project, file) => placeInProject(project, file) ?? (file.includes('\0') ? file : placeFrom(fs.realpathSync.native(project), file));
+/** The same for the person to read: what lies elsewhere by its real place, where a link leads to. A name that Windows
+ *  cannot look up stays as it is. */
+export function placeToRead(project, file) {
+  try { return placeInProject(project, file) ?? (file.includes('\0') ? file : placeFrom(fs.realpathSync.native(project), file)); } catch { return file; }
+}
 
 const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
