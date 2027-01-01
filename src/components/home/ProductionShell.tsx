@@ -410,16 +410,16 @@ export default function ProductionShell({
         >
           {allOutClearing ? 'Clearing…' : '■ All out'}
         </button>
+        {/* A teammate's save changed this production under the operator, or a save failed. Said
+            once, in words, and dismissable - never silent (TEAMS_PLAN §3). It lies over the header, left
+            of Setup and ■ All out: it comes while somebody presses, so it moves no button (#5380). */}
+        {note && (
+          <div className="pd-team-note pd-save-note" role="status" data-testid="production-team-note">
+            <span title={cloudFailureWords(note)}>{cloudFailureWords(note)}</span>
+            <button onClick={() => (teamNote ? dismissTeamNote(show.id) : dismissMergeNote(show.id))}>OK</button>
+          </div>
+        )}
       </header>
-      {/* A teammate's save changed this production under the operator, or a save failed. Said
-          once, in words, and dismissable - never silent (TEAMS_PLAN §3). */}
-      {note && (
-        <div className="pd-team-note" role="status" data-testid="production-team-note">
-          <span>{cloudFailureWords(note)}</span>
-          <div className="spacer" />
-          <button onClick={() => (teamNote ? dismissTeamNote(show.id) : dismissMergeNote(show.id))}>OK</button>
-        </div>
-      )}
       {agentBar}
       {tour && (
         <PanelBoundary name="first-tour" silent resetKey={tourAsked}>

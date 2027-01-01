@@ -391,9 +391,17 @@ test('a team merge note names the teammate by their username even when the name 
     await page.getByTestId('production-name').click();
     await page.getByTestId('production-name-input').fill('My rundown');
     await page.getByTestId('production-name-input').press('Enter');
+    const take = (await page.getByTestId('verb-take').boundingBox())!;
     await page.clock.fastForward(1_000);
 
     await expect(note).toContainText('A teammate saved a newer version');
+    // It comes while somebody presses: no button moves, and All out stays in reach (#5380).
+    expect(await page.getByTestId('verb-take').boundingBox()).toEqual(take);
+    for (const width of [1920, 1280, 1024, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [over, out] = [(await note.boundingBox())!, (await page.getByTestId('verb-out-all').boundingBox())!];
+      expect(over.x + over.width, `beside All out at ${width}`).toBeLessThanOrEqual(out.x);
+    }
     await expect(note).not.toContainText(teammate.joinName);
     await expect(note).toContainText('Your change to the name was replaced by theirs.');
   } finally {
