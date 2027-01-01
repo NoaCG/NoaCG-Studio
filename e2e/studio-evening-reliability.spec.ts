@@ -1,5 +1,5 @@
 // runs on: dev server - reads and swaps playoutKeys.ts by its /src URL
-// covers: src/components/home/CueShortcutDialog.tsx, src/components/playoutKeys.ts, src/components/home/ProductionPage.tsx, src/components/home/CueRundown.tsx, src/components/home/ServerDiagnostics.tsx, src/model/cueShortcuts.ts, src/model/teamOutbox.ts, src/model/durableStore.ts, src/store/templateStore.ts, src/assets/svgImport.ts, src/control/productionAdmission.ts, src/output/prepare.ts, src/components/AccountAuthoringGate.tsx
+// covers: src/components/home/CueShortcutDialog.tsx, src/components/playoutKeys.ts, src/control/keyOwner.ts, src/components/home/ProductionPage.tsx, src/components/home/CueRundown.tsx, src/components/home/ServerDiagnostics.tsx, src/model/cueShortcuts.ts, src/model/teamOutbox.ts, src/model/durableStore.ts, src/store/templateStore.ts, src/assets/svgImport.ts, src/control/productionAdmission.ts, src/output/prepare.ts, src/components/AccountAuthoringGate.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/AccountSaveNotice.tsx, src/components/SyncStatus.tsx, src/components/syncReading.ts, src/backend/{auth,accountLibrary,syncController,sync,supabaseProvider,teamProductions}.ts
 // covers: src/components/home/useDeferredEdits.ts, src/packs/graphicsPack.ts, src/components/wizard/CreationWizard.tsx
@@ -200,9 +200,9 @@ test('V and F directly restart independent effects while selection and video sta
     await expect(response).toBeOK();
     const source = await response.text();
     await response.dispose();
-    const guard = `if (!e.repeat) onKey("trigger-cue",`;
+    const guard = `if (k.owner === "swallow" || !k.act) return;`;
     expect(source).toContain(guard);
-    await page.route('**/src/components/playoutKeys.ts*', route => route.fulfill({ contentType: 'text/javascript', body: source.replace(guard, 'if (true) onKey("trigger-cue",') }));
+    await page.route('**/src/components/playoutKeys.ts*', route => route.fulfill({ contentType: 'text/javascript', body: source.replace(guard, 'if (k.owner === "swallow") return;') }));
   }
   const { bridge, question } = await rehearsal(page);
   await assign(page, 'VICTORY', 'v');
@@ -218,6 +218,10 @@ test('V and F directly restart independent effects while selection and video sta
   const preview = await page.getByTestId('cue-label').inputValue();
   await parkFocusOffControls(page);
   await page.keyboard.down('v');
+  // Hold it past the Take's answer and the page's draw gap (control/serverTaking.ts): until then a second
+  // press of the cue is dropped whatever the keys do, and this test would not see a repeat that plays.
+  await expect(page.getByTestId('production-note')).toHaveText('✓ Play now VICTORY on 2-5');
+  await page.waitForTimeout(1000);
   await holdKeyRepeats(page, 6, 'KeyV', 'v');
   await page.keyboard.up('v');
   await expect.poll(() => bridge.actions.filter(a => a.verb === 'take' && a.slot.layer === 5).length).toBe(1);

@@ -21,7 +21,7 @@ function browser({ clockAheadMs = 0 } = {}) {
     static now() { return Date.now() + clockAheadMs; }
   };
   const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-  const accountScope = { accountKey: (key) => `${key}@owner` };
+  const accountScope = { accountKey: (key) => `${key}@owner`, onReserveCopy: () => false, SYNC_NOTES_KEY: 'spx-gfx-sync', RESERVE_SYNC_NOTES_KEY: 'spx-gfx-reserve-sync' };
   const load = (file, stubs) => {
     const exports = {};
     vm.runInNewContext(compile(file), {
