@@ -215,6 +215,18 @@ test('a copy does on air what its original does, and the others stay as they are
   }
 });
 
+test('a copy stays on its side of those that take turns, also at the end of the range', () => {
+  const one = (title, layer) => ({ title, mark: { set: 'basics', layer: Math.abs(layer), shared: layer < 0 }, transition: false });
+  const copyOf = (graphics, at, rundown) => { const { mark } = asOriginal(graphics, at, rundown); return layersFrom([...graphics, { title: 'Copy', mark, transition: false }], rundown); };
+  assert.deepEqual(copyOf([one('Back', 1), one('Name', -20)], 0, null), [1, 20, 2]);
+  assert.deepEqual(copyOf([one('Back', 1), one('Under', 2), one('Name', -20)], 0, null), [1, 2, 20, 3]);
+  assert.deepEqual(copyOf([one('Name', -20), one('Corner', 100)], 1, null), [20, 100, 99]);
+  const [back, name, copy] = copyOf([one('Back', 1), one('Name', -20)], 0, { cues: [], stays: {} });
+  assert.ok(back < name && copy < name && back !== copy, `${[back, name, copy]}`);
+  const full = [one('Back', 1), one('Name', -3), one('Under', 2)];
+  assert.throws(() => asOriginal(full, 0, null), /no free layer for a copy of Back/);
+});
+
 test('the page of a copy gets the mark of its own, or none', () => {
   const page = marked('<html><head><title>A</title></head></html>', of('basics', 18), 'list');
   assert.deepEqual(markIn(markedAs(page, 'list-2', of('basics', 17)), 'list-2'), of('basics', 17));

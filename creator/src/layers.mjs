@@ -237,9 +237,13 @@ export function asOriginal(graphics, at, rundown) {
   const stays = staysIn(rundown);
   if (stays && Object.hasOwn(stays, title)) return { mark: null, stays: stays[title] };
   if (!mark || transition || mark.shared) return { mark, stays: undefined };
-  const step = partsNow(graphics, rundown)[at] === 'behind' ? -1 : 1;
+  const part = partsOf(graphics, {})[at];
   const used = new Set(graphics.flatMap((one) => one.mark?.layer ?? []));
-  let layer = mark.layer + step;
-  while (used.has(layer)) layer += step;
-  return { mark: layer >= 1 && layer <= MOST ? { set: mark.set, layer } : null, stays: undefined };
+  // Away from those that take turns first. At the end of the range, between it and them.
+  const below = Array.from({ length: mark.layer - 1 }, (_, i) => mark.layer - 1 - i);
+  const above = Array.from({ length: MOST - mark.layer }, (_, i) => mark.layer + 1 + i);
+  const layer = (part === 'behind' ? [...below, ...above] : [...above, ...below])
+    .find((one) => !used.has(one) && partsOf([...graphics, { title, mark: { set: mark.set, layer: one } }], {}).at(-1) === part);
+  if (!layer) throw new Error(`There is no free layer for a copy of ${title}.`);
+  return { mark: { set: mark.set, layer }, stays: undefined };
 }
