@@ -7765,7 +7765,7 @@ function listRig({ holds = [NORTH, NORTH], airs = { Strap: NORTH, Board: NORTH }
   const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values, same: ['name', 'votes'].filter((key) => !(key in values)) }));
   const sentData = (i) => r.sends[i].batches.flat().map((item) => [item.graphic, item.msg.t, item.msg.data]);
   const on = (graphic) => { const cue = now(graphic === 'Strap' ? 'c1' : 'c2'); return sel({ selectedGraphic: graphic, selectedLayerLive: true, airCue: cue, editingCue: cue, editingIsLive: true }); };
-  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, Object.keys(values)); } };
+  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, Object.keys(values), values); } };
   return { ...r, cues, asked, sentData, on, choose };
 }
 
@@ -7779,6 +7779,90 @@ test('Update all is one send of exactly the asked fields, on every graphic', asy
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.deepEqual(await press, { outcome: 'accepted' });
   assert.equal((await r.verbs.updateTexts([])).note, 'Nothing waits to be sent.');
+});
+
+test('a row chosen after another computer\'s count is kept by the merge with that count\'s save, and its Take airs the row (#5305)', async () => {
+  const { answerFromAir, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+  const AT = '2027-01-01T00:00:00.000Z';
+  const record = (values) => ({ id: 'show', name: 'Show', graphics: [], cues: [{ id: 'c1', sourceId: 'g1', label: 'C1', values }] });
+  const merged = (r, theirs, base = NORTH) => {
+    const stop = answerFromAir('show', r.verbs.airedFirst, r.verbs.countHeard);
+    try {
+      const { doc, lost } = mergeTeamShow(record(base), record(r.saved.c1), record(theirs), AT);
+      return [doc.cues[0].values, lost.length];
+    } finally {
+      stop();
+    }
+  };
+  const hears = (r, msg, graphic = 'Strap') => {
+    r.verbs.heard([{ graphic, msg }]);
+    const data = msg.data ?? msg.payload;
+    if (data) r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, [graphic]: { ...parts.air.aired[graphic], ...data } } } }));
+  };
+  const counts = (r, votes) => hears(r, { t: 'update', data: { votes } });
+  const counted = { ...NORTH, votes: '41' };
+
+  const r = listRig();
+  counts(r, '41');
+  r.choose();
+  assert.deepEqual(merged(r, counted), [SOUTH, 0]);
+  const off = r.verbs.outGraphic('Strap');
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await off;
+  assert.ok(!r.session.air.get().liveCue.Strap);
+  assert.deepEqual(merged(r, counted), [SOUTH, 0], 'off air by then');
+  r.saved.c1 = merged(r, counted)[0];
+  const take = r.verbs.take(r.on('Strap').editingCue);
+  await settle();
+  assert.deepEqual(r.sentData(1).find(([, t]) => t === 'update')[2], SOUTH);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await take;
+
+  const event = listRig();
+  event.page.eventMoves = () => ['votes'];
+  hears(event, { t: 'event', event: 'vote', payload: { votes: '41' } });
+  event.choose();
+  assert.deepEqual(merged(event, counted), [SOUTH, 0], 'a graphic\'s own action counts too');
+
+  const sentFirst = listRig();
+  counts(sentFirst, '41');
+  sentFirst.choose();
+  const update = sentFirst.verbs.updateTexts(sentFirst.asked());
+  await settle();
+  sentFirst.sends[0].answer.resolve({ ...noneLeft });
+  await update;
+  assert.deepEqual(merged(sentFirst, counted), [SOUTH, 0], 'sent from here before the merge');
+
+  // None of these proves that the row is the newer.
+  const older = {
+    'chosen first': (x) => { x.choose(); counts(x, '41'); },
+    'put back': (x) => { counts(x, '41'); x.choose(); counts(x, '41'); },
+    'a row\'s fields in one update': (x) => { hears(x, { t: 'update', data: { name: 'North', votes: '41' } }); x.choose(); },
+    'an Undo': (x) => { counts(x, '41'); x.saved.c1 = { ...SOUTH }; x.verbs.cueChosen('c1', ['name', 'votes']); },
+    'this page\'s own command': (x) => { x.sentHere = true; counts(x, '41'); x.choose(); },
+  };
+  for (const [what, steps] of Object.entries(older)) {
+    const own = { here: false };
+    const x = listRig({ ioWith: { sentHere: () => own.here } });
+    Object.defineProperty(x, 'sentHere', { set: (v) => { own.here = v; } });
+    steps(x);
+    assert.deepEqual(merged(x, counted), [counted, 1], what);
+  }
+  const named = listRig();
+  hears(named, { t: 'update', data: { name: 'Norths' } });
+  named.choose();
+  assert.deepEqual(merged(named, { ...NORTH, name: 'Norths' }), [{ ...NORTH, name: 'Norths' }, 1], 'a name put right on air is no count');
+  for (const options of [{ bound: { Strap: { votes: 'data.votes' } } }, { voteFigures: { Strap: ['votes'] } }, { candidates: { c1: ['votes'] } }]) {
+    const x = listRig();
+    counts(x, '41');
+    x.choose();
+    // The field got another owner after the count.
+    if (options.bound) x.page.boundFields = (graphic) => options.bound[graphic] ?? {};
+    if (options.voteFigures) x.page.voteFigures = (graphic) => options.voteFigures[graphic] ?? [];
+    if (options.candidates) x.page.candidateFields = (cue) => options.candidates[cue.id] ?? [];
+    assert.deepEqual(merged(x, counted), [counted, 1], JSON.stringify(options));
+  }
 });
 
 test('Update all waits for the presses before it on each graphic, and the next press there waits for it', async () => {

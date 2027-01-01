@@ -22,11 +22,25 @@
 // `CORRECTION_KEPT_MS` it is `lapsed`: a save that never arrives must not hold this page's text back
 // for good, so the Update sends this page's text, and says that it did.
 //
+// A COUNT THIS PAGE HEARD, THEN TYPED OR CHOSE OVER (#5305, whose rules these are). The other page's save of
+// its count comes later than the count itself, and a save that meets the edit made here would bring the
+// older figure back. `counted` tells the merge (model/teamShowMerge.ts) that the order is known.
+//
 // Plain module with no imports, so scripts/air-corrections.test.mjs runs it in Node.
 
 /** How long a correction heard on air stands over the older text on this page. The save it waits
  *  for normally follows within a few seconds. */
 export const CORRECTION_KEPT_MS = 15_000;
+
+/** How long a heard count proves that it is older than an edit made here after it: this page may have
+ *  missed what the other one did since. */
+export const COUNT_PROOF_MS = 60_000;
+
+/** Typing goes on as one edit while no pause in it is longer than this. */
+export const TYPING_PAUSE_MS = 2_000;
+
+/** The most edits remembered per field. */
+const EDITS_MAX = 8;
 
 /** The most values remembered per field. */
 const PAST_MAX = 50;
@@ -48,8 +62,9 @@ export interface AirCorrectionsIo {
 export interface AirCorrections {
   /** Another page's figures for a cue on a graphic, before this page applies them. The cue is the
    *  one on air, or the one a Take in the same commands puts there. `alone`: the figures that were
-   *  moved by themselves, not sent with the cue's whole value set. */
-  heard: (graphic: string, cueId: string, figures: Values, alone?: readonly string[]) => void;
+   *  moved by themselves, not sent with the cue's whole value set. `counted`: those of them that one
+   *  plus, minus or action of another page counted; null for a command this page sent itself. */
+  heard: (graphic: string, cueId: string, figures: Values, alone?: readonly string[], counted?: readonly string[] | null) => void;
   /** This page sends figures for `cueId`, before it applies them. `moved`: the ones a press moved.
    *  Returns what to call if they did not reach the output: its text is unsent again. */
   sent: (graphic: string, cueId: string, figures: Values, moved?: Values) => () => void;
@@ -58,6 +73,12 @@ export interface AirCorrections {
   /** Fields changed on this page other than by typing in the draft (place and size, a typed form,
    *  Undo): this page's own until it sends them. */
   edited: (cueId: string, keys: readonly string[]) => void;
+  /** Values chosen for a cue on this page, now in it. */
+  chosen: (cueId: string, values: Values) => void;
+  /** Whether a saved value that replaced `base` in a cue's field is a count of another page that this
+   *  page heard, after `base`. With `ours`, also that this text was typed or chosen here after it, and
+   *  that nothing of another page was heard for the field since. */
+  counted: (cueId: string, key: string, base: string, theirs: string, ours?: string) => boolean;
   /** This page's cues moved: a hold whose save arrived ends, and the saved text a cue had before is
    *  older than what it has now. */
   read: (cues?: readonly { id: string; values: Values }[]) => void;
@@ -93,6 +114,40 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   const seen = new Map<string, Values>();
   let draft: { cueId: string; values: Values } | null = null;
   const at = (cueId: string, key: string) => `${cueId}:${key}`;
+
+  // What `counted` is judged by. Kept through a send and an Out, which say nothing about which is newer.
+  let moment = 0;
+  /** Per cue and field, the values this page met, oldest first: on air, and in a save it had not met on air. */
+  type Met = { value: string; by: 'count' | 'press' | 'other'; when: number };
+  const met = new Map<string, Met[]>();
+  const meet = (field: string, value: string, by: Met['by']) => {
+    const list = met.get(field) ?? [];
+    list.push({ value, by, when: io.now() });
+    if (list.length > PAST_MAX) list.shift();
+    met.set(field, list);
+  };
+  /** Per cue and field, the moment another page was last heard. */
+  const heardAt = new Map<string, number>();
+  /** Per cue and field, the edits made here: when each began, and every text it had. */
+  type Edit = { began: number; texts: Set<string>; last: string; when: number; open: boolean };
+  const edits = new Map<string, Edit[]>();
+  const editBegins = (field: string, text: string, open: boolean) => {
+    const list = edits.get(field) ?? [];
+    list.push({ began: (moment += 1), texts: new Set([text]), last: text, when: io.now(), open });
+    if (list.length > EDITS_MAX) list.shift();
+    edits.set(field, list);
+  };
+  const typedText = (field: string, before: string | undefined, text: string) => {
+    // A press of this page that was written into the open editor is no typing.
+    if (met.get(field)?.some((m) => m.by === 'press' && m.value === text)) return;
+    const list = edits.get(field) ?? [];
+    const edit = list[list.length - 1];
+    if (edit?.open && edit.last === before && io.now() - edit.when <= TYPING_PAUSE_MS) {
+      edit.texts.add(text);
+      edit.last = text;
+      edit.when = io.now();
+    } else editBegins(field, text, true);
+  };
 
   const into = (texts: Map<string, Set<string>>, field: string, text: string) => void texts.set(field, (texts.get(field) ?? new Set<string>()).add(text));
   /** What a cue's field has on air: undefined while another cue, or none, is on the graphic. */
@@ -136,7 +191,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   };
 
   return {
-    heard: (graphic, cue, figures, alone = []) => {
+    heard: (graphic, cue, figures, alone = [], counted = []) => {
       const stands = standing(graphic);
       const hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
       for (const [key, raw] of Object.entries(figures)) {
@@ -144,6 +199,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const shown = io.shown(cue, key);
         if (shown === undefined) continue;
         const field = at(cue, key);
+        if (counted) heardAt.set(field, (moment += 1));
+        meet(field, figure, counted?.includes(key) ? 'count' : 'other');
         const aired = onAir(graphic, cue, key);
         const list = pastOf(graphic, cue, key);
         wentOnAir(field, figure, aired, alone.includes(key));
@@ -192,6 +249,12 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const own = key in moved || mine === null || mine === figure || (!held && figure !== aired);
         if (own || !list.includes(figure)) add(list, figure);
         wentOnAir(field, figure, aired, key in moved);
+        meet(field, figure, key in moved ? 'press' : 'other');
+        // A figure counted on from what was typed or chosen here is as new as that.
+        for (const edit of edits.get(field) ?? []) {
+          if (figure === edit.last) edit.open = false;
+          else if (key in moved && aired !== undefined && edit.texts.has(aired)) edit.texts.add(figure);
+        }
         typed.delete(field);
         notLanded.delete(field);
         if (figure === aired) continue;
@@ -222,6 +285,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         // A draft moved to a save that arrived under it was not typed.
         if (value === before[key] || (value === saved[key] && !typed.has(at(next.cueId, key)))) continue;
         typed.set(at(next.cueId, key), value);
+        typedText(at(next.cueId, key), before[key], value);
         const under = saved[key];
         if (under !== undefined && under !== value) into(replaced, at(next.cueId, key), under);
         for (const hold of holds.values()) if (hold.cue === next.cueId) hold.fields.delete(key);
@@ -234,12 +298,17 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         for (const hold of holds.values()) if (hold.cue === cueId) hold.fields.delete(key);
       }
     },
+    chosen: (cueId, values) => {
+      for (const [key, text] of Object.entries(values)) editBegins(at(cueId, key), text, false);
+    },
     read: (cues = []) => {
       for (const { id, values } of cues) {
         const was = seen.get(id);
         if (was === values) continue;
         seen.set(id, values);
         for (const [key, text] of Object.entries(was ?? {})) if (values[key] !== text) into(outdated, at(id, key), text);
+        // A save can arrive after newer figures were heard, so one of a value met already tells no order.
+        if (was) for (const [key, text] of Object.entries(values)) if (was[key] !== text && !met.get(at(id, key))?.some((m) => m.value === text)) meet(at(id, key), text, 'other');
       }
       for (const graphic of [...holds.keys()]) standing(graphic);
     },
@@ -249,6 +318,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       if (!run || ours === theirs || typed.has(field) || notLanded.has(field) || run[run.length - 1] !== onAir(graphic, cueId, key)) return null;
       const [before, mine, other] = [base, ours, theirs].map((value) => run.lastIndexOf(value));
       return Math.min(mine, other) <= before ? null : mine > other ? 'ours' : 'theirs';
+    },
+    counted: (cueId, key, base, theirs, ours) => {
+      const field = at(cueId, key);
+      const list = met.get(field) ?? [];
+      const count = list.map((m) => (m.by === 'count' ? m.value : null)).lastIndexOf(theirs);
+      if (count < 0 || count <= list.map((m) => m.value).lastIndexOf(base) || io.now() - list[count].when >= COUNT_PROOF_MS) return false;
+      return ours === undefined || (edits.get(field) ?? []).some((edit) => edit.texts.has(ours) && edit.began > (heardAt.get(field) ?? 0));
     },
     held: (graphic, cueId) => {
       const hold = standing(graphic);

@@ -199,14 +199,20 @@ function textDiffers(a: ShowCue, b: ShowCue): string[] {
  *  press moved the figure to last on air. Null when presses do not say. */
 export type AiredFirst = (cueId: string, field: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
 
-const airedFirst = new Map<string, AiredFirst>();
+/** Whether `theirs`, a saved value that replaced `base` in a cue's field, is a count that another page made
+ *  and this page heard on air. With `ours`, also that this page typed or chose `ours` after hearing it. */
+export type CountHeard = (cueId: string, field: string, base: string, theirs: string, ours?: string) => boolean;
+
+interface FromAir { aired: AiredFirst; counted?: CountHeard }
+const fromAir = new Map<string, FromAir>();
 
 /** The open production page answers for its production while it follows air; the answer ends with
  *  what this returns. */
-export function answerFromAir(showId: string, ask: AiredFirst): () => void {
-  airedFirst.set(showId, ask);
+export function answerFromAir(showId: string, aired: AiredFirst, counted?: CountHeard): () => void {
+  const answers: FromAir = { aired, counted };
+  fromAir.set(showId, answers);
   return () => {
-    if (airedFirst.get(showId) === ask) airedFirst.delete(showId);
+    if (fromAir.get(showId) === answers) fromAir.delete(showId);
   };
 }
 
@@ -221,6 +227,9 @@ export function answerFromAir(showId: string, ask: AiredFirst): () => void {
  * A FIGURE PRESSED UP ON AIR IS NOT A COLLISION (#4187): two people who score for the same team at once both put
  * their figure on air before they save it, so the later figure stands, whoever saved first.
  *
+ * NOR IS A COUNT THAT OUR EDIT WAS MADE OVER (#5305): this page heard it on air, then typed or chose something
+ * else, and only then met its save. Our edit is the newer, where every text their side changed is such a count.
+ *
  * EVERYTHING ELSE ON A CUE IS WRITTEN TOGETHER WITH ITS VALUES: a prepared message and its receipt, a
  * live candidate and the name it gave, a typed OGraf value, what the cue drives. Where either side
  * changed one of those, or a member a later version added, their whole cue stands, as it did before.
@@ -229,7 +238,8 @@ export function answerFromAir(showId: string, ask: AiredFirst): () => void {
  * True for a question's result cue, written whole each time its counts are staged, and for a cue whose
  * text an earlier merge of the same save already gave to the teammate.
  */
-function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boolean, aired?: AiredFirst): Merged {
+function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boolean, air?: FromAir): Merged {
+  const aired = air?.aired;
   const [b, o, t] = [baseItem, ourItem, theirItem] as unknown as [ShowCue, ShowCue, ShowCue];
   type Members = Record<string, unknown>;
   const [bm, om, tm] = [b, o, t] as unknown as [Members, Members, Members];
@@ -262,6 +272,14 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     if (newer === 'ours') theirText.delete(part);
     return newer !== 'theirs';
   });
+  const counted = oneText ? undefined : air?.counted;
+  const collide = ours.filter((part) => theirText.has(part));
+  const madeOver = (part: string) => {
+    const field = part.slice(VALUE.length);
+    return !!counted && part.startsWith(VALUE)
+      && counted(t.id, field, b.values?.[field] ?? '', t.values?.[field] ?? '', collide.includes(part) ? o.values?.[field] ?? '' : undefined);
+  };
+  if (collide.length && [...theirText].every((part) => part === 'note' || !apart.has(part) || madeOver(part))) collide.forEach((part) => theirText.delete(part));
   if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) parts.unshift(...ours);
   else {
     const values = { ...t.values };
@@ -618,7 +636,7 @@ export function mergeTeamShow(
   const o = ours as unknown as Record<string, unknown>;
   const t = theirs as unknown as Record<string, unknown>;
   const oneText = new Set([...textLost, ...[base, ours, theirs].flatMap((side) => Object.values(side.resultCues ?? {}))]);
-  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, oneText.has(their.id), airedFirst.get(theirs.id));
+  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, oneText.has(their.id), fromAir.get(theirs.id));
   const keys = new Set([...Object.keys(b), ...Object.keys(o), ...Object.keys(t)]);
   for (const key of keys) {
     if (IGNORED.has(key) || key === 'bindings') continue; // The connections need the merged sources.

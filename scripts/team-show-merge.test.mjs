@@ -741,6 +741,35 @@ test('two people score for one team at once: the figure pressed last stands, who
   assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7');
 });
 
+test('an edit made over a count heard before it stands, but only where such counts are all the other side changed (#5305)', (t) => {
+  const at = (values, extra, label = 'Result') => show([graphic('anna', 20)], { cues: [{ id: 'c1', sourceId: 'anna', label, values }], ...extra });
+  const base = at({ name: 'Al', home: '2', away: '0' });
+  const row = at({ name: 'Bea', home: '71', away: '0' });
+  const counted = { home: '5', away: '1' };
+  const made = new Set(['71', '72']);
+  t.after(answerFromAir('show', () => null, (_cue, field, _was, theirs, ours) => counted[field] === theirs && (ours === undefined || made.has(ours))));
+  const merged = (ours, theirs, from = base) => {
+    const { doc, lost, textLost } = mergeTeamShow(from, ours, theirs, AT);
+    return [doc.cues[0].values, lost.length, textLost.length];
+  };
+  assert.deepEqual(merged(row, at({ name: 'Al', home: '5', away: '0' })), [{ name: 'Bea', home: '71', away: '0' }, 0, 0]);
+  assert.deepEqual(merged(row, at({ name: 'Al', home: '5', away: '1' })), [{ name: 'Bea', home: '71', away: '1' }, 0, 0], 'both teams were counted');
+  const [figure, renamed] = [at({ name: 'Al', home: '71', away: '0' }), { name: 'Ann', home: '5', away: '0' }];
+  assert.deepEqual(merged(figure, at(renamed)), [renamed, 1, 1], 'a new name never gets the figure typed for the old one');
+  assert.deepEqual(merged(row, at(renamed)), [renamed, 1, 1]);
+  assert.deepEqual(merged(figure, at({ name: 'Al', home: '5', away: '0' }, {}, 'Renamed')), [{ name: 'Al', home: '5', away: '0' }, 1, 1]);
+  assert.deepEqual(merged(at({ name: 'Bea', home: '70', away: '0' }), at({ name: 'Al', home: '5', away: '0' })), [{ name: 'Al', home: '5', away: '0' }, 1, 1]);
+  const result = { resultCues: { q1: 'c1' } };
+  const five = at({ name: 'Al', home: '5', away: '0' }, result);
+  assert.deepEqual(merged({ ...row, ...result }, five, { ...base, ...result })[0], five.cues[0].values, 'a result cue is written whole');
+
+  // A row chosen while the save of something else was out: the second merge of that save keeps it too.
+  const sent = at({ name: 'Al', home: '2', away: '0' }, { name: 'Renamed show' });
+  const first = mergeTeamShow(base, sent, at({ name: 'Al', home: '5', away: '0' }), AT);
+  const again = mergeTeamShow(sent, { ...row, name: 'Renamed show' }, first.doc, AT, [], [], first.textLost, first.connections);
+  assert.deepEqual([again.doc.cues[0].values, again.lost], [{ name: 'Bea', home: '71', away: '0' }, []]);
+});
+
 test('two people choosing the quiet feed warning: the later start stands and nothing is reported; different times name it', () => {
   const base = show([]);
   const same = mergeTeamShow(base, show([], { feedQuietMs: 60_000, feedQuietSince: 5 }), show([], { feedQuietMs: 60_000, feedQuietSince: 9 }), AT);

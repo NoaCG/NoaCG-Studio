@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createAirCorrections, CORRECTION_KEPT_MS } = await import('../src/control/airCorrections.ts');
+const { createAirCorrections, CORRECTION_KEPT_MS, COUNT_PROOF_MS, TYPING_PAUSE_MS } = await import('../src/control/airCorrections.ts');
 
 /** One graphic, Strap, airing cue c1 as this page holds it. */
 function rig() {
@@ -61,7 +61,7 @@ function rig() {
   };
   const out = () => void (at.live = null);
   corrections.read([{ id: 'c1', values: at.saved }]);
-  return { corrections, at, out, edited: (keys) => corrections.edited('c1', keys), take: (cue, figures) => corrections.sent('Strap', cue, figures), refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
+  return { corrections, at, out, edited: (keys) => corrections.edited('c1', keys), take: (cue, figures, moved) => corrections.sent('Strap', cue, figures, moved), refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
 }
 
 test('a corrected field is kept as it is on air, and only that field', () => {
@@ -342,4 +342,125 @@ test('text an Update put on air never decides, before or after a press (#4187)',
   r.at.live = 'c1';
   r.hear({ f0: '9' });
   assert.equal(newer('6', '8', '7'), null, 'an Update ended the run of presses');
+});
+
+/** A figure in f0 that both pages hold as 2, and another page that counts it up on air. */
+function countRig() {
+  const r = rig();
+  r.save({ f0: '2' });
+  r.at.aired = { f0: '2', f1: 'Host' };
+  const count = (...figures) => {
+    for (const f0 of figures) {
+      r.corrections.heard('Strap', 'c1', { f0 }, ['f0'], ['f0']);
+      r.at.aired = { ...r.at.aired, f0 };
+    }
+  };
+  const choose = (f0) => {
+    r.save({ f0 });
+    r.edited(['f0']);
+    r.corrections.chosen('c1', { f0 });
+  };
+  const over = (ours, theirs, base = '2') => r.corrections.counted('c1', 'f0', base, theirs, ours);
+  return { ...r, count, choose, over };
+}
+
+test('an edit made over a count heard before it is the newer, until another page is heard again (#5305)', () => {
+  for (const edit of ['choose', 'type']) {
+    const r = countRig();
+    r.count('3', '4', '5');
+    if (edit === 'type') {
+      for (const f0 of ['7', '71']) r.type({ f0 });
+      r.save({ f0: '71' });
+    } else r.choose('71');
+    assert.equal(r.over('71', '5'), true);
+    assert.equal(r.over('71', '4'), true, 'an earlier count was the one saved');
+    assert.equal(r.over('71', '6'), false, 'a figure never heard');
+    assert.equal(r.over('70', '5'), false, 'another tab wrote what the cue holds');
+    r.out();
+    assert.equal(r.over('71', '5'), true, 'off air');
+    r.at.live = 'c1';
+    r.retake();
+    assert.equal(r.over('71', '5'), true, 'sent from here');
+    r.count('5');
+    assert.equal(r.over('71', '5'), false, 'put back on purpose');
+  }
+});
+
+test('an edit begun before the count was heard is not the newer (#5305)', () => {
+  const chosen = countRig();
+  chosen.choose('71');
+  chosen.count('3');
+  assert.equal(chosen.over('71', '3'), false);
+  const typing = countRig();
+  typing.type({ f0: '7' });
+  typing.count('3');
+  typing.type({ f0: '71' });
+  assert.equal(typing.over('71', '3'), false, 'the count came in the middle of the typing');
+  typing.at.now += TYPING_PAUSE_MS + 1;
+  typing.type({ f0: '72' });
+  assert.equal(typing.over('72', '3'), true, 'typed on with the count in view');
+  const paused = countRig();
+  paused.count('3');
+  paused.type({ f0: '7' });
+  paused.save({ f0: '7' });
+  paused.type({ f0: '71' });
+  assert.equal(paused.over('7', '3'), true, 'the merge can meet the half that was saved');
+  assert.equal(paused.over('71', '3'), true);
+});
+
+test('what proves no order: a text, an Undo, a figure from before the common one, and a count of long ago (#5305)', () => {
+  const text = countRig();
+  text.hear({ f0: '5' }, true);
+  text.choose('71');
+  assert.equal(text.over('71', '5'), false, 'on air, but no count');
+  const undone = countRig();
+  undone.count('5');
+  undone.save({ f0: '71' });
+  undone.edited(['f0']);
+  assert.equal(undone.over('71', '5'), false);
+  const before = countRig();
+  before.count('3', '4', '5');
+  before.choose('71');
+  assert.equal(before.over('71', '4', '5'), false, 'the other page went back from the 5 both had');
+  const read = countRig();
+  read.count('5');
+  read.save({ f0: '9' });
+  read.choose('71');
+  assert.equal(read.over('71', '5', '9'), false, 'both had a 9 that was never on air');
+  const slow = countRig();
+  slow.count('3', '4', '5');
+  slow.save({ f0: '3' });
+  slow.choose('71');
+  assert.equal(slow.over('71', '5', '3'), true, 'the save of an earlier count arrived late');
+  const old = countRig();
+  old.count('5');
+  old.choose('71');
+  old.at.now += COUNT_PROOF_MS - 1;
+  assert.equal(old.over('71', '5'), true);
+  old.at.now += 1;
+  assert.equal(old.over('71', '5'), false);
+});
+
+test('a press of this page written into the open editor is no typing, and one made on the edit is as new as the edit (#5305)', () => {
+  const pressed = countRig();
+  pressed.type({ f1: 'Guest' });
+  pressed.take('c1', { f0: '3' }, { f0: '3' });
+  pressed.at.aired = { ...pressed.at.aired, f0: '3' };
+  pressed.count('2');
+  pressed.type({ f0: '3' });
+  assert.equal(pressed.over('3', '2', '1'), false);
+  const on = countRig();
+  on.count('5');
+  on.choose('71');
+  on.retake();
+  on.take('c1', { f0: '72' }, { f0: '72' });
+  assert.equal(on.over('72', '5'), true);
+});
+
+test('a command of this page heard back is neither a count nor another page (#5305)', () => {
+  const r = countRig();
+  r.count('5');
+  r.choose('71');
+  r.corrections.heard('Strap', 'c1', { f0: '71' }, ['f0'], null);
+  assert.equal(r.over('71', '5'), true);
 });
