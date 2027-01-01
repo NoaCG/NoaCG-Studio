@@ -14,7 +14,7 @@ import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
 import { Looks, placeOf } from '../src/looks.mjs';
-import { decide, insideProject, webCall } from '../src/policy.mjs';
+import { decide, insideProject, webCall, withDrive } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -519,6 +519,15 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
   const said = (one) => explain('Claude', decide(one, project), one, project).text;
   assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: 'strap' } }), 'Claude wants to search for files, maybe outside this project');
   assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: elsewhere } }), 'Claude wants to read a file outside this project');
+  // Small models write a place on Windows like this. It is the same place, in the project or not.
+  assert.deepEqual(['/C:/a/b.css', '\\c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a'].map((file) => withDrive(file, 'win32')), ['C:/a/b.css', 'c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a']);
+  assert.equal(withDrive('/C:/a', 'linux'), '/C:/a');
+  if (process.platform === 'win32') {
+    const slashed = (file) => `/${file.replaceAll('\\', '/')}`;
+    assert.equal(write(slashed(path.join(project, 'strap', 'css', 'template.css')))[0], true);
+    assert.deepEqual(write(slashed(own)), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
+    assert.deepEqual(write(slashed(path.join(elsewhere, 'a.css'))).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
+  }
   assert.deepEqual([write(path.join(project, 'strap', 'fonts', '.gitkeep'))[0], write(path.join(project, 'strap', 'css', 'template.css'))[0]], [true, true]);
 });
 

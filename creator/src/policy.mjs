@@ -34,11 +34,18 @@ const SETTINGS = /^(\.|(_agents?|opencode\.jsonc?)[. ]*$)/iu;
 /** Often holds keys. */
 const SECRET = /\.env(\.[^\\/]*)?[. ]*$/iu;
 
+/** Some models write C:/folder as /C:/folder on Windows, and OpenCode asks with that. No other place can have such a
+ *  name there, because a folder is never called "C:". */
+export const withDrive = (file, platform = process.platform) => (platform === 'win32' ? file.replace(/^[\\/](?=[a-z]:[\\/])/i, '') : file);
+
+/** Where a file really is that an agent names, from the folder of the project. */
+const placeFrom = (root, file) => realPlace(path.resolve(root, withDrive(file)));
+
 /** Where a file is in the project, with "/" between the folders, links included, or null for one that is not in it. */
 export function placeInProject(project, file) {
   if (typeof file !== 'string' || !file || file.includes('\0')) return null;
   const root = fs.realpathSync.native(project);
-  const relative = path.relative(root, realPlace(path.resolve(root, file)));
+  const relative = path.relative(root, placeFrom(root, file));
   return path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' ? null : relative.split(path.sep).join('/');
 }
 
@@ -57,7 +64,7 @@ const lieInside = (project, files) => {
 };
 
 /** The same for the person to read: what lies elsewhere by its real place, where a link leads to. */
-export const placeToRead = (project, file) => placeInProject(project, file) ?? (file.includes('\0') ? file : realPlace(path.resolve(fs.realpathSync.native(project), file)));
+export const placeToRead = (project, file) => placeInProject(project, file) ?? (file.includes('\0') ? file : placeFrom(fs.realpathSync.native(project), file));
 
 const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
@@ -132,7 +139,7 @@ function onForeign(args, project, look) {
   const named = [args.path, args.out, ...list(args.paths)].filter((file) => typeof file === 'string' && file);
   const root = realPlace(project);
   return (named.length ? named : ['.']).some((file) => {
-    const at = realPlace(path.resolve(root, file));
+    const at = placeFrom(root, file);
     const place = path.relative(root, at).split(path.sep).join('/');
     // One that holds the project holds all of it.
     return touchesForeign(place === '..' || place.startsWith('../') ? (within(at, root) ? '' : place) : place, known, !fs.existsSync(at));
