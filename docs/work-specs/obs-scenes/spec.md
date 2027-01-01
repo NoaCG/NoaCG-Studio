@@ -1035,7 +1035,8 @@ Filled in by each phase's pull request.
   - C12. The production's own picture graphic (the pool's picture graphic with no library link) is
     never copied: its pictures would be published twice, against the published row's limit, and a
     new upload would reach one of the two only. Its cues in two scenes share one graphic and one
-    air state, as OS1a R12 said. Sent to the owner through the coordinator; this is the default
+    air state, as OS1a R12 said. A scene never copies it; only the tick *Stays on when the next
+    picture comes* does, with that one picture (`src/model/staysOn.ts`). Sent to the owner through the coordinator; this is the default
     until answered.
   - C4 amended: re-adding a library graphic replaces the original pool entry, never a scene copy
     that shares its link. A copy keeps its link and is updated from the library by its own Update,

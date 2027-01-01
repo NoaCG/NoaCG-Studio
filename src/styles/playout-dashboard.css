@@ -1626,6 +1626,7 @@ span.pd-mv-name { cursor: default; }
 /* A SERVER cue's settings carry its CasparCG address too: the note, then the channel pick,
    then the layer, in the order the server writes an address (`2-10`). The channel column is
    wide enough for a named channel ("2 · Inserts") without the select clipping it. */
+.pd-stays-on { grid-column: 1 / -1; justify-self: start; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .pd-cue-meta--slot { grid-template-columns: minmax(0, 1fr) 170px 96px; }
 .pd-field-channel select { width: 100%; }
 /* Chromium draws a select 2px taller than an input with the same padding and font, which left

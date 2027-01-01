@@ -95,6 +95,7 @@ import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
+import { setStaysOn } from './staysOn.ts';
 import { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, sceneCopyLayer, seedValues } from './poolGraphic.ts';
 export { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, seedValues };
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
@@ -1199,7 +1200,7 @@ export function upsertShows(shows: Show[]): string | null {
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
-  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true },
+  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true; layer?: number },
 ): { shows: Show[]; cueId: string | null; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
@@ -1250,6 +1251,8 @@ export function addGraphicToShow(
       ...(existing >= 0 && show.graphics[existing].sceneRole ? { sceneRole: show.graphics[existing].sceneRole } : {}),
       // And the Basics tile it came from, so the tile still finds it (./basics.ts).
       ...(existing >= 0 && show.graphics[existing].basics ? { basics: show.graphics[existing].basics } : {}),
+      // And that its picture stays on when the next one comes (./staysOn.ts).
+      ...(existing >= 0 && show.graphics[existing].staysOn ? { staysOn: true as const } : {}),
       // Which LIBRARY record this copy came from, when the document was a saved graphic - the
       // link the hosted control page follows to publish that graphic's entries.
       ...(opts?.graphicId ? { graphicId: opts.graphicId } : {}),
@@ -1257,7 +1260,8 @@ export function addGraphicToShow(
       // operator chose — re-adding an edited graphic must not silently move it off its layer
       // mid-show. A NEW graphic takes the next free number from 20 up, so no two graphics of a
       // production ever start on one layer: sharing one is the operator's own choice.
-      layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
+      // `layer` is the caller's own: new pictures under one that stays on (./staysOn.ts).
+      layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : opts?.layer ?? nextFreeLayer(show.graphics),
     };
     if (!seeds.length) show.graphics[existing] = graphic;
     else {
@@ -4685,6 +4689,12 @@ export function setCueLayer(showId: string, cueId: string, layer: number): { sho
     cue.sourceId = id;
     return true;
   });
+}
+
+/** Whether an uploaded picture stays on air when the next one is taken (./staysOn.ts), in one write. */
+export function setCueStaysOn(showId: string, cueId: string, on: boolean): { shows: Show[]; error: string | null } {
+  const id = uuid();
+  return patchShowChecked(showId, (show) => setStaysOn(show, cueId, on, { id, onAir: sceneAirCues.get(show.id)?.().has(cueId) ?? false }));
 }
 
 export function moveShowGraphic(showId: string, graphicId: string, dir: -1 | 1): Show[] {
