@@ -1393,7 +1393,7 @@ test('a fault after all is removed leaves one step, and Undo takes it back with 
   await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
   const was = whole();
   bench.own.forget = async () => { delete bench.own.forget; fs.writeFileSync(path.join(project, 'reporter', 'index.html'), 'mine'); throw new Error('The disk is full'); };
-  assert.equal((await bench.removeGraphics(['strap'])).error, 'This went only by half. Undo brings back what is missing. It also takes back what another program saved meanwhile, and Redo has that.');
+  assert.equal((await bench.removeGraphics(['strap'])).error, 'This went only by half. Undo brings back what is missing. It also takes back anything that another program saved meanwhile, and Redo has that.');
   assert.deepEqual([names(), fs.readFileSync(path.join(project, 'reporter', 'index.html'), 'utf8'), (await bench.view()).undo], [['reporter'], 'mine', 'Remove strap, not finished']);
   await bench.undo();
   assert.deepEqual([whole(), (await bench.view()).redo], [was, 'Remove strap, not finished']);

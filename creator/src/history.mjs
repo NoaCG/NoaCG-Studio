@@ -343,7 +343,7 @@ export class History {
       cause = trouble;
     }
     const half = await this.#keep({ ...about, label: `${about.label}, not finished` }).catch(() => null);
-    throw new Error(`${BUSY.has(cause?.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ` Undo brings back what is missing.${half.added.length + half.changed.length ? ' It also takes back what another program saved meanwhile, and Redo has that.' : ''}` : ''}`, { cause });
+    throw new Error(`${BUSY.has(cause?.code ?? cause?.cause?.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ` Undo brings back what is missing.${half.added.length + half.changed.length ? ' It also takes back anything that another program saved meanwhile, and Redo has that.' : ''}` : ''}`, { cause });
   }
 
   /** Puts back what is missing in these folders since the newest step. */
