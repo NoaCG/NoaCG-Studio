@@ -569,9 +569,19 @@ export function parseLiteral(text: string): JsonValue {
  */
 export function reparseLeaf(previous: JsonValue | undefined, text: string): JsonValue {
   if (Array.isArray(previous) && isLeafValue(previous)) {
-    return text === '' ? [] : text.split('\n').map((line) => parseLiteral(line));
+    return text === '' ? [] : text.split('\n').map((line, i) => reparseScalar(previous[i] ?? previous[0], line));
   }
-  return parseLiteral(text);
+  return reparseScalar(previous, text);
+}
+
+/** A number stays a number: a typed graphic takes no text for one. A figure held as text stays text,
+ *  whole ones too, because the box saves while it is typed in: 22 on the way from "19.30" to "22.30"
+ *  would make it a number, and 22.3 on air (#5378). */
+function reparseScalar(previous: JsonValue | undefined, text: string): JsonValue {
+  const value = parseLiteral(text);
+  if (typeof value !== 'number' || typeof previous !== 'string') return value;
+  const figure = /^-?(0|[1-9]\d*)(\.\d+)?$/.test(previous.trim());
+  return figure || /\.\d*0$/.test(text.trim()) ? text.trim() : value;
 }
 
 /** Parse a whole tree from the raw JSON view. Anything that is not an object is refused. */

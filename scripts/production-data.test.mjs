@@ -218,6 +218,14 @@ test('reparseLeaf keeps a list a list when its box is edited', () => {
   assert.deepEqual(reparseLeaf(['a'], ''), []);
   // Anything that was NOT a list reads as an ordinary literal.
   assert.equal(reparseLeaf('text', '42'), 42);
+  // A figure held as text stays text, so its zeros stay (#5378). The box saves while it is typed in.
+  const typed = (from, ...texts) => texts.reduce((leaf, text) => reparseLeaf(leaf, text), from);
+  assert.equal(typed('19.30', '2', '22', '22.3', '22.30'), '22.30');
+  assert.equal(typed('13.50', '13', '14', '14.50'), '14.50');
+  assert.deepEqual(typed(['9.50', '10'], '9.40\n10', '9.40\n10.50'), ['9.40', '10.50']);
+  assert.equal(typed('', '12.50'), '12.50');
+  // A number stays a number, which is all a typed graphic's number takes.
+  assert.equal(typed(12.5, '2.0', '2.05', '12.50'), 12.5);
   assert.equal(reparseLeaf(3, '4'), 4);
   assert.equal(reparseLeaf(undefined, 'Finland'), 'Finland');
 });

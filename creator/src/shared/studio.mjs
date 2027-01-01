@@ -1371,6 +1371,15 @@ function createActionButtons(words2) {
 var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
+// src/model/figureWithin.ts
+function figureWithin(text2, min, max) {
+  let figure = Number(text2);
+  if (typeof min === "number") figure = Math.max(min, figure);
+  if (typeof max === "number") figure = Math.min(max, figure);
+  const shown = figure.toFixed(2);
+  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
+}
+
 // src/control/adjustedValue.ts
 function adjustedValue(current, delta, min) {
   const read = (value) => {
@@ -1379,14 +1388,17 @@ function adjustedValue(current, delta, min) {
     const part = found && (found[2] || found[3]) || "";
     const power = Number(found && found[4] || 0);
     const sized = /\d/.test(whole + part) ? (/\d/.test(whole) ? whole : whole + "0") + "." + (part || "0") + "e" + power : "0";
-    return { figure: Number(sized), places: Math.max(0, part.length - power) };
+    return { figure: Number(sized), places: Math.max(0, part.length - power), two: part.length === 2 && !(found && found[4]) };
   };
   const from = read(current === null || current === void 0 ? "" : String(current));
   const by = read(String(delta));
-  if (delta < 0 && typeof min === "number" && from.figure + delta < min) return String(Math.min(from.figure, min));
-  return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
+  const sum = Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places))));
+  const figure = delta < 0 && typeof min === "number" && from.figure + delta < min ? Math.min(from.figure, min) : sum;
+  const shown = figure.toFixed(2);
+  return typeof current === "string" && from.two && Number(shown) === figure ? shown : String(figure);
 }
-var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
+var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});
+var figureWithin = (${String(figureWithin)});`;
 
 // src/control/countdownField.ts
 var countdownField = (js) => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;

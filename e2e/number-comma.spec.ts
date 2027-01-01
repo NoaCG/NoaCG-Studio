@@ -1,4 +1,4 @@
-// covers: src/control/{numberComma,controlPanelHtml,productionControllerHtml}.ts, src/components/fields/FieldControl.tsx, src/main.tsx
+// covers: src/control/{adjustedValue,numberComma,controlPanelHtml,productionControllerHtml}.ts, src/components/fields/FieldControl.tsx, src/main.tsx
 import { test, expect, chromium, type Locator, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 
@@ -186,6 +186,30 @@ test('Studio airs 52,3 as 52.3 and never airs an unclear figure (#4944)', async 
   await expect(box).toHaveValue('53.3');
 });
 
+test('12.50 stays two decimals typed, pressed and on air (#5378)', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Podiums' });
+  await openProductionWithCurrent(page, 'Price Night');
+  await page.getByTestId('verb-take').click();
+  const figure = page.frameLocator('[data-testid="program-stage"] iframe').locator('#f2');
+  await expect(figure).toHaveText('0');
+  const box = page.getByTestId('cue-field-f2');
+  await typeOver(box, '12.50');
+  await page.getByTestId('verb-update').click();
+  await expect(figure).toHaveText('12.50');
+  await box.press('Tab');
+  await expect(box).toHaveValue('12.50');
+  await page.getByTestId('live-number-f2-up').click();
+  await expect(figure).toHaveText('13.50');
+  await expect(box).toHaveValue('13.50');
+  await page.getByTestId('live-number-f2-down').click();
+  await expect(figure).toHaveText('12.50');
+  // A half point counts as it always has.
+  await typeOver(box, '2.5');
+  await page.getByTestId('verb-update').click();
+  await page.getByTestId('live-number-f2-up').click();
+  await expect(figure).toHaveText('3.5');
+});
+
 test('a refused figure goes back to what Clear all put in the box meanwhile (#4944)', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Forecast' });
   await page.evaluate(async () => {
@@ -237,4 +261,9 @@ test('the exported control page sends 52,3 as 52.3 and never an unclear figure (
   expect(await sent()).not.toMatch(/"1\.?234"|"523"/);
   // Every key is sent as it is typed, so 1 and 1.2 are; the figure without its second point never is (#5233).
   expect((await sent()).slice(sentBefore)).not.toContain('"1.23"');
+  await typeOver(box, '12.50');
+  await page.locator('button.step', { hasText: '+' }).first().click();
+  await expect(box).toHaveValue('13.50');
+  await page.getByRole('button', { name: /Update/ }).first().click();
+  await expect.poll(sent).toContain('"13.50"');
 });

@@ -24,7 +24,7 @@ import type { DraftPatch, WizardDraft } from '../draft/core';
 import { inlineAssetRefs } from '../../../assets/assetUtils';
 import type { EraseRect, RegionInk } from '../../../assets/eraseRegion';
 import type { SvgArea } from '../../../assets/svgAreas';
-import { looksNumeric, SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
+import { dottedTime, looksNumeric, SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
 import { bestProposal, extraPrefixOf, proposeExtras, type ProposedBinding } from '../../../templates/behaviours/naming';
 import { recipeById } from '../../../templates/behaviours/registry';
 import { CLOCK_MODES, CLOCK_NAME, CLOCK_TIME } from '../../../templates/behaviours/clock';
@@ -1844,7 +1844,7 @@ function withSvgOutlineFields(
       title,
       // A sample the user typed as a plain figure (a score, a year) becomes a number field,
       // the same proposal a bound text layer gets from its own content.
-      ftype: looksNumeric(sample) ? 'number' : 'textfield',
+      ftype: looksNumeric(sample) && !dottedTime(sample, title) ? 'number' : 'textfield',
       text: sample,
       ...(row.color ? { color: row.color } : {}),
       // line-height 1 makes the box exactly one em tall; the ink starts ~0.1 em below its top.

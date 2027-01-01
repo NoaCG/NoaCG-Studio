@@ -7,7 +7,6 @@ import {
   isSourcePath,
   matchTitle,
   parseDataTree,
-  parseLiteral,
   reparseLeaf,
   setPath,
   sourceIdOf,
@@ -18,6 +17,7 @@ import {
   type JsonObject,
   type ResolvedValues,
 } from '../../model/productionData';
+import { adjustedValue } from '../../control/adjustedValue';
 import { addGraphicToShow, fillsFields, ownSheetGraphics, preparedMessageField, sourceKindWord, setFieldBinding, setFieldBindings, setShowSeedData, type FieldShowSource, type Show } from '../../model/shows';
 import { fieldDescriptors } from '../../control/controlModel';
 import { freeName } from '../../model/poolIdentity';
@@ -122,13 +122,13 @@ export default function ProductionDataPanel({
   /** A − or + press on a number: one write, counted from the tree as it stands. */
   const step = (path: string, by: number) => {
     const value = getPath(liveData, path);
-    if (typeof value === 'number') write(setPath(liveData, path, value + by));
+    if (typeof value === 'number') write(setPath(liveData, path, Number(adjustedValue(value, by))));
   };
 
   const addField = () => {
     const path = newPath.trim();
     if (path === '') return;
-    write(setPath(liveData, path, parseLiteral(newValue)));
+    write(setPath(liveData, path, reparseLeaf('', newValue)));
     setNewPath('');
     setNewValue('');
   };
