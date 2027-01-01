@@ -1505,6 +1505,7 @@ test('a logo ticked before any photo is there keeps its graphic, photos come und
   await expect(tick).toBeChecked();
 
   await upload('Photo A.png');
+  await expect(rows).toHaveCount(2);
   await upload('Photo B.png');
   await expect(rows).toHaveCount(3);
   await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"]')).toHaveText(['20', '19', '19']);

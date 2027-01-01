@@ -10,8 +10,9 @@ import './lib/tsResolve.mjs';
 
 const { newPictureLayer, setStaysOn } = await import('../src/model/staysOn.ts');
 const { addPictureToTemplate, createPictureTemplate } = await import('../src/templates/picture.ts');
-const { pictureUploadTarget } = await import('../src/templates/pictureTarget.ts');
+const { pictureUploadRefusal, pictureUploadTarget } = await import('../src/templates/pictureTarget.ts');
 const { publishedRecordDigest } = await import('../src/model/publishedRecord.ts');
+const { parseDefinition } = await import('../src/model/spxDefinition.ts');
 const { layerPeers } = await import('../src/control/ografOutcome.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 
@@ -49,8 +50,32 @@ test('the copy opens on its own picture, in its definition and its fields', () =
   const show = production(['a.png', 'logo.png']);
   tick(show, 'logo.png');
   const { html, fields } = graphicOf(show, 'logo.png').template;
-  assert.match(html, /"field": "f0"[^}]*"value": "images\/logo\.png"/);
+  assert.equal(parseDefinition(html).fields[0].value, 'images/logo.png');
   assert.equal(fields[0].value, 'images/logo.png');
+});
+
+test('the copy\'s definition is right however the one before was laid out', () => {
+  const show = production(['a.png', 'logo.png']);
+  const pics = show.graphics[0].template;
+  pics.html = pics.html.replace(/"field": "f0"/, '"field":"f0"').replace(/"value":\s*/, '"value" : ');
+  tick(show, 'logo.png');
+  const { html, fields, settings } = graphicOf(show, 'logo.png').template;
+  assert.deepEqual(parseDefinition(html).fields, fields);
+  assert.deepEqual(parseDefinition(html).settings, settings);
+});
+
+test('an upload never replaces a graphic that was ticked or made while it came in', () => {
+  const show = production(['logo.png']);
+  const first = pictureUploadTarget([], [], 'Pictures');
+  assert.equal(pictureUploadRefusal([], first), null);
+  assert.match(pictureUploadRefusal(show.graphics, first), /changed meanwhile/, 'another tab made "Pictures" first');
+  const more = pictureUploadTarget(show.graphics, [], 'Pictures');
+  assert.equal(pictureUploadRefusal(show.graphics, more), null);
+  assert.equal(pictureUploadRefusal([], more), null, 'taken out meanwhile, it is made again');
+  assert.match(pictureUploadRefusal(production(['logo.png', 'a.png']).graphics, more), /changed meanwhile/, 'another upload came in first');
+  tick(show, 'logo.png');
+  assert.match(pictureUploadRefusal(show.graphics, more), /changed meanwhile/);
+  assert.match(pictureUploadRefusal(show.graphics, first), /changed meanwhile/);
 });
 
 test('unticked, it shares the photos\' layer again, and keeps its picture, place and size', () => {

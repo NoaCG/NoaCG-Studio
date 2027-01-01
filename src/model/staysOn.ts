@@ -13,6 +13,7 @@ import { addPoolCopy } from './obsScenes.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, graphicLayer, nextFreeLayer } from './poolGraphic.ts';
 import { isOwnPictureGraphic } from './poolIdentity.ts';
+import { replaceDefinitionInHtml } from './spxDefinition.ts';
 import type { SavedGraphic } from './packets';
 import type { Show } from './shows';
 import type { SpxTemplate } from './types';
@@ -47,12 +48,8 @@ export function newPictureLayer(show: Pool): number | null {
 
 /** The graphic with one picture left in it, which is also what it opens with. */
 function onlyPicture(template: SpxTemplate, path: string): SpxTemplate {
-  return {
-    ...template,
-    html: template.html.replace(/("field": "f0"[^}]*"value":\s*)"[^"]*"/, (_all, head: string) => `${head}${JSON.stringify(path)}`),
-    fields: template.fields.map((f) => (f.field === PICTURE ? { ...f, value: path } : f)),
-    assets: template.assets.filter((a) => a.path === path),
-  };
+  const fields = template.fields.map((f) => (f.field === PICTURE ? { ...f, value: path } : f));
+  return { ...template, html: replaceDefinitionInHtml(template.html, template.settings, fields), fields, assets: template.assets.filter((a) => a.path === path) };
 }
 
 /**

@@ -55,7 +55,7 @@ import {
   pictureLabel,
 } from '../../templates/picture';
 import { newPictureLayer } from '../../model/staysOn';
-import { pictureUploadTarget } from '../../templates/pictureTarget';
+import { pictureUploadRefusal, pictureUploadTarget } from '../../templates/pictureTarget';
 import { flushTeamProduction, refreshTeams, getTeamState, teamNoteText } from '../../backend/teamProductions';
 import { syncNow, getSyncState } from '../../backend/syncController';
 import { revealCue, stepSelection, type PlayoutVerb } from '../playoutKeys';
@@ -245,8 +245,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       // that stays on, and never into its graphic, also when it was ticked meanwhile.
       const shows = loadShows();
       const now = shows.find((s) => s.id === show.id) ?? show;
-      if (existing && now.graphics.find((g) => g.name === template.name)?.staysOn) return { shows, error: 'Its picture now stays on. Add the new ones again.' };
-      const layer = existing ? undefined : newPictureLayer(now);
+      const changed = pictureUploadRefusal(now.graphics, { existing, name: template.name });
+      if (changed) return { shows, error: changed };
+      const layer = now.graphics.some((g) => g.name === template.name) ? undefined : newPictureLayer(now);
       if (layer === null) return { shows, error: 'No layer is free below the picture that stays on. Give it a higher layer first, under Advanced.' };
       let next: { shows: Show[]; error: string | null } = addGraphicToShow(show.id, template, { into, layer });
       const pooled = next.shows.find((s) => s.id === show.id);
