@@ -841,6 +841,17 @@ test.describe('runtime bench detection fixtures', () => {
       const observes = "new MutationObserver(function () {}).observe(document.querySelector('.fx'), { childList: true });";
       const remembers = "var box = document.querySelector('.fx'); window.play = function () { box.style.visibility = 'visible'; };";
       const waits = "document.addEventListener('DOMContentLoaded', function () {" + observes + "});";
+      const dollar = "function money(n) { return '$' + n; }";
+      const plays = async (js) => {
+        const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+        const frame = document.createElement('iframe');
+        await new Promise((done) => {
+          frame.onload = done;
+          frame.srcdoc = composeDocument(fixture({ html: doc(box).replace('</head>', tag + '</head>'), js: FIXTURE_JS + js }));
+          document.body.appendChild(frame);
+        });
+        return { ok: typeof frame.contentWindow.play === 'function', errors: [] };
+      };
       const run = (head, js, end = '') => bench(fixture({ html: doc(box + end).replace('</head>', head + '</head>'), js: FIXTURE_JS + js }), { houseContract: false });
       return {
         observes: await run(tag, observes),
@@ -851,9 +862,15 @@ test.describe('runtime bench detection fixtures', () => {
         // The same scripts where the elements exist, and one whose text holds a closing tag.
         atEnd: await run('', observes, tag),
         deferred: await run(tag.replace(' src', ' defer src'), observes),
+        module: await run(tag.replace(' src', ' type=module src'), observes),
+        // It fails in the head and runs again at the end, where it works.
+        twice: await run(tag, observes, tag.replace('.js', '.js?v=2')),
         inComment: await run('<!-- ' + tag + ' -->', observes),
         waits: await run(tag, waits + "var closing = '</body></head>';"),
+        styled: await bench(fixture({ html: doc(box).replace('</head>', tag + '</head>'), js: FIXTURE_JS, css: '.fx { visibility: hidden; } /* before </head> */' }), { houseContract: false }),
         plain: await run(tag, ''),
+        dollar: await run(tag, dollar),
+        dollarInPreview: await plays(dollar),
       };
     })()`) as Record<string, { ok: boolean; errors: { rule: string; message: string }[] }>;
     for (const name of ['observes', 'remembers']) {
@@ -861,7 +878,9 @@ test.describe('runtime bench detection fixtures', () => {
       expect(said, name).toContain('js/template.js loads in the <head>');
     }
     expect(rules(res.tooEarly.errors)).toContain('bench-runtime');
-    for (const name of ['afterIt', 'atEnd', 'deferred', 'inComment', 'waits', 'plain']) expect(res[name].errors, name).toEqual([]);
+    for (const name of ['afterIt', 'atEnd', 'deferred', 'module', 'twice', 'inComment', 'waits', 'styled', 'plain']) expect(res[name].errors, name).toEqual([]);
+    // What the preview and the output page cannot run does not pass either (#5328).
+    expect(res.dollar.ok).toBe(res.dollarInPreview.ok);
   });
 
   test('the house editability contract is enforced by default and waivable for imports', async ({ page }) => {

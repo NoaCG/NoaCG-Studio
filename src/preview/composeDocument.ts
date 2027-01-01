@@ -61,12 +61,13 @@ const SCRIPT_SLOT = '<!--noacg-template-js-->';
 
 /** The html with the slot where its own tag runs js/template.js. Null where that is the end of the
  *  page, as the preview runs it: no tag (one in a comment is none), or one the browser holds back
- *  until the page is read. */
+ *  until the page is read. Two tags run the script twice, so neither place alone says what happens. */
 function scriptPlace(html: string): { inHead: boolean; html: string } | null {
   const read = html.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length));
-  const tag = /<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js["'][^>]*>\s*<\/script>/i.exec(read);
-  if (!tag || /\s(?:defer|async)\b|\stype=["']module["']/i.test(tag[0])) return null;
-  return { inHead: tag.index < read.search(/<\/head>/i), html: html.slice(0, tag.index) + SCRIPT_SLOT + html.slice(tag.index + tag[0].length) };
+  const tags = [...read.matchAll(/<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi)];
+  if (tags.length !== 1 || /\s(?:defer|async)\b|\stype=["']?module\b/i.test(tags[0][0])) return null;
+  const [{ 0: tag, index }] = tags;
+  return { inHead: index < read.search(/<\/head>/i), html: html.slice(0, index) + SCRIPT_SLOT + html.slice(index + tag.length) };
 }
 
 /** What a document drawn again and again needs beside the runtime (`ComposeOptions.redrawn`), for the
