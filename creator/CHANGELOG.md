@@ -11,6 +11,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
   one typeface for all of it.
 - Change a color once, and it changes in every graphic that has the same one.
 - Tune shows the animation, a few colors and the position first, and the rest behind “More”. Double-click a slider, or press the small arrow beside a value, and it is as it was made. “Reset all” does it for the whole page, and Undo brings your changes back.
+- Choose another typeface for a whole graphic in Tune, just above “Text size”. For a single text, click it on the picture.
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Press “New chat” above the chat, and every agent starts fresh. Your graphics and files stay, a message that was cut off waits for your press, and the earlier chats are there to read.
@@ -34,6 +35,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
 - The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
+- Add a picture of a graphic you already have, such as a PNG or JPG, and choose “Turn into a graphic” beside the message. Your agent makes it anew with texts that you can change. An Illustrator file (.ai) works too: say in your message what to make of it.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Playout.

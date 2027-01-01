@@ -1,3 +1,4 @@
+// covers: src/components/home/RundownColors.tsx
 // covers: src/components/home/{ProductionPage,useRundownHistory,CueRundown}.ts*, src/components/playoutKeys.ts, src/control/keyOwner.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/model/{rundownHistory,cuePress,shows,durableStore}.ts, src/backend/teamProductions.ts
@@ -1318,6 +1319,132 @@ test('a cue shortcut given after typing in another cue is a step of Undo, a move
   await key(page, 'Control+z'); await expectSlice(page, ids.show, typed);
   await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
   await key(page, 'Control+y'); await key(page, 'Control+y'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+});
+
+// Issue #5344: the colour and the adds wrote beside the history.
+test('a cue\'s own color and every added cue is a step of Undo, and the steps before it stay', async ({ page }) => {
+  const ids = await seed(page), before = await snapshot(page, ids.show); await select(page, 'Alpha');
+  await page.getByTestId('cue-field-f0').fill('Typed name'); await select(page, 'Beta');
+  await expect.poll(async () => JSON.parse(await snapshot(page, ids.show)).cues[0].values.f0).toBe('Typed name'); const typed = await snapshot(page, ids.show);
+  const states = [typed];
+  const stored = () => snapshot(page, ids.show);
+  const step = async (act: () => Promise<void>) => {
+    await act(); await expect.poll(stored).not.toBe(states.at(-1)); states.push(await stored());
+    await expect(page.getByText('changed elsewhere')).toHaveCount(0);
+  };
+  await step(async () => {
+    await row(page, 'Gamma').getByTestId('cue-menu').click();
+    const color = page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color');
+    await color.fill('#ff8800'); await color.blur();
+  });
+  expect(JSON.parse(states[1]).cues[2].accentColor).toBe('#ff8800');
+  await page.keyboard.press('Escape');
+  for (const id of ['add-cue', 'menu-add-osc', 'menu-add-http', 'menu-add-midi', 'menu-add-companion', 'menu-add-obs-scene']) {
+    await step(async () => { await page.getByTestId('rundown-add').click(); await page.getByTestId('rundown-add-menu').getByTestId(id).click(); });
+    // The added cue has the cursor, as the next Take is its.
+    const cues = JSON.parse(states.at(-1)!).cues as { id: string }[];
+    const added = cues.find(c => !states.at(-2)!.includes(c.id))!;
+    await expect(page.locator(`[data-row="${added.id}"]`)).toHaveClass(/selected/);
+  }
+  await step(async () => { await page.getByTestId('add-pictures-input').setInputFiles(['one.png', 'two.png'].map(name => ({ name, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }))); });
+  expect(JSON.parse(states.at(-1)!).cues).toHaveLength(11);
+  await expect(page.getByText('2 pictures added')).toBeVisible();
+  await parkFocusOffControls(page);
+  for (const state of states.slice(0, -1).reverse()) { await key(page, 'Control+z'); await expectSlice(page, ids.show, state); }
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
+  for (const state of states) { await key(page, 'Control+y'); await expectSlice(page, ids.show, state); }
+});
+
+const addFrom = async (page: Page, id: string) => { await page.getByTestId('rundown-add').click(); await page.getByTestId('rundown-add-menu').getByTestId(id).click(); };
+const cueCount = (page: Page, id: string) => snapshot(page, id).then(held => (JSON.parse(held).cues as unknown[]).length);
+
+test('a Basics tile, a library graphic and its saved entries are steps of Undo; on air and refused, nothing is lost (#5344)', async ({ page }) => {
+  const ids = await seed(page);
+  await page.evaluate(async id => {
+    const { createGraphic, upsertGraphic } = await __noacgImport('/src/model/library.ts'), m = await __noacgImport('/src/model/shows.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts'), { createPictureTemplate } = await __noacgImport('/src/templates/picture.ts');
+    const strap = createGraphic({ ...variantsFor('lower-third')[0].create({}), name: 'Strap' }, { name: 'Strap' }).doc;
+    upsertGraphic({ ...strap, entries: [{ id: 'first', label: 'First guest', values: { f0: 'First' } }] as never });
+    // The production's own picture graphic, and one of the library with its name.
+    m.addGraphicToShow(id, { ...createPictureTemplate(''), name: 'Pictures' });
+    createGraphic({ ...createPictureTemplate(''), name: 'Pictures' }, { name: 'Pictures' });
+  }, ids.show);
+  await settleDurableWrites(page); await page.reload(); await expect(page.getByTestId('production-page')).toBeVisible();
+  const states = [await snapshot(page, ids.show)];
+  const added = async (act: () => Promise<void>) => { await act(); await expect.poll(() => snapshot(page, ids.show)).not.toBe(states.at(-1)); states.push(await snapshot(page, ids.show)); };
+  const fromLibrary = async (label: string) => { await page.getByTestId('add-graphic-pick').selectOption({ label }); await page.getByTestId('add-graphic').click(); };
+  await added(async () => { await page.getByTestId('rundown-add').click(); await page.getByTestId('basics-name').click(); });
+  await added(() => fromLibrary('Strap'));
+  await expect(page.getByTestId('add-graphic-pick')).toHaveValue('');
+  await added(() => addFrom(page, 'menu-add-osc'));
+  for (const state of states.slice(0, -1).reverse()) { await key(page, 'Control+z'); await expectSlice(page, ids.show, state); }
+  for (const state of states.slice(1)) { await key(page, 'Control+y'); await expectSlice(page, ids.show, state); }
+
+  // A refused add changes nothing, says so once, and the steps before it stay.
+  await failNextPut(page); await addFrom(page, 'menu-add-http');
+  await expect(page.getByTestId('rundown-note')).toContainText('Nothing was added');
+  await expectSlice(page, ids.show, states.at(-1)!);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, states.at(-2)!);
+
+  // The added cue on air: Undo takes nothing from under it, and works once it is off.
+  await select(page, 'First guest'); await key(page, 'Space'); await shownOn(page, 'First guest');
+  await key(page, 'Control+z');
+  await expect(page.getByTestId('rundown-note')).toContainText('off air before undoing');
+  await expectSlice(page, ids.show, states.at(-2)!);
+  await key(page, '0'); await shownOff(page, 'First guest');
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, states.at(-3)!);
+
+  // The library's picture graphic moves the production's own one to another name, with what follows that
+  // name outside the rundown: no step, so Undo cannot leave half of it behind.
+  await added(() => fromLibrary('Pictures'));
+  await key(page, 'Control+z'); await page.waitForTimeout(300); await expectSlice(page, ids.show, states.at(-1)!);
+});
+
+test('cues added while a team save is out are there at once, and outlast a teammate\'s change and leaving the page (#5344)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  // With nothing out, an added cue is a step of Undo for a team too.
+  const before = await snapshot(page, ids.show);
+  await addFrom(page, 'menu-add-osc'); await expect.poll(() => state.doc?.cues?.length).toBe(4);
+  await expect(page.getByTestId('sync-status')).toHaveText('Synced');
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before); await expect.poll(() => state.doc?.cues?.length).toBe(3);
+  await expect(page.getByTestId('sync-status')).toHaveText('Synced');
+
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await select(page, 'Alpha'); await page.getByTestId('cue-label').fill('Renamed');
+    await parkFocusOffControls(page); await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    await addFrom(page, 'menu-add-http'); await expect.poll(() => cueCount(page, ids.show)).toBe(4);
+    await addFrom(page, 'menu-add-midi'); await expect.poll(() => cueCount(page, ids.show)).toBe(5);
+    // In the order pressed, each after the one before, which had the cursor.
+    const cues = JSON.parse(await snapshot(page, ids.show)).cues as { id: string; label: string }[];
+    const at = (label: string) => cues.findIndex(cue => cue.label === label);
+    expect(at('MIDI cue')).toBe(at('HTTP cue') + 1);
+    await expect(page.locator(`[data-row="${cues[at('MIDI cue')].id}"]`)).toHaveClass(/selected/);
+    teammateValues(state, ids.cues[1], { f1: 'Theirs' }); advance();
+    await page.evaluate(() => { location.hash = '#/home'; }); await expect(page.getByTestId('home-page')).toBeVisible();
+  } finally { release(); }
+  await expect.poll(() => state.doc?.cues?.length, { timeout: 15_000 }).toBe(5);
+  expect(state.doc!.cues!.find(cue => cue.id === ids.cues[0])!.label).toBe('Renamed');
+  expect(serverValues(state, ids.cues[1])?.f1).toBe('Theirs');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a cue and a color the team did not take yet are kept here, and never said to be lost (#5344)', async ({ page }) => {
+  const { ids, state } = await teamBackend(page), calls = state.calls;
+  state.fail = true;
+  await addFrom(page, 'menu-add-osc');
+  await expect.poll(() => state.calls).toBeGreaterThan(calls); await expect.poll(() => cueCount(page, ids.show)).toBe(4);
+  await row(page, 'Beta').getByTestId('cue-menu').click();
+  const color = page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color');
+  await color.fill('#ff8800'); await color.blur();
+  await expect.poll(async () => (JSON.parse(await snapshot(page, ids.show)).cues as { id: string; accentColor?: string }[]).find(cue => cue.id === ids.cues[1])?.accentColor).toBe('#ff8800');
+  await expect(page.getByText(/Nothing was added|color was not saved/)).toHaveCount(0);
+  state.fail = false;
+  await page.evaluate(async id => { await (await __noacgImport('/src/backend/teamProductions.ts')).flushTeamProduction(id); }, ids.show);
+  await expect.poll(() => [state.doc?.cues?.length, state.doc?.cues?.find(cue => cue.id === ids.cues[1])?.accentColor]).toEqual([4, '#ff8800']);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('account pausing retains the last character and clears application history', async ({ page }) => {

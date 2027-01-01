@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
 import { adjustedValue } from '../../control/adjustedValue';
+import { figureWithin } from '../../model/figureWithin';
 import { noClockValue } from '../../control/matchClockWire';
 import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
@@ -41,6 +42,8 @@ export interface FieldControlProps {
   imageHint?: string;
   /** data-testid for the control's primary input. */
   testId?: string;
+  /** `number` only: the value is kept as text, so `onChange` gets "12.50" and not 12.5. */
+  asText?: boolean;
   /** `number` only: the box was emptied (or holds text that is no number), which `onChange` never
    *  reports. A surface whose value may be absent says so here; others fall back on blur. */
   onEmpty?: () => void;
@@ -114,8 +117,9 @@ function ClockText({ descriptor: d, value, onChange, testId, box }: FieldControl
 /** Numbers: −/+ steppers around the value, clamped to the descriptor's bounds. The three are ONE
  *  framed box at a text input's height (#3428): on the playout dashboard a stepper drawn as two
  *  square buttons beside its own box stood taller than the text fields around it. */
-function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsClock, box }: FieldControlProps) {
+function NumberControl({ descriptor: d, value, onChange, testId, asText, onEmpty, setsClock, box }: FieldControlProps) {
   const takeBack = useTakeBack(!!setsClock, value, onChange);
+  const figure = (text: string): FieldValue => (asText && !setsClock ? figureWithin(text, d.min, d.max) : clampToField(d, Number(text)));
   // Hold the raw text while typing so the box can be empty or mid-edit ("-", "1."); the value
   // only commits once the text parses as a number.
   const [draft, setDraft] = useState<string | null>(null);
@@ -125,7 +129,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
   const step = d.step ?? (parseFloat(operatorStep) || 1);
 
   const bump = (dir: number) => {
-    onChange(clampToField(d, Number(adjustedValue(draft ?? String(value), dir * step, d.pressMin))));
+    onChange(figure(adjustedValue(draft ?? String(value), dir * step, d.pressMin)));
     setDraft(null);
   };
 
@@ -151,7 +155,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
         setDraft(e.target.value);
         const n = Number(e.target.value);
         if (setsClock && takeBack.typed(e.target.value, clampToField(d, n))) return;
-        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
+        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(figure(e.target.value));
         else if (!setsClock) onEmpty?.();
       }}
       onBlur={() => { setDraft(null); takeBack.end(); }} // an unparsable draft falls back to the committed value

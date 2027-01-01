@@ -461,6 +461,7 @@ export async function start(options = {}) {
     /** What can be changed of a graphic with sliders and lists, and one such change. */
     tuned: (graphic) => bench.tuned(String(graphic)),
     tune: async (graphic, change, everywhere) => { await bench.tune(String(graphic), Object(change), everywhere === true); return true; },
+    face: async (graphic, name, family) => (await bench.setFace({ graphic: String(graphic), name: String(name), family: String(family), wear: () => answerOf(frame(String(graphic)), wearing(String(family))) })).kept,
     tuneBack: async (graphic, keys, everywhere, parts) => { await bench.tuneBack(String(graphic), Array.isArray(keys) ? keys.map(String) : null, everywhere === true, isMotionParts(parts) ? parts : []); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };

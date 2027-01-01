@@ -511,12 +511,6 @@ function el(tag, attrs, kids) {
 
 function live() { return document.getElementById('live').checked; }
 
-function clamp(c, n) {
-  if (c.min != null) n = Math.max(c.min, n);
-  if (c.max != null) n = Math.min(c.max, n);
-  return n;
-}
-
 // One card per graphic, each with its OWN channel, state and controls — a show drives its
 // graphics independently (the bug stays up while the lower third changes hands).
 var connected = 0;
@@ -1032,7 +1026,7 @@ GRAPHICS.forEach(function (g) {
       function bump(dir) {
         if (holds(function () { bump(dir); })) return;
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
-        input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
+        input.value = figureWithin(adjustedValue(state[c.key], dir * s, c.pressMin), c.min, c.max);
         delete waiting[c.key];
         keepWaiting();
         onChange(c.key, input.value);

@@ -186,11 +186,16 @@ const styled = async (folder, change) => {
   await writeWhole(file, change(css));
 };
 
-/** @param {(family: string, folder: string) => Promise<void>} add brings a typeface with its licence into the graphic */
-export async function setTypeface(folder, selector, family, add) {
+/** Sees to it that a graphic has this typeface.
+ *  @param {(family: string, folder: string) => Promise<void>} add brings a typeface with its licence into the graphic */
+export async function bringTypeface(folder, family, add) {
   if (!/^[\p{L}\p{N} -]+$/u.test(family)) throw new Error('This is not the name of a typeface');
   const css = await read(path.join(folder, STYLE)).catch(() => '');
   if (!typefacesIn(css).includes(family)) await add(family, folder);
+}
+
+export async function setTypeface(folder, selector, family, add) {
+  await bringTypeface(folder, family, add);
   await styled(folder, (now) => withStyle(now, selector, 'font-family', `"${family}", Arial, sans-serif`));
 }
 

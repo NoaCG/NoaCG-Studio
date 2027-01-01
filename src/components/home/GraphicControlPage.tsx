@@ -1121,6 +1121,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                   orderKey={`${active.id}:${d.key}`}
                   value={String(active.values[d.key] ?? d.defaultValue ?? '')}
                   onChange={(v) => setEntryValue(active, d.key, String(v))}
+                  asText
                   onEmpty={() => setEntryValue(active, d.key, '')}
                   setsClock={setsClock.includes(d.key)}
                   overflow={overflowSet.has(d.key)}

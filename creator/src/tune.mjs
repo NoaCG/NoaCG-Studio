@@ -5,8 +5,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { motionName, motionText, pickMotion, putMotionText, readMotion } from '@noacg/cli/dist/preview/motion.js';
-import { formatColor, parseColor } from '@noacg/cli/dist/preview/tune.js';
+import { formatColor, parseColor, readRootVars } from '@noacg/cli/dist/preview/tune.js';
 import { applyTune, readTune } from '@noacg/cli/dist/preview/tuning.js';
+import { bringTypeface } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 
 const FILES = { css: path.join('css', 'template.css'), js: path.join('js', 'template.js') };
@@ -24,6 +25,36 @@ const read = async (folder, { width, height }) => ({ ...await textsOf((file) => 
 /** @param {{ width: number, height: number }} size of the graphic */
 export const tuned = async (folder, size) => readTune(await read(folder, size));
 
+// ── The typeface ──
+//
+// A graphic names its typefaces at the top of its stylesheet: one for everything, and sometimes one for its labels or
+// its numbers. What a person chose for a single text, in the bar over it, stays as it is.
+
+const FAMILY = /^(?:"([^"]+)"|'([^']+)'|([\p{L}][\p{L}\p{N} -]*))(?=\s*(?:,|$))/u;
+/** The first typeface of a list of them. */
+const familyOf = (value) => FAMILY.exec(value)?.slice(1).find(Boolean)?.trim() ?? null;
+export const isTypeface = (name) => /(^|-)(font|typeface)(-|$)/.test(name);
+const holdsTypeface = ({ name, value, note, control }) => isTypeface(name) && control.kind === 'text' && !note && /["',]/.test(value) && familyOf(value) !== null;
+
+const calls = (name, label) => (name === 'font-heading' ? 'Typeface' : label).replace(/\bfont\b/, 'typeface');
+/** @param {{ vars: object[] }} state what `tuned` gives @returns {{ name: string, label: string, family: string }[]} */
+export const facesOf = ({ vars }) => vars.filter(holdsTypeface).map(({ name, value, label }) => ({ name, label: calls(name, label), family: familyOf(value) }));
+
+function withValue(css, name, change) {
+  const found = readRootVars(css).find((one) => one.name === name && !one.again);
+  if (!found) throw new Error('This graphic cannot take that change. Ask the agent for it.');
+  return css.slice(0, found.start) + change(found.value) + css.slice(found.end);
+}
+
+/** Another typeface in the place of one of these. What stands behind it in the list stays.
+ *  @param {(family: string, folder: string) => Promise<void>} add brings it with its licence into the graphic */
+export async function setFace(folder, size, name, family, add) {
+  if (!facesOf(await tuned(folder, size)).some((one) => one.name === name)) throw new Error('This graphic cannot take that change. Ask the agent for it.');
+  await bringTypeface(folder, family, add);
+  const { css } = await read(folder, size);
+  await writeWhole(path.join(folder, FILES.css), withValue(css, name, (value) => value.replace(FAMILY, () => `"${family}"`)));
+}
+
 // ── The way back to how a graphic was made ──
 //
 // "As it was made" is the value that stood there before the person changed it in Tune. It is kept with each step
@@ -38,7 +69,7 @@ const PHASE = { '@in': 'in', '@out': 'out' };
 /** Every value that Tune can change, as the files write it, by the name that its row has. */
 function valuesOf(files) {
   const { vars, speed, place } = readTune(files);
-  const values = vars.filter(({ control }) => control.kind !== 'text').map(({ name, value }) => [name, value]);
+  const values = vars.filter((one) => one.control.kind !== 'text' || holdsTypeface(one)).map(({ name, value }) => [name, value]);
   if (speed) values.push(['@speed', String(speed.value)]);
   // With the side that it counts from: moved to another one it is another value.
   for (const one of place) values.push([`@${one.axis}`, `${one.selector} ${one.prop}: ${one.prefix}${one.value}${one.suffix}`]);
@@ -91,6 +122,7 @@ export async function changedIn(folder, size, made = {}) {
   const now = valuesOf(files);
   const words = (key, value) => {
     if (PHASE[key]) return motionName(readMotion(putMotionText(files.js, [PHASE[key]], value))[PHASE[key]]);
+    if (isTypeface(key)) return familyOf(value) ?? value;
     return key === '@x' || key === '@y' ? value.slice(value.indexOf(': ') + 2) : value;
   };
   return Object.fromEntries(Object.entries(made).filter(([key, value]) => key in now && now[key] !== value && !(key === '@in' && sameEntrance(now[key], value))).map(([key, value]) => [key, words(key, value)]));
@@ -130,7 +162,8 @@ export async function putBack(folder, size, made = {}, keys, parts = []) {
       const [is, was] = [parseColor(now[name]), parseColor(made[name])];
       // Written as it was where nothing else about it is new.
       if (is && was) change({ name, value: ['r', 'g', 'b'].every((part) => is[part] === was[part]) ? made[name] : formatColor({ ...is, a: was.a }) });
-    } else change({ name: key, value: made[key] });
+    } else if (holdsTypeface({ name: key, value: made[key], control: { kind: 'text' } })) files.css = withValue(files.css, key, () => made[key]);
+    else change({ name: key, value: made[key] });
   }
   for (const [kind, file] of Object.entries(FILES)) if (files[kind] !== was[kind]) await writeWhole(path.join(folder, file), files[kind]);
 }
@@ -138,7 +171,8 @@ export async function putBack(folder, size, made = {}, keys, parts = []) {
 /** What the row of a value is called. */
 export async function rowName(folder, size, key) {
   const named = { '@speed': 'Motion speed', '@x': 'Position', '@y': 'Position', '@in': 'In animation', '@out': 'Out animation' };
-  return named[key] ?? (await tuned(folder, size)).vars.find(({ name }) => name === key)?.label ?? key;
+  const label = named[key] ?? (await tuned(folder, size)).vars.find(({ name }) => name === key)?.label ?? key;
+  return isTypeface(key) ? calls(key, label) : label;
 }
 
 /** How often the stylesheet uses each color: the ones that count for the look come first. */

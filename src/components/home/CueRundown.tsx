@@ -34,8 +34,9 @@ import { libraryKind } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
+import { poolPlacement } from '../../model/poolIdentity';
 import { besideButtons } from './rowClick';
-import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
+import { CueAccentControl, GraphicColorControl, RouteColorControl, type WriteNow } from './RundownColors';
 import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } from '../../model/showFolders';
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
 import { findMatches } from '../../model/rundownFind';
@@ -90,7 +91,6 @@ import { addAgainDrops } from '../../control/addAgainDrops';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
-import { keptWrite } from '../../model/keptWrite';
 import { openParts, showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
@@ -257,7 +257,8 @@ export default function CueRundown({
   newFolder,
   newEmptyFolder,
   onOnlyPressed,
-  writeShortcut,
+  writeRundown,
+  writeNow,
   duplicateCues,
   importSheet,
   fillFile,
@@ -415,8 +416,10 @@ export default function CueRundown({
   newEmptyFolder: () => Promise<boolean>;
   /** Put cues outside the running order, or back in it (model/onlyPressed.ts). */
   onOnlyPressed: (cueIds: readonly string[], on: boolean) => void;
-  /** A cue's keyboard shortcut (home/CueShortcutDialog.tsx), true once it is saved. */
-  writeShortcut: (mutation: () => { shows: Show[]; error: string | null }) => Promise<boolean>;
+  /** Write the rundown as a step of Undo, true once it is saved. */
+  writeRundown: (mutation: () => { shows: Show[]; error: string | null }, label: string, failed?: string) => Promise<boolean>;
+  /** The same for an edit that never waits for an earlier save. */
+  writeNow: WriteNow;
   /** Copies of the selected cues right after the last of them, selected when they land. */
   duplicateCues: (cueIds: readonly string[]) => Promise<void>;
   /** Take the selected cues out of their folders. */
@@ -905,53 +908,48 @@ export default function CueRundown({
   };
   // Read only while the menu is open: a graphic added before its saved entries came with it.
   const entriesToAdd = addOpen && selectedGraphicId ? savedEntriesToAdd(show, selectedGraphicId, library).length : 0;
+  /** Add to the rundown, as a step of Undo. The cursor goes to what came at once, never away from a cue or a folder
+   *  chosen while an earlier save was out: the next Take is that one's. What was made once it is saved, else null. */
+  const add = async <T extends { shows: Show[]; error: string | null }>(mutation: () => T, cueOf: (made: T) => string | null | undefined, before = nextTake, undoable = true): Promise<T | null> => {
+    let made: T | null = null;
+    const saved = await writeNow(() => {
+      const result = mutation();
+      made = result;
+      const cueId = result.error ? null : cueOf(result);
+      // After the page has been handed the rundown that holds it.
+      if (cueId) queueMicrotask(() => { if (openShow.current === show.id && nextTakeNow.current === before) selectCue(cueId); });
+      return result;
+    }, 'Add cue', 'Nothing was added', undoable);
+    return saved ? made : null;
+  };
   /** A press on a Basics tile: a cue on the graphic the show has, or the graphic with its first cue. */
   const addBasics = async (tile: BasicsTile) => {
     const into = heldFolderId ?? undefined;
     const before = nextTake;
-    let result = addBasicsCue(show.id, tile, basicsTemplate(tile.id), into);
-    if (result.needs) {
-      setBasicsWaiting((ids) => [...ids, tile.id]);
-      setRundownNote(`Adding ${tile.name}…`);
-      const template = await fetchBasics(tile.id).catch(() => null);
-      // The show was closed meanwhile: nothing is written to it.
-      if (openShow.current !== show.id) return;
-      setBasicsWaiting((ids) => ids.filter((id) => id !== tile.id));
-      if (!template) { setRundownNote(`Could not get ${tile.name}. Check the connection and try again.`); return; }
-      result = addBasicsCue(show.id, tile, template, into);
-    }
-    setShows(result.shows);
-    setRundownNote(result.error);
-    // Never away from a cue or a folder chosen during the wait: the next Take is that one's.
-    if (result.cueId && nextTakeNow.current === before) selectCue(result.cueId);
+    const made = await add(() => addBasicsCue(show.id, tile, basicsTemplate(tile.id), into), (r) => r.cueId, before);
+    if (!made?.needs) return;
+    setBasicsWaiting((ids) => [...ids, tile.id]);
+    setRundownNote(`Adding ${tile.name}…`);
+    const template = await fetchBasics(tile.id).catch(() => null);
+    // The show was closed meanwhile: nothing is written to it.
+    if (openShow.current !== show.id) return;
+    setBasicsWaiting((ids) => ids.filter((id) => id !== tile.id));
+    if (!template) { setRundownNote(`Could not get ${tile.name}. Check the connection and try again.`); return; }
+    await add(() => addBasicsCue(show.id, tile, template, into), (r) => r.cueId, before);
   };
-  /** The starter show into this empty rundown. */
+  /** The starter show into this empty rundown. What went wrong is said beside the rundown: the button is gone as soon
+   *  as there are cues. */
   const addStarter = async (starter: Parameters<typeof addStarterCues>[1]): Promise<string | null> => {
-    if (openShow.current !== show.id) return null;
-    const { shows: next, cueId, kept } = keptWrite(() => addStarterCues(show.id, starter));
-    setShows(next);
-    const error = await kept;
-    if (openShow.current !== show.id) return null;
-    // Said beside the rundown: the button is gone as soon as there are cues.
-    setRundownNote(error);
-    if (cueId && !error && !nextTakeNow.current) selectCue(cueId);
+    if (openShow.current === show.id) await add(() => addStarterCues(show.id, starter), (r) => r.cueId, null);
     return null;
   };
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
-      if (!selectedGraphicId) return;
-      const result = addShowCue(show.id, selectedGraphicId, undefined, undefined, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueId) selectCue(result.cueId);
+      if (selectedGraphicId) void add(() => addShowCue(show.id, selectedGraphicId, undefined, undefined, heldFolderId ?? undefined), (r) => r.cueId);
     } },
-    ...(entriesToAdd ? [{ id: 'add-saved-entries', label: entriesToAdd === 1 ? 'Saved entry of selected graphic' : `${entriesToAdd} saved entries of selected graphic`, help: undefined, disabled: false, footer: false, run: () => {
-      const result = addSavedEntryCues(show.id, selectedGraphicId!, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueIds.length) selectCue(result.cueIds[0]);
-    } }] : []),
+    ...(entriesToAdd ? [{ id: 'add-saved-entries', label: entriesToAdd === 1 ? 'Saved entry of selected graphic' : `${entriesToAdd} saved entries of selected graphic`, help: undefined, disabled: false, footer: false, run: () =>
+      void add(() => addSavedEntryCues(show.id, selectedGraphicId!, heldFolderId ?? undefined), (r) => r.cueIds[0]) }] : []),
     { id: 'add-graphic', label: 'Graphic from library…', help: undefined, disabled: false, footer: false, run: () => {
       const doc = library.find(g => g.id === addPick);
       if (doc) {
@@ -959,9 +957,11 @@ export default function CueRundown({
         // Armed from the + Add menu too, so the question is brought into view where it is asked.
         if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
-        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+        // A picture graphic of the show that gives up its name takes its data and its controls along, which Undo leaves.
+        const moves = !!poolPlacement(show.graphics, { name: doc.template.name, type: doc.template.type, graphicId: doc.id }).rename;
         // A folder held stays held, so the next graphic lands in it too (#3394).
-        if (result.cueId && !heldFolderId) selectCue(result.cueId);
+        void add(() => addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }), (r) => (heldFolderId ? null : r.cueId), nextTake, !moves)
+          .then(made => { if (made) setAddPick(now => (now === doc.id ? '' : now)); });
       }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },
@@ -980,36 +980,16 @@ export default function CueRundown({
     ...(ografReady && practised === null ? [
       { id: 'add-from-ograf', label: 'From OGraf server…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(o => !o); } },
     ] : []),
-    { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
-      const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueId) selectCue(result.cueId);
-    } },
-    { id: 'add-http', label: 'HTTP cue', help: 'Sends one web request to a device or show controller on Take.', disabled: false, footer: false, run: () => {
-      const result = addHttpCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueId) selectCue(result.cueId);
-    } },
-    { id: 'add-midi', label: 'MIDI cue', help: 'Sends one MIDI message to a device on this computer on Take.', disabled: false, footer: false, run: () => {
-      const result = addMidiCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueId) selectCue(result.cueId);
-    } },
-    { id: 'add-companion', label: 'Companion cue', help: 'Presses one Bitfocus Companion button on Take, for a mixer, camera or router.', disabled: false, footer: false, run: () => {
-      const result = addCompanionCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueId) selectCue(result.cueId);
-    } },
-    { id: 'add-obs-scene', label: 'OBS scene change', help: 'Changes the scene in OBS on Take, with a stinger or another transition you have in OBS.', disabled: false, footer: false, run: () => {
-      const result = addObsSceneCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
-      setShows(result.shows);
-      setRundownNote(result.error);
-      if (result.cueId) selectCue(result.cueId);
-    } },
+    { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () =>
+      void add(() => addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id, heldFolderId ?? undefined), (r) => r.cueId) },
+    { id: 'add-http', label: 'HTTP cue', help: 'Sends one web request to a device or show controller on Take.', disabled: false, footer: false, run: () =>
+      void add(() => addHttpCue(show.id, selectedCue?.id, heldFolderId ?? undefined), (r) => r.cueId) },
+    { id: 'add-midi', label: 'MIDI cue', help: 'Sends one MIDI message to a device on this computer on Take.', disabled: false, footer: false, run: () =>
+      void add(() => addMidiCue(show.id, selectedCue?.id, heldFolderId ?? undefined), (r) => r.cueId) },
+    { id: 'add-companion', label: 'Companion cue', help: 'Presses one Bitfocus Companion button on Take, for a mixer, camera or router.', disabled: false, footer: false, run: () =>
+      void add(() => addCompanionCue(show.id, selectedCue?.id, heldFolderId ?? undefined), (r) => r.cueId) },
+    { id: 'add-obs-scene', label: 'OBS scene change', help: 'Changes the scene in OBS on Take, with a stinger or another transition you have in OBS.', disabled: false, footer: false, run: () =>
+      void add(() => addObsSceneCue(show.id, selectedCue?.id, heldFolderId ?? undefined), (r) => r.cueId) },
     { id: 'add-empty-folder', label: 'New folder', help: undefined, disabled: false, footer: false, run: () => void newEmptyFolder() },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
@@ -1125,11 +1105,8 @@ export default function CueRundown({
                 setPickerOpen(false);
                 return true;
               }
-              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(show.id, chosen, { output, into: heldFolderId ?? undefined }));
-              setShows(next);
-              const error = await kept;
-              setRundownNote(error);
-              return !error && cueIds.length > 0;
+              const made = await add(() => addPlayoutItems(show.id, chosen, { output, into: heldFolderId ?? undefined }), () => null);
+              return !!made?.cueIds.length;
             }}
           />}
           {obsReady && <PlayoutItemPicker
@@ -1140,15 +1117,8 @@ export default function CueRundown({
             library={library}
             onAdd={async (items) => {
               if (!authoring) return false;
-              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
-                show.id,
-                obsItems(items),
-                { into: heldFolderId ?? undefined },
-              ));
-              setShows(next);
-              const error = await kept;
-              setRundownNote(error);
-              return !error && cueIds.length > 0;
+              const made = await add(() => addPlayoutItems(show.id, obsItems(items), { into: heldFolderId ?? undefined }), () => null);
+              return !!made?.cueIds.length;
             }}
           />}
           {ografReady && <OgrafPicker
@@ -1158,9 +1128,13 @@ export default function CueRundown({
             itemsNow={() => loadShows().find((s) => s.id === show.id)?.playoutItems ?? []}
             onAdd={async (graphic) => {
               if (!authoring) return 'this account is paused.';
-              const { shows: next, error, kept } = keptWrite(() => addOgrafGraphic(show.id, graphic, { into: heldFolderId ?? undefined }));
-              setShows(next);
-              return error ?? await kept;
+              let refused: string | null = null;
+              const made = await add(() => {
+                const result = addOgrafGraphic(show.id, graphic, { into: heldFolderId ?? undefined });
+                refused = result.error;
+                return result;
+              }, () => null);
+              return made ? null : refused ?? 'it was not saved.';
             }}
           />}
         </div>
@@ -1714,7 +1688,7 @@ export default function CueRundown({
                   }}
                   testid="cue-actions-menu"
                 >
-                  <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
+                  <CueAccentControl show={show} cue={cue} setShows={setShows} writeNow={writeNow} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
                   {/* THE ONE PIN (show-control-surfaces AC-1): this cue's Play and Out stay on the page, on its graphic's card or as a chip. */}
                   <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPin(cue, !pinnedIds.has(cue.id)); }}>
                     {pinnedIds.has(cue.id) ? 'Unpin' : 'Pin'}
@@ -2059,7 +2033,7 @@ export default function CueRundown({
           <p key={credit} className="pd-credit" data-testid="pack-credit">{credit}</p>
         ))}
       </div>
-      {shortcutCue && cues.find(c => c.id === shortcutCue) && <CueShortcutDialog key={shortcutCue} show={show} cue={cues.find(c => c.id === shortcutCue)!} write={writeShortcut} onClose={() => setShortcutCue(null)} />}
+      {shortcutCue && cues.find(c => c.id === shortcutCue) && <CueShortcutDialog key={shortcutCue} show={show} cue={cues.find(c => c.id === shortcutCue)!} write={(mutation) => writeRundown(mutation, 'Keyboard shortcut', 'The shortcut was not saved')} onClose={() => setShortcutCue(null)} />}
     </aside>
   );
 }

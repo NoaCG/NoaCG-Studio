@@ -9,7 +9,7 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
-// covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,ownClick,useDashboard}.ts, src/components/home/Dashboard.css
 // covers: src/components/home/{NewButtonPart,DashboardList,ListKey,VerbKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData,boardVerbs}.ts
 // covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
@@ -928,6 +928,48 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   await plus.click({ clickCount: 3 });
   await expect(home.locator('b')).toHaveText(String(start + 5));
   await expect(score(page).getByText(String(start + 5), { exact: true }).first()).toBeVisible();
+  // ── A page that is busy as a press ends hears the browser's click of it late: one press counts once, two count twice ──
+  const busy = (type: string, times = 1) => page.evaluate(([type, times]) => {
+    let left = times;
+    const wait = () => {
+      for (const end = performance.now() + 700; performance.now() < end;);
+      if ((left -= 1) === 0) window.removeEventListener(type, wait, true);
+    };
+    window.addEventListener(type, wait, true);
+  }, [type, times] as const);
+  let reads = start + 5;
+  const counts = async (by: number, how: string) => {
+    await page.waitForTimeout(300);
+    await expect(home.locator('b'), how).toHaveText(String(reads += by));
+  };
+  await busy('pointerup');
+  await plus.click();
+  await counts(1, 'the mouse');
+  await busy('pointerup', 2);
+  await plus.click({ clickCount: 2 });
+  await counts(2, 'the mouse, twice');
+  const touch = await context.newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const finger = (await plus.boundingBox())!;
+  await busy('pointerup');
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: finger.x + finger.width / 2, y: finger.y + finger.height / 2 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await counts(1, 'a finger');
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  for (const key of ['Enter', 'Space']) {
+    await plus.focus();
+    await busy('keyup');
+    await page.keyboard.press(key);
+    await counts(1, key);
+  }
+  // A screen reader or a program makes a click alone, and each is a press.
+  await page.waitForTimeout(800);
+  await plus.evaluate((el: HTMLElement) => { el.click(); el.click(); });
+  await counts(2, 'two clicks alone');
+  await page.waitForTimeout(800);
+  await busy('pointerup', 8);
+  for (let n = 0; n < 8; n++) await minus.click();
+  await counts(-8, 'minus');
   // A finger that slides from plus to minus presses neither.
   const [from, to] = [(await plus.boundingBox())!, (await minus.boundingBox())!];
   await page.mouse.move(from.x + 10, from.y + 10);
