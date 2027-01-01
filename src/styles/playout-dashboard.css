@@ -3468,13 +3468,17 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-keys ul { margin: 0; padding: 0; list-style: none; }
 .pd-keys li { border-radius: 6px; }
 .pd-keys li[data-pressed] { outline: 2px solid var(--amber); outline-offset: -2px; }
-.pd-keys li:not(:has(button)), .pd-keys li button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 32px; padding: 3px 10px; font-size: 13px; text-align: left; }
-.pd-keys li button { border: 0; border-radius: 6px; background: none; }
-.pd-keys li button:hover { background: rgba(255, 255, 255, 0.05); }
+.pd-keys li:not(:has(> button)), .pd-keys li > button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 32px; padding: 3px 10px; font-size: 13px; text-align: left; }
+.pd-keys li > button { border: 0; border-radius: 6px; background: none; }
+.pd-keys li > button:hover, .pd-keys-caps button:hover { background: rgba(255, 255, 255, 0.05); }
 .pd-keys-does { min-width: 0; overflow-wrap: anywhere; }
 .pd-keys-caps { display: inline-flex; flex: none; gap: 10px; color: var(--text-dim); }
 .pd-keys-caps kbd { padding: 2px 7px; border: 1px solid var(--border); border-radius: 5px; background: rgba(255, 255, 255, 0.04); color: var(--text); font-size: 12px; font-weight: 700; }
 .pd-keys-none { font-size: 12px; }
+.pd-keys-still kbd, .pd-cue-hotkey-still { opacity: 0.45; }
+.pd-keys-caps button { min-width: 26px; min-height: 26px; padding: 2px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font-size: 12px; }
+.pd-keys-caps .pd-keys-default { padding: 2px 6px; }
+.pd-keys-back { display: inline-flex; flex: none; gap: 8px; margin-left: auto; }
 .pd-shortcut-line { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; }
 
 /* An All together member's delay (FolderEditor): a short number box at the end of its row. */
