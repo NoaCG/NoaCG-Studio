@@ -837,7 +837,10 @@ export type ControlMessage =
   // ./matchClockWire.ts `runOf`). A receiver that does not know it reads a resend, as before.
   // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
   // press (./voteMark.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
+  // `settle` (#5375): a clock's value after a press, handed over once the graphic has run that press
+  // (assets/settlePress.ts). Written by the page that applies the row, never by the one that sends it;
+  // on the local relay the exported page is both. A receiver that does not know it applies `data` at once.
+  | { t: 'update'; data: Record<string, string>; settle?: true; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled, and so does a rebuilt PROGRAM (`airState.ts` `restoreItems`).
   | { t: 'play'; settled?: true }

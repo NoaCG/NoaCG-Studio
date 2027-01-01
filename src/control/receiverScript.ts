@@ -4,6 +4,8 @@
 // it from another tab. It only ADDS a listener; SPX/CasparCG still call the same globals
 // directly, so nothing conflicts. On a renderer without BroadcastChannel it does nothing.
 
+import { SETTLE_PRESS_JS } from '../assets/settlePress.ts';
+
 export function controlReceiverScript(templateName: string, channelName: string): string {
   // A name may hold anything a person types: it must end neither this script nor its comment.
   const name = templateName.replace(/</g, '&lt;').replace(/\*\//g, '* /');
@@ -37,8 +39,10 @@ export function controlReceiverScript(templateName: string, channelName: string)
         ch.postMessage({ t: 'state', state: state, over: over });
       } catch (e) { /* state unavailable — the panel just shows no chip */ }
     }
+    ${SETTLE_PRESS_JS}
     ch.onmessage = function (ev) {
       var m = ev.data || {};
+      if (m.t === 'update' && m.settle) settlePress();
       if (m.t === 'update' && typeof update === 'function') update(JSON.stringify(m.data || {}));
       else if (m.t === 'play' && typeof play === 'function') play();
       else if (m.t === 'stop' && typeof stop === 'function') {

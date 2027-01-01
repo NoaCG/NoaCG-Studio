@@ -7,6 +7,7 @@
 // Inert everywhere the relay is not: over file://, or when the files are served by a plain
 // static server (/relay/ping missing), the block probes once and goes quiet.
 
+import { SETTLE_PRESS_JS } from '../assets/settlePress.ts';
 import { APPEARANCE_REFIT_JS, APPEARANCE_RUNTIME_JS } from './appearanceRuntime.ts';
 
 const OPEN = '/* == LOCAL RELAY (NoaCG) — edit or delete this whole block == */';
@@ -41,8 +42,10 @@ export function scriptLiteral(value: string): string {
  *  (control/obsEventReceiver.ts) apply a message the same way. With `looks`, an update's appearance
  *  is applied too, through helpers the relay block defines around it. */
 export function applyMessageJs(looks: boolean): string {
-  return `  function apply(m) {
+  return `  ${SETTLE_PRESS_JS}
+  function apply(m) {
     if (!m) return;
+    if (m.t === 'update' && m.settle) settlePress();
     if (m.t === 'play' && typeof play === 'function') play();
     else if (m.t === 'stop' && typeof stop === 'function') {
       var priorQuiet = typeof noacgSoundQuiet !== 'undefined' && noacgSoundQuiet;

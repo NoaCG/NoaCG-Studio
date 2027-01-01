@@ -40,6 +40,7 @@ import {
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
 import { SETTLE_MOTION_JS } from '../assets/settleMotion';
+import { SETTLE_PRESS_JS } from '../assets/settlePress';
 import { matchesOf } from '../model/regexMatches';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
@@ -984,6 +985,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     backlog.push(msg);
     drain();
   });
+  ${SETTLE_PRESS_JS}
   function run(msg) {
     var moves = msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch';
     if (moves || msg.cmd === 'settle') stopEndWatch();${options.redrawn ? '\n    if (!stood) noteStood();' : ''}
@@ -1000,6 +1002,7 @@ window.addEventListener('unhandledrejection', function (ev) {
         clearTimeout(thawTimer);
         thawTimer = setTimeout(holdStill, 1250);
       }
+      if (msg.settle) settlePress();
       /* An update with no values (an appearance-only one, phase 3) merges nothing, so it leaves
          the values a refit gives the graphic as they were. */
       if (msg.data != null) keepData(msg.data);${options.redrawn ? '\n      try { holdClocks(msg.data); } catch (e) {}' : ''}
