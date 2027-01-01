@@ -238,12 +238,18 @@ export function asOriginal(graphics, at, rundown) {
   if (stays && Object.hasOwn(stays, title)) return { mark: null, stays: stays[title] };
   if (!mark || transition || mark.shared) return { mark, stays: undefined };
   const part = partsOf(graphics, {})[at];
-  const used = new Set(graphics.flatMap((one) => one.mark?.layer ?? []));
+  const before = layersFrom(graphics, rundown);
+  // Graphics without a number get what is free, so a new number can move them. One that changes who covers whom is no place for a copy.
+  const fits = (layer) => {
+    const all = [...graphics, { title: '', mark: { set: mark.set, layer }, transition: false }];
+    const after = layersFrom(all, rundown);
+    return partsOf(all, {}).at(-1) === part && after && after.indexOf(after.at(-1)) === graphics.length
+      && before?.every((a, i) => before.every((b, j) => Math.sign(a - b) === Math.sign(after[i] - after[j])));
+  };
   // Away from those that take turns first. At the end of the range, between it and them.
   const below = Array.from({ length: mark.layer - 1 }, (_, i) => mark.layer - 1 - i);
   const above = Array.from({ length: MOST - mark.layer }, (_, i) => mark.layer + 1 + i);
-  const layer = (part === 'behind' ? [...below, ...above] : [...above, ...below])
-    .find((one) => !used.has(one) && partsOf([...graphics, { title, mark: { set: mark.set, layer: one } }], {}).at(-1) === part);
+  const layer = (part === 'behind' ? [...below, ...above] : [...above, ...below]).find(fits);
   if (!layer) throw new Error(`There is no free layer for a copy of ${title}.`);
   return { mark: { set: mark.set, layer }, stays: undefined };
 }

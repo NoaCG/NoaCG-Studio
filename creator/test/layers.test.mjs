@@ -202,6 +202,7 @@ test('a copy does on air what its original does, and the others stay as they are
     [one('Name', -20), one('Title', -20), one('Corner', 30), one('List', 18), one('Own', 0), one('Wipe', 0)],
     // Two sets with the same numbers, which keep apart.
     [one('Name', -20), one('List', 18), one('Guest', -20, 'talk'), one('Topic', -20, 'talk'), one('Under', 17, 'talk')],
+    [one('Back', 21), one('Name', -22), one('Own'), one('Corner', 23), one('Other')],
   ];
   for (const show of shows) for (const rundown of [null, { cues: [], stays: {} }, { cues: [], stays: { Own: true } }, { cues: [], stays: { Name: true, Corner: false, List: 'behind' } }]) for (const [at, { title, transition }] of show.entries()) {
     const { mark, stays } = asOriginal(show, at, rundown);
@@ -223,6 +224,8 @@ test('a copy stays on its side of those that take turns, also at the end of the 
   assert.deepEqual(copyOf([one('Name', -20), one('Corner', 100)], 1, null), [20, 100, 99]);
   const [back, name, copy] = copyOf([one('Back', 1), one('Name', -20)], 0, { cues: [], stays: {} });
   assert.ok(back < name && copy < name && back !== copy, `${[back, name, copy]}`);
+  // One without a number has the free 20, and keeps it.
+  assert.deepEqual(copyOf([one('Back', 21), one('Name', -22), { title: 'Own', mark: null, transition: false }], 0, null), [21, 22, 20, 19]);
   const full = [one('Back', 1), one('Name', -3), one('Under', 2)];
   assert.throws(() => asOriginal(full, 0, null), /no free layer for a copy of Back/);
 });
