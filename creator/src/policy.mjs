@@ -34,17 +34,46 @@ const SETTINGS = /^(\.|(_agents?|opencode\.jsonc?)[. ]*$)/iu;
 /** Often holds keys. */
 const SECRET = /\.env(\.[^\\/]*)?[. ]*$/iu;
 
-/** Inside the project, links included. A place for an agent's settings does not count. */
-export function insideProject(project, file) {
-  if (typeof file !== 'string' || !file || file.includes('\0')) return false;
-  const root = fs.realpathSync.native(project);
-  const relative = path.relative(root, realPlace(path.resolve(root, file)));
-  if (path.isAbsolute(relative)) return false;
-  const parts = relative.split(path.sep);
-  return !parts.some((part) => SETTINGS.test(part) || part.includes(':'));
+/** Some models write C:/folder as /C:/folder on Windows, and OpenCode asks with that. No other place can have such a
+ *  name there, because a folder is never called "C:". */
+export const withDrive = (file, platform = process.platform) => (platform === 'win32' ? file.replace(/^[\\/](?=[a-z]:[\\/])/i, '') : file);
+
+/** Where a file really is that an agent names, from the folder of the project, or null where the system lets nobody look. */
+export function placeFrom(root, file) {
+  try { return realPlace(path.resolve(root, withDrive(file))); } catch { return null; }
 }
 
-const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
+/** Where a file is in the project, with "/" between the folders, links included, or null for one that is not in it. */
+export function placeInProject(project, file) {
+  if (typeof file !== 'string' || !file || file.includes('\0')) return null;
+  // Two slashes lead to another computer, whatever follows.
+  if (process.platform === 'win32' && /^[\\/]{2,}[a-z]:/i.test(file)) return null;
+  const root = fs.realpathSync.native(project);
+  const at = placeFrom(root, file);
+  if (at === null) return null;
+  const relative = path.relative(root, at);
+  return path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' ? null : relative.split(path.sep).join('/');
+}
+
+/** Inside the project, links included. A place for an agent's settings does not count. An empty file that only keeps
+ *  its folder is none. */
+export function insideProject(project, file) {
+  const parts = placeInProject(project, file)?.split('/');
+  if (parts?.at(-1) === '.gitkeep') parts.pop();
+  return Boolean(parts) && !parts.some((part) => SETTINGS.test(part) || part.includes(':'));
+}
+
+/** Why files that are asked about are no matter of course although all of them lie in the project, or null when one does not. */
+const lieInside = (project, files) => {
+  const places = files.map((file) => placeInProject(project, file));
+  return places.includes(null) ? null : places.some((place) => place.includes(':')) ? HIDDEN : SETS;
+};
+
+/** The same for the person to read: what lies elsewhere by its real place, where a link leads to. A name that cannot be
+ *  looked up stays as it is. */
+export const placeToRead = (project, file) => placeInProject(project, file) ?? (file.includes('\0') ? file : placeFrom(fs.realpathSync.native(project), file) ?? file);
+
+const within = (folder, file) => { if (file === null) return false; const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
 /** The arguments of a NoaCG tool call, or null when the call is something else. `variant` is the kind of tool as the
  *  session took it from an agent that fills it in itself, and never what a model wrote among its arguments. */
@@ -89,6 +118,13 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 /** OpenCode asks about a folder outside the project apart from what it wants there. */
 export const goesOutside = (call) => Boolean(call.noacgTool) && call.kind === 'other' && typeof call.rawInput?.parentDir === 'string';
+/** In the project, and still a question. */
+export const SETS = 'such a file can hold settings';
+export const HIDDEN = 'its name hides a part of a file';
+/** Whether the words of a search can lead out of the folder that it names. */
+export const leadsOut = (call) => [call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''));
+/** Its words can lead out of the project, and need not. */
+export const SEARCHES = 'it may search outside the project';
 export const SECRETS = 'such a file often holds keys';
 
 /** Every file a call names. */
@@ -112,7 +148,9 @@ function onForeign(args, project, look) {
   const named = [args.path, args.out, ...list(args.paths)].filter((file) => typeof file === 'string' && file);
   const root = realPlace(project);
   return (named.length ? named : ['.']).some((file) => {
-    const at = realPlace(path.resolve(root, file));
+    const at = placeFrom(root, file);
+    // It counts as outside the project then, which is asked about.
+    if (at === null) return false;
     const place = path.relative(root, at).split(path.sep).join('/');
     // One that holds the project holds all of it.
     return touchesForeign(place === '..' || place.startsWith('../') ? (within(at, root) ? '' : place) : place, known, !fs.existsSync(at));
@@ -135,18 +173,18 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
     // own image model puts them (src/connect.mjs). `file` is looked at when that folder is wider.
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
-    const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), realPlace(path.resolve(project, args.file)));
+    const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), placeFrom(project, args.file));
     // The person's own NoaCG plugin has a server without those limits.
     const free = /^mcp__plugin_/.test(call._meta?.claudeCode?.toolName ?? '');
     const file = (pictures || free) && !own ? args.file : undefined;
     const outside = [args.path, file, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
-    return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
+    return outside.length ? { allow: false, what, why: lieInside(project, outside) ?? 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
     const from = [...list(call.rawInput?.ImagePaths), ...[call.rawInput?.image].flat().filter(Boolean)];
     return from.every((file) => insideProject(project, file))
       ? { allow: true, what: 'picture', why: 'a new picture' }
-      : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };
+      : { allow: false, what: 'picture', why: lieInside(project, from.filter((file) => !insideProject(project, file))) ?? 'it uses a picture outside the project' };
   }
   if (webCall(call)) return { allow: false, what: 'web', why: 'it uses the web' };
   // OpenCode asks this before it reads or changes the file itself.
@@ -154,10 +192,9 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
   const paths = pathsOf(call);
-  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: 'it searches outside the project' };
-  if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
   if (what === 'read' && paths.some((file) => SECRET.test(file))) return { allow: false, what, why: SECRETS };
-  return paths.every((file) => insideProject(project, file) || (what === 'read' && shown && path.resolve(project, file) === shown))
-    ? { allow: true, what, why: 'inside the project' }
-    : { allow: false, what, why: 'outside the project' };
+  const asked = paths.filter((file) => !insideProject(project, file) && !(what === 'read' && shown && path.resolve(project, file) === shown));
+  if (asked.length) return { allow: false, what, why: lieInside(project, asked) ?? 'outside the project' };
+  if (leadsOut(call)) return { allow: false, what, why: SEARCHES };
+  return paths.length ? { allow: true, what, why: 'inside the project' } : { allow: false, what, why: 'it does not say which file' };
 }
