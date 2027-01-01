@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { FORMER, rules } from './agents.mjs';
-import { wipeKey } from './claude.mjs';
+import { wipeForGood } from './wipe.mjs';
 import { heldNote, isHeld, removeFolder } from './removal.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
@@ -565,7 +565,7 @@ export class Workbench {
     const those = this.agents.filter(({ ownKey }) => ownKey);
     for (const { id } of those) this.#knowSignedIn(id, this.#pays(id) ? 'key' : false);
     await Promise.all([...this.#alive.values()].flatMap(({ talk }) => those.map(({ id }) => talk.cutOff(id))));
-    wipeKey(this.keyed.folder, was);
+    void wipeForGood(this.keyed.folder, was);
     this.onChange();
   }
 
