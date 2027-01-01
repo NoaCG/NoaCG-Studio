@@ -45,13 +45,17 @@ export interface ReportResend {
   forget(graphic: string): void;
   /** Another log began: nothing from before it is written into it. */
   reset(): void;
+  /** A read of the log is asked. */
+  reading(): void;
+  /** It reached the end of the log. */
+  level(): void;
 }
 
 export function createReportResend(page: {
   /** Write the graphic's report as it is now, through `sent`. False when it may not report now. */
   write: (graphic: string) => boolean;
-  /** Whether the page has read the log to its end, since `lostAt` when given. */
-  level: (lostAt: number | null) => boolean;
+  /** Whether the log's live channel is joined now. */
+  joined: () => boolean;
   now?: () => number;
   later?: (run: () => void, ms: number) => void;
   random?: () => number;
@@ -66,6 +70,11 @@ export function createReportResend(page: {
   let writing: string | null = null;
   let timed = false;
   let wait = FIRST_WAIT_MS;
+  let asked = 0;
+  /** When the last read was asked, if it reached the end of the log: null while one is out, and
+   *  after one that did not get there. */
+  let read: number | null = null;
+  const upToDate = (lostAt: number | null) => page.joined() && read !== null && (lostAt === null || read > lostAt);
 
   const schedule = (ms: number) => {
     if (timed || out || waiting.size === 0) return;
@@ -77,7 +86,7 @@ export function createReportResend(page: {
     timed = false;
     if (out) return;
     for (const [graphic, report] of waiting) {
-      if (!page.level(report.lostAt)) continue;
+      if (!upToDate(report.lostAt)) continue;
       writing = graphic;
       try {
         if (page.write(graphic)) return;
@@ -132,6 +141,13 @@ export function createReportResend(page: {
     reset() {
       newest.clear();
       waiting.clear();
+    },
+    reading() {
+      asked = now();
+      read = null;
+    },
+    level() {
+      read = asked;
     },
   };
 }

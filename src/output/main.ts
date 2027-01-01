@@ -1084,12 +1084,9 @@ async function boot(): Promise<void> {
   const resend = createReportResend({
     // A change on its way carries the report itself, and drops this one once it is written.
     write: (graphic) => !changedReports.has(graphic) && reportable(graphic) && writeReport(graphic, true),
+    joined: () => logJoined === true,
     now: () => performance.now(),
-    level: (lostAt) => logJoined === true && logRead !== null && (lostAt === null || logRead > lostAt),
   });
-  /** When the last read that reached the end of the log was asked; null while one is out or the
-   *  last one did not get there. */
-  let logRead: number | null = null;
   const scheduleReport = (graphic: string, force = false, rebank = false) => {
     if (force) {
       forcedReports.add(graphic);
@@ -2412,7 +2409,6 @@ async function boot(): Promise<void> {
       readyChanged();
     });
     following = true;
-    let logAsked = 0;
     followSeqLog({
       showId: resolved.id,
       from: lastAppliedSeq,
@@ -2420,8 +2416,7 @@ async function boot(): Promise<void> {
       tail: async (after, epoch) => {
         catchUp.reading();
         lateness.reading();
-        logRead = null;
-        logAsked = performance.now();
+        resend.reading();
         const tail = await untilAnswered(() => controlOutputTailSeq(outputSlug, after, epoch), { limit: 5 });
         // An empty read reached the log's end, and the follow hands an empty refill to no one.
         if (tail.ok && !tail.value.reset && tail.value.rows.length === 0) markHeld(gap.emptyRead());
@@ -2466,7 +2461,7 @@ async function boot(): Promise<void> {
       onLevel: () => {
         catchUp.level();
         lateness.level();
-        logRead = logAsked;
+        resend.level();
       },
       onFollower: (read) => void (readLog = read),
       // REPUBLISHED under the same address (unpublish + publish keeps the id and the slugs): a new

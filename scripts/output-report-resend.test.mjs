@@ -16,7 +16,7 @@ function rig() {
   const page = {
     db: 'stored', // or 'busy', 'unanswered', 'refused', or 'hang': the test answers it
     may: new Set(), // graphics that may not report now
-    read: 0, // when the log was last read to its end; null while it is not
+    joined: true, // the log's live channel
     state: new Map(), // what each graphic holds
     ran: new Map(),
     wrote: [], // [time, graphic, state]
@@ -39,14 +39,15 @@ function rig() {
   };
   const resend = createReportResend({
     write,
-    level: (lostAt) => page.read !== null && (lostAt === null || page.read > lostAt),
+    joined: () => page.joined,
     now: () => t,
     later: (run, ms) => void timers.push({ at: t + ms, run }),
     random: () => 0.5,
   });
+  const read = () => { resend.reading(); resend.level(); };
+  read();
   return {
-    page, resend,
-    now: () => t,
+    page, resend, read,
     /** The graphic changes, and the page writes its ordinary report. */
     change: async (graphic, state, ran = 1) => { page.state.set(graphic, state); page.ran.set(graphic, ran); write(graphic); await flush(); },
     pass: async (ms) => {
@@ -116,7 +117,8 @@ test('an older report that fails after a newer one was stored is left alone', as
   r.page.db = 'stored';
   await r.change('Poll', 'off');
   await r.page.hung[0]('unanswered');
-  r.page.read = 1;
+  await r.pass(1);
+  r.read();
   await r.pass(600_000);
   assert.equal(r.page.wrote.length, 2);
   assert.equal(r.page.stored.get('Poll'), 'off');
@@ -151,7 +153,8 @@ test('nothing else is asked while one is without an answer', async () => {
   await r.pass(75_000);
   assert.equal(r.page.wrote.length, 3);
   await r.page.hung[0]('unanswered');
-  r.page.read = r.now() + 1;
+  await r.pass(1);
+  r.read();
   r.page.db = 'stored';
   await r.pass(60_000);
   assert.deepEqual([...r.page.stored.keys()].sort(), ['A', 'B']);
@@ -165,14 +168,27 @@ test('an output back from a broken connection writes nothing before it has read 
   r.page.db = 'stored';
   // It read the log before the failure, and is reading now.
   await r.pass(20_000);
-  r.page.read = null;
+  r.resend.reading();
   await r.pass(20_000);
   assert.equal(r.page.wrote.length, 1);
   // The read brought the Take it missed.
   r.page.state.set('Poll', 'cue 2');
-  r.page.read = r.now();
+  r.resend.level();
   await r.pass(10_000);
   assert.deepEqual(r.page.wrote.map((w) => w[2]), ['cue 1', 'cue 2']);
+});
+
+test('an output whose live channel is down writes nothing again until it is back', async () => {
+  const r = rig();
+  r.page.db = 'busy';
+  await r.change('Poll', 'on');
+  r.page.db = 'stored';
+  r.page.joined = false;
+  await r.pass(600_000);
+  assert.equal(r.page.wrote.length, 1);
+  r.page.joined = true;
+  await r.pass(LONGEST_WAIT_MS);
+  assert.equal(r.page.wrote.length, 2);
 });
 
 test('another output\'s report from as far in the log stands, whether it comes before or after the failure', async () => {
