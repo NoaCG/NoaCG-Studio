@@ -25,8 +25,10 @@ const SIZES: readonly (readonly [DashboardSize, string])[] = [['S', 'Small'], ['
  * WHAT ARRANGE CHANGES, over the rundown's column: the chosen button or group, or else the folders and cues
  * that can be added. Every press here is an edit of the pages; none is a command.
  */
-export default function DashboardArrange({ show, pages, page, chosen, into, onInto, onChoose, onChange, offers, lists, part, onPart, onAdd, onAddAll, onEditCue, onMake, servers, readOnly, left, onRemoveCue }: {
+export default function DashboardArrange({ show, pages, page, chosen, into, onInto, onChoose, onChange, offers, lists, part, onPart, onAdd, onAddAll, onEditCue, onMake, servers, readOnly, left, onRemoveCue, olderPage }: {
   show: Show;
+  /** Another open page is too old to put a press on Preview. */
+  olderPage: boolean;
   pages: readonly DashboardPage[];
   page: DashboardPage;
   chosen: Chosen;
@@ -114,6 +116,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
           <Part label="A press goes">
             <button type="button" aria-pressed={button.press === undefined} onClick={() => onChange(patchButton(button.id, { press: undefined }))}>As the page: {previewsFirst(page) ? 'Preview' : 'air'}</button>
             {(['air', 'preview'] as const).map((to) => <button key={to} type="button" aria-pressed={button.press !== undefined && toPreview(page, button) === (to === 'preview')} onClick={() => onChange(patchButton(button.id, { press: to }))}>{to === 'air' ? 'Straight to air' : 'To Preview'}</button>)}
+            {olderPage && <p className="pd-side-warn" role="status" data-testid="arrange-older">This show is also open in an older NoaCG page, where every press goes straight to air. Reload that page first.</p>}
           </Part>
         )}
         <Colors value={button.color} onPick={(color) => onChange(patchButton(button.id, { color }))} label="Colour" />
