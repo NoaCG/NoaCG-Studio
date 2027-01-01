@@ -11,6 +11,11 @@
       "since": "2027-01-01",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/53145904797"
+    },
+    "e2e/template-insert.spec.ts": {
+      "since": "2027-01-01",
+      "count": 2,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/53185369695"
     }
   },
   "released": {
@@ -341,10 +346,6 @@
     "e2e/sync-dot.spec.ts": {
       "count": 2,
       "last": "2026-12-06"
-    },
-    "e2e/template-insert.spec.ts": {
-      "count": 1,
-      "last": "2026-12-27"
     },
     "e2e/ticker-linked-update.spec.ts": {
       "count": 1,
