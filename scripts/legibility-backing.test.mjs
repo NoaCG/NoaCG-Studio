@@ -99,6 +99,42 @@ const FIXTURES = [
   },
 ];
 
+/**
+ * A DRAWING'S BAR (#5424): in an SVG the bar stands beside its text, painted before it, so no
+ * ancestor holds it. `shapes` come before the text, `after` behind it in the document and so over
+ * it on screen. `ratio` is whether the colour behind the text is known.
+ */
+const BAR = 'x="200" y="700" width="900" height="110"';
+const DRAWINGS = [
+  { name: 'a bar drawn before the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'a close bar, inside the box of the line', backed: true, ratio: true, shapes: '<rect x="215" y="722" width="900" height="66" fill="#0a0c10"/>' },
+  { name: 'a slanted bar, drawn as a path in a moved group', backed: true, ratio: true, shapes: '<g transform="translate(100 600)"><path d="M130 90H1000L960 220H90Z" fill="#0a0c10"/></g>' },
+  { name: 'a bar and a text that are turned together', backed: true, ratio: true, group: 'transform="rotate(-12 600 750)"', shapes: `<rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'the nearest of two bars', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#ffffff"/><g><rect ${BAR} fill="#0a0c10"/></g>` },
+  { name: 'a bar with a gradient', backed: true, ratio: false, shapes: `<linearGradient id="grad"><stop stop-color="#000"/><stop offset="1" stop-color="#333"/></linearGradient><rect ${BAR} fill="url(#grad)"/>` },
+  { name: 'a group that fades in both', backed: true, ratio: true, group: 'opacity="0"', shapes: `<rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'nothing drawn but the text', backed: false, ratio: false, shapes: '' },
+  { name: 'a bar behind half of the text', backed: false, ratio: false, shapes: '<rect x="200" y="700" width="250" height="110" fill="#0a0c10"/>' },
+  { name: 'a frame, which is open in the middle', backed: false, ratio: false, shapes: '<path fill-rule="evenodd" d="M100 600H1200V900H100ZM190 690H1110V820H190Z" fill="#0a0c10"/>' },
+  { name: 'an outline with no fill', backed: false, ratio: false, shapes: `<rect ${BAR} fill="none" stroke="#0a0c10" stroke-width="4"/>` },
+  { name: 'a bar too faint to hide footage', backed: false, ratio: false, shapes: `<g opacity="0.4"><rect ${BAR} fill="#0a0c10"/></g>` },
+  { name: 'a bar that is cut by a clip', backed: false, ratio: false, shapes: `<clipPath id="cut"><rect width="10" height="10"/></clipPath><rect ${BAR} fill="#0a0c10" clip-path="url(#cut)"/>` },
+  { name: 'a shape kept for a clip, never painted', backed: false, ratio: false, shapes: `<clipPath id="kept"><rect ${BAR} fill="#0a0c10"/></clipPath>` },
+  { name: 'a bar drawn over the text', backed: false, ratio: false, shapes: '', after: `<rect ${BAR} fill="#0a0c10"/>` },
+];
+
+/** Measure one drawing in the test page itself. Runs in the browser. */
+const MEASURE_DRAWING = ({ shapes, after = '', group = '', ink }) => {
+  document.getElementById('fx')?.remove();
+  const host = document.createElement('div');
+  host.id = 'fx';
+  host.innerHTML = `<style>body { margin: 0; background: transparent; } svg { position: absolute; left: 0; top: 0; }</style>
+    <svg width="1920" height="1080" viewBox="0 0 1920 1080"><g ${group}>${shapes}<text id="f0" x="230" y="780" font-family="Arial" font-size="72" font-weight="800" fill="${ink}">MATCHDAY</text>${after}</g></svg>`;
+  document.body.appendChild(host);
+  const report = window.NOACG_READ.measureReadability(document, { width: 1920, height: 1080, mode: 'standard', target: { profile: 'tv' } });
+  return { codes: report.findings.map((f) => f.code), contrast: report.readings.find((r) => r.snippet === 'MATCHDAY')?.contrast ?? null };
+};
+
 /** Measure one fixture in the test page itself. Runs in the browser. */
 const MEASURE_FIXTURE = ({ css, ink }) => {
   document.getElementById('fx')?.remove();
@@ -190,8 +226,12 @@ const measured = await withBundledPage(SPECS, async (page) => {
       onWhite: await page.evaluate(MEASURE_FIXTURE, { css: fixture.css, ink: '#ffffff' }),
     });
   }
+  const drawings = [];
+  for (const drawing of DRAWINGS) drawings.push({ ...drawing, onWhite: await page.evaluate(MEASURE_DRAWING, { ...drawing, ink: '#ffffff' }) });
   return {
     fixtures,
+    drawings,
+    darkOnBar: await page.evaluate(MEASURE_DRAWING, { shapes: `<rect ${BAR} fill="#0a0c10"/>`, ink: '#16181c' }),
     // The same slab with text barely distinguishable from it: the contrast rule can only reach
     // this once a backing resolves, so it is the proof that the widening MEASURES rather than
     // merely falls silent.
@@ -266,6 +306,16 @@ test('a pseudo-element backs text only when it is opaque, behind it, and covers 
       `${fixture.name}: a contrast ratio should be reported exactly when a backing resolves`,
     );
   }
+});
+
+test('a drawn shape backs a text only when it is solid, painted before it, and behind all of it', () => {
+  for (const { name, backed, ratio, onWhite } of measured.drawings) {
+    assert.equal(onWhite.codes.includes('text-unprotected-over-video'), !backed, name);
+    assert.equal(typeof onWhite.contrast === 'number', ratio, `${name}: its contrast`);
+    // White on near-black: the text's own fill is measured, and against the nearest bar.
+    if (ratio) assert.ok(onWhite.contrast > 15, `${name}: ${onWhite.contrast}`);
+  }
+  assert.ok(measured.darkOnBar.codes.includes('text-low-contrast'), 'dark words on a dark bar');
 });
 
 test('text on a slab it barely clears now fails the contrast floor', () => {

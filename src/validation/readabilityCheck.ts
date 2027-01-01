@@ -25,7 +25,8 @@
 // HONEST LIMITS, stated rather than papered over:
 // - Contrast is measured against the nearest ancestor's solid background-color, or against a
 //   SLAB PAINTED ON THAT ANCESTOR'S ::before / ::after (resolveBacking below states exactly
-//   which pseudo-layers count and which do not). A url() image, a frosted glass panel, a faint
+//   which pseudo-layers count and which do not), or for a text in an SVG the shape drawn behind
+//   it (shapeBacking). A url() image, a frosted glass panel, a faint
 //   tint or a fully transparent stack (text straight over footage) is UNKNOWABLE here, so no
 //   ratio is reported - instead the PROTECTION rule asks whether such text carries a panel,
 //   gradient scrim, text-shadow or stroke detectable from computed style (WARN in v1: the owner
@@ -380,6 +381,73 @@ function pseudoBacking(
   return quadCoversRect(paintedQuad(box, m, origin), textRect) ? { z, paint } : null;
 }
 
+/** What an SVG keeps for use elsewhere and never paints where it stands. */
+const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
+
+/**
+ * THE DRAWN SHAPE BEHIND AN SVG TEXT, or null (#5424). In a drawing the bar is a sibling of the
+ * text, painted before it, so no ancestor holds it. It is the last shape before the text in the
+ * document whose fill lies behind all of it. A shape with a clip or a mask of its own is passed
+ * over, because how much of it shows is not known here.
+ *
+ * Opacity counts up to what the shape and the text have in common: a group that fades both in says
+ * nothing about one against the other, as it does not for a panel that holds its text.
+ */
+function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing | null {
+  let root = text.ownerSVGElement;
+  while (root?.ownerSVGElement) root = root.ownerSVGElement;
+  if (!root) return null;
+  // The text's own box, so a turned line is asked about where it stands and not in its upright hull.
+  // It reaches above the capitals and below the baseline, where a close bar need not.
+  const own = (text as SVGGraphicsElement).getBBox?.();
+  const toScreen = own?.width && own.height ? (text as SVGGraphicsElement).getScreenCTM() : null;
+  const box = own && toScreen ? own : textRect;
+  const air = box.height * 0.12;
+  const points: DOMPoint[] = [];
+  for (let i = 0; i <= 4; i += 1) {
+    for (let j = 0; j <= 2; j += 1) {
+      const p = new DOMPoint(box.x + box.width * (0.005 + 0.2475 * i), box.y + air + ((box.height - air * 2) * j) / 2);
+      points.push(toScreen ? p.matrixTransform(toScreen) : p);
+    }
+  }
+  const shapes = Array.from(root.querySelectorAll<SVGGeometryElement>('rect, path, circle, ellipse, polygon'));
+  for (const shape of shapes.reverse()) {
+    if (!(shape.compareDocumentPosition(text) & 4) || shape.closest(UNPAINTED)) continue; // 4: the text follows
+    const cs = win.getComputedStyle(shape);
+    if (cs.fill === 'none' || cs.visibility === 'hidden') continue;
+    let alpha = parseFloat(cs.fillOpacity);
+    let whole = true;
+    for (let n: Element | null = shape; n && !n.contains(text); n = n.parentElement) {
+      const s = win.getComputedStyle(n);
+      alpha *= parseFloat(s.opacity);
+      if (s.display === 'none' || s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
+    }
+    const matrix = whole ? shape.getScreenCTM() : null;
+    if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;
+    const local = matrix.inverse();
+    if (!points.every((p) => shape.isPointInFill(p.matrixTransform(local)))) continue;
+    const fill = parseColor(cs.fill);
+    if (!fill) {
+      // A gradient hides the footage as a scrim does; a pattern can be anything.
+      if (alpha < 0.5) continue;
+      if (!cs.fill.startsWith('url(')) return { color: null, shields: true }; // a colour of another space
+      const id = /url\(["']?[^"')]*#([^"')]+)/.exec(cs.fill)?.[1];
+      return { color: null, shields: /gradient$/i.test((id && root.ownerDocument.getElementById(id)?.tagName) || '') };
+    }
+    if (fill.a * alpha >= 0.5) return { color: fill, shields: true };
+  }
+  return null;
+}
+
+/** The colour a text is painted in: an SVG's is its fill. Null when it is no single colour. */
+function inkOf(el: Element, cs: CSSStyleDeclaration): ReturnType<typeof parseColor> {
+  const color = parseColor(isSvgText(el) ? cs.fill : cs.color);
+  return color && isSvgText(el) ? { ...color, a: color.a * parseFloat(cs.fillOpacity) } : color;
+}
+
+/** Text drawn by an SVG, not HTML that stands inside one (`foreignObject`). */
+const isSvgText = (el: Element): el is SVGElement => el.namespaceURI === 'http://www.w3.org/2000/svg';
+
 /** The nearest ancestor (or self) painting a solid-enough background behind `textRect` -
  *  either on the element itself, or on a ::before / ::after slab it paints (pseudoBacking
  *  above holds the rules for those). The pseudo-layers are asked FIRST at each step, because
@@ -390,6 +458,8 @@ function resolveBacking(el: Element, textRect: DOMRect, win: Window): Backing {
   // surface further out is still the colour to measure against.
   let glass = false;
   const found = (paint: Backing): Backing => (glass && !paint.shields ? { ...paint, shields: true } : paint);
+  const drawn = isSvgText(el) ? shapeBacking(el, textRect, win) : null;
+  if (drawn) return drawn;
   let node: Element | null = el;
   while (node && node !== el.ownerDocument.documentElement) {
     // ::after is asked second so that, on an equal layer, it wins - it paints last.
@@ -543,7 +613,7 @@ export function measureReadability(doc: Document, options: ReadabilityOptions = 
 
   for (const c of candidates) {
     const role = roleFor(c);
-    const ink = parseColor(c.cs.color);
+    const ink = inkOf(c.el, c.cs);
     const backing = ink && ink.a >= 0.1 ? resolveBacking(c.el, c.rect, win) : BARE;
     let contrast: number | null = null;
     if (ink && backing.color) {
