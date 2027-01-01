@@ -379,7 +379,7 @@ test('one page sends across browsers: the lowest offering page in view, else a l
   // The offer rides the page's Presence entry, read off the wire like any other field.
   assert.equal(readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', fol: 1 }).fol, 1);
   assert.equal(readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', fol: 'yes' }).fol, undefined);
-  assert.deepEqual([1, true, undefined].map((dash) => readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', dash }).dash), [1, undefined, undefined], 'and so does what its dashboard reads');
+  assert.deepEqual([1, 2, 0, true, undefined].map((dash) => readLiveEntry({ kind: 'operator', id: 'a', surface: 'production', dash }).dash), [1, 2, undefined, undefined, undefined], 'and so does what its dashboard reads');
   // The hosted control page and this page's own entry do not count.
   assert.equal(followSends({ id: 'b', holds: true, offers: true }, [page('a', true, 'hosted'), page('b', true)]), true);
 });
