@@ -106,6 +106,8 @@ test('cue shortcuts: dead keys, `:` and `@`, the keypad, AltGr and the keys the 
   assert.match(press('Numpad0', '0').refused, /operator key/);
   // Num Lock on and a named key: Windows has hidden the Shift that is held.
   assert.match(press('Numpad8', 'ArrowUp', { numLock: true }).refused, /hides Shift/);
+  assert.match(press('NumpadDecimal', 'Delete', { numLock: true }).refused, /hides Shift/);
+  assert.equal(press('NumpadDecimal', 'Delete', { numLock: false }).value, '@NumpadDecimal:Num.');
   assert.deepEqual(press('Numpad8', '8', { numLock: true }), { value: '@Numpad8:Num8' });
   assert.equal(keypadHidesShift({ code: 'ArrowUp', key: 'ArrowUp', numLock: true }), false);
   // The browser's reload and its tabs, the keypad's Page Up included.

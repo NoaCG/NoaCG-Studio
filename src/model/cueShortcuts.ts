@@ -128,10 +128,10 @@ export function deadKeyLabel(map: ReadonlyMap<string, string> | null, code: stri
   return [...map].some(([other, c]) => other !== code && c === char) ? null : char;
 }
 
-/** Windows hides Shift held with a keypad digit while Num Lock is on: the press arrives as the arrow
- *  (or Home, End...) with no Shift. Without this a cue on the plain digit would take it. */
+/** Windows hides Shift held with a keypad digit or decimal key while Num Lock is on: the press arrives as the arrow
+ *  (or Home, Delete...) with no Shift. Without this a cue on the plain digit would take it. */
 export function keypadHidesShift(p: { code: string; key: string; numLock?: boolean }): boolean {
-  return !!p.numLock && /^Numpad\d$/.test(p.code) && p.key.length > 1;
+  return !!p.numLock && /^Numpad(?:\d|Decimal)$/.test(p.code) && p.key.length > 1;
 }
 
 /** A press in the shortcut dialog. `dead` is what the key prints when it is a dead key. */
