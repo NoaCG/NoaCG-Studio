@@ -800,7 +800,7 @@ test('a message after "New conversation" belongs to the new one, also while the 
 });
 
 test('Stop and the end of the project count for a message that waits behind "New conversation"', async () => {
-  for (const way of ['stop', 'end']) {
+  for (const way of ['stop', 'stop at once', 'end']) {
     const closing = Promise.withResolvers();
     const { connect } = make();
     let started = 0;
@@ -808,14 +808,14 @@ test('Stop and the end of the project count for a message that waits behind "New
     await bench.send('Hello');
     const fresh = bench.newChat();
     const sent = bench.send('Which model');
-    await wait(100);
-    const ends = way === 'stop' ? bench.stop() : bench.end();
+    if (way !== 'stop at once') await until(async () => (await bench.view()).state === 'working');
+    const ends = way === 'end' ? bench.end() : bench.stop();
     closing.resolve();
     await Promise.all([fresh, sent, ends]);
     assert.equal(started, 1, way);
-    // Stopped, or kept for the next start.
+    // Stopped, or kept: for the next start, or until the person sends it, when Stop came before it was on its way.
     const { later = [] } = (await bench.projects.list())[0];
-    assert.deepEqual(later.map(({ text }) => text), way === 'end' ? ['Which model'] : []);
+    assert.deepEqual(later.map(({ text }) => text), way === 'stop' ? [] : ['Which model']);
     await bench.end();
     fs.rmSync(path.join(root, 'data'), { recursive: true, force: true });
     fs.rmSync(path.join(root, 'documents'), { recursive: true, force: true });

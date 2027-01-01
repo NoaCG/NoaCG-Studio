@@ -72,7 +72,7 @@ function describe(state: SyncState, { now, offline, library }: SyncContext): Wor
       // Every record failing for one reason is that reason, once, not a list of them.
       const records = state.last?.failures ?? [];
       if (records.length > 0 && records.every((f) => cloudFailureWords(f.message) === CLOUD_NO_ANSWER)) return notSynced(failure(CLOUD_NO_ANSWER, offline));
-      const listed = records.reduce((line, f) => line.replace(f.message, cloudFailureWords(f.message)), state.detail ?? 'Cloud save failed. Pending changes stay on this device.');
+      const listed = records.reduce((line, f) => line.replace(f.message, () => cloudFailureWords(f.message)), state.detail ?? 'Cloud save failed. Pending changes stay on this device.');
       return notSynced(failure(listed, offline));
     }
     case 'offline':

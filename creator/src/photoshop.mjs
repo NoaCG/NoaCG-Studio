@@ -236,7 +236,7 @@ export class Photoshop {
       if (listed?.away) return lost(listed.away);
       const boards = answer(listed?.said)?.artboards ?? [];
       if (boards.length > 1) { one.boards = boards; this.changed(); return null; }
-      const why = (answer(said)?.error ?? 'It could not be read.').replaceAll(one.file, one.label);
+      const why = (answer(said)?.error ?? 'It could not be read.').replaceAll(one.file, () => one.label);
       return why.startsWith(one.label) ? why : `${one.label}: ${why}`;
     }
     const about = aboutOf(JSON.parse(await fs.readFile(path.join(made, REPORT), 'utf8')), (await fs.readdir(made)).includes(PICTURE));

@@ -19,7 +19,7 @@ export function nextFieldId(fields: SpxField[]): string {
 /** Insert an HTML snippet just before </body>. */
 export function insertGraphicHtml(html: string, snippet: string): string {
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `${snippet}\n</body>`);
+    return html.replace(/<\/body>/i, () => `${snippet}\n</body>`);
   }
   return html + snippet;
 }
@@ -104,8 +104,8 @@ export function addCatalogLine(
   const insertAt = last.index! + last[0].length;
   const line = last[0]
     .replace(/id="f\d+"/, `id="${fieldId}"`)
-    .replace(/(<span\b[^>]*class=")[^"]*(")/, `$1${cls}$2`)
-    .replace(/>[^<]*(<\/span>)/, `>${escapeHtml(sample)}$1`);
+    .replace(/(<span\b[^>]*class=")[^"]*(")/, (_, open: string, close: string) => `${open}${cls}${close}`)
+    .replace(/>[^<]*(<\/span>)/, (_, close: string) => `>${escapeHtml(sample)}${close}`);
   const snippet =
     `\n${indent}<!-- ${commentTitle} (${fieldId}) — SPX writes this field's value straight into the element. -->` +
     `\n${line}`;
@@ -210,7 +210,7 @@ export function applyAnimationClass(html: string, className: string): string {
 export function insertIntoFunction(js: string, fnName: string, line: string): string {
   const re = new RegExp(`(function\\s+${fnName}\\s*\\([^)]*\\)\\s*\\{)`);
   if (!re.test(js)) return js;
-  return js.replace(re, `$1\n  ${line}`);
+  return js.replace(re, (opening) => `${opening}\n  ${line}`);
 }
 
 /** Selector for the most recently inserted block element (last data-gfx). Null if none. */
