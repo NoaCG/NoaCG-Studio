@@ -14,7 +14,7 @@ const ARRIVING = '.noacg-creator-';
 const MOST = 2 * 1024 ** 3;
 /** Windows refuses while another program has the file open, and a virus scanner opens each new one.
  *  On a busy computer that takes seconds. */
-const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
+export const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
 /** A file changed this recently could change again without a new time on it. */
 const TOO_FRESH = 2_000_000_000n;
 
@@ -189,29 +189,41 @@ export class History {
    * Runs something that changes the project and keeps it as one step, whatever happens inside: an
    * agent's turn together with the `noacg validate` after it, or one edit by hand. What someone else
    * changed before it gets a step of its own first.
-   * @param {{ label: string, by: string, tuned?: boolean, amend?: boolean, even?: boolean, whole?: boolean }} about `amend` adds to the newest step instead,
+   * @param {{ label: string, by: string, tuned?: boolean, amend?: boolean, even?: boolean, whole?: string[] }} about `amend` adds to the newest step instead,
    *   for what follows from it later: the check after an edit by hand. `even` when no file changes there is a step.
-   *   `whole` when half of it must not stay: after a fault its files are as they were, and there is nothing to do again.
+   *   `whole` when half of it must not stay: the folders that the work removes, before it writes anything. When that fails,
+   *   what is missing in them comes back, and what somebody else saved meanwhile stays.
    *   `tuned` when a person set values of a graphic, for `remember`
-   * @param {() => Promise<T>} work
+   * @param {(removal: { still: (name: string) => Promise<void>, writes: () => void }) => Promise<T>} work with `whole` it
+   *   gets `still`, which throws for a file of the project that the history does not have as it is now, and `writes`, to
+   *   call once all is removed. What fails after that stays as a step, for Undo
    * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed, unless `even`
    * @template T
    */
-  turn({ label, by, tuned = false, amend = false, even = false, whole = false }, work) {
+  turn({ label, by, tuned = false, amend = false, even = false, whole }, work) {
     const about = { label, by, ...(tuned && { tuned }) };
     return this.#alone(async () => {
       const noticed = await this.#notice();
-      await this.#save({ kind: 'turn', ...about });
+      const [seen, kept] = whole ? [(await this.#scan()).files, (await this.#tree(this.#at)).files] : [];
+      await this.#save({ kind: 'turn', ...about, ...(whole && { arriving: this.#arriving }) });
+      let [wrote, done] = [false, null];
+      const still = async (name) => {
+        if (name.split('/').some((part) => NOT_OURS.has(part.toLowerCase()))) return;
+        const [is, was] = [seen.get(name), kept.get(name)];
+        // Saved between the two looks, it would be in no step.
+        if (!same(is, was)) throw new Error(`${name} was changed by another program`);
+        // Another name of the same file went, which leaves a mark on this one. Its content decides.
+        try { await this.#unchanged(name, is); } catch (error) { if (!is?.hash || !same(await this.#fileAt(name), was)) throw error; }
+      };
       try {
-        const result = await work();
+        const result = await work({ still, writes: () => { wrote = true; } });
+        done = { result };
         return { result, step: await this.#keep(about, { amend, even }), noticed };
       } catch (error) {
-        const step = await this.#keep(about, { amend });
-        if (whole && step) {
-          await this.#move(-1);
-          this.#steps = this.#steps.slice(0, this.#at + 1);
-          await this.#save();
-        }
+        if (whole && !done) await this.#afterHalf(about, whole, wrote, error);
+        else await this.#keep(about, { amend });
+        // All of it went, and only the notes needed a second try.
+        if (whole && done) return { ...done, step: this.steps[this.#at], noticed };
         throw error;
       }
     });
@@ -243,6 +255,7 @@ export class History {
       this.#steps = kept.steps;
       this.#at = kept.at;
       this.#pending = kept.pending;
+      if (this.#pending?.arriving?.startsWith(ARRIVING)) this.#ours.add(this.#pending.arriving);
       const seen = await fs.readFile(path.join(this.store, 'seen.json'), 'utf8').then(JSON.parse).catch(() => []);
       this.#seen = new Map(seen);
     }
@@ -250,8 +263,7 @@ export class History {
       await this.#keep({ label: 'Start', by: 'start' }, { first: true });
     } else if (this.#pending?.kind === 'move') {
       // Stopped in the middle of an undo: finish it. A file that someone changed since stays as it is.
-      const { to, arriving } = this.#pending;
-      if (arriving?.startsWith(ARRIVING)) this.#ours.add(arriving);
+      const { to } = this.#pending;
       await this.#apply(await this.#tree(this.#at), await this.#tree(to), true);
       this.#at = to;
       await this.#save();
@@ -319,6 +331,28 @@ export class History {
     this.#at = to;
     await this.#save();
     return { moved: true, noticed: null, step };
+  }
+
+  /** After work that must not stay by half. While it only removed, what is missing comes back. Once it `wrote`, nobody can
+   *  tell its files from those that somebody else saved, so it stays as one step and the person takes it back. */
+  async #afterHalf(about, removed, wrote, cause) {
+    if (!wrote) {
+      const trouble = await this.#putBack(removed).then(() => null, (error) => error);
+      // All is there, whatever becomes of the notes.
+      if (!trouble) { this.#pending = null; return void await this.#notice().then(() => this.#save()).catch(() => {}); }
+      cause = trouble;
+    }
+    const half = await this.#keep({ ...about, label: `${about.label}, not finished` }).catch(() => null);
+    throw new Error(`${BUSY.has(cause?.code ?? cause?.cause?.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ` Undo brings back what is missing.${half.added.length + half.changed.length ? ' It also takes back anything that another program saved meanwhile, and Redo has that.' : ''}` : ''}`, { cause });
+  }
+
+  /** Puts back what is missing in these folders since the newest step. */
+  async #putBack(folders) {
+    const mine = (name) => folders.some((folder) => name === folder || name.startsWith(`${folder}/`));
+    const [was, disk] = [await this.#tree(this.#at), await this.#scan()];
+    const to = { files: new Map([...was.files].filter(([name]) => mine(name) && !disk.files.has(name))), dirs: new Set([...[...was.dirs].filter(mine), ...disk.dirs]) };
+    await this.#whole(to);
+    await this.#apply({ files: new Map() }, to);
   }
 
   /** Turns the project from one moment into another. Nothing that is in neither of them is touched.
