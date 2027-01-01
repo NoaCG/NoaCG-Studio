@@ -1,4 +1,4 @@
-// guards: src/control/mixedRows.ts, src/control/sampleName.ts
+// guards: src/control/mixedRows.ts, src/control/mixGate.ts, src/control/sampleName.ts
 //
 // A Take that would put two rows of one table on air asks once (#5387): what is a mix, and how long a yes stands.
 
@@ -264,4 +264,34 @@ test('a cue that asked first is not asked about again', () => {
   assert.equal(p.now.ask, own, 'a press too early leaves what the question holds');
   assert.deepEqual(p.answer({}, first), ['take topic']);
   assert.deepEqual(passed, ['its key']);
+});
+
+test('a question whose rows change while it is answered asks again about the same held press', () => {
+  const p = gated([up('topic', HARBOUR, OLD), up('score', OLD)]);
+  p.now.passed = 'its key';
+  p.press('update', 'topic', { again: () => p.sent.push('phone') });
+  const asked = p.now.ask;
+  p.now.passed = null;
+  // The page reads the new rows only as the answer is judged.
+  const rows = [up('topic', CASTLE, OLD), up('score', OLD)];
+  assert.deepEqual(p.answer({ get takes() { p.now.cues = rows; return asked.cueIds; } }), []);
+  const { up: wasUp, first, again } = p.now.ask;
+  assert.deepEqual([wasUp, first, again], [true, 'its key', asked.again]);
+  assert.notEqual(p.now.ask.named[0].name, asked.named[0].name);
+  assert.deepEqual(p.answer(), ['phone']);
+});
+
+test('a Re-take and an Update are not refused as a Take, and an Update never asks first', () => {
+  const resumed = [];
+  const first = { resume: (io, key, target, run) => { resumed.push(target.id); run(); } };
+  const sends = (kind) => {
+    const p = gated([up('topic', HARBOUR, OLD), up('score', OLD)]);
+    p.now.edited = 'topic';
+    p.press(kind, 'topic');
+    return p.answer({ refused: () => 'it is on air.' }, first);
+  };
+  assert.deepEqual(sends('retake'), ['retake topic']);
+  assert.deepEqual(resumed, ['topic']);
+  assert.deepEqual(sends('update'), ['update topic']);
+  assert.deepEqual(resumed, ['topic']);
 });

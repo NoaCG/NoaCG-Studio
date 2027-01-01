@@ -6,7 +6,7 @@
 // Operate and phone; nothing is sent before the yes, the yes sends one Take, and Out never waits. The rules
 // of one press are scripts/sample-name.test.mjs.
 // TWO ROWS OF ONE TABLE ON AIR ask the same way (#5387), on a panel too: scripts/mixed-rows.test.mjs has what a mix is.
-// covers: src/control/mixedRows.ts
+// covers: src/control/{mixedRows,mixGate}.ts
 // covers: src/control/sampleName.ts, src/components/home/{SampleNameQuestion,ProductionPage,CueRundown,LiveDock,Operate,Phone,Dashboard}.tsx
 
 import { test, expect, type Page } from '@playwright/test';
