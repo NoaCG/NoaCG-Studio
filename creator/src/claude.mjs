@@ -56,13 +56,14 @@ const working = new Set(); // the folders for the moment of the programs that ru
 /** Deletes what programs that are gone wrote for the moment. @returns {boolean} whether there was any */
 function clearLeft(folder) {
   const tmp = path.join(folder, 'tmp');
-  const left = (fs.existsSync(tmp) ? fs.readdirSync(tmp) : []).map((one) => path.join(tmp, one)).filter((one) => !working.has(one));
+  let left = [];
+  try { left = fs.readdirSync(tmp).map((one) => path.join(tmp, one)).filter((one) => !working.has(one)); } catch { /* there is none yet */ }
   for (const one of left) try { fs.rmSync(one, { recursive: true, force: true }); } catch { /* a later start */ }
   return left.length > 0;
 }
 
 /** When Creator starts: after it was ended by force, a command's output and the notes can still hold the key. */
-export function tidyClaude({ key, folder }) { if (clearLeft(folder)) wipeForGood(folder, key.secret); }
+export function tidyClaude({ key, folder }) { if (clearLeft(folder)) void wipeForGood(folder, key.secret); }
 
 /** The folder with what `claudeEnv` names. */
 export function readyFolder(folder, extra) {
@@ -141,11 +142,11 @@ export async function readyClaude({ key, folder, limit, company = companySetting
   await key.check(secret);
   const extra = noLibrary();
   readyFolder(folder, extra);
-  wipeKey(folder, secret);
+  const unread = wipeKey(folder, secret);
   const scratch = fs.mkdtempSync(path.join(folder, 'tmp', '-').slice(0, -1));
   const start = launchClaude();
   working.add(scratch);
-  const unguard = guardKey([scratch, path.join(folder, 'claude', 'projects')], secret);
+  const unguard = guardKey([scratch, path.join(folder, 'claude', 'projects')], secret, { unread });
   let over = false;
   const done = (ended) => {
     if (!ended) { wipeKey(folder, secret); return; }
@@ -154,7 +155,7 @@ export async function readyClaude({ key, folder, limit, company = companySetting
     unguard();
     working.delete(scratch);
     // What it wrote for the moment goes with it.
-    wipeForGood(folder, secret, scratch);
+    void wipeForGood(folder, secret, scratch);
   };
   return { start, secret, done, sumBefore: (id) => notedCost(folder, id), keeps: (id, project) => hasNotes(folder, id, project), session: claudeSession({ limit }), env: { ...claudeEnv({ key: secret, folder, scratch }), ...start.env, ...extra } };
 }

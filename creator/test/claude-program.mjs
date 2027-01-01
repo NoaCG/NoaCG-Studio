@@ -3,6 +3,7 @@
 // nothing and reaches nobody. The computer is full of traps: a plan, other keys, other servers, settings that run programs.
 //   node test/claude-program.mjs [folder for Anthropic's parts, which are fetched when they are not there]
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -72,9 +73,12 @@ async function begin({ limit = 5, resume, auto = false, mcpServers = [] } = {}) 
   } catch (error) { throw inPlainWords(error); }
 }
 /** Every file under it that holds the key. */
-const holds = (place) => fs.readdirSync(place, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).filter((file) => fs.readFileSync(file).includes(KEY));
+const textIn = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return ''; throw error; } };
+const holds = (place) => fs.readdirSync(place, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).filter((file) => textIn(file).includes(KEY));
 const until = async (what, otherwise) => {
-  for (const end = Date.now() + 30_000; !what();) {
+  // A folder can go while it is looked through.
+  const now = () => { try { return what(); } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
+  for (const end = Date.now() + 30_000; !now();) {
     assert.ok(Date.now() < end, otherwise);
     await new Promise((resolve) => { setTimeout(resolve, 20); });
   }
@@ -121,6 +125,9 @@ const steps = {
     const probe = path.join(root, 'variables.mjs');
     fs.writeFileSync(probe, `import fs from 'node:fs'; fs.writeFileSync(process.argv[2], String(Object.values(process.env).some((one) => one.includes(${JSON.stringify(KEY)}))));`);
     const found = new Map();
+    const control = path.join(root, 'found with it');
+    spawnSync(process.execPath, [probe, control], { env: { ...process.env, ANTHROPIC_API_KEY: KEY } });
+    assert.equal(fs.readFileSync(control, 'utf8'), 'true');
     for (let round = 0; round < 6; round += 1) {
       const session = await begin();
       const made = [];
@@ -149,9 +156,9 @@ const steps = {
       const session = await begin();
       // Before the message ends, as it ends, and after it.
       const waits = [0, 0.2, 0.5, 0.9, 1.4, 2.1];
-      next = waits.map((wait) => ['Bash', { command: `sleep ${wait}; echo ${KEY}; sleep 30; echo it ended`, description: 'x', run_in_background: true }]);
-      await session.prompt('Print it later', 60_000);
-      const printed = () => fs.readdirSync(own, { recursive: true }).filter((one) => one.endsWith('.output')).map((one) => fs.readFileSync(path.join(own, one), 'utf8'));
+      next = waits.map((wait) => ['Bash', { command: `sleep ${wait}; echo ${KEY}; sleep 120; echo it ended`, description: 'x', run_in_background: true }]);
+      const asking = session.prompt('Print it later', 60_000);
+      const printed = () => fs.readdirSync(own, { recursive: true }).filter((one) => one.endsWith('.output')).map((one) => textIn(path.join(own, one)));
       const since = new Map();
       await until(() => {
         const now = Date.now();
@@ -161,9 +168,12 @@ const steps = {
         assert.ok(most < 3000, `it stood there for ${most} ms: ${[...all].map((file) => path.relative(folder, file))}`);
         return !all.size && printed().filter((text) => text.startsWith('[your API key]')).length === waits.length;
       }, 'not every command printed');
+      await asking;
       assert.ok(printed().every((text) => !text.includes('it ended')), 'they still work');
       await session.close();
-      assert.deepEqual([fs.readdirSync(own), holds(folder)], [[], []]);
+      // Windows can hold a file for a moment longer.
+      await until(() => !fs.readdirSync(own).length, 'its folder is still there');
+      assert.deepEqual(holds(folder), []);
     }
     console.log(`  the key stood there for ${most} ms at most`);
     const before = asked.length;

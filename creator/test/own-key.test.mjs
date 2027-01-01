@@ -216,7 +216,7 @@ test('the key goes from what is new in its files while it works, however it came
   fs.mkdirSync(path.dirname(file));
   // What stood there before it began was looked through then.
   fs.writeFileSync(notes, `${KEY}\n`);
-  const end = guardKey([at, path.join(at, 'none')], KEY, 20);
+  const end = guardKey([at, path.join(at, 'none')], KEY, { every: 20 });
   const has = (name, kind = 'utf8') => fs.readFileSync(name).includes(Buffer.from(KEY, kind));
   const big = 'x'.repeat(1024 * 1024 - 9);
   // Across two parts of a long file, twice, and by Windows' own shell.
@@ -233,6 +233,9 @@ test('the key goes from what is new in its files while it works, however it came
   fs.writeFileSync(file, `short ${KEY} end`);
   await soon(() => !has(file));
   assert.match(fs.readFileSync(file, 'utf8'), /^short \[your API key\]-+ end$/);
+  // As long as before, and another text.
+  fs.writeFileSync(file, `${'y'.repeat(fs.statSync(file).size - KEY.length)}${KEY}`);
+  await soon(() => !has(file));
   end();
   assert.ok(has(notes));
   fs.appendFileSync(file, KEY);
@@ -253,15 +256,50 @@ test('what a program of Creator that was ended by force left goes when Creator s
   tidyClaude({ key: { secret: null }, folder: path.join(at, 'none') });
 });
 
-test('a file that is held keeps its turn until the key is out of it', { skip: process.getuid?.() === 0 || process.platform === 'win32' }, async () => {
-  const file = path.join(folder(), 'held');
-  fs.writeFileSync(file, KEY);
-  fs.chmodSync(file, 0o444);
-  assert.deepEqual(wipeKey(path.dirname(file), KEY), [file]);
-  wipeForGood(path.dirname(file), KEY);
-  fs.chmodSync(file, 0o644);
-  for (let left = 30; left && fs.readFileSync(file, 'utf8') === KEY; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
-  assert.notEqual(fs.readFileSync(file, 'utf8'), KEY);
+/** As Windows does it with a file or a folder that another program has open. */
+function held(t, name) {
+  const error = () => Object.assign(new Error('held'), { code: 'EBUSY' });
+  let on = true;
+  const guarded = (owner, which, late) => { const own = owner[which].bind(owner); t.mock.method(owner, which, (at, ...rest) => { if (!on || !String(at).endsWith(name)) return own(at, ...rest); if (late) return Promise.reject(error()); throw error(); }); };
+  for (const which of ['openSync', 'rmSync', 'readdirSync']) guarded(fs, which);
+  guarded(fs.promises, 'rm', true);
+  return () => { on = false; };
+}
+
+test('a file and a folder that are held keep their turn until the key is out of them', async (t) => {
+  for (const name of ['talk.jsonl', 'held']) {
+    const at = folder();
+    const talk = path.join(at, 'held', 'talk.jsonl');
+    fs.mkdirSync(path.dirname(talk));
+    fs.writeFileSync(talk, KEY);
+    const free = held(t, name);
+    assert.deepEqual(wipeKey(at, KEY), [name === 'held' ? path.dirname(talk) : talk]);
+    const done = wipeForGood(at, KEY, null, { every: 20 });
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(fs.readFileSync(talk, 'utf8'), KEY);
+    free();
+    assert.equal(await done, true);
+    assert.doesNotMatch(fs.readFileSync(talk, 'utf8'), /sk-ant/);
+    // What was held at the start is looked through as soon as it can be.
+    fs.writeFileSync(talk, KEY);
+    const end = guardKey([at], KEY, { every: 20, unread: [talk] });
+    await soon(() => fs.readFileSync(talk, 'utf8') !== KEY);
+    end();
+    t.mock.restoreAll();
+  }
+});
+
+test('a folder that is to go is tried again, and not for ever', async (t) => {
+  const at = folder();
+  const going = path.join(at, 'going');
+  fs.mkdirSync(going);
+  fs.writeFileSync(path.join(going, 'a.output'), KEY);
+  const free = held(t, 'going');
+  assert.equal(await wipeForGood(at, KEY, going, { every: 5, times: 3 }), false);
+  const done = wipeForGood(at, KEY, going, { every: 20 });
+  free();
+  assert.equal(await done, true);
+  assert.equal(fs.existsSync(going), false);
 });
 
 test('its troubles have words of their own', () => {

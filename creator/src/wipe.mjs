@@ -40,48 +40,73 @@ function* clean(file, forms, from = 0) {
   } finally { fs.closeSync(open); }
 }
 
-function filesIn(folder) {
+/** Every file under it, or itself. What cannot be looked at goes into `left`. */
+function filesIn(place, left = []) {
   try {
-    return fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name));
-  } catch { return []; }
+    if (!fs.statSync(place).isDirectory()) return [place];
+    return fs.readdirSync(place, { withFileTypes: true }).flatMap((one) => {
+      const at = path.join(place, one.name);
+      return one.isDirectory() ? filesIn(at, left) : one.isFile() ? [at] : [];
+    });
+  } catch (error) {
+    if (error.code !== 'ENOENT') left.push(place);
+    return [];
+  }
 }
 
 /** Takes the key out of every file there.
- *  @returns {string[]} the files that another program kept to itself */
-export function wipeKey(folder, secret) {
+ *  @returns {string[]} the files and folders that another program kept to itself */
+export function wipeKey(place, secret) {
   if (!secret) return [];
   const forms = formsOf(secret);
-  return filesIn(folder).filter((file) => {
-    try { for (const _ of clean(file, forms)); return false; } catch (error) { return error.code !== 'ENOENT'; }
-  });
+  const left = [];
+  for (const file of filesIn(place, left)) {
+    try { for (const _ of clean(file, forms)); } catch (error) { if (error.code !== 'ENOENT') left.push(file); }
+  }
+  return left;
 }
 
 /** The same until it is done: Windows lets nobody change or delete some files while a program ends. Once at once, then
- *  each second for a minute. @param {string|null} [going] a folder that is to go as well */
-export function wipeForGood(folder, secret, going = null, times = 60) {
-  if (going) try { fs.rmSync(going, { recursive: true, force: true, maxRetries: 3 }); } catch { /* the next time */ }
-  const left = wipeKey(folder, secret).length > 0 || (going !== null && fs.existsSync(going));
-  if (left && times > 0) setTimeout(() => wipeForGood(folder, secret, going, times - 1), 1000).unref();
+ *  what is left each second for a minute.
+ *  @param {string|null} [going] a folder that is to go as well
+ *  @returns {Promise<boolean>} whether all is done */
+export async function wipeForGood(folder, secret, going = null, { every = 1000, times = 60 } = {}) {
+  if (going) try { fs.rmSync(going, { recursive: true, force: true }); } catch { /* below */ }
+  let left = wipeKey(folder, secret);
+  const open = () => left.length > 0 || (going !== null && fs.existsSync(going));
+  for (let more = times; open() && more > 0; more -= 1) {
+    await new Promise((resolve) => { setTimeout(resolve, every).unref(); });
+    if (going) await fs.promises.rm(going, { recursive: true, force: true }).catch(() => {});
+    left = left.flatMap((one) => wipeKey(one, secret));
+  }
+  return !open();
 }
 
-/** Looks each second at what is new in the files there, and takes the key out.
+/** Looks each second at what is new in the files there, and takes the key out. A file that within one second became
+ *  shorter and then longer than before is only looked through whole when the message ends.
+ *  @param {string[]} [unread] files there that nobody could look through before
  *  @returns {() => void} ends it */
-export function guardKey(folders, secret, every = 1000) {
+export function guardKey(folders, secret, { every = 1000, unread = [] } = {}) {
   const forms = formsOf(secret);
-  const read = new Map(folders.flatMap(filesIn).map((file) => [file, fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0]));
+  const read = new Map();
+  for (const file of folders.flatMap((one) => filesIn(one))) {
+    if (!unread.includes(file)) try { const { size, mtimeMs } = fs.statSync(file); read.set(file, { size, mtimeMs }); } catch { /* it is read whole */ }
+  }
   let over = false;
   const look = async () => {
-    for (const file of over ? [] : folders.flatMap(filesIn)) {
+    for (const file of over ? [] : folders.flatMap((one) => filesIn(one))) {
+      if (over) return;
       try {
-        const { size } = fs.statSync(file);
-        const before = read.get(file) ?? 0;
-        if (size === before) continue;
-        const work = clean(file, forms, size < before ? 0 : before);
+        const { size, mtimeMs } = fs.statSync(file);
+        const before = read.get(file) ?? { size: 0 };
+        if (size === before.size && mtimeMs === before.mtimeMs) continue;
+        const work = clean(file, forms, size > before.size ? before.size : 0);
         let step = work.next();
         // The window goes on between two parts.
         for (; !step.done && !over; step = work.next()) await new Promise(setImmediate);
         if (over) { work.return(); return; }
-        read.set(file, step.value);
+        read.set(file, { size: step.value, mtimeMs });
+        await new Promise(setImmediate);
       } catch { /* gone, or the next time */ }
     }
     if (!over) setTimeout(look, every).unref();
