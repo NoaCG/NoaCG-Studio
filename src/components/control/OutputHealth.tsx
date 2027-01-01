@@ -99,6 +99,7 @@ export function useLivePresence(
           ...(a.prep ? { prep: a.prep } : {}),
           ...(a.fol ? { fol: 1 } : {}),
           pos: 1,
+          ...(surface === 'production' ? { dash: 1 } : {}),
         });
       },
       onPeers: (peers) =>
