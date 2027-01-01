@@ -41,6 +41,6 @@ export function above(button, popover) {
   popover.addEventListener('toggle', ({ newState }) => {
     if (newState !== 'open') return;
     const { left, top } = button.getBoundingClientRect();
-    Object.assign(popover.style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px` });
+    Object.assign(popover.style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px`, maxHeight: `${top - 16}px` });
   });
 }
