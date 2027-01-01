@@ -67,6 +67,8 @@ const ALL_OUT_AGAIN_MS = 2_000;
 
 interface Run {
   stop: null | StopReason;
+  /** The number of the newest press that stopped it. */
+  stoppedBy?: number;
   /** A Take of an All-together folder: what another page's Out can end. */
   together: boolean;
   /** With `elsewhere`: what ended it, when that was no other page's Out. */
@@ -146,6 +148,10 @@ export interface FolderPage {
   stepOuts: () => FolderPage['send'];
   /** ./graphicVerbs.ts `pressed` and `outOf`: a cue's Take that still waits is not sent after a later Out. */
   pressed?: () => number;
+  /** ./graphicVerbs.ts `takenAfter` and `markersOut`: whether a graphic was taken here after that press, and the
+   *  graphics with a press of this page not answered yet (fix-4934.md). */
+  takenAfter?: (graphic: string, press: number) => boolean | Promise<boolean>;
+  unanswered?: () => readonly string[];
   outOf?: (cueIds: readonly string[], press?: number) => void;
   /** Whether a late Out for one cue goes (./graphicVerbs.ts). */
   judgeOut: (graphic: string, cueId: string) => Promise<{ goes: boolean; up?: string; later?: true }>;
@@ -593,10 +599,16 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       }
       return;
     }
+    // Its cue was taken again since: that press answers for itself (fix-4934.md F3).
+    const holds = () => p.onLayer(m.graphic) === m.cue.id;
+    const since = async () => run.stoppedBy !== undefined && holds() && !!(await p.takenAfter?.(m.graphic, run.stoppedBy)) && holds();
+    if (await since()) return;
+    const held = holds();
     // Another cue took the graphic meanwhile: it stays.
     const { goes, up, later } = await p.judgeOut(m.graphic, m.cue.id);
     if (!goes && up) stayed(p, run, leftOnNote(m.cue.label, m.graphic, p.cues.find((c) => c.id === up)?.label, later));
-    if (!goes || !session.alive()) return;
+    // Another cue's Take was refused meanwhile, so this cue has the graphic again: asked now.
+    if (!goes || (!held && (await since())) || !session.alive()) return;
     const settle = p.selectionAired ? pressOuts(p.selectionAired, [m.graphic]) : null;
     const sent = await p.send([clearCueItems(m.graphic)], 'Out');
     settle?.(sent);
@@ -786,16 +798,40 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     return null;
   };
 
-  /** The newest Out of each folder. */
-  const lastOut = new Map<string, object>();
+  /** The late Outs of a press, which leave out a graphic taken since it (fix-4934.md F2, F4): one that waits for
+   *  that Take's answer goes on its own, if its cue is still up then and `still` holds. The failures' sentences. */
+  const lateOff = async (p: FolderPage, cues: readonly ShowCue[], press: number | undefined, step?: StepOuts, ends: FolderEnds | null = null, still = () => true): Promise<string[]> => {
+    const free: ShowCue[] = [];
+    const waits = new Map<string, { taken: Promise<boolean>; cues: ShowCue[] }>();
+    for (const cue of cues) {
+      const graphic = p.graphicOf(cue);
+      if (!graphic) continue;
+      const waiting = waits.get(graphic);
+      const taken = waiting || press === undefined ? false : (p.takenAfter?.(graphic, press) ?? false);
+      if (waiting) waiting.cues.push(cue);
+      else if (taken instanceof Promise) waits.set(graphic, { taken, cues: [cue] });
+      else if (!taken) free.push(cue);
+    }
+    const failed = await Promise.all([
+      graphicsOff(p, free, step, ends),
+      ...[...waits.values()].map(async (w) => ((await w.taken) || !still() ? null : graphicsOff(p, w.cues.filter((c) => onAirNow(p, c)), step, ends))),
+    ]);
+    return failed.filter((note): note is string => note !== null);
+  };
+
+  /** The newest Out of each folder. `cut`: All out was pressed since and took that folder off too, so not an
+   *  OBS scene that it leaves on. */
+  const lastOut = new Map<string, { cut?: true }>();
   const out = async (folder: ShowFolder, own: readonly OwnOut[] = []): Promise<DockOutcome> => {
     const p = page();
     const run = runs.get(folder.id);
+    const press = p.pressed?.();
     if (run && !run.stop) stopRun(run, 'out');
-    p.outOf?.((p.members.get(folder.id) ?? []).map((c) => c.id));
+    if (run) run.stoppedBy = press;
+    p.outOf?.((p.members.get(folder.id) ?? []).map((c) => c.id), press);
     const ends = p.others && canWait(folder, p.members.get(folder.id) ?? []) ? newEnds(folder.id) : null;
     if (ends) endsBook.made(ends);
-    const mine = {};
+    const mine: { cut?: true } = {};
     lastOut.set(folder.id, mine);
     const stopsThen = stops;
     // At the press, before anything is waited for: each names the revision this page has seen now, so the
@@ -846,6 +882,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const isEmptied = (cue: ShowCue, at: string) => emptied.has(at) || emptied.has(`${at} ${cue.id}`);
     /** The players this note already speaks for. */
     const told = new Set<string>();
+    // The graphics that are settled leave now, not once the clips have answered (fix-4934.md F1).
+    const pending = new Set(p.unanswered?.());
+    const settled = members.filter((c) => isGraphicCue(c) && onAirNow(p, c) && !isAlone(c) && !sentOff.has(p.graphicOf(c) ?? '') && !pending.has(p.graphicOf(c) ?? ''));
+    const settledOff = graphicsOff(p, settled, undefined, ends);
+    // Awaited below, after the clips.
+    settledOff.catch(() => undefined);
+    for (const cue of settled) sentOff.add(p.graphicOf(cue) ?? '');
     const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
     for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
@@ -870,8 +913,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     // Awaited below, after the graphics.
     late.catch(() => undefined);
     // Not one sent above: marked since, it is another screen's newer Take or is on its way off.
-    const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c) && !isAlone(c) && !sentOff.has(p.graphicOf(c) ?? '')), undefined, ends);
-    if (graphicsFailed) notes.push(graphicsFailed);
+    const stands = () => lastOut.get(folder.id) === mine && !mine.cut;
+    const upLate = members.filter((c) => isGraphicCue(c) && onAirNow(p, c) && !isAlone(c) && !sentOff.has(p.graphicOf(c) ?? ''));
+    const [settledFailed, lateFailed] = await Promise.all([settledOff, lateOff(p, upLate, press, undefined, ends, stands)]);
+    // A later press speaks for what this one waited for.
+    const replaced = upLate.length > 0 && !stands();
+    if (settledFailed) notes.push(settledFailed);
+    notes.push(...lateFailed);
     let waiting = '';
     /** Said of an Out that went. */
     const asides: string[] = [];
@@ -943,7 +991,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const later = lastOut.get(folder.id) !== mine;
     const owedNow = stops !== stopsThen ? page().owedTakes() : null;
     const missed = later ? [] : unsent.filter(({ graphic }) => !owedNow || graphic in owedNow);
-    if (unsent.length && !missed.length && !notes.length) return SILENT;
+    if ((unsent.length || replaced) && !missed.length && !notes.length) {
+      if (replaced && (waiting || shown)) p.noteOver(waiting || shown, `Out: ${name}.`);
+      return SILENT;
+    }
     notes.push(...missed.map(({ note }) => note));
     ended = true;
     // After a wait, a later press may have said something since: only what went wrong is said over it.
@@ -954,7 +1005,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     return failed ? { ok: false, note: failed } : { ok: true, note: done };
   };
 
-  const offWith = async (p: FolderPage, cues: readonly ShowCue[], step?: StepOuts): Promise<boolean> => {
+  const offWith = async (p: FolderPage, cues: readonly ShowCue[], press?: number, step?: StepOuts, still?: () => boolean): Promise<boolean> => {
     for (const cue of cues.filter(isServerCue)) {
       const res = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
       if (res && !res.ok && !res.gone) {
@@ -962,9 +1013,9 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         return false;
       }
     }
-    const failed = await graphicsOff(p, cues.filter(isGraphicCue), step);
-    if (failed) p.note(failed);
-    return !failed;
+    const failed = await lateOff(p, cues.filter(isGraphicCue), press, step, null, still);
+    if (failed.length) p.note(failed.join(' '));
+    return !failed.length;
   };
 
   /**
@@ -1013,11 +1064,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       let again = false;
       const send: FolderPage['send'] = async (batches, label) => {
         const sent = await makeWay(batches, label);
-        if (sent.ok) again = leftAlone(sent).length > 0;
+        if (sent.ok && leftAlone(sent).length > 0) again = true;
         return sent;
       };
       p.outOf?.(off.map((c) => c.id), press);
-      if (!(await offWith(p, off, cue && { next: cue, send }))) return;
+      if (!(await offWith(p, off, press, cue && { next: cue, send }, () => !run.stop))) return;
       // One of them was pressed again after this press, or is up again: what is pressed last stands.
       if (cue && (again || off.some((c) => isGraphicCue(c) && p.isUp(p.graphicOf(c) ?? '')))) {
         if (!run.stop) p.note(`${cue.label} was not taken: what it replaces was pressed again.`, cue.id);
@@ -1062,8 +1113,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     // A folder's Take still being sent sends nothing more, and what of it lands after is cut too:
     // nothing airs after the panic control. A scene's too: what had not landed was not on air, so
     // cutting it leaves "out" out, and its server cues must never start after All out.
-    for (const run of runs.values()) stopRun(run, reason);
+    const press = reason === 'all-out' ? page().pressed?.() : undefined;
+    for (const run of runs.values()) {
+      stopRun(run, reason);
+      run.stoppedBy = press;
+    }
     stops += 1;
+    for (const [id, last] of lastOut) if (!keep?.has(id)) last.cut = true;
     if (reason === 'ended') {
       runs.clear();
       return [];

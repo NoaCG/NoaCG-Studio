@@ -8181,3 +8181,423 @@ test('a graphic’s send is out until it is answered, whatever the answer', asyn
     assert.equal(r.verbs.sendOut('Strap'), false);
   }
 });
+
+// ── A folder's late Out over these verbs (#4934, evidence/fix-4934.md) ──────────────────────────
+
+const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
+
+/** A folder of graphic cues, with a clip whose Out waits for the test, on the rig's real verbs. */
+function folderOver(r, { mode = 'together', clip = false, ids = ['a'], template = false } = {}) {
+  const folder = { id: 'F', name: 'Opening', mode };
+  const at = { a: 'Strap', b: 'Score', z: 'Strap' };
+  const graphics = ids.map((id) => graphicCue(id, at[id], {}, { folderId: 'F' }));
+  const vt = { id: 'vt', sourceId: 'vt', source: 'playout', label: 'vt', values: {}, folderId: 'F' };
+  const item = { id: 'vt', adapter: 'casparcg', kind: template ? 'template' : 'media', name: 'VT', channel: 2, layer: 10 };
+  const members = clip ? [vt, ...graphics] : graphics;
+  const cues = [...members, graphicCue('z', 'Strap')];
+  const clipOut = held();
+  const said = [];
+  const outputs = { why: null };
+  let onAir = clip ? { vt: { cueId: 'vt', slot: { adapter: 'casparcg', channel: 2, layer: 10 } } } : {};
+  const { verbs } = r;
+  const page = {
+    cues, folders: new Map([['F', folder]]), members: new Map([['F', members]]), items: [item],
+    itemOf: (c) => (c.source === 'playout' ? item : null),
+    graphicOf: (c) => c.graphic ?? null,
+    get folderSteps() { return r.session.folders.get().folderSteps; },
+    stepMembers: () => members.map((c) => ({ id: c.id, graphic: true, replaces: c.id })),
+    folderName: (f) => f.name, takeBlocker: () => null, stepBlocker: () => null,
+    offOutputs: () => outputs.why,
+    together: { items: [item], addressOf: () => '2-10', graphicOf: (c) => (c.graphic ? { name: c.graphic, layer: c.graphic === 'Strap' ? 20 : 30 } : null), ability: () => null, blockerOf: () => null, controlBlockerOf: () => null },
+    ownership: () => ({ onAir, unidentified: [] }),
+    openTakes: () => [], unmarked: () => [], airsAt: () => null, owedTakes: () => ({}),
+    liveCueOf: r.liveCue,
+    setLiveCue: (fold) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: fold(parts.air.liveCue) } })),
+    serverVerb: async (c, verb) => {
+      if (verb !== 'out') return null;
+      await clipOut.promise;
+      onAir = {};
+      return { ok: true, note: '', accepted: [] };
+    },
+    takeGraphic: (c, label, press) => verbs.pressGraphic(c, label, false, press),
+    takeCue: verbs.take,
+    stepOuts: verbs.stepOuts, isUp: verbs.isUp, onLayer: verbs.onLayer, judgeOut: verbs.judgeOut,
+    pressed: verbs.pressed, takenAfter: verbs.takenAfter, unanswered: verbs.markersOut, outOf: verbs.outOf,
+    send: verbs.send, flush: async () => {}, note: (text) => said.push(text), noteOver: () => {},
+  };
+  const fp = createFolderPlayout(r.session, { now: () => 1000 }, () => page);
+  const cueOf = (id) => cues.find((c) => c.id === id);
+  return { fp, folder, said, clipOut, outputs, cueOf, take: (id) => void verbs.takeGraphic(cueOf(id), 'Take') };
+}
+/** The commands that left, in order: `take` or `out` with the graphic. */
+const wentOut = (r) => r.sends.map((s) => { const items = s.batches.flat(); return `${items.some((i) => i.msg.t === 'play') ? 'take' : 'out'} ${[...new Set(items.map((i) => i.graphic))].join('+')}`; });
+const lands = async (r, i) => { r.sends[i].answer.resolve({ ...noneLeft }); await settle(); };
+const fails = async (r, i, more = {}) => { r.sends[i].answer.reject(Object.assign(new Error('refused'), more)); await settle(); };
+
+for (const fast of [true, false]) {
+  const marks = fast ? 'marked at the press' : 'marked by its answer';
+
+  test(`#4934: a graphic with a press still out as a folder's Out is pressed is judged once the clip answered (${marks})`, async () => {
+    // An outside cue's Take, or this page's own Out, is out there; or the folder's own cue was taken just before.
+    for (const [first, answer, outs] of [['z', fails, 1], ['z', lands, 0], ['out', fails, 1], ['a', lands, 1]]) {
+      const r = rig({ fast, liveCue: first === 'a' ? {} : { Strap: 'a' } });
+      const f = folderOver(r, { clip: true });
+      if (first === 'out') void r.verbs.outGraphic('Strap');
+      else f.take(first);
+      await settle();
+      const done = f.fp.out(f.folder);
+      await settle();
+      assert.equal(r.sends.length, 1, 'nothing is known to be the folder\'s there yet');
+      await answer(r, 0);
+      f.clipOut.resolve();
+      await settle();
+      assert.equal(r.sends.length - 1, outs, `${first} ${answer.name}`);
+      if (outs) await lands(r, 1);
+      await done;
+      assert.equal(r.liveCue().Strap, outs ? undefined : 'z');
+    }
+  });
+
+  test(`#4934: a late Out waits for the Take pressed since, and goes only when that failed or never answered (${marks})`, async () => {
+    for (const [what, stays] of [['lands', true], ['fails', false], ['none', false], ['another cue', true]]) {
+      const r = rig({ fast });
+      const f = folderOver(r, { clip: true });
+      f.take('a');
+      await settle();
+      const done = f.fp.out(f.folder);
+      await lands(r, 0);
+      f.take('a');
+      await settle();
+      f.clipOut.resolve();
+      await settle();
+      assert.deepEqual(wentOut(r), ['take Strap', 'take Strap'], 'it waits');
+      if (what === 'lands') await lands(r, 1);
+      if (what === 'none') { r.timers.at(-1)(); await settle(); }
+      // Another screen's cue is there now, which is why the new Take was refused.
+      if (what === 'another cue') {
+        const items = [{ graphic: 'Strap', msg: { t: 'cue', cue: 'other', oid: 'theirs' } }];
+        r.verbs.heard(items);
+        r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'other' } } }));
+      }
+      if (what === 'fails' || what === 'another cue') await fails(r, 1, what === 'fails' ? {} : { stale: true });
+      assert.deepEqual(wentOut(r).slice(2), stays ? [] : ['out Strap'], what);
+      if (!stays) await lands(r, 2);
+      await done;
+    }
+  });
+
+  for (const mode of ['together', 'manual']) {
+    test(`#4934: a graphic a stopped ${mode === 'manual' ? 'step' : 'Take'} put up late comes off, unless taken since the newest press that stopped it (${marks})`, async () => {
+      for (const stop of ['out', 'all-out']) {
+        for (const [what, stays] of [['nothing', false], ['lands', true], ['fails', false], ['none', false], ['out again', false], ['another cue', true], ['refused for another screen', true]]) {
+          const r = rig({ fast });
+          const f = folderOver(r, { mode });
+          const run = mode === 'manual' ? f.fp.step(f.folder) : f.fp.take(f.folder);
+          await settle();
+          assert.deepEqual(wentOut(r), ['take Strap']);
+          const press = () => void (stop === 'out' ? f.fp.out(f.folder) : f.fp.stopAll('all-out'));
+          press();
+          await settle();
+          // Its own Out, where the page marked the Take at the press.
+          for (let i = 1; i < r.sends.length; i += 1) await lands(r, i);
+          if (what !== 'nothing') f.take(what === 'another cue' ? 'z' : 'a');
+          await settle();
+          const again = r.sends.length - 1;
+          if (what === 'out again') { await lands(r, again); press(); await settle(); for (let i = again + 1; i < r.sends.length; i += 1) await lands(r, i); }
+          const before = r.sends.length;
+          await lands(r, 0);
+          if (what === 'lands' || what === 'another cue') await lands(r, again);
+          if (what === 'fails') await fails(r, again);
+          if (what === 'refused for another screen') {
+            r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'other', oid: 'theirs' } }]);
+            r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'other' } } }));
+            await fails(r, again, { stale: true });
+          }
+          if (what === 'none') { assert.equal(r.sends.length, before, 'it waits'); r.timers.at(-1)(); await settle(); }
+          const name = `${stop}, ${what}`;
+          assert.deepEqual(wentOut(r).slice(before), stays ? [] : ['out Strap'], name);
+          if (!stays) await lands(r, before);
+          await run;
+          if (what === 'another cue') assert.ok(f.said.some((n) => /\bZ\b/.test(n)), `${name}: said`);
+        }
+      }
+    });
+  }
+
+  test(`#4934: a step that waited leaves a graphic taken since its press on, and takes nothing (${marks})`, async () => {
+    for (const waits of ['template', 'outputs']) {
+      for (const again of [false, true]) {
+        const r = rig({ fast, liveCue: { Strap: 'a' } });
+        const f = folderOver(r, { mode: 'manual', ids: ['a', 'b'], clip: waits === 'template', template: true });
+        const outputs = held();
+        if (waits === 'outputs') f.outputs.why = outputs.promise;
+        r.session.apply((parts) => ({ ...parts, folders: { ...parts.folders, folderSteps: { F: 'a' } } }));
+        const step = f.fp.step(f.folder);
+        await settle();
+        if (again) f.take('a');
+        await settle();
+        if (again) await lands(r, 0);
+        f.clipOut.resolve();
+        outputs.resolve(null);
+        await settle();
+        if (again) {
+          assert.deepEqual(wentOut(r), ['take Strap']);
+          assert.deepEqual(f.said, ['B was not taken: what it replaces was pressed again.']);
+        } else {
+          assert.deepEqual(wentOut(r), ['out Strap']);
+          await lands(r, 0);
+          assert.deepEqual(wentOut(r), ['out Strap', 'take Score']);
+          await lands(r, 1);
+        }
+        await step;
+      }
+    }
+  });
+}
+
+test('#4934: a graphic whose Take is not answered goes off in a send of its own, so its refusal keeps no other on', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'a' } });
+  const f = folderOver(r, { ids: ['a', 'b'] });
+  f.take('b');
+  await settle();
+  const done = f.fp.out(f.folder);
+  await settle();
+  assert.deepEqual(wentOut(r), ['take Score', 'out Strap', 'out Score']);
+  await lands(r, 0);
+  await fails(r, 2, { stale: true });
+  await lands(r, 1);
+  await done;
+  assert.equal(r.liveCue().Strap, undefined);
+  assert.match(f.said.at(-1), /^Out: Opening did not take all of it off\./);
+});
+
+test('#4934: a Take pressed once more while a late Out waits for the one before it stays on air', async () => {
+  for (const fast of [true, false]) {
+    for (const where of ['Out', 'stopped Take', 'step']) {
+      for (const first of ['fails', 'none']) {
+        const r = rig({ fast, liveCue: where === 'step' ? { Strap: 'a' } : {} });
+        const f = folderOver(r, { mode: where === 'step' ? 'manual' : 'together', ids: ['a', 'b'].slice(0, where === 'step' ? 2 : 1), clip: where !== 'stopped Take', template: where === 'step' });
+        let waits;
+        if (where === 'step') {
+          r.session.apply((parts) => ({ ...parts, folders: { ...parts.folders, folderSteps: { F: 'a' } } }));
+          waits = f.fp.step(f.folder);
+        } else {
+          if (where === 'Out') f.take('a');
+          else waits = f.fp.take(f.folder);
+          await settle();
+          const out = f.fp.out(f.folder);
+          waits ??= out;
+          await settle();
+          for (let i = 1; i < r.sends.length; i += 1) await lands(r, i);
+          if (where === 'Out') await lands(r, 0);
+        }
+        await settle();
+        f.take('a');
+        await settle();
+        const one = r.sends.length - 1;
+        if (where === 'stopped Take') await lands(r, 0);
+        else f.clipOut.resolve();
+        await settle();
+        f.take('a');
+        await settle();
+        const two = r.sends.length - 1;
+        if (first === 'fails') await fails(r, one);
+        else { r.timers.at(-1)(); await settle(); }
+        const name = `${where}, ${first}, ${fast}`;
+        assert.equal(r.sends.length - 1, two, `${name}: it waits for the newer one`);
+        await lands(r, two);
+        if (first === 'none') await lands(r, one);
+        await waits;
+        assert.equal(r.sends.length - 1, two, `${name}: and leaves it on`);
+        assert.equal(r.liveCue().Strap, 'a', name);
+      }
+    }
+  }
+});
+
+test('#4934: a late Out behind another cue\'s Take waits for it once', async () => {
+  const r = rig();
+  const f = folderOver(r);
+  const run = f.fp.take(f.folder);
+  await settle();
+  void f.fp.out(f.folder);
+  await settle();
+  f.take('z');
+  await settle();
+  const timers = r.timers.length;
+  await lands(r, 0);
+  assert.equal(r.timers.length, timers + 1);
+  r.timers.at(-1)();
+  await settle();
+  assert.equal(r.timers.length, timers + 1);
+  await lands(r, r.sends.length - 1);
+  await run;
+});
+
+test('#4934: a second Out of the folder, or All out, pressed while a late Out waits speaks for the graphic', async () => {
+  for (const next of ['out', 'all-out']) {
+    const r = rig({ fast: true });
+    const f = folderOver(r, { clip: true });
+    f.take('a');
+    await settle();
+    const first = f.fp.out(f.folder);
+    await lands(r, 0);
+    f.take('a');
+    f.clipOut.resolve();
+    await settle();
+    const before = r.sends.length;
+    const second = next === 'out' ? f.fp.out(f.folder) : f.fp.stopAll('all-out');
+    await settle();
+    const mine = r.sends.length;
+    assert.equal(mine - before, next === 'out' ? 1 : 0);
+    await fails(r, 1);
+    assert.equal(r.sends.length, mine, `${next}: the first Out sends nothing more`);
+    for (let i = before; i < mine; i += 1) await lands(r, i);
+    await Promise.all([first, second]);
+  }
+});
+
+test('#4934: a One-by-one folder\'s last press leaves a graphic taken since on, and ends as before', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'a' } });
+  const f = folderOver(r, { mode: 'manual', clip: true, template: true });
+  r.session.apply((parts) => ({ ...parts, folders: { ...parts.folders, folderSteps: { F: 'a' } } }));
+  const step = f.fp.step(f.folder);
+  await settle();
+  f.take('a');
+  await settle();
+  await lands(r, 0);
+  f.clipOut.resolve();
+  await step;
+  assert.deepEqual(wentOut(r), ['take Strap']);
+  assert.deepEqual([f.said, r.session.folders.get().folderSteps], [['✓ Opening: back to its first cue'], { F: null }]);
+});
+
+test('#4934: another cue taken while a stopped Take\'s late Out waits stays, and is named', async () => {
+  const r = rig();
+  const f = folderOver(r);
+  const run = f.fp.take(f.folder);
+  await settle();
+  void f.fp.out(f.folder);
+  await settle();
+  f.take('a');
+  await settle();
+  await lands(r, 0);
+  f.take('z');
+  await settle();
+  const all = r.sends.length;
+  await lands(r, all - 2);
+  await lands(r, all - 1);
+  await run;
+  assert.equal(r.sends.length, all);
+  assert.match(f.said.at(-1), /\bZ is on Strap now/);
+});
+
+test('#4934: a graphic taken since stays when another cue pressed on it after that is refused', async () => {
+  for (const fast of [true, false]) {
+    for (const where of ['Out', 'stopped Take']) {
+      for (const pressed of ['before the late look', 'while it waits']) {
+        const r = rig({ fast });
+        const f = folderOver(r, { clip: where === 'Out' });
+        let run;
+        if (where === 'Out') f.take('a');
+        else run = f.fp.take(f.folder);
+        await settle();
+        const out = f.fp.out(f.folder);
+        await settle();
+        for (let i = 1; i < r.sends.length; i += 1) await lands(r, i);
+        const late = async () => { if (where === 'Out') { f.clipOut.resolve(); await settle(); } else await lands(r, 0); };
+        if (where === 'Out') await lands(r, 0);
+        f.take('a');
+        await settle();
+        const again = r.sends.length - 1;
+        if (pressed === 'while it waits') await late();
+        else await lands(r, again);
+        f.take('z');
+        await settle();
+        const other = r.sends.length - 1;
+        if (pressed === 'while it waits') await lands(r, again);
+        else await late();
+        await fails(r, other);
+        await (run ?? out);
+        const name = `${where}, ${pressed}, ${fast}`;
+        assert.equal(r.sends.length - 1, other, `${name}: no Out follows`);
+        assert.equal(r.liveCue().Strap, 'a', name);
+      }
+    }
+  }
+});
+
+/** A folder's Out whose clip has gone and whose graphic, taken again since, still has no answer. */
+async function lateOutWaits(more) {
+  const r = rig({ fast: true });
+  const f = folderOver(r, { clip: true, ...more });
+  f.take('a');
+  await settle();
+  const out = f.fp.out(f.folder);
+  f.take('a');
+  await settle();
+  await lands(r, 0);
+  f.clipOut.resolve();
+  await settle();
+  assert.deepEqual(wentOut(r), ['take Strap', 'take Strap'], 'it waits');
+  return { r, f, out };
+}
+
+test('#4934: All out that leaves an OBS scene on does not end that scene\'s late Out', async () => {
+  for (const [keep, outs] of [[new Set(['F']), 1], [undefined, 0]]) {
+    const { r, f, out } = await lateOutWaits();
+    await f.fp.stopAll('all-out', keep);
+    await fails(r, 1);
+    assert.equal(r.sends.length - 2, outs);
+    if (outs) await lands(r, 2);
+    await out;
+    assert.equal(f.said.at(-1), outs ? '✓ Out: Opening' : undefined);
+  }
+});
+
+test('#4934: an Out that a second one replaced says nothing over what the second one said', async () => {
+  const { r, f, out } = await lateOutWaits();
+  const second = f.fp.out(f.folder);
+  await settle();
+  await fails(r, 2);
+  await second;
+  await fails(r, 1);
+  await out;
+  assert.equal(r.sends.length, 3);
+  assert.equal(f.said.length, 1);
+  assert.match(f.said.at(-1), /^Out: Opening did not take all of it off\./);
+});
+
+test('#4934: a step stopped while it waits for a new Take sends no Out of its own', async () => {
+  const r = rig({ liveCue: { Strap: 'a' } });
+  const f = folderOver(r, { mode: 'manual', ids: ['a', 'b'], clip: true, template: true });
+  r.session.apply((parts) => ({ ...parts, folders: { ...parts.folders, folderSteps: { F: 'a' } } }));
+  const step = f.fp.step(f.folder);
+  await settle();
+  f.take('a');
+  f.clipOut.resolve();
+  await settle();
+  await f.fp.stopAll('all-out');
+  await fails(r, 0);
+  await step;
+  assert.deepEqual(wentOut(r), ['take Strap']);
+  assert.deepEqual(f.said, []);
+});
+
+test('#4934: a graphic taken since with no answer, and heard later by its row, stays on air', async () => {
+  const r = rig({ fast: true });
+  const f = folderOver(r, { clip: true });
+  f.take('a');
+  await settle();
+  const out = f.fp.out(f.folder);
+  await lands(r, 0);
+  f.take('a');
+  await settle();
+  await fails(r, 1, { unanswered: true });
+  r.verbs.heard(r.sends[1].batches.flat());
+  assert.equal(r.liveCue().Strap, 'a');
+  f.clipOut.resolve();
+  await out;
+  assert.equal(r.sends.length, 2);
+  assert.equal(r.liveCue().Strap, 'a');
+});
