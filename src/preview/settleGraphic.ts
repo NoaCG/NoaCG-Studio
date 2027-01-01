@@ -346,7 +346,7 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
     const rect = (r: R | null) => (r ? { x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t } : null);
     const root = doc.body.querySelector('div');
     const old = root ? root.getBoundingClientRect() : null;
-    return {
+    const measured: GraphicMeasurement = {
       type: 'spx-preview-box',
       x: old ? old.left : 0,
       y: old ? old.top : 0,
@@ -355,8 +355,11 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
       info: loading ? null : rect(info),
       paint: loading ? null : rect(paint),
       minText: minText > 0 ? Math.round(minText * 10) / 10 : null,
-      ...(!loading && fitted > 0 && others === 0 ? { pictures: true as const } : {}),
     };
+    // Set here and not spread in: the build turns a spread into a call to a helper of its own, which the
+    // graphic's document does not have, and every measurement then answers null.
+    if (!loading && fitted > 0 && others === 0) measured.pictures = true;
+    return measured;
   } catch {
     /* best-effort: a broken template answers nothing, and has no measurement */
     return null;
