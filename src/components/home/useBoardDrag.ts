@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { landAmong, landButton, type Landing, type Placed } from '../../model/dashboardDrag';
+import { createOwnClick } from './ownClick';
 
 /** A mouse this far from where it went down drags. */
 const MOUSE_PX = 6;
@@ -11,8 +12,6 @@ const TURN_MS = 600;
 /** This near an edge the page scrolls, by this much a frame. */
 const EDGE_PX = 36;
 const SCROLL_PX = 8;
-/** The browser's click at the end of a drag comes within this. */
-const OWN_CLICK_MS = 400;
 
 /** What can be dragged. */
 const DRAGS = '[data-board-button], [data-group-name]';
@@ -68,7 +67,8 @@ function createDrag(parts: Parts, io: { current: Io }) {
   let hold = 0;
   let frame = 0;
   let turning: { by: -1 | 1; timer: number } | null = null;
-  let endedAt = -Infinity;
+  /** The click of the press that ended a drag. */
+  const ended = createOwnClick();
 
   const placed = (el: Element, id: string): Placed => ({ id, box: el.getBoundingClientRect() });
   const landing = (): (Landing & { group?: string }) | null => {
@@ -182,7 +182,7 @@ function createDrag(parts: Parts, io: { current: Io }) {
     if (!now || e.pointerId !== now.pointer) return;
     // Its up was not heard, or another button of the mouse is still down: its click may come yet.
     if (!now.finger && !(e.buttons & 1)) {
-      if (now.phase !== 'down') endedAt = performance.now();
+      if (now.phase !== 'down') ended.heard();
       return end();
     }
     if (now.phase === 'over') return;
@@ -207,13 +207,13 @@ function createDrag(parts: Parts, io: { current: Io }) {
     end();
     // Held and let go: a press, which chooses.
     if (phase === 'drag' && !moved) el.click();
-    endedAt = performance.now();
+    ended.heard();
     if (to) io.current.drop(what, { before: to.before, group: to.group });
   };
   const lost = (e: PointerEvent) => { if (now && e.pointerId === now.pointer) end(); };
   /** The next press, wherever it is, has a click of its own, and ends a drag that is still on. */
   const fresh = (e: PointerEvent) => {
-    endedAt = -Infinity;
+    ended.over();
     if (e.pointerId === now?.pointer) end();
     else if (now) cancel();
   };
@@ -221,11 +221,11 @@ function createDrag(parts: Parts, io: { current: Io }) {
     // A finger's press gives the focus only now, after its up. A key's own click has no count.
     const pressed = (e.target as Element).closest<HTMLElement>(DRAGS);
     if (pressed && io.current.on && e.detail > 0) letGo(pressed);
-    if (performance.now() - endedAt > OWN_CLICK_MS) return;
+    if (!ended.waits()) return;
     // A drag starts on the board, so its click lands there or on what holds the board: never on TAKE or All out.
     const [board, on] = [parts.surface.current, e.target as Node];
     if (!board || !(board.contains(on) || on.contains(board))) return;
-    endedAt = -Infinity;
+    ended.over();
     // Arrange may have ended under the finger: Space must not press what was held.
     if (pressed) letGo(pressed);
     e.preventDefault();
