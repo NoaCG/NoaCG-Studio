@@ -335,6 +335,9 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
         ? [`It may be ${mapping.looksLike.map((id) => `"${id}"`).join(' or ')}. If so, scaffold again into a new folder with --as ${mapping.looksLike[0]}.`]
         : []),
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
+      ...(template.fields.length === 0 && !mapping.behaviour
+        ? ['Nobody can change a text in this graphic: the SVG has no text layers. If it shows words, they are shapes or part of a picture. Shapes: in a copy of the SVG, replace only those with <text> layers that say the same in the same place, and scaffold it into a new folder. A picture: rebuild the graphic from it, each text a field.']
+        : []),
       ...(mapping.filled !== undefined
         ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']
         : []),

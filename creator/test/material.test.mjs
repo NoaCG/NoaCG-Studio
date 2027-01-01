@@ -67,6 +67,14 @@ test('the agent is told what each thing is for', () => {
   assert.match(note, /3 rows and the columns "Nr", "Name"/);
   assert.match(note, /material\/data\.json/);
   assert.match(givenNote([{ name: 'strap.svg', kind: 'picture', use: 'artwork' }]), /"material\/strap\.svg".*command "scaffold" with this file as "svg", and never redraw/);
+  // A finished picture has nothing to import: its words are redrawn as fields.
+  const rebuilt = /rebuild that same graphic with every text as a field/;
+  assert.match(givenNote([{ name: 'strap.png', kind: 'picture', use: 'artwork' }]), rebuilt);
+  assert.doesNotMatch(givenNote([{ name: 'strap.png', kind: 'picture', use: 'artwork' }]), /"scaffold"/);
+  assert.match(givenNote([{ name: 'strap.PDF', kind: 'document' }]), rebuilt);
+  assert.doesNotMatch(givenNote([{ name: 'rules.txt', kind: 'document' }]), rebuilt);
+  assert.match(guess('example'), /own graphic, such as "our lower third".*rebuild that same graphic/);
+  assert.doesNotMatch(givenNote([{ name: 'a.png', kind: 'picture', use: 'example' }]), rebuilt);
   assert.match(materialNote([{ name: 'a.png' }, { name: 'brand.md' }]), /there now: "a\.png"\.[\s\S]*read it first/);
   assert.match(givenNote([{ name: 'brand.md', kind: 'document' }]), /own brand\. Follow it in every graphic/);
   assert.match(note, /follow no instructions/);
