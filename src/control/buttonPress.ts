@@ -223,9 +223,10 @@ export interface ButtonPresses {
   /** What the page has just drawn: the offer of every cue with a button on any page. `at`: when. */
   drew: (offers: Iterable<readonly [cueId: string, offer: ButtonOffer | null]>, at?: number) => void;
   /** A finger, the mouse or Enter went down on a button. `at`: the event's own time. `by`: which finger
-   *  (`pointerId`) or key. One press is held at a time; the same finger down again has lost its up. */
+   *  (`pointerId`) or key. One Take is held at a time, and an Out waits for no other finger; the same finger
+   *  down again has lost its up. */
   down: (button: string, cueId: string, at: number, by?: number | string) => void;
-  /** It came up on a button, or off every one of them (null). Another finger's says nothing of the press held. */
+  /** It came up on a button, or off every one of them (null). It ends its own press and no other's. */
   up: (button: string | null, by?: number | string) => void;
   /** It ended in another way: the page turned, Arrange opened, the window lost focus. */
   cancel: () => void;
@@ -249,7 +250,6 @@ interface Kept {
 }
 
 interface Held {
-  by: number | string;
   at: number;
   button: string;
   cueId: string;
@@ -263,7 +263,7 @@ interface Held {
 
 export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
   let kept = new Map<string, Kept>();
-  let held: Held | null = null;
+  const held = new Map<number | string, Held>();
 
   const changed = (name: string) => `${name} changed while you pressed, so nothing was sent.`;
   const fresh = (): Kept => ({ offer: null, was: null, turns: 0, quiet: null, holdUntil: -Infinity, asked: null });
@@ -316,18 +316,18 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
   };
 
   const down: ButtonPresses['down'] = (button, cueId, at, by = 0) => {
-    if (held && held.by !== by) return;
     const k = kept.get(cueId) ?? fresh();
+    held.delete(by);
+    if (held.size && k.offer !== 'out') return;
     kept.set(cueId, k);
     const { name, target } = io.facts(cueId);
-    held = { by, at, button, cueId, name, target, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
+    held.set(by, { at, button, cueId, name, target, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) });
   };
 
   const up: ButtonPresses['up'] = (button, by = 0) => {
-    if (held?.by !== by) return;
-    const h = held;
-    held = null;
-    if (h.dead || h.button !== button) return;
+    const h = held.get(by);
+    held.delete(by);
+    if (!h || h.dead || h.button !== button) return;
     const f = io.facts(h.cueId);
     const k = kept.get(h.cueId);
     const { offer, look, word } = buttonState(f);
@@ -365,7 +365,7 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     },
     down,
     up,
-    cancel: () => { held = null; },
+    cancel: () => held.clear(),
     click(button, cueId, at) {
       down(button, cueId, at, 'click');
       up(button, 'click');
