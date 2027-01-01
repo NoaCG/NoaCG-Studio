@@ -72,7 +72,8 @@ export async function composeSelfContainedHtml(
       ? `<script>/* Lottie player (bundled, MIT) — this graphic uses a Lottie animation. */\n${lottieSource}</script>\n`
       : '') +
     `<style>\n${css}\n</style>\n`;
-  html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${headInjection}</head>`) : headInjection + html;
+  // A function, so a `$'` or `$&` in the stylesheet is not read as a pattern (#5328).
+  html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, () => `${headInjection}</head>`) : headInjection + html;
 
   // The extra scripts get the same asset pass as the markup and the styles. The HTML overlay's
   // autoplay block BAKES the Data panel's values, and a filelist field's value is an asset path
