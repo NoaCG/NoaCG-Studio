@@ -845,6 +845,9 @@ test.describe('runtime bench detection fixtures', () => {
       return {
         observes: await run(tag, observes),
         remembers: await run(tag, remembers),
+        // What the head says after the script is not there yet when it runs.
+        tooEarly: await run(tag + '<script>window.named = {};</' + 'script>', 'window.named.x = 1;'),
+        afterIt: await run('<script>window.named = {};</' + 'script>' + tag, 'window.named.x = 1;'),
         // The same scripts where the elements exist, and one whose text holds a closing tag.
         atEnd: await run('', observes, tag),
         deferred: await run(tag.replace(' src', ' defer src'), observes),
@@ -855,9 +858,10 @@ test.describe('runtime bench detection fixtures', () => {
     })()`) as Record<string, { ok: boolean; errors: { rule: string; message: string }[] }>;
     for (const name of ['observes', 'remembers']) {
       const said = res[name].errors.filter((e) => e.rule === 'bench-runtime').map((e) => e.message).join(' ');
-      expect(said, name).toContain('loads js/template.js in its <head>');
+      expect(said, name).toContain('js/template.js loads in the <head>');
     }
-    for (const name of ['atEnd', 'deferred', 'inComment', 'waits', 'plain']) expect(res[name].errors, name).toEqual([]);
+    expect(rules(res.tooEarly.errors)).toContain('bench-runtime');
+    for (const name of ['afterIt', 'atEnd', 'deferred', 'inComment', 'waits', 'plain']) expect(res[name].errors, name).toEqual([]);
   });
 
   test('the house editability contract is enforced by default and waivable for imports', async ({ page }) => {

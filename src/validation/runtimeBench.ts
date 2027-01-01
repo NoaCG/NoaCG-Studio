@@ -170,7 +170,7 @@ const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/
 const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
 /** What a script says that was handed no element, and why there may be none. */
 const NO_ELEMENT = /\bnull\b|not of type '(?:Node|Element)'/;
-const IN_HEAD = ' The page loads js/template.js in its <head>, before any element exists: look for elements inside update() and play(), or move the script tag to the end of the <body>.';
+const IN_HEAD = ' js/template.js loads in the <head>, before any element exists. If it looks for this element while it loads, look for it inside update() or play(), or move the script tag to the end of the <body>.';
 /** Title-safe margin (fraction of the canvas each side) - escaping it is a warning. */
 const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */

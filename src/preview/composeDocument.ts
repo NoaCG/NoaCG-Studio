@@ -56,17 +56,17 @@ export function stripLocalAssetTags(html: string): string {
     .replace(/<script\b[^>]*src=["'](?:\.\/)?(?:js\/|css\/)[^"']*["'][^>]*>\s*<\/script>/gi, '');
 }
 
-/** Stands where the script goes in the body until the document is put together. */
+/** Stands where the script goes until the document is put together (scriptInPlace). */
 const SCRIPT_SLOT = '<!--noacg-template-js-->';
 
-/** Where the html's own tag runs js/template.js. Null where that is the end of the page, as the
- *  preview runs it: no tag (one in a comment is none), or one the browser holds back until the
- *  page is read. */
-function scriptPlace(html: string): { inHead: boolean; start: number; end: number } | null {
+/** The html with the slot where its own tag runs js/template.js. Null where that is the end of the
+ *  page, as the preview runs it: no tag (one in a comment is none), or one the browser holds back
+ *  until the page is read. */
+function scriptPlace(html: string): { inHead: boolean; html: string } | null {
   const read = html.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length));
   const tag = /<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js["'][^>]*>\s*<\/script>/i.exec(read);
   if (!tag || /\s(?:defer|async)\b|\stype=["']module["']/i.test(tag[0])) return null;
-  return { inHead: tag.index < read.search(/<\/head>/i), start: tag.index, end: tag.index + tag[0].length };
+  return { inHead: tag.index < read.search(/<\/head>/i), html: html.slice(0, tag.index) + SCRIPT_SLOT + html.slice(tag.index + tag[0].length) };
 }
 
 /** What a document drawn again and again needs beside the runtime (`ComposeOptions.redrawn`), for the
@@ -240,8 +240,7 @@ export function composeDocument(template: SpxTemplate, options: ComposeOptions =
   // without a server. The exported package keeps the relative paths + real files.
   // `inset` rewritten into longhands for CasparCG 2.3's Chromium 71, which drops it (assets/cssCompat.ts).
   const place = options.scriptInPlace ? scriptPlace(template.html) : null;
-  const source = place && !place.inHead ? `${template.html.slice(0, place.start)}${SCRIPT_SLOT}${template.html.slice(place.end)}` : template.html;
-  let html = expandInsetInMarkup(stripLocalAssetTags(inlineAssetRefs(source, template.assets)));
+  let html = expandInsetInMarkup(stripLocalAssetTags(inlineAssetRefs(place?.html ?? template.html, template.assets)));
   const css = expandInset(inlineAssetRefs(options.authoring ? authoringCompositionCss(template.css, template.resolution) : template.css, template.assets));
 
   const { width, height } = template.resolution;
@@ -305,7 +304,10 @@ window.addEventListener('unhandledrejection', function (ev) {
   // GSAP must load before the template JS. Put both at the end of <head> if possible. The
   // authoring style comes LAST so it overrides the template's own resetCanvasCss.
   const headInjection = `${colorSchemeTag}\n${assetShimTag}${flexGapTag}\n${gsapTag}${lottieTag}\n${styleTag}\n${authoringStyleTag ? `${authoringStyleTag}\n` : ''}`;
-  if (/<\/head>/i.test(html)) {
+  if (place?.inHead) {
+    // What the script needs comes before it, and the rest of the head after it, as in the package.
+    html = html.replace(SCRIPT_SLOT, `${headInjection}${SCRIPT_SLOT}`);
+  } else if (/<\/head>/i.test(html)) {
     html = html.replace(/<\/head>/i, `${headInjection}</head>`);
   } else {
     html = headInjection + html;
@@ -1418,10 +1420,8 @@ window.addEventListener('unhandledrejection', function (ev) {
     html = html + atEnd + settleTag + liveControlTag + simulateTag + canvasControlTag;
   }
 
-  if (place) {
-    const at = place.inHead ? html.search(/<\/head>/i) : html.indexOf(SCRIPT_SLOT);
-    html = `${html.slice(0, at)}${scriptTags}\n${html.slice(at)}`;
-  }
+  // A string, like the replacement above: a script this breaks in the preview must fail here too (#5328).
+  if (place) html = html.replace(SCRIPT_SLOT, scriptTags);
 
   return html;
 }
