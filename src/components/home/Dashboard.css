@@ -225,6 +225,15 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-view='dashboard'] .pd-onair-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .pd-body[data-view='dashboard'] .pd-onair-line > :is(.pd-up-here-part, .pd-maybe-air) { display: inline; }
 }
+/* The SPACE checkbox stands under the verbs, never beside Out: what TAKE is called, and a rundown made
+   wider, can take all the room there, and a click meant for one would find the other. A question has the
+   whole line while it stands. */
+@media (min-width: 901px) and (max-width: 1365px) {
+  .pd-body[data-view='dashboard'] .pd-verbs { position: relative; }
+  .pd-body[data-view='dashboard'] .pd-space-mode { position: absolute; top: calc(100% + 8px); right: 0; z-index: 1; }
+  .pd-body[data-view='dashboard'] .pd-status-slot:not(:has(.pd-removal-ask)) { margin-right: 196px; }
+  .pd-body[data-view='dashboard'] .pd-stagehead:has(.pd-removal-ask) .pd-space-mode { visibility: hidden; }
+}
 @media (max-width: 900px) {
   .pd-board { order: 2; min-height: 0; }
   .pd-board-page { overflow: visible; }

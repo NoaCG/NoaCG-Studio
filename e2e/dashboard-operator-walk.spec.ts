@@ -1679,6 +1679,25 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   await expect(note).toContainText('still down');
   await page.waitForTimeout(900);
   await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
+  // The checkbox is for the rundown: a button with the focus does what its own mark says, with it on and off.
+  for (const mode of [true, false]) {
+    await spaceFirst.setChecked(mode);
+    await pause();
+    await on('b3-name').focus();
+    await page.keyboard.press('Space');
+    await pause();
+    await expect(on('b3-name')).toHaveClass(/previewed/);
+    await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
+    await on('b3-turnout').focus();
+    await page.keyboard.press('Space');
+    await expect(on('b3-turnout')).toHaveAttribute('data-look', 'up');
+    await expect(on('b3-name')).toHaveClass(/previewed/);
+    await pause();
+    await page.getByTestId('verb-out-all').click();
+    await expect(on('b3-turnout')).toHaveAttribute('data-look', 'off');
+    expect(await spaceFirst.isChecked()).toBe(mode);
+  }
+  await pause();
 
   // ── Chosen in Arrange, for the page and for a button; each is one step to undo ──
   await page.getByTestId('dashboard-prev').click();
