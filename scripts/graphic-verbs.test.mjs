@@ -4560,6 +4560,44 @@ test('a middle figure put in the cue on purpose stands, also after two presses w
   assert.equal(t.values.f3, '8');
 });
 
+test('a figure put in the cue between two presses does not lose the second one (#5452)', async () => {
+  const asks = await plusThenUpdate({ fast: true });
+  await asks.press(NO_ANSWER());
+  asks.values.f3 = '8';
+  await asks.press(NO_ANSWER());
+  const updated = await asks.update();
+  assert.deepEqual(updated.data, TEXT);
+  assert.match(asks.r.notes.at(-1), /^Home stays as it is on air/);
+  assert.equal((await asks.take()).f3, '9');
+  assert.equal(asks.values.f3, '9');
+
+  const t = await saveIsOut([NO_ANSWER()]);
+  t.values.f3 = '8';
+  await t.press();
+  t.r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await settle();
+  assert.equal((await t.take()).f3, '9');
+  assert.equal((await t.take()).f3, '9');
+});
+
+test('a figure put in the cue on purpose stands, also when a press wrote that same figure long ago', async () => {
+  const t = await plusThenUpdate({ fast: true });
+  const plus = t.r.verbs.bump(t.view(), 'f3', 1);
+  await settle();
+  t.r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await plus;
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.equal(t.values.f3, '8');
+  t.values.f3 = '5';
+  await t.update();
+  for (let i = 0; i < 5; i += 1) await settle();
+  await t.press(NO_ANSWER());
+  assert.equal(t.sent().f3, '6');
+  t.values.f3 = '8';
+  assert.equal((await t.take()).f3, '8');
+  assert.equal(t.values.f3, '8');
+});
+
 test('the next row of a list, a source and a live candidate never get a press of the cue on air (#5452)', async () => {
   for (const set of [(page) => { page.stagedFields = () => ['f3']; }, (page) => { page.boundFields = () => ({ f3: 'home.score' }); page.resolvedOf = () => ({ f3: '7' }); }, (page) => { page.candidateFields = () => ['f3']; }]) {
     const t = await plusThenUpdate({ fast: true });

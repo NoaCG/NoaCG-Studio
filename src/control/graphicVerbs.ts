@@ -1026,9 +1026,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Whether the cue's figure is the one from before this press: nobody put another in since, only presses did. */
   const isBehind = (cueId: string, key: string, figure: string | undefined, press: { from: string; figure: string }) =>
     figure !== press.figure && (figure === press.from || (figure !== undefined && figure === pressWrote.get(`${cueId}:${key}`)));
-  /** What the cue holds under a press that counts from these: with an open press before it, what that one found there. */
-  const runFrom = (graphic: string, cueId: string, counts: Readonly<Record<string, string>>): Record<string, string> =>
-    Object.fromEntries(Object.entries(counts).map(([key, figure]) => [key, newestOf(openPresses(graphic, cueId, key))?.from ?? figure]));
+  /** What the cue holds under a press that counts from these: with an open press before it, what that one found there,
+   *  unless another figure was put in the cue since. With none a new run begins, and what a press once wrote is history. */
+  const runFrom = (p: GraphicPage, graphic: string, cueId: string, counts: Readonly<Record<string, string>>): Record<string, string> => {
+    const cue = p.cueById?.(cueId);
+    const now = cue ? p.cueView(cue).values : p.savedValues(cueId);
+    return Object.fromEntries(Object.entries(counts).map(([key, figure]) => {
+      const last = newestOf(openPresses(graphic, cueId, key));
+      if (!last) pressWrote.delete(`${cueId}:${key}`);
+      return [key, last && isBehind(cueId, key, now?.[key], last) ? last.from : figure];
+    }));
+  };
   const newestOf = <T extends { stamp: number }>(presses: readonly T[]) => presses.reduce<T | null>((last, press) => (last && last.stamp > press.stamp ? last : press), null);
   /** The live presses that changed this figure while the cue does not hold it yet: still out, or ended without an answer. */
   const openPresses = (graphic: string, cueId: string, key: string) =>
@@ -2146,7 +2154,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const ofRow = ofItsRow(p, graphic, editingCue.id);
       // The press number the send takes, which it takes at once.
       const stamp = rule.nextStamp();
-      const under = runFrom(graphic, editingCue.id, { [fieldKey]: from });
+      const under = runFrom(p, graphic, editingCue.id, { [fieldKey]: from });
       tells.counted({ cueId: editingCue.id, from: under, figures: { [fieldKey]: next }, stamp });
       let sent: Sent;
       let saved: Promise<unknown> | undefined;
@@ -2780,7 +2788,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const ofRow = sel.airCue ? ofItsRow(p, graphic, sel.airCue.id) : null;
     // The press number the send takes, which it takes at once.
     const counts = Object.fromEntries(Object.keys(adjusted).map((key) => [key, String(valueOf(key) ?? '')]));
-    const from = sel.airCue ? runFrom(graphic, sel.airCue.id, counts) : counts;
+    const from = sel.airCue ? runFrom(p, graphic, sel.airCue.id, counts) : counts;
     const stamp = rule.nextStamp();
     if (sel.airCue) tells.counted({ cueId: sel.airCue.id, from, figures: adjusted, stamp });
     let outcome: Sent;
@@ -2953,7 +2961,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       };
       let done: PressDone = { outcome: 'accepted' };
       if (live && own.length > 0) {
-        const from = runFrom(graphic, cueId, Object.fromEntries(own.map(({ key, set }) => [key, set])));
+        const from = runFrom(p, graphic, cueId, Object.fromEntries(own.map(({ key, set }) => [key, set])));
         tells.counted({ cueId, from, figures: data, stamp });
         const sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data } }]], 'Undo', false, data);
         done = doneOf(sent, graphic);
