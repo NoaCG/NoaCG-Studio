@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { findViolations, moduleScopeNames } from './check-preview-serialization.mjs';
+import { findLoweredSpreads, findViolations, moduleScopeNames } from './check-preview-serialization.mjs';
 
 let dir;
 function fixture(name, lines) {
@@ -123,4 +123,25 @@ test('the resolved table is counted only over files that interpolate a toString(
   ]);
   findViolations([plain, door], stats);
   assert.equal(stats.resolved, 2);
+});
+
+test('object spread and object rest are refused in a function given to serializeHelper, and only there', () => {
+  fixture('helpers.ts', [
+    'export function spread(a) { return { ...a, b: 1 }; }',
+    'export const rest = (a) => { const { b, ...c } = a; return c; };',
+    'export function fine(a, ...more) { return [...a, ...more, Math.max(...a)]; }',
+    'export function notSerialized(a) { return { ...a }; }',
+  ]);
+  const use = (name, ...calls) => fixture(name, ["import { spread, rest as other, fine, notSerialized } from './helpers';", ...calls.map((c) => `const ${c}Tag = \`\${serializeHelper(${c}, '${c}')}\`;`)]);
+  const stats = {};
+  assert.deepEqual(findLoweredSpreads([use('use-fine.ts', 'fine')], stats), []);
+  assert.equal(stats.serialized, 1);
+  const found = findLoweredSpreads([use('use-both.ts', 'spread', 'other')]);
+  assert.deepEqual(found.map((v) => v.line), [1, 2]);
+  assert.match(found[0].file, /helpers\.ts$/);
+});
+
+test('a function given to serializeHelper that cannot be found is refused, not passed unread', () => {
+  const file = fixture('lost.ts', ["const tag = `${serializeHelper(nowhere, 'nowhere')}`;"]);
+  assert.equal(findLoweredSpreads([file]).length, 1);
 });
