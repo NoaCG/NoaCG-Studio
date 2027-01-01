@@ -116,6 +116,19 @@ A page that is open from before this knows no `list` and shows "Reload the page 
 
 A list finds its rows by an index of the table that is made once for each version of it, so a drawing costs under a millisecond, and a show without a list does none of it. With 2,500 rows and four cues a press is painted in under 100 ms, and other buttons keep their speed.
 
+## L10. A Take of two rows asks once
+
+*Update all* asks when its cues hold different rows. So does a press that would leave two graphics of a list with two rows (`src/control/mixedRows.ts`, #5387): "Topic has Harbour, Score has Old Town. Take anyway?" The same press again, or *Take anyway* in the line, does it.
+
+- **What is judged** is what the list would show after the press. A cue that is sent counts with what it would send, typing included. Another cue on air counts with what its graphic was last sent, and the rest with what they hold. Two cues are a mix when each holds rows and they have none in common. One of the two is a cue that the press sends, so a mix that was there before and has nothing to do with the press is not asked about again.
+- **Which row a cue holds** is read from its texts. A number tells no row, so counting never asks. Nor does a name that is no row's, two equal rows, an empty cue or a cue that was never filled. For a two-sided graphic only the list's side counts.
+- **The next district, graphic by graphic, is normal work.** While this page chose the row that the cues hold, what is still on air is left out.
+- **Which presses:** every Take and Re-take, by the button, SPACE, a pin, the dashboard, a folder, the phone page and a hardware panel, and *Update* of one cue, also in the Live dock. Published or not. A Re-take and an *Update* ask only where they would change a text of the list on air. Not in a practice run, and not a press that only goes to Preview.
+- **A yes is for the list** and lasts until its cues hold other rows, or one row everywhere. So cues that are meant to differ ask once, not at every Take.
+- An agent's Take, Re-take or *Update* is refused until a person said yes. The answer names no row, because it is recorded.
+- It comes after *Asks first* and before the question about our sample name.
+- **Limits.** It cannot see a mix inside one cue, nor in cues whose texts are the same in every row. L6 keeps a chosen row whole, which prevents those. Scenes of OBS and the published control page do not ask. After a reload the page no longer knows that it chose the row.
+
 ## Failure cases
 
 | | Case | Test |
@@ -145,3 +158,6 @@ A list finds its rows by an index of the table that is made once for each versio
 | 23 | No record of what a graphic was last sent: an action leaves the fields out | Node |
 | 24 | A choice on one computer and a count, a text or another choice on the other, saved in either order, with every figure at 0 too: one whole row in every cue | Node, configured |
 | 25 | The same in a save that is merged twice, with a typed draft, with a cue removed or taken by a message, and a choice over a minute old | Node |
+| 26 | Two cues of a list hold two rows: a Take by a button, SPACE, a pin, a folder, a panel or the phone page asks once and is sent once; a double click is no answer | Node, browser |
+| 27 | Counting over a chosen row, a corrected name, two equal rows, the next district taken graphic by graphic: no question | Node, browser |
+| 28 | A yes, then another computer changes a row, or one row is chosen and the cues part again: asked again | Node |
