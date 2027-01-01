@@ -387,8 +387,9 @@ const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
 /**
  * THE DRAWN SHAPE BEHIND AN SVG TEXT, or null (#5424). In a drawing the bar is a sibling of the
  * text, painted before it, so no ancestor holds it. It is the last shape before the text in the
- * document whose fill lies behind all of it. A shape with a clip or a mask of its own is passed
- * over, because how much of it shows is not known here.
+ * document whose fill lies behind all of it. A shape with a clip or a mask of its own is no panel,
+ * because how much of it shows is not known here. With one of those, or a shape behind a part of the
+ * text, painted over the panel, the panel counts and its colour does not.
  *
  * Opacity counts up to what the shape and the text have in common: a group that fades both in says
  * nothing about one against the other, as it does not for a panel that holds its text.
@@ -411,30 +412,36 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
     }
   }
   const shapes = Array.from(root.querySelectorAll<SVGGeometryElement>('rect, path, circle, ellipse, polygon'));
+  // A later shape behind a part of the text only: what lies behind the rest is then not behind all of it.
+  let patched = false;
   for (const shape of shapes.reverse()) {
     if (!(shape.compareDocumentPosition(text) & 4) || shape.closest(UNPAINTED)) continue; // 4: the text follows
     const cs = win.getComputedStyle(shape);
     if (cs.fill === 'none' || cs.visibility === 'hidden') continue;
     let alpha = parseFloat(cs.fillOpacity);
+    let shown = true;
     let whole = true;
     for (let n: Element | null = shape; n && !n.contains(text); n = n.parentElement) {
       const s = win.getComputedStyle(n);
       alpha *= parseFloat(s.opacity);
-      if (s.display === 'none' || s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
+      if (s.display === 'none') shown = false;
+      if (s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
     }
-    const matrix = whole ? shape.getScreenCTM() : null;
+    const fill = parseColor(cs.fill);
+    if ((fill ? fill.a : 1) * alpha < 0.5) continue;
+    const matrix = shown ? shape.getScreenCTM() : null;
     if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;
     const local = matrix.inverse();
-    if (!points.every((p) => shape.isPointInFill(p.matrixTransform(local)))) continue;
-    const fill = parseColor(cs.fill);
-    if (!fill) {
-      // A gradient hides the footage as a scrim does; a pattern can be anything.
-      if (alpha < 0.5) continue;
-      if (!cs.fill.startsWith('url(')) return { color: null, shields: true }; // a colour of another space
-      const id = /url\(["']?[^"')]*#([^"')]+)/.exec(cs.fill)?.[1];
-      return { color: null, shields: /gradient$/i.test((id && root.ownerDocument.getElementById(id)?.tagName) || '') };
+    const covered = points.filter((p) => shape.isPointInFill(p.matrixTransform(local))).length;
+    if (!whole || covered < points.length) {
+      patched ||= covered > 0;
+      continue;
     }
-    if (fill.a * alpha >= 0.5) return { color: fill, shields: true };
+    if (fill) return { color: patched ? null : fill, shields: true };
+    // A gradient hides the footage as a scrim does; a pattern can be anything.
+    if (!cs.fill.startsWith('url(')) return { color: null, shields: true }; // a colour of another space
+    const id = /url\(["']?[^"')]*#([^"')]+)/.exec(cs.fill)?.[1];
+    return { color: null, shields: /gradient$/i.test((id && root.ownerDocument.getElementById(id)?.tagName) || '') };
   }
   return null;
 }
