@@ -5928,6 +5928,23 @@ test('unpublished, a card taken again after it cleared itself, or after an Out, 
   };
   const lives = (r) => r.log.filter(([k]) => k === 'writeLive').map((row) => row[2]);
 
+  test('New game, its Undo and an Update pressed before the first is answered: none waits for another\'s time limit (#5362)', async () => {
+    const r = board({ liveCue: { Score: 'a1' } });
+    const going = r.verbs.event(view, NEW_GAME);
+    await settle();
+    const undoing = r.verbs.undoReset();
+    const updating = r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Score', editingIsLive: true }));
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await going;
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(r.sends.length, 2, 'the Update goes at the answer');
+    r.sends[1].answer.resolve({ ...noneLeft });
+    assert.equal((await updating).outcome, 'accepted');
+    for (let i = 0; i < 5; i++) await settle();
+    r.sends[2]?.answer.resolve({ ...noneLeft });
+    await undoing;
+  });
+
   test('Undo after New game sends the scores back and writes them into the cue, once', async () => {
     const r = board();
     assert.equal(r.verbs.undoReset(), null, 'nothing to undo before a reset');

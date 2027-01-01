@@ -5253,7 +5253,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
     phoneWrote.current = phone;
     history.cuePress([{ cueId, values }], () => {
-      setShows(updateShowCueChecked(id, cueId, { values }).shows);
+      const { shows } = updateShowCueChecked(id, cueId, { values });
+      setShows(shows);
+      // Read at once by an Update that waited for this write (graphicVerbs.ts `update`), before the page is drawn.
+      const wrote = shows.find((s) => s.id === id)?.cues?.find((c) => c.id === cueId);
+      if (wrote) cuesRef.current = cuesRef.current.map((c) => (c.id === cueId ? wrote : c));
     });
   };
   /** The choice to order a list by hand, kept with its cue. What is typed is saved before it, so Undo takes

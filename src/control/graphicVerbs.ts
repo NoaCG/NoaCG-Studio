@@ -971,14 +971,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const now = p.savedValues(cueId)?.[key];
     return [...doubts].some((d) => d.graphic === graphic && d.cueId === cueId && d.key === key && key in unreplaced(graphic, { [key]: d.figure }, d.stamp) && (now === d.was || now === pressWrote.get(`${cueId}:${key}`)));
   };
-  /** Per graphic, this page's live presses whose figures are not in the cue yet: what an Update waits for. */
+  /** Per graphic, this page's live presses whose figures are not in the cue yet: what an Update waits for. An Undo
+   *  of a reset is not one of them: it takes a second turn, behind an Update pressed since, so each would wait for the other. */
   const pressesOut = new Map<string, Set<Promise<void>>>();
-  const untilWritten = async <T>(p: GraphicPage, graphic: string, run: (writes: (write: Promise<void>) => void) => Promise<T>): Promise<T> => {
+  const untilWritten = async <T>(p: GraphicPage, graphic: string, run: (writes: (write: Promise<void>) => void) => Promise<T>, holdsUpdate = true): Promise<T> => {
     const undone = p.pressOut?.();
     const all = pressesOut.get(graphic) ?? new Set();
     let settled = () => {};
     const out = new Promise<void>((resolve) => { settled = resolve; });
-    pressesOut.set(graphic, all.add(out));
+    if (holdsUpdate) pressesOut.set(graphic, all.add(out));
     const done = () => {
       all.delete(out);
       settled();
@@ -2846,7 +2847,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return untilWritten(page(), graphic, () => afterPress(graphic, async () => undefined)
       .then(() => (lastReset?.values?.some(({ path }) => path) ? Promise.allSettled([...boundOut].map(({ landed }) => landed)) : undefined))
       .then(() => afterPress(graphic, run))
-      .then(outcomeOf));
+      .then(outcomeOf), false);
   };
   const cuesRead: GraphicVerbs['cuesRead'] = (cues) => {
     corrections.read(cues);
