@@ -880,8 +880,9 @@ test.describe('runtime bench detection fixtures', () => {
     }
     expect(rules(res.tooEarly.errors)).toContain('bench-runtime');
     for (const name of ['afterIt', 'atEnd', 'deferred', 'module', 'moduleSpaced', 'twice', 'inComment', 'waits', 'styled', 'plain']) expect(res[name].errors, name).toEqual([]);
-    // What the preview and the output page cannot run does not pass either (#5328).
-    expect(res.dollar.ok).toBe(res.dollarInPreview.ok);
+    // A dollar sign before a quote reaches the page as written, here and in the preview (#5328).
+    expect(res.dollar.errors).toEqual([]);
+    expect(res.dollarInPreview.ok).toBe(true);
   });
 
   test('the house editability contract is enforced by default and waivable for imports', async ({ page }) => {

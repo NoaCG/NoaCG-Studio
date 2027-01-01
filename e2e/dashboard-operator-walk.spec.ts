@@ -861,7 +861,7 @@ test('a show runs from pages of buttons: each press sends what its button said, 
 
 // ── A GRAPHIC'S OWN CONTROLS AS BUTTONS (docs/work-specs/dashboard-pages/quick-rules.md) ──────────────
 
-test('a graphic\'s own controls run from the dashboard: a score counts off air and on, every press of it, and a choice, an action and Next press as on the card', async ({ page }) => {
+test('a graphic\'s own controls run from the dashboard: a score counts off air and on, every press of it, and a choice, an action and Next press as on the card', async ({ page, context }) => {
   test.setTimeout(150_000);
   page.setDefaultTimeout(15_000);
   const errors = watchErrors(page);
@@ -987,6 +987,36 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   await expect(card.getByTestId('live-to-dashboard')).toHaveCount(0);
   await page.getByTestId('view-dashboard').click();
   await expect(home.locator('b')).toHaveText(String(start + 5));
+
+  // ── The open page is deleted on another screen: a tap meant for it counts nothing on the one that stands there instead ──
+  const other = await context.newPage();
+  await other.goto('/app');
+  const elsewhere = (what: 'copy' | 'delete') => evaluateInPage(other, async (what) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.editDashboardPages(m.loadShows()[0].id, (pages) => (what === 'delete' ? pages.slice(1) : [...pages, { ...pages[0], id: 'two', name: 'Two', groups: pages[0].groups.map((g) => ({ ...g, id: `two-${g.id}`, buttons: g.buttons.map((b) => ({ ...b, id: `two-${b.id}` })) })) }]));
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, what);
+  await elsewhere('copy');
+  await expect(page.getByTestId('dashboard-page')).toContainText('1 of 2');
+  await page.evaluate(() => {
+    new MutationObserver((_, seen) => {
+      const el = document.querySelector('[data-board-button^="two-"][data-testid="dashboard-plus"]');
+      if (!el) return;
+      seen.disconnect();
+      window.setTimeout(() => {
+        el.scrollIntoView({ block: 'nearest' });
+        const { x, y, width, height } = el.getBoundingClientRect();
+        for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+      }, 50);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await elsewhere('delete');
+  await expect(page.getByTestId('dashboard-page')).toContainText('Two');
+  await expect(note).toContainText('just changed on another screen');
+  await page.waitForTimeout(900);
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await plus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 6));
   expect(errors).toEqual([]);
 });
 
@@ -1530,6 +1560,8 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
 
   // ── A finger on a cue, and another on Take: nothing is sent ──
   await turnout.click();
+  // The folder's Out has its line in the log a moment after its button.
+  await pause();
   const rows = await logRows.count();
   await evaluateInPage(page, () => {
     const at = (of: string, type: string, pointerId: number) => {
@@ -1628,6 +1660,7 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   await page.waitForTimeout(900);
   await barTake.click();
   await expect(on('b3-name')).toHaveAttribute('data-look', 'up');
+  await page.waitForTimeout(900);
   await on('b3-name-air').click();
   await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
   // SPACE while a finger is on a button that goes to PREVIEW: nothing airs.

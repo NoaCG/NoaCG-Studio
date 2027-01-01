@@ -551,7 +551,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
       el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       window.setTimeout(() => { for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 })); }, 50);
-    }).observe(at, { childList: true, subtree: true });
+    }).observe(at, { childList: true, attributes: true, subtree: true });
   });
   sent = 0;
   await page.evaluate(async (id) => {

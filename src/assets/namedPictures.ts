@@ -14,7 +14,7 @@ import type { AssetFile } from '../model/types';
 export function namedPicturesTag(id: string, assets: AssetFile[], readable = false): string {
   const map = Object.fromEntries(assets.filter((a) => isDataUrl(a.data)).map((a) => [a.path, a.data as string]));
   if (!Object.keys(map).length) return '';
-  // The tag is put into the page as markup, and by a replacement that gives "$&" a meaning.
+  // The tag is put into the page as markup. "$" is written as an escape so that no replacement reads it as a pattern.
   const json = JSON.stringify(map).replace(/</g, '\\u003c').replace(/\$/g, '\\u0024');
   return `<script id="${id}">
 (function () {

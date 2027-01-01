@@ -254,7 +254,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     // The open page went, and this one stands in its place: the page kept is then still the one before.
     const instead = was.id !== null && was.id !== openId && openId !== kept;
     const turned = [...targets.picks.keys(), ...targets.byButton.keys()].filter((id) => (targets.picks.has(id) ? was.all : was.picks).has(id));
-    for (const id of instead ? [...turned, ...open] : turned) changedAt.current.set(id, performance.now());
+    for (const id of instead ? [...turned, ...[...open].flatMap((id) => [id, halfOf(id, -1), halfOf(id, 1), sendOf(id)])] : turned) changedAt.current.set(id, performance.now());
     if (turned.some((id) => open.has(id))) cancelNow.current();
   }, [targets, page, openId, kept]);
 

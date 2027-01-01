@@ -6145,6 +6145,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     owedTakes: () => sendDebts.current.owedTakes(),
     judgeOut: verbs.judgeOut,
     pressed: verbs.pressed,
+    takenAfter: verbs.takenAfter,
+    unanswered: verbs.markersOut,
     outOf: verbs.outOf,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
