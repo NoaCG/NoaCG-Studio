@@ -7868,6 +7868,17 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
   assert.deepEqual(back(true), [{ ...counted, name: 'Northern' }, 0]);
   assert.deepEqual(back(true, 2), [{ ...counted, name: 'Northern' }, 0], 'the row pressed twice');
   assert.deepEqual(back(false), [{ ...same, name: 'Northern' }, 0], 'the choice itself stands whole');
+  // A row filled in the editor is whole as a chosen one is; an Undo of its Clear, which nobody tells, is no edit.
+  const filled = listRig();
+  counts(filled, '41');
+  filled.verbs.cueTyped('c1', same, true);
+  filled.saved.c1 = { ...same };
+  assert.deepEqual(merged(filled, counted), [same, 0]);
+  const cleared = listRig();
+  counts(cleared, '41');
+  cleared.verbs.cueTyped('c1', { votes: '' });
+  cleared.saved.c1 = { ...NORTH, name: 'Northern' };
+  assert.deepEqual(merged(cleared, counted), [{ ...counted, name: 'Northern' }, 0]);
   const named = listRig();
   hears(named, { t: 'update', data: { name: 'Norths' } });
   named.choose();

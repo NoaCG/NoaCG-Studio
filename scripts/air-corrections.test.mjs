@@ -405,6 +405,10 @@ test('an edit begun before the count was heard is not the newer (#5305)', () => 
   typing.at.now += TYPING_PAUSE_MS + 1;
   typing.type({ f0: '72' });
   assert.equal(typing.over('72', '3'), true, 'typed on with the count in view');
+  const retyped = countRig();
+  retyped.count('5');
+  for (const f0 of ['', '2', '25']) retyped.type({ f0 });
+  assert.equal(retyped.over('25', '5'), true, 'a figure that begins as the old one');
   const paused = countRig();
   paused.count('3');
   paused.type({ f0: '7' });

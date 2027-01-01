@@ -340,13 +340,10 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const list = met.get(field) ?? [];
       const count = list.map((m) => (m.count ? m.value : null)).lastIndexOf(theirs);
       if (count < 0 || count <= lastMet(field, base) || io.now() - list[count].when >= COUNT_PROOF_MS) return null;
-      const heard = heardAt.get(field) ?? 0;
       const made = edits.get(field) ?? [], newest = made[made.length - 1];
-      // Both already have an edit made here after the count: what they put in since is not that count.
-      if (ours !== base && made.some((edit) => edit.began > heard && edit.texts.has(base))) return null;
       // Ours as it was before is an edit only where that is what was typed or chosen last, and no Undo.
       const mine = ours === base ? made.slice(-1).filter((edit) => edit.last === ours) : made.filter((edit) => edit.texts.has(ours));
-      if (mine.some((edit) => edit.began > heard)) return 'ours';
+      if (mine.some((edit) => edit.began > (heardAt.get(field) ?? 0))) return 'ours';
       return ours === base && !(newest && io.now() - newest.when < COUNT_PROOF_MS) ? 'theirs' : null;
     },
     held: (graphic, cueId) => {

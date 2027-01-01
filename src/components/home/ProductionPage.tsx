@@ -5230,8 +5230,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     setTimeout(cancelDraft);
   };
 
-  /** Type into the edited cue (control/cueDraft.ts `edit`). */
-  const editDraft = (patch: CueEdit) => {
+  /** Type into the edited cue (control/cueDraft.ts `edit`), fill it with a row, or take a Clear back. */
+  const editDraft = (patch: CueEdit, by: 'typed' | 'filled' | 'undone' = 'typed') => {
     if (!editingCue) return;
     const cueId = editingCue.id;
     const values = patch.values && withLitName(descriptors, patch.values, {
@@ -5240,7 +5240,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAir: editingIsLive,
       fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
     });
-    if (values && practised === null && canAuthorAccount()) verbs.cueTyped(cueId, values);
+    if (values && by !== 'undone' && practised === null && canAuthorAccount()) verbs.cueTyped(cueId, values, by === 'filled');
     cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
     clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
@@ -6336,7 +6336,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const loadRow = (id: string) => {
     const row = dataRows.find((r) => r.id === id);
     if (!row || !editingCue) return;
-    editDraft({ values: row.values });
+    editDraft({ values: row.values }, 'filled');
     setLastLoaded((m) => ({ ...m, [editingCue.id]: id }));
   };
 
@@ -7429,7 +7429,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
     for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, undone || practised !== null ? undefined : choice); }
-    if (undone) verbs.choiceUndone(choice);
+    if (undone && practised === null) verbs.choiceUndone(choice);
     return true;
   };
   /** Why nothing can be chosen here now, said once. */
