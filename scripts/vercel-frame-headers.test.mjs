@@ -51,8 +51,10 @@ function effectiveHeaders(url, userAgent = '') {
   const setTwice = [];
   for (const route of headerRoutes()) {
     if (!new RegExp(route.src).test(pathname)) continue;
-    assert.ok(!route.missing && (route.has ?? []).every(({ type, key }) => type === 'header' && key === 'user-agent'), 'a condition this test cannot judge');
-    if (!(route.has ?? []).every(({ value }) => new RegExp(`^${value}$`).test(userAgent))) continue;
+    const { has = [], missing = [] } = route;
+    assert.ok([...has, ...missing].every(({ type, key }) => type === 'header' && key === 'user-agent'), 'a condition this test cannot judge');
+    const says = ({ value }) => new RegExp(`^${value}$`).test(userAgent);
+    if (!has.every(says) || missing.some(says)) continue;
     for (const [key, value] of Object.entries(route.headers)) {
       const name = key.toLowerCase();
       if (name in headers) setTwice.push(name);
@@ -134,7 +136,7 @@ for (const url of OTHER_URLS) {
 
 // Safari keeps a page it left for the Back button, with its unfinished saves, and they then hold the
 // library's database until Safari is quit (#5377). WebKit keeps no https page that says no-store.
-// Chromium and Firefox drop such saves themselves, and keep the page that opens without a network.
+// /bridge stores it too, and only ever opens in the command line tool's own Chromium. Chromium and Firefox drop such saves themselves, and keep the page that opens without a network.
 const KIT = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
 const CHROMIUM = 'AppleWebKit/537.36 (KHTML, like Gecko)';
 const WEBKIT = {
@@ -152,8 +154,8 @@ const OTHERS = {
   'no name': '',
 };
 
-test('only WebKit is told not to keep the pages that store the library', () => {
-  for (const url of ['/app', '/app?diag=1', '/bridge']) {
+test('only WebKit is told not to keep the page that stores the library', () => {
+  for (const url of ['/app', '/app?diag=1']) {
     for (const [name, agent] of Object.entries(WEBKIT)) {
       const { headers, setTwice } = effectiveHeaders(url, agent);
       assert.equal(headers['cache-control'], 'no-store', `${url} in ${name}`);
@@ -164,7 +166,7 @@ test('only WebKit is told not to keep the pages that store the library', () => {
 });
 
 test('no other page changes for Safari', () => {
-  for (const url of [...OUTPUT_URLS, ...OTHER_URLS.filter((url) => !['/app', '/bridge'].includes(url))]) {
+  for (const url of [...OUTPUT_URLS, ...OTHER_URLS.filter((url) => url !== '/app')]) {
     assert.deepEqual(effectiveHeaders(url, WEBKIT.Safari), effectiveHeaders(url), url);
   }
 });

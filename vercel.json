@@ -85,8 +85,9 @@
       ]
     },
     {
-      "source": "/(app|bridge)",
-      "has": [{ "type": "header", "key": "user-agent", "value": ".*AppleWebKit/(?!537\\.36).*" }],
+      "source": "/app",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*AppleWebKit/.*" }],
+      "missing": [{ "type": "header", "key": "user-agent", "value": ".*AppleWebKit/537\\.36.*" }],
       "headers": [
         { "key": "Cache-Control", "value": "no-store" }
       ]
