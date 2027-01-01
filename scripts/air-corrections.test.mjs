@@ -480,6 +480,13 @@ test('a text that is the common one is an edit too where it was typed or chosen 
   r.at.now += COUNT_PROOF_MS;
   r.count('7');
   assert.equal(r.stands('2', '7'), 'theirs', 'chosen long ago');
+  const retyped = countRig();
+  retyped.count('5');
+  retyped.type({ f0: '72' });
+  retyped.choose('71');
+  retyped.corrections.unchosen('c1', { f0: '71' });
+  assert.equal(retyped.over('72', '5'), true, 'the edit before the choice taken back stands');
+  assert.equal(retyped.over('71', '5'), false);
   const undone = countRig();
   undone.count('5');
   for (const f0 of ['2', '25']) undone.type({ f0 });

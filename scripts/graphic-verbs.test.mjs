@@ -7744,7 +7744,7 @@ test('a point never goes to another cue: a Take with no answer, a deleted cue, a
 
 // ── A list of the dashboard (docs/work-specs/dashboard-pages/list-rules.md) ─────────────────────────
 
-const { stagedFields: stagedOfList } = await import('../src/control/listButton.ts');
+const { choiceBack, stagedFields: stagedOfList } = await import('../src/control/listButton.ts');
 const district = (id, name, votes) => ({ id, values: { name, votes } });
 const DISTRICTS = { id: 't', name: 'Districts', kind: 'generic', columns: [{ key: 'name', label: 'Name' }, { key: 'votes', label: 'Votes' }], rows: [district('a', 'North', '40'), district('b', 'South', '90')] };
 const NORTH = { name: 'North', votes: '40' };
@@ -7765,7 +7765,7 @@ function listRig({ holds = [NORTH, NORTH], airs = { Strap: NORTH, Board: NORTH }
   const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values, same: ['name', 'votes'].filter((key) => !(key in values)) }));
   const sentData = (i) => r.sends[i].batches.flat().map((item) => [item.graphic, item.msg.t, item.msg.data]);
   const on = (graphic) => { const cue = now(graphic === 'Strap' ? 'c1' : 'c2'); return sel({ selectedGraphic: graphic, selectedLayerLive: true, airCue: cue, editingCue: cue, editingIsLive: true }); };
-  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, Object.keys(values), values); } };
+  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, values); } };
   return { ...r, cues, asked, sentData, on, choose };
 }
 
@@ -7839,7 +7839,7 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
     'chosen first': (x) => { x.choose(); counts(x, '41'); },
     'put back': (x) => { counts(x, '41'); x.choose(); counts(x, '41'); },
     'a row\'s fields in one update': (x) => { hears(x, { t: 'update', data: { name: 'North', votes: '41' } }); x.choose(); },
-    'an Undo': (x) => { counts(x, '41'); x.saved.c1 = { ...SOUTH }; x.verbs.cueChosen('c1', ['name', 'votes']); },
+    'an Undo': (x) => { counts(x, '41'); x.saved.c1 = { ...SOUTH }; x.verbs.cueChosen('c1', SOUTH, true); },
     'this page\'s own command': (x) => { x.sentHere = true; counts(x, '41'); x.choose(); },
   };
   for (const [what, steps] of Object.entries(older)) {
@@ -7849,6 +7849,24 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
     steps(x);
     assert.deepEqual(merged(x, counted), [counted, 1], what);
   }
+  // A choice taken back is no edit, also of the figure that the row had the same and the Undo did not write.
+  const same = { ...SOUTH, votes: NORTH.votes };
+  const back = (undo) => {
+    const x = listRig();
+    counts(x, '41');
+    x.choose(same);
+    if (undo) {
+      const put = choiceBack({ was: new Map([['c1', NORTH]]), wrote: new Map([['c1', same]]), aired: new Map() }, [{ id: 'c1', values: x.saved.c1, figures: new Set(['votes']) }]).get('c1');
+      assert.deepEqual(put, { name: NORTH.name });
+      x.saved.c1 = { ...x.saved.c1, ...put };
+      x.verbs.cueChosen('c1', put, true);
+      x.verbs.choiceUndone('c1', same);
+    }
+    x.saved.c1 = { ...x.saved.c1, name: 'Northern' };
+    return merged(x, counted);
+  };
+  assert.deepEqual(back(true), [{ ...counted, name: 'Northern' }, 0]);
+  assert.deepEqual(back(false), [{ ...same, name: 'Northern' }, 0], 'the choice itself stands whole');
   const named = listRig();
   hears(named, { t: 'update', data: { name: 'Norths' } });
   named.choose();
@@ -8096,7 +8114,7 @@ test('a row chosen ends another page’s figure that was still held for the cue'
   for (const chosen of [true, false]) {
     const r = correctedRig();
     r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
-    if (chosen) r.verbs.cueChosen('c1', ['f0']);
+    if (chosen) r.verbs.cueChosen('c1', { f0: 'South' });
     r.draft.c1 = { f0: 'South' };
     const updating = r.update();
     await settle();

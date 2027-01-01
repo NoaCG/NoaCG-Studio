@@ -7413,7 +7413,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const stateOfList = (b: DashboardButton) => listState(...listFacts(b), airKnown.current, listChoices.get(b.id));
   /** The same values into every cue of a list, in one write, drawn before anything else can be pressed. */
-  const fillCues = (values: ReadonlyMap<string, Record<string, string>>, undone = false): boolean => {
+  const fillCues = (values: ReadonlyMap<string, Record<string, string>>, undone?: Choice): boolean => {
     let error: string | null = null;
     flushSync(() => {
       if (practised !== null) return values.forEach((own, cueId) => practice.pressed(cueId, own));
@@ -7426,7 +7426,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       }, true);
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
-    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, Object.keys(own), undone ? undefined : own); }
+    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, !!undone); }
+    undone?.wrote.forEach((wrote, cueId) => verbs.choiceUndone(cueId, wrote));
     return true;
   };
   /** Why nothing can be chosen here now, said once. */
@@ -7461,7 +7462,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const choice = listChoices.get(b.id), back = choiceBack(choice, listNow.current(b)[1]);
     if (!choice || !back) return;
     listChoices.delete(b.id);
-    if (!fillCues(back, true)) listChoices.set(b.id, choice);
+    if (!fillCues(back, choice)) listChoices.set(b.id, choice);
   };
   /** A press of a list's Update. Where the page cannot be sure, the first one only asks (L4). */
   const updateList = async (b: DashboardButton): Promise<PressDone> => {

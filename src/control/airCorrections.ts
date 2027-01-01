@@ -75,6 +75,8 @@ export interface AirCorrections {
   edited: (cueId: string, keys: readonly string[]) => void;
   /** Values chosen for a cue on this page, now in it. */
   chosen: (cueId: string, values: Values) => void;
+  /** That choice was taken back: it is no edit any more, also of a field that it left as it was. */
+  unchosen: (cueId: string, values: Values) => void;
   /** Which text of a cue's field stands where `theirs`, a saved value that replaced `base`, is a count of
    *  another page that this page heard, after `base`. 'ours': it was typed or chosen here after that count,
    *  and nothing of another page was heard for the field since. 'theirs': nobody edited the field here
@@ -308,6 +310,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     },
     chosen: (cueId, values) => {
       for (const [key, text] of Object.entries(values)) editBegins(at(cueId, key), text, false);
+    },
+    unchosen: (cueId, values) => {
+      for (const [key, text] of Object.entries(values)) {
+        const list = edits.get(at(cueId, key)) ?? [];
+        const made = list.map((edit) => (edit.open ? null : edit.last)).lastIndexOf(text);
+        if (made >= 0) list.splice(made, 1);
+      }
     },
     read: (cues = []) => {
       for (const { id, values } of cues) {
