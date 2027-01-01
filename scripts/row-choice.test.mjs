@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { createChoiceNotice, OWN_EDIT_MS } = await import('../src/control/choiceNotice.ts');
-const { rowChosen, rowsChosen, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
+const { rowChosen, rowsRead, rowsChosen, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
 const { cueFieldsKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2027-01-01T12:00:00.000Z';
@@ -315,6 +315,25 @@ test('a choice that somebody answered is over; one of several in a row counts fr
   assert.equal(line(merge(castle, mine, counted).doc), line(put(mine, 'score', { f2: '3' })));
   now(show(ZERO, 1), base);
   now(castle, show(ZERO, 1));
+  assert.equal(line(merge(base, castle, put(base, 'score', { f2: '3' })).doc), line(castle));
+});
+
+test('a choice taken back is over, and a count between two choices breaks nothing', () => {
+  for (const rows of [ZERO, PARTIES]) {
+    const base = show(rows, 0), chose = show(rows, 1);
+    now(chose, base);
+    for (const s of [base, chose, base]) rowsRead(s);
+    const mine = put(base, 'topic', { f0: 'Old Town K' }), counted = put(base, 'score', { f2: '3' });
+    const { doc, lost } = merge(base, mine, counted);
+    assert.deepEqual([line(doc), lost], [line(put(mine, 'score', { f2: '3' })), []]);
+  }
+  const none = { dashboardPages: undefined };
+  const base = show(ZERO, 0, none), castle = show(ZERO, [0, 2, 0], none), counted = show(ZERO, [0, 1, 0], none);
+  now(counted, base);
+  rowsRead(counted);
+  const plus = put(counted, 'score', { f2: '1' });
+  rowsRead(plus);
+  now(castle, plus);
   assert.equal(line(merge(base, castle, put(base, 'score', { f2: '3' })).doc), line(castle));
 });
 

@@ -449,7 +449,7 @@ import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
 import SampleNameQuestion, { PressQuestion } from './SampleNameQuestion';
 import { createChoiceNotice } from '../../control/choiceNotice';
-import { rowChosen } from '../../model/rowChoice';
+import { rowChosen, rowsRead } from '../../model/rowChoice';
 import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, type SampleAsk, type SampleGateIo, type SampleTarget } from '../../control/sampleName';
 import { removalCues } from '../../control/removalAir';
 import { partOut } from '../../control/removalRun';
@@ -4452,6 +4452,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [choiceNotice] = useState(createChoiceNotice);
   useEffect(() => {
     if (!show) return;
+    rowsRead(show);
     const air = session.air.get();
     const gone = choiceNotice.read(show, (cueId, field) => {
       const graphic = Object.keys(air.liveCue).find((g) => air.liveCue[g] === cueId);

@@ -108,6 +108,10 @@ function harness(extra = {}, carried = undefined) {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, score } } : c) }]);
     return shows;
   });
+  const setValues = (id, values) => () => {
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, ...values } } : c) }]);
+    return { shows, error: null };
+  };
   /** A checked save that keeps the cue's other values, as the page's does. */
   const setLabel = (id, label) => () => {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label } : c) }]);
@@ -117,7 +121,7 @@ function harness(extra = {}, carried = undefined) {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label, values: { ...c.values, score } } : c) }]);
     return { shows, error: null };
   };
-  return { hook, cue, goal, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
+  return { hook, cue, goal, setValues, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
     pause: () => events['noacg-account-authoring'](), dataChanged: () => events['spx-data-changed'](), reads, notes, cancelled, rebases, recovery,
     remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
     elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
@@ -730,4 +734,11 @@ test('typing goes with a row that somebody else chose, also where the cue looks 
     await load.hook.settle();
     assert.equal(load.cue('score').values.score, theirs === 'a note' ? '5' : 'x', theirs);
   }
+  // A hidden page saves a row loaded here at once; typing goes on over it.
+  const hidden = harness(extra, () => false);
+  hidden.hook.beginGroup('topic:f0', hidden.cue('topic'));
+  await hidden.hook.settle();
+  await hidden.hook.retainDraft('topic', hidden.setValues('topic', { f0: 'Harbour' }));
+  assert.equal(await hidden.hook.writeDraft('topic', hidden.setValues('topic', { f0: 'Harbour 1' })), true);
+  assert.deepEqual([hidden.cue('topic').values.f0, hidden.cancelled.length], ['Harbour 1', 0]);
 });

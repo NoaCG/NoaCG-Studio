@@ -21,14 +21,28 @@ export const CHOICE_STANDS_MS = 60_000;
 type Values = Readonly<Record<string, string>>;
 /** What this page put into a cue when it chose a row, and what the cue held before, back to the first of several
  *  choices in a row: a save can carry the last of them. */
-interface Made { at: number; values: Values; before: readonly Values[] }
+interface Made { at: number; values: Values; before: readonly Values[]; seen?: boolean }
 const made = new Map<string, Made>();
+/** Whether a cue shows `one` in a field that it and `other` tell apart. */
+const shows = (now: Values, one: Values, other: Values, fields: Values) => Object.keys(fields).some((f) => (one[f] ?? '') !== (other[f] ?? '') && (now[f] ?? '') === (one[f] ?? ''));
 /** A row was chosen on this page, or the choice undone. `before`: the cues as they were. */
 export function rowChosen(showId: string, cues: Iterable<readonly [cueId: string, values: Values]>, before: Show['cues'], at = Date.now()): void {
   for (const [id, values] of cues) {
     const key = `${showId}:${id}`, last = made.get(key), held = before?.find((c) => c.id === id)?.values ?? {};
-    const follows = !!last && at - last.at <= CHOICE_STANDS_MS && Object.keys(last.values).every((f) => last.values[f] === held[f]);
+    const follows = !!last && at - last.at <= CHOICE_STANDS_MS && shows(held, last.values, last.before[last.before.length - 1], last.values);
     made.set(key, { at, values, before: [...(follows ? last.before : []), held] });
+  }
+}
+
+/** The production as this page has it now. A choice whose cue went back to the row before is over: an edit made
+ *  after that is no part of it. */
+export function rowsRead(show: Show): void {
+  if (made.size === 0) return;
+  for (const cue of show.cues ?? []) {
+    const key = `${show.id}:${cue.id}`, put = made.get(key);
+    if (!put) continue;
+    if (put.before.some((was) => shows(cue.values, put.values, was, put.values))) put.seen = true;
+    else if (put.seen && put.before.some((was) => shows(cue.values, was, put.values, put.values))) made.delete(key);
   }
 }
 

@@ -561,11 +561,13 @@ export function useRundownHistory(
     const { result, receipts } = captureDurableWrites(key, () => write(before, {
       committedPredecessor: predecessor?.committedText, expectedPredecessor: predecessor?.commit?.revision, commit,
     }));
-    const text = cueTextKey(result.shows.find(show => show.id === current.id && show.teamId === current.teamId) ?? {}, cueId);
+    const stored = result.shows.find(show => show.id === current.id && show.teamId === current.teamId);
+    const text = cueTextKey(stored ?? {}, cueId);
     const receipt = text === null ? undefined : draftReceipt(receipts, current, cueId, text);
     if (result.error || result.refused || text === null || !receipt) return false;
     const staged = stagedCue(text, receipt, current, cueId, commit);
     draft.staged = staged;
+    ownWrite(draft, { cues: current.cues ?? [] }, { cues: stored?.cues ?? [] });
     const settled = Promise.all(receipts.map(commitDurableReceipt)).then(errors => {
       const cue = libraryInUse() === account && !errors.some(Boolean) ? committedCue(receipt, current, cueId) : undefined;
       const actual = cue ? cueFieldsKey(cue) : null;

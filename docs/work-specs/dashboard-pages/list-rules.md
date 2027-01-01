@@ -90,7 +90,12 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - Nothing is saved for this: a choice is known by the cues going from one row of the table to another. *Undo* is one, the same row chosen again is none, and *Load row* is one for its cue.
 - The saved version stands for the whole row, and this side's choice goes back in every cue, when both chose different rows, when the choice is over a minute old or this page did not make it, when a cue of it can only be taken whole from the saved version, and when a save without an answer meets another person's version.
 - Where nobody chose a row, both changing one cue at the same moment goes as with every cue edit: the whole text of the earlier save stands. A point that this computer had already heard on air before an edit was made is no such moment: the edit stands (#5305).
-- **Limits.** A choice can't be told from counting where no cue of the list shows a text that tells the rows apart, nor in a single cue whose name was changed by hand before the save, nor another computer's first choice, over cues that held no clear row, with a count on it before the save. Rows with equal texts are one row. A name put back to the table's, with just the table's figures beside it, looks like a choice. Another computer's choice in one list also takes the first count in a figure-only cue of a second list that shares a cue with it, where the figure was the chosen row's already (0 and 0).
+- **Limits.**
+  - A choice can't be told from counting where no cue of the list shows a text that tells the rows apart.
+  - Nor can another computer's choice with a name put right by hand on top before the save, in a single cue or where the other cues look the same in every row, and its first choice, over cues that held no clear row, with a count on top.
+  - Rows with equal texts are one row.
+  - A name put back to the table's, with just the table's figures beside it, looks like a choice.
+  - Another computer's choice in one list also takes the first count in a figure-only cue of a second list that shares a cue with it, where the figure was the chosen row's already (0 and 0).
 - Both press *Update all*: the same values twice. Nothing moves the second time.
 - If one updates while the other chooses, the one that updates sends what its page showed.
 
