@@ -387,12 +387,42 @@ const FAINTEST = 0.05;
 /** What an SVG keeps for use elsewhere and never paints where it stands. */
 const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
 
+/** What a `url(#id)` in a style points at, in the same drawing. */
+function referenced(value: string, root: Element): Element | null {
+  const id = /url\(["']?[^"')]*#([^"')]+)/.exec(value)?.[1];
+  return id ? root.ownerDocument.getElementById(id) : null;
+}
+
+/** The opacity of a gradient's most opaque stop. The stops can stand in a gradient it refers to. */
+function strongestStop(gradient: SVGGradientElement, win: Window): number {
+  let from: Element | null = gradient;
+  for (let i = 0; from && !from.querySelector('stop') && i < 8; i += 1) {
+    from = referenced(`url(${(from as SVGGradientElement).href?.baseVal ?? ''})`, gradient);
+  }
+  return Math.max(0, ...Array.from(from?.querySelectorAll('stop') ?? []).map((stop) => {
+    const cs = win.getComputedStyle(stop);
+    return (parseColor(cs.stopColor)?.a ?? 1) * parseFloat(cs.stopOpacity);
+  }));
+}
+
+/** Does a filter leave the shape itself as it was painted? A shadow does, the usual filter of a bar. */
+function keepsPaint(filter: string, root: Element): boolean {
+  if (!filter || filter === 'none' || /^drop-shadow\((?:[^()]|\([^()]*\))*\)$/.test(filter)) return true;
+  // Drawing programs write a shadow out in steps, and put the shape over it in the last one.
+  const last = /^url\([^)]*\)$/.test(filter) ? referenced(filter, root)?.lastElementChild : null;
+  const top = last?.localName === 'feMerge' ? last.lastElementChild : last;
+  if (!top || (last?.getAttribute('mode') ?? 'normal') !== 'normal' || (last?.getAttribute('operator') ?? 'over') !== 'over') return false;
+  const input = top.getAttribute('in') ?? (top.previousElementSibling || top !== last ? '' : 'SourceGraphic');
+  return input === 'SourceGraphic' && /^fe(?:Blend|Composite|MergeNode|DropShadow)$/.test(top.localName);
+}
+
 /**
  * THE DRAWN SHAPE BEHIND AN SVG TEXT, or null (#5424). In a drawing the bar is a sibling of the
  * text, painted before it, so no ancestor holds it. It is the last shape before the text in the
- * document whose fill lies behind all of it. A shape with a clip or a mask of its own is no panel,
- * because how much of it shows is not known here, and neither is a picture, a pattern or a `use`,
- * which can be see-through anywhere. With one of those, a faint shape, a line or a shape behind a part
+ * document whose fill lies behind all of it. A shape with a clip, a mask, a blend or a filter of its
+ * own (a shadow apart) is no panel, because what of it shows is not known here, and neither is a
+ * picture, a pattern or a `use`, which can be see-through anywhere. With one of those, a faint shape,
+ * a line or a shape behind a part
  * of the text painted over the panel, the panel counts and its colour does not.
  *
  * Opacity counts up to what the shape and the text have in common: a group that fades both in says
@@ -432,6 +462,7 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
       opacity *= parseFloat(s.opacity);
       if (s.display === 'none') shown = false;
       if (s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
+      if (s.mixBlendMode !== 'normal' || !keepsPaint(s.filter, root)) whole = false;
     }
     const matrix = shown ? shape.getScreenCTM() : null;
     if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;
@@ -444,11 +475,12 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
       continue;
     }
     const fill = parseColor(cs.fill);
-    const alpha = cs.fill === 'none' ? 0 : (fill ? fill.a : 1) * parseFloat(cs.fillOpacity) * opacity;
+    const server = cs.fill.startsWith('url(') ? referenced(cs.fill, root) : null;
+    // A gradient hides the footage as a scrim does, where it is strong enough; a pattern can be anything.
+    const solid = !cs.fill.startsWith('url(') || /gradient$/i.test(server?.localName ?? '');
+    const own = server && solid ? strongestStop(server as SVGGradientElement, win) : (fill?.a ?? 1);
+    const alpha = cs.fill === 'none' ? 0 : own * parseFloat(cs.fillOpacity) * opacity;
     const covered = alpha >= FAINTEST ? here.filter((p) => drawn.isPointInFill(p)).length : 0;
-    const id = /url\(["']?[^"')]*#([^"')]+)/.exec(cs.fill)?.[1];
-    // A gradient hides the footage as a scrim does; a pattern can be anything.
-    const solid = !cs.fill.startsWith('url(') || /gradient$/i.test((id && root.ownerDocument.getElementById(id)?.tagName) || '');
     const line = parseColor(cs.stroke);
     const lined = cs.stroke !== 'none' && (line ? line.a : 1) * parseFloat(cs.strokeOpacity) * opacity >= FAINTEST;
     patched ||= lined && here.some((p) => drawn.isPointInStroke(p));
