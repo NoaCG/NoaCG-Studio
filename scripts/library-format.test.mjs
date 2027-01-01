@@ -1404,6 +1404,25 @@ test('a library that moves from localStorage into the database takes its sync no
   assert.ok(data.has(`${SHOWS}@two`));
 });
 
+test('a move that outlasts the start leaves the page on the reserve, and the database a library with the notes it had then', async () => {
+  data.clear();
+  settings.set(SHOWS, JSON.stringify([{ id: 'a', name: 'A', graphics: [] }]));
+  settings.set(RESERVE, 'then');
+  const slow = (_stores, mode) => {
+    if (mode === 'readwrite') waiting.push(() => new Promise((resolve) => setTimeout(resolve, 4500)));
+    return transaction();
+  };
+  const open = () => { const request = { result: { objectStoreNames: { contains: () => true }, close() {}, transaction: slow } }; setImmediate(() => request.onsuccess()); return request; };
+  const page = await opening(open, () => tab());
+  assert.equal(page.store.onReserveCopy(), true);
+  settings.set(RESERVE, 'later');
+  page.edit('a', to('Edited on the reserve'));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.deepEqual([settings.get(NOTES), settings.get(RESERVE)], ['then', 'later']);
+  assert.deepEqual(await stored(), { a: 'A' });
+  assert.equal(JSON.parse(settings.get(SHOWS))[0].name, 'Edited on the reserve');
+});
+
 test('notes that find no room before the library moves are written once it has', async () => {
   data.clear();
   settings.set(SHOWS, '[]');

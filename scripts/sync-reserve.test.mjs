@@ -28,7 +28,7 @@ function browser(account = 'me', storage = new Map()) {
   const b = { storage, library: new Map(), reserve: new Map(), cloud: new Map(), room: true, offline: false, refusePulls: false };
   const localStorage = {
     getItem: (k) => storage.get(k) ?? null, removeItem: (k) => storage.delete(k), key: (i) => [...storage.keys()][i] ?? null, get length() { return storage.size; },
-    setItem: (k, v) => { if (b.full) throw new Error('QuotaExceededError'); storage.set(k, v); },
+    setItem: (k, v) => storage.set(k, v),
   };
   const load = (code, given = {}) => {
     const exports = {};
@@ -186,10 +186,10 @@ for (const room of [true, false]) {
   });
 }
 
-test('an edit is kept though another device saved the record after the older build wrote over the notes', async () => {
+for (const room of [true, false]) test(`an edit is kept though another device saved the record after the older build wrote over the notes, ${room ? 'with' : 'without'} room`, async () => {
   const b = await inStep([await rec('graphic', 'a', 'Old')], { older: true });
   b.library.set('a', await rec('graphic', 'a', 'Edit here'));
-  b.room = false;
+  b.room = room;
   await b.pass({ reserve: true, older: true });
   b.cloud.set('a', await rec('graphic', 'a', 'Edit there'));
   await b.pass();
@@ -207,14 +207,16 @@ test('a save an older build sent from the reserve copy is not written over by a 
   assert.deepEqual(names(b.library).filter((name) => !name.includes('B')), ['Edit in the library (conflicted copy)', 'Saved on the reserve']);
 });
 
-test('doubted notes bring no deleted record back, and ask an unsent delete again', async () => {
-  const b = await inStep([await rec('graphic', 'a', 'Deleted there'), await rec('graphic', 'b', 'Deleted here')], { older: true });
+test('doubted notes bring no deleted record back, keep an unsent edit of one, and ask an unsent delete again', async () => {
+  const b = await inStep([await rec('graphic', 'a', 'Deleted there'), await rec('graphic', 'b', 'Deleted here'), await rec('graphic', 'c', 'Old')], { older: true });
+  b.library.set('c', await rec('graphic', 'c', 'Edit here'));
   b.library.set('b', await rec('graphic', 'b', 'Deleted here', { deleted: true }));
   b.room = false;
   await b.pass({ reserve: true, older: true });
   b.cloud.set('a', await rec('graphic', 'a', 'Deleted there', { deleted: true }));
+  b.cloud.set('c', await rec('graphic', 'c', 'Old', { deleted: true }));
   await b.pass();
-  assert.deepEqual(names(b.library), ['Deleted here']);
+  assert.deepEqual(names(b.library), ['Deleted here', 'Edit here (conflicted copy)']);
 });
 
 test('doubted notes whose pull is refused again make no second copy', async () => {
@@ -235,6 +237,19 @@ test('an older build\'s notes that lost nothing are believed: no copies', async 
   b.cloud.set('b', await rec('graphic', 'b', 'Edit there'));
   await b.pass();
   assert.deepEqual([names(b.library), names(b.cloud)], [['Edit here', 'Edit there'], ['Edit here', 'Edit there']]);
+});
+
+test('one pull an older build truly owes makes no copies of what only another device changed', async () => {
+  const records = [];
+  for (const id of 'abcdef') records.push(await rec('graphic', id, `Old ${id}`));
+  const b = await inStep(records, { older: true });
+  b.cloud.set('a', await rec('graphic', 'a', 'There a'));
+  b.refusePulls = true;
+  await b.pass({ older: true });
+  b.refusePulls = false;
+  for (const id of 'bcdef') b.cloud.set(id, await rec('graphic', id, `There ${id}`));
+  await b.pass();
+  assert.deepEqual(names(b.library).filter((name) => !name.startsWith('There')), ['Old a (conflicted copy)']);
 });
 
 test('a browser whose database never opens goes on with the notes it had, unsent edits and owed pulls included', async () => {

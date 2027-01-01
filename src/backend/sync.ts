@@ -69,7 +69,8 @@
 // by what the shared one says, which an always-failing browser wrote for that copy. The working draft
 // stays out of it: the account's may not fit, and the next one made there would replace it in the cloud.
 // A META WITHOUT A VERSION MAY HAVE LOST ITS DEBTS THAT WAY. Where it shows it (`damaged`), every record that
-// differs is read as changed on both sides, once: a copy too many, never a lost edit.
+// differs is read as changed on both sides, once: a copy too many, never a lost edit. Only one whose
+// version here is the one the meta names in the cloud was surely sent, and needs no copy.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -264,8 +265,8 @@ export function reconcile(
     // A local version the last pass did not get into the cloud may predate the bookmark, and so
     // may the cloud's change: the version that pass left in the cloud is the baseline instead.
     const cloudBaseline = pending?.local?.get(key);
-    // A delete made here is asked again rather than kept as a copy, and one made elsewhere later stands.
-    const doubted = (pending?.doubted === 'all' || pending?.doubted?.has(key) === true) && !l.deleted && !(r.deleted && r.updatedAt > l.updatedAt);
+    // A delete made here is asked again rather than kept as a copy.
+    const doubted = (pending?.doubted === 'all' || pending?.doubted?.has(key) === true) && !l.deleted && l.updatedAt !== pending.cloud?.get(key);
     const localChanged = doubted || l.updatedAt > since || pending?.push?.has(key) === true || cloudBaseline !== undefined;
     const owedPull = pending?.pull?.has(key) === true;
     // Every other record is read against the cloud version the last pass left (`cloud`, header).
@@ -406,7 +407,7 @@ export async function runSync(
       meta = shared;
       doubted = new Set([...meta.pendingPush, ...meta.pendingConflict, ...meta.pendingPull, ...Object.keys(meta.pendingLocal)]);
     }
-  } else if (!onReserveCopy() && damaged(meta, localRecs, remoteRecs)) doubted = 'all';
+  } else if (!onReserveCopy() && damaged(meta, localRecs)) doubted = 'all';
   const arriving = !arrived(meta);
   // Read after the listing: a version it shows was noted before it was pushed.
   const sent = sentVersions();
@@ -1013,15 +1014,14 @@ function dropOldSent(): void {
 
 /** Has a pass over the reserve copy, in an older build, written this meta (header)? It owes pulls then,
  *  or names as left in the cloud a version this library does not hold and owes nothing about. */
-function damaged(meta: SyncMeta, local: StoredRecord[], remote: StoredRecord[]): boolean {
+function damaged(meta: SyncMeta, local: StoredRecord[]): boolean {
   if (meta.version !== 1) return false;
   if (meta.pendingPull.length > 0) return true;
-  const inCloud = new Map(remote.map((r) => [recordKey(r), r.updatedAt]));
   const owed = new Set([...meta.pendingPush, ...meta.pendingConflict, ...Object.keys(meta.pendingLocal)]);
   return local.some((l) => {
     const key = recordKey(l), left = meta.cloud[key];
     return !isSingleton(l.kind) && !l.deleted && l.updatedAt <= meta.lastSyncedAt && left !== undefined
-      && left === inCloud.get(key) && left !== l.updatedAt && !owed.has(key);
+      && left !== l.updatedAt && !owed.has(key);
   });
 }
 
