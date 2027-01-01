@@ -1426,6 +1426,95 @@ test('pictures upload straight into the rundown: one cue each, one layer, and th
   await expect.poll(poolCount).toBe(0);
 });
 
+test('a logo ticked to stay on is still up when photos are taken after it, and unticked it is replaced again (#5423)', async ({ page }) => {
+  await page.goto('/app#/home/productions');
+  await page.getByTestId('new-production-name').fill('Logo Show');
+  await page.getByTestId('new-production').click();
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await page.getByTestId('add-pictures-input').setInputFiles(['Logo.png', 'Photo A.png', 'Photo B.png'].map(pictureFile));
+  await expect(rows).toHaveCount(3);
+  const take = async (i: number) => {
+    await rows.nth(i).getByTestId('select-cue').click();
+    await page.getByTestId('verb-take').click();
+  };
+  const live = async (...expected: string[]) => {
+    await expect(page.getByTestId('cue-list').locator('.pd-cue.up-here')).toHaveCount(expected.length);
+    for (const name of expected) await expect(page.getByTestId('cue-list').locator('.pd-cue.up-here', { hasText: name })).toHaveCount(1);
+  };
+
+  // As it is without the tick: a photo takes the logo off.
+  await take(0);
+  await take(1);
+  await live('Photo A');
+
+  const tick = page.getByTestId('cue-stays-on');
+  // On air the tick is refused in words, and nothing changes.
+  await tick.click();
+  await expect(page.getByTestId('rundown-note')).toContainText('off air');
+  await expect(tick).not.toBeChecked();
+
+  // A picture chosen just before the tick goes along with it.
+  await rows.nth(0).getByTestId('select-cue').click();
+  const picture = page.getByTestId('cue-editor').getByRole('combobox').first();
+  await picture.selectOption('images/photo-b.png');
+  await tick.click();
+  await expect(tick).toBeChecked();
+  await expect(picture).toHaveValue('images/photo-b.png');
+  await expect(picture.locator('option[value="images/photo-a.png"]')).toHaveCount(0);
+  await take(0);
+  await live('Logo', 'Photo A');
+  await take(2);
+  await live('Logo', 'Photo B');
+  // The logo is painted above the photo.
+  const layers = page.getByTestId('cue-list').locator('[data-testid="cue-layer"]');
+  await expect(layers).toHaveText(['21', '20', '20']);
+
+  // A later upload joins the photos, and takes only a photo off.
+  await page.getByTestId('add-pictures-input').setInputFiles([pictureFile('Photo C.png')]);
+  await expect(rows).toHaveCount(4);
+  await take(3);
+  await live('Logo', 'Photo C');
+
+  // It is kept with the production, and unticked the next photo replaces the logo again.
+  await settleDurableWrites(page);
+  await page.reload();
+  await rows.nth(0).getByTestId('select-cue').click();
+  await expect(tick).toBeChecked();
+  await tick.click();
+  await expect(tick).not.toBeChecked();
+  await take(0);
+  await take(1);
+  await live('Photo A');
+});
+
+test('a logo ticked before any photo is there keeps its graphic, photos come under it, and Undo takes the tick back', async ({ page }) => {
+  await page.goto('/app#/home/productions');
+  await page.getByTestId('new-production-name').fill('Logo First');
+  await page.getByTestId('new-production').click();
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  const upload = (name: string) => page.getByTestId('add-pictures-input').setInputFiles([pictureFile(name)]);
+  await upload('Logo.png');
+  await expect(rows).toHaveCount(1);
+  await rows.nth(0).getByTestId('select-cue').click();
+  const tick = page.getByTestId('cue-stays-on');
+  await tick.click();
+  await expect(tick).toBeChecked();
+  await page.keyboard.press('Control+z');
+  await expect(tick).not.toBeChecked();
+  await tick.click();
+  await expect(tick).toBeChecked();
+
+  await upload('Photo A.png');
+  await upload('Photo B.png');
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"]')).toHaveText(['20', '19', '19']);
+  for (const i of [0, 1, 2]) {
+    await rows.nth(i).getByTestId('select-cue').click();
+    await page.getByTestId('verb-take').click();
+  }
+  await expect(page.getByTestId('cue-list').locator('.pd-cue.up-here')).toHaveText([/Logo/, /Photo B/]);
+});
+
 test('pictures that do not save are said as not added, never with a tick, and adding them again works', async ({ page }) => {
   // components/never-report-save-storage-layer-has: the durable store accepts a write at once and
   // confirms it a moment later, so the note waits for that answer and claims a refusal in its own

@@ -18,13 +18,14 @@
 import { freeName, isOwnPictureGraphic } from '../model/poolIdentity.ts';
 
 /** The production's own picture graphic to add to (`existing`, keeping its name), or null and the
- *  name for a new one. */
-export function pictureUploadTarget<G extends { name: string; type: string; graphicId?: string | null }>(
+ *  name for a new one. Never one whose picture stays on (../model/staysOn.ts): a photo added there
+ *  would replace the logo. */
+export function pictureUploadTarget<G extends { name: string; type: string; graphicId?: string | null; staysOn?: true }>(
   pool: readonly G[],
   libraryNames: Iterable<string>,
   baseName: string,
 ): { existing: G | null; name: string } {
-  const existing = pool.find(isOwnPictureGraphic);
+  const existing = pool.find((g) => isOwnPictureGraphic(g) && g.staysOn !== true);
   if (existing) return { existing, name: existing.name };
   return { existing: null, name: freeName([...libraryNames, ...pool.map((g) => g.name)], baseName) };
 }
