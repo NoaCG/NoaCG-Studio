@@ -218,10 +218,12 @@ test('reparseLeaf keeps a list a list when its box is edited', () => {
   assert.deepEqual(reparseLeaf(['a'], ''), []);
   // Anything that was NOT a list reads as an ordinary literal.
   assert.equal(reparseLeaf('text', '42'), 42);
-  // A text whose zeros a number would lose stays text (#5378).
-  assert.equal(reparseLeaf('19.30', '22.30'), '22.30');
-  assert.deepEqual(reparseLeaf(['9.50', 'a'], '9.40\na\n8.10'), ['9.40', 'a', '8.10']);
-  assert.equal(reparseLeaf(12.5, '12.50'), 12.5);
+  // A zero at the end of the decimals stays (#5378), also after a pause that saved half of it: the
+  // box saves while it is typed in, and the 22 before the point is a number.
+  for (const before of ['19.30', 22, 22.3]) assert.equal(reparseLeaf(before, '22.30'), '22.30');
+  assert.deepEqual(reparseLeaf(['9.50', 10], '9.40\n10.50'), ['9.40', '10.50']);
+  assert.equal(reparseLeaf('12.0', '12.05'), 12.05);
+  assert.equal(reparseLeaf('19.30', '20'), 20);
   assert.equal(reparseLeaf(3, '4'), 4);
   assert.equal(reparseLeaf(undefined, 'Finland'), 'Finland');
 });

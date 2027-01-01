@@ -618,6 +618,13 @@ test('the seed is the reset target, and unbinding hands the field back to the cu
   await expect(data.getByTestId('data-note')).toContainText('seed');
   await data.getByTestId('data-up-counter').click();
   await expect(data.getByTestId('data-value-counter')).toHaveValue('6');
+  // No noise from the sum, and a typed zero at the end stays (#5378).
+  await addValue(data, 'rating', '8.2');
+  await data.getByTestId('data-down-rating').click();
+  await expect(data.getByTestId('data-value-rating')).toHaveValue('7.2');
+  await data.getByTestId('data-value-rating').fill('7.50');
+  await data.getByTestId('data-value-rating').press('Tab');
+  await expect(data.getByTestId('data-value-rating')).toHaveValue('7.50');
   await data.getByTestId('data-reset').click();
   await expect(data.getByTestId('data-value-counter')).toHaveValue('5');
 

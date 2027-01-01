@@ -21,7 +21,7 @@ const { foldPresses } = await import('../src/control/productionDataSession.ts');
 const fromPageJs = (js) => {
   const context = vm.createContext({});
   vm.runInContext(js, context);
-  return context.adjustedValue;
+  return context;
 };
 
 /** The module as the production build emits it: Vite's own rolldown, its target, minified. */
@@ -39,10 +39,12 @@ async function built() {
   }
 }
 
+const page = fromPageJs(mod.ADJUSTED_VALUE_PAGE_JS);
+const builtPage = fromPageJs((await built()).ADJUSTED_VALUE_PAGE_JS);
 const builds = [
   ['the module', mod.adjustedValue],
-  ['the page script', fromPageJs(mod.ADJUSTED_VALUE_PAGE_JS)],
-  ['the built page script', fromPageJs((await built()).ADJUSTED_VALUE_PAGE_JS)],
+  ['the page script', page.adjustedValue],
+  ['the built page script', builtPage.adjustedValue],
   ["the CLI's copy", cli.adjustedValue],
 ];
 
@@ -81,6 +83,15 @@ for (const [name, sum] of builds) {
     for (const [from, by, min, want] of FLOOR) assert.equal(sum(from, by, min), want, `${JSON.stringify(from)} by ${by}, min ${min}`);
   });
 }
+
+test('a number box keeps two written decimals inside its limits', () => {
+  for (const within of [mod.figureWithin, page.figureWithin, builtPage.figureWithin]) {
+    for (const [text, min, max, want] of [
+      ['12.50', undefined, undefined, '12.50'], ['13.50', 0, 10, '10.00'], ['-1.50', 0, 10, '0.00'], ['12.50', 0, 10.125, '10.125'],
+      ['12.5', undefined, undefined, '12.5'], ['3.0', undefined, undefined, '3'], ['11', null, 10, '10'], ['1.250', null, null, '1.25'], ['07', null, null, '7'],
+    ]) assert.equal(within(text, min, max), want, `${text} in ${min} to ${max}`);
+  }
+});
 
 test('a press on shared data stops there too', () => {
   assert.deepEqual(foldPresses({ a: 0, b: '1' }, [{ path: 'a', by: -1, min: 0 }, { path: 'b', by: -1, min: 0 }, { path: 'b', by: -1, min: 0 }]), { a: 0, b: '0' });

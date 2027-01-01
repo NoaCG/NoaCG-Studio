@@ -539,7 +539,8 @@ export function splitBoundWrites(
 /**
  * Read one typed literal the way the playground's value box means it: `4` is a number, `true`
  * a boolean, `[1,2]` / `{"a":1}` real JSON, and anything else the text itself. A quoted string
- * is how an operator says "the TEXT four", which is why `"4"` survives as a string.
+ * is how an operator says "the TEXT four", which is why `"4"` survives as a string. So does a
+ * figure with a zero at the end of its decimals: as a number, 22.30 would air as 22.3 (#5378).
  */
 export function parseLiteral(text: string): JsonValue {
   const t = text.trim();
@@ -547,6 +548,7 @@ export function parseLiteral(text: string): JsonValue {
   if (t === 'true') return true;
   if (t === 'false') return false;
   if (t === 'null') return null;
+  if (/^-?\d+\.\d*0$/.test(t)) return t;
   if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t)) return Number(t);
   if (t.startsWith('[') || t.startsWith('{') || (t.startsWith('"') && t.endsWith('"'))) {
     try {
@@ -569,15 +571,9 @@ export function parseLiteral(text: string): JsonValue {
  */
 export function reparseLeaf(previous: JsonValue | undefined, text: string): JsonValue {
   if (Array.isArray(previous) && isLeafValue(previous)) {
-    return text === '' ? [] : text.split('\n').map((line, i) => reparseScalar(previous[i] ?? previous[0], line));
+    return text === '' ? [] : text.split('\n').map((line) => parseLiteral(line));
   }
-  return reparseScalar(previous, text);
-}
-
-/** A text that was "19.30" and is now "22.30" stays text: as a number it would air 22.3 (#5378). */
-function reparseScalar(previous: JsonValue | undefined, text: string): JsonValue {
-  const value = parseLiteral(text);
-  return typeof previous === 'string' && typeof value === 'number' && String(value) !== text.trim() ? text.trim() : value;
+  return parseLiteral(text);
 }
 
 /** Parse a whole tree from the raw JSON view. Anything that is not an object is refused. */

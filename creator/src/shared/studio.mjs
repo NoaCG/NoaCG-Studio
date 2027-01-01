@@ -1388,7 +1388,15 @@ function adjustedValue(current, delta, min) {
   const shown = figure.toFixed(2);
   return typeof current === "string" && from.two && Number(shown) === figure ? shown : String(figure);
 }
-var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
+function figureWithin(text2, min, max) {
+  let figure = Number(text2);
+  if (typeof min === "number") figure = Math.max(min, figure);
+  if (typeof max === "number") figure = Math.min(max, figure);
+  const shown = figure.toFixed(2);
+  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
+}
+var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});
+var figureWithin = (${String(figureWithin)});`;
 
 // src/control/countdownField.ts
 var countdownField = (js) => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;

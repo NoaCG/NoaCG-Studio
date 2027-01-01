@@ -9,8 +9,8 @@
 // step — same kinds, same semantics.
 
 import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
-import { clampToField, figureText, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
-import { adjustedValue } from '../../control/adjustedValue';
+import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
+import { adjustedValue, figureWithin } from '../../control/adjustedValue';
 import { noClockValue } from '../../control/matchClockWire';
 import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
@@ -118,7 +118,7 @@ function ClockText({ descriptor: d, value, onChange, testId, box }: FieldControl
  *  square buttons beside its own box stood taller than the text fields around it. */
 function NumberControl({ descriptor: d, value, onChange, testId, asText, onEmpty, setsClock, box }: FieldControlProps) {
   const takeBack = useTakeBack(!!setsClock, value, onChange);
-  const figure = (text: string): FieldValue => (asText && !setsClock ? figureText(d, text) : clampToField(d, Number(text)));
+  const figure = (text: string): FieldValue => (asText && !setsClock ? figureWithin(text, d.min, d.max) : clampToField(d, Number(text)));
   // Hold the raw text while typing so the box can be empty or mid-edit ("-", "1."); the value
   // only commits once the text parses as a number.
   const [draft, setDraft] = useState<string | null>(null);
