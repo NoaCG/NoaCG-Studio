@@ -234,9 +234,19 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
     };
     // What a picture paints of its box: null while it loads, and the box itself wherever that is what
     // it paints or what it paints cannot be told. Chromium says 300 x 150 for an SVG with no size and no
-    // viewBox, and lets it paint the whole box.
+    // viewBox, and lets it paint the whole box; one drawn at that very size says so in its own markup.
     let fitted = 0;
     let others = 0;
+    const noShape = (src: string): boolean => {
+      const data = /^data:image\/svg\+xml[^,]*;base64,(.*)/i.exec(src);
+      let root = '';
+      try {
+        // Enough of it to hold the first tag, and whole groups of four, as base64 is read.
+        root = (data && (/<svg\b(?:"[^"]*"|'[^']*'|[^>"'])*>/.exec(win.atob(data[1].slice(0, 65536))) || [])[0]) || '';
+      } catch { /* it cannot be told */ }
+      const boxed = /\sviewBox\s*=\s*["']\s*(-?[\d.]+[\s,]+){3}[\d.]+\s*["']/.test(root) && !/\spreserveAspectRatio\s*=\s*["']\s*none/.test(root);
+      return !boxed && !(/\swidth\s*=\s*["']\s*[\d.]+[a-z]*\s*["']/.test(root) && /\sheight\s*=\s*["']\s*[\d.]+[a-z]*\s*["']/.test(root));
+    };
     const painted = (el: Element, cs: CSSStyleDeclaration, box: R): R | null => {
       const img = el as HTMLImageElement;
       if (el.tagName !== 'IMG' || cs.objectFit !== 'contain' || box.l > 1 || box.r < W - 1) return box;
@@ -247,7 +257,7 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
       const plain = own.every((v) => parseFloat(v) === 0) && cs.backgroundImage === 'none' && cs.boxShadow === 'none' && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor);
       const upright = Math.abs(bw - img.offsetWidth) <= 1 && Math.abs(bh - img.offsetHeight) <= 1;
       const at = /^(-?[\d.]+)(%|px) (-?[\d.]+)(%|px)$/.exec(cs.objectPosition);
-      const sizeless = img.naturalWidth === 300 && img.naturalHeight === 150 && /^data:image\/svg|\.svg([?#]|$)/i.test(img.currentSrc);
+      const sizeless = img.naturalWidth === 300 && img.naturalHeight === 150 && /^data:image\/svg|\.svg([?#]|$)/i.test(img.currentSrc) && noShape(img.currentSrc);
       if (!img.naturalWidth || !img.naturalHeight || sizeless || !plain || !upright || !at) return box;
       const fit = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
       const w = img.naturalWidth * fit;

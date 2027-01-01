@@ -97,7 +97,11 @@ test.describe('the measurement a settled document answers', () => {
       c.getContext('2d')!.fillRect(0, 0, 400, 400);
       return c.toDataURL('image/png');
     });
-    const got = await measurePictures(page, { 'photo.svg': sized(1600, 900), 'square.svg': sized(400, 400), 'viewbox.svg': svg('viewBox="0 0 400 400"'), 'square.png': png, 'wide.svg': sized(600, 200), 'four-three.svg': sized(800, 600), 'upright.svg': sized(600, 900) });
+    const got = await measurePictures(page, { 'photo.svg': sized(1600, 900), 'square.svg': sized(400, 400), 'viewbox.svg': svg('viewBox="0 0 400 400"'), 'square.png': png, 'wide.svg': sized(600, 200), 'four-three.svg': sized(800, 600), 'upright.svg': sized(600, 900), 'small.svg': svg('width="300" height="150"'), 'small-viewbox.svg': svg('viewBox="0 0 300 150"'), 'stretched.svg': svg('viewBox="0 0 400 400" preserveAspectRatio="none"') });
+    // Chromium gives these two the size it gives an SVG that names none.
+    for (const small of ['small.svg', 'small-viewbox.svg']) expect(got[small], small).toMatchObject({ info: { x: 0, y: 60, w: 1920, h: 960 }, limit: null });
+    // And this one, which paints the whole box.
+    expect(got['stretched.svg']).toMatchObject({ info: { x: 0, y: 0, w: 1920, h: 1080 }, limit: 'spans' });
     for (const square of ['square.svg', 'viewbox.svg', 'square.png']) {
       expect(got[square].info, square).toEqual({ x: 420, y: 0, w: 1080, h: 1080 });
       expect(got[square].limit, square).toBeNull();
