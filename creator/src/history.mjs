@@ -64,7 +64,8 @@ export async function writeWhole(file, text) {
       await handle.writeFile(text);
       await handle.sync();
     } finally { await handle.close(); }
-    await patiently(() => fs.rename(next, file));
+    // A scan of a file that was just written can hold it for some seconds.
+    await patiently(() => fs.rename(next, file), 100);
   } catch (error) {
     // A full disk: half a file beside the graphic would be taken for a part of it.
     await fs.rm(next, { force: true }).catch(() => {});

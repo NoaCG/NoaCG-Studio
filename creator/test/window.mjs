@@ -253,9 +253,13 @@ async function wayBack(place, css) {
   await window.mouse.dblclick(...await pressed());
   await until(() => place.inputValue(), at);
   await until(async () => (await view()).undo, 'Position: as it was made');
+  // The list stays where the person is in it when its rows are drawn anew.
+  const down = () => window.evaluate(() => document.getElementById('rows').scrollTop);
+  const was = await down();
   await window.click('#undo');
   await until(async () => (await view()).undo, before);
   await until(() => place.inputValue(), '444');
+  assert.equal(await down(), was);
   // A slow hand, and another value on its way: the same one step, and the other value is kept.
   const [x, y] = await pressed();
   const low = await below.inputValue();

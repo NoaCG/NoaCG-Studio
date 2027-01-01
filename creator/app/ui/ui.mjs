@@ -1571,9 +1571,12 @@ const keepDraft = (id, text) => {
 /** How many changes the project had since Undo by key emptied the message, or null when it did not. With fewer now, some
  *  were undone later than the message. */
 let emptied = null;
-/** The undo or redo that runs. */
+/** The undo or redo that runs. The next one waits for it: a redo by key looks first at what there is. */
 let moved = Promise.resolve();
-const move = (way) => { moved = Promise.all([moved, act(way)]); };
+const move = (way) => {
+  const of = project;
+  moved = moved.then(() => (project === of ? act(way) : null));
+};
 /** Redo by key in a message that Undo emptied: what was undone last comes back first. */
 const redoHere = () => {
   const of = project;
