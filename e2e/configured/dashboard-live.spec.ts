@@ -454,6 +454,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await page.evaluate(() => {
     const tap = (id: string) => {
       const el = document.querySelector(`[data-board-button="${id}"]`)!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
     };
@@ -494,6 +495,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
       if (at.getAttribute('data-look') !== 'off') return;
       seen.disconnect();
       const el = document.querySelector('[data-board-button="v-take"]')!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
     }).observe(at, { attributes: true });
@@ -517,6 +519,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
       if (document.querySelector('[data-testid="dashboard-press"]')) return;
       seen.disconnect();
       const el = document.querySelector('[data-board-button="b-Turnout"]')!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       window.setTimeout(() => { for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 })); }, 50);
     }).observe(at, { childList: true, subtree: true });
