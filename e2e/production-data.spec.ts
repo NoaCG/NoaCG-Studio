@@ -413,6 +413,7 @@ test('a file brought in again asks, and replacing keeps the list on the dashboar
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-dashboard').click();
   await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
   await page.getByTestId('dashboard-arrange').click();
   await page.getByTestId('dashboard-add-buttons').first().click();
   await page.getByTestId('arrange-lists-part').click();
@@ -458,6 +459,8 @@ test('a file brought in again asks, and replacing keeps the list on the dashboar
   await expect(program.locator('#f1')).toHaveText('Referee');
   await list.getByTestId('dashboard-list-open').click();
   await expect(row('Mira Sol')).toBeVisible();
+  await expect(row('Leo Berg'), 'the mark says what is on air, not what the table has now (#5422)').toContainText(': Referee');
+  await page.getByTestId('dashboard-list-rows').screenshot({ path: test.info().outputPath('list-on-air.png') });
   await row('Leo Berg').click();
   await expect(program.locator('#f1')).toHaveText('Referee');
   await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();

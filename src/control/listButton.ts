@@ -73,8 +73,8 @@ export interface ListState {
   gone: boolean;
   /** What its button says of the choice. */
   chosen: { rows: ReadonlySet<string>; name: string; word: string };
-  /** The rows that are on air, by their names. */
-  air: ReadonlySet<string>;
+  /** The rows that are on air, by their names, each with what is on air where the table now has something else (#5422). */
+  air: ReadonlyMap<string, string>;
   waits: readonly ListWait[];
   /** Its other cues on air: nothing of them is sent, but a press that is still out can change them. */
   beside: readonly ListWait[];
@@ -241,9 +241,15 @@ function doubt(r: Read, waiting: readonly Fill[], live: readonly Fill[], differe
   return null;
 }
 
+/** What these graphics show in place of the row's present values, two of them at most; empty where they agree. */
+function airsInstead(fills: readonly Fill[], row: ShowDataset['rows'][number]): string {
+  const other = new Map(fills.flatMap(({ cue, fill }) => Object.entries(fill).filter(([key, column]) => cell(cue.aired!, key) !== cell(row.values, column)).map(([key, column]) => [column, cell(cue.aired!, key).trim() || 'empty'] as const)));
+  return [...other.values()].slice(0, 2).join(' · ');
+}
+
 /** What a list shows, and what a press of its Update would do. `known`: the page hears what is on air. */
 export function listState(table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined, known: boolean, choice: Choice | undefined): ListState {
-  const nothing = { chosen: { rows: new Set<string>(), name: '', word: '' }, air: new Set<string>(), waits: [], beside: [], count: 0, question: null, one: cues.length === 1 };
+  const nothing = { chosen: { rows: new Set<string>(), name: '', word: '' }, air: new Map<string, string>(), waits: [], beside: [], count: 0, question: null, one: cues.length === 1 };
   if (!table) return { ...nothing, name: TABLE_GONE, gone: true, refused: TABLE_GONE };
   const r = read(table, cues, side);
   if (r.fills.length === 0) return { ...nothing, name: table.name, gone: true, chosen: { ...nothing.chosen, name: CUES_GONE }, refused: CUES_GONE };
@@ -263,7 +269,9 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
 
   const live = known ? r.fills.filter(({ cue }) => cue.live) : [];
   const says = live.filter((f) => f.cue.aired && nameIn(r, f, f.cue.aired) !== null);
-  const air = new Set((says.length ? says : live).flatMap((f) => (f.cue.aired ? rowsOf(r, f, f.cue.aired)[says.length ? 'named' : 'whole'] : []).map((row) => row.id)));
+  const up = new Set((says.length ? says : live).flatMap((f) => (f.cue.aired ? rowsOf(r, f, f.cue.aired)[says.length ? 'named' : 'whole'] : [])));
+  // A graphic without the name can be of another row, so only those that say their row are compared with it.
+  const air = new Map([...up].map((row) => [row.id, airsInstead(says.filter((f) => rowsOf(r, f, f.cue.aired!).named.includes(row)), row)]));
   const waiting = live.filter((f) => !f.cue.aired || differing(f).length > 0);
   const sends = (f: Fill): ListWait => {
     const keys = f.cue.aired ? differing(f) : Object.keys(f.fill);
