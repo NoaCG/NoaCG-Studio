@@ -64,8 +64,8 @@ test('one cue that shows the name is enough: the other is of that row, unless it
   assert.deepEqual(said([cue('x', north), turnout('60')]), ['North', 'Changed', null]);
   assert.equal(said([cue('x', north), turnout('58')])[0], 'Different rows');
   // On air, the graphic with the name says which row it is.
-  assert.deepEqual([...state([up('x', north, north), turnout('61', { live: true, aired: { f2: '58' } })]).air], ['a']);
-  assert.deepEqual([...state([cue('x', north), turnout('61', { live: true, aired: { f2: '58' } })]).air], ['b']);
+  assert.deepEqual([...state([up('x', north, north), turnout('61', { live: true, aired: { f2: '58' } })]).air.keys()], ['a']);
+  assert.deepEqual([...state([cue('x', north), turnout('61', { live: true, aired: { f2: '58' } })]).air.keys()], ['b']);
 });
 
 test('without a column that names it, only a whole match is a choice', () => {
@@ -79,7 +79,7 @@ test('what waits is only the list’s own fields that differ, of the cues on air
   assert.deepEqual(s.waits, [{ graphic: 'G-x', cueId: 'x', label: 'X', texts: { f0: 'South', f1: '90' }, same: [] }]);
   const even = state([up('x', { f0: 'South', f1: '40' }, north), up('y', { f1: '40' }, { f1: '40' }, { fields: [VOTES] }), cue('z', north)]);
   assert.deepEqual([even.waits.map((w) => [w.texts, w.same]), even.beside.map((w) => [w.graphic, w.texts, w.same])], [[[{ f0: 'South' }, ['f1']]], [['G-y', {}, ['f1']]]]);
-  assert.deepEqual([s.count, s.refused, s.question, [...s.air]], [1, null, null, ['a', 'b']]);
+  assert.deepEqual([s.count, s.refused, s.question, [...s.air.keys()]], [1, null, null, ['a', 'b']]);
 });
 
 test('why a press does nothing', () => {
@@ -275,4 +275,21 @@ test('a question is answered by the same press within ten seconds, and by nothin
   assert.equal(ask.press('l2', other, 20_002), 'Sure?', 'another figure');
   assert.equal(ask.press('l2', { ...other, question: null }, 20_003), null, 'nothing is unsure');
   assert.equal(ask.press('l2', other, 20_004), 'Sure?');
+});
+
+test('a row whose table changed while it is on air says what is on air (#5422)', () => {
+  const marks = (cues, t) => Object.fromEntries(state(cues, { t }).air);
+  assert.deepEqual(marks([up('x', north, north)]), { a: '' });
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' })]), { a: '38' });
+  assert.deepEqual(marks([up('x', north, { f0: 'North', f1: '' })]), { a: 'empty' });
+  // Only what a graphic with the name shows: another one can be of another row.
+  const turnout = up('t', { f2: '61' }, { f2: '58' }, { fields: [TURNOUT], figures: new Set() });
+  assert.deepEqual(marks([up('x', north, north), turnout]), { a: '' });
+  assert.deepEqual(marks([turnout]), { b: '' });
+  // Two graphics on two rows: each row is compared with its own.
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' }), up('y', south, south)]), { a: '38', b: '' });
+  // Two graphics that show two things: both are said.
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' }), up('y', north, { ...north, f1: '39' })]), { a: '38 · 39' });
+  const twins = table([row('a', 'North', '40'), row('b', 'North', '50')]);
+  assert.deepEqual(marks([up('x', north, north)], twins), { a: '', b: '40' });
 });

@@ -4,7 +4,7 @@
 // Loading a DATASET row into a cue: the matcher is shared by the in-app page (live) and the publish
 // path (the hosted page's rows), so the production-data specs that drive the gesture have to run
 // alongside the control ones the covers line beside it selects.
-// covers: src/control/cueData.ts
+// covers: src/control/cueData.ts, src/model/tableReplace.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
 // covers: src/control/contentFormats.ts, src/control/xlsxFile.ts
 // covers: src/control/sheetSource.ts
@@ -393,6 +393,152 @@ test('a guest row loads into a lower third and airs on Take; editing or deleting
   await page.waitForTimeout(1_500);
   await expect(program.locator('#f0')).toHaveText('Leo Berg');
   await expect(program.locator('#f1')).toHaveText('Referee, FIFA');
+});
+
+test('a file brought in again asks, and replacing keeps the list on the dashboard and what is on air (#5421)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await productionFor(page, 'Festival');
+  const data = await openWorkspace(page, 'data');
+  const bring = (name: string, text: string) => data.getByTestId('import-dataset').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+  const tables = data.locator('.pd-dataset');
+  const ask = data.getByTestId('table-ask');
+  const note = data.getByTestId('import-note');
+  const first = 'Name,Title\nAino Virtanen,Head coach\nLeo Berg,Referee\n';
+  await bring('artists.csv', first);
+  await expect(note).toContainText('Imported 2 rows');
+  await settleIntoPlayout(data, page);
+
+  // A list of it on the dashboard, and its graphic on air.
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-add-buttons').first().click();
+  await page.getByTestId('arrange-lists-part').click();
+  await page.getByTestId('arrange-add-list').click();
+  await page.getByTestId('dashboard-arrange').click();
+  const list = page.getByTestId('dashboard-list');
+  const row = (name: string) => page.getByTestId('dashboard-list-row').filter({ has: page.getByText(name, { exact: true }) });
+  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  await list.getByTestId('dashboard-list-open').click();
+  await row('Leo Berg').click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('#f1')).toHaveText('Referee');
+
+  // The same file changes nothing and asks nothing. A newer one asks, and saves nothing until it is answered.
+  await bring('artists.csv', first);
+  await expect(note).toContainText('Nothing to change');
+  await expect(tables).toHaveCount(1);
+  const newer = 'Name,Title\nLeo Berg,Head referee\nMira Sol,Physio\n';
+  await bring('artists (1).csv', newer);
+  await expect(ask).toContainText('Replace “artists” (2 rows) with the file (2 rows)? 1 row removed (Aino Virtanen), 1 changed, 1 new.');
+  await expect(tables.locator('tbody tr').first().locator('input').first()).toHaveValue('Aino Virtanen');
+  await ask.screenshot({ path: test.info().outputPath('table-ask.png') });
+
+  // Somebody edits the table meanwhile, in another tab: the question counts again.
+  await page.evaluate(async () => {
+    const { loadShows, addDatasetRow, updateDatasetRow } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'Festival')!;
+    const { rowId } = addDatasetRow(show.id, show.datasets![0].id);
+    updateDatasetRow(show.id, show.datasets![0].id, rowId!, { c0: 'Typed here' });
+  });
+  await settleDurableWrites(page);
+  await expect(ask).toContainText('2 rows removed (Aino Virtanen, Typed here)');
+  // A cell typed right before the press is saved by it, and was not in what was read: asked again, and kept.
+  const typed = tables.locator('tbody tr').nth(1).locator('input').nth(1);
+  await typed.click();
+  await typed.press('End');
+  await typed.pressSequentially('!');
+  await ask.getByTestId('table-replace').click();
+  await expect(note).toHaveText('The table changed meanwhile.');
+  await expect(ask).toBeVisible();
+  await expect(typed).toHaveValue('Referee!');
+  await ask.getByTestId('table-replace').click();
+  await expect(ask).toHaveCount(0);
+  await expect(data.getByTestId('table-replaced')).toBeVisible();
+  await expect(tables).toHaveCount(1);
+  await settleIntoPlayout(data, page);
+
+  // The list goes on with the same table. Nothing was sent, until the row is chosen again.
+  await expect(list).toContainText('Changed');
+  await page.waitForTimeout(1_000);
+  await expect(program.locator('#f1')).toHaveText('Referee');
+  await list.getByTestId('dashboard-list-open').click();
+  await expect(row('Mira Sol')).toBeVisible();
+  await expect(row('Leo Berg'), 'the mark says what is on air, not what the table has now (#5422)').toContainText(': Referee');
+  await page.getByTestId('dashboard-list-rows').screenshot({ path: test.info().outputPath('list-on-air.png') });
+  await row('Leo Berg').click();
+  await expect(program.locator('#f1')).toHaveText('Referee');
+  await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
+  await expect(program.locator('#f1')).toHaveText('Head referee');
+
+  // Undo brings every row back, typed ones too.
+  await data.getByTestId('table-undo').click();
+  await expect(note).toContainText('as it was before the file');
+  await expect(tables.locator('tbody tr')).toHaveCount(3);
+  await expect(tables.locator('tbody tr').nth(2).locator('input').first()).toHaveValue('Typed here');
+  await expect(data.getByTestId('table-undo')).toHaveCount(0);
+
+  // A second table is one press away. The old one can still be brought up to the file, and only it is asked about.
+  await bring('artists.csv', newer);
+  await ask.getByTestId('table-add').click();
+  await expect(tables).toHaveCount(2);
+  await bring('artists.csv', newer);
+  await expect(ask.getByTestId('table-replace')).toHaveCount(1);
+  await expect(ask).toContainText('“artists” (3 rows)');
+  await expect(ask, 'which of the two it is').toContainText('It is on the dashboard.');
+  // Another file takes the place of the one that is asked about.
+  await bring('artists.csv', 'Name\nLeo Berg\n');
+  await expect(ask.getByTestId('table-replace')).toHaveCount(2);
+  await expect(ask).toContainText('It is on the dashboard.');
+  await expect(ask).toContainText('The file has no column “Title”, which fills Title, so it is removed.');
+  await ask.getByTestId('table-cancel').click();
+  await expect(ask).toHaveCount(0);
+  await expect(tables).toHaveCount(2);
+  await expect(program.locator('#f1')).toHaveText('Head referee');
+});
+
+test('a replace is refused over an edit of a tab this one has not heard of, and says when it was not saved (#5421)', async ({ page, context }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await productionFor(page, 'Two Tabs');
+  const url = page.url();
+  await settleDurableWrites(page);
+  const deaf = await context.newPage();
+  // Deaf to the other tab: its edit is met only in the database.
+  await deaf.addInitScript(() => { window.BroadcastChannel = class { postMessage() {} close() {} addEventListener() {} removeEventListener() {} } as unknown as typeof BroadcastChannel; });
+  await deaf.goto(`${url}/data`);
+  const bring = (text: string) => deaf.getByTestId('import-dataset').setInputFiles({ name: 'artists.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+  await bring('Name,Title\nAino,Coach\n');
+  await expect(deaf.getByTestId('import-note')).toContainText('Imported 1 row');
+  await settleDurableWrites(deaf);
+  const stored = (tab: Page) => tab.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.name === 'Two Tabs')?.datasets?.map((t) => t.rows.map((r) => r.values.c1)) ?? [];
+  });
+  await page.reload();
+  await expect.poll(() => stored(page)).toEqual([['Coach']]);
+  await page.evaluate(async () => {
+    const { loadShows, updateDatasetRow } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'Two Tabs')!;
+    updateDatasetRow(show.id, show.datasets![0].id, show.datasets![0].rows[0].id, { c1: 'Typed elsewhere' });
+  });
+  await settleDurableWrites(page);
+  await bring('Name,Title\nAino,Doctor\n');
+  await deaf.getByTestId('table-replace').click();
+  await expect(deaf.getByTestId('import-note')).toHaveText('The table changed meanwhile.');
+  await expect(deaf.getByTestId('table-ask')).toBeVisible();
+  await page.reload();
+  await expect.poll(() => stored(page)).toEqual([['Typed elsewhere']]);
+  // Read again, the same yes goes; a save that storage refuses is said and leaves the old rows.
+  await refuseNextProductionSave(deaf);
+  await deaf.getByTestId('table-replace').click();
+  await expect(deaf.getByTestId('import-note')).toHaveClass(/status-bad/);
+  await expect(deaf.getByTestId('table-replaced')).toHaveCount(0);
+  await page.reload();
+  await expect.poll(() => stored(page)).toEqual([['Typed elsewhere']]);
 });
 
 test('the downloaded template is a file the importer accepts, with the columns a cue can bind', async ({

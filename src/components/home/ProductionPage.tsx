@@ -237,7 +237,7 @@ import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
 import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
 import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, withPins, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
-import ProductionDataWorkspace from './ProductionDataWorkspace';
+import ProductionDataWorkspace, { type TableSwap } from './ProductionDataWorkspace';
 import { useGraphicsOnAir } from './useGraphicsOnAir';
 import { DataIndicator, DataWaitingNote, OldValuesNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
@@ -1215,6 +1215,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [editTarget, setEditTarget] = useState<'preview' | 'air'>('preview');
   /** Per cue, the last data row loaded into it (`datasetId:rowId`) — what Load next row advances from. */
   const [lastLoaded, setLastLoaded] = useState<Record<string, string>>({});
+  /** The table a file last replaced on the Data tab, for its Undo (#5421). */
+  const [tableSwap, setTableSwap] = useState<TableSwap | null>(null);
   /** Which side of a two-team board the next data-row load fills. */
   const [loadSide, setLoadSide] = useState<'A' | 'B'>('A');
 
@@ -8564,6 +8566,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         <PanelBoundary name="data">
         <AccountAuthoringGate>
         <ProductionDataWorkspace
+          replaced={tableSwap}
+          setReplaced={setTableSwap}
           show={show}
           setShows={setShows}
           liveData={liveData}
