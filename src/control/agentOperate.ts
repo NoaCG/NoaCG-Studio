@@ -35,7 +35,7 @@ import { changedNote, liveSelection } from './liveControls.ts';
 import { folderRevision, practiceRevision, practiceState, practiseAllOut, practiseCue, practiseFolder, type PracticeDoor } from './agentPractice.ts';
 import { practiceWords } from './practiceWords.ts';
 import { asksFirst } from '../model/askFirst.ts';
-import { AGENT_ASKS } from './askFirst.ts';
+import { AGENT_ASKS, AGENT_MIX } from './askFirst.ts';
 import { sampleAired } from './sampleName.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
 
@@ -57,6 +57,8 @@ export interface AgentPage {
   fieldsOf: (graphic: string) => readonly FieldDescriptor[] | null;
   /** Our own sample name that a Take of the cue would put in front of viewers (./sampleName.ts), or null. */
   sampleOf?: (cue: ShowCue) => string | null;
+  /** Whether a press that sends this cue's texts would leave two rows of one table on air, with nobody's yes. */
+  mixes?: (cue: ShowCue) => boolean;
   /** Somebody has typed something in this cue that is not saved yet. */
   typing: (cueId: string) => boolean;
   /** The page's own graphic controls, as a hardware panel is offered them. */
@@ -387,6 +389,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
     if (!graphic) return said('refused', 'Its graphic is no longer in the production.');
     const why = cueRefusal(press, page, cue, graphic);
     if (why) return said('refused', why);
+    if ((press.verb === 'take' || press.verb === 'retake' || press.verb === 'update') && page.mixes?.(cue)) return said('refused', AGENT_MIX);
     const sel = liveSelection(graphic, page.cues, page.liveCue);
     switch (press.verb) {
       case 'take':
