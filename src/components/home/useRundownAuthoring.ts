@@ -11,6 +11,7 @@
 // order. `rundownActions` is called by the page after the return on every render, so each handler
 // closes over that render's values exactly as the inline code did.
 
+import { keptWrite } from '../../model/keptWrite';
 import { useRef, useState } from 'react';
 import { COMMAND } from '../../app/commandKey';
 import {
@@ -38,7 +39,6 @@ import { boundQuizFields, quizFields, readSheetFile, sheetCueAuto } from '../../
 import { sheetFields } from '../../control/cueSheet';
 import { readGraphicSheet, withNote } from '../../control/sheetCues';
 import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
-import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
 import { askedOf, removalLeaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
@@ -101,6 +101,8 @@ export interface RundownActionsIo {
   /** The same for this operator's own edit; what the cloud brought is not one. */
   setOwnShows: (shows: Show[]) => void;
   setNote: (note: string | null) => void;
+  /** Whether something typed in the cue editor is not saved yet. */
+  typingOwed: () => boolean;
   /** The cue editor's draft: a removal drops it. */
   setDraft: (draft: null) => void;
   library: ReturnType<typeof loadGraphics>;
@@ -138,7 +140,7 @@ export interface RundownActionsIo {
 export function rundownActions(state: RundownAuthoringState, io: RundownActionsIo) {
   const { clip, setClip, pendingClip, rangeEnd, setRangeIds, setRangeEnd, setRundownNote, setRefreshingRundown, refreshingId, pageOwner, removalAsk, setRemovalAsk } = state;
   const {
-    id, show, setShows, setOwnShows, setNote, setDraft, library, graphicByPoolId, removalAir, rundown, range, cursorRow,
+    id, show, setShows, setOwnShows, typingOwed, setNote, setDraft, library, graphicByPoolId, removalAir, rundown, range, cursorRow,
     selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut, toggleCollapse,
   } = io;
@@ -233,44 +235,30 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       setNote(refused);
       return;
     }
-    const { shows: afterPool, kept } = keptWrite(() => addGraphicToShow(show.id, template, { into }));
-    setOwnShows(afterPool);
-    const poolFailure = await kept;
-    if (poolFailure) {
-      setNote(`The pictures were not added: ${poolFailure}`);
-      return;
-    }
-    const poolId = afterPool
-      .find((s) => s.id === show.id)
-      ?.graphics.find((g) => g.name === template.name)?.id;
-    if (poolId) {
-      // A NEW graphic arrives with one cue already seeded from its field defaults, and the first
-      // picture IS that default — so only the pictures after it need cues of their own.
-      const needCues = existing ? added : added.slice(1);
-      const labelled = keptWrite(() => {
-        let next: { shows: Show[]; error: string | null } = { shows: afterPool, error: null };
-        if (!existing && added.length > 0) {
-          // That seeded cue is labelled after the GRAPHIC ("Pictures"), which is the right default
-          // for a lower third and the wrong one here: an operator scanning the rundown is looking
-          // for the picture's own name.
-          const seeded = afterPool.find((s) => s.id === show.id)?.cues?.find((c) => c.sourceId === poolId);
-          if (seeded) next = updateShowCueChecked(show.id, seeded.id, { label: added[0].label });
-        }
-        if (!next.error && needCues.length > 0) {
-          next = addShowCues(show.id, poolId, needCues.map((picture) => ({
-            label: picture.label,
-            values: { [PICTURE_FIELD]: picture.path },
-          })), into);
-        }
-        return next;
-      });
-      setOwnShows(labelled.shows);
-      const cueFailure = await labelled.kept;
-      if (cueFailure) {
-        setNote(`The pictures were added, but not all of their cues were saved: ${cueFailure}`);
-        return;
+    // One write, so one Undo takes the pictures back whole.
+    const saved = await writeNow(() => {
+      let next: { shows: Show[]; error: string | null } = addGraphicToShow(show.id, template, { into });
+      const pooled = next.shows.find((s) => s.id === show.id);
+      const poolId = pooled?.graphics.find((g) => g.name === template.name)?.id;
+      if (next.error || !poolId) return next;
+      if (!existing && added.length > 0) {
+        // A NEW graphic arrives with one cue seeded from its field defaults, and the first picture IS that default.
+        // It is labelled after the GRAPHIC ("Pictures"), which is the right default for a lower third and the wrong
+        // one here: an operator scanning the rundown is looking for the picture's own name.
+        const seeded = pooled?.cues?.find((c) => c.sourceId === poolId);
+        if (seeded) next = updateShowCueChecked(show.id, seeded.id, { label: added[0].label });
       }
-    }
+      // So only the pictures after it need cues of their own.
+      const needCues = existing ? added : added.slice(1);
+      if (!next.error && needCues.length > 0) {
+        next = addShowCues(show.id, poolId, needCues.map((picture) => ({
+          label: picture.label,
+          values: { [PICTURE_FIELD]: picture.path },
+        })), into);
+      }
+      return next;
+    }, 'Add pictures', 'The pictures were not all added');
+    if (!saved) return;
     const skipped = files.length - chosen.length;
     setNote(
       `✓ ${chosen.length} picture${chosen.length === 1 ? '' : 's'} added` +
@@ -330,6 +318,36 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const at = Date.now();
     if (!(await flushDraft())) return false;
     return history.write(write, label, failed, at);
+  };
+
+  /**
+   * An edit that is made at the press, whatever else is out: a step of Undo when the history can take it now. While a
+   * team save or an earlier edit is on its way, or the history dropped it, it is written beside the history instead,
+   * which then ends. Waiting could lose it: the operator may leave, or a teammate's change may come first.
+   * True once this browser holds it. `undoable: false`: it also changes what Undo does not bring back.
+   */
+  const writeNow = async (mutation: () => { shows: Show[]; error: string | null }, label: string, failed: string, undoable = true): Promise<boolean> => {
+    let flushed = true;
+    if (undoable && (!show.teamId || (history.idle() && !typingOwed()))) {
+      const at = Date.now();
+      let ran = false;
+      const once = () => {
+        ran = true;
+        const { shows, error } = mutation();
+        return { shows, error, refused: error };
+      };
+      flushed = await flushDraft();
+      if (flushed) {
+        const saved = await new Promise<boolean>((done) => { void history.write(once, label, failed, at, () => done(true)).then(done); });
+        if (ran) return saved;
+      }
+    }
+    const { shows, error, kept } = keptWrite(mutation);
+    setOwnShows(shows);
+    const failure = error ?? await kept;
+    // What was typed and not saved has its own note, which stays.
+    if (draftOwner.current === show.id && (failure || flushed)) setRundownNote(failure && !error ? `${failed}: ${failure}` : failure);
+    return !failure;
   };
 
   // ── EDITING THE RUNDOWN (docs/CLIP_PLAYBACK_PLAN.md §20.2): the selection's menu actions, and copy,
@@ -504,7 +522,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   };
 
   return {
-    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, savedShow, editIds,
+    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, writeNow, savedShow, editIds,
     duplicateCues, importSheet, takeOutOfFolders, removeCues, cutIds, newFolder, newEmptyFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }

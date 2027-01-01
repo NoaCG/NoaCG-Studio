@@ -262,7 +262,7 @@ export function useRundownHistory(
     if (result === 'too-large') callbacks.current.note('This edit is too large to undo. Undo history was cleared.');
     changed();
   }
-  const perform = async (write: (options?: CueDraftWriteOptions) => WriteResult, label: string, held?: Group, failed = label, save?: DraftSave, at = Date.now()): Promise<boolean> => {
+  const perform = async (write: (options?: CueDraftWriteOptions) => WriteResult, label: string, held?: Group, failed = label, save?: DraftSave, at = Date.now(), stored?: () => void): Promise<boolean> => {
     const draft = save?.typing ?? null;
     const current = fresh(); if (!current) return false;
     let before = rundownSlice(current);
@@ -327,6 +327,7 @@ export function useRundownHistory(
     if (!error && !team && intended && !sameRundown(before, intended) && !captured.receipts.length) error = 'This rundown save has not been confirmed.';
     if (!ownsWrite()) return false;
     const locallyAccepted = !error;
+    if (locallyAccepted) stored?.();
     if (!error && team && intended && (pending || !sameRundown(before, intended))) error = await commitTeamRundownEdit(team, () => intended!);
     if (!ownsWrite()) return false;
     const localCue = draft && receipt && locallyAccepted && !team ? committedCue(receipt, current, draft.cueId) : undefined;
@@ -384,6 +385,11 @@ export function useRundownHistory(
       }
       if (team && intended && accepted && acceptedSlice && sameRundown(acceptedSlice, intended) && !sameRundown(before, intended)) {
         pendingTeam.current = { before: pending?.before ?? held?.before ?? before, after: intended, label, at: held?.at ?? at, receipt: team, group: held, closed: !held, confirming: false, emptied: held?.emptied ?? emptied };
+      }
+      // Told of already, and in the rundown: the team's own sign says that it is not saved there yet.
+      if (stored && locallyAccepted) {
+        if (error === RUNDOWN_CHANGED) changedElsewhere(acceptedSlice);
+        return false;
       }
       refusals.current += 1;
       callbacks.current.note(result.refused ?? `${failed}: ${error}`); return false;
@@ -544,12 +550,15 @@ export function useRundownHistory(
     void settled.then(() => { if (draft.retaining === settled) draft.retaining = undefined; });
     return settled;
   };
-  /** `at`: when it was asked for, where that is before this call. */
-  const write = (mutation: () => WriteResult, label: string, failed = label, at = Date.now()): Promise<boolean> => {
+  /** `at`: when it was asked for, where that is before this call. `stored`: told once this browser holds the write,
+   *  before a team has taken it. The caller then says what came of it. */
+  const write = (mutation: () => WriteResult, label: string, failed = label, at = Date.now(), stored?: () => void): Promise<boolean> => {
     void closeGroup();
     editedAt.current = Math.max(editedAt.current, at);
-    return enqueue(() => perform(mutation, label, undefined, failed, undefined, at), false);
+    return enqueue(() => perform(mutation, label, undefined, failed, undefined, at, stored), false);
   };
+  /** Whether a write asked for now runs at once: no write of this page is out, nor a team's answer awaited. */
+  const idle = () => !queue.current.count && !pendingTeam.current;
   /** `askedAt`: when it was pressed, and `waited` when it then waited for a press on air. A step that such
    *  a press took since is not passed over for the one below it. */
   const restore = (direction: 'undo' | 'redo', askedAt = Infinity, waited = false): Promise<boolean> => {
@@ -707,7 +716,7 @@ export function useRundownHistory(
       ? editedAt.current > at
       : can('undo') && history.current.peek('undo')!.at > at;
   return {
-    newerThan,
+    newerThan, idle,
     write, writeDraft, recoverDraft, retainDraft, beginGroup, closeGroup, restore, press, cuePress, pressOut,
     /** How many Undos and Redos landed, and what one since `count` put into a field. */
     restores: () => restored.current.count,
