@@ -791,6 +791,16 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await settle();
   await score1.click();
   await expect(score1).toHaveAttribute('data-offer', 'out');
+  // Its Out goes while another finger is still down on another button, and that one sends nothing by it.
+  await settle();
+  await quiz.dispatchEvent('pointerdown', { pointerId: 7, isPrimary: true, button: 0 });
+  await score1.click();
+  await expect(score1).toHaveAttribute('data-look', 'off');
+  await quiz.dispatchEvent('pointercancel', { pointerId: 7 });
+  await expect(quiz).toHaveAttribute('data-look', 'off');
+  await settle();
+  await score1.click();
+  await expect(score1).toHaveAttribute('data-offer', 'out');
   await page.getByTestId('verb-out-all').click();
   await expect(score1).toHaveAttribute('data-look', 'off');
 
