@@ -218,6 +218,10 @@ test('V and F directly restart independent effects while selection and video sta
   const preview = await page.getByTestId('cue-label').inputValue();
   await parkFocusOffControls(page);
   await page.keyboard.down('v');
+  // Hold it past the Take's answer and the page's draw gap (control/serverTaking.ts): until then a second
+  // press of the cue is dropped whatever the keys do, and this test would not see a repeat that plays.
+  await expect(page.getByTestId('production-note')).toHaveText('✓ Play now VICTORY on 2-5');
+  await page.waitForTimeout(1000);
   await holdKeyRepeats(page, 6, 'KeyV', 'v');
   await page.keyboard.up('v');
   await expect.poll(() => bridge.actions.filter(a => a.verb === 'take' && a.slot.layer === 5).length).toBe(1);
