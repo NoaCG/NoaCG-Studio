@@ -560,7 +560,7 @@ interface Work {
   off?: string[];
 }
 
-async function sameName(page: Page, first: Line[], second: Line[], work: Work = {}) {
+async function sameName(page: Page, first: Line[] | string, second: Line[] | string, work: Work = {}) {
   return page.evaluate(async ([a, b, w]) => {
     const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
@@ -590,7 +590,7 @@ async function sameName(page: Page, first: Line[], second: Line[], work: Work = 
       kept: Object.fromEntries(baseline.fields.filter((f) => now.has(f.field)).map((f) => [f.title, doc.getElementById(f.field)?.textContent ?? null])),
       unresolved: out.unresolved.map((u) => `${u.kind} ${u.label}`),
     };
-  }, [drawing(first), drawing(second), work] as const);
+  }, [typeof first === 'string' ? first : drawing(first), typeof second === 'string' ? second : drawing(second), work] as const);
 }
 
 const GUEST: Line[] = [['Name', 'Anna Example', 70, 100], ['Role', 'Chair, Tampere', 70, 150]];
@@ -672,6 +672,10 @@ test('a name that is no evidence, or speaks against the place, never moves one f
   const plate = (name: string, line: Line): Line[] => [[name, '', line[2], line[3], undefined, 'plate'], line];
   expect(await sameName(page, plate('Name', ['Name 2', 'Anna', 70, 100]), [...plate('Name', ['Name 2', 'Nina', 70, 90]), ...plate('Name 3', ['Name 4', 'Anna', 70, 130])]), 'counted with its plate')
     .toEqual(none('removed Name 2'));
+  // A hidden twin with the same name, and the two change places.
+  const twins = (shown: Line, hidden: Line) => drawing([shown, hidden]).replace(/<text(?=[^>]*>OFF )/, '<text display="none"');
+  expect(await sameName(page, twins(['Guest', 'Anna', 70, 100], ['Guest', 'OFF Ben', 70, 150]), twins(['Guest', 'Ben', 75, 155], ['Guest', 'OFF Anna', 70, 100])), 'a hidden twin')
+    .toEqual(none('removed Guest'));
   expect(await sameName(page, [['Live 2', 'Live', 70, 100]], [['Live 2', 'Anna', 90, 150]]), 'own words, numbered').toEqual(none('removed Live 2'));
   // A name of the group around it: another text may sit there next time.
   const strap = await sameName(page, [[null, 'Anna', 70, 100, undefined, 'Strap']], [[null, 'LIVE', 400, 60, undefined, 'Strap'], ['Title', 'Anna', 75, 105, undefined, 'Strap']]);

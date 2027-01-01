@@ -98,7 +98,7 @@ PR challenged them against that code. Rules found after coding are marked (after
 - **R19 (#5434) A restyled or moved text is known by the name its designer gave it.** The import
   keeps that name in a list on the artwork's root (`data-noacg-names`), and only
   where it is evidence: the text layer itself carries it (a group may hold another text next time),
-  no other field has it, no other layer, group or plate has it with a number (`Name`, `Name 2`: a
+  no other field or text has it, a hidden one included, no other layer, group or plate has it with a number (`Name`, `Name 2`: a
   number says where a layer stands), it is no design app's own name, and it is not the words in the layer. Where an
   earlier text's key is nowhere in the new drawing, a text with the same name, the same named
   groups, the same element and the same field type is its match, unless that layer stands exactly
