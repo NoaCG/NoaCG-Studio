@@ -8751,3 +8751,20 @@ test('#5274: the dashboard\'s folder button, which sends a cue\'s own Out, sends
     assert.deepEqual(wentOut(r), ['take Strap', 'out Strap'], by);
   }
 });
+
+test('#5274: the Out of a Take in doubt is the folder\'s only one for that graphic too', async () => {
+  for (const [answer, outs] of [[lands, 2], [fails, 3]]) {
+    const r = rig();
+    const f = folderOver(r);
+    f.owes({ Strap: { cue: 'a' } });
+    const run = f.fp.take(f.folder);
+    await settle();
+    const done = f.fp.out(f.folder);
+    await settle();
+    await answer(r, 1);
+    await lands(r, 0);
+    assert.equal(r.sends.length, outs);
+    if (outs === 3) await lands(r, 2);
+    await Promise.all([run, done]);
+  }
+});

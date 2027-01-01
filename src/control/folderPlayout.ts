@@ -854,7 +854,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       if (how) pending.set(graphic, { how, cues: [...(pending.get(graphic)?.cues ?? []), cue] });
     }
     const waits = (cue: ShowCue) => pending.get(p.graphicOf(cue) ?? '')?.how === 'wait';
-    const doubt = inDoubt((p.members.get(folder.id) ?? []).filter((c) => !isGraphicCue(c) || !waits(c)));
+    const doubt = inDoubt((p.members.get(folder.id) ?? []).filter((c) => !waits(c)));
     // Read at the press, before an answer moves it (fix-4919.md M1).
     const openTakes = (p.members.get(folder.id) ?? []).filter((c) => isServerCue(c) && p.itemOf(c)?.adapter === 'casparcg')
       .flatMap((cue) => p.openTakes(cue.id).filter((take) => take.unconfirmed || run?.sending !== cue.id).map((take) => ({ cue, take, sentTo: take.slot() })));
