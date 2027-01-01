@@ -2,6 +2,10 @@ import { useRef, useState } from 'react';
 import { durableStoreHealth } from '../model/durableStore';
 import { useNoticeHeight } from './useNoticeHeight';
 
+/** Safari, and every browser on an iPhone or iPad: a page kept for the Back button can hold the
+ *  database until the browser is quit (#5377). Chromium names its frozen version, 537.36. */
+const HELD_BY_ANOTHER_PAGE = /AppleWebKit\/(?!537\.36)/.test(navigator.userAgent);
+
 /**
  * The boot-health notice for a browser where the durable store could not run on IndexedDB
  * (model/durableStore.ts). Degrading was always silent; on locked-down machines (enterprise
@@ -42,7 +46,7 @@ export default function StorageHealthNotice() {
           {!degraded
             ? `${unreadable === 1 ? 'One saved item is' : `${unreadable} saved items are`} not shown. Nothing was deleted, and everything else works as usual.`
             : wedged
-            ? 'Browser storage did not respond, so saved graphics are not shown - they are untouched, not lost. Anything you make now may not be here after a reload: export what you want to keep.'
+            ? `Browser storage did not respond, so saved graphics are not shown - they are untouched, not lost. Anything you make now may not be here after a reload: export what you want to keep.${HELD_BY_ANOTHER_PAGE ? ' Then quit this browser and open it again (on iPhone or iPad, swipe it away first).' : ''}`
             : 'This browser blocks its main storage, so saving falls back to a small reserve (about 5 MB). Large graphics may not fit - export what you want to keep.'}
         </p>
         <a href="/app?diag=1" target="_blank" rel="noreferrer">
