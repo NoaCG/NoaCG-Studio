@@ -7,7 +7,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { openBridge } from './bridge.mjs';
 import { inWords } from './check.mjs';
-import { withName } from './handedit.mjs';
+import { setValues, withName } from './handedit.mjs';
 import { NOT_ON_WINDOWS } from './zip.mjs';
 
 /** So many are checked at the same time. The check plays the graphic, and on a slow computer it must not lose its breath. */
@@ -87,9 +87,11 @@ async function merged(zips) {
 }
 
 /**
- * @param {string[]} folders of the graphics. Nothing in them changes
+ * @param {string[]} folders of the graphics, on a copy: what was typed is written into their pages
  * @param {object} [options]
  * @param {(faults: number[]) => boolean | Promise<boolean>} [options.anyway] whether they go with the faults that the check found in these
+ * @param {{ entry: string, values: Record<string, string> }[]} [options.typed] what a person typed below the pictures, in the
+ *   order of the folders. It goes into the file as what the fields start with, and the check is of the graphic without it
  * @param {(done: number) => void} [options.progress]
  * @param {boolean} [options.ograf] for programs that play OGraf: the manifests get names to read
  * @param {AbortSignal} [options.signal]
@@ -98,7 +100,7 @@ async function merged(zips) {
  *   the way. `unreadable`: those of them that cannot go in any case, because the export would lose their fields.
  *   `live`, for OGraf: those that only live programs can play. An editing program draws nothing of them
  */
-export async function makeZip(folders, { anyway = () => false, progress = () => {}, ograf = false, signal, open = openBridge } = {}) {
+export async function makeZip(folders, { anyway = () => false, typed = [], progress = () => {}, ograf = false, signal, open = openBridge } = {}) {
   const [{ readPackageInput }, { mustBePackageFolder, notRegenerated }] = await Promise.all([import('@noacg/cli/dist/workspace.js'), import('@noacg/cli/dist/commands/validate.js')]);
   if (signal?.aborted) return { stopped: true, faults: [], unreadable: [] };
   const { bridge, close } = await open();
@@ -109,12 +111,15 @@ export async function makeZip(folders, { anyway = () => false, progress = () => 
   signal?.addEventListener('abort', stop);
   let done = 0;
   try {
-    const read = await each(folders, async (folder) => {
-      await mustBePackageFolder(folder);
+    const templateIn = async (folder) => {
       const { bytes, fileName } = await readPackageInput(folder);
       const { imported } = await bridge.readPackage(bytes, fileName);
       if (!imported) throw new Error('This graphic was made elsewhere, and goes out as it came.');
-      const { template } = await bridge.normalize(imported.template);
+      return (await bridge.normalize(imported.template)).template;
+    };
+    const read = await each(folders, async (folder) => {
+      await mustBePackageFolder(folder);
+      const template = await templateIn(folder);
       const checked = await bridge.validate(template, { bench: true, houseContract: true });
       const picture = await fs.readFile(path.join(folder, 'thumbnail.png')).catch(() => null);
       done += 1;
@@ -125,7 +130,13 @@ export async function makeZip(folders, { anyway = () => false, progress = () => 
     const [faults, unreadable] = [found(({ ok }) => !ok), found((one) => one.unreadable)];
     if (unreadable.length || (faults.length && !await anyway(faults))) return { faults, unreadable };
     const names = apart(read.map(({ template }) => template.name));
-    const made = await each(read, async ({ template, picture }, at) => {
+    const made = await each(read, async (one, at) => {
+      let { template, picture } = one;
+      if (typed[at] && await setValues(folders[at], typed[at].entry, typed[at].values)) {
+        template = await templateIn(folders[at]);
+        // It shows the words from before.
+        picture = null;
+      }
       const bytes = Buffer.from(await bridge.exportPackage(called(template, names[at]), picture ? { thumbnail: { png: new Uint8Array(picture), width: template.resolution.width, height: template.resolution.height } } : {}));
       return ograf ? asOgraf(bytes, names[at]) : { bytes };
     });

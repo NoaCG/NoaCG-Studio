@@ -119,3 +119,19 @@ test('for OGraf the manifest is called after the graphic, and what only live pro
   const caspar = await makeZip(folders('a', 'b'), { open });
   assert.deepEqual([Object.keys(await inside(caspar.bytes)).filter((name) => name.endsWith('.ograf.json')).sort(), caspar.live], [['clock/clock.ograf.json', 'lower_third/lower_third.ograf.json'], undefined]);
 });
+
+test('what was typed below a picture is what its fields start with in the file, and the check is of the graphic without it', async () => {
+  const html = (value) => `<html><head><title>Strap</title><script>window.SPXGCTemplateDefinition = {"description": "Strap", "DataFields":[{"field": "f0", "value": ${JSON.stringify(value)}}]};</script></head><body><b id="f0">${value}</b></body></html>`;
+  const some = folders('typed', 'plain');
+  for (const at of some) { fs.writeFileSync(path.join(at, 'index.html'), html('Maya')); fs.writeFileSync(path.join(at, 'thumbnail.png'), 'Maya'); }
+  const it = page();
+  const { bridge } = await it.open();
+  const checked = [];
+  const went = {};
+  const open = async () => ({ close: async () => {}, bridge: { ...bridge,
+    readPackage: async (bytes, fileName) => ({ imported: { template: { name: 'Strap', of: path.basename(fileName, '.zip'), html: Object.entries(await inside(bytes)).find(([name]) => name.endsWith('index.html'))[1], resolution: { width: 1920, height: 1080 } } } }),
+    validate: async ({ html: now }) => { checked.push(now); return { ok: true, merged: { errors: [] } }; },
+    exportPackage: async (template, { thumbnail }) => { went[template.of] = [template.html.includes('>Mira<'), /"value": ("[^"]*")/.exec(template.html)[1], Boolean(thumbnail)]; return bridge.exportPackage(template); } } });
+  await makeZip(some, { open, ograf: true, typed: [{ entry: 'index.html', values: { f0: 'Mira' } }, { entry: 'index.html', values: {} }] });
+  assert.deepEqual([checked, went], [[html('Maya'), html('Maya')], { typed: [true, '"Mira"', false], plain: [false, '"Maya"', true] }]);
+});
