@@ -1876,6 +1876,21 @@ test('what a Preview first page does when something changes just before Take: th
   await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
   await pause();
   rows = await logRows.count();
+  // The same for the TAKE beside the monitors and SPACE.
+  await pair.click();
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ AIR');
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ PVW');
+  await pause();
+  for (const press of [() => page.getByTestId('verb-take').click(), () => page.keyboard.press('Space')]) {
+    await press();
+    await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  }
+  await pause();
+  expect(await logRows.count()).toBe(rows);
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
 
   // ── The open page is deleted, and the one that takes its place goes straight to air ──
   await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');

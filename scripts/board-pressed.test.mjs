@@ -36,20 +36,20 @@ test('preview-rules.md P8: another button pressed in between ends no wait', () =
 test('preview-rules.md V5: after a press that did not go to PREVIEW one Take is stopped, with the second of its double tap', () => {
   let now = 0;
   const b = boardPressed(() => now);
-  assert.ok(!b.afterMiss('ben', 0));
-  b.missed('ben');
+  assert.ok(!b.afterMiss(0));
+  b.missed();
   now = 60_000;
-  assert.ok(b.afterMiss('ben', 60_000), 'however long after');
-  assert.ok(b.afterMiss('ben', 60_300), 'a double tap');
-  assert.ok(!b.afterMiss('ben', 60_800), 'pressed again');
-  b.missed('ben');
+  assert.ok(b.afterMiss(60_000), 'however long after');
+  assert.ok(b.afterMiss(60_300), 'a double tap');
+  assert.ok(!b.afterMiss(60_800), 'pressed again');
+  b.missed();
   b.pressed('score', true);
-  assert.ok(b.afterMiss('ben', 61_000), 'another button went straight to air: the same is on PREVIEW');
+  assert.ok(b.afterMiss(61_000), 'another button went straight to air: the same is on PREVIEW');
   b.pressed('ben', false);
-  assert.ok(!b.afterMiss('ben', 61_000), 'it was put there by a press');
-  b.missed('ben');
-  assert.ok(!b.afterMiss('anna', 62_000), 'the rundown put something else there');
-  assert.ok(!b.afterMiss('ben', 62_000));
+  assert.ok(!b.afterMiss(61_000), 'it was put there by a press');
+  b.missed();
+  b.put();
+  assert.ok(!b.afterMiss(62_000), 'from the rundown');
 });
 
 test('preview-rules.md P8: the note', () => {

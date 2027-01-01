@@ -16,15 +16,17 @@ export interface BoardPressed {
   pressed: (target: string, sent: boolean) => void;
   /** Whether a TAKE of `target` pressed at `at` would undo that press. `up`: TAKE would take it off now. */
   held: (target: string, at: number, up: boolean) => boolean;
-  /** A press that was to go to PREVIEW did nothing. `on`: what is there still. */
-  missed: (on: string | null) => void;
-  /** Whether a Take of `target` pressed at `at` is the first since such a press, with nothing put on PREVIEW between. */
-  afterMiss: (target: string, at: number) => boolean;
+  /** A press that was to go to PREVIEW did nothing. */
+  missed: () => void;
+  /** Somebody put something on PREVIEW here, in any way. That it moved there by itself is no such thing. */
+  put: () => void;
+  /** Whether a Take pressed at `at` is the first since such a press, with nothing put on PREVIEW between. */
+  afterMiss: (at: number) => boolean;
 }
 
 export function boardPressed(now: () => number): BoardPressed {
   const last = new Map<string, { at: number; sent: number }>();
-  let miss: { on: string | null; until: number } | null = null;
+  let miss: number | null = null;
   return {
     pressed: (target, sent) => {
       const at = now();
@@ -35,12 +37,13 @@ export function boardPressed(now: () => number): BoardPressed {
       const was = last.get(target);
       return !!was && at < (up ? was.at : was.sent) + TURN_HOLD_MS;
     },
-    missed: (on) => { miss = { on, until: Infinity }; },
-    afterMiss: (target, at) => {
-      if (miss && (miss.on !== target || at >= miss.until)) miss = null;
+    missed: () => { miss = Infinity; },
+    put: () => { miss = null; },
+    afterMiss: (at) => {
+      if (miss === null || at >= miss) return false;
       // The second of a double tap is stopped with the first.
-      if (miss) miss.until = Math.min(miss.until, now() + TURN_HOLD_MS);
-      return !!miss;
+      miss = Math.min(miss, now() + TURN_HOLD_MS);
+      return true;
     },
   };
 }

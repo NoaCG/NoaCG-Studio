@@ -221,6 +221,10 @@ test('preview-rules.md V5: a press that was to go to PREVIEW and did nothing is 
   b.presses.cancel();
   b.presses.cancel();
   assert.equal(b.missed, 3, 'the page turned under it');
+  b.presses.down('ben', b.now);
+  b.presses.up('other', 0, true);
+  assert.equal(b.missed, 4, 'the button went from under the finger');
+  assert.match(b.notes.at(-1), /ben changed while you pressed/);
 });
 
 test('preview-rules.md V5: what Take is about moves under the finger: nothing is sent', () => {
