@@ -4427,8 +4427,8 @@ test('a landed Take of the cue settles what a press with no answer left open; a 
   heard.clock.now += 1_000;
   await heard.update({ answer: (send) => send.reject(new Error('down')) });
   hearRows(heard.r, heard.r.sends[0].batches[0]);
-  await settle();
-  assert.ok(heard.r.log.some((row) => JSON.stringify(row).includes('"f3":"8"') && /^write/.test(row[0])), 'the press is heard, so the cue has its figure');
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.deepEqual(heard.r.log.at(-1), ['writeCue', 'c1', '{"f3":"8"}'], 'the press is heard, so the cue has its figure');
 });
 
 test('an Update with nothing but a figure nobody is sure of sends nothing the first time', async () => {
