@@ -1032,3 +1032,41 @@ for (const ends of ['is drawn', 'is drawn and then taken off by the page', 'fail
     }
   });
 }
+
+test('a Take that the page asks about first is told to the panel as not allowed, and the key may be pressed again', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  const hub = relayHub();
+  globalThis.__panelBackend = hub.backend;
+  const asked = [], seen = [];
+  const answer = answerPanel({
+    slug: 'slug-4',
+    where: 'production',
+    move: false,
+    label: 'Production',
+    snapshot: () => ({ title: 'Match', selected: 'b2', space: 'take', live: [], allowed: { take: true }, blocked: [], clip: null, bridge: 'ok', rows: [{ id: 'b2', label: 'B2', kind: 'cue', source: 'graphic' }] }),
+    runs: new Set(['take']),
+    run: (_verb, target) => (asked.push(target), 'Asks first: answer on the page'),
+    onStatus: () => {},
+    onPress: (r) => seen.push(r),
+  });
+  const deck = new PanelClient({ relay: hub.relay, clock: new HandClock(t), instance: 'deck' });
+  try {
+    await deck.start({ key: 'ncpk_test', code: '', label: 'Deck' });
+    await drain();
+    answer.changed();
+    await drain();
+    for (let i = 1; i <= 2; i += 1) {
+      const press = deck.press('take', 'b2');
+      await drain();
+      await drawGap(t);
+      const { result } = await press;
+      assert.deepEqual([result.outcome, result.note], ['not-allowed', 'Asks first: answer on the page']);
+      assert.equal(asked.length, i, 'the page asks again');
+    }
+    assert.equal(seen.length, 2);
+  } finally {
+    pagehide();
+    void deck.stop();
+    delete globalThis.__panelBackend;
+  }
+});

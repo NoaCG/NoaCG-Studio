@@ -816,11 +816,11 @@ test("an edit put back beside a teammate's own, or tidied on the way, is still n
   assert.deepEqual(over(two, { ...two, datasets: [{ id: 'y' }, { id: 'x' }] }, { ...two, datasets: [{ id: 'x', rows: 1 }, { id: 'y' }] }), ['the data tables'], 'an order');
 });
 
-test('a cue that goes only when pressed keeps that beside a teammate\'s edit of it, whichever side set it', () => {
+for (const [words, key] of [['goes only when pressed', 'onlyPressed'], ['asks first', 'askFirst']]) test(`a cue that ${words} keeps that beside a teammate's edit of it, whichever side set it`, () => {
   const cue = (extra = {}) => ({ id: 'c', sourceId: 'anna', label: 'Anna', values: {}, ...extra });
   const of = (extra) => show([graphic('anna', 20)], { cues: [cue(extra)] });
-  for (const [ours, theirs] of [[{ onlyPressed: true }, { label: 'Theirs' }], [{ label: 'Theirs' }, { onlyPressed: true }]]) {
+  for (const [ours, theirs] of [[{ [key]: true }, { label: 'Theirs' }], [{ label: 'Theirs' }, { [key]: true }]]) {
     const { doc, lost } = mergeTeamShow(of(), of(ours), of(theirs), AT);
-    assert.deepEqual([doc.cues[0].onlyPressed, doc.cues[0].label, lost], [true, 'Theirs', []]);
+    assert.deepEqual([doc.cues[0][key], doc.cues[0].label, lost], [true, 'Theirs', []]);
   }
 });

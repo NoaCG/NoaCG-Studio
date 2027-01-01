@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
 import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '../../model/buttonCue';
+import { asksFirst } from '../../model/askFirst';
 import { onlyPressed } from '../../model/onlyPressed';
 import { buttonKey, pointKey, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
 import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
@@ -491,6 +492,7 @@ export default function Dashboard({ show, state, facts, ask, send, quick, runQui
                     color={b.color ?? null}
                     edge={(() => { const cue = cueOf(b); return cue && !b.color ? colorOf(cue) : null; })()}
                     said={presses.marks.get(buttonKey(b))?.note ?? null}
+                    asks={(() => { const cue = cueOf(b); return !!cue && asksFirst(cue); })()}
                     chosen={chosen?.kind === 'button' && chosen.id === b.id}
                     onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
                   />
@@ -564,7 +566,7 @@ function chooseBySpace(e: ReactKeyboardEvent) {
 }
 
 /** One button. It is never disabled: a press that can do nothing says why. */
-function BoardButton({ button, size, name, state, color, edge, said, chosen, onChoose }: {
+function BoardButton({ button, size, name, state, color, edge, said, asks, chosen, onChoose }: {
   button: DashboardButton;
   size: 'S' | 'N' | 'L';
   name: string;
@@ -574,6 +576,8 @@ function BoardButton({ button, size, name, state, color, edge, said, chosen, onC
   edge: string | null;
   /** Why the last press came to nothing, while that is said. */
   said: string | null;
+  /** Its cue asks first: a Take of it is held for a second. */
+  asks: boolean;
   chosen: boolean;
   /** In Arrange a press chooses, and sends nothing. */
   onChoose: (() => void) | null;
@@ -589,11 +593,12 @@ function BoardButton({ button, size, name, state, color, edge, said, chosen, onC
       style={style}
       data-board-button={button.id}
       data-cue={button.target}
+      data-takes={state.offer === 'take' && !onChoose ? button.target : undefined}
       data-look={state.look}
       data-offer={state.offer ?? undefined}
       data-testid="dashboard-button"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[name || state.word, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, state.also].filter(Boolean).join(', ')}
+      aria-label={[`${asks && state.offer === 'take' && !onChoose ? 'Hold: ' : ''}${name || state.word}`, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, state.also].filter(Boolean).join(', ')}
       title={why ?? state.also}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >

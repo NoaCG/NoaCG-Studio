@@ -57,7 +57,8 @@ export interface PhoneVerbIo {
 }
 
 export interface PhoneVerbs {
-  play: (cueId: string) => void;
+  /** `still`: whether what was pressed is what a yes to the page's own question would send. */
+  play: (cueId: string, still?: () => boolean) => void;
   /** A card's button, + or -: `press` is the page's own verb for it. */
   bump: (graphic: string, press: () => Promise<PressDone>, label: string, button: string) => void;
   /** "Show the new values" of a source: `press` sends it once, and stops when `limit` does. */
@@ -168,11 +169,12 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
     return graphic === undefined ? up : up[graphic] ? { [graphic]: up[graphic] } : {};
   };
 
-  const play = (cueId: string, sure = false): void => {
+  const play = (cueId: string, still?: () => boolean, sure = false): void => {
     const page = io.page();
     const cue = page.cues.find((c) => c.id === cueId);
     const graphic = cue && page.graphicOf(cue);
     const no = (why: string) => { if (sure) io.note(() => `${cue?.label ?? 'Play'}: ${why}`); };
+    if (sure && still && !still()) return no('nothing was sent, it changed since the question.');
     if (!cue || !graphic || !preparedCue(cue)) return no('it can no longer be played from here.');
     const judged = page.judge(cue);
     if (judged.held || phoneTaking(marks(), page.takes, graphic)) return no(STILL_WAITS);
@@ -181,11 +183,11 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
     start({ kind: 'play', graphic, cueId, layer: page.sameLayer(graphic), label: cue.label }, '', async () => {
       const took = await io.verbs().takeGraphic(judged.cue, `Play ${cue.label}`, true);
       return took && { sure: took.ok || !took.uncertain, ...(took.ok ? {} : { note: took.note }) };
-    }, () => play(cueId, true), sure);
+    }, () => play(cueId, still, true), sure);
   };
 
   return {
-    play: (cueId) => play(cueId),
+    play: (cueId, still) => play(cueId, still),
     bump(graphic, press, label, button) {
       start({ kind: 'card', graphic, label }, button, async () => {
         const done = await press();

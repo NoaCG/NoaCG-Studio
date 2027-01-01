@@ -216,6 +216,7 @@ function buildCard(card) {
     if (p.name) { b.appendChild(document.createTextNode(' ')); b.appendChild(make('span', '', p.name)); }
     b.setAttribute('data-testid', 'live-block-play');
     b.setAttribute('data-cue', cue.id);
+    marksTake(b, cue);
     b.onclick = function () { if (!playHeld(cue)) takeTo('program', cue, '\\u27F3 Play now: '); };
     paints.push(function () { var why = playHeld(cue); b.disabled = !!why; b.title = why || p.name || ''; });
     main.appendChild(b);
@@ -225,7 +226,7 @@ function buildCard(card) {
   out.type = 'button';
   out.setAttribute('data-testid', 'live-block-out');
   // Whatever of the graphic is up, and with no cue known too.
-  out.onclick = function () { if (!outHeld(g.name)) send(outRows([g.name], 'program'), '\\u25A0 Out: ' + g.name); };
+  out.onclick = function () { holds.end(); if (!outHeld(g.name)) send(outRows([g.name], 'program'), '\\u25A0 Out: ' + g.name); };
   paints.push(function () { out.disabled = outHeld(g.name); out.title = out.disabled ? g.name + ' is not on air' : 'Take ' + g.name + ' off air'; });
   main.appendChild(out);
   row.appendChild(main);

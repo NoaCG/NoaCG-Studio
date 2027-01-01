@@ -27,6 +27,7 @@
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
+// covers: src/components/home/useAskHold.ts, src/components/home/useAskHold.css, src/control/askFirst.ts, src/model/askFirst.ts
 // focus
 //
 // A RUNDOWN'S FOLDERS (docs/CLIP_PLAYBACK_PLAN.md §6.2, §6.5, §6.6 and §7, phase 4). The rundown half:
@@ -60,6 +61,8 @@ interface Seed {
   obsScenes?: true;
   /** The cues that go on air only when they are pressed, by label (model/onlyPressed.ts). */
   pressed?: string[];
+  /** The cues that ask before they go on air, by label (model/askFirst.ts). */
+  asks?: string[];
 }
 
 /** A production: the Hairline graphic's cue first, then the given server media, each on its own
@@ -116,6 +119,7 @@ async function production(page: Page, media: Record<string, unknown>[] = [], see
         if (missing.length) throw new Error(`production: ${named} did not keep ${missing.join(', ')}`);
       }
       if (seed.pressed) landed('only when pressed', m.writeShowChange(id, (show) => ({ ...show, cues: show.cues!.map((c) => (seed.pressed!.includes(c.label) ? { ...c, onlyPressed: true as const } : c)) })));
+      if (seed.asks) landed('ask first', m.writeShowChange(id, (show) => ({ ...show, cues: show.cues!.map((c) => (seed.asks!.includes(c.label) ? { ...c, askFirst: true as const } : c)) })));
       if (seed.obsScenes) landed('OBS scenes', m.setShowObsScenes(id, true));
       // The new graphic's autosave is still on its debounce; it lands now, not during the test,
       // where it would count as a rundown write or meet a storage failure the test arms.
@@ -2797,6 +2801,229 @@ test('a cue that goes only when pressed: the page opens past it, the arrows and 
   for (const name of ['Strap', 'Goal', 'Bug']) await up(name).toHaveCount(0);
 });
 
+test('a cue that asks first: every way to take it is held for a second or answered in the line, and Out never waits', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Goal', layer: 6 }, { name: 'Bug', layer: 7 }],
+    folders: [{ labels: ['Goal', 'Bug'], name: 'Opening', mode: 'together' }],
+    asks: ['Strap', 'Goal'],
+  });
+  await page.evaluate(async (showId) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const strap = m.loadShows().find((s) => s.id === showId)!.cues!.find((c) => c.label === 'Strap')!.id;
+    const error = m.setCueShortcut(showId, strap, 'k').error ?? m.setDashboard(showId, true).error;
+    if (error) throw new Error(error);
+  }, id);
+  const up = (name: string, count: number) => expect(cue(page, name).getByTestId('cue-up-here'), `${name} up`).toHaveCount(count);
+  const line = page.getByTestId('first-ask');
+  const HOLD = 1_250;
+  const off = async (name: string) => {
+    await selectCue(page, name);
+    await page.getByTestId('verb-out').click();
+    await up(name, 0);
+    await page.waitForTimeout(600);
+  };
+  const press = async (at: Locator, ms: number) => {
+    const box = (await at.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(ms);
+    await page.mouse.up();
+  };
+  const strike = async (key: string, ms: number) => {
+    await parkFocusOffControls(page);
+    await page.keyboard.down(key);
+    await page.waitForTimeout(ms);
+    await page.keyboard.up(key);
+  };
+  /** A short press only asks, and No leaves it; a held one goes, and its release is no second press. */
+  const both = async (way: string, run: (ms: number) => Promise<void>) => {
+    await test.step(way, async () => {
+      await run(150);
+      await expect(line).toContainText('Hold for one second to take “Strap”');
+      await up('Strap', 0);
+      await page.getByTestId('first-no').click();
+      await expect(line).toHaveCount(0);
+      await run(HOLD);
+      await up('Strap', 1);
+      await expect(line).toHaveCount(0);
+      await page.waitForTimeout(400);
+      await up('Strap', 1);
+      await off('Strap');
+    });
+  };
+
+  await selectCue(page, 'Strap');
+  const take = page.getByTestId('verb-take');
+  await both('TAKE', (ms) => press(take, ms));
+  await both('Space', (ms) => strike('Space', ms));
+  await both('its own shortcut', (ms) => strike('k', ms));
+
+  // The line's own Take, for a press that cannot be held.
+  await press(take, 100);
+  await page.getByTestId('first-yes').click();
+  await up('Strap', 1);
+  await expect(line).toHaveCount(0);
+
+  // What changed since the question is not taken on its answer.
+  await strike('r', 100);
+  await expect(line).toBeVisible();
+  await page.getByTestId('verb-out').click();
+  await up('Strap', 0);
+  await expect(line, 'an Out ends the question').toHaveCount(0);
+  await page.waitForTimeout(600);
+
+  // Re-take, by button and by key.
+  await press(take, HOLD);
+  await up('Strap', 1);
+  for (const [way, run] of [['Re-take', (ms: number) => press(page.getByTestId('verb-retake'), ms)], ['R', (ms: number) => strike('r', ms)]] as const) {
+    await test.step(way, async () => {
+      await run(100);
+      await expect(line).toBeVisible();
+      await page.getByTestId('first-no').click();
+      await run(HOLD);
+      await page.waitForTimeout(200);
+      await expect(line).toHaveCount(0);
+      await up('Strap', 1);
+    });
+  }
+
+  // Space on the cue that is up is its Out: at once.
+  await strike('Space', 50);
+  await up('Strap', 0);
+  await page.waitForTimeout(600);
+
+  // A finger that leaves, and All out, end the hold.
+  const at = (await take.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  await page.mouse.move(at.x + at.width / 2, at.y - 200, { steps: 3 });
+  await page.waitForTimeout(HOLD);
+  await page.mouse.up();
+  await up('Strap', 0);
+
+  // The folder asks once and names the cue that asks; its answer takes the whole.
+  await holdFolder(page, 'Opening');
+  await page.keyboard.press('Space');
+  await expect(line).toContainText('“Goal” asks first. Take “Opening”?');
+  await up('Bug', 0);
+  await page.keyboard.press('Space');
+  await up('Bug', 0);
+  await page.getByTestId('first-yes').click();
+  for (const name of ['Goal', 'Bug']) await up(name, 1);
+  await page.waitForTimeout(600);
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  for (const name of ['Goal', 'Bug']) await up(name, 0);
+
+  // Its button on a dashboard page.
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  const button = page.getByTestId('dashboard-button').filter({ has: page.getByText('Strap', { exact: true }) });
+  await expect(button).toHaveAccessibleName(/^Hold: Strap/);
+  await press(button, 150);
+  await expect(line).toBeVisible();
+  await expect(button).toHaveAttribute('data-offer', 'take');
+  await page.getByTestId('first-no').click();
+  await page.waitForTimeout(600);
+  await press(button, HOLD);
+  await expect(button).toHaveAttribute('data-offer', 'out');
+  await page.waitForTimeout(700);
+  await expect(button, 'the release is no press').toHaveAttribute('data-offer', 'out');
+  await expect(button).toHaveAccessibleName(/^Strap/);
+  await press(button, 50);
+  await expect(button).toHaveAttribute('data-offer', 'take');
+});
+
+test('a cue that asks first, on its pin, its card, the Live dock and Operate, and with typing not saved yet', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Goal', layer: 6 }, { name: 'Bug', layer: 7 }],
+    folders: [{ labels: ['Goal', 'Bug'], name: 'Opening', mode: 'together' }, { labels: ['Hairline'], name: 'Steps' }],
+    asks: ['Strap', 'Goal', 'Hairline'],
+  });
+  const line = page.getByTestId('first-ask');
+  const up = (name: string, count: number) => expect(cue(page, name).getByTestId('cue-up-here'), `${name} up`).toHaveCount(count);
+  const press = async (at: Locator, ms: number) => {
+    await at.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(ms);
+    await page.mouse.up();
+  };
+  const HOLD = 1_250;
+  const both = async (way: string, at: Locator, on: () => Promise<void>, off: () => Promise<void>) => test.step(way, async () => {
+    await press(at, 150);
+    await expect(line).toContainText('Hold for one second');
+    await page.getByTestId('first-no').click();
+    await expect(line).toHaveCount(0);
+    await press(at, HOLD);
+    await on();
+    await page.waitForTimeout(600);
+    await on();
+    await expect(line).toHaveCount(0);
+    await off();
+    await page.waitForTimeout(600);
+  });
+
+  await cue(page, 'Strap').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-pin').click();
+  await folder(page, 'Opening').getByTestId('folder-menu').click();
+  await page.getByRole('menuitem', { name: 'Pin folder' }).click();
+  const strip = page.getByTestId('pin-strip');
+  const chip = (name: string) => strip.getByTestId('pin-chip').filter({ hasText: name });
+  // A pinned cue is a chip, or a card when its graphic has live controls.
+  const pin = page.locator('[data-testid="pin-play"][data-takes], [data-testid="live-block-play"][data-takes]').first();
+  await both('its pin', pin, () => up('Strap', 1), async () => { await page.locator('[data-testid="pin-out"]:enabled, [data-testid="live-block-out"]:enabled').first().click(); await up('Strap', 0); });
+
+  await test.step('a pinned folder asks once', async () => {
+    await press(chip('Opening').getByTestId('pin-play'), HOLD);
+    await expect(line).toContainText('“Goal” asks first. Take “Opening”?');
+    await up('Bug', 0);
+    await page.getByTestId('first-yes').click();
+    for (const name of ['Goal', 'Bug']) await up(name, 1);
+    await page.waitForTimeout(600);
+    await chip('Opening').getByTestId('pin-out').click();
+    for (const name of ['Goal', 'Bug']) await up(name, 0);
+  });
+
+  await test.step('the next step of a folder', async () => {
+    await holdFolder(page, 'Steps');
+    await page.keyboard.press('Space');
+    await expect(line).toContainText('“Hairline” asks first. Take “Steps”?');
+    await up('Hairline', 0);
+    await page.getByTestId('first-yes').click();
+    await up('Hairline', 1);
+  });
+
+  await test.step('typing that is saved while the line stands is no change, and more typing is', async () => {
+    await selectCue(page, 'Strap');
+    const field = page.getByTestId('cue-field-f0');
+    const take = page.getByTestId('verb-take');
+    await field.fill('Anna');
+    await press(take, 100);
+    await expect(line).toBeVisible();
+    await page.waitForTimeout(1_000);
+    await page.getByTestId('first-yes').click();
+    await up('Strap', 1);
+    await page.waitForTimeout(600);
+    await page.getByTestId('verb-out').click();
+    await up('Strap', 0);
+    await page.waitForTimeout(600);
+    await press(take, 100);
+    await expect(line).toBeVisible();
+    await field.fill('Bertil');
+    await field.blur();
+    await expect(line, 'it is about another text now').toHaveCount(0);
+    await up('Strap', 0);
+  });
+
+  await settleDurableWrites(page);
+  for (const at of ['dock', 'operate']) {
+    await page.evaluate(([where, showId]) => (window.location.hash = `#/${where}/${showId}`), [at, id]);
+    const row = page.getByTestId('dock-cue').filter({ hasText: 'Strap' });
+    await both(at, row.getByTestId('dock-take'), () => expect(row.getByTestId('dock-out')).toBeEnabled(), async () => { await row.getByTestId('dock-out').click(); await expect(row.getByTestId('dock-take')).toBeEnabled(); });
+  }
+});
+
 test('shy cues leave this browser\'s rundown only: hidden until selected or up, passed by a range, and nothing else changes', async ({ page }) => {
   await production(page, [], {
     graphics: [{ name: 'Strap', layer: 5 }, { name: 'Goal', layer: 6 }, { name: 'Bug', layer: 7 }, { name: 'Clock', layer: 8 }],
@@ -3510,6 +3737,25 @@ test('an OSC cue is made from + Add, sends once per Take and Send test, and noth
   await selectCue(page, 'Lights: winner');
   await page.waitForTimeout(300);
   expect(fake.osc).toHaveLength(5);
+
+  // One that asks first asks for its test too, and its On Out never waits.
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.cues?.some((c) => c.label === 'Lights: winner'))!;
+    m.writeShowChange(show.id, (s) => ({ ...s, cues: s.cues!.map((c) => ({ ...c, askFirst: true as const })) }));
+  });
+  await expect(editor.getByTestId('osc-send-test')).toHaveAccessibleName(/^Hold/);
+  await editor.getByTestId('osc-send-test').click();
+  await expect(page.getByTestId('first-ask')).toContainText('Hold for one second to send “Lights: winner”');
+  expect(fake.osc).toHaveLength(5);
+  await page.getByTestId('first-yes').click();
+  await expect.poll(() => fake.osc.length).toBe(6);
+  await editor.getByTestId('osc-send-test').hover();
+  await page.mouse.down();
+  await expect.poll(() => fake.osc.length).toBe(7);
+  await page.mouse.up();
+  await editor.getByTestId('osc-send-out-test').click();
+  await expect.poll(() => fake.osc.length).toBe(8);
 });
 
 test('a delivered device cue is locked until a person has tested each of its messages', async ({ page }) => {

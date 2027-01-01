@@ -66,7 +66,7 @@ export default function PinStrip({
           ) : (
             <>
               {c.play && (
-                <button type="button" className="pd-pin-play" disabled={!!c.refused} title={c.refused ? said(c.refused, [c.name]) : undefined} onClick={() => onPlay(c)} data-testid="pin-play" data-sends-first>
+                <button type="button" className="pd-pin-play" disabled={!!c.refused} title={c.refused ? said(c.refused, [c.name]) : undefined} onClick={() => onPlay(c)} data-takes={c.kind === 'cue' ? c.id : undefined} data-testid="pin-play" data-sends-first>
                   Play
                 </button>
               )}
