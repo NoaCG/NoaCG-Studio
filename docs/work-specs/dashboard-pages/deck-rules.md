@@ -20,18 +20,19 @@ A page of the dashboard is laid on a Stream Deck once, key by key: "button 3 of 
 | A figure | Its name and its figure, on two keys: plus on the button's own place, minus on a second key that says so | Its own colour |
 | Another control of a graphic | Its name | Green for the option that is on air |
 | A list | Its name and what waits; a press is its *Update* | Its own colour |
-| A cue or folder of a *Preview first* page | Its name, and "Preview" or its word | Red on air, green on PREVIEW. Its own colour else |
+| A cue or folder that goes to PREVIEW | Its name, and "In preview" or its word | Red on air, green on PREVIEW. Its own colour else |
+| Each cue and folder, once one of the show goes to PREVIEW | Also "→ PVW" or "→ AIR" on its last line, as on the page | |
 | *Take*, *Out* or another verb | The verb and what it is about | *Take* that can go is white. Its own colour else |
 
 Red stays for what is live, also when nobody answered the press that put it there. Only the button's own colour is sent, not the edge that the rundown's colour gives it on the page. A key that the page would not run now has grey words.
 
-**K4. A press is for what the key showed.** The press names the button by its id and the version of the pages that its key was drawn from. The page compares that button then with that button now: what it points at, whether a press takes it or takes it off, which cue is on air there, its option and its step. Any difference sends nothing and says that the button changed. A button that only stands somewhere else now is the same button.
+**K4. A press is for what the key showed.** The press names the button by its id and the version of the pages that its key was drawn from. The page compares that button then with that button now: what it points at, whether a press takes it or takes it off, which cue is on air there, its option and its step, and whether a press goes to air or to PREVIEW. Of one that goes to PREVIEW, whether its cue is on or off makes no difference. Any difference sends nothing and says that the button changed. A button that only stands somewhere else now is the same button.
 
 **K5. A key that changed under the finger.** For half a second after a key has become another button, or its Take has become Out or the reverse, the module refuses it with "changed just now". So neither a page that is arranged during a show nor a second tap can press what nobody has read. For a list, its row and what waits are part of what the key showed; a text that changed under the same row is caught by K4.
 
 A double tap goes once, as on the board: a second press of the same button within 400 ms is dropped by the module without a word, so the key goes on saying what the first came to, and by the page if it still arrives. Plus and minus, and an action that counts, count every press.
 
-For a verb, what it is about is part of it too. One case is let through, since it is the point of the key: a cue key and *Take* right after it. A press of *Take* says which cue it is for. For two seconds after a cue key of the same connection in Companion was pressed, that is the cue of that key, whatever *Take* still says and whatever came of the press; else it is the cue that *Take* names. With any other cue on PREVIEW the page sends nothing. So a cue key that was refused, or that arrives late, never makes the *Take* after it air the cue before. The change of words to the cue just pressed does not start the half second; the same change on *Out* or another verb does, and so does a *Take* that was grey and can go now.
+For a verb, what it is about is part of it too. One case is let through, since it is the point of the key: a cue key that goes to PREVIEW, and *Take* right after it. A key that goes straight to air is no such key: *Take* stays about what is on PREVIEW. A press of *Take* says which cue it is for. For two seconds after a key that goes to PREVIEW was pressed on the same connection in Companion, that is the cue of that key, whatever *Take* still says and whatever came of the press; else it is the cue that *Take* names. With any other cue on PREVIEW the page sends nothing. So a cue key that was refused, or that arrives late, never makes the *Take* after it air the cue before. The change of words to the cue just pressed does not start the half second; the same change on *Out* or another verb does, and so does a *Take* that was grey and can go now.
 
 Two decks on one connection are one deck here, as in K2.
 
@@ -64,6 +65,6 @@ Two decks on one connection are one deck here, as in K2.
 12. A double tap on a list that must ask, on *Next* and on a device cue: one press, and no answer to a question that nobody read.
 13. A list moves to another row under the finger: refused.
 14. An older module with a new page, and a new module with an older page.
-15. A *Preview first* page: a cue key and *Take* sent together air that cue, somebody else's cue on PREVIEW sends nothing, and *Take* of what is up already takes nothing off.
+15. Keys that go to PREVIEW: a cue key and *Take* sent together air that cue, somebody else's cue on PREVIEW sends nothing, and *Take* of what is up already takes nothing off.
 16. A cue key that the page or the module refuses, that is lost or that somebody undoes, and *Take* right after it: nothing goes on air.
 17. *Out* changes to another cue just after a cue key: a press within half a second sends nothing.

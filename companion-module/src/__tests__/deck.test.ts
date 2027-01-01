@@ -454,6 +454,20 @@ test('a page where a press goes to Preview: the cue is green, and Take is the li
 	assert.deepEqual(pageButtonStyle(panel, at(3)), { text: 'Take\\nANNA', color: BLACK, bgcolor: WHITE })
 })
 
+test('each cue says where its press goes, and one that goes straight to air leaves Take about what is in Preview', async () => {
+	const score = cue('score', { goes: 'air' })
+	const { panel, sent } = await deck(
+		whole([first(pick('anna', { preview: true, word: 'In preview', goes: 'preview' }), score, take('anna'))]),
+	)
+	assert.deepEqual(
+		[1, 2].map((n) => pageButtonStyle(panel, at(n)).text),
+		['ANNA\\nIn preview\\n→ PVW', 'SCORE\\n→ AIR'],
+	)
+	assert.equal((await panel.pressButton(at(2))).ok, true)
+	assert.equal((await panel.pressButton(at(3))).ok, true)
+	assert.deepEqual(sent()[1].args, { about: 'cue-anna' })
+})
+
 test('a cue and Take right after it both go, before the key says so and just after', async () => {
 	const { relay, clock, panel, sent } = await deck(whole([first(pick('anna'), pick('ben'), take(null))]))
 	assert.equal((await panel.pressButton(at(3))).ok, false, 'nothing is in Preview')

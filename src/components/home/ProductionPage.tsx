@@ -402,7 +402,7 @@ import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists, type BoardP
 import { useDashboard } from './useDashboard';
 import { buttonState, ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
-import { previewsFirst, type DashboardButton } from '../../model/dashboardPages';
+import { toPreview, type DashboardButton } from '../../model/dashboardPages';
 import { readDashboardView } from '../../model/dashboardView';
 import { editDashboardPages, makeCueButtons, setDashboard, setOnlyPressed, takeBackDashboard } from '../../model/shows';
 import type { MadeStep, NewCue } from '../../model/buttonCue';
@@ -7588,8 +7588,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         return settled.then((came) => verbDone(b.target, came));
       }
       const page = show.dashboardPages?.find((p) => p.groups.some((g) => g.buttons.includes(b)));
-      if (page && previewsFirst(page) && (b.kind === 'cue' || b.kind === 'folder')) {
-        boardPreview.put({ kind: b.kind, target: b.target });
+      if (page && toPreview(page, b)) {
+        boardPreview.put({ kind: b.kind as 'cue' | 'folder', target: b.target });
         return Promise.resolve({ outcome: 'accepted' });
       }
       if (b.kind !== 'verb') return sendForDeck(b);
