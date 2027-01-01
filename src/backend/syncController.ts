@@ -312,6 +312,9 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     // Claimed here, so announce it as an unclaimed one would be: the save failed, not the sync. The
     // library is back at its last good copy, and the pass sends that.
     if (refused) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: refused } }));
+    // The account may have changed meanwhile, and the page not have reloaded yet: this library is not
+    // the new account's.
+    if (epoch !== sessionEpoch) return unavailable;
     // What this pass will have put in the cloud when it ends: the library as this tab has it now.
     const covers = { ...adopted, ...ownWrites() };
     // Sync's own pull-writes dispatch 'spx-data-changed' too; that's fine — runSync is idempotent,

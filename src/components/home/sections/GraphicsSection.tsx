@@ -12,6 +12,7 @@ import { dropsOnAdd } from '../../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../../store/storageAlert';
 import { loadPrefs, savePrefs } from '../../../model/prefs';
 import { keptWrite } from '../../../model/keptWrite';
+import { ifRoomHelps } from '../../../model/reserveWords';
 import { graphicKindLabel, type TemplateType } from '../../../model/types';
 import { libraryKind } from '../../../model/foreignPackage';
 import { ownGraphic, ownLibrarySource, type LibrarySource } from '../../../community/librarySource';
@@ -396,7 +397,7 @@ export default function GraphicsSection({
           outcome:
             added === 0
               ? 'Nothing was added. Your graphics are unchanged in the library.'
-              : `${added} of ${list.length} were added before ${refused ? 'this' : 'storage ran out'}; the rest are unchanged in your library.`,
+              : `${added} of ${list.length} were added before ${refused ? 'this' : ifRoomHelps('storage ran out') || 'this'}; the rest are unchanged in your library.`,
         });
         return added;
       }

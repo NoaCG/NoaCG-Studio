@@ -1434,7 +1434,8 @@ test('an edit a closed page noted is in the library once it is taken in, or the 
   waiting.unshift(() => new Promise((resolve) => setTimeout(resolve, 5000)));
   const from = Date.now();
   await c.store.closingTaken();
-  assert.ok(Date.now() - from < 4900, 'the wait ends');
+  const waited = Date.now() - from;
+  assert.ok(waited > 3000 && waited < 4900, `waited ${waited} ms`);
 });
 
 test('a library that moves from localStorage into the database takes its sync notes along, each account its own', async () => {

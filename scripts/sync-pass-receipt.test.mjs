@@ -94,6 +94,15 @@ test('a pass reads the library once what closed pages noted is in it (#5405)', a
   h.passes[0].resolve(result()); await tick();
 });
 
+test('an account that changes while closed pages are taken in gets no pass over the library before it', async () => {
+  const closing = deferred(), h = controller([], { navigator: {} }, closing.promise), answer = h.api.syncNow();
+  await tick();
+  h.signOut();
+  closing.resolve();
+  assert.equal((await answer).completed, false);
+  assert.equal(h.passes.length, 0);
+});
+
 test('what the reserve copy had no room for is said once, and every other failure is still listed (#5406)', async () => {
   const refused = (name) => ({ kind: 'graphic', name, message: 'The library did not open.' });
   const said = async (failures) => {
