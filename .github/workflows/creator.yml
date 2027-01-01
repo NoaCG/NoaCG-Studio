@@ -85,6 +85,7 @@ on:
       - 'src/model/deliveredCues.ts'
       - 'src/model/deliveredData.ts'
       - 'src/model/deliveryPlan.ts'
+      - 'src/model/fieldDescriptors.ts'
       - 'src/model/graphicDoc.ts'
       - 'src/model/htmlText.ts'
       - 'src/model/liveDataMark.ts'
