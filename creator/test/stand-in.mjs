@@ -299,6 +299,13 @@ async function answer(sessionId, prompt) {
     if (!text.includes('old')) fs.writeFileSync(picture, 'new');
     await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: address(path.join(project, 'lower-third')) } } }, false, () => []);
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: encodeURI(picture) } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look at two/.test(text)) {
+    const picture = path.join(project, '..', 'media_12.jpg');
+    fs.writeFileSync(picture, 'x');
+    for (const name of ['lower-third', 'second']) await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: path.join(project, name) } } }, false, () => []);
+    await act(sessionId, { kind: 'read', name: 'view_file', title: 'File', rawInput: { AbsolutePath: picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look at what was brought/.test(text)) {
+    for (const file of ['material/Logo.png', 'material/Poster/layers/drawing.png', 'material.png']) await act(sessionId, { kind: 'read', name: 'view_file', title: 'File', rawInput: { AbsolutePath: path.join(project, file) } }, false, OPENS['opens-text'][0]);
   } else if (/^Look the way of Claude Code/.test(text)) {
     await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
     await act(sessionId, { kind: 'other', name: 'mcp__noacg__noacg', title: 'noacg: noacg', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: { command: 'screenshot', path: './lower-third' } }, text.includes('asks'), () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);

@@ -715,6 +715,11 @@ Three versions and upright video worked. The repairs after it:
   what the running order says of the original it says of the copy, where a template set lets the original take turns the
   copy has the same number in the set, and otherwise the next free one on its side. A spreadsheet stays with the original.
   A graphic that was made elsewhere, and one that is a whole project, have no such button.
+- **What the agent does.** The line above the message names the graphic that a step is about, when the step tells it:
+  "changing “Strap”", "checking “Strap”", and "checking how “Strap” looks" for a picture that the agent made of it. A
+  picture that the person brought is "your picture “Logo.png”". When nobody can tell which of its graphics it is, it says
+  "checking how its work looks". Of any other picture it says only that the agent looks at
+  one. Below stands for how long the agent is at the message, and the newest change.
 - **The row by keyboard.** The small pictures are one place for Tab, however many there are: the picture, its box to tick, its
   bin, and then the plus. The arrow keys, Home and End go along the row, and what they come to is wholly in view.
 - **The tabs under the picture stay where they are** while the mouse is on them: the controls of a graphic that was just

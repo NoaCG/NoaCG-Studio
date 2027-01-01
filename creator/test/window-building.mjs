@@ -88,8 +88,10 @@ try {
   await pause(700);
   assert.deepEqual([(await view()).graphics.length, await window.locator('#picture iframe').count(), await drawing('sketch')()], [0, 0, true]);
   assert.equal(await moves('sketch'), true);
+  await until(() => window.textContent('#now'), 'Stand-in: checking “Strap”');
   await see('1c still being made');
   step(3);
+  await until(() => window.textContent('#now'), 'Stand-in: changing “Strap”');
   await pause(700);
   assert.equal(await window.locator('#picture iframe').count(), 0);
   step(4);

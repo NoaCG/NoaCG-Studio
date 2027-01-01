@@ -240,8 +240,10 @@ export function lookAppearance(state: Pick<CueAdjustState, 'style'> | null, appl
   return appearanceEquals(next, applied ?? IDENTITY) ? undefined : next;
 }
 
-/** What the fold resolves against the graphic's box: a preset, or a size about its pivot. */
-const needsBox = (eff: Pick<EffectiveAdjust, 'place' | 'scale'>) => !!eff.place || (eff.scale ?? 1) !== 1;
+/** What the fold resolves against the graphic's box: a preset, or a size about its pivot. On pictures a
+ *  sideways nudge too: the cues of one graphic are then a logo and a photo that fills the frame, and
+ *  only the logo takes it (`spansFrame`). */
+const needsBox = (eff: Pick<EffectiveAdjust, 'place' | 'scale' | 'x'>, m: Measurement | null) => !!eff.place || (eff.scale ?? 1) !== 1 || (!!eff.x && !!m?.pictures);
 
 /** What a press carries of the cue's place and size: `send`, with what it was resolved from. */
 const pressed = (state: Pick<CueAdjustState, 'send' | 'from'> | null) => state?.send && withSource(state.send, state.from);
@@ -250,8 +252,8 @@ const pressed = (state: Pick<CueAdjustState, 'send' | 'from'> | null) => state?.
  *  its preset or its size resolves against the box, and the box it holds is for other values or
  *  none (a longer name typed just before the press, a feed moving a bound value). A Take then
  *  carries a place hint (./cueAdjust.ts `PlaceHint`) rather than waiting for a measurement (W1). */
-export function pressWaitsForBox(state: Pick<CueAdjustState, 'eff' | 'fresh'> | null): boolean {
-  return !!state && !state.fresh && needsBox(state.eff);
+export function pressWaitsForBox(state: Pick<CueAdjustState, 'eff' | 'fresh' | 'm'> | null): boolean {
+  return !!state && !state.fresh && needsBox(state.eff, state.m);
 }
 
 /** What an Update waits for an Adjust press still being written, and for a measurement of the values
@@ -371,6 +373,6 @@ export function cueAdjustState(
     look: appearanceOf(frame, style),
     send: appearanceToSend(frame, eff, applied, adjustedElsewhere, style),
     // A package's box is its whole frame in every design, so there is nothing to resolve again.
-    from: needsBox(eff) && !isForeignGraphic(graphic.template) ? { ...placeHintOf(eff, frameSize, stage), ...(graphic.design ? { design: graphic.design } : {}) } : null,
+    from: needsBox(eff, m) && !isForeignGraphic(graphic.template) ? { ...placeHintOf(eff, frameSize, stage), ...(graphic.design ? { design: graphic.design } : {}) } : null,
   };
 }

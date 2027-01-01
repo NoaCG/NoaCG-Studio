@@ -70,6 +70,131 @@ test.describe('the measurement a settled document answers', () => {
     expect(m?.paint).toEqual({ x: 100, y: 900, w: 400, h: 80 });
   });
 
+  /** Pictures as "Upload image" adds them, measured as their cues are, and what Adjust allows each. */
+  const measurePictures = (page: Page, pictures: Record<string, string>, res = { width: 1920, height: 1080 }) =>
+    page.evaluate(async ([files, size]) => {
+      const { createPictureTemplate, addPictureToTemplate } = await __noacgImport('/src/templates/picture.ts');
+      const { measureCue } = await __noacgImport('/src/components/home/measureCue.ts');
+      const A = await __noacgImport('/src/control/cueAdjust.ts');
+      let template = createPictureTemplate('', { ...size, label: 'test' });
+      const paths: Record<string, string> = {};
+      for (const [name, data] of Object.entries(files)) ({ template, path: paths[name] } = addPictureToTemplate(template, { fileName: name, data }));
+      const out: Record<string, { info: Rect | null; paint: Rect | null; limit: string | null; corner: Rect | null }> = {};
+      for (const [name, path] of Object.entries(paths)) {
+        const m = await measureCue(template, { f0: path });
+        const frame = A.resolveFrame(A.effectiveAdjust({ v: 1, place: 'tr', scale: 0.25 }, undefined), m, size, size);
+        out[name] = { info: m?.info ?? null, paint: m?.paint ?? null, limit: A.geometryLimit(m, size), corner: m?.info && frame ? A.composeRect(m.info, frame) : null };
+      }
+      return out;
+    }, [pictures, res] as const);
+  const svg = (attrs: string) => `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" ${attrs}><rect width="100%" height="100%" fill="#c00"/></svg>`)}`;
+  const sized = (w: number, h: number) => svg(`width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"`);
+
+  test('an uploaded picture is measured by what it paints, and only one that fills the frame spans it (#5423)', async ({ page }) => {
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [400, 400];
+      c.getContext('2d')!.fillRect(0, 0, 400, 400);
+      return c.toDataURL('image/png');
+    });
+    const got = await measurePictures(page, { 'photo.svg': sized(1600, 900), 'square.svg': sized(400, 400), 'viewbox.svg': svg('viewBox="0 0 400 400"'), 'square.png': png, 'wide.svg': sized(600, 200), 'four-three.svg': sized(800, 600), 'upright.svg': sized(600, 900), 'small.svg': svg('width="300" height="150"'), 'small-viewbox.svg': svg('viewBox="0 0 300 150"'), 'stretched.svg': svg('viewBox="0 0 400 400" preserveAspectRatio="none"') });
+    // Chromium gives these two the size it gives an SVG that names none.
+    for (const small of ['small.svg', 'small-viewbox.svg']) expect(got[small], small).toMatchObject({ info: { x: 0, y: 60, w: 1920, h: 960 }, limit: null });
+    // And this one, which paints the whole box.
+    expect(got['stretched.svg']).toMatchObject({ info: { x: 0, y: 0, w: 1920, h: 1080 }, limit: 'spans' });
+    for (const square of ['square.svg', 'viewbox.svg', 'square.png']) {
+      expect(got[square].info, square).toEqual({ x: 420, y: 0, w: 1080, h: 1080 });
+      expect(got[square].limit, square).toBeNull();
+      // A quarter of its size in the top right corner of the safe area.
+      expect(got[square].corner, square).toEqual({ x: 1530, y: 86, w: 270, h: 270 });
+    }
+    expect(got['wide.svg']).toEqual({ info: { x: 0, y: 220, w: 1920, h: 640 }, paint: { x: 0, y: 220, w: 1920, h: 640 }, limit: null, corner: { x: 1320, y: 86, w: 480, h: 160 } });
+    expect(got['four-three.svg'].info).toEqual({ x: 240, y: 0, w: 1440, h: 1080 });
+    expect(got['upright.svg'].info).toEqual({ x: 600, y: 0, w: 720, h: 1080 });
+    expect(got['photo.svg'].limit).toBe('spans');
+    const upright = await measurePictures(page, { 'wide.svg': sized(600, 200), 'photo.svg': sized(900, 1600) }, { width: 1080, height: 1920 });
+    expect(upright['wide.svg']).toMatchObject({ info: { x: 0, y: 780, w: 1080, h: 360 }, limit: null });
+    expect(upright['photo.svg'].limit).toBe('spans');
+  });
+
+  test('a fitted picture that loads late has no box until it is there; what is not plainly fitted keeps its box', async ({ page }) => {
+    await page.route('**/late-picture.svg?*', async (route) => {
+      await new Promise((r) => setTimeout(r, route.request().url().endsWith('?slow') ? 900 : 150));
+      await route.fulfill({ contentType: 'image/svg+xml', body: atob(sized(400, 400).split(',')[1]) });
+    });
+    await page.route('**/broken-picture.svg', (route) => route.fulfill({ status: 404, body: '' }));
+    const got = await page.evaluate(async ([fine, sizeless]) => {
+      const { measureCue } = await __noacgImport('/src/components/home/measureCue.ts');
+      const { MEASURE_QUALIFY } = await __noacgImport('/src/control/cueAdjust.ts');
+      const { DEFAULT_SETTINGS } = await __noacgImport('/src/model/types.ts');
+      const full = 'width="1920" height="1080"';
+      // The picture comes with the values, as a cue's does, so the document has loaded without it.
+      const measure = (src: string, { img = full, after = '', qualify }: { img?: string; after?: string; qualify?: typeof MEASURE_QUALIFY } = {}) => measureCue(
+        { name: 'Art', type: 'blank', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: `<img id="p" ${img}>${after}`, css: 'body{margin:0}img{display:block;object-fit:contain}p{position:absolute;left:100px;top:900px;margin:0;font-size:40px}', js: "function play() {} function update(d) { var v = JSON.parse(d).p; var i = document.getElementById('p'); if (i.getAttribute('src') !== v) i.setAttribute('src', v); }", fields: [], settings: DEFAULT_SETTINGS, assets: [], layers: [] },
+        { p: src },
+        null,
+        qualify,
+      );
+      const late = `${location.origin}/late-picture.svg`;
+      return {
+        late: await measure(`${late}?slow`),
+        lateOnOutput: await measure(`${late}?2`, { qualify: MEASURE_QUALIFY }),
+        captioned: await measure(`${late}?3`, { after: '<p>Caption</p>', qualify: MEASURE_QUALIFY }),
+        broken: await measure(`${location.origin}/broken-picture.svg`),
+        sizeless: await measure(sizeless),
+        slot: await measure(fine, { img: 'width="300" height="100"' }),
+        left: await measure(fine, { img: `${full} style="object-position:0 0"` }),
+        framed: await measure(fine, { img: `${full} style="background:#fff"` }),
+      };
+    }, [sized(400, 400), svg('')] as const);
+    const square = { info: { x: 420, y: 0, w: 1080, h: 1080 }, paint: { x: 420, y: 0, w: 1080, h: 1080 }, minText: null, pictures: true };
+    expect(got.late).toEqual(square);
+    expect(got.lateOnOutput).toEqual(square);
+    // From the caption's left edge to the picture's right one, never the frame's width or the caption alone.
+    expect(got.captioned?.paint).toEqual({ x: 100, y: 0, w: 1400, h: 1080 });
+    expect(got.captioned?.pictures).toBeUndefined();
+    const whole = { x: 0, y: 0, w: 1920, h: 1080 };
+    for (const kept of ['broken', 'sizeless', 'framed'] as const) expect([kept, got[kept]?.paint, got[kept]?.pictures]).toEqual([kept, whole, undefined]);
+    expect(got.slot?.paint).toEqual({ x: 0, y: 0, w: 300, h: 100 });
+    expect(got.left?.paint).toEqual({ x: 0, y: 0, w: 1080, h: 1080 });
+  });
+
+  test('on an output, pictures of one graphic with one default: the logo takes the corner, the photo after it fills the frame again', async ({ page }) => {
+    const got = await page.evaluate(async ([logo, photo]) => {
+      const { createOutputStage } = await __noacgImport('/src/output/stage.ts');
+      const { createPictureTemplate, addPictureToTemplate } = await __noacgImport('/src/templates/picture.ts');
+      const A = await __noacgImport('/src/control/cueAdjust.ts');
+      const RES = { width: 1920, height: 1080, label: '1080p' };
+      const one = addPictureToTemplate(createPictureTemplate('', RES), { fileName: 'logo.svg', data: logo });
+      const two = addPictureToTemplate(one.template, { fileName: 'photo.svg', data: photo });
+      const t = two.template;
+      document.body.innerHTML = '';
+      const root = document.createElement('div');
+      root.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+      document.body.appendChild(root);
+      const stage = createOutputStage(root, { v: 1, resolution: RES, graphics: [{ key: 'Pictures', html: t.html, css: t.css, js: t.js, assets: t.assets, resolution: RES, fps: 50, layer: 20 }], cues: [] }, { fit: () => ({ width: 1920, height: 1080 }) });
+      const iframe = root.querySelector('iframe[title="Pictures"]') as HTMLIFrameElement;
+      for (let i = 0; i < 100 && iframe.style.visibility !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
+      const eff = A.effectiveAdjust({ v: 1, place: 'tr', scale: 0.25, x: -10 }, undefined);
+      const place = A.placeHintOf(eff, RES, RES);
+      // What the page would send with the other picture's box: wrong on purpose, so only the output's own counts.
+      const wrong = { v: 1, frame: { dx: 1, dy: 1, s: 0.9, ox: 0, oy: 0 } };
+      const seen = [];
+      for (const path of [one.path, two.path, one.path]) {
+        const before = iframe.dataset.appearance ?? null;
+        stage.apply('Pictures', { t: 'update', data: { f0: path }, appearance: wrong, place });
+        stage.apply('Pictures', { t: 'play' });
+        for (let i = 0; i < 80 && (iframe.dataset.appearance ?? null) === before; i++) await new Promise((r) => setTimeout(r, 50));
+        seen.push(iframe.dataset.appearance ? JSON.parse(iframe.dataset.appearance).frame ?? null : null);
+      }
+      stage.destroy();
+      return seen;
+    }, [sized(600, 200), sized(1600, 900)] as const);
+    // 480 px wide, its right edge 10 px inside the safe area's.
+    const logo = { dx: -130, dy: -134, s: 0.25, ox: 1920, oy: 220 };
+    expect(got).toEqual([logo, null, logo]);
+  });
+
   test('AC-2: lt63 is a band, read off its painted extent; its words sit inside its edges', async ({ page }) => {
     const m = await measureDesign(page, 'lt63');
     const frame = { width: 1920, height: 1080 };
