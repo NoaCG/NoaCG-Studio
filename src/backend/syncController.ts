@@ -11,6 +11,7 @@ import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
 import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
+import { onReserveCopy } from '../model/accountScope';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
 import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './sync';
@@ -167,6 +168,9 @@ let checkedThisPage = false;
  *  (`followOtherTabsConfirmations`). Without Web Locks each tab retries on its own. */
 const RETRY_MS = 15_000;
 const MAX_RETRY_MS = 120_000;
+/** What tabs agree on is about the copy of the library they share, so those on the reserve copy
+ *  (model/accountScope.ts) speak among themselves. */
+const shared = (name: string): string => (onReserveCopy() ? `${name}-reserve` : name);
 const RETRY_LOCK = 'noacg-sync-retry';
 let unansweredPasses = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -197,7 +201,7 @@ function retryTick(): void {
     void syncNow();
     return;
   }
-  void navigator.locks.request(RETRY_LOCK, { ifAvailable: true }, (lock) => {
+  void navigator.locks.request(shared(RETRY_LOCK), { ifAvailable: true }, (lock) => {
     if (unansweredPasses === 0) return;
     // Another tab is retrying: look again after the same wait, in case it closes.
     if (!lock) return armRetry();
@@ -461,13 +465,13 @@ function passSoon(): void {
  *  cross-tab adoption either, so every tab already syncs its own writes. */
 function handOverOnClose(): void {
   if (typeof BroadcastChannel === 'undefined') return;
-  const owed = new BroadcastChannel('noacg-sync-owed');
+  const owed = new BroadcastChannel(shared('noacg-sync-owed'));
   owed.onmessage = () => {
     if (!navigator.locks) {
       scheduleSync();
       return;
     }
-    void navigator.locks.request('noacg-sync-handover', { ifAvailable: true }, async (lock) => {
+    void navigator.locks.request(shared('noacg-sync-handover'), { ifAvailable: true }, async (lock) => {
       if (!lock) return;
       await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_MS));
       await syncNow();
@@ -516,12 +520,12 @@ function settleAdoptedLater(): void {
     if (state.phase !== 'pending' || running) return;
     if (!navigator.locks) return void syncNow();
     // One tab of the browser at a time: its confirmation settles the others, which look again later.
-    void navigator.locks.request('noacg-sync-settle', { ifAvailable: true }, (lock) => (lock ? syncNow() : settleAdoptedLater()));
+    void navigator.locks.request(shared('noacg-sync-settle'), { ifAvailable: true }, (lock) => (lock ? syncNow() : settleAdoptedLater()));
   }, FOCUS_PASS_GAP_MS);
 }
 function followOtherTabsConfirmations(): void {
   if (typeof BroadcastChannel === 'undefined') return;
-  confirmedChannel = new BroadcastChannel('noacg-sync-confirmed');
+  confirmedChannel = new BroadcastChannel(shared('noacg-sync-confirmed'));
   confirmedChannel.onmessage = (event: MessageEvent<{ account?: unknown; covers?: TabWrites }>) => {
     if (event.data?.account !== libraryInUse()) return;
     const { [UNNAMED]: _theirs, ...covers } = event.data.covers ?? {};
