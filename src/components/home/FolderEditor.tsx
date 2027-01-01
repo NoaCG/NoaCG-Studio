@@ -7,6 +7,7 @@ import { folderAirWords, folderChildren, type FolderAir } from '../../control/fo
 import { said } from '../../control/practiceWords';
 import { channelLabel, slotAddress, type PlayoutSettings } from '../../control/playoutLink';
 import type { VmixPlayerSlot } from '../../control/playoutProtocol';
+import { inKeys, useKeyCap } from '../playoutKeys';
 import { useDeferredEdits } from './useDeferredEdits';
 import { nameList } from './CueRundown';
 import { isServerCue } from '../../model/controlCue.ts';
@@ -81,6 +82,7 @@ export default function FolderEditor({
   /** All together: how long after the Take this cue goes, in ms; null removes it. */
   onDelay?: (cueId: string, ms: number | null) => void;
 }) {
+  const takeKey = useKeyCap('verb:take');
   const mode = folderMode(folder);
   const name = folderName(folder);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -123,7 +125,7 @@ export default function FolderEditor({
   // How each mode plays, on its own button's tooltip (playout-workflow-simplification AC-10).
   const modeHint = (m: typeof mode) =>
     m === 'manual'
-      ? 'SPACE on the folder takes its cues one at a time: each press takes the next cue and the graphic before it off. Clips and audio play on until they end or Out.'
+      ? inKeys('SPACE on the folder takes its cues one at a time: each press takes the next cue and the graphic before it off. Clips and audio play on until they end or Out.', takeKey)
       : m === 'through'
         ? `One Take plays its clips one after another on ${address}, as one sequence NoaCG Bridge runs.`
         : 'One Take starts every cue in it: the server cues one after another, then the graphics.';

@@ -217,6 +217,8 @@ import {
   type PlayoutVerb,
   type SpaceMode,
   type VerbPress,
+  inKeys,
+  useKeyCap,
 } from '../playoutKeys';
 import { useProductionOpen } from './useProductionOpen';
 import { useRundownHistory } from './useRundownHistory';
@@ -1135,6 +1137,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const caps = { take: useKeyCap('verb:take'), retake: useKeyCap('verb:retake'), update: useKeyCap('verb:update'), next: useKeyCap('verb:next'), out: useKeyCap('verb:out') };
   const [cueBookOpen, setCueBookOpen] = useState(false);
   /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
@@ -8151,7 +8154,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       emptyHint={
         previewFolder && !previewCue && previewStep
           ? previewStep.kind === 'top'
-            ? `${folderName(previewFolder)} has no cue left to take: SPACE goes back to its first cue.`
+            ? `${folderName(previewFolder)} has no cue left to take: ${caps.take ?? 'Take'} goes back to its first cue.`
             : said(`Everything in ${folderName(previewFolder)} is on air.`)
           : undefined
       }
@@ -8619,12 +8622,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             className={`${takeButton.face.className}${rehearsing && takeButton.space !== 'preview' ? ' pd-verb-rehearsal' : ''}`}
             disabled={takeButton.disabled}
             onClick={(e) => onVerb('take', { repeat: false, pointer: true, at: e.timeStamp })}
-            title={takeButton.title && said(takeButton.title, namesInNotes)}
+            title={takeButton.title && inKeys(said(takeButton.title, namesInNotes), caps.take)}
             data-takes={takeButton.space === 'take' && !selectedFolder ? selectedCue?.id : undefined}
             data-testid="verb-take"
             data-sends-first
           >
-            {takeButton.face.text} <kbd>SPACE</kbd>
+            {takeButton.face.text} {caps.take && <kbd>{caps.take}</kbd>}
           </button>
           {/* RE-TAKE is secondary: replaying the entrance of a cue that is already on air. It
               never becomes the primary button. It is always PRESENT and greys out when it does
@@ -8640,7 +8643,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             data-testid="verb-retake"
             data-sends-first
           >
-            ⟳ Re-take <kbd>R</kbd>
+            ⟳ Re-take {caps.retake && <kbd>{caps.retake}</kbd>}
           </button>
           <button
             className={`pd-verb pd-verb-update${hasUnsent ? ' pd-unsent' : ''}`}
@@ -8655,7 +8658,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             }
             data-testid="verb-update"
           >
-            ✎ Update <kbd>U</kbd>
+            ✎ Update {caps.update && <kbd>{caps.update}</kbd>}
             {/* The DOT is the whole point of §3c: nothing here airs by itself, so the only way
                 an operator learns that air is behind their screen is if the surface says so. */}
             {hasUnsent && <span className="pd-unsent-dot" aria-hidden="true" />}
@@ -8690,14 +8693,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             {/* Unnamed, the button is drawn exactly as it always was. */}
             {nextLabel ? (
               <>
-                <span className="pd-verb-main">» Next <kbd>N</kbd></span>
+                <span className="pd-verb-main">» Next {caps.next && <kbd>{caps.next}</kbd>}</span>
                 <span className="pd-verb-target" data-testid="verb-next-target">
                   {nextLabel}
                 </span>
               </>
             ) : (
               <>
-                » Next <kbd>N</kbd>
+                » Next {caps.next && <kbd>{caps.next}</kbd>}
               </>
             )}
           </button>
@@ -8710,7 +8713,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           >
             {/* SPACE belongs to the toggle above, and only there. This button is about the
                 selected LAYER, which is not always the selected cue's. */}
-            ■ Out <kbd>0</kbd>
+            ■ Out {caps.out && <kbd>{caps.out}</kbd>}
           </button>
           {selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) && <button className="pd-verb pd-verb-secondary" data-testid="verb-clear-slot" disabled={vmixOn} onClick={() => void clearSlot(serverOnAir[selectedPlayoutItem.id]?.slot ?? itemSlot(playoutSettings, selectedPlayoutItem))} title={vmixOn ? 'This production uses vMix.' : 'Immediately clear this CasparCG slot, including queued media. Other slots keep playing.'}>Stop/Clear slot</button>}
           {/* The bar's small print, as ONE block: the on-air chip and, under it, THE OPERATOR'S

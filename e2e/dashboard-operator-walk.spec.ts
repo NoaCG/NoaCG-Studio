@@ -694,6 +694,14 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await quiz.click();
   await expect(quiz).toHaveAttribute('data-look', 'off');
   sent = await rowsNow();
+  // A key of one's own is the button's on a view without the board, which waits behind it.
+  const ownKeys = (keys: string | null) => evaluateInPage(page, (raw) => { if (raw) localStorage.setItem('spx-gfx-keys', raw); else localStorage.removeItem('spx-gfx-keys'); window.dispatchEvent(new Event('focus')); }, keys);
+  await ownKeys(JSON.stringify({ v: 1, keys: { 'verb:take': ['@NumpadEnter:NumEnter'] } }));
+  await evaluateInPage(page, () => { location.hash = `${location.hash}/data`; });
+  await page.getByTestId('tab-playout').focus();
+  await page.keyboard.press('NumpadEnter');
+  await expect(quiz).toBeVisible();
+  await ownKeys(null);
 
   // ── Arrange sends nothing (B5) ──
   await page.getByTestId('dashboard-arrange').click();
