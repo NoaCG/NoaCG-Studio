@@ -55,7 +55,13 @@ test('the same file says so; the same rows in another order do not', () => {
   assert.equal(plan(t, fileOf(['Name', 'Time', 'City'], ...rows)).same, true);
   const turned = plan(t, fileOf(['Name', 'Time', 'City'], ...rows.slice().reverse()));
   assert.equal(turned.same, false);
-  assert.match(replaceWords(t, turned, fileOf([], ...rows), () => []), /The same rows in another order\.$/);
+  const says = (p) => replaceWords(t, p, fileOf([], ...rows), () => []);
+  assert.match(says(turned), /The same rows in another order\.$/);
+  // Only columns that moved, or a heading written in another way.
+  for (const head of [['Name', 'City', 'Time'], ['NAME', 'Time', 'City']]) {
+    const p = plan(t, fileOf(head, ...rows.map(([n, time, city]) => (head[1] === 'City' ? [n, city, time] : [n, time, city]))));
+    assert.deepEqual([p.same, says(p).split('? ')[1]], [false, 'The same rows.']);
+  }
   // A cell that was never filled is an empty one.
   const open = tableOf(['Name', 'Time'], [['Ana']]);
   assert.equal(plan(open, fileOf(['Name', 'Time'], ['Ana', ''])).same, true);
@@ -77,12 +83,19 @@ test('two columns with one name stay two, in their order', () => {
   const p = plan(t, fileOf(['Name', 'Votes', 'votes'], ['Ana', '1', '3']));
   assert.deepEqual(p.next.columns.map((c) => c.key), ['c0', 'c1', 'c2']);
   assert.deepEqual(p.next.rows[0].values, { c0: 'Ana', c1: '1', c2: '3' });
-  assert.deepEqual(plan(t, fileOf(['Name', 'Votes'], ['Ana', '1'])).columns, ['Votes']);
+  const one = plan(t, fileOf(['Name', 'Votes'], ['Ana', '1']));
+  assert.deepEqual(one.columns, ['Votes']);
+  assert.match(replaceWords(t, one, fileOf([], []), () => ['Score']), /has fewer columns called “Votes”, so one is removed\.$/);
 });
 
 test('two rows with one name are two: one that goes is counted', () => {
   const t = tableOf(['Name', 'Time'], [['Ana', '1'], ['Ana', '2'], ['', '3']]);
   assert.deepEqual(counts(plan(t, fileOf(['Name', 'Time'], ['Ana', '1']))), { gone: ['Ana', ''], changed: 0, added: 0, columns: [], same: false });
+  // The one that stays is the one that is the same, whichever comes first.
+  const second = plan(t, fileOf(['Name', 'Time'], ['Ana', '2']));
+  assert.deepEqual([second.gone, second.changed, second.next.rows[0].id], [['Ana', ''], 0, 'r1']);
+  // A row is known by its first column, not by any other.
+  assert.deepEqual(counts(plan(t, fileOf(['Name', 'Time'], ['Ana', '1'], ['Ana', '2'], ['Bo', '3']))), { gone: [''], changed: 0, added: 1, columns: [], same: false });
   // The row an empty table is made with is nobody's.
   assert.deepEqual(plan(tableOf(['Name'], [[]]), fileOf(['Name'], ['Ana'])).gone, []);
 });
@@ -112,6 +125,8 @@ test('the next row goes on from the one loaded, and stops when that one is gone'
   const without = plan(before, fileOf(['Name'], ['Ana'], ['Bo'])).next;
   assert.equal(nextRow(cueDataRows(fields, [without]), 'A', last), null);
   assert.equal(nextRow(cueDataRows(fields, [without]), 'A', null).values.f0, 'Ana');
+  const bare = plan(before, fileOf(['City'], ['Porto'])).next;
+  assert.equal(nextRow(cueDataRows(fields, [bare, { ...before, id: 'u' }]), 'A', last), null, 'nor does it go on in another table');
   // The other side of a two-sided graphic starts at the top, as before.
   const sided = cueDataRows([{ key: 'a', label: 'Name A' }, { key: 'b', label: 'Name B' }], [before]);
   assert.equal(nextRow(sided, 'B', sided.find((r) => r.side === 'A').id).side, 'B');

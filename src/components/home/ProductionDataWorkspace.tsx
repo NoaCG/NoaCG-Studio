@@ -22,14 +22,14 @@ import {
 } from '../../model/shows';
 import { keptWrite } from '../../model/keptWrite';
 import { parseTableFile, serializeCsv } from '../../model/csv';
-import { planReplace, putBack, replaceWords, tablesNamed, type TableFile } from '../../model/tableReplace';
+import { planReplace, putBack, replaceWords, tablesNamed, type TableFile, type TableReplace } from '../../model/tableReplace';
 import { sameValue } from '../../model/rundownHistory';
 import { uuid } from '../../model/id';
 import { CUT_FILE, decodeText } from '../../model/decodeText';
 import type { JsonObject, ResolvedValues } from '../../model/productionData';
 import ProductionDataPanel from './ProductionDataPanel';
 import { datasetMatches, hasSideFields } from '../../control/cueData';
-import { columnsFilled } from '../../model/datasetFields';
+import { columnsFilled, SIDES } from '../../model/datasetFields';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { apiDestinations, exampleCurl, examplePatch, isApiPath, senderExample } from '../../control/anotherSystem';
@@ -118,7 +118,7 @@ export default function ProductionDataWorkspace({
   const [asked, setAsked] = useState<{ name: string; file: TableFile } | null>(null);
   // Counted from the tables as they are now, so an edit made while it stands is in the question.
   const choices = useMemo(
-    () => (asked ? tablesNamed(show.datasets ?? [], asked.name).map((table) => ({ table, plan: planReplace(table, asked.file, uuid) })) : []),
+    () => (asked ? tablesNamed(show.datasets ?? [], asked.name).map((table) => ({ table, plan: planReplace(table, asked.file, uuid) })).filter(({ plan }) => !plan.same) : []),
     [asked, show.datasets],
   );
   // Once a sheet fills the graphics, what this production does not use is folded under it.
@@ -150,19 +150,19 @@ export default function ProductionDataWorkspace({
     const name = file.name.replace(/\.[^.]+$/, '');
     // A file without column names is refused below, in the words of a first import.
     const here = parsed.header.some((h) => h.trim()) ? tablesNamed(datasets, name) : [];
-    const equal = here.find((table) => planReplace(table, parsed, uuid).same);
-    if (equal) return setImportNote(`✓ Nothing to change: “${equal.name}” already holds just this.`);
+    if (here.length > 0 && here.every((table) => planReplace(table, parsed, uuid).same)) return setImportNote(`✓ Nothing to change: “${here[0].name}” already holds just this.`);
     if (here.length > 0) return setAsked({ name, file: parsed });
     await addTable(name, parsed);
   };
 
+  /** What the question said when the press began: a cell that was being typed is saved by that very press. */
+  const pressed = useRef<{ table: ShowDataset; plan: TableReplace } | null>(null);
   /** Yes to the question: this table, as it was drawn. One that changed since is asked about again. */
   const replaceTable = async (was: ShowDataset, now: ShowDataset) => {
-    const { error, kept } = keptWrite(() => replaceShowDataset(show.id, was, now));
-    const failure = await kept;
+    const failure = await keptWrite(() => replaceShowDataset(show.id, was, now)).kept;
     setShows(loadShows());
     if (failure) {
-      if (error !== TABLE_CHANGED) setAsked(null);
+      if (failure !== TABLE_CHANGED) setAsked(null);
       return setImportNote(failure);
     }
     setAsked(null);
@@ -180,8 +180,9 @@ export default function ProductionDataWorkspace({
   /** The field titles that a column of this name fills in this production's graphics. */
   const fills = (column: string) => [...new Set(show.graphics.flatMap((g) => {
     const fields = fieldDescriptors(g.template.fields ?? []);
-    const filled = columnsFilled({ id: '', name: '', kind: 'generic', columns: [{ key: 'c0', label: column }], rows: [] }, fields, hasSideFields(fields) ? 'A' : null);
-    return fields.filter((f) => f.key in filled).map((f) => f.label);
+    const only: ShowDataset = { id: '', name: '', kind: 'generic', columns: [{ key: 'c0', label: column }], rows: [] };
+    const filled = new Set((hasSideFields(fields) ? SIDES : [null]).flatMap((side) => Object.keys(columnsFilled(only, fields, side))));
+    return fields.filter((f) => filled.has(f.key)).map((f) => f.label);
   }))];
   const onDashboard = (table: ShowDataset) => (show.dashboardPages ?? []).some((p) => p.groups.some((g) => g.buttons.some((b) => b.kind === 'list' && b.target === table.id)));
 
@@ -321,11 +322,15 @@ export default function ProductionDataWorkspace({
             {choices.map(({ table, plan }) => (
               <p key={table.id}>
                 <span>{replaceWords(table, plan, asked.file, fills)}{choices.length > 1 && onDashboard(table) ? ' It is on the dashboard.' : ''}</span>
-                <button type="button" onClick={() => void replaceTable(table, plan.next)} data-testid="table-replace">Replace</button>
+                <button type="button" onPointerDown={() => { pressed.current = { table, plan }; }} onClick={(e) => {
+                  const read = e.detail > 0 && pressed.current?.table.id === table.id ? pressed.current : { table, plan };
+                  pressed.current = null;
+                  void replaceTable(read.table, read.plan.next);
+                }} data-testid="table-replace">Replace</button>
               </p>
             ))}
             <p>
-              {choices.length === 0 && <span>No table is called “{asked.name}” any more.</span>}
+              {choices.length === 0 && <span>There is no table left to replace.</span>}
               <button type="button" onClick={() => void addTable(asked.name, asked.file)} data-testid="table-add">{choices.length > 0 ? 'Keep it and add a second table' : 'Add it'}</button>
               <button type="button" onClick={() => { setAsked(null); setImportNote(null); }} data-testid="table-cancel">Cancel</button>
             </p>

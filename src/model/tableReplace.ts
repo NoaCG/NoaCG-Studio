@@ -17,6 +17,8 @@ export interface TableReplace {
   added: number;
   /** The names of the columns that the file does not have. */
   columns: string[];
+  /** The rows that stay are in another order. */
+  moved: boolean;
   /** The file holds just what the table does. */
   same: boolean;
 }
@@ -55,7 +57,14 @@ export function planReplace(table: ShowDataset, file: TableFile, mint: () => str
   // A row is known by its first column, or by the first one that both have.
   const first = shared[0];
   const at = cols.find((c) => c.key === first?.key)?.at;
-  const was = first ? pairs(table.rows, (r) => cell(r, first.key).trim(), file.rows, (cells) => (cells[at!] ?? '').trim()) : new Map<string[], DatasetRow>();
+  const was = new Map<string[], DatasetRow>();
+  if (first) {
+    const places = shared.map((c) => ({ key: c.key, at: cols.find((h) => h.key === c.key)!.at }));
+    // Of two rows with one name, the one that is just the same is paired first.
+    for (const [cells, row] of pairs(table.rows, (r) => JSON.stringify(places.map((p) => cell(r, p.key))), file.rows, (cells) => JSON.stringify(places.map((p) => cells[p.at] ?? '')))) was.set(cells, row);
+    const taken = new Set(was.values());
+    for (const [cells, row] of pairs(table.rows.filter((r) => !taken.has(r)), (r) => cell(r, first.key).trim(), file.rows.filter((cells) => !was.has(cells)), (cells) => (cells[at!] ?? '').trim())) was.set(cells, row);
+  }
   const rows: DatasetRow[] = file.rows.map((cells) => ({ id: was.get(cells)?.id ?? mint(), values: Object.fromEntries(cols.map((c) => [c.key, cells[c.at] ?? ''])) }));
   const kept = new Map([...was.values()].map((row) => [row.id, row]));
   const filled = (row: DatasetRow) => Object.values(row.values).some((v) => v.trim() !== '');
@@ -63,12 +72,13 @@ export function planReplace(table: ShowDataset, file: TableFile, mint: () => str
   const changed = rows.filter((row) => kept.has(row.id) && shared.some((c) => cell(row, c.key) !== cell(kept.get(row.id)!, c.key))).length;
   const added = file.rows.length - was.size;
   const left = table.columns.filter((c) => !has.has(c.key)).map((c) => c.label);
+  const stay = rows.filter((row) => kept.has(row.id)).map((row) => row.id);
+  const moved = JSON.stringify(stay) !== JSON.stringify(table.rows.filter((row) => kept.has(row.id)).map((row) => row.id));
   return {
     // With no rows there is one to type into, as in a first import.
     next: { ...table, columns, rows: rows.length > 0 ? rows : [{ id: mint(), values: {} }], nextColumn: free },
-    gone, changed, added, columns: left,
-    same: gone.length + changed + added + left.length === 0 && JSON.stringify(columns) === JSON.stringify(table.columns)
-      && rows.every((row, i) => row.id === table.rows[i]?.id),
+    gone, changed, added, columns: left, moved,
+    same: !moved && gone.length + changed + added + left.length === 0 && JSON.stringify(columns) === JSON.stringify(table.columns),
   };
 }
 
@@ -79,14 +89,15 @@ const some = (names: readonly string[]) => {
 };
 
 /** The question, in words. `fills`: the field titles that a column of this name fills in the show's graphics. */
-export function replaceWords(table: ShowDataset, { next, gone, changed, added, columns }: TableReplace, file: TableFile, fills: (column: string) => readonly string[]): string {
+export function replaceWords(table: ShowDataset, { next, gone, changed, added, columns, moved }: TableReplace, file: TableFile, fills: (column: string) => readonly string[]): string {
   const more = next.columns.filter((c) => !table.columns.some((was) => was.key === c.key)).length;
   const counts = [gone.length && `${rowsOf(gone.length)} removed${some(gone)}`, changed && `${changed} changed`, added && `${added} new`, more && `${more} new column${more === 1 ? '' : 's'}`].filter(Boolean);
   const lost = columns.map((name) => {
+    if (next.columns.some((c) => plain(c.label) === plain(name))) return ` The file has fewer columns called “${name}”, so one is removed.`;
     const into = fills(name);
     return ` The file has no column “${name}”${into.length ? `, which fills ${into.join(', ')}` : ''}, so it is removed.`;
   });
-  const what = counts.length ? counts.join(', ') : columns.length ? 'The same rows' : 'The same rows in another order';
+  const what = counts.length ? counts.join(', ') : `The same rows${moved ? ' in another order' : ''}`;
   return `Replace “${table.name}” (${rowsOf(table.rows.length)}) with the file (${rowsOf(file.rows.length)})? ${what}.${lost.join('')}`;
 }
 

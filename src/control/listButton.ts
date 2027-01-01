@@ -241,10 +241,10 @@ function doubt(r: Read, waiting: readonly Fill[], live: readonly Fill[], differe
   return null;
 }
 
-/** What these graphics show in place of the row's present values, two of them at most; empty where they agree. */
+/** What these graphics show in place of the row's present values; empty where they agree. */
 function airsInstead(fills: readonly Fill[], row: ShowDataset['rows'][number]): string {
-  const other = new Map(fills.flatMap(({ cue, fill }) => Object.entries(fill).filter(([key, column]) => cell(cue.aired!, key) !== cell(row.values, column)).map(([key, column]) => [column, cell(cue.aired!, key).trim() || 'empty'] as const)));
-  return [...other.values()].slice(0, 2).join(' · ');
+  const other = new Map(fills.flatMap(({ cue, fill }) => Object.entries(fill).filter(([key, column]) => cell(cue.aired!, key) !== cell(row.values, column)).map(([key, column]) => { const shows = cell(cue.aired!, key).trim() || 'empty'; return [JSON.stringify([column, shows]), shows] as const; })));
+  return [...other.values()].join(' · ');
 }
 
 /** What a list shows, and what a press of its Update would do. `known`: the page hears what is on air. */
