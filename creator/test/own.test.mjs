@@ -89,7 +89,9 @@ test('a file chosen to become a graphic is one at once, and a soft fade is the m
   // One that cannot be used, or while the agent works, is none.
   assert.equal(await bench.own.add([file('broken.svg', '<svg>')], [], 'artwork'), 0);
   const working = bench.send('Explain in about');
-  for (let i = 0; i < 500 && (await bench.view()).state !== 'working'; i += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  // Until the agent has read it: one stopped before that has heard nothing.
+  const got = () => { try { return heard().includes('Explain in about'); } catch { return false; } };
+  for (let i = 0; i < 2000 && !(got() && (await bench.view()).state === 'working'); i += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
   assert.equal(await bench.own.add([file('late.png', 'b')], [], 'artwork'), 0);
   await bench.stop();
   await working;
