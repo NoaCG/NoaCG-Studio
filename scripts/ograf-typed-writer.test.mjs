@@ -330,7 +330,7 @@ test('the output: typed values air as they are; a data road\'s text never replac
   // A data road's update with no look applies nothing (a foreign Graphic would get updateAction({})).
   assert.match(main, /if \(animate && \(gate\.values \|\| msg\.appearance\)\) stage\.apply\(/);
   const stage = readFileSync(path.join(root, 'src/output/stage.ts'), 'utf8');
-  assert.match(stage, /post\(graphic, \{ cmd: 'update', data: JSON\.stringify\(typedData \?\? msg\.data \?\? \{\}\) \}\);/);
+  assert.match(stage, /post\(graphic, \{ cmd: 'update', data: JSON\.stringify\(typedData \?\? msg\.data \?\? \{\}\), \.\.\.\(msg\.settle \? \{ settle: true \} : \{\}\) \}\);/);
 });
 
 test('PROGRAM is rebuilt with the typed envelope this page aired, by the output\'s own rule', () => {
