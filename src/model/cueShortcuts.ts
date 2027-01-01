@@ -136,7 +136,7 @@ export function keypadHidesShift(p: { code: string; key: string; numLock?: boole
 
 /** A press in the shortcut dialog. `dead` is what the key prints when it is a dead key. */
 export type DialogPress = ShortcutPress & { meta?: boolean; altGraph?: boolean; numLock?: boolean; dead?: string | null };
-type ShortcutAnswer = { value: string } | { refused: string } | null;
+export type ShortcutAnswer = { value: string } | { refused: string } | null;
 
 /**
  * What a press in the shortcut dialog assigns, or why it cannot, in one line; null for a press
@@ -154,9 +154,20 @@ export function shortcutFromPress(p: DialogPress, verbKeys: ReadonlySet<string> 
   return answer;
 }
 
+/** A press that names its key but not its place, as a program that works the page can send it (#5374): a letter or
+ *  a digit is kept by character, the one form such a press fires. */
+function namedAnswer(p: DialogPress, verbKeys: ReadonlySet<string>): ShortcutAnswer {
+  if (p.meta || MODIFIER_CODES.test(p.key) || /^(?:Tab|Enter|Escape|Process|Unidentified|Dead)$/.test(p.key)) return null;
+  const key = p.key.toLowerCase();
+  if (!p.ctrl && !p.alt && verbKeys.has(key)) return { refused: `${key === ' ' ? 'Space' : p.key.length > 1 ? p.key : p.key.toUpperCase()} is an operator key.` };
+  const value = p.ctrl || p.alt ? null : normalizeCueShortcut(`${p.shift ? 'shift+' : ''}${key}`);
+  return value ? { value } : { refused: 'The key came without its place on the keyboard. Only a letter or a plain digit works that way.' };
+}
+
 /** The part of the dialog's answer that a saved shortcut owes too (`shortcutRefusal`). */
 function keyAnswer(p: DialogPress, verbKeys: ReadonlySet<string>): ShortcutAnswer {
-  if (p.meta || MODIFIER_CODES.test(p.code) || !p.code) return null;
+  if (!p.code) return namedAnswer(p, verbKeys);
+  if (p.meta || MODIFIER_CODES.test(p.code)) return null;
   if (!p.ctrl && !p.alt && (p.code === 'Tab' || p.code === 'Enter' || p.code === 'NumpadEnter' || p.code === 'Escape')) return null;
   if (p.ctrl && p.alt) return { refused: ALT_GR };
   if (BROWSER_F_KEYS.has(p.code)) return { refused: 'F5, F11 and F12 belong to the browser.' };

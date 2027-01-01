@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { loadEditableShow, setCueShortcut, type Show, type ShowCue } from '../../model/shows';
 import { cueShortcutHolders, cueShortcutParts, deadKeyLabel, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
 import { useModalGate } from '../spaceKey';
+import { tabInside } from '../tabInside';
 
 /**
  * A cue's shortcut: THE KEY YOU PRESS IS THE ASSIGNMENT (docs/work-specs/
@@ -87,7 +88,7 @@ export default function CueShortcutDialog({ show, cue, onClose, write }: {
 
   return (
     <div className="gallery-backdrop">
-      <section className="wz-modal pd-shortcut-dialog" role="dialog" aria-modal="true" aria-label="Cue shortcut">
+      <section className="wz-modal pd-shortcut-dialog" onKeyDown={(e) => { if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) tabInside(e, e.currentTarget); }} role="dialog" aria-modal="true" aria-label="Cue shortcut">
         <header className="gallery-header">
           <h2>Shortcut · {cue.label}</h2>
           <button className="gallery-close" onClick={onClose} aria-label="Close">

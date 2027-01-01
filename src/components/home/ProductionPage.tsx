@@ -457,6 +457,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
+import KeysDialog from './KeysDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
 import { offerPicture, pictureOffered } from '../../model/pictureChoice';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
@@ -1133,6 +1134,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [cueBookOpen, setCueBookOpen] = useState(false);
   /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
@@ -8459,6 +8461,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onView={() => setViewOpen(true)}
+      onKeys={() => setKeysOpen(true)}
       onPlayoutSettings={playoutSystemOn && inStudio ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -9418,6 +9421,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           offerPicture(offer);
           setPicture(offer);
         }} />
+      )}
+      {keysOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
+          <KeysDialog show={show} pages={!!dashboard} onClose={() => setKeysOpen(false)}
+            write={authoringAllowed ? (mutation) => writeRundown(mutation, 'Keyboard shortcut', 'The shortcut was not saved') : undefined} />
+        </PanelBoundary>
       )}
       {playoutSettingsOpen && inStudio && (
         <PanelBoundary name="dialog" note={DIALOG_FAULT}>
