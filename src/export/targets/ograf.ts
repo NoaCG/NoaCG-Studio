@@ -28,7 +28,8 @@ import { eventButtons, kindForField, type ControlButton } from '../../control/co
 import { stripLiveData } from '../../control/liveData';
 import { stripRealtimeControl } from '../../control/realtimeControl';
 import { sourceHash } from '../../model/contentHash';
-import type { Ftype, SpxField, SpxTemplate, TemplateType } from '../../model/types';
+import { assetBytes } from '../../model/foreignPackage';
+import type { AssetFile, Ftype, SpxField, SpxTemplate, TemplateType } from '../../model/types';
 import { RENDER_RUNTIME_JS, GSAP_DETACH_JS } from '../../render/runtimeScript';
 import { addReferencedFonts, projectFormatReadme } from '../common';
 import { slug } from '../../model/slug';
@@ -639,6 +640,57 @@ export interface OgrafOfflineCompatibility {
 const XML_NAMESPACE_DECLARATIONS = /\bxmlns(?::[\w.-]+)?\s*=\s*(["'])[^"']*\1/g;
 const XML_NAMESPACE_LITERALS = /(["'])https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)\1/g;
 
+/** The stylesheet as the browser reads it. A bundled font's licence note names its web address, and
+ *  a comment fetches nothing. */
+function withoutComments(css: string): string {
+  let kept = '';
+  for (let from = 0; ;) {
+    const at = commentStart(css, from);
+    if (at === -1) return kept + css.slice(from);
+    kept += `${css.slice(from, at)} `;
+    const end = css.indexOf('*/', at + 2);
+    if (end === -1) return kept;
+    from = end + 2;
+  }
+}
+
+/** Every stylesheet of the graphic: its own, and the rules and attributes its markup carries. */
+function allStyles(template: SpxTemplate): string {
+  const inMarkup = [
+    ...[...template.html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]),
+    ...[...template.html.matchAll(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => `{${m[1] ?? m[2]}}`),
+  ];
+  return [template.css, ...inMarkup].map(withoutComments).join('\n');
+}
+
+/** The parts of a CSS list, split at the commas outside brackets: `steps(4, end)` is one. */
+function listed(value: string): string[] {
+  return value.replace(/\s*!important\s*$/i, '').split(/,(?![^(]*\))/).map((part) => part.trim().toLowerCase());
+}
+
+/**
+ * What the graphic's CSS animations are to a renderer that asks for single frames. One that
+ * repeats for ever is stood at the frame's time (`_renderOfflineFrame`). One that ends starts
+ * when the page first draws it, which a seek does not know.
+ */
+function cssMotion(template: SpxTemplate): { endless: boolean; ends: boolean; transitions: boolean } {
+  const css = allStyles(template);
+  const motion = { endless: false, ends: false, transitions: /(?:^|[;{\s])(?:-webkit-)?transition(?:-property|-duration)?\s*:/i.test(css) };
+  for (const [, longhand = '', value] of css.matchAll(/(?:^|[;{\s])(?:-webkit-)?animation(-[a-z-]+)?\s*:([^;}]*)/gi)) {
+    const parts = listed(value);
+    const none = (part: string) => /^(?:none|initial|unset)$/.test(part);
+    // A word of its own: keyframes can be called "infinite-slide".
+    const forEver = (part: string) => part.split(/\s+/).includes('infinite');
+    if (!longhand) {
+      if (parts.some(forEver)) motion.endless = true;
+      if (parts.some((part) => !none(part) && !forEver(part))) motion.ends = true;
+    } else if (/^-(?:name|timeline|range.*)$/i.test(longhand)) {
+      if (!parts.every(none)) motion.ends = true;
+    } else if (/^-iteration-count$/i.test(longhand) && !parts.every((part) => part === 'infinite')) motion.ends = true;
+  }
+  return motion;
+}
+
 /** Conservative target-specific gate. Non-real-time is advertised only for templates whose
  * authored NoaCG timeline can be replayed against the shared virtual clock. */
 export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafOfflineCompatibility {
@@ -649,7 +701,7 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
   }
   // An XML namespace name is an identifier, never fetched: every SVG declares one, so an imported
   // design would otherwise read as a network dependency and could never be sought.
-  const source = `${template.html}\n${template.css}\n${template.js}`.replace(XML_NAMESPACE_DECLARATIONS, '').replace(XML_NAMESPACE_LITERALS, '');
+  const source = `${template.html}\n${withoutComments(template.css)}\n${template.js}`.replace(XML_NAMESPACE_DECLARATIONS, '').replace(XML_NAMESPACE_LITERALS, '');
   if (/https?:\/\//i.test(source.replace(OGRAF_SCHEMA_URL, '')) || /(?:src|href)\s*=\s*["']\/\//i.test(source)) {
     errors.push('External network dependencies are not available during deterministic rendering.');
   }
@@ -666,8 +718,8 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
   }
   const soundData = parseAnimData(template.js);
   if (hasProductionSound(template.js) || (soundData && animSounds(soundData).some(s => s.enabled))) errors.push('Enabled sound attachments require real-time audio. Disable sounds for a silent post-production export.');
-  if (/(?:^|[;{])\s*animation(?:-name)?\s*:/im.test(template.css)) {
-    errors.push('CSS animations are wall-clock driven; move this motion into the NoaCG timeline.');
+  if (cssMotion(template).ends) {
+    errors.push('A CSS animation that ends is wall-clock driven; move this motion into the NoaCG timeline.');
   }
   if (/\b(?:fetch|WebSocket|EventSource)\s*\(/.test(stripRealtimeControl(stripLiveData(upgradeSoundRuntime(template.js).replace(SOUND_RUNTIME_JS, ''))))) {
     errors.push('Live-only network code remains after removing NoaCG live-control blocks.');
@@ -679,6 +731,44 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
     warnings.push('Lottie is driven by the virtual frame clock; verify the exported package in the target renderer.');
   }
   return { compatible: errors.length === 0, errors, warnings };
+}
+
+/** A clock that a seek does not set: the time of day, which is 1970 there, and an animation that the
+ *  code itself starts on the page. A plain `Date.now()` is the seek's own time, as countdowns use it. */
+const OWN_CLOCK_JS = /\bnew\s+Date\s*(?:\(\s*(?:\)|Date\s*\.\s*now)|(?![\s(\w]))|\bIntl\s*\.\s*DateTimeFormat\b|\.style\s*\.\s*(?:webkitA|a)nimation\w*\s*=(?!\s*(['"])(?:none)?\1)|setProperty\(\s*['"](?:-webkit-)?animation/;
+/** Markup that moves by itself: SVG's own animation, and what only the browser times. */
+const OWN_CLOCK_HTML = /(?:<|%3C)(?:animate|animateTransform|animateMotion|set|marquee)\b/i;
+/** The pictures that the page carries as data. Not asked of the code: a QR code is drawn as a still GIF there. */
+const DATA_PICTURES = /data:image\/[\w.+-]+(?:;[\w=-]+)*;base64,[\w+/=]+/gi;
+
+/** Whether a picture file moves by itself: the browser times it, and no seek reaches into it. */
+async function movesByItself(picture: AssetFile): Promise<boolean> {
+  const bytes = typeof picture.data === 'string' && !picture.data.startsWith('data:') ? new TextEncoder().encode(picture.data) : await assetBytes(picture);
+  if (!bytes) return false;
+  const start = String.fromCharCode(...bytes.subarray(0, 4));
+  const has = (word: string) => {
+    for (let at = bytes.indexOf(word.charCodeAt(0)); at !== -1; at = bytes.indexOf(word.charCodeAt(0), at + 1)) {
+      if ([...word].every((letter, i) => bytes[at + i] === letter.charCodeAt(0))) return true;
+    }
+    return false;
+  };
+  if (start === 'GIF8') return true;
+  if (start === '\x89PNG') return has('acTL');
+  if (start === 'RIFF') return has('ANIM');
+  if (!/\.svg$|^data:image\/svg/i.test(picture.path)) return false;
+  const svg = new TextDecoder().decode(bytes);
+  return OWN_CLOCK_HTML.test(svg) || /@keyframes/i.test(svg);
+}
+
+/**
+ * Whether the graphic package may say that it plays in an editing program too. Nobody chose that
+ * for it, so it is stricter than an export somebody asked for.
+ */
+async function playsInEditor(template: SpxTemplate): Promise<boolean> {
+  if (!validateOgrafOfflineCompatibility(template).compatible || OWN_CLOCK_JS.test(template.js) || OWN_CLOCK_HTML.test(`${template.html}\n${template.css}`)) return false;
+  const carried = (`${template.html}\n${template.css}`.match(DATA_PICTURES) ?? []).map((data) => ({ path: data.slice(0, 30), data }));
+  for (const picture of [...(template.assets ?? []), ...carried]) if (await movesByItself(picture)) return false;
+  return true;
 }
 
 // ── The Web Component entry point ────────────────────────────────────────────
@@ -727,7 +817,7 @@ var __ografExit = null;
 var __ografOffStates = ${JSON.stringify(offStatesOf(template))};
 var __ografGraphic = {
   play: function () { play(); },
-  next: function () { return next(); },
+  next: function () { ${lifecycleOnWindow(template.js) ? "var moved = typeof next === 'function' && next(); return moved === undefined || moved;" : 'return next();'} },
   stop: function () { stop(); },
   offAir: function () {
     return typeof noacgMachineState === 'function' && ografOffAir(noacgMachineState().groups, __ografOffStates);
@@ -768,7 +858,8 @@ window.__noacgScheduledAction = function (entry) {
   return `<!doctype html><html><head>
 <meta name="color-scheme" content="light">
 <base href="__NOACG_BASE__">
-<style>html,body{width:${template.resolution.width}px;height:${template.resolution.height}px;overflow:hidden;margin:0;background:transparent}${template.css}</style>
+${cssMotion(template).transitions ? `<style>@layer noacg-seek{*,*::before,*::after{transition:none!important}}</style>
+` : ''}<style>html,body{width:${template.resolution.width}px;height:${template.resolution.height}px;overflow:hidden;margin:0;background:transparent}${template.css}</style>
 <script>${scriptSafe(RENDER_RUNTIME_JS)}</script>
 <script src="${lib.flexGap}"></script>
 <script src="${lib.gsap}"></script>
@@ -834,6 +925,16 @@ function indexOutside(css: string, from: number, chars: string): number {
       continue;
     }
     if (chars.includes(c)) return i;
+  }
+  return -1;
+}
+
+/** Where the first comment at or after `from` starts; -1 without one. A `/*` in a string or an address is none. */
+function commentStart(css: string, from: number): number {
+  for (let i = from; i < css.length; i += 1) {
+    if (css[i] === '/' && css[i + 1] === '*') return i;
+    if (css[i] === '"' || css[i] === "'") i = closingQuote(css, i);
+    else if (/^url\(\s*[^\s"')]/i.test(css.slice(i, i + 6))) i = closingUrl(css, i + 4);
   }
   return -1;
 }
@@ -1346,6 +1447,23 @@ function timelineFunctionNames(template: SpxTemplate): string[] {
     .sort();
 }
 
+/** The functions a host calls on every graphic, by the names its script gives them. */
+const LIFECYCLE = ['play', 'stop', 'update', 'next'] as const;
+
+/**
+ * Whether `graphic.mjs` has to look the lifecycle functions up on the graphic's own window,
+ * because the script assigns one there (`window.play = function () { ... }`) or declares one
+ * nowhere this can see. On a page the bare name finds such a function. Inside `initTemplate` it
+ * finds only a declaration, so the graphic answered load() with "play is not defined" (issue
+ * #5279). All four together: one declared inside a function of its own reads as declared here and
+ * is out of reach there. One that `initTemplate` can reach shadows the look-up, as it always did.
+ */
+function lifecycleOnWindow(js: string): boolean {
+  return LIFECYCLE.some((name) =>
+    new RegExp(`\\bwindow\\s*(?:\\.\\s*${name}|\\[\\s*['"]${name}['"]\\s*\\])\\s*=(?!=)`).test(js) ||
+    !new RegExp(`\\b(?:function\\s+${name}\\s*\\(|(?:var|let|const)\\s+${name}\\b)`).test(js));
+}
+
 /** graphic.mjs: a readable Web Component wrapping the template's own runtime. */
 function graphicModule(template: SpxTemplate, lib: OgrafLibPaths = DEFAULT_LIB, appearance?: AppliedAppearance): string {
   const baked = appearance && !isIdentity(appearance) ? appearance : undefined;
@@ -1353,6 +1471,7 @@ function graphicModule(template: SpxTemplate, lib: OgrafLibPaths = DEFAULT_LIB, 
   const stepCount = ografStepCount(template);
   const machine = parseAnimData(template.js)?.machine;
   const timelineNames = timelineFunctionNames(template);
+  const onWindow: readonly string[] = lifecycleOnWindow(template.js) ? LIFECYCLE : [];
   const offStates = offStatesOf(template);
   // The main group's walk + id and the manifest's custom-action ids: what customAction()
   // accepts, and how the wrapper re-derives its step pointer after an event moved the
@@ -1579,7 +1698,7 @@ const OUT_MS = ${timedOutMs(template)};${liveTiming ? '' : `\nconst ENTRANCE_MS 
 // machine. All empty when this graphic has no state machine.
 const CUSTOM_ACTION_IDS = ${JSON.stringify(actionIds)};
 // The functions this graphic's timeline fires by name (see scopedWindow below).
-const TIMELINE_FUNCTIONS = ${JSON.stringify(timelineNames)};
+const TIMELINE_FUNCTIONS = ${JSON.stringify([...new Set([...timelineNames, ...onWindow])])};
 const MAIN_GROUP_ID = ${JSON.stringify(mainGroupId)};
 const MAIN_PATH = ${JSON.stringify(mainPath)};
 
@@ -1924,7 +2043,10 @@ function initTemplate(document, window, gsap, {
   setTimeout, setInterval, clearTimeout, clearInterval, requestAnimationFrame, cancelAnimationFrame,
   addEventListener, removeEventListener, ResizeObserver, MutationObserver, IntersectionObserver,
 }) {
-  window.noacgResolveSound = packageUrl;
+  window.noacgResolveSound = packageUrl;${onWindow.length ? `
+  // The script puts these on window, where a page's bare name finds them. Here it finds these.
+${onWindow.map((name) => `  function ${name}() { return window.${name}.apply(this, arguments); }`).join('\n')}
+  const noacgStandIns = new Set([${onWindow.join(', ')}]);` : ''}
   return (function () {
 ${template.js.replace(/^/gm, '  ')}
 
@@ -1941,7 +2063,7 @@ ${template.js.replace(/^/gm, '  ')}
 ${
   timelineNames.length
     ? timelineNames
-        .map((name) => `  window.${name} = (typeof ${name} === 'function') ? ${name} : window.${name};`)
+        .map((name) => `  window.${name} = (typeof ${name} === 'function'${onWindow.includes(name) ? ` && !noacgStandIns.has(${name})` : ''}) ? ${name} : window.${name};`)
         .join('\n')
     : '  // (this graphic\'s timeline names no function)'
 }
@@ -1950,7 +2072,14 @@ ${
   // ASK where the graphic is instead of assuming its own step pointer stayed in step — and
   // DISPATCH the operator events the manifest declares as custom actions.
   return {
-    play: play, stop: stop, update: update, next: next,
+    play: play, stop: stop, update: update, next: ${onWindow.length ? `function () {
+      if (!noacgStandIns.has(next)) return next();
+      // Nothing said is a step taken: only a script that knows its steps says there is none left.
+      const moved = typeof window.next === 'function' && window.next();
+      return moved === undefined || moved;
+    },
+    missing: () => [${onWindow.filter((name) => name !== 'next').map((name) => `['${name}', ${name}]`).join(', ')}]
+      .filter(([name, one]) => noacgStandIns.has(one) && typeof window[name] !== 'function').map(([name]) => name)` : 'next'},
     // The entrance timeline's builder, measured only when play() built nothing it could keep.
     entrance: (typeof buildInTimeline === 'function') ? buildInTimeline : null,
     // play(), answering the entrance timeline it built, which a graphic set to leave by itself
@@ -2200,7 +2329,9 @@ class Graphic extends HTMLElement {
       if (this._fit) Object.assign(globals, { innerWidth: CANVAS.width, innerHeight: CANVAS.height });
       this._runtime = initTemplate(doc, scopedWindow(TIMELINE_FUNCTIONS, doc, globals), scopedGsap(canvas, this._made), globals);
       // The template's script has run, so its page has loaded and its DOM-ready code runs now.
-      loaded();
+      loaded();${onWindow.length ? `
+      const missing = this._runtime.missing();
+      if (missing.length) throw new Error(missing.join(', ') + ' is not defined');` : ''}
       if (this._runtime.soundPrepare) await this._runtime.soundPrepare();
       const audioError = this._runtime.soundStatus && this._runtime.soundStatus();
       if (audioError) throw new Error(audioError);
@@ -2292,7 +2423,13 @@ class Graphic extends HTMLElement {
     if (doc.fonts) await doc.fonts.ready;
     await Promise.all(Array.from(doc.images).map(function (img) {
       return img.decode ? img.decode().catch(function () {}) : Promise.resolve();
-    }));
+    }));${cssMotion(template).endless ? `
+    // A CSS animation that repeats for ever runs on the page's clock. It stands at this frame's time.
+    doc.getAnimations().forEach(function (one) {
+      if (!one.animationName || one.playState === 'paused' || one.effect.getComputedTiming().iterations !== Infinity) return;
+      one.pause();
+      one.currentTime = timestamp;
+    });` : ''}
     await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
     var errors = win.__noacgRender.getErrors();
     if (errors.length) throw new Error('OGraf non-real-time render failed: ' + errors.join('; '));
@@ -2452,6 +2589,8 @@ export interface OgrafPackageOptions {
   lib?: OgrafLibPaths;
   /** NoaCG's `v_noacg` vendor block. Absent = plain OGraf, exactly as before. */
   noacg?: NoacgVendorBlock;
+  /** Say that it plays in an editing program too, when it can (`playsInEditor`). */
+  editorToo?: boolean;
   /** The production's place and size for this graphic, baked onto the canvas (phase 1b). */
   appearance?: AppliedAppearance;
   /** A preview raster to ship as the manifest's `thumbnails[0]` - the bridge's bench shot.
@@ -2466,6 +2605,7 @@ export async function addOgrafPackage(
   opts: OgrafPackageOptions = {},
 ): Promise<Record<string, unknown>> {
   template = { ...template, js: preparePlacedTextOutput(prepareOutRuntime(template.js)), css: upgradeFontCss(template.css) };
+  if (opts.editorToo && usage === 'live' && await playsInEditor(template)) usage = 'both';
   if (usage !== 'live') {
     const compatibility = validateOgrafOfflineCompatibility(template);
     if (!compatibility.compatible) {
@@ -2535,12 +2675,13 @@ export async function addOgrafPackage(
  * half generated from the template and stamped with the hash of the source files as they landed in
  * the zip. The sources are what lets NoaCG Studio, NoaCG Creator and `noacg` open the package as
  * their own graphic; a renderer reads the manifest and `graphic.mjs` and ignores them. The caller
- * writes the README. Live only: regenerating from the sources writes a live manifest.
+ * writes the README. Always for live use, and with `editorToo` for editing programs as well: the
+ * graphic alone decides that, so regenerating from the sources writes the same manifest.
  */
 export async function addOgrafWithSources(
   root: JSZip,
   template: SpxTemplate,
-  opts: { entries?: ControlEntry[] } & Pick<OgrafPackageOptions, 'appearance' | 'thumbnail' | 'lib'> = {},
+  opts: { entries?: ControlEntry[] } & Pick<OgrafPackageOptions, 'appearance' | 'thumbnail' | 'lib' | 'editorToo'> = {},
 ): Promise<Record<string, unknown>> {
   const { entries, ...rest } = opts;
   // The SPX half plays on the layer the SPX export gives the same graphic (spxLayerFor), so two

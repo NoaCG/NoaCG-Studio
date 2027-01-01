@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { FIRST_PAGE_ID, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
+const { FIRST_PAGE_ID, buttonKey, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
 const { mergeTeamShow, putOver } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { publishedRecordDigest, recordChangedSincePublish } = await import('../src/model/publishedRecord.ts');
@@ -103,7 +103,9 @@ test('a new order stands beside another change; two orders keep the saved one an
 });
 
 test('two people who fill an empty dashboard at once get one page, the saved one', () => {
-  const mine = pages(`${FIRST_PAGE_ID}: g1[a b]`), hers = pages(`${FIRST_PAGE_ID}: g9[x y]`);
+  // Both of the same rundown: what the buttons are for is the same, only their ids differ.
+  const aimed = (list, targets) => { list[0].groups[0].buttons.forEach((b, i) => { b.target = targets[i]; }); return list; };
+  const mine = pages(`${FIRST_PAGE_ID}: g1[a b]`), hers = aimed(pages(`${FIRST_PAGE_ID}: g9[x y]`), ['cue-a', 'cue-b']);
   expect(merge(undefined, mine, hers), [`${FIRST_PAGE_ID}: g9[x y]`], true);
   expect(merge(undefined, mine, structuredClone(mine)), [`${FIRST_PAGE_ID}: g1[a b]`]);
   expect(merge(undefined, [...mine, ...pages('p2: g2[c]')], hers), [`${FIRST_PAGE_ID}: g9[x y]`, 'p2: g2[c]'], true);
@@ -112,6 +114,30 @@ test('two people who fill an empty dashboard at once get one page, the saved one
   // The database hands a record back with its keys in another order.
   const reordered = mine.map(({ id, name, groups }) => ({ groups, name, id }));
   expect(merge(undefined, mine, reordered), [`${FIRST_PAGE_ID}: g1[a b]`]);
+});
+
+test('two people who make the first page with their own new buttons keep the buttons of both', () => {
+  const mine = pages(`${FIRST_PAGE_ID}: g1[a] g2[] g3[c]`), hers = pages(`${FIRST_PAGE_ID}: g9[x]`);
+  expect(merge(undefined, mine, hers), [`${FIRST_PAGE_ID}: g9[x] g1[a] g3[c]`]);
+  // One that both have a button for is there once.
+  const both = pages(`${FIRST_PAGE_ID}: g9[x]`);
+  both[0].groups[0].buttons[0].target = 'cue-a';
+  expect(merge(undefined, mine, both), [`${FIRST_PAGE_ID}: g9[x] g3[c]`], true);
+  // What else is ours on their page did not stand, and that is said: a name, a colour, a removal.
+  const changes = {
+    name: ([page]) => { page.name = 'Lights'; },
+    group: ([page]) => { page.groups[0].name = 'Mine'; },
+    colour: ([page]) => { page.groups[0].buttons[0].color = 'blue'; },
+    point: ([page]) => { page.groups[0].buttons[0].target = 'cue-z'; },
+    removed: ([page]) => { page.groups[0].buttons.pop(); },
+  };
+  for (const [what, edit] of Object.entries(changes)) {
+    const saved = pages(`${FIRST_PAGE_ID}: g1[a b]`), ours = structuredClone(saved);
+    expect(merge(undefined, ours, saved), [`${FIRST_PAGE_ID}: g1[a b]`]);
+    edit(ours);
+    const { merged, lost } = merge(undefined, ours, saved);
+    assert.deepEqual([merged, lost], [saved, true], what);
+  }
 });
 
 test('whatever two people do, each button is there once and none that both kept is lost', () => {
@@ -178,6 +204,21 @@ test('a team save and a sync of one person’s two computers merge pages, and na
   assert.deepEqual(putOver(base, base, moved, moved), []);
   const none = mergeTeamShow(base, show(), show({ name: 'Hers', dashboardPages: BASE }), AT);
   assert.equal('dashboardPages' in none.doc, false, 'no page left leaves no list');
+});
+
+test('one adds the dashboard, or turns it off, while the other changes a page: both stand', () => {
+  const on = show({ dashboard: true, dashboardPages: BASE });
+  const theirs = change(BASE, 'a', { color: 'teal' });
+  for (const merged of [mergeTeamShow, mergeSyncedShow]) {
+    const added = merged(show({ dashboardPages: BASE }), on, show({ dashboardPages: theirs }), AT);
+    assert.deepEqual([added.doc.dashboard, added.doc.dashboardPages, added.lost], [true, theirs, []]);
+    const off = merged(on, show({ dashboardPages: BASE }), show({ dashboard: true, dashboardPages: theirs }), AT);
+    assert.deepEqual([off.doc.dashboard, off.doc.dashboardPages, off.lost], [undefined, theirs, []]);
+  }
+});
+
+test('a button of a kind that a newer version made is its own, not the cue it points at', () => {
+  assert.deepEqual(['cue', 'folder', 'score'].map((kind) => buttonKey({ id: 'b', kind, target: 'cue-1' })), ['cue-1', 'cue-1', 'b']);
 });
 
 test('a pin from a tab that knows no pages leaves them', () => {

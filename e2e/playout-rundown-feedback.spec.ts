@@ -1,4 +1,5 @@
-// covers: src/components/home/{ProductionPage,CueRundown,PlayoutItemPicker,LibMenu}.tsx
+// covers: src/components/home/{ProductionPage,CueRundown,PlayoutItemPicker,LibMenu,BasicsTiles}.tsx
+// covers: src/packs/basicsFiles.ts, src/model/basics.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
@@ -139,6 +140,7 @@ for (const width of [1600, 390]) {
     await add.click();
     const menu = page.getByTestId('rundown-add-menu');
     await expect(menu.getByRole('menuitem')).toHaveText([
+      'Name', 'Title', 'Countdown', 'Timer', 'Text', 'Ticker', 'Score', 'Corner logo', 'Starting soon', 'More basics…',
       'Cue on selected graphic', 'Graphic from library…', 'New graphic…', 'Upload image…',
       'CasparCG files…', 'Audio / effect…', 'OSC cue', 'HTTP cue', 'MIDI cue', 'Companion cue', 'OBS scene change', 'New folder', 'Folder from selected cues',
       'Cues in a spreadsheet…',
@@ -225,6 +227,19 @@ for (const width of [1600, 390]) {
     await settleDurableWrites(page);
     await page.reload();
     await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2);
+    // A Basics tile: a graphic that can't be had writes nothing and says so; the next press adds it, its cue selected.
+    const feedback = page.getByTestId('rundown-note');
+    await page.route('**/packs/basics/name.noacgpack.json', (route) => route.abort());
+    await page.reload();
+    await page.getByTestId('rundown-add').click();
+    await menu.getByRole('menuitem', { name: 'Name', exact: true }).click();
+    await expect(feedback).toContainText('Could not get Name.');
+    await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2);
+    await page.unroute('**/packs/basics/name.noacgpack.json');
+    await page.getByTestId('rundown-add').click();
+    await menu.getByRole('menuitem', { name: 'Name', exact: true }).click();
+    await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(3);
+    await expect(page.getByTestId('cue-field-f0')).toHaveValue('Ellen Ashworth');
     await page.getByTestId('rundown-add').click();
     await menu.getByRole('menuitem', { name: 'New graphic…' }).click();
     await expect(page.locator('.wz-modal')).toBeVisible();
@@ -255,3 +270,109 @@ for (const width of [1600, 390]) {
     await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
   });
 }
+
+test('a Basics tile leaves what is on air and the cue chosen for the next Take alone', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  // The user's own graphic is called Name too.
+  const id = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const show = shows.createShowNamed('Own name');
+    shows.addGraphicToShow(show.id, { ...variantById('lt01')!.create({}), name: 'Name' }, {});
+    const now = shows.loadShows().find((s) => s.id === show.id)!;
+    shows.addShowCue(show.id, now.graphics[0].id, { label: 'Second' });
+    return show.id;
+  });
+  const stored = () => page.evaluate(async (id) => {
+    const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)!;
+    return show.graphics.map((g) => [g.name, g.basics?.id ?? null]);
+  }, id);
+  await settleDurableWrites(page);
+  await page.route('**/packs/basics/*', (route) => route.abort());
+  await page.goto(`/app#/production/${id}`);
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(2);
+  await rows.nth(0).getByTestId('select-cue').click();
+  // An untouched sample name would hold the Take.
+  await page.getByTestId('cue-field-f0').fill('Mira Test');
+  await page.getByTestId('verb-take').click();
+  await expect(rows.nth(0)).toHaveClass(/up-here|on-air/);
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Name"]').locator('#f0');
+  await expect(air).toHaveText('Mira Test');
+
+  // The graphic is slow, and the operator picks the next cue meanwhile.
+  await page.unroute('**/packs/basics/*');
+  let release = () => {};
+  const held = new Promise<void>((go) => { release = go; });
+  await page.route('**/packs/basics/name.noacgpack.json', async (route) => { await held; await route.continue(); });
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('basics-name').click();
+  await rows.nth(1).getByTestId('select-cue').click();
+  release();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toHaveClass(/selected/);
+  expect(await stored()).toEqual([['Name', null], ['Name 2', 'name']]);
+  await expect(rows.nth(0)).toHaveClass(/up-here|on-air/);
+  await expect(air).toHaveText('Mira Test');
+
+  // Deleted and brought back, it is still the tile's graphic: the next press adds a cue, no graphic.
+  await rows.nth(2).getByTestId('select-cue').click();
+  await page.keyboard.press('Delete');
+  await expect(rows).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(rows).toHaveCount(3);
+  expect(await stored()).toEqual([['Name', null], ['Name 2', 'name']]);
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('basics-name').click();
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(3)).toHaveClass(/selected/);
+  expect(await stored()).toHaveLength(2);
+
+  // The tile's own graphic on air: another press changes nothing of it, not even in the Program monitor.
+  await page.getByTestId('cue-field-f0').fill('Nora Test');
+  await page.getByTestId('verb-take').click();
+  await expect(rows.nth(3)).toHaveClass(/up-here|on-air/);
+  const basics = page.frameLocator('[data-testid="program-stage"] iframe[title="Name 2"]').locator('#f0');
+  await expect(basics).toHaveText('Nora Test');
+  await basics.evaluate((el) => { (el.ownerDocument.defaultView as unknown as { stayed: boolean }).stayed = true; });
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('basics-name').click();
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(4)).toHaveClass(/selected/);
+  await expect(rows.nth(3)).toHaveClass(/up-here|on-air/);
+  await expect(basics).toHaveText('Nora Test');
+  expect(await basics.evaluate((el) => (el.ownerDocument.defaultView as unknown as { stayed?: boolean }).stayed), 'the graphic on air was loaded again').toBe(true);
+});
+
+test('More basics opens by keyboard, and its graphics are kept although the menu closed at once', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).createShowNamed('More').id);
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${id}`);
+  const more = page.getByTestId('basics-more');
+  await page.getByTestId('rundown-add').click();
+  await expect(page.getByTestId('basics-topic')).toHaveCount(0);
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('basics-names')).toBeFocused();
+  await expect(more).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('rundown-add-menu')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => {
+    const { basicsTemplate } = await __noacgImport('/src/packs/basicsFiles.ts');
+    return ['names', 'topic', 'list', 'end'].filter((tile) => basicsTemplate(tile));
+  }), { timeout: 20_000 }).toEqual(['names', 'topic', 'list', 'end']);
+
+  // From here a press needs no connection.
+  await page.route('**/packs/basics/*', (route) => route.abort());
+  await page.getByTestId('rundown-add').click();
+  await more.click();
+  await page.getByTestId('basics-topic').click();
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Topic');
+});

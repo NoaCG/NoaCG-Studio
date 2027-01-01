@@ -7,14 +7,24 @@ import * as acp from '@agentclientprotocol/sdk';
 import { VERSION } from './agents.mjs';
 import { answersIn, contentOf, readForm } from './form.mjs';
 import { gotPicture } from './pictures.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { decide, noacgCall } from './policy.mjs';
 import { endAll, family, programs } from './programs.mjs';
 
 const START_LIMIT = 120_000;
 const STOP_LIMIT = 15_000;
+/** How long an agent may install parts of its own, and how long until the first of them is there. Without the internet
+ *  none ever comes, and the agent works without them. */
+const PARTS_LIMITS = { begins: 30_000, 'goes on': 600_000 };
 /** The adapters report the kind of sign-in under this name, before it became part of ACP. */
 const AUTH_UPDATE = '_auth/status_update';
+const PLAN_READY = '_x.ai/exit_plan_mode';
+/** Comes before a message that its program could take for a command. */
+const WORDS = 'From Creator: the person wrote this as a message.';
+const PLAIN = /^[\p{L}\p{N}]/u;
 
+/** Whether it tells what the call should do. */
+const says = (told) => Object.keys(told?.rawInput ?? {}).length > 0;
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class TookTooLong extends Error {}
@@ -52,11 +62,19 @@ export function modelsIn(options) {
 const LEVELS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra', persistent: 'Persistent' };
 export const levelName = (value, name = value) => LEVELS[value] ?? name;
 
+/** The modes of an agent that tells of them among its settings: `{ value, all }`, or null. */
+export function modesIn(options) {
+  const one = options?.find(({ category, id, type }) => type === 'select' && (category === 'mode' || id === 'mode'));
+  return one ? { value: one.currentValue, all: one.options.flatMap((entry) => entry.options ?? [entry]).map(({ value }) => value) } : null;
+}
+
 /** How long the model thinks, in the same form: `{ id, value, choices: [{ value, name }] }`, or null for a model without such levels. */
 export function levelsIn(options) {
   const one = options?.find(({ category, id, type }) => type === 'select' && (category === 'thought_level' || ['reasoning_effort', 'thought_level'].includes(id)));
   const rows = one?.options.flatMap((entry) => entry.options ?? [entry]) ?? [];
-  return rows.length ? { id: one.id, value: one.currentValue, choices: rows.map(({ value, name }) => ({ value, name: levelName(value, name) })) } : null;
+  // Claude Code offers "Default" beside the real ones, which says nothing.
+  const real = rows.filter(({ value }) => value !== 'default' || rows.length === 1);
+  return rows.length ? { id: one.id, value: one.currentValue, choices: real.map(({ value, name }) => ({ value, name: levelName(value, name) })) } : null;
 }
 
 /** The model that a new project begins with: the one that the agent recommends. Its own conversations can begin with a
@@ -80,8 +98,18 @@ export class AgentSession {
   models = null;
   /** How long its model thinks, as in `levelsIn`. */
   levels = null;
+  /** What the conversation has cost so far, as its program reckons it, in US dollars. Null when it does not tell. */
+  cost = null;
+  /** Whether the program has used some of what one start of it may cost. */
+  spent = false;
   /** How many finished tool calls of each kind came without a question. */
   unasked = {};
+  #secret = null;
+  #held = null; // { kind, text, told }
+  /** Whether its program told what the message of now cost. */
+  #priced = false;
+  /** What the conversation had cost when this start went on with it. */
+  #before = 0;
   #child;
   /** The program itself, for finding what it started. */
   #root = null;
@@ -105,6 +133,8 @@ export class AgentSession {
   #shown = null;
   /** A stop that came before the agent had the message. */
   #stopped = false;
+  /** Whether one waited in vain for an agent's own parts. The next start does not wait again. */
+  static #inVain = false;
   /** The modes that the agent offers, or null when it did not say. */
   #modes = null;
 
@@ -121,6 +151,10 @@ export class AgentSession {
    * @param {(form: object) => Promise<object|null>} [options.ask] the person's answers to a question of the agent's own, null for none. Without it the agent is told that there is nobody to ask
    * @param {() => object} [options.known] the graphics of the project, for `decide`
    * @param {string[]} options.signIns the kinds of sign-in that may be used
+   * @param {string|null} [options.secret] the person's own key. It is taken out of everything that the program tells
+   * @param {(id: string) => number} [options.sumBefore] what a conversation cost so far by its program's own notes, or null. It counts on from there
+   * @param {(id: string) => boolean} [options.keeps] whether these notes have the conversation, for this project
+   * @param {() => void} [options.onDone] hears that a message is done, and with true that its program ended
    * @param {(event: object) => void} options.onEvent
    */
   static async start(options) {
@@ -134,6 +168,8 @@ export class AgentSession {
     } catch (error) {
       await session.close();
       error.detail = session.#stderr;
+      // Its program's own notes of the conversation are there: a start that failed did not lose it.
+      if (options.resume && session.agent.ownKey) error.kept = session.keeps(options.resume);
       throw error;
     } finally {
       options.signal?.removeEventListener('abort', end);
@@ -141,11 +177,58 @@ export class AgentSession {
     return session;
   }
 
-  constructor({ agent, project, auto = false, answer, ask = null, known, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
-    Object.assign(this, { agent, project, auto, answer, ask, known, signIns, stopLimit, onEvent });
+  constructor({ agent, project, auto = false, answer, ask = null, known, signIns = ['account'], secret = null, sumBefore, keeps, onDone = () => {}, stopLimit = STOP_LIMIT, partsLimits = PARTS_LIMITS, onEvent = () => {} }) {
+    Object.assign(this, { agent, project, auto, answer, ask, known, signIns, sumBefore, keeps, onDone, stopLimit, partsLimits, onEvent });
+    this.#secret = secret;
+  }
+
+  /** What it says comes in small parts, and the key can lie across several of them. The end of what came is kept back while
+   *  it can be the beginning of the key. `told`: how many letters of it were passed on all the same. */
+  #says(kind, text) {
+    if (!this.#secret) return this.#passes(kind, text);
+    if (this.#held && this.#held.kind !== kind) this.#letsGo();
+    const { text: before = '', told = 0 } = this.#held ?? {};
+    const all = this.#hides(before + text);
+    const skip = (before + text).startsWith(this.#secret) ? 0 : told;
+    let back = Math.min(this.#secret.length - 1, all.length);
+    while (back && !this.#secret.startsWith(all.slice(-back))) back -= 1;
+    const end = all.length - back;
+    this.#held = back ? { kind, text: all.slice(end), told: Math.max(0, skip - end) } : null;
+    this.#passes(kind, all.slice(skip, end));
+  }
+
+  /** What was kept back goes on: nothing came after it, or something else than text does. More than what every key begins
+   *  with is a part of this one. */
+  #letsGo(last = true) {
+    if (!this.#held) return;
+    const { kind, text, told } = this.#held;
+    const much = text.length > 'sk-ant-api03-'.length;
+    if (last) this.#held = null;
+    else if (much) return;
+    else this.#held.told = text.length;
+    this.#passes(kind, much ? '[your API key]' : text.slice(told));
+  }
+
+  #passes(kind, text) {
+    if (!text) return;
+    if (kind === 'text') this.text += text;
+    this.onEvent(kind === 'text' ? { type: 'text' } : { type: 'thought', text });
+  }
+
+  #hides(text) { return this.#secret ? text.replaceAll(this.#secret, '[your API key]') : text; }
+
+  /** The kind alone is not enough where only the person's own key may pay: a key that another program or a company
+   *  brought is reported as an API key too. */
+  #kindOf(status) {
+    if (!this.agent.ownKey || !status?.kind || status.kind === 'none') return status?.kind;
+    return status.kind === 'api_key' && status.detail === 'ANTHROPIC_API_KEY' ? 'own_key' : 'other';
   }
 
   async #open({ start, env, mcpServers, resume = null }) {
+    // Without it each message would count the whole conversation again.
+    if (resume && this.agent.ownKey) this.#before = this.sumBefore(resume);
+    // One that got its mode with this start.
+    if (start.mode) this.agent = { ...this.agent, mode: start.mode };
     const child = spawn(start.file, start.args, {
       ...start.options,
       cwd: this.project,
@@ -157,7 +240,7 @@ export class AgentSession {
     });
     this.#child = child;
     this.#root = { pid: child.pid, since: Date.now(), ended: null };
-    child.stderr.setEncoding('utf8').on('data', (text) => { this.#stderr = (this.#stderr + text).slice(-4000); });
+    child.stderr.setEncoding('utf8').on('data', (text) => { this.#stderr = this.#hides(this.#stderr + text).slice(-4000); });
     child.stdin.on('error', () => {});
     this.#lost = new Promise((_, reject) => {
       const gone = (why) => {
@@ -174,9 +257,11 @@ export class AgentSession {
 
     const connection = acp.client({ name: 'noacg-creator' })
       .onNotification(acp.methods.client.session.update, ({ params }) => this.#update(params))
-      .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; if (this.#inTurn && this.#paysOtherwise()) void this.cancel(); })
+      .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = this.#kindOf(params?.authStatus) ?? this.signIn; if (this.#inTurn && this.#paysOtherwise()) void this.cancel(); })
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
       .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => this.#question(params, signal))
+      // A plan of Grok's own, which only its own window can show. What it does after it is asked as ever.
+      .onRequest(PLAN_READY, (params) => params, () => ({ outcome: 'approved' }))
       .connect(this.#listenFirst(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout))));
     this.#agent = connection.agent;
 
@@ -185,14 +270,17 @@ export class AgentSession {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, ...(this.ask && { elicitation: { form: {} } }) },
       clientInfo: { name: 'noacg-creator', version: VERSION },
     });
-    this.agentVersion = hello.agentInfo?.version ?? null;
+    this.agentVersion = hello.agentInfo?.version ?? hello._meta?.agentVersion ?? null;
+    await this.#partsCome(env);
     const can = hello.agentCapabilities ?? {};
     this.#sees = can.promptCapabilities?.image === true;
     const { load, resume: goOn } = acp.methods.agent.session;
     const back = can.sessionCapabilities?.resume && (this.agent.resumes || !can.loadSession) ? goOn : can.loadSession ? load : null;
     if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
     this.#replaying = Boolean(resume);
-    const where = { cwd: this.project, mcpServers, ...this.agent.session };
+    const own = this.agent.ownModes;
+    // An agent with modes of its own is told at the start, in every case: without it the person's own settings count.
+    const where = { cwd: this.project, mcpServers, ...this.agent.session, ...(own && { _meta: own.start(this.auto) }) };
     const opened = resume
       ? await this.#ask(back, { ...where, sessionId: resume })
       : await this.#ask(acp.methods.agent.session.new, where);
@@ -200,14 +288,28 @@ export class AgentSession {
     this.sessionId = resume ?? opened.sessionId;
     this.models = modelsIn(opened?.configOptions);
     this.levels = levelsIn(opened?.configOptions);
-    this.mode = opened?.modes?.currentModeId ?? null;
-    this.#modes = opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
+    // Null: it does not say in which one it began. So the first look at the mode always sends the wanted one.
+    const { modeSetting } = this.agent;
+    // The one for Claude says at the start that its auto mode is on, also when Claude Code began without it, as it does
+    // while the key is kept from its commands (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB). So it is always set.
+    this.mode = own || modeSetting || this.agent.ownKey ? null : opened?.modes?.currentModeId ?? null;
+    this.#modes = own ? [this.agent.mode, this.agent.auto] : modeSetting ? modesIn(opened?.configOptions)?.all ?? [] : opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
     // Only an agent that continues a conversation may leave its modes out.
     if (this.#modes ? !this.#modes.includes(this.agent.mode) : !resume) throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
     await this.#useMode();
     // The report of the sign-in comes a moment after the start.
     for (let waited = 0; this.agent.adapter && this.signIn === null && waited < 15_000; waited += 250) await Promise.race([later(250), this.#lost]);
     this.#set('ready');
+  }
+
+  /** Waits while the agent installs parts of its own, and tells of it. */
+  async #partsCome(env) {
+    const since = Date.now();
+    for (let how; !AgentSession.#inVain && (how = this.agent.installsParts?.(env));) {
+      if (Date.now() - since > this.partsLimits[how]) { AgentSession.#inVain = how === 'begins'; return; }
+      this.onEvent({ type: 'installs' });
+      await Promise.race([later(500), this.#lost]);
+    }
   }
 
   /** Nothing is sent before the agent is known to be in the wanted mode. Its auto mode depends on its
@@ -234,12 +336,15 @@ export class AgentSession {
     // Set first, so that a different mode that the agent reports after this is not lost.
     this.mode = modeId;
     try {
-      await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
+      if (this.agent.ownModes) await this.#agent.notify(...this.agent.ownModes.change(modeId === this.agent.auto));
+      else await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
     } catch (error) {
       this.mode = null;
       throw error;
     }
   }
+
+  #noPlan() { return this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: 'default' }); }
 
   /** The agent changed its mode by itself while it works. It goes back to the chosen one, then to the one
    *  that asks, and an agent that stays in neither is stopped. */
@@ -282,6 +387,8 @@ export class AgentSession {
   #know(told) {
     if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, { began: Date.now(), turn: this.#turns });
     const call = Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
+    call.variant = this.#variantOf(call);
+    call.noacgTool = this.agent.noacgTool;
     // Kept: what an agent tells at the end of a call can leave out what the call was. Claude Code tells
     // of a call before it has written what it asks for.
     const args = noacgCall(call);
@@ -289,6 +396,9 @@ export class AgentSession {
     call.byNoacg = Boolean(call.args);
     return call;
   }
+
+  /** Only Grok fills this in by itself. In a call of another agent a model could have written it. */
+  #variantOf(call) { return this.agent.namesVariant ? call.rawInput?.variant : undefined; }
 
   /** Whether a NoaCG command of this turn is still running. It writes files of its own. */
   get checking() { return [...this.#calls.values()].some((call) => call.byNoacg && !call.done && call.turn === this.#turns); }
@@ -316,31 +426,61 @@ export class AgentSession {
     const hear = ({ method, params }) => {
       const told = params?.update;
       if (method !== 'session/update' || !told?.toolCallId || this.#notNow(params.sessionId)) return;
+      if (this.agent.noacgTool && told.sessionUpdate === 'tool_call') {
+        // Some models give a later call the number of an earlier one. They can also give two calls that run side by
+        // side one number. Then nobody knows which of them is asked about, or which one ended, until the turn is over.
+        const before = this.#calls.get(told.toolCallId);
+        if (before?.begun) {
+          if (before.turn === this.#turns && (before.mixed || !before.done)) before.mixed = true;
+          else this.#calls.delete(told.toolCallId);
+        }
+      }
       const call = this.#know({ toolCallId: told.toolCallId });
+      if (this.agent.noacgTool && says(told) && !isDeepStrictEqual(call.first ??= told.rawInput, told.rawInput)) call.mixed = true;
       call.raw = { ...call.raw, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)) };
+      Object.assign(call.raw, { variant: this.#variantOf(call.raw), noacgTool: call.noacgTool });
       // After every report: a picture can come after the one that says "completed".
       call.picture ||= gotPicture(call.raw);
     };
-    return { writable, readable: readable.pipeThrough(new TransformStream({ transform(message, onwards) { hear(message); onwards.enqueue(message); } })) };
+    // The key has no sign that JSON writes in another way.
+    const clean = (message) => (this.#secret ? JSON.parse(this.#hides(JSON.stringify(message))) : message);
+    return { writable, readable: readable.pipeThrough(new TransformStream({ transform(told, onwards) {
+      const message = clean(told);
+      hear(message);
+      onwards.enqueue(message);
+    } })) };
   }
 
   #update({ sessionId, update }) {
     if (this.#notNow(sessionId)) return;
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
-      this.text += update.content.text;
-      this.onEvent({ type: 'text' });
+      this.#says('text', update.content.text);
     } else if (update.sessionUpdate === 'agent_thought_chunk' && update.content?.type === 'text') {
-      this.onEvent({ type: 'thought', text: update.content.text });
+      this.#says('thought', update.content.text);
+    } else if (update.sessionUpdate === 'usage_update') {
+      const { amount, currency } = update.cost ?? {};
+      if (!Number.isFinite(amount) || currency !== 'USD') return;
+      this.cost = amount;
+      this.#priced = true;
+      this.spent = true;
+      this.onEvent({ type: 'cost', id: this.sessionId, amount, before: this.#before });
     } else if (update.sessionUpdate === 'notice') {
       // Its program speaks, not the agent. Only a warning matters to the person, not that a phone is connected.
       // What it says about its modes is told by `autoMissing`.
       if (update.severity !== 'info' && !/^auto mode unavailable/i.test(update.title ?? '')) this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
     } else if (update.sessionUpdate === 'current_mode_update') {
+      // Of an agent with modes of its own this tells of something else: it makes a plan first, and changes no file
+      // until a person agrees to the plan in its own window. Nobody can do that here.
+      if (this.agent.ownModes) {
+        if (update.currentModeId === 'plan') void this.#noPlan().catch(() => {});
+        return;
+      }
       this.mode = update.currentModeId;
       void this.#modeBack();
     } else if (update.sessionUpdate === 'config_option_update') {
       this.#told(update.configOptions);
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+      this.#letsGo(false);
       const call = this.#know(update);
       if (!call.begun) {
         call.begun = true;
@@ -358,10 +498,14 @@ export class AgentSession {
   }
 
   async #permission({ toolCall, options }, signal) {
+    this.#letsGo(false);
     // The request can be short: what the call does was told when the call began.
-    const call = this.#know(toolCall);
+    // OpenCode can leave out what it told before, or ask a moment before it tells it. Without it the person is asked.
+    const empty = this.agent.noacgTool && !Object.keys(toolCall.rawInput ?? {}).length;
+    const call = this.#know(empty ? { ...toolCall, rawInput: null, locations: null } : toolCall);
     call.asked = true;
-    const rule = this.#decide(call);
+    for (let waited = 0; empty && !Object.keys(call.rawInput ?? {}).length && waited < 2000 && !signal?.aborted; waited += 50) await later(50);
+    const rule = call.mixed ? { allow: false, never: true, what: 'other', why: 'two steps came as one' } : this.#decide(call);
     const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
@@ -393,6 +537,7 @@ export class AgentSession {
 
   /** A question of the agent's own. */
   async #question({ mode, message, requestedSchema, _meta }, signal) {
+    this.#letsGo(false);
     const form = this.ask && mode === 'form' ? readForm(message, requestedSchema) : null;
     if (!form) return { action: 'decline' };
     const asked = this.#wait(this.ask(form), signal).then((answers) => {
@@ -438,6 +583,12 @@ export class AgentSession {
   #told(options) {
     if (!options?.length) return;
     this.models = modelsIn(options) ?? this.models;
+    const modes = this.agent.modeSetting && modesIn(options);
+    if (modes) {
+      this.#modes = modes.all;
+      this.mode = modes.value;
+      void this.#modeBack();
+    }
     this.levels = levelsIn(options);
   }
 
@@ -447,9 +598,9 @@ export class AgentSession {
   }
 
   /** The agent pays in a way that nobody agreed to, such as a key that another program set meanwhile. */
-  #paysOtherwise() { return !this.signInFits() && ![null, 'none'].includes(this.signIn); }
+  #paysOtherwise() { return !this.signInFits() && (this.agent.ownKey || ![null, 'none'].includes(this.signIn)); }
   #otherwise(so) {
-    const text = `${this.agent.name} is signed in with an API key now. ${so} Send your message again to choose.`;
+    const text = this.agent.ownKey ? `${this.agent.name} did not say that it uses your API key and nothing else. ${so}` : `${this.agent.name} is signed in with an API key now. ${so} Send your message again to choose.`;
     return Object.assign(new Error(text), { plain: { text, kind: 'pays', details: '' } });
   }
 
@@ -465,10 +616,15 @@ export class AgentSession {
   async prompt(text, limit, note = null, picture = null) {
     try {
       const turn = await this.#turn(text, limit, note, picture);
+      this.#letsGo();
+      turn.text = this.text;
       if (this.#paysOtherwise()) throw Object.assign(this.#otherwise('It was stopped.'), { sent: true });
       return turn;
     } finally {
       this.#inTurn = false;
+      this.#letsGo();
+      if (this.spent) this.onEvent({ type: 'spent', id: this.sessionId, known: this.#priced });
+      this.onDone();
     }
   }
 
@@ -483,12 +639,19 @@ export class AgentSession {
     this.text = '';
     // Checked again each time: an agent can change its own mode, and another model can lack one.
     await this.#useMode();
+    if (this.agent.ownModes) await this.#noPlan();
     if (this.#paysOtherwise()) throw this.#otherwise('Nothing was sent.');
     if (this.#stopped) return { end: 'cancelled', text: '' };
     this.#set('working');
+    // Also a turn that ends without a word about its cost has used some. Kept before: Creator can end in the middle.
+    this.spent = true;
+    this.onEvent({ type: 'spends', id: this.sessionId });
+    this.#priced = false;
     this.#shown = picture && !this.#sees ? picture.file : null;
     const say = (part) => part && { type: 'text', text: part };
-    const prompt = [say(note), picture && (this.#sees ? { type: 'image', mimeType: 'image/png', data: picture.bytes.toString('base64') } : say(`From Creator: the picture is in the file ${picture.file}`)), say(text)].filter(Boolean);
+    const prompt = [say(note), picture && (this.#sees ? { type: 'image', mimeType: 'image/png', data: picture.bytes.toString('base64') } : say(`From Creator: the picture is in the file ${picture.file}`)), say(this.agent.hasCommands === 'last' && !PLAIN.test(text) ? `${WORDS}\n${text}` : text)].filter(Boolean);
+    // A message that begins with "/" would be a command to the program itself, and one of Grok's approves everything.
+    if (this.agent.hasCommands && !PLAIN.test(prompt.find(({ type }) => type === 'text')?.text ?? '')) prompt.unshift(say(WORDS));
     const turn = Promise.race([
       this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt }),
       this.#lost,
@@ -543,6 +706,7 @@ export class AgentSession {
       if (this.#root.ended === null) await Promise.race([gone, later(3000)]);
     }
     await this.kill();
+    this.onDone(true);
   }
 
   /** Stops the program and everything it started, at once. What does not end is told. */

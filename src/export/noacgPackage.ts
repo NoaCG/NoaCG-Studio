@@ -57,9 +57,9 @@ export async function addGraphicPackage(
   // The bridge's package door does not go through target.build: a Google font picked before
   // #3080 gains its licence here too (#3104).
   const own = await withGoogleFontLicences(template);
-  await addOgrafWithSources(root, own, { ...opts, lib: SHARED_LIB });
+  const manifest = await addOgrafWithSources(root, own, { ...opts, lib: SHARED_LIB, editorToo: true });
   // One README for both doors (each half wrote its own; the last writer wins the name).
-  root.file('README.md', graphicPackageReadme(withPlayoutLayer(own, spxLayerFor(own))));
+  root.file('README.md', graphicPackageReadme(withPlayoutLayer(own, spxLayerFor(own)), manifest.supportsNonRealTime === true));
   // buildStarterInto above wrote the panel, so the guide may name it.
   root.file('GETTING-ON-AIR.md', onAirGuideMd({ controlPanel: 'controlpanel.html' }));
 }
@@ -72,8 +72,9 @@ export async function buildGraphicPackage(template: SpxTemplate, opts: GraphicPa
   return zip;
 }
 
-/** The README: the SPX half's text plus the OGraf door and the editing rule. */
-export function graphicPackageReadme(template: SpxTemplate): string {
+/** The README: the SPX half's text plus the OGraf door and the editing rule. `inEditors`: whether
+ *  the manifest says that an editing program can play it too. */
+export function graphicPackageReadme(template: SpxTemplate, inEditors = false): string {
   const s = slug(template.name);
   return (
     spxReadme(template) +
@@ -87,6 +88,11 @@ This folder is a complete EBU OGraf v1 package as well: load \`${s}.ograf.json\`
 v1 compatible renderer. \`graphic.mjs\` wraps the same template runtime (load/updateAction ->
 update(), playAction -> play()/next(), stopAction -> stop(); the state machine's operator events
 are the manifest's customActions). Authored format: ${projectFormatReadme(template)}.
+
+${inEditors
+  ? `In DaVinci Resolve 21.2 or later, drag \`${s}.ograf.json\` to the Media Pool and put it on a track above
+your video. The texts are in the Inspector. Resolve reads the files from this folder, so keep it where it is.`
+  : 'It plays in live programs only: an editing program such as DaVinci Resolve would show nothing.'}
 
 ## Editing this package
 The SOURCES are \`${s}.html\`, \`css/template.css\` and \`js/template.js\` (plus images/ and

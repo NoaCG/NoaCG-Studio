@@ -368,49 +368,59 @@ test('no new chat begins while an agent works or a message is on its way', async
   assert.equal((await view()).renews, true);
 });
 
-test('every agent starts fresh, and hears which graphic has the look of the show', async () => {
+test('an agent new to the chat hears what is there, and a new graphic takes over a look only when the person chose that', async () => {
   await start();
   for (const name of ['a-table', 'strap']) graphic(name);
   await again();
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
   await bench.settled();
-  const LOOK = /first look at the one in "strap"/;
+  const THERE = /graphics in these folders: "a-table", "strap"/;
+  const OWN = /Any other new graphic gets a look of its own/;
+  const ANY = /look of (its own|the others)|take over its typeface/;
   await bench.send('Hello');
-  assert.match(heard().at(-1), LOOK);
+  for (const words of [THERE, OWN]) assert.match(heard().at(-1), words);
   await bench.send('Hello');
-  assert.doesNotMatch(heard().at(-1), LOOK);
+  assert.doesNotMatch(heard().at(-1), ANY);
   await bench.send('Another', [], false, { fresh: true });
-  assert.match(heard().at(-1), LOOK);
+  assert.match(heard().at(-1), /The person chose a new look/);
+  assert.doesNotMatch(heard().at(-1), /take over its/);
+  await bench.setStyle({ strength: 'Over the top' });
+  await bench.send('Another', [], false, { fresh: true, like: 'strap' });
+  assert.match(heard().at(-1), /look like the one in "strap"\. Look at that one first/);
+  assert.match(heard().at(-1), /a graphic that the new one should be like[^]*OVER THE TOP[^]*style counts only as far as it fits that graphic/);
+  assert.equal((await view()).entries.findLast(({ type }) => type === 'person').like, 'strap');
   await bench.pickAgent('two');
   await bench.send('Hello');
-  assert.match(heard().at(-1), LOOK);
-  // It stays the same one, also when another is checked and it is not.
-  await bench.setText({ graphic: 'a-table', selector: '#f0', text: 'Anna' });
-  await bench.settled();
+  assert.match(heard().at(-1), OWN);
+  // The graphics of one running order belong together.
+  fs.writeFileSync(at('documents', 'Show', 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'a-table' }] }));
   await bench.newChat();
-  for (const which of ['one', 'two']) {
-    await bench.pickAgent(which);
-    await bench.send('Hello');
-    assert.match(heard().at(-1), /You work in NoaCG Creator/);
-    assert.match(heard().at(-1), LOOK);
-  }
-  // Until another one is in a rundown of Studio.
-  await bench.remember({ production: 'Tonight', added: { id: 'p', graphics: { 'a-table': { id: 'x' } } } });
-  await bench.send('Another', [], false, { fresh: true });
+  await bench.send('Hello');
   assert.match(heard().at(-1), /first look at the one in "a-table"/);
+  await bench.send('Another', [], false, { fresh: true });
+  assert.match(heard().at(-1), /The person chose a new look/);
 });
 
-test('the look is never taken from an untouched start or from versions that nobody chose between', async () => {
+test('a look that is gone when a message goes out is a new look, and the window says so', async () => {
   await start();
-  for (const name of ['a-start', 'clock-version-1', 'clock-version-2', 'strap']) graphic(name);
+  for (const name of ['a-table', 'strap']) graphic(name);
   await again();
-  for (const name of ['a-start', 'clock-version-1', 'clock-version-2', 'strap']) await bench.setText({ graphic: name, selector: '#f0', text: 'Anna' });
+  await bench.send('Another', [], false, { fresh: true, like: 'gone' });
+  assert.match(heard().at(-1), /The person chose a new look/);
+  assert.match((await view()).notice ?? '', /new look/);
+});
+
+test('an untouched start is not named as a graphic to look at', async () => {
+  await start();
+  for (const name of ['a-start', 'strap']) graphic(name);
+  await again();
+  for (const name of ['a-start', 'strap']) await bench.setText({ graphic: name, selector: '#f0', text: 'Anna' });
   await bench.settled();
   await bench.end();
   fs.writeFileSync(kept('project.json'), JSON.stringify({ ...json(kept('project.json')), [REMEMBERED.bare]: ['a-start'] }));
   await start();
   await bench.send('Hello');
-  assert.match(heard().at(-1), /first look at the one in "strap"/);
+  assert.match(heard().at(-1), /graphics in these folders: "strap"\./);
 });
 
 // ── The level of reasoning ──
@@ -470,7 +480,7 @@ test('who set no level begins at the suggested one, in every new conversation', 
   await bench.send('Hello');
   assert.deepEqual([set(), await level()], [[], 'low']);
   // The next version of Creator suggests one: what runs goes on as it was.
-  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  const suggests = { ...LISTED, agents: [{ ...one, begins: { level: 'medium', models: /large/ } }, two] };
   await again(suggests);
   await bench.askModels();
   assert.equal(await level(), 'low');
@@ -490,7 +500,7 @@ test('who set no level begins at the suggested one, in every new conversation', 
 });
 
 test('the suggested level never comes over the one that the person set, or where that cannot be told', async () => {
-  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  const suggests = { ...LISTED, agents: [{ ...one, begins: { level: 'medium', models: /large/ } }, two] };
   usual({ level: 'high' });
   for (const ownLevel of [() => 'high', () => undefined]) {
     await start({ ...suggests, ownLevel });
@@ -516,7 +526,7 @@ test('the suggested level never comes over the one that the person set, or where
 });
 
 test('the button shows no suggestion that the next message does not get', async () => {
-  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  const suggests = { ...LISTED, agents: [{ ...one, begins: { level: 'medium', models: /large/ } }, two] };
   usual();
   await start(suggests);
   await bench.askModels();
@@ -534,7 +544,7 @@ test('the button shows no suggestion that the next message does not get', async 
 
 test('the button of a new chat does not tell the level of the chat before', async () => {
   usual();
-  const suggests = { ...LISTED, agents: [{ ...one, begins: 'medium' }, two] };
+  const suggests = { ...LISTED, agents: [{ ...one, begins: { level: 'medium', models: /large/ } }, two] };
   await start(suggests);
   await bench.send('Hello');
   assert.equal(await level(), 'medium');
@@ -571,7 +581,7 @@ test('a conversation keeps its level when its program comes back with another mo
   await bench.end();
   // As if nobody had chosen the level here.
   fs.writeFileSync(kept('project.json'), JSON.stringify({ ...json(kept('project.json')), levels: {} }));
-  await start({ ...LISTED, agents: [{ ...one, begins: 'medium' }, two] });
+  await start({ ...LISTED, agents: [{ ...one, begins: { level: 'medium', models: /large/ } }, two] });
   assert.equal(await level(), 'low');
   await bench.send('Hello');
   assert.deepEqual((await view()).entries.at(-1).used, { model: 'small', level: 'low' });
@@ -624,7 +634,8 @@ test('a level that the agent refuses is said, and the button shows the one in us
   await bench.send('Hello');
   const { entries } = await view();
   assert.ok(entries.some(({ type }) => type === 'trouble'));
-  assert.equal(entries.findLast(({ type }) => type === 'done').used.level, 'low');
+  assert.deepEqual(entries.findLast(({ type }) => type === 'done').used, { model: 'large', level: 'low' });
+  assert.equal(await level(), 'low');
 });
 
 test('another model gets its own level also when the program is slow to list them', async () => {
@@ -666,4 +677,30 @@ test('what a person set for Codex is told from what nobody set', () => {
   assert.equal(own('profile = "fast"\nmodel_reasoning_effort = "high"\n[profiles.fast]\nmodel = "y"\n'), undefined);
   assert.equal(own('profile = "fast"\n[profiles.fast]\nmodel = "y"\n'), undefined);
   assert.equal(own('model_reasoning_effort = low\n'), undefined);
+});
+
+test('a model that the agent took from its own service is asked about once in a project, and one that the person picks is not', async () => {
+  const theirs = { agents: [{ ...one, ownService: { models: /^large$/, about: 'It chose this itself.' } }, two] };
+  const asked = async () => (await view()).entries.filter(({ type }) => type === 'asked').length;
+  const answering = async (picks) => { await until(async () => (await view()).waiting.length); bench.answer((await view()).waiting[0], { yes: { picks } }); };
+  usual();
+  await start({ ...LISTED, ...theirs });
+  const no = bench.send('Hello');
+  await answering([1]);
+  await no;
+  assert.deepEqual([await asked(), heard().length], [1, 0]);
+  const yes = bench.send('Hello');
+  await answering([0]);
+  await yes;
+  await again({ ...LISTED, ...theirs });
+  await bench.newChat();
+  await bench.send('Hello again');
+  assert.deepEqual([await asked(), heard().length], [2, 2]);
+  // Another project knows nothing of it, and there the person picks.
+  await bench.create('Second');
+  await bench.pickModel('small');
+  await bench.send('Hello');
+  await bench.pickModel('large');
+  await bench.send('Hello');
+  assert.deepEqual([await asked(), heard().length], [0, 4]);
 });

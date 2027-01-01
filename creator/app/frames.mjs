@@ -22,17 +22,21 @@ const LOOK = `
   :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .ftable, .card > div:has(> .ftable), .field:has(.ftable) { flex:1 1 100%; min-width:0; }
   .ftable { overflow-x:auto; }
+  .thumb:not([src]), .thumb[src=""] { display:none; }
   .events { flex:1 1 100%; }
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
   .actions button { min-height:39px; padding:8px 16px; }
+  /* Beside the picture the panel is narrow, and its buttons still stand in one row. */
+  @media (max-width:420px) { .actions { gap:6px; } .actions button { padding:8px 9px; white-space:nowrap; } }
   .creator-off .actions button:not(.primary) { opacity:.45; }
   .creator-cue .field:not(:focus-within), .creator-cue .ftable:not(:focus-within) { opacity:.45; }
   .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;
 
 /** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. `kept` holds what
- *  a person typed in it before the project was closed: { opened, fields: { [key]: { value, was } } }. */
+ *  a person typed in it before the project was closed: { opened, fields: { [key]: { value, was } } }, or before an undo.
+ *  `kept.field` is the one that then changes, also to nothing typed. */
 function panel(look, files, kept) {
   // A page on its way in or out has nothing to work on. It is asked again when it has loaded.
   if (!document.head) return;
@@ -160,7 +164,7 @@ function panel(look, files, kept) {
       const { files: from, was } = window.creatorFrom ?? {};
       const hand = noteHand();
       const byHand = hand && Object.fromEntries(Object.entries(hand.fields).filter(([, { value }]) => value !== undefined).map(([key, { value, was: old }]) => [key, { value, was: old }]));
-      const values = JSON.stringify({ data: inBoxes(), was, files: from, ...(byHand && { byHand }) });
+      const values = JSON.stringify({ data: inBoxes(), was, files: from, ...(byHand && { byHand, opened: hand.opened, put: hand.put }) });
       if (was && values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
     };
     // At once, after the panel's own handlers: the next click can be the one that takes this page away.
@@ -226,11 +230,17 @@ function panel(look, files, kept) {
     // A value that changed in the files wins over the one that this panel remembers.
     const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
     const hand = JSON.parse(localStorage.getItem(`creator-hand-${channel}`) ?? 'null');
-    if (kept && hand?.opened !== kept.opened) {
-      // The first time since the project was opened. What was typed comes back where the files still say what they said then.
-      const fields = Object.fromEntries(Object.entries(kept.fields).filter(([key, { was }]) => key in now && now[key] === was).map(([key, { value, was }]) => [key, { value, was, sent: value }]));
-      localStorage.setItem(`creator-hand-${channel}`, JSON.stringify({ opened: kept.opened, fields }));
-      for (const [key, { value }] of Object.entries(fields)) { now[key] = value; if (!changed.includes(key)) changed.push(key); }
+    const first = hand?.opened !== kept?.opened;
+    const put = kept && Object.keys({ ...(first && kept.fields), ...kept.put }).filter((key) => key in now && (first || kept.put[key] !== hand.put?.[key]));
+    if (kept && (first || put.length)) {
+      // The first time since the project was opened, or the program put something into these boxes since. What was typed comes back where the files still say what they said then.
+      const fields = Object.fromEntries(Object.entries(first ? {} : hand.fields).filter(([key]) => !changed.includes(key) && !put.includes(key)));
+      for (const key of put) {
+        const { [key]: { value, was } = {} } = kept.fields;
+        if (key in kept.fields && String(now[key]) === String(was)) { fields[key] = { value, was: now[key], sent: value }; now[key] = value; }
+        if ((key in fields || key in Object(kept.put)) && !changed.includes(key)) changed.push(key);
+      }
+      localStorage.setItem(`creator-hand-${channel}`, JSON.stringify({ opened: kept.opened, put: kept.put, fields }));
     } else if (hand && changed.some((key) => key in hand.fields)) {
       localStorage.setItem(`creator-hand-${channel}`, JSON.stringify({ ...hand, fields: Object.fromEntries(Object.entries(hand.fields).filter(([key]) => !changed.includes(key))) }));
     }
@@ -398,6 +408,28 @@ export const clickedMore = () => 'Boolean(window.creatorMore)';
 /** Presses a button of the panel by its name, as the keys of Studio do. */
 export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${written(String(name))}))?.click()`;
 
+/** The text of a selected part, for the bar on the picture: what the picture shows, and not what the files say when a
+ *  person typed another word for it below. `told` is what `nowShown` answers, and `kept` what Creator knows of the boxes: a
+ *  panel that loads again says nothing, and it can be older than the last change.
+ *  @param {string|null} text what the files say, or null when it cannot be typed into
+ *  @param {{ opened?: string, fields: Record<string, { value: unknown, was: unknown }>, put?: Record<string, number>, files?: Record<string, unknown> }} [kept] `files`: the values in them now
+ *  @returns {{ text: string|null, field?: string, over?: { value: unknown } }} `over`: another word stands in its box `field` */
+export function wordsOf(selector, text, told, kept = { fields: {} }) {
+  const field = /^#([\w-]+)$/.exec(selector)?.[1];
+  if (text === null || !field) return { text };
+  const plain = (value) => (['string', 'number'].includes(typeof value) ? String(value).replace(/\s+/g, ' ').trim() : undefined);
+  const typed = kept.fields[field];
+  const file = kept.files?.[field];
+  const known = told && told.opened === kept.opened && told.put?.[field] === kept.put?.[field] && String(told.files?.[field]) === String(file);
+  const box = known ? { ...told.data, ...told.typed }[field] : typed && String(typed.was) === String(file) ? typed.value : undefined;
+  const seen = told?.cue ? told.cue[field] : known ? told.data?.[field] : box ?? file;
+  const other = (value) => plain(value) !== undefined && plain(value) !== text;
+  const over = other(box) && { over: { value: box } };
+  // A cue has words of its own, which are not changed here. Lines would be lost in a bar with one line.
+  if (/\n/.test(String(seen ?? '').trim()) || (told?.cue && other(seen))) return { text: null, field, ...over };
+  return { text: other(seen) ? String(seen) : text, field, ...over };
+}
+
 /** Shows a cue on the picture: its values, and then its way in. */
 export const showCue = (values) => `Boolean(window.creatorCue?.(${written(values)}))`;
 
@@ -416,7 +448,8 @@ function shownNow() {
   // What is typed and not sent waits beside the rest, and is not on the picture yet. A panel from before it could
   // tell that itself keeps a row of a list that is still being typed in its log.
   const typed = GRAPHICS[0].typedNow ? GRAPHICS[0].typedNow() : log?.typed ?? {};
-  return { data: log?.data ?? {}, typed, ...window.creatorFrom, ...(cue && { cue: cue.values }), presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  const { opened, put } = JSON.parse(localStorage.getItem(`creator-hand-${GRAPHICS[0].channel}`) ?? 'null') ?? {};
+  return { data: log?.data ?? {}, typed, opened, put, ...window.creatorFrom, ...(cue && { cue: cue.values }), presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;
 

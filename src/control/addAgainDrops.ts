@@ -26,15 +26,15 @@ export function addAgainDrops(
   show: Pick<Show, 'cues' | 'bindings' | 'graphics'>,
   items: readonly { template: SpxTemplate; graphicId?: string | null }[],
 ): string | null {
-  const pool = show.graphics.map((g) => ({ name: g.name, type: g.type, graphicId: g.graphicId, sceneCopyOf: g.sceneCopyOf }));
+  const pool = show.graphics.map((g) => ({ name: g.name, type: g.type, graphicId: g.graphicId, sceneCopyOf: g.sceneCopyOf, basics: g.basics }));
   const said: string[] = [];
   for (const item of items) {
     const place = poolPlacement(pool, { name: item.template.name, type: item.template.type, graphicId: item.graphicId });
     if (place.rename) pool[place.rename.index] = { ...pool[place.rename.index], name: place.rename.name };
-    const incoming = { name: place.name, type: item.template.type, graphicId: item.graphicId ?? undefined, sceneCopyOf: undefined };
-    if (place.replace < 0) { pool.push(incoming); continue; }
-    // The copy the production holds; none when an earlier item of this list put the graphic in.
+    // The copy the production holds; none for a new graphic, or one an earlier item of this list put in.
     const held = show.graphics[place.replace] as SavedGraphic | undefined;
+    const incoming = { name: place.name, type: item.template.type, graphicId: item.graphicId ?? undefined, sceneCopyOf: undefined, basics: held?.basics };
+    if (place.replace < 0) { pool.push(incoming); continue; }
     const sentence = held ? dropsSentence(show, held, item.template) : null;
     if (held && sentence) said.push(items.length > 1 ? `${held.name}: ${sentence}` : sentence);
     pool[place.replace] = incoming;

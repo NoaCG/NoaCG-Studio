@@ -20,7 +20,7 @@ if (!['check', 'run'].includes(command) || unknown.length) {
   say('Usage: node src/main.mjs check|run [codex] [antigravity] [--yes]');
   process.exit(2);
 }
-const chosen = names.length ? names.map((name) => AGENTS[name]) : Object.values(AGENTS);
+const chosen = names.length ? names.map((name) => AGENTS[name]) : Object.values(AGENTS).filter(({ ownKey }) => !ownKey);
 
 /** Starts an agent and closes it again. No message is sent, so nothing is used of a plan. */
 async function tryStart(agent, file, folder) {
@@ -29,7 +29,7 @@ async function tryStart(agent, file, folder) {
   const start = launch(agent, file, project);
   const session = await AgentSession.start({
     agent, start, project,
-    env: { ...agentEnv().env, ...start.env },
+    env: { ...agentEnv(process.env, null, agent).env, ...start.env },
     mcpServers: [toolServer(agent, project)],
     answer: async () => 'refuse',
   });
@@ -77,6 +77,7 @@ async function agreed(ready, window) {
   say(`\nThis sends about ${MESSAGES.usual} messages to each of: ${ready.map((one) => one.agent.name).join(', ')} (${MESSAGES.most} at most each).`);
   say('It uses your own subscriptions. No paid key is passed on.');
   if (ready.some((one) => one.agent.id === 'antigravity')) say('Antigravity does not tell how it is signed in. Go on only if that is your subscription.');
+  if (ready.some((one) => one.agent.id === 'opencode')) say('OpenCode uses the model that it begins with. That can be one that costs money for each use, or a free one that may learn from what is sent.');
   say('Stay at the computer: an agent may ask you something here.');
   return rest.includes('--yes') || (await window.ask('Type yes to start: ')) === 'yes';
 }

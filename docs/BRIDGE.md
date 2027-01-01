@@ -277,7 +277,7 @@ does a Safari page on a local address or one that learns the permission.
    browser's unless that is the untouched default, which is how a studio's setup moves into a
    0.8.0 Bridge the first time it sees the server (`control/studioSetup.ts`). With an older Bridge
    each browser keeps its own, as before.
-3. Per production, in its Playout panel: switch on **CasparCG via Bridge** and press **Load** (the
+3. Per production, in its Playout panel: switch on **CasparCG** under NoaCG Bridge and press **Load** (the
    first Publish does it by itself). That is one action, `take` of the output URL, which the Bridge sends as
 
    ```
@@ -302,7 +302,7 @@ section says why and offers **Try again**. **NoaCG output** starts at the highes
 overlay and keeps your choice in this browser. If vMix offers fewer channels later, NoaCG uses
 the highest one it has. A Browser already on an overlay stays there until you Unload it.
 
-In the production's Playout panel, switch on **vMix via Bridge**. First Publish loads the output
+In the production's Playout panel, switch on **vMix** under NoaCG Bridge. First Publish loads the output
 when the switch is on. For an already published production press **Load**. The panel asks before
 replacing another input. A matched Browser on the overlay shows **Source unverified** because
 Bridge can see which input is there but cannot read its current page. **Unload** takes the
@@ -358,7 +358,7 @@ In the production's Playout panel the OBS row reads that source every three seco
 - With NoaCG Bridge not running it says **Bridge not running**, quietly, while the page knows of
   nothing of this output in OBS. If the output was shown when the Bridge stopped, or a button was
   pressed since OBS was last read, it is an error: **Not answering**.
-- The **OBS via Bridge** switch hides the row and stops its readings, for every production in this
+- The **OBS** switch under NoaCG Bridge hides the row and stops its readings, for every production in this
   browser. Nothing is sent: OBS keeps showing what it shows, and OBS cues in the rundown work as before.
 
 **On a Mac, OBS's first browser source stays empty when it is made over remote control** (issue
@@ -1557,9 +1557,11 @@ Stated plainly, because this doc's whole purpose is to not overstate.
     change, as the page reads after a press, 10,485 changes passed without a crash. CasparCG fixed it
     after 2.5.1 (pull request 1819, 13 October 2026, not yet in a release). Do not poll `INFO` faster
     than the Bridge does.
+- **2026-12-31, Safari 26.5.2 on a Mac mini, by hand**: with its pop-up settings untouched, Safari
+  opened the small window at the press of Pair on `https://noacg.studio`, and the Bridge paired (§1e).
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
-  prompt on that laptop; Safari's own pop-up blocking, which its automation turns off;
+  prompt on that laptop;
   SmartScreen on a machine that never saw the exe; a genuine 2.3.3; the level heard on an audio
   output (it was measured on a recording and the peak meter); phase 3 driven from the page itself on
   the real server, which is the owner's check.

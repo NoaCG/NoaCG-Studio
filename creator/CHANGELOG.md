@@ -10,18 +10,27 @@ The first version for everybody to try. It is an alpha: expect faults, and check
   Templates: names, a topic, a list, a corner mark, a title, a starting soon screen and a last one. Choose one color and
   one typeface for all of it.
 - Change a color once, and it changes in every graphic that has the same one.
+- Tune shows the animation, a few colors and the position first, and the rest behind “More”. Double-click a slider, or press the small arrow beside a value, and it is as it was made. “Reset all” does it for the whole page, and Undo brings your changes back.
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Press “New chat” above the chat, and every agent starts fresh. Your graphics and files stay, a message that was cut off waits for your press, and the earlier chats are there to read.
-- A new graphic follows the look of the show, also in a new chat or with another agent.
+- For a new graphic choose “New look”, or “Like” one of those that are there.
 - See which model works and how long it thinks, and choose another level of reasoning beside the model.
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
 - What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
+- Choose how far a new graphic may go, under Style beside the message: Normal, Extra, or Over the top for look and movement that go far on purpose. What you write yourself counts more.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works, a line above the message says for how long, and which graphic it changed last.
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
-- Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
+- Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like. Every version is a graphic of its own. When one was not made, its place says why, with “Try again”.
+- The picture stays large in a small window: on a laptop its fields stand beside it, and the arrows above it show the picture alone. Esc goes back.
+- Right-click a small picture to rename or remove that graphic. Notices can be closed.
+- Click a text on the picture to change it there. It begins with the words that the picture shows, and Undo brings back what you typed before.
+- After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
+- Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back.
+- A question of an agent, a used up plan and anything that failed stand beside the picture, with what you can do.
+- Choose another agent at any time, also while one works. It takes your next message. After a limit, one press lets another agent go on.
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
 - The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
@@ -42,7 +51,8 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Saving over an earlier file leaves that one as it was until the new one is complete.
 - Where you choose an agent, Creator says which company gets your messages, with a link to how it uses them.
 - When a new version is out, Creator says so and shows what is new in it. On Windows you press Update, and it installs when you close Creator. Settings has a switch that does this by itself. On a Mac the button opens the download page.
-- Works with the Codex or Antigravity on your computer, on your own account.
+- Works with the Codex, Antigravity, Grok or OpenCode on your computer, on your own account. OpenCode works with many models, also open ones and ones on your own computer. Some cost money for each use, and free ones may use what you send to improve themselves. With Grok, the free plan is enough for about one graphic. xAI asks for a visible “Created with Grok” with pictures and text that Grok itself made.
+- Works with Claude too, with your own Anthropic API key. Anthropic bills each message to that key, and a Claude plan cannot pay for it. Creator says so before the first message, stops a message at about the amount you choose, and shows about how much a project has cost.
 - Add a finished set to NoaCG Playout: to the rundown you used last, to another one or to a new one. Or add only the graphics to your own in NoaCG. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
 - Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and

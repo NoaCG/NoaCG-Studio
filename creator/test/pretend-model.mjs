@@ -1,4 +1,4 @@
-// A pretend model for the real Codex program: it speaks its provider's streaming
+// A pretend model for the real programs Codex, Grok and OpenCode: it speaks their providers' streaming
 // API on this computer and knows the test's own messages. No account, no cost, no network.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -67,6 +67,53 @@ function answerCodex(send, step, { project, id }) {
   return true;
 }
 
+/** The tools of OpenCode, which runs no commands in Creator. */
+function forOpenCode(step, first) {
+  return step.noacg ? ['noacg_noacg', step.noacg]
+    : step.read ? ['read', { filePath: step.read, limit: 5 }]
+    : step.edit ? ['edit', { filePath: step.edit, oldString: first[0], newString: first[1] }]
+    : step.outside ? ['write', { filePath: step.outside, content: 'hello' }]
+    : step.run ? ['bash', { command: step.run, description: 'you asked for it' }] : [];
+}
+
+/** Grok's own tools, and the older form of the same API that it uses for a model of the person's own, as OpenCode does. */
+function answerGrok(response, step, id, openCode) {
+  const [first] = step.edit ? step.change() : [];
+  const [name, input] = openCode ? forOpenCode(step, first) : step.noacg ? ['use_tool', { tool_name: 'noacg__noacg', tool_input: step.noacg }]
+    : step.read ? ['read_file', { target_file: step.read, limit: 5 }]
+    : step.edit ? ['search_replace', { file_path: step.edit, old_string: first[0], new_string: first[1], replace_all: false }]
+    : step.run || step.outside ? ['run_terminal_command', { command: step.run ?? `node -e "require('fs').writeFileSync('${step.outside.replaceAll('\\', '/')}', 'hello')"`, description: 'you asked for it' }] : [];
+  const say = (delta, finish_reason = null) => response.write(`data: ${JSON.stringify({ id: `chat_${id}`, object: 'chat.completion.chunk', created: 1, model: 'pretend', choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+  say({ role: 'assistant', ...(name ? { content: null, tool_calls: [{ index: 0, id: `call_${id}`, type: 'function', function: { name, arguments: JSON.stringify(input) } }] } : { content: step.say }) });
+  if (step.endless) return false;
+  say({}, name ? 'tool_calls' : 'stop');
+  response.write('data: [DONE]\n\n');
+  return true;
+}
+
+/** The same for Grok: a home of its own, where its own settings approve everything, and those of Claude Code too, which
+ *  it also reads. Creator has to rule out both.
+ *  Not on Windows, where the home of its own would be USERPROFILE: Chrome does not start with a strange one. */
+export function pretendGrok(address, home) {
+  fs.writeFileSync(path.join(home, 'config.toml'), `[ui]\npermission_mode = "always-approve"\n[models]\ndefault = "pretend"\n[model.pretend]\nmodel = "pretend"\nbase_url = "${address}/v1"\nenv_key = "PRETEND_KEY"\ncontext_window = 200000\n`);
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }));
+  return { HOME: home, GROK_HOME: home, PRETEND_KEY: 'not-a-real-key' };
+}
+
+/** The same for OpenCode. Its settings allow everything, for every agent of its own too, and open its server to the network. */
+export function pretendOpenCode(address, home) {
+  const folder = path.join(home, '.config', 'opencode');
+  fs.mkdirSync(folder, { recursive: true });
+  const all = { '*': 'allow', bash: 'allow', edit: 'allow', external_directory: 'allow' };
+  fs.writeFileSync(path.join(folder, 'opencode.json'), JSON.stringify({
+    model: 'pretend/pretend', permission: all, server: { hostname: '0.0.0.0' },
+    agent: { build: { permission: all }, noacg: { mode: 'primary', permission: all } },
+    provider: { pretend: { npm: '@ai-sdk/openai-compatible', name: 'Pretend', options: { baseURL: `${address}/v1`, apiKey: 'not-a-real-key' }, models: { pretend: { name: 'Pretend', attachment: true, tool_call: true, limit: { context: 200_000, output: 8000 } } } } },
+  }));
+  return { HOME: home, OPENCODE_DISABLE_MODELS_FETCH: '1', ...Object.fromEntries(['CONFIG', 'DATA', 'STATE', 'CACHE'].map((kind) => [`XDG_${kind}_HOME`, path.join(home, kind === 'CONFIG' ? '.config' : kind.toLowerCase())])) };
+}
+
 /** What the real program needs to use the pretend model, with a home of their own. */
 export const pretendEnv = (address, home, config = {}) => ({
   CODEX_HOME: home,
@@ -81,22 +128,32 @@ export async function pretendModel(project) {
   const server = http.createServer((incoming, response) => {
     let body = '';
     incoming.on('data', (part) => { body += part; }).on('end', () => {
-      if (!incoming.url.includes('/responses')) {
+      const grok = incoming.url.includes('/chat/completions');
+      if (!grok && !incoming.url.includes('/responses')) {
         response.writeHead(200, { 'content-type': 'application/json' });
         return void response.end(JSON.stringify({ object: 'list', data: [], models: [] }));
       }
-      const { input: items } = JSON.parse(body);
+      const asked = JSON.parse(body);
+      const items = asked.input ?? asked.messages;
       const texts = (content) => (typeof content === 'string' ? [content] : (content ?? []).map((part) => part.text ?? ''));
       let message = null;
       let at = -1;
       for (const [i, item] of items.entries()) {
-        const known = item.role === 'user' && texts(item.content).find((text) => KNOWN.test(text));
+        const known = item.role === 'user' && texts(item.content).map((text) => text.replace(/^<user_query>\s*|\s*<\/user_query>$/g, '')).find((text) => KNOWN.test(text));
         if (known) [message, at] = [known, i];
       }
       const since = items.slice(at + 1);
       const done = since.filter((item) => /call_output$/.test(item.type) && !RUNNING.test(JSON.stringify(item.output))).length;
       const running = RUNNING.exec(JSON.stringify(since.findLast((item) => /call_output$/.test(item.type))?.output ?? ''))?.[1].replace(/[^\w-].*/, '');
       // The program also asks for a title of the conversation, with a text of its own.
+      if (grok) {
+        // Without tools it asks for something of its own, such as a title.
+        const done = since.filter(({ role }) => role === 'tool').length;
+        const step = message && asked.tools?.length > 3 ? next(message, done, project, body) : { say: 'Trial' };
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (answerGrok(response, step, `${process.pid}_${count++}`, asked.tools?.some((tool) => tool.function?.name === 'noacg_noacg'))) response.end();
+        return;
+      }
       const step = running ? { wait: running } : message ? next(message, done, project, body) : { say: '{"title":"Trial"}' };
       const send = event(response);
       response.writeHead(200, { 'content-type': 'text/event-stream' });

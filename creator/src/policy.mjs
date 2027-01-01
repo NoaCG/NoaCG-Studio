@@ -28,8 +28,11 @@ export function realPlace(file) {
 }
 
 /** A dot folder or file (.git, .claude, .mcp.json), and the folders that Antigravity takes like its dot folders
+ *  and the settings of OpenCode
  *  (src/brought.mjs): those can change what an agent is allowed to do. Windows leaves out dots and spaces at the end. */
-const SETTINGS = /^(\.|_agents?[. ]*$)/iu;
+const SETTINGS = /^(\.|(_agents?|opencode\.jsonc?)[. ]*$)/iu;
+/** Often holds keys. */
+const SECRET = /\.env(\.[^\\/]*)?[. ]*$/iu;
 
 /** Inside the project, links included. A place for an agent's settings does not count. */
 export function insideProject(project, file) {
@@ -43,11 +46,16 @@ export function insideProject(project, file) {
 
 const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
-/** The arguments of a NoaCG tool call, or null when the call is something else. */
+/** The arguments of a NoaCG tool call, or null when the call is something else. `variant` is the kind of tool as the
+ *  session took it from an agent that fills it in itself, and never what a model wrote among its arguments. */
 export function noacgCall(call) {
   const raw = call.rawInput ?? {};
+  // OpenCode puts the names of the server and the tool together. A server of the person's can have a name much like ours.
+  if (call.noacgTool) return call.title === call.noacgTool && call.kind === 'other' && NOACG_VERBS.has(raw.command) ? raw : null;
   // Antigravity has one tool for every server's tools, reported as a command.
   if (call.name === 'call_mcp_tool') return raw.ServerName === 'noacg' && raw.ToolName === 'noacg' ? raw.Arguments ?? {} : null;
+  // Grok too.
+  if (call.variant === 'UseTool') return raw.tool_name === 'noacg__noacg' ? raw.tool_input ?? {} : null;
   // Claude Code names the tool in its own field, with the plugin before it when the person has NoaCG's
   // own plugin. Codex names the server and the tool.
   const claude = call._meta?.claudeCode?.toolName;
@@ -63,7 +71,7 @@ export const commandOf = ({ command, cmd } = {}) => [command, cmd].flat().filter
 
 /** An agent makes a new picture with its own image model, on the person's subscription. Codex reports
  *  this under a fixed title, Antigravity under its tool's name. */
-export const makesPicture = (call) => call.name === 'generate_image'
+export const makesPicture = (call) => call.name === 'generate_image' || /^Image(Gen|Edit)$/.test(call.variant ?? '')
   || (call.kind === 'other' && call.title === 'Image generation' && !call.name && !call._meta?.claudeCode && !call.rawInput?.server);
 
 /** What an agent does on the web with its own tools, never with those of another server.
@@ -78,6 +86,10 @@ export function webCall(call) {
 }
 
 const list = (value) => (Array.isArray(value) ? value : []);
+
+/** OpenCode asks about a folder outside the project apart from what it wants there. */
+export const goesOutside = (call) => Boolean(call.noacgTool) && call.kind === 'other' && typeof call.rawInput?.parentDir === 'string';
+export const SECRETS = 'such a file often holds keys';
 
 /** Every file a call names. */
 export function pathsOf(call) {
@@ -131,17 +143,20 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
-    const from = list(call.rawInput?.ImagePaths);
+    const from = [...list(call.rawInput?.ImagePaths), ...[call.rawInput?.image].flat().filter(Boolean)];
     return from.every((file) => insideProject(project, file))
       ? { allow: true, what: 'picture', why: 'a new picture' }
       : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };
   }
   if (webCall(call)) return { allow: false, what: 'web', why: 'it uses the web' };
+  // OpenCode asks this before it reads or changes the file itself.
+  if (goesOutside(call)) return pathsOf(call).length && shown && path.resolve(project, call.rawInput.filepath ?? '') === shown ? { allow: true, what: 'read', why: 'a picture from Creator' } : { allow: false, what: 'read', why: 'outside the project' };
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
   const paths = pathsOf(call);
   if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: 'it searches outside the project' };
   if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
+  if (what === 'read' && paths.some((file) => SECRET.test(file))) return { allow: false, what, why: SECRETS };
   return paths.every((file) => insideProject(project, file) || (what === 'read' && shown && path.resolve(project, file) === shown))
     ? { allow: true, what, why: 'inside the project' }
     : { allow: false, what, why: 'outside the project' };

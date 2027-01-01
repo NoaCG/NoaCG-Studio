@@ -12,13 +12,13 @@ the plan until this comparison.
 | Three agents through the person's own subscription, lasting conversations | 1, 3 |
 | Chat, one large picture, all graphics together, Controls, undo and redo after a restart | 3 |
 | Text, typeface and size by hand; pointing at a part | 3 |
-| Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static, Essential, Alive, Cinematic | 3 |
+| Style of new work, look and movement together: Normal, Extra, Over the top | 3 |
 | Permission questions in plain words, shown as waiting | 3 |
 | Everything the agent's own program offers, with short instructions and no design rules | 3 |
 | The agent tests long, empty and multilingual text and presses every action, two repair rounds, a fresh reviewer | 4 |
 | Spreadsheets, refresh, brand, logo, reference, template, whole kit, NoaCG's tournament and match sets with one Excel file for all their graphics, interview, projects from earlier versions, Transcribe | 5 |
 | Add to Studio with a summary, off air, update or add as new; large media; Export for SPX with the rundown; Export OGraf; a transition as a stinger for OBS and CasparCG; a graphic as a transparent PNG | 6 |
-| Three versions of a design with one press, and one press to keep one; a second graphic for upright video | 3 |
+| Three versions of a design with one press, each an ordinary graphic with a title of its own; a second graphic for upright video | 3 |
 | Signed installer, clean computers, twenty briefs for each agent | 7 |
 | Dashboards as a prototype | 8 |
 

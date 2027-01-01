@@ -9,6 +9,7 @@ import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { cutShort, lastOn, wasUndone } from './ends.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawHouse, openHouse, startHouse } from './house.mjs';
+import { billsNow, costSaid, drawKey, openKey, startKey } from './key.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent as spokenSent, startSpeaking, stop as stopListening } from './speak.mjs';
@@ -20,6 +21,8 @@ const UNDO = 'M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7';
 const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';
 const NOTE = 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM8 7.5v3.3M8 5v.1';
 const CHECK = 'm3 8.5 3.3 3.3L13 5';
+const CROSS = 'm4 4 8 8M12 4l-8 8';
+const BIN = 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v3.8M9.2 7v3.8';
 const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 
 let view = null;
@@ -29,6 +32,7 @@ let stays = null; // true while the picture stays what the person chose during w
 let brought; // the last message whose changed graphic came to the front
 let together = false; // the chosen graphics are on the picture at once
 let blank = null; // an empty canvas beside graphics: 'new' until its message is sent, then 'sent'
+let large = false; // only the picture is shown, for as long as there is one
 let place = null; // { key, text }: the place on the picture of a graphic that is still being made, by one of `placesNow`
 const unseen = new Set(); // graphics that were done while another one was on the picture
 let came = null; // the graphic that took its place on the picture just now
@@ -88,12 +92,19 @@ function hearSignIn() {
 /** One for each way in which an agent can be paid that is not in use now. None of them stands out. */
 const signInButtons = (id, how = 'quiet') => {
   const one = view.agents.find((agent) => agent.id === id);
+  if (one?.key) return one.problem || one.key.ends ? [] : [make('button', { class: how, onclick: () => { by('who').hidePopover(); openKey(); } }, one.ways[0].name)];
   return (one?.ways ?? []).flatMap(({ name, is }, way) => (is === one.signedIn ? [] : make('button', { class: how, disabled: Boolean(signing), onclick: () => { by('who').hidePopover(); void signIn(id, way); } }, name)));
 };
 
 // ── Chat ──
 
 const labelOf = (number) => (number ? `Version ${number}` : 'Original');
+/** What a graphic is called in the row. With versions of several designs its own name goes along. */
+const calledOf = ({ title, version }) => {
+  if (!version) return title;
+  const sets = new Set(view.graphics.map((one) => one.version?.all[0]).filter(Boolean));
+  return sets.size > 1 ? `${title}, ${labelOf(version.number)}` : labelOf(version.number);
+};
 const titleOf = (name, titles) => {
   const one = view.graphics.find((graphic) => graphic.name === name);
   if (one) return one.version ? labelOf(one.version.number) : one.title;
@@ -104,7 +115,7 @@ const titleOf = (name, titles) => {
 };
 const listOf = (names) => new Intl.ListFormat('en').format(names);
 /** The three versions of a message, and who makes them when that was chosen. */
-const threeOf = (versions) => (Array.isArray(versions) ? `3 versions: ${versions.map(({ agent, model }) => { const one = view.agents.find(({ id }) => id === agent); return one?.offers?.find(({ value }) => value === model)?.name ?? agentName(agent); }).join(', ')}` : '3 versions');
+const threeOf = (versions) => (Array.isArray(versions) ? `${versions.length === 3 ? '3 versions' : versions.map(({ number }) => labelOf(number)).join(', ')}: ${versions.map(({ agent, model }) => { const one = view.agents.find(({ id }) => id === agent); return one?.offers?.find(({ value }) => value === model)?.name ?? agentName(agent); }).join(', ')}` : '3 versions');
 const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? view.former[id] ?? 'The agent';
 const did = (path, text, how = '') => make('div', { class: `did ${how === true ? 'bad' : how}` }, icon(path), make('span', {}, text));
 
@@ -215,11 +226,14 @@ function done(entry, open, last) {
   let told = false;
   const lines = [];
   // Not while the check still runs, and an answer without a change needs it only until the next one.
+  if (entry.nothing && !undone(entry)) return make('div', { class: 'done' }, did(WARN, `Nothing was made. ${entry.nothing}`, true));
+  const lacking = view.unmade.filter((one) => one.entry === entry.id);
   if (asksOnly(entry)) { if (last && view.state === 'idle') lines.push(did(NOTE, `${name} waits for your answer`, 'ask')); }
-  else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length + rows.length || lost)) {
-    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : missing.length || lost ? [WARN, 'Not finished', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
+  // Closed by the person, and still not made.
+  else if (entry.end === 'end_turn' && !entry.left && (last ? view.state === 'idle' : changed.length + rows.length || lost)) {
+    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : missing.length || lost || (lacking.length && !(entry.maker && changed.length)) ? [WARN, 'Not finished', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
     lines.push(did(mark, entry.asks && last ? `${text}. ${name} also has a question for you` : text, kind));
-    told = !bad.length && !missing.length && !lost;
+    told = !bad.length && !missing.length && !lost && !lacking.length;
   }
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
@@ -229,12 +243,12 @@ function done(entry, open, last) {
     view.cannot.length > 0 && make('button', { class: 'first', onclick: () => act('send', view.cannot.map(({ name }) => repair(name)).join('\n')) }, 'Repair'),
     make('button', { class: view.cannot.length ? '' : 'first', onclick: () => act('send', rest) }, 'Make the rest'));
   if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, `Undone: ${changed.length || gone.length ? named([...changed, ...gone]) : what(entry)}`), offer);
-  if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? ` Untouched: ${named(untouched)}.` : ''}`));
+  if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? (untouched.length > 3 ? ` The other ${untouched.length} are untouched.` : ` Untouched: ${named(untouched)}.`) : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${named(gone)}.`));
   for (const row of rows) lines.push(did(PEN, row));
   const { added = [], removed = [] } = entry.house ?? {};
-  for (const rule of added) lines.push(did(PEN, `House rule: ${rule}`));
-  for (const rule of removed) lines.push(did(PEN, `No house rule any more: ${rule}`));
+  for (const rule of added) lines.push(did(PEN, `House rule: ${rule}`, 'rule'));
+  for (const rule of removed) lines.push(did(PEN, `No house rule any more: ${rule}`, 'rule'));
   if (added.length && newest(entry)) lines.push(make('button', { onclick: openHouse }, 'House rules'));
   if (lost) lines.push(did(WARN, lost === 'deleted' ? 'The running order was deleted.' : 'The running order cannot be read.', true));
   if (missing.length) lines.push(did(WARN, `Not made yet: ${listOf(missing)}.`, true));
@@ -253,11 +267,15 @@ function done(entry, open, last) {
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (offer) lines.push(offer);
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
-  const fields = !offer && !bad.length && buttonsOf(entry);
+  const fields = !offer && !bad.length && !lacking.length && buttonsOf(entry);
   if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
-  // Where the person chose little movement or none, more of it is not what they want.
-  if (fields && !lost && !view.cannot.length && !['Static', 'Essential'].includes(view.style.motion)) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
-  return lines.length ? make('div', { class: 'done' }, lines) : null;
+  if (fields && !lost && !view.cannot.length) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
+  for (const { number } of lacking) lines.push(did(WARN, `${labelOf(number)} was not made`, true));
+  if (!told || lines.length < 2) return lines.length ? make('div', { class: 'done' }, lines) : null;
+  // All is well, so it is one line, and what was done stands behind it. Buttons and new rules stay in sight.
+  const [well, ...others] = lines;
+  const quiet = others.filter((one) => one.classList.contains('did') && !one.classList.contains('bad') && !one.classList.contains('rule'));
+  return make('div', { class: 'done' }, quiet.length ? make('details', { class: 'well' }, make('summary', {}, well), quiet) : well, others.filter((one) => !quiet.includes(one)));
 }
 /** A press that starts a whole piece of work counts once: the button is there until the next view comes. */
 async function once(button, ...what) {
@@ -266,13 +284,12 @@ async function once(button, ...what) {
 }
 /** Asked as plainly as this, an agent improves the movement as much as with a motion skill. */
 const betterMovement = (those) => `Make the movement of ${listOf(those.map(({ title }) => `“${title}”`))} better: how ${those.length === 1 ? 'it comes in and goes' : 'they come in and go'} out should look as if a motion designer had made it for television. Keep the look, the texts and the places as they are.`;
-/** The graphics that a message made, once somebody can try their buttons: asked about once, after that message.
- *  Of several versions one is chosen first. */
+/** The graphics that a message made, once somebody can try their buttons: asked about once, after that message. */
 function buttonsOf(entry) {
   if (entry.end !== 'end_turn' || entry.asks || !newest(entry) || view.state !== 'idle') return null;
   const made = new Set((entry.made ?? []).map((name) => view.graphics.find((one) => one.name === name) ?? view.graphics.find((one) => one.name === name.replace(/-version-\d+$/, ''))));
   made.delete(undefined);
-  return made.size && [...made].every(({ panel, version }) => panel && !version) ? [...made] : null;
+  return made.size && [...made].every(({ panel }) => panel) ? [...made] : null;
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
 
@@ -311,20 +328,68 @@ function asked(entry, open) {
   }), !entry.creator && make('div', { class: 'row' }, make('button', { class: 'first', onclick: reply }, 'Answer'), make('button', { onclick: () => act('reply', entry.id, null) }, 'Skip')));
 }
 
+/** The other agents that can go on at once with what one of them could not do. */
+const othersFor = (...without) => view.agents.filter((one) => !without.includes(one.id) && !one.problem && (one.signedIn !== false || one.pays === 'key')).slice(0, 3);
+const goOnWith = (entry, number, ...without) => othersFor(...without).map(({ id, name }) => make('button', { title: 'It reads the graphics itself, but not this chat', onclick: ({ target }) => once(target, 'resend', entry, number, id) }, `Go on with ${name}`));
+/** The faults that another agent does not have. */
+const OWN_FAULT = ['limit', 'plan', 'sign-in', 'pays', 'gone', 'busy'];
+
 /** What a person can do about a fault, while it is the last thing that happened. */
-function trouble(entry, _open, last) {
+function trouble(entry, _open, last, onCanvas = false, lacking = false) {
   const again = view.entries.slice(chatFrom()).findLast((one) => one.type === 'person');
+  // Some of the versions may be there. What lacks then is offered by itself.
+  const whole = entry.kind && again && !lacking && !(again.versions && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length));
   return make('div', { class: 'done' }, did(WARN, entry.text, true), entry.details && more(entry.details),
-    last && view.state === 'idle' && make('div', { class: 'row' },
+    // Beside the picture it has its buttons, until it is closed there.
+    last && view.state === 'idle' && (onCanvas || dismissed.has(entry.id)) && make('div', { class: 'row' },
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: newChat }, 'New chat'),
-      // Of several agents the others may have made theirs.
-      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => {
+      whole && make('button', { onclick: ({ target }) => {
         const gone = Array.isArray(again.versions) && again.versions.find((one) => view.former[one.agent]);
-        if (gone && view.agent) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: `${view.agents.find(({ id }) => id === view.agent).name} makes all of them` });
-        void act('send', again.text, again.points, gone ? true : again.versions, { fresh: again.fresh, on: again.on, again: again.id });
-      } }, 'Try again')));
+        if (!gone) return void once(target, 'resend', entry.id);
+        if (view.agent) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: `${view.agents.find(({ id }) => id === view.agent).name} makes all of them` });
+        void once(target, 'send', again.text, again.points, true, { fresh: again.fresh, like: again.like, on: again.on, again: again.id });
+      } }, 'Try again'),
+      whole && OWN_FAULT.includes(entry.kind) && goOnWith(entry.id, null, entry.agent),
+      onCanvas && [make('span', { class: 'space' }), make('button', { class: 'quiet', onclick: () => { dismissed.add(entry.id); draw(); } }, 'Close')]));
 }
+
+/** What a message asked for and did not bring, with the reason. */
+function lacks(entry) {
+  if (undone(entry)) return null;
+  const now = view.unmade.filter((one) => one.entry === entry.id);
+  const idle = view.state === 'idle';
+  // One with a fault of its own in this message does not take over from the others.
+  const from = view.entries.slice(0, view.entries.indexOf(entry)).findLastIndex(({ type }) => type === 'person');
+  const next = view.entries.findIndex(({ type }, i) => i > from && type === 'person');
+  const faulty = view.entries.slice(from, next < 0 ? undefined : next).filter(({ type, kind }) => type === 'trouble' && OWN_FAULT.includes(kind)).map((one) => one.agent);
+  const card = (title, why, number, agent) => make('div', { class: 'lacks' }, did(WARN, title, true), make('p', {}, why),
+    idle && make('div', { class: 'row' }, make('button', { class: 'first', onclick: ({ target }) => once(target, 'resend', entry.id, number) }, 'Try again'), goOnWith(entry.id, number, agent, ...faulty), make('span', { class: 'space' }), make('button', { class: 'quiet', onclick: () => act('letgo', entry.id, number) }, 'Leave it')));
+  if (entry.nothing && newest(entry)) return card('Nothing was made', entry.nothing, null, entry.agent);
+  return now.length ? now.map(({ number, why, agent }) => card(`${labelOf(number)} was not made`, `${agentName(agent)}: ${why}`, number, agent)) : null;
+}
+
+/** What needs the person, where they look: a question, a fault, or something that was not made. The chat has it too. */
+function drawAttention() {
+  const { entries, waiting, state } = view;
+  const open = entries.find(({ id }) => waiting.includes(id));
+  const last = entries.findLast(({ type }) => ['person', 'done', 'trouble', 'fresh'].includes(type));
+  // A fault that ended a message is followed by the summary of that message.
+  const fault = state !== 'idle' ? null : last?.type === 'trouble' ? last : last?.end === 'failed' ? entries.slice(0, entries.indexOf(last)).findLast(({ type }) => ['person', 'trouble'].includes(type)) : null;
+  const wrong = fault?.type === 'trouble' && !dismissed.has(fault.id) ? fault : null;
+  // The last of several agents can have had its fault before it began: what lacks stands with the answer before it.
+  const lack = open || state !== 'idle' ? null : last?.type === 'done' ? last : last?.type === 'trouble' ? entries.slice(entries.findLastIndex(({ type }) => type === 'person')).findLast(({ type }) => type === 'done') : null;
+  // A question has nothing of these, and what is half typed in it stays.
+  const about = open?.type !== 'asked' && view.agents.map(({ id, signedIn, problem, pays, autoMissing }) => [id, signedIn, problem, pays, autoMissing]);
+  if (!fresh('attention', project, open, wrong, lack && [lack.id, lack.nothing, undone(lack)], view.unmade, state, about, about && [view.auto, signing], wrong && since.get(wrong.agent))) return;
+  const box = by('attention');
+  const missing = [lack && lacks(lack)].flat().filter(Boolean);
+  // The reason stands with each of these. A fault that needs more than another try stays beside them.
+  const cards = open ? [DRAW[open.type](open, true)] : [...(wrong && (!missing.length || lack.nothing || ['sign-in', 'pays', 'long'].includes(wrong.kind)) ? [make('div', { class: 'lacks' }, trouble(wrong, false, true, true, missing.length > 0))] : []), ...missing];
+  box.replaceChildren(...cards);
+  box.hidden = !cards.length;
+}
+const dismissed = new Set();
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
 const glimpsed = { id: null, text: '', until: 0, next: null };
@@ -347,13 +412,32 @@ function glimpse({ id, text }) {
   return next;
 }
 
+/** Why an agent asks although Auto is on. */
+const whyAsked = ({ agent }) => (!view.auto || view.asks ? '' : view.agents.find(({ id }) => id === agent)?.autoMissing ? `${agentName(agent)} has no Auto here, so it asks` : `Auto is on. ${agentName(agent)} was not sure about this step`);
+
+/** An answer without its length: what comes after the first lines opens. */
+function answered(entry) {
+  const all = entry.text.trim().split(/\n\s*\n/);
+  let n = 1;
+  const end = view.entries.slice(view.entries.indexOf(entry)).find(({ type }) => type === 'done' || type === 'person');
+  // After a change the picture tells the most.
+  const room = end?.changed?.length ? 0 : 320;
+  while (n < all.length && all.slice(0, n + 1).join('').length < room) n += 1;
+  const rest = all.slice(n).join('\n\n');
+  // What it asks at its end has to be seen.
+  if (end?.asks || rest.length < (room ? 120 : 1)) return make('div', { class: 'agent' }, formatted(entry.text));
+  return make('div', { class: 'agent' }, formatted(all.slice(0, n).join('\n\n')), make('details', {}, make('summary', {}, 'More'), make('div', { class: 'agent' }, formatted(rest))));
+}
+
 const DRAW = {
-  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.fresh && make('small', {}, 'New graphic'), entry.versions && make('small', {}, threeOf(entry.versions)), entry.text),
-  agent: (entry) => make('div', { class: 'agent' }, formatted(entry.text)),
+  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.fresh && make('small', {}, entry.like ? `New graphic, like “${titleOf(entry.like)}”` : 'New graphic'), entry.versions && make('small', {}, threeOf(entry.versions)), entry.text),
+  // While it works only what it says now, a sentence or two.
+  agent: (entry, _open, last) => (last && view.state === 'working' ? make('div', { class: 'agent thought' }, formatted(glimpse(entry))) : answered(entry)),
   question: (entry, open) => make('div', { class: open ? 'question open' : 'question' },
     open && make('strong', {}, 'Waiting for your answer'),
     make('div', {}, entry.text, entry.may.length ? `. It may ${listOf(entry.may)}.` : '.'),
     entry.places.length > 0 && make('div', { class: 'places' }, entry.places.join('\n')),
+    open && whyAsked(entry) && make('div', { class: 'did' }, whyAsked(entry)),
     open && entry.command && make('pre', {}, entry.command),
     open
       ? make('div', { class: 'answers' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'))
@@ -386,14 +470,19 @@ function standing() {
   const { state, entries, graphics } = view;
   const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble' || type === 'person');
   const name = agentName((state === 'idle' ? last : null)?.agent ?? view.by ?? view.agent);
-  if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
+  if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer`];
   const { made, all } = view.show?.count ?? {};
   if (WORKING[state]) {
     if (made < all) return ['now', `${made} of ${all} graphics made. ${name} is still working`];
     if (besides()) return ['now', `${name} is making “${placesNow()[0].title}”`];
     return ['now', current() ? `Not finished yet. ${name} is still working` : `${name} is working. It shows here when it is done`];
   }
-  if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
+  if (last?.type === 'done' && last.nothing && newest(last)) return ['bad', 'Nothing was made'];
+  // Of several agents the last can have had only its fault.
+  const answers = entries.slice(entries.findLastIndex(({ type }) => type === 'person')).map(({ id }) => id);
+  const missing = view.unmade.filter(({ entry }) => answers.includes(entry));
+  if (missing.length) return ['bad', `${listOf(missing.map(({ number }) => labelOf(number)))} not made`];
+  if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer`];
   if (!graphics.length || blank) return [];
   if (!together && begun(shown)) return ['bad', 'Not finished'];
   // A finished message is done only when the files as they are now passed the check.
@@ -410,9 +499,9 @@ function standing() {
   // What counts is the last message that changed the graphic on the picture. One that was undone does not.
   const ends = entries.filter((one) => one.type === 'done' && !undone(one)).reverse();
   if (!ends.length) return alone;
-  const [newest] = ends;
+  const [latest] = ends;
   // The chat tells that this message came to nothing.
-  if (newest.end !== 'end_turn' && !newest.changed?.length && newest === last) return [];
+  if (latest.end !== 'end_turn' && !latest.changed?.length && latest === last) return [];
   const about = (together ? ends.find(({ changed = [] }) => changed.length) : lastOn(view, shown)) ?? ends.find(({ end }) => end === 'end_turn');
   if (!about) return alone;
   if (about.end !== 'end_turn' && (!about.changed || about.changed.length)) return ['bad', `Not finished. ${cutShort(about, agentName(about.agent))}`];
@@ -429,7 +518,7 @@ function doingNow() {
   if (offline()) return 'waits for the internet connection';
   const minutes = silent();
   if (minutes >= 2) return `nothing heard for ${minutes} minutes`;
-  return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
+  return ((state !== 'checking' && doing) || WORKING[state]).toLowerCase();
 }
 /** How long it works already, and what changed last. */
 function soFar() {
@@ -537,36 +626,72 @@ by('old').addEventListener('click', () => {
 for (const id of ['anew', 'freshly']) by(id).addEventListener('click', newChat);
 
 const drawn = new Map();
+/** The messages whose steps the person opened, by the first step. */
+const unfoldedSteps = new Set();
+/** What an agent thought, said and ran on its way, by entry: the first and the last of each piece of work, and whether that
+ *  piece goes on `now`. Its last words are the answer and no step. */
+function stepsIn(entries) {
+  const found = new Map();
+  let part = [];
+  const end = (now) => {
+    const answer = now ? null : part.findLast(({ type }) => type === 'agent');
+    const those = part.filter((entry) => entry !== answer);
+    for (const entry of those) found.set(entry, { first: those[0], last: those.at(-1), now });
+    part = [];
+  };
+  for (const entry of entries) {
+    if (['agent', 'thought', 'ran'].includes(entry.type)) part.push(entry);
+    else if (['person', 'done', 'trouble', 'fresh'].includes(entry.type)) end(false);
+  }
+  end(['starting', 'working', 'waiting'].includes(view.state));
+  return found;
+}
 function drawTalk() {
   drawChats();
   const talk = by('talk');
   const atEnd = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;
   let place = 0;
   const titles = view.graphics.map((one) => one.title);
-  for (const entry of earlier ? view.entries : view.entries.slice(Math.max(0, chatFrom() - 1))) {
+  const all = earlier ? view.entries : view.entries.slice(Math.max(0, chatFrom() - 1));
+  const steps = stepsIn(all);
+  const put = (element) => {
+    if (talk.children[place] !== element) talk.insertBefore(element, talk.children[place] ?? null);
+    place += 1;
+  };
+  for (const entry of all) {
+    const part = steps.get(entry);
+    if (part?.first === entry && !part.now) {
+      const key = `steps ${entry.id}`;
+      if (!drawn.has(key)) drawn.set(key, { key, element: make('button', { class: 'fold', type: 'button', onclick: () => { if (!unfoldedSteps.delete(entry.id)) unfoldedSteps.add(entry.id); draw(); } }) });
+      const { element } = drawn.get(key);
+      element.textContent = unfoldedSteps.has(entry.id) ? 'Hide how it was made' : 'How it was made';
+      element.ariaExpanded = String(unfoldedSteps.has(entry.id));
+      put(element);
+    }
+    if (part && (part.now ? part.last !== entry : !unfoldedSteps.has(part.first.id))) continue;
     const open = view.waiting.includes(entry.id);
     // A fault that ended a message is followed by the summary of that message.
     const [before, end] = view.entries.slice(-2);
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.style.motion, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], entry.type === 'trouble' && last && [dismissed.has(entry.id), signing, since.get(entry.agent), view.agents.map(({ id, signedIn, problem, pays }) => [id, signedIn, problem, pays])], open && [view.auto, view.asks, view.agents.find(({ id }) => id === entry.agent)?.autoMissing], (entry.unmade || entry.nothing) && [view.state, view.unmade, newest(entry), view.agents.map(({ id, problem, signedIn }) => [id, problem, signedIn])]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
       const unfolded = was?.element?.querySelector?.('details')?.open;
-      const element = DRAW[entry.type]?.(entry, open, last) ?? null;
+      // The question itself stands beside the picture.
+      const element = (open ? did(NOTE, 'Waiting for your answer', 'ask') : DRAW[entry.type]?.(entry, open, last)) ?? null;
       if (unfolded && element?.querySelector('details')) element.querySelector('details').open = true;
       if (was?.element) { if (element) was.element.replaceWith(element); else was.element.remove(); }
       drawn.set(entry.id, was = { key, element });
     }
     if (!was.element) continue;
-    if (talk.children[place] !== was.element) talk.insertBefore(was.element, talk.children[place] ?? null);
-    place += 1;
+    put(was.element);
   }
   while (talk.children[place]) talk.children[place].remove();
   // What is written while the agent works. After a stop it waits until the person sends it.
-  for (const { id, text, material, versions, fresh: another, held, again } of view.later) {
+  for (const { id, text, material, versions, fresh: another, like, held, again } of view.later) {
     const back = async () => {
       const of = project;
       const was = await act('back', id);
@@ -574,15 +699,16 @@ function drawTalk() {
       if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
       if (was && versions) {
         const gone = Array.isArray(versions) && versions.find((one) => view.former[one.agent]);
-        wantVersions(true, gone ? null : versions);
+        // One that was tried again is no set of three.
+        if (!Array.isArray(versions) || versions.length === 3) wantVersions(true, gone ? null : versions);
         if (gone) say({ kind: 'waiting', title: `${view.former[gone.agent]} makes no versions any more`, body: 'Choose again who makes each one' });
       }
-      if (was && another) clear();
+      if (was && another) { clear(); likes = like && view.graphics.some(({ name }) => name === like) ? like : null; drawLook(); }
       return was;
     };
     talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
       // After a stop or a fault nothing goes by itself.
-      held && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), again && make('small', {}, ['Not finished in the earlier chat', material?.gone?.length && `Add again: ${material.gone.join(', ')}`].filter(Boolean).join('. ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
+      held && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), again && make('small', {}, ['Not finished in the earlier chat', material?.gone?.length && `Add again: ${material.gone.join(', ')}`].filter(Boolean).join('. ')), another && make('small', {}, like ? `New graphic, like “${titleOf(like)}”` : 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
   }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
@@ -595,10 +721,7 @@ const current = () => view?.graphics.find((one) => one.name === shown) ?? null;
 /** The chosen graphics, which "Show together" puts on the picture at once. */
 const layers = () => view.graphics.filter(({ name }) => picks.isChosen(name));
 /** Why they cannot be there at once, or null. */
-const apart = (those) => {
-  if (those.some(({ width, height }) => width !== those[0].width || height !== those[0].height)) return 'These have different shapes';
-  return picks.twoVersions(those) ? 'These are versions of one graphic' : null;
-};
+const apart = (those) => (those.some(({ width, height }) => width !== those[0].width || height !== those[0].height) ? 'These have different shapes' : null);
 
 /** Keeps one frame for each wanted page. A page whose address changed loads again in its frame. */
 function keep(host, kept, wanted) {
@@ -697,7 +820,7 @@ function drawPicked(chosen, several) {
   const place = by('choice');
   place.hidden = graphics.length < 2;
   const no = several && apart(chosen);
-  if (!fresh('choice', graphics.length, chosen.length, no, together) || place.hidden) return;
+  if (!fresh('choice', graphics.length, chosen.map(({ name }) => name), no, together, view.state === 'idle') || place.hidden) return;
   const { activeElement } = document;
   const held = place.contains(activeElement) ? activeElement.id : null;
   const press = (id, text, onclick, more = {}) => make('button', { type: 'button', id, class: 'quiet', onclick, ...more }, text);
@@ -706,6 +829,7 @@ function drawPicked(chosen, several) {
     chosen.length ? make('b', {}, `${chosen.length} chosen`) : make('span', {}, how),
     several && press('together', 'Show together', () => { together = !together; select(null); draw(); }, { class: '', ariaPressed: String(together), disabled: Boolean(no), title: no || '' }),
     chosen.length < graphics.length && press('pickall', 'Select all', () => picks.choose(graphics.map(({ name }) => name))),
+    chosen.length > 0 && press('pickbin', 'Remove', () => throwAway(chosen.map(({ name }) => name)), { disabled: view.state !== 'idle', title: view.state === 'idle' ? '' : 'The agent is still working' }),
     chosen.length > 0 && press('picknone', 'Clear', () => picks.choose(null)),
   ]));
   if (held) (by(held) ?? place.querySelector('button'))?.focus();
@@ -747,7 +871,9 @@ function drawPicture() {
   const graphic = current();
   by('empty').hidden = Boolean(graphic);
   by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : here()?.waits ? 'This one starts when the one before it is done.' : view.state === 'idle' ? 'Your graphics appear here.' : 'Your graphic shows here when it is done. That often takes 5 to 10 minutes.';
-  for (const id of ['room', 'fields']) by(id).hidden = !graphic;
+  for (const id of ['room', 'fields', 'large']) by(id).hidden = !graphic;
+  if (!graphic) large = false;
+  drawLarge();
   by('versions').hidden = Boolean(graphic?.elsewhere);
   if (by('versions').hidden && versions) wantVersions(false);
   by('message').placeholder = view.entries.some(({ id, list }) => list && view.waiting.includes(id)) ? 'What should change in the list?' : blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
@@ -757,7 +883,8 @@ function drawPicture() {
   unseen.delete(shown);
   const ended = [...last?.type === 'done' && last.end === 'end_turn' && !undone(last) ? last.changed ?? [] : [], ...unseen];
   drawPicked(layered, several);
-  if (fresh('strip', shown, together, picks.choice(), blank, place?.key, making, ended.map((name) => [name, checkOf(name)]), view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
+  drawLook();
+  if (fresh('strip', view.unmade, shown, together, picks.choice(), blank, place?.key, making, ended.map((name) => [name, checkOf(name)]), view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
       const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, together ? picks.isChosen(one.name) : one.name === shown, (event) => { if (picks.holds(event) && graphics.length > 1) picks.also(one.name, shown); else lookAt(one.name); });
       const how = ended.includes(one.name) && checkOf(one.name);
@@ -767,8 +894,14 @@ function drawPicture() {
       const maker = one.version && madeBy(one.name);
       if (maker) button.append(make('small', { class: 'by' }, maker));
       const tick = graphics.length > 1 && make('input', { type: 'checkbox', class: 'tick', id: `pick-${one.name}`, checked: picks.isChosen(one.name), title: 'Choose', ariaLabel: `Choose ${button.title}`, onchange: () => picks.toggle(one.name) });
-      return make('div', { class: 't' }, button, tick);
+      const bin = one.name !== '.' && make('button', { type: 'button', class: 'bin', id: `bin-${one.name}`, disabled: view.state !== 'idle', title: view.state === 'idle' ? 'Remove' : 'The agent is still working', ariaLabel: `Remove ${button.title}`, onclick: () => throwAway([one.name]) }, icon(BIN));
+      const whole = make('div', { class: 't' }, ...flat(button, tick, bin));
+      whole.dataset.of = one.name;
+      return whole;
     };
+    const lacking = ({ entry, number, why, agent }) => make('div', { class: 't lack', title: `${agentName(agent)}: ${why}` }, make('i', {}, icon(WARN), 'Not made'), make('span', {}, labelOf(number)), make('small', { class: 'by' }, agentName(agent)),
+      make('button', { type: 'button', class: 'again', onclick: ({ target }) => once(target, 'resend', entry, number) }, 'Try again'),
+      make('button', { type: 'button', class: 'bin', title: 'Leave it', ariaLabel: `Leave out ${labelOf(number)}`, onclick: () => act('letgo', entry, number) }, '×'));
     const held = by('strip').contains(document.activeElement) ? document.activeElement.id : null;
     by('strip').classList.toggle('choosing', picks.howMany() > 0);
     const inWork = (one) => {
@@ -781,14 +914,14 @@ function drawPicture() {
       if (now) return [inWork(now)];
       const one = graphics.find(({ name }) => name === place.name);
       if (!one) return [planned(place)];
-      if (!one.version) return [pictured(one)];
-      // The versions of one design stand together, in the place of the first.
-      const set = one.version.all.map((name) => graphics.find((other) => other.name === name)).filter(Boolean);
+      const those = view.unmade.filter(({ base }) => one.name === base || one.name.startsWith(`${base}-version-`));
+      if (!one.version && !those.length) return [pictured(one)];
+      // The versions of one design stand together, in the place of the first, with those that were not made.
+      const set = one.version ? one.version.all.map((name) => graphics.find((other) => other.name === name)).filter(Boolean) : [one];
       if (set[0] !== one) return [];
-      const chosen = set.find(({ name }) => name === shown);
-      return [make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, set.map(pictured),
-        // Not before all of them are there.
-        chosen && !together && view.state === 'idle' && make('button', { class: 'first choose', title: 'Keeps this one and removes the others. Undo brings them back', onclick: () => choose(chosen.name) }, 'Use this one'))];
+      const numberOf = ({ name, version }) => version?.number ?? Number(/-version-(\d+)$/.exec(name)?.[1] ?? 0);
+      const all = [...set.map((each) => [numberOf(each), pictured(each)]), ...those.map((each) => [each.number, lacking(each)])].sort(([a], [b]) => a - b);
+      return [make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, all.map(([, element]) => element))];
     }), ...making.filter(({ key }) => !places.some(({ name }) => name === key)).map(inWork), ...cannot.map(broken), ...(!graphic && !here() ? [openPlace()] : []),
     make('button', { type: 'button', id: 'another', ariaLabel: 'New graphic', title: 'New graphic', onclick: clear }, make('i', {}, icon('M8 3v10M3 8h10'))));
     if (held) by(held)?.focus();
@@ -808,8 +941,17 @@ function drawPicture() {
   fit();
 }
 
+function drawLarge() {
+  document.body.classList.toggle('large', large);
+  by('large').ariaPressed = String(large);
+  by('large').title = large ? 'Back to the usual size (Esc)' : 'Large picture';
+}
+const setLarge = (on) => { large = on; drawLarge(); };
+
 /** An empty canvas for the next graphic. The others stay in the strip, and the chat goes on. */
 function clear() {
+  before = shown ?? before;
+  likes = null;
   blank = 'new';
   shown = place = null;
   together = false;
@@ -821,12 +963,59 @@ function clear() {
   by('message').focus();
 }
 
-async function choose(name) {
+/** Asks before something goes. The way back is the button that the keyboard is on. */
+function sure(what, how, yes) {
+  by('surewhat').textContent = what;
+  by('surehow').textContent = how;
+  by('sureyes').textContent = yes;
+  const box = by('sure');
+  box.returnValue = '';
+  box.showModal();
+  return new Promise((resolve) => { box.addEventListener('close', () => resolve(box.returnValue === 'yes'), { once: true }); });
+}
+/** Removes graphics once the person said yes, and offers them back. */
+async function throwAway(names) {
+  const those = view.graphics.filter(({ name }) => names.includes(name));
+  if (!those.length) return;
+  const called = those.length > 1 ? `${those.length} graphics` : `“${calledOf(those[0])}”`;
+  const of = project;
+  if (!await sure(`Remove ${called}?`, `${those.length > 1 ? `${listOf(those.map((one) => `“${calledOf(one)}”`))}. ` : ''}Undo brings ${those.length > 1 ? 'them' : 'it'} back.`, 'Remove') || of !== project) return;
+  const gone = await act('remove', those.map(({ name }) => name));
+  if (!gone?.at) return;
+  say({ kind: 'done', title: `${called} removed` }, undefined, { name: 'Undo', press: () => { if (of === project) void act('undo', gone.at); } });
+}
+/** Keeps one version under the name that they share. */
+async function keepOnly({ name, version }) {
+  const others = version.all.length - 1;
+  if (!await sure(`Keep only ${labelOf(version.number)}?`, `The other ${others > 1 ? `${others} go` : 'one goes'}. Undo brings ${others > 1 ? 'them' : 'it'} back.`, 'Keep only this')) return;
   const kept = await act('keepversion', name);
   if (!kept || !view.graphics.some((one) => one.name === kept)) return;
   shown = kept;
   draw();
 }
+
+// ── The look of a new graphic ──
+
+/** The graphic whose look the next one takes over, or null for a look of its own. It counts for one message. */
+let likes = null;
+/** The one that was on the picture before the empty canvas. */
+let before = null;
+const likable = () => (view.project && blank === 'new' ? view.graphics.filter(({ name, elsewhere }) => !elsewhere && !begun(name)) : []);
+function drawLook() {
+  const those = likable();
+  if (likes && !those.some(({ name }) => name === likes)) likes = null;
+  const one = those.find(({ name }) => name === (likes ?? before)) ?? those[0];
+  by('look').hidden = !those.length;
+  if (!fresh('look', likes, one?.name, those.map(({ name, title }) => [name, title])) || !one) return;
+  by('newlook').ariaChecked = String(!likes);
+  by('likelook').ariaChecked = String(Boolean(likes));
+  by('likelook').textContent = likes && those.length > 1 ? 'Like' : `Like “${calledOf(one)}”`;
+  by('likewhich').hidden = !likes || those.length < 2;
+  by('likewhich').replaceChildren(...those.map((each) => make('option', { value: each.name, selected: each.name === one.name }, calledOf(each))));
+}
+by('newlook').addEventListener('click', () => { likes = null; drawLook(); by('message').focus(); });
+by('likelook').addEventListener('click', () => { likes ??= (likable().find(({ name }) => name === before) ?? likable()[0])?.name ?? null; drawLook(); by('message').focus(); });
+by('likewhich').addEventListener('change', ({ target }) => { likes = target.value; drawLook(); });
 
 function roomForPanel() {
   const { height } = panels.get(shown) ?? {};
@@ -1043,21 +1232,23 @@ for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListen
 });
 by('color').addEventListener('change', () => edit('color', by('color').value));
 
-// ── Look and motion ──
+// ── How far the look and the movement may go ──
 
-const NAMES = { look: 'Look', motion: 'Motion' };
+const STRENGTHS = { Extra: 'Bolder, and something keeps moving while it is on air', 'Over the top': 'Goes far on purpose, and can fill the whole picture while it comes in' };
 function drawStyle() {
   const { rules, strange } = view.house;
   if (!fresh('style', view.project.id, view.style, rules.length, strange === null)) return;
-  const set = [...Object.values(view.style).filter((value) => value !== 'Auto'), strange !== null && 'New rules', rules.length && `${rules.length} rule${rules.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const set = [...Object.values(view.style).filter((value) => value !== 'Normal'), strange !== null && 'New rules', rules.length && `${rules.length} rule${rules.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
   by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), make('span', {}, set || 'Style'));
-  by('style').ariaLabel = `Look, motion and house rules: ${set || 'Auto'}`;
+  // Where there is no room for its name, the color says that something other than Normal is on.
+  by('style').classList.toggle('on', view.style.strength !== 'Normal');
+  by('style').ariaLabel = `Style and house rules: ${set || 'Normal'}`;
   if (by('styles').childElementCount > 1) {
     for (const input of by('styles').querySelectorAll('input[type=radio]')) input.checked = view.style[input.name] === input.value;
     return;
   }
-  by('styles').prepend(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
-    values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
+  by('styles').prepend(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, 'Style'),
+    values.map((value) => make('label', { title: STRENGTHS[value] ?? '' }, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
 }
 above(by('style'), by('styles'));
 
@@ -1078,6 +1269,25 @@ function drawChoose() {
   if (held) by('choose').querySelector('button:enabled')?.focus();
 }
 const isBilled = (id) => { const one = view.agents.find((agent) => agent.id === id); return Boolean(one) && (one.signedIn === 'key' || !['account', undefined].includes(one.pays)); };
+/** Whether the lists show the models that have a newer one of their kind. */
+let olderModels = false;
+const OLDER = 'older';
+/** The rows of a list of models. The one in use is always there. */
+const modelRows = (rows, now) => [
+  ...rows.filter(([value, , old]) => !old || olderModels || value === now).map(([value, name]) => make('option', { value, selected: value === now }, name)),
+  ...(!olderModels && rows.some(([value, , old]) => old && value !== now) ? [make('option', { value: OLDER }, 'Older models…')] : []),
+];
+/** The row that opens the older ones was picked: the list comes again with all of them. */
+function showsOlder(list) {
+  if (list.value !== OLDER) return false;
+  const { id } = list;
+  olderModels = true;
+  draw();
+  const next = by(id);
+  next?.focus();
+  try { next?.showPicker(); } catch { /* it opens with the next press */ }
+  return true;
+}
 function drawAgent() {
   const { agent, agents, models, model, reasoning, state } = view;
   const one = agents.find(({ id }) => id === agent);
@@ -1088,29 +1298,35 @@ function drawAgent() {
   by('auto').disabled = Boolean(one?.autoMissing || view.asks);
   const billed = isBilled(agent);
   // One line, whatever stands in it. The rest is behind "More".
-  by('rule').textContent = [billed && 'Billed by use.', view.asks ? 'Asks: made elsewhere.' : one?.autoMissing ? 'No Auto here, so it asks.' : one?.brief, !billed && 'Check its facts.'].filter(Boolean).join(' ');
-  if (fresh('rules', one?.name, billed, view.asks, one?.autoMissing, one?.rules, one?.more)) by('rules').replaceChildren(...[billed && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules, one?.more].filter(Boolean).map((text) => make('p', {}, text)));
+  const works = state === 'idle' ? null : view.by;
+  // Of those that work now or next, the ones that ask although Auto is on.
+  const asking = view.auto && !view.asks ? agents.filter(({ id, autoMissing }) => autoMissing && (id === agent || id === works || (versions && chosenMakers().some((each) => JSON.parse(each)[0] === id)))).map(({ name }) => name) : [];
+  by('rule').textContent = [works && works !== agent && one && `${one.name} takes your next message.`, billed && (one.key && view.cost ? `Billed by use. ${costSaid(view.cost, billsNow(view, agent))}.` : 'Billed by use.'), view.asks ? 'Asks: made elsewhere.' : asking.length ? `No Auto for ${listOf(asking)} here, so it asks.` : one?.brief, !billed && !(works && works !== agent) && 'Check its facts.'].filter(Boolean).join(' ');
+  if (fresh('rules', one?.name, billed, view.asks, one?.autoMissing, one?.rules, one?.more)) by('rules').replaceChildren(...[billed && (one.key ? `Billed by use to your ${one.company} account.` : `${one.name} is billed by use.`), view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules, one?.more].filter(Boolean).map((text) => make('p', {}, text)));
   by('agent').hidden = !agent;
   drawChoose();
   by('noagent').hidden = Boolean(agent || view.choose) || !agents.length || agents.some(({ starting }) => starting);
-  by('agent').disabled = state !== 'idle';
-  if (!fresh('agent', agents, agent, models, model, reasoning, signing) || !one) return;
+  const spoke = state === 'idle' ? view.entries.slice(chatFrom()).findLast((entry) => entry.type === 'done')?.agent : view.by;
+  const other = spoke && spoke !== agent ? agentName(spoke) : null;
+  if (!fresh('agent', agents, agent, models, model, reasoning, signing, state === 'idle', other, olderModels) || !one) return;
   const chosen = models?.find(({ value }) => value === model);
   // The line under the message always names the agent.
   by('agent').textContent = [chosen?.name ?? one.name, chosen && reasoning?.name].filter(Boolean).join(' · ');
   by('agent').title = [one.name, chosen?.name, chosen && reasoning?.name && `${reasoning.name} reasoning`].filter(Boolean).join(' · ');
   by('who').replaceChildren(
     make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
+      (other || state !== 'idle') && make('small', { class: 'uses' }, [state !== 'idle' && 'Counts from your next message.', other && `${one.name} reads the graphics itself, but not the chat with ${other}.`].filter(Boolean).join(' ')),
       // Only for one that may need it.
       one.pays !== 'key' && !one.asking && signInButtons(agent),
-      make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one]))),
+      make('small', { class: 'uses' }, `Your messages and pictures go to ${isBilled(agent) && !one.key ? `the service that bills you for ${one.name}` : one.company}. `, usesOf([one])),
+      one.credit && make('small', { class: 'uses' }, one.credit),
+      one.key?.ends && make('small', { class: 'uses' }, `Billed by use to your ${one.company} account. `, make('button', { type: 'button', class: 'quiet', onclick: () => { by('who').hidePopover(); openKey(); } }, 'API key and limit'))),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My account', 'account'], ['My API key', 'key']].map(([name, pays]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.pays === pays, onchange: () => act('key', agent, pays === 'key') }), name)))] : []),
-    ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name, usual }) => make('option', { value, selected: value === chosen?.value }, usual ? `${name} (${usual})` : name))),
+    ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => { if (!showsOlder(target)) void act('model', target.value); } }, modelRows(models.map((row) => [row.value, row.usual ? `${row.name} (${row.usual})` : row.name, row.old]), chosen?.value)),
       make('small', {}, [chosen?.about && `${chosen.about.replace(/\.$/, '')}.`, chosen?.usual === 'recommended' && `${one.name} recommends it for your account.`, chosen?.usual === 'default' && `${one.name} takes it by itself.`].filter(Boolean).join(' ')))] : []),
     ...(models && reasoning?.choices ? [make('fieldset', {}, make('legend', {}, 'Reasoning'),
       reasoning.choices.length ? make('select', { id: 'level', ariaLabel: 'Reasoning', onchange: ({ target }) => act('level', target.value) },
-        // Its conversation of before goes on at a level that nobody knows yet.
-        [!reasoning.value && make('option', { value: '', selected: true, disabled: true }, 'As before'), ...reasoning.choices.map(({ value, name, usual, begins }) => make('option', { value, selected: value === reasoning.value }, begins ? `${name} (suggested for graphics)` : usual ? `${name} (default)` : name))].filter(Boolean)) : null,
+        [!reasoning.value && make('option', { value: '', selected: true, disabled: true }, `${one.name} decides`), ...reasoning.choices.map(({ value, name, usual, begins }) => make('option', { value, selected: value === reasoning.value }, begins ? `${name} (suggested for graphics)` : usual ? `${name} (default)` : name))].filter(Boolean)) : null,
       make('small', {}, reasoning.choices.length ? `A higher level thinks longer and ${isBilled(agent) ? 'costs more' : 'uses more of your plan'}.` : 'This model sets its reasoning itself.'))] : []),
   );
 }
@@ -1121,8 +1337,9 @@ by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open'
 // ── Names, and taking away ──
 
 let naming = null; // { rename, take, upright, folder }
-function openAbout(button, name, remove, title, rename, take, { upright = null, folder = null } = {}) {
-  naming = { rename, take, upright, folder };
+function openAbout(button, name, remove, title, rename, take, { upright = null, folder = null, only = null } = {}) {
+  naming = { rename, take, upright, folder, only };
+  by('onlythis').hidden = !only;
   by('upright').hidden = !upright;
   by('showfolder').hidden = !folder;
   by('called').value = name;
@@ -1135,13 +1352,22 @@ function openAbout(button, name, remove, title, rename, take, { upright = null, 
 }
 by('about').addEventListener('submit', (event) => { event.preventDefault(); by('about').hidePopover(); if (by('called').value.trim()) void naming.rename(by('called').value.trim()); });
 by('remove').addEventListener('click', () => { by('about').hidePopover(); void naming.take(); });
-by('which').addEventListener('click', () => {
+function openMenu(button) {
   const { name, title, width, height, version, elsewhere } = current();
-  openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name),
-    // One of several versions is chosen first.
-    { upright: width > height && !version && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)) });
+  openAbout(button, title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => throwAway([name]),
+    { only: version && (() => keepOnly({ name, version })), upright: width > height && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)) });
+}
+by('which').addEventListener('click', () => openMenu(by('which')));
+// The same for a small picture. The press puts that graphic on the picture first.
+by('strip').addEventListener('contextmenu', (event) => {
+  const { of } = event.target.closest('.t')?.dataset ?? {};
+  if (!of || !view.graphics.some(({ name }) => name === of)) return;
+  event.preventDefault();
+  lookAt(of);
+  if (current()?.name === of && !by('which').disabled) openMenu([...by('strip').children].flatMap((one) => [one, ...one.children]).find((one) => one.dataset.of === of) ?? by('which'));
 });
 by('upright').addEventListener('click', () => { by('about').hidePopover(); void naming.upright(); });
+by('onlythis').addEventListener('click', () => { by('about').hidePopover(); void naming.only(); });
 by('showfolder').addEventListener('click', () => { by('about').hidePopover(); void naming.folder(); });
 
 // ── The rest ──
@@ -1174,27 +1400,32 @@ function goTo(where) {
 /** Who gets the messages, and whether they learn from them. Who pays by use has no such setting, and can pay
  *  another company than the agent's own. */
 const usesOf = (agents) => [agents.every(({ id }) => isBilled(id)) ? '' : 'Your plan and settings there decide if they may be used to improve its AI. ', agents.length > 1 ? 'Read more: ' : '',
-  ...agents.flatMap(({ company, uses }, index) => [index ? ', ' : '', make('a', { href: uses }, agents.length > 1 ? company : 'Read more')])];
+  ...agents.flatMap(({ name, company, uses }, index) => [index ? ', ' : '', make('a', { href: uses }, agents.length > 1 ? (/^the /.test(company) ? name : company) : 'Read more')])];
 
 let installing = null; // the agent whose steps are open
 /** What to do in the terminal of this computer. Creator installs nothing itself: the line is the makers' own. */
 const stepsOf = (one) => make('div', { class: 'steps' }, make('ol', {},
   make('li', {}, /Win/.test(navigator.platform) ? 'Press the Windows key, type PowerShell and press Enter.' : /Mac/.test(navigator.platform) ? 'Press Command and the space bar, type Terminal and press Enter.' : 'Open a terminal.'),
+  /^npm /.test(one.get) && make('li', {}, 'This line needs Node.js. If you do not have it, install it from nodejs.org first.'),
   make('li', {}, 'Paste this line there and press Enter.', make('div', { class: 'line' }, make('code', {}, one.get), make('button', { type: 'button', class: 'copy', onclick: async ({ target }) => { await act('copy', one.get); if (!own) target.textContent = 'Copied'; } }, 'Copy'))),
   make('li', {}, 'When it is done, come back here to sign in.')),
 make('button', { type: 'button', class: 'quiet', onclick: () => act('help', one.id) }, 'More about installing it'));
 const wayOf = (one) => {
+  if (one.part) return make('button', { disabled: one.getting !== null, onclick: () => act('getprogram') }, one.getting === null ? 'Get it (about 170 MB)' : `Getting it… ${Math.round(one.getting * 100)}%`);
+  if (one.key?.ends && !one.problem) return make('button', { onclick: openKey }, 'API key and limit');
   if (one.get) return make('button', { ariaExpanded: String(installing === one.id), onclick: () => { installing = installing === one.id ? null : one.id; draw(); by('agents').querySelector('.copy')?.focus(); } }, 'Install');
   if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
 };
 function stateOf(one, needed) {
-  if (signing === one.id) return GO_ON;
+  if (signing === one.id) return one.during ?? GO_ON;
+  if (one.part) return one.getting === null ? one.needs : `It comes from ${one.company}, through registry.npmjs.org`;
+  if (one.key && !one.problem) return one.key.ends ? `Billed by use. Your key ends in ${one.key.ends}` : one.needs;
   if (one.problem) return one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem;
   if (one.asking) return 'Installed. One moment…';
   if (one.hasKey && !one.pays && one.signedIn !== 'key') return `${one.signedIn ? 'Signed in' : 'Not signed in'}. Your API key was found too, and your first message asks which to use`;
   if (needed && one.signedIn === false && one.needs) return one.needs;
-  return [{ true: 'Signed in', key: 'Signed in with an API key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ');
+  return [{ true: 'Signed in', key: 'Signed in with an API key', false: 'Not signed in' }[one.signedIn] ?? one.unknown ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ');
 }
 
 let at = null; // the button in the list that the keyboard was on last
@@ -1252,11 +1483,12 @@ function draw() {
   for (const id of ['undo', 'redo']) {
     by(id).hidden = !project;
     by(id).disabled = !view[id];
-    by(id).title = view[id] ?? '';
+    by(id).title = view[id] ?? (id === 'undo' ? 'Undo' : 'Redo');
   }
   const others = view.runs.filter(({ here, work }) => project && !here && work);
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents(needed);
+  drawKey(view);
   if (first !== before && !project) begin();
   for (const what of Object.keys(pressed)) {
     // A view from before a press would take the press back for a moment.
@@ -1268,7 +1500,9 @@ function draw() {
   const notice = own ?? view.busy ?? view.notice ?? missed;
   by('notice').hidden = !notice;
   const failed = Boolean(missed) && notice === missed;
-  if (fresh('notice', notice, failed)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []));
+  const closes = Boolean(notice) && !failed && notice !== view.busy;
+  if (fresh('notice', notice, failed, closes)) by('notice').replaceChildren(notice ?? '', ...(failed ? [make('button', { type: 'button', onclick: () => { makeFirst(); draw(); } }, 'Try again')] : []),
+    ...(closes ? [make('button', { type: 'button', class: 'quiet', ariaLabel: 'Close', title: 'Close', onclick: () => { void act('unsay', notice); draw(); } }, icon(CROSS))] : []));
   by('version').textContent = `Version ${view.version}`;
   by('build').textContent = view.build ? `Build ${view.build.commit.slice(0, 7)}, ${new Date(`${view.build.date}T12:00`).toLocaleDateString()}` : 'A developer’s own copy';
   by('newversions').hidden = view.updates === null;
@@ -1303,6 +1537,7 @@ function draw() {
     return;
   }
   drawTalk();
+  drawAttention();
   drawPicture();
   drawState();
   drawStyle();
@@ -1425,7 +1660,7 @@ let makers = [null, null, null];
 const makerOf = (agent, model) => JSON.stringify([agent, model]);
 const usual = () => makerOf(view.agent, view.agents.find(({ id }) => id === view.agent)?.model ?? null);
 /** The agents that can be used now, each with the models that it named last. */
-const canMake = () => view.agents.filter((one) => !one.problem && (one.id === view.agent || one.signedIn !== false || one.pays === 'key')).map(({ id, name, offers, model }) => ({ id, name, billed: isBilled(id), choices: offers?.length ? offers.map(({ value, name: called }) => [makerOf(id, value), called]) : [[makerOf(id, model), name]] }));
+const canMake = () => view.agents.filter((one) => !one.problem && (one.id === view.agent || one.signedIn !== false || one.pays === 'key')).map(({ id, name, offers, model }) => ({ id, name, billed: isBilled(id), choices: offers?.length ? offers.map(({ value, name: called, old }) => [makerOf(id, value), called, old]) : [[makerOf(id, model), name]] }));
 function chosenMakers() {
   const known = canMake().flatMap(({ choices }) => choices.map(([value]) => value));
   return makers.map((one) => (known.includes(one) ? one : usual()));
@@ -1435,13 +1670,13 @@ function drawThree() {
   const chosen = view?.agent ? chosenMakers() : [];
   // With one agent and one model there is nothing to choose.
   by('three').hidden = !versions || those.flatMap(({ choices }) => choices).length < 2;
-  if (!fresh('three', by('three').hidden, those, chosen) || by('three').hidden) return;
+  if (!fresh('three', by('three').hidden, those, chosen, olderModels) || by('three').hidden) return;
   const billed = those.filter(({ id, billed: yes }) => yes && chosen.some((one) => JSON.parse(one)[0] === id)).map(({ name }) => name);
-  by('three').replaceChildren(...chosen.map((now, i) => make('label', {}, `Version ${i + 1}`, make('select', { onchange: ({ target }) => { makers[i] = target.value; drawThree(); } },
+  by('three').replaceChildren(...chosen.map((now, i) => make('label', {}, `Version ${i + 1}`, make('select', { id: `maker-${i + 1}`, onchange: ({ target }) => { if (showsOlder(target)) return; makers[i] = target.value; drawThree(); } },
     those.map(({ name, choices }) => {
-      const options = choices.map(([value, called]) => make('option', { value, selected: value === now }, called));
+      const options = choices.filter(([value, , old]) => !old || olderModels || value === now).map(([value, called]) => make('option', { value, selected: value === now }, called));
       return choices.length > 1 ? make('optgroup', { label: name }, options) : options;
-    }).flat()))), ...(billed.length ? [make('small', {}, `Billed by use: ${listOf(billed)}`)] : []));
+    }).flat(), !olderModels && those.some(({ choices }) => choices.some(([value, , old]) => old && value !== now)) && make('option', { value: OLDER }, 'Older models…')))), ...(billed.length ? [make('small', {}, `Billed by use: ${listOf(billed)}`)] : []));
 }
 by('versions').addEventListener('click', () => { wantVersions(!versions); by('message').focus(); });
 
@@ -1462,7 +1697,7 @@ const send = async () => {
   const three = versions && (who.every((one) => one === usual()) || who.map((one) => { const [agent, model] = JSON.parse(one); return { agent, model }; }));
   wantVersions(false);
   // Without a part of it the agent does not know which one is meant.
-  const about = { fresh: blank === 'new', ...(!together && view.graphics.length > 1 && { on: shown }) };
+  const about = { fresh: blank === 'new', ...(blank === 'new' && likes && { like: likes }), ...(!together && view.graphics.length > 1 && { on: shown }) };
   if (blank) { blank = 'sent'; place = { key: null, text: text.trim(), after: view.entries.length }; draw(); }
   by('talk').scrollTop = by('talk').scrollHeight;
   const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })), three, about);
@@ -1472,7 +1707,7 @@ const send = async () => {
   by('message').value = [text, by('message').value].filter(Boolean).join('\n');
   keepDraft(project, by('message').value);
   wantVersions(Boolean(three), three);
-  if (about.fresh) clear();
+  if (about.fresh) { clear(); likes = about.like ?? null; drawLook(); }
 };
 // A press beside the text is meant for the text.
 by('write').addEventListener('mousedown', (event) => { if (event.target.closest('button, select, textarea')) return; event.preventDefault(); by('message').focus(); });
@@ -1485,6 +1720,11 @@ by('nobody').addEventListener('click', () => by('options').showModal());
 by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
+by('large').addEventListener('click', ({ detail }) => {
+  setLarge(!large);
+  // After the mouse, the space bar plays the picture. By key the button keeps the keyboard.
+  if (detail) by('large').blur();
+});
 by('folder').addEventListener('click', () => act('folder'));
 for (const what of Object.keys(pressed)) by(what).addEventListener('change', async ({ target }) => {
   if (what === 'sounds' && target.checked) sound('done');
@@ -1527,6 +1767,7 @@ const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };
 window.addEventListener('keydown', (event) => {
   // An open list or window closes first.
   if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open:not(#news), dialog[open]')) return first === 'agents' ? goTo('projects') : goBack();
+  if (event.key === 'Escape' && large && !event.isComposing && !event.target.closest?.('#bar') && !document.querySelector(':popover-open:not(#news), dialog[open]')) return setLarge(false);
   // A key that is held down presses a button once. The next screen has another one in its place.
   if (event.key === 'Enter' && event.repeat && event.target.closest?.('button')) return event.preventDefault();
   const name = KEYS[event.key.toLowerCase()];
@@ -1552,6 +1793,7 @@ window.addEventListener('focus', () => { if (view?.agents.length && !signing && 
 
 startBuilding((name) => frames.get(name));
 startHouse(act);
+startKey(() => draw());
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);

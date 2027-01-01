@@ -58,7 +58,7 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
       {r.play && (r.play.elsewhere ? (
         <span className="phone-elsewhere">{r.play.elsewhere}</span>
       ) : (
-        <button type="button" disabled={r.play.off} onClick={() => onPlay(r.id)} data-testid="phone-play">Play</button>
+        <button type="button" disabled={r.play.off} onClick={() => onPlay(r.id)} data-takes={r.id} data-testid="phone-play">Play</button>
       ))}
       <button type="button" disabled={r.outOff} onClick={() => press(r.id)} data-testid="phone-out">Out</button>
     </div>

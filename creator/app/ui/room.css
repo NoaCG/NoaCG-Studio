@@ -1,0 +1,59 @@
+/* How the canvas shares its room: the picture and its fields, the row of graphics, and what small windows leave out.
+   Sizes here are those of the page, so a larger text size counts as a smaller window. */
+#stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+#stage:has(> #room[hidden]) { display: none; }
+#stage > #room { min-width: 0; }
+#large { flex: none; width: 32px; height: 28px; padding: 0; }
+#large[aria-pressed=true] { background: var(--raised); color: var(--text); }
+
+/* The way to a new graphic stays at the edge while the others pass under it. */
+#strip { scroll-padding: 0 72px 0 3px; }
+#strip #another { position: sticky; right: -3px; z-index: 2; width: 62px; margin-left: -6px; padding: 0 0 0 6px; border-radius: 0; background: var(--app); box-shadow: 0 0 0 3px var(--app); }
+
+/* The box to tick would lie on the picture. It comes when the mouse is there, or when one is ticked. */
+@media (hover: hover) { #strip:not(.choosing) .t:not(:hover) .tick:not(:focus-visible) { opacity: 0; } }
+
+/* A low window: smaller pictures in the row, and less air. */
+@media (max-height: 800px) {
+  #canvas { gap: 8px; padding: 8px 20px 12px; }
+  #stage { gap: 8px; }
+  #strip { gap: 10px; --small: 104px; }
+  #another i { height: 59px; }
+  #panels { max-height: max(116px, 100vh - 570px); }
+  #outside { max-height: max(116px, 100vh - 570px); }
+  #rows { height: max(116px, 100vh - 570px); }
+}
+/* Low and wide: height is what the picture lacks, so its fields stand beside it. */
+@media (max-height: 800px) and (min-width: 1200px) {
+  #stage { flex-direction: row; gap: 16px; }
+  #fields { width: clamp(300px, 24vw, 380px); min-height: 0; }
+  #panels, #outside, #rows { flex: 0 1 auto; min-height: 0; max-height: none; }
+  #panels { height: var(--panel, 90px); }
+  #rows { height: auto; }
+  .tuning #panels { flex: none; height: 0; }
+  #tune { flex: 1 1 100%; flex-wrap: wrap; }
+  #tune .space { display: none; }
+  #grounds { flex: 1 1 100%; }
+}
+/* So low that not even a small picture and one row of fields have room: the canvas scrolls. */
+#canvas { overflow: hidden auto; scrollbar-width: thin; }
+@media (max-height: 619px) { #canvas { padding: 4px 20px 8px; } #room { min-height: 170px; } #stage { flex-shrink: 0; min-height: fit-content; } #attention { flex-shrink: 0; max-height: none; } }
+
+/* Narrow: signs instead of words at the top, so that Export stays in the window. */
+header > :is(#home, #tostudio, #help, #settings, #undo, #redo) { flex-shrink: 0; }
+/* A long name gives way, and Export stays. */
+#which { min-width: 40px; overflow: hidden; text-overflow: ellipsis; display: block; }
+#which[hidden] { display: none; }
+header h1 { min-width: 60px; }
+@media (max-width: 959px) {
+  header { gap: 4px; padding: 0 8px; }
+  :is(#undo, #redo, #help, #settings) span { display: none; }
+  :is(#undo, #redo, #help, #settings) { padding: 6px 8px; }
+  #choice > span { display: none; }
+}
+
+/* Only the picture. The panels work on out of sight: they are what plays a graphic. */
+.large :is(#chat, #strip, #choice, #data) { display: none; }
+.large #fields { height: 0; overflow: hidden; visibility: hidden; width: 0; }
+.large #canvas { gap: 4px; padding: 4px 12px 8px; }
+.large #stage { gap: 0; }

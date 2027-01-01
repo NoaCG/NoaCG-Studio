@@ -33,8 +33,9 @@ const until = async (what, wanted, seconds = 25) => {
 const idle = () => until(async () => (await view()).state, 'idle', 120);
 const say = async (text) => { await idle(); await window.fill('#message', text); await window.press('#message', 'Enter'); await until(async () => (await view()).state !== 'idle', true); };
 /** The names below the picture, from left to right. An empty place is in brackets. */
-const tiles = () => window.locator('#strip > .planned, #strip > .t > button, #strip > button:not(#another)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim() + (one.matches('.making') ? '…' : ''))).join(' | '));
-const talk = () => window.locator('#talk .done').last().innerText();
+const tiles = () => window.locator('#strip > .planned, #strip > .t > button:not(.bin), #strip > button:not(#another)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim() + (one.matches('.making') ? '…' : ''))).join(' | '));
+/** With what is folded away in it. */
+const talk = () => window.locator('#talk .done').last().evaluate((one) => { for (const fold of one.querySelectorAll('details.well')) fold.open = true; return one.innerText; });
 /** The last answer has these words. The window is drawn a moment after the program says that it is idle. */
 const answers = (...words) => until(async () => { const all = await talk(); return words.every((one) => (one instanceof RegExp ? one.test(all) : all.includes(one))) || all; }, true);
 const inOrder = ({ cues }) => [...new Set(cues.map(({ graphic }) => graphic).filter(Boolean))];
@@ -213,13 +214,13 @@ async function election() {
   await until(() => window.textContent('#style'), '1 rule');
   // The list of the show comes first, and one press starts the work.
   await say(request);
-  await window.waitForSelector('#talk .question.open li');
-  assert.deepEqual(await window.locator('#talk .question.open li').allInnerTexts(), inOrder(SHOWS.election.rundown));
+  await window.waitForSelector('#attention .question.open li');
+  assert.deepEqual(await window.locator('#attention .question.open li').allInnerTexts(), inOrder(SHOWS.election.rundown));
   assert.equal(await window.getAttribute('#message', 'placeholder'), 'What should change in the list?');
   await see('8b the list');
-  await window.click('#talk button:has-text("Make them all")');
+  await window.click('#attention button:has-text("Make them all")');
   await idle();
-  assert.equal(await window.locator('#talk .question.open').count(), 0);
+  assert.equal(await window.locator('#attention .question.open').count(), 0);
   await answers(/^Not finished/);
   await window.click(`#strip button:has-text("${name}")`);
   await until(() => window.textContent('#state'), 'Not finished');

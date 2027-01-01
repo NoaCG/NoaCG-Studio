@@ -61,7 +61,7 @@ export interface PanelAnswerState {
   feed: (
     snapshot: () => PanelSnapshot,
     /** The page's dispatcher: a Take it starts answers that Take's promise (control/panelRelay.ts). */
-    run: (verb: PanelVerb, target: string) => void | Promise<unknown>,
+    run: (verb: PanelVerb, target: string) => string | undefined | Promise<unknown>,
     /** Where the page writes a refused press, naming the panel and why: its activity feed. */
     note?: (text: string) => void,
     /** The graphic actions the page offers a panel and how it runs one (control/panelActions.ts). */
@@ -119,7 +119,7 @@ export function usePanelAnswer(opts: {
   const [companion, setCompanion] = useState<{ health: CompanionHealth; words: string } | null>(null);
   const lastRead = useRef<PanelList | null>(null);
   const snapshot = useRef<() => PanelSnapshot>(() => EMPTY);
-  const run = useRef<(verb: PanelVerb, target: string) => void | Promise<unknown>>(() => {});
+  const run = useRef<(verb: PanelVerb, target: string) => string | undefined | Promise<unknown>>(() => undefined);
   const note = useRef<((text: string) => void) | undefined>(undefined);
   const actions = useRef<PanelOffer | undefined>(undefined);
   const [oldRelay, setOldRelay] = useState(false);
@@ -240,7 +240,7 @@ export function usePanelAnswer(opts: {
       setWant('move');
     }, []),
     refresh: useCallback(() => lookNow.current(), []),
-    feed: useCallback((snap: () => PanelSnapshot, dispatch: (verb: PanelVerb, target: string) => void | Promise<unknown>, write?: (text: string) => void, offered?: PanelOffer) => {
+    feed: useCallback((snap: () => PanelSnapshot, dispatch: (verb: PanelVerb, target: string) => string | undefined | Promise<unknown>, write?: (text: string) => void, offered?: PanelOffer) => {
       note.current = write;
       actions.current = offered;
       snapshot.current = snap;

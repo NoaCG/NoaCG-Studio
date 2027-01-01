@@ -302,3 +302,15 @@ test('a selection whose server cues all play on OBS is not held up by the Caspar
   // The view still says the server is down, for whatever reads the status.
   assert.equal(verbView(inputs({ selectedCue: v1, selectedGraphic: null, bridgeDown: true, answersItself: true })).bridgeDown, true);
 });
+
+test('a held folder with only a cue outside its order up: Take still takes it, and Out goes', () => {
+  const v = verbView(held(folder({ extraUp: true })));
+  assert.deepEqual([v.take.space, v.take.disabled, v.disabled.out], ['take', false, false]);
+  const both = verbView(held(folder({ up: true, extraUp: true })));
+  assert.equal(both.take.space, 'take-off');
+});
+
+test('a held folder whose cues all go only when pressed: a panel has no Take of it either', () => {
+  const v = verbView(held(folder({ takeBlocked: 'Its cues go on air only when they are pressed.' })));
+  assert.deepEqual([v.take.disabled, v.take.title, panelSnapshot(v, facts()).allowed.take], [true, 'Its cues go on air only when they are pressed.', false]);
+});

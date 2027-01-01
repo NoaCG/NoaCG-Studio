@@ -1,7 +1,7 @@
 # Dashboard pages
 
-Status: agreed by the owner on 28 December 2026, after three second opinions, one of them from outside. Phase 1 is built behind an address that nothing links to, and nothing
-reaches everybody before a second yes. Parent: [show control](../show-control-surfaces/spec.md). It
+Status: agreed by the owner on 28 December 2026, after three second opinions, one of them from outside. Phase 1 is live. The owner tried it and on
+31 December 2026 said it may be offered: phase 3's opt-in is built, and the rest of phase 3 is not. Parent: [show control](../show-control-surfaces/spec.md). It
 replaces the design of a prototype, which is not in this repository's main branch and whose measurements and trial it
 builds on. Outcome served: production, rundown and playout (docs/GOALS.md, outcome 5).
 
@@ -95,7 +95,7 @@ Derived choices, open to the owner's overrule.
 **D1. Three words: page, group, button.** The Playout view gets one switch, *Rundown* and *Dashboard*. It
 is remembered per computer. There is one dashboard, which has pages; "a new dashboard" does not exist.
 **Opt-in** (the owner, 30 December 2026): once it opens to everybody, a production has no dashboard until somebody adds one from the *Setup* menu. Only then does
-the switch appear, and the rundown stays the first view. Until that phase the switch shows only at the unlisted address.
+the switch appear, and the rundown stays the first view.
 
 **D2. The page strip** stands above the buttons and never moves: `‹`, the page's name with "2 of 5", `›`, `+`.
 Pressing the name always lists all pages, to jump to one; in Arrange each page in that list also has rename, earlier, later and delete. Page Up and Page Down turn the page unless text is being
@@ -367,7 +367,7 @@ Phase 6. The example takes and clears cues of a published show with only what is
 ### AC-12: Nobody meets it who did not ask
 
 Phase 3. A production with no dashboard has the same Playout view, Setup menu aside, as before the phase (pictures compared), at the plain address. *Add a dashboard* makes the
-switch appear there and on a second computer, both still on the rundown. Turning it off with a graphic on air sends nothing, brings both back to the rundown, and
+switch appear there and on a second computer, both still on the rundown. Turning it off with a graphic on air sends nothing and brings that computer back to the rundown; the other keeps an open board until it is left there, and
 turning it on again shows the same pages.
 
 Environments: AC-1, 3, 4, 6, 7, 8 and 12 on a cloud machine; AC-2 on the local server stack in the cloud; AC-5 and AC-10 people; AC-9 real phones
@@ -433,6 +433,42 @@ and draw what they did. No migration in phases 1 to 3.
 2. Phase 1 is tried first behind an address on the owner's own shows.
 3. Copying pages to another show comes in phase 3.
 
+## Decided by the owner (31 December 2026)
+
+The dashboard becomes the one screen a show is run from, in five steps after the opt-in. Each is complete and useful alone, and each that touches air gets its rules and a second opinion first.
+
+1. **Quick buttons** ([rules](quick-rules.md)): a graphic's own controls as buttons of a page. Phase 2 without its lists, and as buttons instead of a card.
+2. **New button:** a cue is made on the page, for a graphic, a light or another device, a clip or an OBS scene, with the forms that exist. It is a normal cue, in one folder at the end of the rundown that Next, timed ends and
+   stepping never reach, because each of its cues says so itself (*Only when pressed*, below). *Ask first* for a button that must not be pressed by mistake. With it, *Shy* cues (below).
+3. **The same pages on a phone and a Stream Deck:** phase 4.
+4. **Companion:** buttons of Bitfocus Companion on a page, with their name and, where Companion gives it, their state.
+5. **Several things in one press:** phase 5's trial first.
+
+Phase 2's searchable lists with *Update all* come right after step 1: an election has more choices than buttons.
+
+Also decided:
+
+- Figures count while their graphic is off air.
+- A page may be slower than 40 ms when it is very full. It never refuses a button, and it gives no warning about speed, by count or by measured time.
+- A cue made for a button is seen in the rundown. Nothing is hidden by itself.
+- *Shy*, as in After Effects: a mark on any cue, and one switch at the top of the rundown that hides the marked ones and shows them again. Both the mark and the switch are each person's own, so nobody can hide a cue from somebody else. Hiding
+  sends nothing. A shy cue shows while it is on air, on its way there or owes an Out. Hiding changes nothing that happens: Next, TAKE's step and timed ends take a hidden cue as they would a shown one, and one that is next is shown.
+  Search finds it. A folder whose cues are all hidden stays as its own row. The switch says how many are hidden. The exact rules come with step 2.
+- The first full pages for testing are an election night, then ice hockey.
+
+Two outside readings of the plan, the same day, both agreed with corrections. Each was checked in the code; what they changed:
+
+- **A folder is no safety boundary.** Timed ends look past folders (`src/model/cueEnd.ts` `nextGraphicCue`) and remember the next cue when they are armed. So a cue made for a button carries its own mark, *Only when pressed*. Timed ends, also armed ones, Next,
+  stepping, a folder's Take, panels and exports pass it by, and it is read again when they act. The version that understands the mark goes out before the first one that sets it.
+- **Ask first is the one-second hold** that the phone page has, not a second press, and it belongs to the command: a shortcut, a panel key or another button of the same cue cannot go around it. Out is never held.
+- **A press goes only to what the button was when the finger went down:** what it points at, its option and its step.
+- **Points do not wait for hours.** One that is not taken within ten seconds is given up and said, so an old point cannot reach the next game.
+- **Shy says what it hides,** with "12 hidden · Show" where the cues were. A cue that is live, armed, not confirmed or owes an Out shows always. Whether folding a folder is already enough is looked at first.
+- **Companion:** a label that changes by itself is no other button; a page says which computer's Companion it reaches; nobody is asked to turn on Companion's open picture port.
+
+Later candidates, not decided: the last five points with a correction; a page locked for one helper; changing a name from its button; "when this ends, also do that"; the shortcut on its button; holding
+published results while new ones come in; a handover view.
+
 ## Phase notes
 
 Phase 1, step 1, 28 December 2026. The record, its merge and the publish check; nothing makes a page yet.
@@ -445,3 +481,11 @@ Phase 1, step 1, 28 December 2026. The record, its merge and the publish check; 
 - The old tab in the test is a record made by hand. The code of `main` before this step was run once against the same case, and kept the
   pages through a pin, a duplicate and its own merge.
 - Dashboard pages do not travel in a production file (a pack names its fields); a duplicate and a conflict copy keep them.
+
+Phase 3, the opt-in, 31 December 2026. `Show.dashboard`, set and cleared from *Setup*; the unlisted address and its tab memory are gone.
+
+- It is no part of `dashboardPages`: turning it off must keep the pages, and no pages must not turn it off.
+- Not in this step: pages in packs and handovers, and copying a page to another production (AC-8). A production file loses its pages and this mark, as before.
+- A button of a kind that this version does not know is grey, says to reload the page and sends nothing. So a later kind of button never looks like a deleted cue or
+  a removed folder in a tab that was open before it.
+- The production's card on Home said "Open dashboard" and opens the whole production page. It says "Open production".

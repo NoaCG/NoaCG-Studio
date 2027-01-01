@@ -11,6 +11,7 @@ import { deterministicUuid } from './id.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { isGraphicCue } from './controlCue.ts';
 import { contentHash } from './contentHash.ts';
+import { onlyPressed } from './onlyPressed.ts';
 
 /** One scene as a publish carries it: the graphics are pool graphic names (the wire key). The two
  *  optional fields are additive (obs-scene-operations "Compatibility"): a reader that predates them
@@ -23,6 +24,9 @@ export interface ObsScene {
   shared?: true;
   /** Its graphics whose role is on demand (AC-8), in its order; the others are base. */
   onDemand?: string[];
+  /** Its graphics whose every cue here goes on air only when it is pressed (./onlyPressed.ts): nothing of
+   *  the scene takes them by itself, and Ready leaves them as they are. */
+  onlyPressed?: string[];
 }
 
 /** What a scene link holds, as one short word (#3541): its graphics as a set, so the order a scene
@@ -61,12 +65,15 @@ export function obsScenesOf(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 
   return sceneMembers(show).map(([id, cues]) => {
     const graphics = [...new Set(cues.map((c) => byId.get(c.sourceId)!.name))];
     const onDemand = [...new Set(cues.filter((c) => sceneRoleOf(byId.get(c.sourceId)) === 'on-demand').map((c) => byId.get(c.sourceId)!.name))];
+    const goes = new Set(cues.filter((c) => !onlyPressed(c)).map((c) => byId.get(c.sourceId)!.name));
+    const pressed = graphics.filter((g) => !goes.has(g));
     return {
       id,
       name: folders.get(id)?.name ?? '',
       graphics,
       ...(folders.get(id)?.obsShared ? { shared: true as const } : {}),
       ...(onDemand.length ? { onDemand } : {}),
+      ...(pressed.length ? { onlyPressed: pressed } : {}),
     };
   });
 }
@@ -101,11 +108,13 @@ export function readObsScenes(value: unknown): ObsScene[] | null {
       Array.isArray(s.graphics) && s.graphics.every((g: unknown) => typeof g === 'string'),
   );
   // The optional fields (obs-scene-operations "Compatibility") are kept only when they are well formed:
-  // an on-demand name must be one of the scene's graphics.
+  // such a name must be one of the scene's graphics.
   return scenes.length
     ? scenes.map((s) => {
-        const onDemand = Array.isArray(s.onDemand) ? s.onDemand.filter((g: unknown) => typeof g === 'string' && s.graphics.includes(g)) : [];
-        return { id: s.id, name: s.name, graphics: [...s.graphics], ...(s.shared === true ? { shared: true as const } : {}), ...(onDemand.length ? { onDemand } : {}) };
+        const its = (names: unknown): string[] => (Array.isArray(names) ? names.filter((g: unknown) => typeof g === 'string' && s.graphics.includes(g)) : []);
+        const onDemand = its(s.onDemand);
+        const pressed = its(s.onlyPressed);
+        return { id: s.id, name: s.name, graphics: [...s.graphics], ...(s.shared === true ? { shared: true as const } : {}), ...(onDemand.length ? { onDemand } : {}), ...(pressed.length ? { onlyPressed: pressed } : {}) };
       })
     : null;
 }
@@ -237,12 +246,13 @@ export function joinedScenes(before: readonly ObsScene[], after: readonly ObsSce
   return after.flatMap((s) => s.graphics.filter((g) => !had.has(`${s.id}|${g}`)).map((graphic) => ({ scene: s.id, graphic })));
 }
 
-/** Each join's cue in `show`: the scene's first cue of the graphic, the cue its link joins with
- *  (OS1a R11); null when the scene no longer holds it. */
+/** Each join's cue in `show`: the scene's first cue of the graphic that is not only for a press, the
+ *  cue its link joins with (OS1a R11); null when the scene no longer holds one. */
 export function sceneCuesOf(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics'>, joins: readonly SceneJoin[]): (NonNullable<Show['cues']>[number] | null)[] {
   const names = new Map(show.graphics.map((g) => [g.id, g.name] as const));
   const scenes = new Map(sceneMembers(show));
-  return joins.map((j) => (scenes.get(j.scene) ?? []).find((c) => names.get(c.sourceId) === j.graphic) ?? null);
+  return joins.map((j) => (scenes.get(j.scene) ?? [])
+    .find((c) => names.get(c.sourceId) === j.graphic && !onlyPressed(c)) ?? null);
 }
 
 /** What a write may not do to a cue (C10, C11): a sentence when the cue must not move to a copy. */

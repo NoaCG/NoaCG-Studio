@@ -249,7 +249,7 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
 
       {/* Not while a destination is open: a test would go to the one saved before it. */}
       {onSendTest && <div className="pd-osc-tests">
-        <button type="button" data-testid="osc-send-test" disabled={!!takeBlocked || !!destDraft} onClick={() => { edits.flush(); onSendTest(cue, 'take'); }}>
+        <button type="button" data-testid="osc-send-test" data-takes={cue.id} disabled={!!takeBlocked || !!destDraft} onClick={() => { edits.flush(); onSendTest(cue, 'take'); }}>
           Send test
         </button>
         {out.address.trim() && (

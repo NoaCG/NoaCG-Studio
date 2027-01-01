@@ -11,6 +11,7 @@ import { DOWNLOADS_BRIDGE_URL } from '../../downloads/links';
 import { obsWords, type SceneRow } from '../../control/obsSceneRows';
 import { NO_SCENES_YET, OBS_SCENES_GUIDE_URL } from './ObsScenesSettings';
 import { OutputLinkRow } from './OutputLinkRow';
+import InfoTip from './InfoTip';
 
 /**
  * THE PLAYOUT PANEL'S SECTIONS (docs/work-specs/playout-workflow-simplification AC-3), opened from
@@ -29,12 +30,21 @@ export function Dot({ tone }: { tone: ReadyTone }) {
   );
 }
 
-function Section({ title, testId, aside, children }: { title?: string; testId: string; aside?: ReactNode; children: ReactNode }) {
+function Section({ title, testId, aside, info, className, children }: {
+  title?: string;
+  testId: string;
+  aside?: ReactNode;
+  /** A small (i) right after the title. */
+  info?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="pd-pp-section" data-testid={testId}>
+    <section className={`pd-pp-section${className ? ` ${className}` : ''}`} data-testid={testId}>
       {(title || aside) && (
         <div className="pd-pp-head">
           {title && <h3 className="pd-pp-title">{title}</h3>}
+          {info}
           {aside}
         </div>
       )}
@@ -258,7 +268,7 @@ export function BrowserSourceRow({ dockCopied, onCopyDock, stepsOpen = false, ..
       testId="playout-panel-browser"
       aside={
         <button type="button" className="pd-pp-link" aria-expanded={steps} onClick={() => setSteps((open) => !open)} data-testid="obs-overlay-toggle">
-          {steps ? 'OBS overlay ▾' : 'OBS overlay ▸'}
+          {steps ? 'Steps for OBS ▾' : 'Steps for OBS ▸'}
         </button>
       }
     >
@@ -289,7 +299,7 @@ export function BrowserSourceRow({ dockCopied, onCopyDock, stepsOpen = false, ..
   );
 }
 
-function BridgeSwitch({ label, testId, on, locked, onToggle }: {
+function PanelSwitch({ label, testId, on, locked, onToggle }: {
   label: string;
   testId: string;
   on: boolean;
@@ -298,7 +308,7 @@ function BridgeSwitch({ label, testId, on, locked, onToggle }: {
 }) {
   return (
     <label className="pd-pp-switch-row">
-      <span className="pd-pp-switch-label">{label}</span>
+      <span>{label}</span>
       <input
         type="checkbox"
         role="switch"
@@ -312,49 +322,47 @@ function BridgeSwitch({ label, testId, on, locked, onToggle }: {
   );
 }
 
-export function BridgeSection({ vmixOn, casparOn, obsOutput, obsScenesOn, obsScenesLoaded = 0, locked, onVmix, onCaspar, onObsScenes, onSettings, children }: {
-  vmixOn: boolean;
-  casparOn: boolean;
-  /** The production output's OBS row; absent until OBS is set up. `busy`: a press of it is on the wire. */
-  obsOutput?: { on: boolean; busy: boolean; onToggle: (on: boolean) => void };
-  /** The OBS scenes switch (docs/work-specs/obs-scenes/spec.md D1): folders may be OBS scenes. */
-  obsScenesOn: boolean;
+/**
+ * OBS SCENES (docs/work-specs/obs-scenes/spec.md D1): the switch that gives folders a link of their
+ * own, with the scenes' rows. It is a choice about the browser source's link and needs no Bridge, so
+ * it stands with that link and never among the Bridge's switches, where it read as a second OBS
+ * connection.
+ */
+export function ObsScenesSection({ on, loaded = 0, locked, alone, onToggle, children }: {
+  on: boolean;
   /** How many OBS scenes have a link loaded now; null when this page cannot know (OS3 M8). */
-  obsScenesLoaded?: number | null;
+  loaded?: number | null;
   locked?: boolean;
-  onVmix: (on: boolean) => void;
-  onCaspar: (on: boolean) => void;
-  onObsScenes: (on: boolean) => void;
-  /** Absent while no playout system is on: the dialog would hold nothing (#2302). */
-  onSettings?: () => void;
-  children: ReactNode;
+  /** The Browser source row is not shown (a scene exists), so this section carries its title. */
+  alone: boolean;
+  onToggle: (on: boolean) => void;
+  children?: ReactNode;
 }) {
   // Switching OBS scenes off empties every scene link at the next publish, so with links loaded (or
   // when this page cannot see) it asks first (#2454).
   const [askOff, setAskOff] = useState(false);
-  const toggleObsScenes = (on: boolean) => {
-    if (!on && obsScenesLoaded !== 0) setAskOff(true);
+  const toggle = (next: boolean) => {
+    if (!next && loaded !== 0) setAskOff(true);
     else {
       setAskOff(false);
-      onObsScenes(on);
+      onToggle(next);
     }
   };
-  const bridge = loadPlayoutSettings();
   return (
-    <Section testId="playout-panel-bridge">
-      {bridgePaired(bridge) && <BridgeWindow address={bridge.agentUrl} className="pd-pp-row" />}
+    <Section title={alone ? 'Browser source' : undefined} testId="playout-panel-scenes" className={alone ? undefined : 'pd-pp-section--joined'}>
       <div className="pd-pp-switches">
-        <BridgeSwitch label="vMix via Bridge" testId="vmix-switch" on={vmixOn} locked={locked} onToggle={onVmix} />
-        <BridgeSwitch label="CasparCG via Bridge" testId="caspar-switch" on={casparOn} locked={locked} onToggle={onCaspar} />
-        {obsOutput && <BridgeSwitch label="OBS via Bridge" testId="obs-output-switch" on={obsOutput.on} locked={obsOutput.busy} onToggle={obsOutput.onToggle} />}
-        <BridgeSwitch label="OBS scenes" testId="obs-scenes-switch" on={obsScenesOn && !askOff} locked={locked} onToggle={toggleObsScenes} />
+        <PanelSwitch label="One link per OBS scene" testId="obs-scenes-switch" on={on && !askOff} locked={locked} onToggle={toggle} />
+        <InfoTip label="About one link per OBS scene" testid="obs-scenes-info">
+          <p><strong>Off:</strong> one link for the whole production, added to every scene in OBS. Right for most shows.</p>
+          <p><strong>On:</strong> an OBS scene can have a link of its own, so its graphics come and go when you cut in OBS. Each scene is a folder in the rundown.</p>
+        </InfoTip>
       </div>
-      {obsScenesOn && askOff && (
+      {on && askOff && (
         <div className="pd-pp-confirm" role="alertdialog" aria-label="Switch OBS scenes off" data-testid="obs-scenes-off-ask">
           <span>
-            {obsScenesLoaded == null
+            {loaded == null
               ? 'Switch OBS scenes off? NoaCG cannot see right now whether scene links are loaded. Every scene link goes empty at the next publish.'
-              : `Switch OBS scenes off? ${obsScenesLoaded === 1 ? '1 OBS scene goes' : `${obsScenesLoaded} OBS scenes go`} empty at the next publish.`}
+              : `Switch OBS scenes off? ${loaded === 1 ? '1 OBS scene goes' : `${loaded} OBS scenes go`} empty at the next publish.`}
           </span>
           <button type="button" className="pd-pp-link" onClick={() => setAskOff(false)} data-testid="obs-scenes-off-cancel">
             Cancel
@@ -363,7 +371,7 @@ export function BridgeSection({ vmixOn, casparOn, obsOutput, obsScenesOn, obsSce
             type="button"
             onClick={() => {
               setAskOff(false);
-              onObsScenes(false);
+              onToggle(false);
             }}
             data-testid="obs-scenes-off-confirm"
           >
@@ -371,6 +379,42 @@ export function BridgeSection({ vmixOn, casparOn, obsOutput, obsScenesOn, obsSce
           </button>
         </div>
       )}
+      {children}
+    </Section>
+  );
+}
+
+export function BridgeSection({ vmixOn, casparOn, obsOutput, locked, onVmix, onCaspar, onSettings, children }: {
+  vmixOn: boolean;
+  casparOn: boolean;
+  /** The production output's OBS row; absent until OBS is set up. `busy`: a press of it is on the wire. */
+  obsOutput?: { on: boolean; busy: boolean; onToggle: (on: boolean) => void };
+  locked?: boolean;
+  onVmix: (on: boolean) => void;
+  onCaspar: (on: boolean) => void;
+  /** Absent while no playout system is on: the dialog would hold nothing (#2302). */
+  onSettings?: () => void;
+  children: ReactNode;
+}) {
+  const bridge = loadPlayoutSettings();
+  return (
+    <Section
+      title="NoaCG Bridge"
+      testId="playout-panel-bridge"
+      info={
+        <InfoTip label="About NoaCG Bridge" testid="bridge-info">
+          <p>NoaCG Bridge is a small program on your computer. It puts the graphics into your playout program for you, so you need not add the link yourself.</p>
+          <p><strong>vMix, CasparCG:</strong> loads them there. One of the two at a time.</p>
+          {obsOutput && <p><strong>OBS:</strong> adds them to one OBS scene and shows Put on air and Take off here. Switching it off only hides these buttons.</p>}
+        </InfoTip>
+      }
+    >
+      {bridgePaired(bridge) && <BridgeWindow address={bridge.agentUrl} className="pd-pp-row" />}
+      <div className="pd-pp-switches">
+        <PanelSwitch label="vMix" testId="vmix-switch" on={vmixOn} locked={locked} onToggle={onVmix} />
+        <PanelSwitch label="CasparCG" testId="caspar-switch" on={casparOn} locked={locked} onToggle={onCaspar} />
+        {obsOutput && <PanelSwitch label="OBS" testId="obs-output-switch" on={obsOutput.on} locked={obsOutput.busy} onToggle={obsOutput.onToggle} />}
+      </div>
       {children}
       {onSettings && (
         <div className="pd-pp-actions">

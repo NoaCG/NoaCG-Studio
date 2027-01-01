@@ -18,6 +18,7 @@ import { ografSure } from './ografCues.ts';
 import { slotRun, type ServerOwnership } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { onlyPressed } from '../model/onlyPressed.ts';
 import { said } from './practiceWords.ts';
 
 export interface FolderAir {
@@ -28,6 +29,9 @@ export interface FolderAir {
   holds: number;
   /** Its cues on air now, in rundown order, by the same rule every row's ON AIR follows. */
   onAir: readonly string[];
+  /** How many of those are outside the folder's order (model/onlyPressed.ts): a press took them, not the
+   *  folder, so they do not turn its Take into an Out. Absent when none. */
+  extra?: number;
   /** Of those, the graphics up on this page only, before the first publish (D12); absent when none. */
   upHere?: number;
   /** Of those, the cues up in an OBS scene that is not on program; absent when none. */
@@ -89,24 +93,29 @@ export function folderAir(input: FolderAirInput): Readonly<Record<string, Folder
       for (const cue of onAir) {
         const item = input.items.find((i) => i.id === cue.sourceId);
         const live = item ? input.ownership.onAir[item.id] : undefined;
-        if (!item || item.kind !== 'media' || !live) continue;
+        if (!item || item.kind !== 'media' || !live || onlyPressed(cue)) continue;
         const run = slotRun(input.ownership, live, effectiveEnd(cue, item));
         following = run.following;
         looping = run.loops;
         slot = slotAddress(live.slot);
       }
     }
-    const holds = members.filter((c) => !isControlCue(c)).length;
+    // A cue outside the folder's order counts while it is up, and is not missed while it is not.
+    const holds = members.filter((c) => !isControlCue(c) && (!onlyPressed(c) || onAir.includes(c))).length;
     const lit = !onAir.length ? 'off' : mode === 'together' && onAir.length < holds ? 'partial' : 'on';
     const ids = new Set(members.map((c) => c.id));
     const stopped = mode === 'through' && input.ownership.unidentified.some((u) => u.sequenceStopped && !!u.cueId && ids.has(u.cueId));
+    const extra = onAir.filter(onlyPressed).length;
     const upHere = input.graphicsAir === false ? onAir.filter(isGraphicCue).length : 0;
     const offProgram = onAir.filter((c) => isServerCue(c) && input.ownership.onAir[c.sourceId]?.offProgram).map((c) => c.id);
     const unsure = onAir.filter((c) => isServerCue(c) && !ografSure(input.ownership.onAir[c.sourceId])).map((c) => c.id);
-    out[folder.id] = { mode, total: members.length, holds, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), ...(unsure.length ? { unsure } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
+    out[folder.id] = { mode, total: members.length, holds, onAir: onAir.map((c) => c.id), ...(extra ? { extra } : {}), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), ...(unsure.length ? { unsure } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
   }
   return out;
 }
+
+/** Whether the folder itself is up: a cue of its order is, not only one that a press took. */
+export const folderOrderUp = (air: FolderAir | undefined): boolean => (air?.onAir.length ?? 0) > (air?.extra ?? 0);
 
 const cues = (n: number) => `${n} cue${n === 1 ? '' : 's'}`;
 
@@ -152,7 +161,7 @@ function airWords(air: FolderAir | undefined, missed: number): FolderWords | nul
 
 /** A folder's words while something of it is on air: `up` of its cues are. */
 function onAirWords(air: FolderAir, up: number): { tag: string; tone: 'air' | 'part'; title: string } {
-  if (air.mode === 'through') {
+  if (air.mode === 'through' && up > (air.extra ?? 0)) {
     const where = air.slot ?? 'its slot';
     const title = air.looping
       ? `Plays through on ${where} and starts over after its last clip, until Out.`
@@ -161,7 +170,7 @@ function onAirWords(air: FolderAir, up: number): { tag: string; tone: 'air' | 'p
         : `The last clip plays on ${where}.`;
     return { tag: 'ON AIR', tone: 'air', title };
   }
-  if (air.mode === 'manual') return { tag: `${up} ON AIR`, tone: 'air', title: `${cues(up)} of this folder ${up === 1 ? 'is' : 'are'} on air. Out takes ${up === 1 ? 'it' : 'them'} off.` };
+  if (air.mode !== 'together') return { tag: `${up} ON AIR`, tone: 'air', title: `${cues(up)} of this folder ${up === 1 ? 'is' : 'are'} on air. Out takes ${up === 1 ? 'it' : 'them'} off.` };
   if (up < air.holds) return { tag: `${up} OF ${air.holds} ON AIR`, tone: 'part', title: `${up} of the ${cues(air.holds)} of this folder ${up === 1 ? 'is' : 'are'} on air. Out takes ${up === 1 ? 'it' : 'them'} off.` };
   return { tag: 'ON AIR', tone: 'air', title: `All ${cues(air.holds)} of this folder are on air.` };
 }

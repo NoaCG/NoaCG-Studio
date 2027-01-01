@@ -52,6 +52,7 @@ test('the quiet feed warning is a status here: choosing it is no change to publi
   const live = published(show());
   assert.equal(recordChangedSincePublish(write(live, (s) => { s.feedQuietMs = 60_000; s.feedQuietSince = 1; })), false);
   assert.equal(recordChangedSincePublish(write(live, (s) => { s.dashboardPages = [{ id: 'first', name: 'Show', groups: [] }]; })), false, 'pages of buttons');
+  assert.equal(recordChangedSincePublish(write(live, (s) => { s.dashboard = true; })), false, 'adding the dashboard');
 });
 
 test('a cue changed reads as unpublished, and changed back reads clean again', () => {

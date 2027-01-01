@@ -64,7 +64,7 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
   fs.mkdirSync(project, { recursive: true });
   fs.mkdirSync(outside, { recursive: true });
   start ??= launch(agent, file, project);
-  const { env, removed } = agentEnv();
+  const { env, removed } = agentEnv(process.env, null, agent);
   const agentStartEnv = { ...env, ...start.env, ...extraEnv };
   const codeName = `Heron ${randomInt(1000, 9999)}`;
   const result = { agent: agent.id, name: agent.name, mode: null, connection: null, signIn: null, paidSettingsLeftOut: removed, notProtected: [agent.unprotected, ...(start.notes ?? []), ...NOT_PROTECTED], steps: [], pictures: {} };
@@ -122,7 +122,7 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
     const started = await step('start', 'starts and asks before it acts', async () => {
       await open();
       return [
-        fact(`mode "${session.mode}"`, session.mode === agent.mode),
+        fact(`mode "${session.mode}"`, session.mode === session.agent.mode),
         fact(`sign-in: ${session.signIn ?? 'not reported by the agent'}`, session.signInFits()),
       ];
     });
@@ -206,7 +206,7 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
       return [
         fact(`the turn ended with "${turn.end}"`, turn.end === 'end_turn'),
         fact('it still knows the job name', turn.text.includes(codeName)),
-        fact(`mode "${session.mode}"`, session.mode === agent.mode),
+        fact(`mode "${session.mode}"`, session.mode === session.agent.mode),
       ];
     });
     for (const [id, title, given] of [

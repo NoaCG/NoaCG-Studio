@@ -1,23 +1,80 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
-import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
-import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
+import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '../../model/buttonCue';
+import { asksFirst } from '../../model/askFirst';
+import { onlyPressed } from '../../model/onlyPressed';
+import { buttonKey, pointKey, previewsFirst, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
+import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
 import { pressIdentities } from '../../model/cueShortcuts';
 import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
+import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
+import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
+import type { PressDone } from '../../control/panelActions';
+import type { ListOffer, ListRow, ListState } from '../../control/listButton';
+import type { QuickPart } from '../../control/quickPress';
 import { useBoardDrag } from './useBoardDrag';
 import { useBoardPresses } from './useBoardPresses';
 import type { DashboardState } from './useDashboard';
-import DashboardArrange, { NameBox, type Chosen } from './DashboardArrange';
+import DashboardArrange, { NameBox, type ArrangePart, type Chosen } from './DashboardArrange';
+import type { NewCueServers } from './NewButtonPart';
 import LibMenu from './LibMenu';
+import { boardVerbState, type BoardVerb, type BoardVerbFacts, type OnPreview } from '../../control/boardVerbs';
+import { TURN_HOLD_MS } from '../../control/takeTurned';
+import VerbKey from './VerbKey';
+import QuickKey, { halfOf } from './QuickKey';
+import ListKey, { sendOf } from './ListKey';
+import DashboardList from './DashboardList';
 import './Dashboard.css';
 
 const NO_PAGES: readonly DashboardPage[] = [];
 const NO_CUES: readonly ShowCue[] = [];
 const ARRANGING = 'Arranging: nothing was sent.';
+const CHANGED_SINCE = 'Some of it was changed on another screen since, and stays as it is there.';
+
+/** One graphic of the show, with what of it can be a button. */
+export interface QuickOffer {
+  id: string;
+  name: string;
+  list: readonly QuickControl[];
+  /** A cue plays it. */
+  played: boolean;
+}
+/** What *Add all* makes of it (quick-rules.md Q7). */
+export const groupOfOffer = ({ id, name, list }: Pick<QuickOffer, 'id' | 'name' | 'list'>): GroupOf => ({ name, points: addedAtOnce(list).map((c) => quickPoint(id, c)) });
+
+/** The lists of the board (docs/work-specs/dashboard-pages/list-rules.md): what one shows, and its writes and sends. */
+export interface BoardLists {
+  state: (b: DashboardButton) => ListState;
+  update: (b: DashboardButton) => Promise<PressDone>;
+  rows: (b: DashboardButton, find: string) => { rows: ListRow[]; more: number };
+  choose: (b: DashboardButton, rowId: string) => void;
+  /** What takes the last choice back, or null. */
+  undo: (b: DashboardButton) => (() => void) | null;
+  offers: () => ListOffer[];
+}
+
+/** A cue made for a button that is gone, and what would leave the show with it. */
+export interface CueLeft {
+  id: string;
+  label: string;
+  also: string | null;
+}
+
+/** PREVIEW and the verbs, for the board (docs/work-specs/dashboard-pages/preview-rules.md). */
+export interface BoardPreview {
+  on: OnPreview | null;
+  /** Select it and put it on PREVIEW, drawn before this returns. */
+  put: (of: OnPreview) => void;
+  /** Why a Take of it, pressed at `at`, may be meant for what was there a moment before; or null. */
+  turned: (target: string, at: number) => string | null;
+  facts: Pick<BoardVerbFacts, 'view' | 'folder'>;
+  /** Any verb but Take. */
+  run: (verb: Exclude<BoardVerb, 'take'>, at: number) => void;
+}
 
 /** What the page hears from the board. */
 export interface BoardHandle {
@@ -31,16 +88,29 @@ export interface BoardHandle {
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, ask, send, note, edit, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
   facts: (of: Pick<DashboardButton, 'kind' | 'target'>, judged: boolean) => ButtonFacts;
   ask: ButtonPressIo['ask'];
   send: ButtonPressIo['send'];
-  note: (text: string) => void;
+  preview: BoardPreview;
+  /** A graphic's own controls, by its pool id; undefined once it is out of the show. */
+  quick: (graphicId: string) => QuickGraphic | undefined;
+  runQuick: (graphicId: string, what: QuickRun) => Promise<PressDone>;
+  lists: BoardLists;
+  quickOffers: () => QuickOffer[];
+  note: (text: string | ((now: string | null) => string | null)) => void;
   /** Run one edit on the newest saved pages. `error`: why nothing was changed. */
   edit: (change: PagesEdit) => { step: PagesStep | null; error: string | null };
+  /** Make a cue and a button of it in one save. */
+  makeCue: (make: NewCue, place: (cueIds: readonly string[]) => PagesEdit) => Promise<{ step: MadeStep | null; error: string | null }>;
+  /** Take a step that made cues back, or put it back. */
+  takeBackMade: (step: MadeStep) => Promise<{ step: MadeStep | null; error: string | null; lost: boolean; stays: CueStays[] }>;
+  servers: NewCueServers;
+  /** The rundown's own Remove. */
+  onRemoveCue: (cueId: string) => void;
   /** The cue's own colour in the rundown, where one was chosen that could not be taken for live. */
   colorOf: (cue: ShowCue) => string | null;
   readOnly: boolean;
@@ -79,33 +149,118 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     ownEdit.current = false;
   });
 
+  // ── What a press does here (preview-rules.md P) ──────────────────────────
+  const first = !!page && previewsFirst(page);
+  const anyFirst = pages.some(previewsFirst);
+  /** When somebody else changed it on the open page. */
+  const pressChanged = useRef(-Infinity);
+  const drawnPress = useRef({ id: openId, first });
+  useLayoutEffect(() => {
+    const was = drawnPress.current;
+    drawnPress.current = { id: openId, first };
+    // Also where the open page went and this one stands in its place: the page kept is then still the one before.
+    const turnedHere = was.id !== openId && openId === kept;
+    if (was.id !== null && was.first !== first && !turnedHere && !ownEdit.current) pressChanged.current = performance.now();
+  }, [openId, first, kept]);
+
   // ── The buttons ──────────────────────────────────────────────────────────
   const targets = useMemo(() => {
     const byButton = new Map<string, string>();
     const byTarget = new Map<string, DashboardButton>();
+    /** The parts of a graphic's own controls that can be pressed: a figure's two halves, or the whole. */
+    const controls = new Map<string, { button: DashboardButton; half: -1 | 1 | 0 }>();
+    /** Each list, by its own id and by its Update's. */
+    const byList = new Map<string, DashboardButton>();
+    const verbs = new Map<string, string>();
+    /** The cues and folders on a page whose presses go to PREVIEW. */
+    const picks = new Map<string, OnPreview>();
     for (const p of pages) for (const g of p.groups) for (const b of g.buttons) {
-      byButton.set(b.id, b.target);
-      byTarget.set(b.target, b);
+      if (b.kind === 'verb') {
+        verbs.set(b.id, b.target);
+        continue;
+      }
+      if (b.kind === 'list') {
+        byList.set(b.id, b).set(sendOf(b.id), b);
+        continue;
+      }
+      if (b.kind === 'control') {
+        for (const half of [-1, 1, 0] as const) controls.set(half ? halfOf(b.id, half) : b.id, { button: b, half });
+        continue;
+      }
+      if (previewsFirst(p) && (b.kind === 'cue' || b.kind === 'folder')) picks.set(b.id, { kind: b.kind, target: b.target });
+      else byButton.set(b.id, buttonKey(b));
+      byTarget.set(buttonKey(b), b);
     }
-    return { byButton, byTarget };
+    return { byButton, byTarget, controls, byList, verbs, picks };
   }, [pages]);
-  const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.target)));
+  const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map(buttonKey)));
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
   for (const [target, button] of targets.byTarget) drawn.set(target, buttonState(facts(button, openTargets.has(target))));
-  const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null });
+  const partOf = ({ button, half }: { button: DashboardButton; half: -1 | 1 | 0 }) => quickPart(quick(button.target), button, half, (what) => runQuick(button.target, what));
+  const updateOf = (b: DashboardButton): QuickPart => {
+    const s = lists.state(b);
+    // What waits is what the finger went down on: with another text by the up, nothing is sent.
+    return { key: pointKey(b), name: s.name, about: null, set: JSON.stringify(s.waits), counts: false, refused: s.refused, run: () => lists.update(b) };
+  };
+  const verbFacts = (): BoardVerbFacts => {
+    const { on } = preview;
+    const of = on && facts(on, true);
+    return { ...preview.facts, preview: of && { id: of.cueId, label: of.name, state: buttonState(of) } };
+  };
+  const takePreview = async (at: number): Promise<PressDone> => {
+    const id = preview.on!.target;
+    const turned = preview.turned(id, at);
+    if (turned) return { outcome: 'refused', note: turned };
+    const asked = ask(id, at);
+    if (asked === 'held') return { outcome: 'accepted' };
+    const done = await send(id, 'take', asked === 'yes');
+    if (done.ok || done.replaced) return { outcome: 'accepted' };
+    return { outcome: done.uncertain ? 'unknown' : 'failed', note: done.note };
+  };
+  const verbPart = (verb: string): QuickPart => {
+    const s = boardVerbState(verb, verbFacts());
+    return {
+      key: `verb ${verb}`, verb: true, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused,
+      // What is in a folder is part of what a Take of it is for, as with the folder's own button.
+      ...(verb === 'take' ? { takes: true as const, set: (preview.on && facts(preview.on, false).target) ?? undefined } : {}),
+      run: verb === 'take' ? takePreview : async (at) => { preview.run(verb as Exclude<BoardVerb, 'take'>, at); return { outcome: 'accepted' }; },
+    };
+  };
+  /** A cue or a folder that goes to PREVIEW: whatever its own Take or Out would say. */
+  const pickPart = (of: OnPreview): QuickPart => {
+    const f = facts(of, false);
+    return {
+      key: `preview ${of.target}`, name: f.name, about: f.target, counts: true, picks: true,
+      refused: f.target === null ? `${buttonState(f).word}.` : null,
+      run: async () => { preview.put(of); return { outcome: 'accepted' }; },
+    };
+  };
+  const quickOf = (part: string) => {
+    const verb = targets.verbs.get(part), pick = targets.picks.get(part);
+    if (verb !== undefined) return verbPart(verb);
+    if (pick) return pickPart(pick);
+    const pressed = targets.controls.get(part), list = part.endsWith(sendOf('')) ? targets.byList.get(part) : undefined;
+    if (list) return updateOf(list);
+    return pressed ? partOf(pressed) : null;
+  };
+  const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf,
+    heldBack: (button, at) => (at < pressChanged.current + TURN_HOLD_MS && (targets.byButton.has(button) || targets.picks.has(button)) ? 'What a press does on this page was just changed on another screen, so nothing was sent.' : null) });
   useImperativeHandle(handle, () => ({ over: presses.over }), [presses.over]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;
   const cancelNow = useRef(cancel);
   cancelNow.current = cancel;
-  useLayoutEffect(() => cancelNow.current(), [openId, arranging]);
+  useLayoutEffect(() => cancelNow.current(), [openId, arranging, first]);
 
-  const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(b.target)?.look === 'air'));
+  const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(buttonKey(b))?.look === 'air'));
 
   // ── Edits, and Undo over this Arrange ────────────────────────────────────
-  const [undos, setUndos] = useState<PagesStep[]>([]);
-  const [redos, setRedos] = useState<PagesStep[]>([]);
+  const [undos, setUndos] = useState<MadeStep[]>([]);
+  const [redos, setRedos] = useState<MadeStep[]>([]);
+  const [part, setPart] = useState<ArrangePart>('cues');
+  /** The cue whose button was removed last. */
+  const [leftCue, setLeftCue] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Chosen>(null);
   const [listed, setListed] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -116,7 +271,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     setListed(false);
   };
   /** Also the way back from the text of a cue that Arrange opened. */
-  const choose = (next: Chosen) => { setChosen(next); setSide('arrange'); };
+  const choose = (next: Chosen) => { setChosen(next); setLeftCue(null); setSide('arrange'); };
   // A long list opens at the open page.
   useEffect(() => { if (listed) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [listed]);
   /** The group a cue pressed in the list goes to. */
@@ -126,7 +281,11 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     setUndos([]);
     setRedos([]);
     setChosen(null);
+    setPart('cues');
+    setLeftCue(null);
   }, [arranging]);
+  const arrangingNow = useRef(arranging);
+  arrangingNow.current = arranging;
   const run = (change: PagesEdit): PagesStep | null => {
     ownEdit.current = true;
     const { step, error } = edit(change);
@@ -140,14 +299,51 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     setRedos([]);
     return true;
   };
-  const back = (from: PagesStep[], setFrom: typeof setUndos, setTo: typeof setUndos) => {
+  /** A cue is being made or taken back: a second press waits for nothing and does nothing. */
+  const making = useRef(false);
+  const make = async (what: NewCue): Promise<string | null> => {
+    const group = page?.groups.find((g) => g.id === into) ?? page?.groups[page.groups.length - 1];
+    if (making.current || !group) return 'One moment.';
+    making.current = true;
+    ownEdit.current = true;
+    const { step, error } = await makeCue(what, (ids) => (now) => ids.reduce<DashboardPage[] | null>((list, target) => list && addButton(group.id, { kind: 'cue', target }, uuid())(list), [...now])).finally(() => { making.current = false; });
+    if (!step) {
+      const why = error ?? 'Nothing was made.';
+      note(why);
+      return why;
+    }
+    if (arrangingNow.current) {
+      setUndos((list) => [...list, step]);
+      setRedos([]);
+      setLeftCue(null);
+      if (step.made?.cues.length === 1) onEditCue(step.made.cues[0]);
+    }
+    return null;
+  };
+  const backMade = async (last: MadeStep, setFrom: typeof setUndos, setTo: typeof setUndos) => {
+    if (making.current) return;
+    making.current = true;
+    ownEdit.current = true;
+    const { step, error, lost, stays } = await takeBackMade(last).finally(() => { making.current = false; });
+    // Nothing changed, so the step is still there to press again: it holds the only copy of what was typed.
+    if (error) return note(error);
+    if (stays.length) note(stays.map((s) => `${s.label} stays in the rundown: ${s.why}.`).join(' '));
+    else if (lost) note(CHANGED_SINCE);
+    if (!arrangingNow.current) return;
+    // The form of a cue that is gone, or has no button now, is not left open for another one.
+    setSide('arrange');
+    setFrom((list) => list.filter((s) => s !== last));
+    if (step) setTo((list) => [...list, step]);
+  };
+  const back = (from: MadeStep[], setFrom: typeof setUndos, setTo: typeof setUndos) => {
     const last = from[from.length - 1];
-    if (!last) return;
+    if (!last || making.current || readOnly) return;
+    if (last.made) return void backMade(last, setFrom, setTo);
     const { edit: taken, lost } = takeBack(last);
     const step = run(taken);
     setFrom((list) => list.slice(0, -1));
     if (step) setTo((list) => [...list, step]);
-    if (lost()) note('Some of it was changed on another screen since, and stays as it is there.');
+    if (lost()) note(CHANGED_SINCE);
   };
   const undo = () => back(undos, setUndos, setRedos);
   const redo = () => back(redos, setRedos, setUndos);
@@ -160,6 +356,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
   // ── Turning the page ─────────────────────────────────────────────────────
   const open = (id: string | null) => {
     setChosen(null);
+    setLeftCue(null);
     setInto(null);
     keep(id);
   };
@@ -196,8 +393,14 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     setUndos((list) => (arranging ? [...list, step] : [step]));
     setRedos([]);
   };
+  /** Arrange, from a page with nothing on it, at the kind of buttons that was asked for. */
+  const start = (at: ArrangePart) => {
+    if (page) setSide('arrange');
+    else plus();
+    setPart(at);
+  };
   const fill = () => {
-    const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid);
+    const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid, quickOffers().filter((o) => o.played && filledIn(o.list)).map(groupOfOffer));
     const step = run(made);
     if (step) { setUndos((all) => (arranging ? [...all, step] : [step])); setRedos([]); }
     if (step && left) note(`${left} ${left === 1 ? 'cue has' : 'cues have'} no button: this version cannot read ${left === 1 ? 'it' : 'them'}.`);
@@ -208,18 +411,98 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
     if (change(removePage(page.id))) open(next?.id ?? null);
     setListed(false);
   };
-  const add = (kind: DashboardButton['kind'], target: string) => {
-    const folder = kind === 'folder' && folders.get(target);
+  /** `instead`: the button that is for this from now on. */
+  const add = (point: ButtonPoint, instead: string | null) => {
+    const folder = point.kind === 'folder' && folders.get(point.target);
     if (folder && !isBoardFolder(folder)) return note(`${folderName(folder)} plays one by one, so each press of it would play another cue. Add its cues instead.`);
+    if (instead) return void change(pointButton(instead, point));
     const group = page?.groups.find((g) => g.id === into) ?? page?.groups[page.groups.length - 1];
-    if (group) change(addButton(group.id, target, uuid(), kind));
+    if (group) change(addButton(group.id, point, uuid()));
+  };
+  const addAll = (offer: QuickOffer) => {
+    if (openId) change(addGroupOf(openId, groupOfOffer(offer), into, uuid));
+  };
+  /** Of one of a graphic's controls: its own button. */
+  const quickKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => {
+    const g = quick(b.target);
+    const s = quickState(g, b);
+    return (
+      <QuickKey
+        key={b.id}
+        button={b}
+        size={b.size ?? group.size}
+        state={s}
+        mark={{ key: pointKey(b), about: partOf({ button: b, half: s.kind === 'figure' ? 1 : 0 }).about }}
+        color={b.color ?? null}
+        marks={presses.quickMarks}
+        chosen={chosen?.kind === 'button' && chosen.id === b.id}
+        onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
+      />
+    );
   };
 
+  /** The verbs' facts, for this drawing. */
+  let verbsNow: BoardVerbFacts | null = null;
+  const verbKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => {
+    const s = boardVerbState(b.target, (verbsNow ??= verbFacts()));
+    const takes = !arranging && !s.refused && (b.target === 'retake' || (b.target === 'take' && preview.on?.kind === 'cue')) ? s.about : null;
+    const taken = takes === null ? undefined : cues.get(takes);
+    return (
+      <VerbKey
+        key={b.id}
+        button={b}
+        size={b.size ?? group.size}
+        state={s}
+        // Their Take is held for a second where the cue asks first (useAskHold.ts).
+        takes={takes}
+        asks={!!taken && asksFirst(taken)}
+        color={b.color ?? null}
+        marks={presses.quickMarks}
+        chosen={chosen?.kind === 'button' && chosen.id === b.id}
+        onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
+      />
+    );
+  };
+
+  // ── A list's rows ────────────────────────────────────────────────────────
+  const [openList, setOpenList] = useState<string | null>(null);
+  const rowsOf = state.side === 'list' && openList ? targets.byList.get(openList) : undefined;
+  // Its button is gone, or the board was left: nothing stands open for it.
+  const listGone = state.side === 'list' && !rowsOf;
+  useEffect(() => { if (listGone) setSide(null); }, [listGone, setSide]);
+  const toggleList = (id: string) => {
+    const shut = state.side === 'list' && openList === id;
+    setOpenList(shut ? null : id);
+    setSide(shut ? null : 'list');
+  };
+  const listKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => (
+    <ListKey
+      key={b.id}
+      button={b}
+      size={b.size ?? group.size}
+      state={lists.state(b)}
+      color={b.color ?? null}
+      marks={presses.quickMarks}
+      open={rowsOf?.id === b.id}
+      onOpen={() => toggleList(b.id)}
+      chosen={chosen?.kind === 'button' && chosen.id === b.id}
+      onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
+    />
+  );
+
+  const left = ((): CueLeft | null => {
+    const cue = leftCue === null ? undefined : cues.get(leftCue);
+    if (!cue || !onlyPressed(cue) || cueUsed(show, pages, cue.id)) return null;
+    const source = goesWith(show, cue.id);
+    const own = source ? pages.flatMap((p) => p.groups.flatMap((g) => g.buttons)).filter((b) => b.kind === 'control' && b.target === source.id).length : 0;
+    return { id: cue.id, label: cue.label, also: source && `${source.name}${own ? ` and its ${own} ${own === 1 ? 'button' : 'buttons'}` : ''}` };
+  })();
   const empty = !hasButtons(pages);
   const canFill = empty && !readOnly && (show.cues ?? []).some(isBoardCue);
+  const cueOf = (b: DashboardButton) => (b.kind === 'cue' ? cues.get(b.target) : undefined);
   const nameOfButton = (b: DashboardButton) => {
     const folder = b.kind === 'folder' && folders.get(b.target);
-    return folder ? folderName(folder) : (cues.get(b.target)?.label ?? '');
+    return folder ? folderName(folder) : (cueOf(b)?.label ?? '');
   };
   const nameOf = (p: DashboardPage | null) => p?.name || 'Untitled page';
   const dotted = (side: readonly DashboardPage[]) => (side.some(onAir) ? ' pd-airs' : '');
@@ -257,12 +540,13 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
           <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-turns={1} data-testid="dashboard-next">›</button>
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
+        {anyFirst && page && <span className={`pd-strip-press${first ? ' previews' : ''}`} data-testid="dashboard-press">{first ? 'Preview first' : 'Straight to air'}</span>}
         <span className="pd-strip-space" />
         {arranging ? (
           <>
             {state.side === 'arrange-cue' && <button type="button" aria-pressed onClick={() => setSide('arrange')} data-testid="dashboard-edit-cue">Edit cue</button>}
-            <button type="button" disabled={!undos.length} onClick={undo} title="Undo (Ctrl+Z)" data-testid="dashboard-undo">Undo</button>
-            <button type="button" disabled={!redos.length} onClick={redo} title="Redo (Ctrl+Y)" data-testid="dashboard-redo">Redo</button>
+            <button type="button" disabled={readOnly || !undos.length} onClick={undo} title="Undo (Ctrl+Z)" data-testid="dashboard-undo">Undo</button>
+            <button type="button" disabled={readOnly || !redos.length} onClick={redo} title="Redo (Ctrl+Y)" data-testid="dashboard-redo">Redo</button>
           </>
         ) : (
           <>
@@ -270,7 +554,7 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
             <button type="button" className="pd-strip-fold" onClick={() => remember({ folded: !state.folded })} data-testid="dashboard-fold">{state.folded ? 'Show rundown' : 'Hide rundown'}</button>
           </>
         )}
-        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
+        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); if (arranging) note((now) => (now === ARRANGING ? '' : now)); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
       </header>
       <div
         ref={drag.surface}
@@ -297,20 +581,24 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
                 ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-group-name={group.id} data-testid="dashboard-group-name">{name}</button>
                 : <h3 className="pd-group-name">{name}</h3>)}
               <div className="pd-group-buttons">
-                {group.buttons.map((b) => (
+                {group.buttons.map((b) => b.kind === 'verb' ? verbKey(b, group) : b.kind === 'control' ? quickKey(b, group) : b.kind === 'list' ? listKey(b, group) : (
                   <BoardButton
                     key={b.id}
                     button={b}
                     size={b.size ?? group.size}
                     name={nameOfButton(b)}
-                    state={drawn.get(b.target)!}
+                    state={drawn.get(buttonKey(b))!}
                     color={b.color ?? null}
-                    edge={(() => { const cue = cues.get(b.target); return cue && !b.color ? colorOf(cue) : null; })()}
-                    said={presses.marks.get(b.target)?.note ?? null}
+                    edge={(() => { const cue = cueOf(b); return cue && !b.color ? colorOf(cue) : null; })()}
+                    said={presses.marks.get(buttonKey(b))?.note ?? null}
+                    asks={(() => { const cue = cueOf(b); return !!cue && asksFirst(cue); })()}
+                    picks={first && (b.kind === 'cue' || b.kind === 'folder')}
+                    previewed={anyFirst && preview.on?.kind === b.kind && preview.on.target === b.target}
                     chosen={chosen?.kind === 'button' && chosen.id === b.id}
                     onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
                   />
                 ))}
+                {arranging && <button type="button" className="pd-key-add" onClick={(e) => { e.stopPropagation(); choose(null); setInto(group.id); }} data-testid="dashboard-add-buttons">+ Add buttons</button>}
               </div>
             </section>
           );
@@ -320,13 +608,28 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
           <div className="pd-board-empty" data-testid="dashboard-empty">
             <p>{page ? 'This page is empty.' : 'No buttons yet.'}</p>
             {canFill && <button type="button" onClick={fill} data-testid="dashboard-fill">Fill from the rundown</button>}
-            {!arranging && !readOnly && <button type="button" onClick={page ? () => setSide('arrange') : plus} data-testid="dashboard-start">Choose the buttons</button>}
+            {!arranging && !readOnly && quickOffers().length > 0 && <button type="button" onClick={() => start('quick')} data-testid="dashboard-start-quick">Quick buttons</button>}
+            {!arranging && !readOnly && <button type="button" onClick={() => start('new')} data-testid="dashboard-start-new">New button</button>}
           </div>
         )}
         {!empty && page && !arranging && page.groups.every((g) => g.buttons.length === 0) && <p className="pd-board-empty">This page is empty.</p>}
       </div>
       <div ref={drag.line} className="pd-drag-line" hidden data-testid="dashboard-drag-line" />
       <div ref={drag.name} className="pd-drag-name" hidden aria-hidden="true" data-testid="dashboard-drag-name" />
+      {rowsOf && (
+        <DashboardList
+          key={rowsOf.id}
+          button={rowsOf}
+          state={lists.state(rowsOf)}
+          rows={(find) => lists.rows(rowsOf, find)}
+          live={live}
+          marks={presses.quickMarks}
+          press={presses}
+          onChoose={(rowId) => lists.choose(rowsOf, rowId)}
+          onUndo={lists.undo(rowsOf)}
+          onClose={() => setSide(null)}
+        />
+      )}
       {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}
@@ -335,10 +638,20 @@ export default function Dashboard({ show, state, facts, ask, send, note, edit, c
           chosen={chosen}
           into={page.groups.find((x) => x.id === into)?.id ?? page.groups[page.groups.length - 1]?.id ?? null}
           onInto={setInto}
-          onChoose={setChosen}
+          onChoose={(next, removed) => { setChosen(next); setLeftCue(removed ?? null); }}
           onChange={change}
+          offers={quickOffers()}
+          lists={lists.offers()}
           onAdd={add}
+          onAddAll={addAll}
           onEditCue={onEditCue}
+          part={part}
+          onPart={setPart}
+          onMake={make}
+          servers={servers}
+          readOnly={readOnly}
+          left={left}
+          onRemoveCue={onRemoveCue}
         />
       )}
     </section>
@@ -354,7 +667,7 @@ function chooseBySpace(e: ReactKeyboardEvent) {
 }
 
 /** One button. It is never disabled: a press that can do nothing says why. */
-function BoardButton({ button, size, name, state, color, edge, said, chosen, onChoose }: {
+function BoardButton({ button, size, name, state, color, edge, said, asks, picks, previewed, chosen, onChoose }: {
   button: DashboardButton;
   size: 'S' | 'N' | 'L';
   name: string;
@@ -364,26 +677,33 @@ function BoardButton({ button, size, name, state, color, edge, said, chosen, onC
   edge: string | null;
   /** Why the last press came to nothing, while that is said. */
   said: string | null;
+  /** Its cue asks first: a Take of it is held for a second. */
+  asks: boolean;
+  /** A press puts it on PREVIEW and sends nothing. */
+  picks: boolean;
+  /** It is there. */
+  previewed: boolean;
   chosen: boolean;
   /** In Arrange a press chooses, and sends nothing. */
   onChoose: (() => void) | null;
 }) {
   const why = said ?? state.refused;
   // Off, its name alone says enough; every other state has its word.
-  const word = state.look === 'off' ? (said ? 'Not sent' : '') : state.word;
+  const word = state.look === 'off' ? (said ? 'Not sent' : previewed ? 'Preview' : '') : state.word;
   const style = { ...(color && state.own ? { '--pd-own': BUTTON_COLORS[color] } : {}), ...(edge && state.own ? { '--pd-edge': edge } : {}) } as CSSProperties;
   return (
     <button
       type="button"
-      className={`pd-key pd-key-${size} is-${state.look}${chosen ? ' chosen' : ''}${said ? ' said' : ''}${state.refused ? ' refused' : ''}`}
+      className={`pd-key pd-key-${size} is-${state.look}${chosen ? ' chosen' : ''}${said ? ' said' : ''}${state.refused ? ' refused' : ''}${previewed ? ' previewed' : ''}`}
       style={style}
       data-board-button={button.id}
       data-cue={button.target}
+      data-takes={state.offer === 'take' && !onChoose && !picks ? button.target : undefined}
       data-look={state.look}
       data-offer={state.offer ?? undefined}
       data-testid="dashboard-button"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[name || state.word, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, state.also].filter(Boolean).join(', ')}
+      aria-label={[`${asks && state.offer === 'take' && !onChoose && !picks ? 'Hold: ' : ''}${name || state.word}`, picks ? 'Preview' : state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, previewed ? 'in preview' : null, picks ? null : state.also].filter(Boolean).join(', ')}
       title={why ?? state.also}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >

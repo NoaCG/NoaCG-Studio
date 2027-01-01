@@ -138,7 +138,7 @@ async function seed({ shape, samples, format }) {
     library.upsertGraphics([]);
     shows.upsertShows([]);
     await durableStore.commitDurableWrites();
-    if (!await durableStore.storeLibraryByRecord()) throw new Error('The library was not converted');
+    if (await durableStore.moveLibrary('records') !== 'done') throw new Error('The library was not converted');
   }
   let state = 0x2468ace;
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

@@ -1,7 +1,8 @@
 # NoaCG Creator
 
-A desktop window for making broadcast graphics with your own Codex or Antigravity. What it
-is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+A desktop window for making broadcast graphics with your own Codex, Antigravity, Grok or OpenCode, or with Claude and your
+own API key. What it is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed:
+[CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 npm ci --omit=optional   # without the copies of the agents that the adapters bring
@@ -35,7 +36,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/conversation.mjs` | What the window shows of a conversation: messages, what the agent did, checks and open questions |
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
-| `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/style.mjs` | How far the look and movement of a new graphic may go, chosen beside the message |
 | `src/house.mjs` | The house rules of a project: what counts for everything in it, whoever the agent is |
 | `src/versions.mjs` | Several versions of one design: how an agent makes them, and which graphics belong together |
 | `src/form.mjs` | An agent's own question to the person, and the answer in its form |
@@ -57,6 +58,8 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
+| `src/tune.mjs` | The values that Tune changes, and the way back to how a graphic was made |
+| `app/ui/tune.mjs`, `app/ui/alike.mjs` | Tune in the window: which values stand there at once, and colors that are nearly the same as one choice |
 | `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
 | `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
@@ -177,6 +180,26 @@ program again after every change, and the Linux package belongs to the computer'
 - On Windows, Codex asks before every command, even to read a project file, until its own protection
   is set up. Without a choice by the person, the test turns on the light form for its conversation.
 - What a person's own agent settings allow never reaches this program. The receipt counts such calls.
+- Grok names no modes over ACP. Creator tells it at the start, and at each change, that it may not approve everything
+  (`ownModes` in `src/agents.mjs`). Without that a person's own settings count, which can approve everything. It also
+  reads the settings of Claude Code, one of which approves everything in spite of that, so those are left out (`env`).
+- Grok can decide by itself to make a plan first. It then changes no file until the plan is approved in its own window,
+  also in later turns. Creator approves it, and takes it out of that when it begins and before each turn.
+- A message to Grok that begins with "/" is a command to its program, and `/always-approve` turns all questions off.
+  Creator puts words of its own before such a message (`hasCommands`).
+- OpenCode has no mode that asks. Creator brings one as an agent of its own (`openCode` in `src/agents.mjs`), with a new
+  name for each start, because the person's settings for the same name would be mixed in. What that agent does not name
+  does not exist for it: no commands, no tools of other servers or files. OpenCode finds what to ask about a command by
+  the names of commands in it, and a line without one, such as `> file`, ran without a question.
+- OpenCode tells of its modes among its settings, not as modes. It leaves the arguments of a NoaCG tool out of its
+  question and tells them a moment later, so Creator waits up to two seconds. Outside the project it asks twice: for the
+  folder and then for the change. A no ends the turn.
+- OpenCode runs what `.opencode` in a project's folder holds, whatever is set, so Creator asks first. Its own free
+  models come before a model that the person connected, so Creator asks once in a project before one of those is used.
+- What an organisation sets for OpenCode on its computers counts after Creator's settings. It can turn on formatters and
+  plugins, but not change what Creator's agent may do.
+- Try OpenCode and Grok again with `node test/programs.mjs` at each new version that Creator is made for.
+- Grok reports every tool of a tool server as `UseTool`, and gives its model the pictures of a tool.
 - Antigravity reports every tool of a tool server as the command `call_mcp_tool`.
 - Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
   it opens the file, so the name alone does not count as a look.
@@ -194,15 +217,28 @@ program again after every change, and the Linux package belongs to the computer'
 
 ## Which agents
 
-Creator works with Codex and Antigravity. A program by somebody else may not offer Claude sign-in or run on a
-person's Claude plan, so there is no Claude in it: `test/agents.test.mjs` keeps the list, the packages and the
-source so, and `package-window.mjs` refuses to pack what could do it. A project that worked with Claude in an
-earlier build opens whole and asks who goes on (`choose` in `src/workbench.mjs`). `policy.mjs`, `explain.mjs`,
-`looks.mjs` and `pictures.mjs` still know how its adapter names a step.
+Creator works with Codex, Antigravity, Grok and OpenCode on the person's own account, and with Claude on the person's own
+Anthropic API key. A program by somebody else may not offer Claude sign-in or run on a person's Claude plan, so nothing here
+does. `test/agents.test.mjs` keeps the source so. A project that worked with Claude in an earlier build opens whole and asks
+who goes on (`choose` in `src/workbench.mjs`).
+
+Claude with a key:
+
+- `src/own-key.mjs` keeps the key and checks it with a free request. `src/claude.mjs` starts Claude Code with a short list
+  of variables, folders of its own and none of the settings of the person or the project. The start stops when Claude Code
+  reports any other sign-in than that key.
+- Settings of a company count in Claude Code whatever Creator does. `src/company.mjs` reads them and lets only a short list
+  of harmless ones through. `src/claude-first.mjs` looks again with Anthropic's own reader, in the process of the adapter.
+- Anthropic's own packages may not come with Creator, so `package-window.mjs` takes them out, and `src/part.mjs` gets them
+  at the person's press, with the version and checksum of `package-lock.json`.
+- The limit counts from the start of Claude Code, so each message gets a new start of the same conversation.
+- Claude Code has no way to hide the key from commands on Linux without another program.
+- Try it at each new version: `node test/claude-program.mjs <folder>` runs the real Claude Code against a stand-in for
+  Anthropic, with a made-up key.
 
 ## The agent test
 
-A program without an interface that checks whether Codex and Antigravity can make and
+A program without an interface that checks whether Codex, Antigravity, Grok and OpenCode can make and
 change a graphic in a lasting conversation.
 
 ```sh

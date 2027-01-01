@@ -29,7 +29,7 @@ try {
   await window.waitForTimeout(1000);
   const rows = await list();
   console.log(rows.map((row) => row.replace(/\s+/g, ' ')).join('\n'));
-  assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Codex', 'Antigravity']);
+  assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Codex', 'Antigravity', 'Grok', 'OpenCode', 'Claude']);
   if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'first.png') }); }
   if (process.env.WITH_CODEX) assert.ok(!rows[0].includes('is not installed'), rows[0]);
   if (await window.isVisible('#options')) await window.click('#options button:has-text("Close")');

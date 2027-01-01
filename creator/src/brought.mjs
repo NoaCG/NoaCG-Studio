@@ -1,12 +1,14 @@
 // What a project's folder brings along that starts programs: settings for an agent that offers no way
 // to leave them out, and settings for Git, which agents use to look around. A person decides first.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 /** Antigravity looks in each of these, from the project's folder up to the top of its repository. */
 const FOLDERS = ['.agents', '.agent', '_agents', '_agent', '.gemini'];
+/** OpenCode looks in these up to the top of the disk. All that is in the folder can be a program or name one. */
+const OF_OPENCODE = ['.opencode', 'opencode.json', 'opencode.jsonc'];
 /** Rules and skills are only words. These can start programs. */
 const STARTS = /^(hooks|mcp_config|config|settings|environment|workflow)\.json$|\.py$/i;
 const MOST = 2000;
@@ -33,9 +35,22 @@ function places(project) {
 }
 
 /** @returns {{ files: string[], mark: string } | null} `mark` changes with every change of these files */
-export function brought(project) {
+export function brought(project, readsFolder = true) {
+  const all = readsFolder === 'opencode';
   const files = [];
   const mark = createHash('sha256');
+  const add = (at) => {
+    files.push(at);
+    mark.update(`${at}\0`).update(fs.readFileSync(at)).update('\0');
+  };
+  // Packages are thousands of files, which nobody reads one by one. Their sizes and times tell of a change.
+  const packages = (dir) => {
+    files.push(dir);
+    for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
+      const { size, mtimeMs } = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }) ?? {};
+      mark.update(`${name}\0${size}\0${mtimeMs}\0`);
+    }
+  };
   const walk = (dir, inPlugin) => {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) {
@@ -46,15 +61,25 @@ export function brought(project) {
       const at = path.join(dir, entry.name);
       // Followed, because the agent follows it too.
       const stat = fs.statSync(at, { throwIfNoEntry: false });
-      if (files.length >= MOST) return;
+      if (files.length >= MOST) {
+        // Nobody can agree to what was not looked at.
+        if (all) mark.update(randomUUID());
+        return;
+      }
+      if (all && entry.name === 'node_modules' && stat?.isDirectory()) { packages(at); continue; }
       if (stat?.isDirectory() && !(entry.isSymbolicLink() && at.startsWith(`${fs.realpathSync.native(at)}${path.sep}`))) walk(at, inPlugin || /^plugins$/i.test(entry.name));
       else if (stat?.isFile() && (inPlugin || STARTS.test(entry.name))) {
-        files.push(at);
-        mark.update(`${at}\0`).update(fs.readFileSync(at)).update('\0');
+        add(at);
       }
     }
   };
-  for (const place of places(project)) for (const name of FOLDERS) walk(path.join(place, name), false);
+  for (const place of all ? upwards(fs.realpathSync.native(project)) : places(project)) {
+    for (const name of all ? OF_OPENCODE : FOLDERS) {
+      const at = path.join(place, name);
+      if (all && fs.statSync(at, { throwIfNoEntry: false })?.isFile()) add(at);
+      else walk(at, all);
+    }
+  }
   return files.length ? { files, mark: mark.digest('hex') } : null;
 }
 

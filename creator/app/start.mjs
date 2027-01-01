@@ -1,10 +1,11 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell } from 'electron';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMotionParts } from '@noacg/cli/dist/preview/motion.js';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, codexLevel, keepSignInIn, readLevels, readSignedIn } from '../src/agents.mjs';
 import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
@@ -12,14 +13,16 @@ import { saveAll } from '../src/closing.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
+import { KEYS_PAGE, OwnKey, SPENT_PAGE } from '../src/own-key.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
+import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Updates } from '../src/update.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, wearing, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, showCue, shapesOf, wearing, within, wordsOf } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
@@ -206,6 +209,10 @@ export async function start(options = {}) {
   });
   // Someone who signed in to an agent comes back to the window.
   window.on('focus', () => { notices.seen(); void bench.askAgain().catch(() => {}); });
+  keepPartsIn(path.join(data, 'parts'));
+  // On Linux without a keyring the words that it encrypts with are known to everybody.
+  const able = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
+  const key = new OwnKey({ file: path.join(data, 'claude-key'), fetch, crypt: { able, encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) } });
   const bench = new Workbench({
     data,
     documents: path.join(options.trial ? data : app.getPath('documents'), 'NoaCG Creator'),
@@ -213,9 +220,10 @@ export async function start(options = {}) {
     look: async (agent) => { await ready; return look(agent); },
     connect: async (request) => { await ready; return connect(request); },
     signIn,
-    signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
+    signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null, agent).env),
     levels: (agent, file) => readLevels(agent, file),
-    ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : undefined),
+    ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : agent.ownKey ? null : undefined),
+    keyed: { key, folder: path.join(data, 'claude'), get: (how) => getPart({ fetch, ...how }) },
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     tryOut: async (graphic) => { const { ok, output } = await templates.tryOut(graphic); return { ok, output }; },
     picture: (graphic) => templates.picture(graphic),
@@ -261,6 +269,12 @@ export async function start(options = {}) {
   const foreign = (name) => bench.graphics.find((one) => one.name === name && one.elsewhere);
 
   const panelOf = (name) => pages().find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`));
+  /** What stands in the boxes of a graphic: by the word of its panel, and by what Creator knows. */
+  const boxesOf = async (graphic) => {
+    const files = await bench.valuesOf(graphic);
+    const told = await answerOf(panelOf(graphic), nowShown());
+    return [told, { ...bench.typedIn(graphic), files }];
+  };
   const material = materialActions({ bench, window, ...options.material });
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
@@ -268,7 +282,7 @@ export async function start(options = {}) {
     shown: async (name) => await answerOf(panelOf(name), nowShown()) ?? answerOf(panelOf(name), nowShown()),
     where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name, filters: [{ name: path.extname(name).slice(1).toUpperCase(), extensions: [path.extname(name).slice(1)] }] })).filePath || null,
     sound: async () => (await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Sound (WAV)', extensions: ['wav'] }] })).filePaths[0] ?? null,
-    copy: (text) => clipboard.writeText(text),
+    copy: (text) => clipboard.writeText(text), reveal,
     ...options.studio,
   });
   const dictation = dictationActions({
@@ -313,11 +327,18 @@ export async function start(options = {}) {
     model: (value) => bench.pickModel(String(value)),
     level: (value) => bench.pickLevel(String(value)),
     fresh: async () => { await bench.newChat(); return true; },
+    savekey: (text) => bench.saveKey(String(text)),
+    removekey: () => bench.removeKey(),
+    keylimit: (dollars) => bench.setLimit(Number(dollars)),
+    getprogram: () => bench.getProgram(),
+    keypage: () => shell.openExternal(KEYS_PAGE),
+    spentpage: () => shell.openExternal(SPENT_PAGE),
     signin: (id, way = 0) => bench.signInTo(id && String(id), Number(way)),
     renameproject: (id, name) => bench.renameProject(String(id), String(name)),
     removeproject: (id) => bench.removeProject(String(id)),
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
-    remove: (graphic) => bench.removeGraphic(String(graphic)),
+    unsay: (text) => bench.unsay(String(text)),
+    remove: (names) => bench.removeGraphics([names].flat().map(String)),
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
     /** What the button in the notice about a newer version says. */
@@ -372,9 +393,11 @@ export async function start(options = {}) {
     rule: (was, rule) => bench.house.set(was === null ? null : String(was), String(rule)),
     rules: (text, follow) => bench.house.take(String(text), follow === true),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: async (text, points = [], versions = false, { fresh = false, on = null, again = null } = {}, project) => {
-      return await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on), again: again && String(again) }, project === undefined ? undefined : String(project)) !== false;
+    send: async (text, points = [], versions = false, { fresh = false, like = null, on = null, again = null } = {}, project) => {
+      return await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, like: like && String(like), on: on && String(on), again: again && String(again) }, project === undefined ? undefined : String(project)) !== false;
     },
+    resend: (id, number = null, agent = null) => bench.resend(String(id), { number: number === null ? null : Number(number), agent: agent && String(agent) }),
+    letgo: (id, number) => bench.letGo(String(id), number === undefined || number === null ? undefined : Number(number)),
     draft: (id, text) => bench.keepDraft(String(id), String(text)),
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
@@ -391,8 +414,8 @@ export async function start(options = {}) {
     /** The answers to a question of the agent's own, or null for none. */
     reply: (id, answers) => bench.answer(String(id), answers && typeof answers === 'object' ? answers : null),
     stop: () => bench.stop(),
-    undo: () => bench.undo(),
-    redo: () => bench.redo(),
+    undo: (at) => boxed(() => bench.undo(at === undefined ? undefined : String(at))),
+    redo: () => boxed(() => bench.redo()),
     /** Clicks the first of these graphics that shows something at this place. */
     click: async (names, x, y) => {
       for (const name of names) if (await answerOf(frame(name), clickAt(x, y))) return name;
@@ -420,15 +443,21 @@ export async function start(options = {}) {
       if (!looks) return null;
       const { shows, ...how } = looks;
       const known = await bench.about(graphic, selector);
+      const { text } = wordsOf(selector, known.text, ...await boxesOf(graphic));
       // A clock is set by the script of the graphic. What is typed into it here would be gone with its next step.
-      return { ...how, ...known, ...((shows === null || (known.text !== shows && /^[-+]?\d{1,3}([:.]\d\d?){1,3}$/.test(shows))) && { text: null }) };
+      return { ...how, ...known, text, ...((shows === null || (text !== shows && /^[-+]?\d{1,3}([:.]\d\d?){1,3}$/.test(shows))) && { text: null }) };
     },
-    text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
+    text: async (graphic, selector, text) => {
+      const known = foreign(graphic) ? null : (await bench.about(graphic, selector)).text;
+      const { field, over } = wordsOf(selector, known, ...known === null ? [null] : await boxesOf(graphic));
+      return boxed(() => bench.setText({ graphic, selector, text: String(text), field, over }));
+    },
     typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family), wear: () => answerOf(frame(graphic), wearing(String(family))) }),
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
     /** What can be changed of a graphic with sliders and lists, and one such change. */
     tuned: (graphic) => bench.tuned(String(graphic)),
     tune: async (graphic, change, everywhere) => { await bench.tune(String(graphic), Object(change), everywhere === true); return true; },
+    tuneBack: async (graphic, keys, everywhere, parts) => { await bench.tuneBack(String(graphic), Array.isArray(keys) ? keys.map(String) : null, everywhere === true, isMotionParts(parts) ? parts : []); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
   const answer = async (event, name, work, ...args) => {
@@ -460,12 +489,18 @@ export async function start(options = {}) {
     }
   };
   let queued = false;
-  webContents.on('did-frame-finish-load', () => {
+  const lookAgain = () => {
     // One that has not begun yet sees this frame too.
     if (queued) return;
     queued = true;
     looks = looks.then(() => { queued = false; return passOn(); }).catch(() => {});
-  });
+  };
+  webContents.on('did-frame-finish-load', lookAgain);
+  /** Something that can put a word back into a box below the picture, also when no file changed and nothing loads again. */
+  async function boxed(work) {
+    const { renewals } = bench;
+    try { return await work(); } finally { if (bench.renewals !== renewals) lookAgain(); }
+  }
 
   let closing = false;
   // The computer shuts down, or the person signs out: no time to install anything.

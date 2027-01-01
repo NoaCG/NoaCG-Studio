@@ -904,7 +904,15 @@ test('autopublish', async ({ page, browser }) => {
     return cues.map((c) => s.cues!.find((x) => x.id === c)!.label);
   }, { id: fx.showId, cues: fx.cues.plain.slice(0, 5) });
   // MEASURE_FORMAT=records: the library stored one value per record (src/model/recordStore.ts).
-  if (process.env.MEASURE_FORMAT === 'records' && !await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())) throw new Error('the library was not converted');
+  // Moved on Home, because nothing moves while a production is open, and then back to the production.
+  if (process.env.MEASURE_FORMAT === 'records') {
+    const show = (route: { view: 'home'; section: null } | { view: 'production'; id: string }) => page.evaluate(async (to) => (await __noacgImport('/src/app/router.ts')).useRouter.getState().navigate(to), route);
+    await show({ view: 'home', section: null });
+    await expect(page.getByTestId('production-page')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).moveLibrary('records')), 'the library was not converted').toBe('done');
+    await show({ view: 'production', id: fx.showId });
+    await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  }
   const slug = await outputSlugOf(page, fx.showId);
   await setAuto(autoOn);
   /** MEASURE_PROFILE: stops the page's CPU profile and writes it, once. */

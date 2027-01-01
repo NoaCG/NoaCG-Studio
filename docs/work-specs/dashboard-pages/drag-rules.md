@@ -45,4 +45,4 @@ The rules of the sixth step of [the plan](spec.md). A drag is another way to mak
 
 ## A show on air when this is deployed
 
-Nothing is sent and nothing on an output changes. Arrange shows only with `?dashboard` in the address.
+Nothing is sent and nothing on an output changes. Arrange shows only on a production that somebody added the dashboard to.

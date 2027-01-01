@@ -33,6 +33,8 @@ export function ProductionSetupMenu({
   practice,
   onLinks,
   onLook,
+  dashboard,
+  onDashboard,
   onAgents,
   onPlayoutSettings,
   onView,
@@ -52,6 +54,10 @@ export function ProductionSetupMenu({
   onLinks?: () => void;
   /** The production look (home/ProductionLook.tsx), a panel beside the rundown. */
   onLook?: () => void;
+  /** Whether the production has the dashboard, and adding it or turning it off for everybody who works on it.
+   *  `onDashboard` is absent where the production cannot be edited. */
+  dashboard: boolean;
+  onDashboard?: (on: boolean) => void;
   /** What agents have pressed in this production (home/AgentBar.tsx). Absent signed out. */
   onAgents?: () => void;
   /** Absent while no playout system is on (#2302). */
@@ -150,6 +156,16 @@ export function ProductionSetupMenu({
             data-testid="setup-playout-settings"
           >
             <IconSliders /> Playout settings…
+          </button>
+        )}
+        {onDashboard && (
+          <button
+            role="menuitem"
+            onClick={pick(() => onDashboard(!dashboard))}
+            title="Pages of buttons to run the show from, beside the rundown"
+            data-testid="setup-dashboard"
+          >
+            <IconSliders /> {dashboard ? 'Turn off the dashboard' : 'Add a dashboard'}
           </button>
         )}
         <button role="menuitem" onClick={pick(onView)} data-testid="setup-view">

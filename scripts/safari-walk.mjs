@@ -71,22 +71,26 @@ await call('POST', `${S}/window/rect`, { x: 0, y: 0, width: 1366, height: 900 })
 await step('versions', () => js(() => [navigator.userAgent, navigator.language]));
 const boot = async () => { await go(`${base}/app#/home`); await find(test('home-page'), 40_000); };
 await step('home', boot);
-// What each figure leaves in a box that held 10 (#4944, #5230). An unclear one is refused.
-const TYPED = { '52,3': '52.3', '52.3': '52.3', '1,234': '10', '1,2.5': '10', '5,,3': '10', '1.234,5': '10' };
-const PASTED = { '39,4': '39.4', '1 234,5': '1234.5', '1,234': '10' };
+// What each figure leaves in a box that held 10 (#4944, #5230, #5233). An unclear one is refused.
+const TYPED = { '52,3': '52.3', '52.3': '52.3', '1,234': '10', '1,2.5': '10', '5,,3': '10', '1.234,5': '10', '1.2.3': '10', '5..3': '10', '1.2e.3': '10' };
+const PASTED = { '39,4': '39.4', '1 234,5': '1234.5', '1,234': '10', '1.2.3': '10' };
+// The same over a selected 52.3, which a Finnish Mac shows as 52,3 (#5232).
+const OVER = { typed: { ',5': '.5', '.5': '.5', '39,4': '39.4' }, pasted: { '39,4': '39.4', '39.4': '39.4' } };
 await step('a typed or pasted number', async () => {
   await js(() => { document.body.insertAdjacentHTML('beforeend', '<input id="walk-n" type="number" step="any" style="position:fixed;top:0;left:0;z-index:99999">'); });
-  const over = async (put, text) => {
-    await js(() => { const box = document.querySelector('#walk-n'); box.blur(); box.value = '10'; box.focus(); box.select(); });
+  const over = async (put, text, from = '10') => {
+    await js((from) => { const box = document.querySelector('#walk-n'); box.blur(); box.value = from; box.focus(); box.select(); }, from);
     await put('#walk-n', text);
     return js(() => document.querySelector('#walk-n').value);
   };
-  const kept = { typed: {}, pasted: {} };
+  const kept = { typed: {}, pasted: {}, over: { typed: {}, pasted: {} } };
   for (const text of Object.keys(TYPED)) kept.typed[text] = await over(type, text);
   for (const text of Object.keys(PASTED)) kept.pasted[text] = await over(paste, text);
+  for (const text of Object.keys(OVER.typed)) kept.over.typed[text] = await over(type, text, '52.3');
+  for (const text of Object.keys(OVER.pasted)) kept.over.pasted[text] = await over(paste, text, '52.3');
   await js(() => document.querySelector('#walk-n').remove());
   return kept;
-}, { typed: TYPED, pasted: PASTED });
+}, { typed: TYPED, pasted: PASTED, over: OVER });
 await step('the check of a new graphic finishes', () => js(async () => {
   const { CATALOG } = await window.__noacgImport('/src/templates/catalog.ts');
   const { benchTemplateRuntime } = await window.__noacgImport('/src/validation/runtimeBench.ts');
@@ -138,6 +142,23 @@ await step('a production with four graphics', async () => {
 });
 await step('take the first cue', async () => { await click('.pd-cue'); await click(test('verb-take')); await wait(2500); return js(() => document.querySelectorAll('.pd-cue.on-air, .pd-cue.up-here').length); }, 1);
 await step('reload keeps the production', async () => { await call('POST', `${S}/refresh`, {}); await find(test('cue-list')); await wait(1500); return js(() => document.querySelectorAll('.pd-cue').length); }, 4);
+for (const form of ['records', 'text', 'records', 'text']) await step(`the library moves to ${form} and is the same after a reload`, async () => {
+  const library = () => js(async () => {
+    const { loadAllShows } = await window.__noacgImport('/src/model/shows.ts');
+    const { loadAllGraphics } = await window.__noacgImport('/src/model/library.ts');
+    const { libraryStoredByRecord } = await window.__noacgImport('/src/model/durableStore.ts');
+    return { text: JSON.stringify([loadAllShows(), loadAllGraphics()]), byRecord: libraryStoredByRecord() };
+  });
+  await go(`${base}/app#/home`);
+  await call('POST', `${S}/refresh`, {});
+  await wait(1500);
+  const before = await library();
+  const moved = await js(async (wanted) => (await window.__noacgImport('/src/model/durableStore.ts')).moveLibrary(wanted), form);
+  await call('POST', `${S}/refresh`, {});
+  await wait(1500);
+  const after = await library();
+  return { moved, same: after.text === before.text && after.text.length > 1000, byRecord: after.byRecord };
+}, { moved: 'done', same: true, byRecord: form === 'records' });
 await step('editor', async () => { await go(`${base}/app?editor=foundation#/editor-foundation`); await find('.ef-shell'); return true; });
 for (const page of ['', 'tools.html', 'docs.html', 'templates.html', 'whats-new.html']) await step(`website ${page || 'front page'}`, async () => { await go(`${base}/${page}`); await wait(1500); return js(() => document.documentElement.scrollWidth <= innerWidth); }, true);
 
@@ -164,11 +185,19 @@ if (site) {
     await click(test('settings-nav-playout'));
     await find(test('settings-playout'));
   };
-  /** What "Test connection" comes to, and how long it took. */
+  /** What "Test connection" comes to. What the Bridge answers makes the panel above the button grow, and the
+   *  driver presses where the button stood a moment ago: it is pressed once it has stood still. */
   const asks = async () => {
+    await find(test('playout-test'));
+    const place = () => js((css) => { const { top } = document.querySelector(css).getBoundingClientRect(); return top; }, test('playout-test'));
+    for (let still = 0, last = await place(), tries = 0; still < 4 && tries < 40; tries += 1) {
+      await wait(200);
+      const now = await place();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
     await click(test('playout-test'));
-    await wait(1500);
-    return js((css) => document.querySelector(css)?.getAttribute('data-state'), test('playout-result'));
+    return call('GET', `${S}/element/${await find(test('playout-result'), 5000)}/attribute/data-state`);
   };
   await step('Safari keeps a secure page from the Bridge', async () => {
     await go(`${site}/tools.html`);

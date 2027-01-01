@@ -1,7 +1,7 @@
 {
   "note": "Advisor findings seen and accepted. Regenerate with `node scripts/supabase-advisors.mjs --update-baseline`. Each entry is accepted because of its lint CLASS - the reasons live in ACCEPTED_CLASSES in that script. Re-recording accepts everything currently reported, so read the diff before committing one.",
   "recordedAt": "2026-12-08",
-  "count": 309,
+  "count": 319,
   "entries": {
     "anon_security_definer_function_executable_public_audience_changes_p_slug text, p_since timestamp with time zone": {
       "name": "anon_security_definer_function_executable",
@@ -878,6 +878,11 @@
       "level": "WARN",
       "detail": "Function `public.is_team_member(p_team uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/is_team_member`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_library_form_p_result text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.library_form(p_result text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/library_form`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_pack_request_cancel_p_id uuid": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
@@ -1247,6 +1252,11 @@
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.funnel_events\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_library_form_results": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.library_form_results\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_moderators": {
       "name": "rls_enabled_no_policy",

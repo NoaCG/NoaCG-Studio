@@ -59,6 +59,8 @@ import { pinnedGraphicsOf, pinnedItemsOf } from '../model/profile';
 import { controllerCard } from './controllerCards';
 import liveCardCss from '../styles/live-card.css?raw';
 import { handOrderedMember } from '../model/handOrdered';
+import { askFirstMember } from '../model/askFirst';
+import { firstCue, onlyPressedMember } from '../model/onlyPressed';
 import { controllerPins, controllerReplaces } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
 import type { ExportAppearances } from '../control/exportAppearance';
@@ -186,7 +188,7 @@ export function activeEntryValues(graphic: SavedGraphic, library: GraphicDoc[]):
 }
 
 /** What each settled scene file loads with, by pool graphic id: the scene's first cue of the graphic
- *  (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
+ *  that is not only for a press (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
  *  the network is gone. The dialog measures place and size with these, so the bake fits the words. */
 export function settledLoads(from: Show, records: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
   const { baked } = withLookLogoBaked(from, records);
@@ -194,10 +196,11 @@ export function settledLoads(from: Show, records: GraphicDoc[], bound?: Resolved
   const cues = [...sceneCueMap(from).values()].flat();
   return new Map(
     from.graphics.filter((g) => names.has(g.name)).map((g) => {
-      const cue = cues.find((c) => c.sourceId === g.id);
+      const own = cues.filter((c) => c.sourceId === g.id);
+      const cue = firstCue(own) ?? undefined;
       // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
-      const own = cue && preparedCue(cue) ? cue.values : {};
-      return [g.id, { cue, values: baked(g.id, cue, { ...activeEntryValues(g, records), ...own, ...bound?.[g.name] }) }];
+      const said = cue && preparedCue(cue) ? cue.values : {};
+      return [g.id, { cue, values: baked(g.id, cue, { ...activeEntryValues(g, records), ...said, ...bound?.[g.name] }) }];
     }),
   );
 }
@@ -410,6 +413,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
+  const onlyPressedIn = new Set(scenes.flatMap((s) => s.onlyPressed ?? []));
   const settled = scenes.length > 0 ? settledLoads(from, loadGraphics(), opts?.bound) : undefined;
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
@@ -425,8 +429,9 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
       inProduction: true,
       appearance: opts?.appearances?.graphics[graphic.id],
       // An on-demand graphic (obs-scene-operations AC-8) is settled but starts off, so an outage
-      // fallback shows the scene's ready look and not every on-demand graphic.
-      settled: !sceneGraphics.has(graphic.name) ? false : sceneRoleOf(graphic) === 'on-demand' ? 'off' : true,
+      // fallback shows the scene's ready look and not every on-demand graphic. So does one whose cues
+      // go on air only when they are pressed.
+      settled: !sceneGraphics.has(graphic.name) ? false : sceneRoleOf(graphic) === 'on-demand' || onlyPressedIn.has(graphic.name) ? 'off' : true,
     });
     for (const [path, file] of Object.entries(sub.files)) {
       if (file.dir) continue;
@@ -459,7 +464,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
     const cues: EmittedCue[] = (show.cues ?? []).flatMap((cue) => {
       const graphicName = byPoolId.get(cue.sourceId);
       if (!graphicName || !preparedCue(cue)) return [];
-      return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', ...handOrderedMember(cue.handOrdered), appearance: opts?.appearances?.cues[cue.id] }];
+      return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', ...handOrderedMember(cue.handOrdered), ...onlyPressedMember(cue), ...askFirstMember(cue), appearance: opts?.appearances?.cues[cue.id] }];
     });
     // What a Take of each replaces on its layer, as on the production page (control/ografOutcome.ts
     // `layerPeers`): the page cannot work it out, since it does not know the OBS scenes.
@@ -582,16 +587,17 @@ function settledScenesMd(scenes: readonly ObsScene[], show: Show, templates: rea
   if (scenes.length === 0) return '';
   const fileOf = new Map(show.graphics.map((g, i) => [g.name, templates[i] ? `${slug(templates[i].name)}/${slug(templates[i].name)}.html` : '']));
   const onDemand = new Set(scenes.flatMap((s) => s.onDemand ?? []));
+  const onlyPressed = new Set(scenes.flatMap((s) => s.onlyPressed ?? []));
   const fileNote = (name: string) => {
     const file = fileOf.get(name);
-    return file ? `${file}${onDemand.has(name) ? ' (on demand: starts off)' : ''}` : '';
+    return file ? `${file}${onDemand.has(name) ? ' (on demand: starts off)' : onlyPressed.has(name) ? ' (only when pressed: starts off)' : ''}` : '';
   };
   const lines = scenes.map((scene) => `- ${scene.name}: ${scene.graphics.map(fileNote).filter(Boolean).join(', ') || '(no graphics)'}`);
   return (
     `**OBS scenes, settled.** These files are drawn at rest from load, with no entrance, no automatic\n` +
     `Out, and OBS showing or hiding them changes nothing. Put each scene's files in a hidden group in\n` +
-    `that OBS scene, and show the group when the network is gone. A file marked on demand starts off\n` +
-    `and comes on only when the control panel plays it:\n\n${lines.join('\n')}\n\n`
+    `that OBS scene, and show the group when the network is gone. A file that starts off comes on only\n` +
+    `when the control panel plays it:\n\n${lines.join('\n')}\n\n`
   );
 }
 

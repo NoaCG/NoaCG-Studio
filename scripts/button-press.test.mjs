@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { BUTTON_COLORS, MESSAGE_OUT, STILL_READING, buttonState, createButtonPresses, ownColor } = await import('../src/control/buttonPress.ts');
+const { BUTTON_COLORS, MESSAGE_OUT, STILL_READING, buttonState, createButtonPresses, heardOn, ownColor } = await import('../src/control/buttonPress.ts');
 const { createDockPresses, dockRow, REFUSED_SHOW_MS, UNCONFIRMED_MS } = await import('../src/control/dockPress.ts');
 const { createTakesOut } = await import('../src/control/takesOut.ts');
 const { createMarkerSender } = await import('../src/control/markerSender.ts');
@@ -720,6 +720,9 @@ test('case 14: a folder offers Out as long as any of it may be up, in the words 
     ['a file nobody claims', [{ ...clipOff, up: true, held: 'unsure' }, { ...cueUp, held: 'local' }], {}, ['out', 'up', 'On air?']],
     ['a Take with no answer', [cueOff, { ...cueOff, taking: 'unanswered' }], {}, ['out', 'sending', 'No reply']],
     ['not read yet', [cueOff, { ...clipOff, known: false, read: false }], {}, [null, 'checking', 'Checking']],
+    // A cue outside the folder's order is up as well: counted by the row, never by the folder's own button.
+    ['one of two, beside a cue that only a press takes', [cueUp, cueOff], { air: { mode: 'together', total: 3, holds: 3, onAir: ['A', 'P'], extra: 1 } }, ['out', 'air', '1 of 2 on air']],
+    ['only that cue is up', [cueOff, cueOff], { air: { mode: 'together', total: 3, holds: 3, onAir: ['P'], extra: 1 } }, ['take', 'off', 'Off air']],
     ['a light is owed', [cueOff, lightOf({ owed: true })], { owed: true }, ['out', 'owed', 'Out owed']],
     ['owed by the light itself, not by the folder', [cueOff, lightOf({ owed: true })], {}, ['take', 'off', 'Off air']],
     ['its Out messages are going', [lightOf()], { outs: true }, [null, 'sending', 'Sending']],
@@ -783,6 +786,20 @@ test('a press on a folder sends one folder Take or Out, holds its cues, and a do
   await click();
   assert.equal(notes.at(-1), 'This folder was removed.');
   assert.equal(sent.length, 2);
+});
+
+test('a button of a kind that a newer version made is grey, says to reload, and sends nothing', async () => {
+  const newer = { kind: 'newer', cueId: 'g1', name: 'This button', target: null, refused: null };
+  assert.deepEqual(buttonState(newer), { offer: null, look: 'gone', word: 'Reload the page to use this button', refused: null, own: false });
+  assert.equal(heardOn(newer), null);
+  const notes = [];
+  const dock = createDockPresses({ now: () => 0, setTimeout: () => 0, clearTimeout: () => {} });
+  const presses = createButtonPresses({ now: () => 5000, facts: () => newer, dock, ask: () => assert.fail('asked'), send: () => assert.fail('sent'), note: (text) => notes.push(text) });
+  presses.drew([['g1', null]]);
+  presses.down('b', 'g1', 5000);
+  presses.up('b');
+  await tick();
+  assert.deepEqual(notes, ['Reload the page to use this button.']);
 });
 
 // ── A random walk ───────────────────────────────────────────────────────────────────────────────

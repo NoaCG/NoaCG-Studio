@@ -60,9 +60,9 @@ const domain = () => E2E_EMAIL.slice(E2E_EMAIL.indexOf('@'));
 /** The scene's own extra accounts, on the suite's throwaway domain (`@noacg.local` on the local stack). */
 const memberEmail = (i: number) => `e2e-five-${i}${domain()}`;
 
-/** The service client for the scene's own accounts: local stack only. */
-function admin() {
-  if (!isLocalStack()) throw new Error('the five-person scene mints accounts: only against a local stack');
+/** The service client: local stack only. */
+export function admin() {
+  if (!isLocalStack()) throw new Error('the service client is for a local stack only');
   return createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
 }
 

@@ -1,0 +1,14 @@
+.score { position: absolute; left: 120px; top: 64px; width: 1680px; display: flex; opacity: 0; }
+.score[data-place="top middle"] { justify-content: center; }
+.score[data-place="top right"] { justify-content: flex-end; }
+.score-box { display: flex; align-items: stretch; min-height: S(84); }
+.score-side { display: flex; align-items: center; padding: S(11) S(32) S(9); background: var(--panel-bg); color: var(--text-color); }
+.score-side.is-empty { display: none; }
+.score-mask { max-width: 520px; }
+.score-who { font-size: T(42); font-weight: 600; line-height: 1.12; letter-spacing: -0.01em; }
+.score-numbers { display: flex; align-items: center; background: var(--accent); color: var(--on-accent, var(--panel-bg)); }
+.score-numbers > i { width: S(3); height: 46%; background: currentColor; opacity: 0.35; }
+.score-number { min-width: 1.75em; padding: 0.05em 0.3em 0; text-align: center; font-family: var(--font-numeric); font-size: T(58); font-weight: 700; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.score.is-bare .score-one { padding-left: 0; }
+.score.is-bare .score-two { padding-right: 0; }
+.score.is-bare .score-numbers > i { opacity: 1; }

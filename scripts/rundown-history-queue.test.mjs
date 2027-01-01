@@ -102,7 +102,7 @@ function harness() {
     return { settled: true, change: { before: at(base), after: at(name) } };
   }; };
   /** A goal of this page: the score is written into cue a outside the history's edits. */
-  const goal = (score, id = 'a') => hook.cuePress(id, { score }, () => {
+  const goal = (score, id = 'a') => hook.cuePress([{ cueId: id, values: { score } }], () => {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, score } } : c) }]);
     return shows;
   });
@@ -539,7 +539,7 @@ test('a goal that was not stored changes no step (#4592)', async () => {
   h.goal('0');
   assert.equal(await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue'), true);
   await h.hook.settle();
-  h.hook.cuePress('a', { score: '1' }, () => h.shows());
+  h.hook.cuePress([{ cueId: 'a', values: { score: '1' } }], () => h.shows());
   h.dataChanged();
   assert.equal(await h.hook.restore('undo'), true); assert.equal(held(h), 'A 0');
   assert.equal(told(h), 0);
@@ -659,4 +659,22 @@ test('an ordinary Undo still takes an edit asked for before it, however late tha
   await finish(h);
   assert.equal(h.cue('b').label, 'Older');
   assert.ok(!h.notes.some(note => note?.includes('edited meanwhile')));
+});
+
+test('a row chosen for two cues is one press: no step, and an older step undoes what it did and not the row', async () => {
+  const h = harness();
+  h.goal('0'); h.goal('0', 'b');
+  assert.equal(await h.hook.write(h.setLabel('b', 'Edited'), 'Edit cue'), true);
+  await h.hook.settle();
+  let writes = 0;
+  h.hook.cuePress([{ cueId: 'a', values: { score: '40' } }, { cueId: 'b', values: { score: '40' } }], () => {
+    writes += 1;
+    h.elsewhere((show) => { for (const cue of show.cues) if (cue.id !== 'c') cue.values = { ...cue.values, score: '40' }; return show; });
+    return h.shows();
+  }, true);
+  h.dataChanged();
+  assert.deepEqual([writes, told(h), h.pressedInto.length], [1, 0, 2], 'both cues are told, once each');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.deepEqual([h.cue('b').label, h.cue('b').values.score, h.cue('a').values.score], ['B', '40', '40']);
+  assert.equal(await h.hook.restore('undo'), false, 'the row is no step');
 });

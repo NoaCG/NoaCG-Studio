@@ -20,8 +20,10 @@ import { isServerCue } from '../model/controlCue.ts';
 /** A held folder row, as the render sees it. */
 interface HeldFolder {
   name: string;
-  /** Any of it on air, or its Take still being sent. */
+  /** Any of its order on air, or its Take still being sent: a press takes it off. */
   up: boolean;
+  /** Only a cue outside its order is up (model/onlyPressed.ts): Take still takes the folder, and Out goes. */
+  extraUp?: boolean;
   /** A One-by-one folder's step has been taken in this page (its step memory is a cue id). */
   stepped: boolean;
   /** It still owes On Out messages (control/folderPlayout.ts `owesOut`): its Out sends them. */
@@ -203,7 +205,7 @@ export function verbView(input: VerbInputs): VerbView {
     next: selectedLayerLive && nextMoves,
     // A folder that still owes On Out messages has an Out to send with nothing up (issue #3628), as
     // its pinned chip has (control/pinChips.ts `outReady`).
-    out: folder ? folderUp || heldStarted || folder.owesOut || !!folder.mayBeUp : selectedLayerLive || !!input.selectedOwesOut || !!input.selectedMayBeUp,
+    out: folder ? folderUp || !!folder.extraUp || heldStarted || folder.owesOut || !!folder.mayBeUp : selectedLayerLive || !!input.selectedOwesOut || !!input.selectedMayBeUp,
     pause: selectedClipUp,
     resume: selectedClipUp,
   };

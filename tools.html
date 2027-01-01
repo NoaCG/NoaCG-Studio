@@ -167,8 +167,8 @@
             another computer, press <strong>Enter its address</strong>, enter its IP address and press <strong>Connect</strong>. NoaCG Bridge remembers the server and its
             channels, so the next browser you pair opens with the same setup.</li>
           <li>To put a production on air, open its <strong>Playout</strong> panel. For CasparCG or
-            vMix, switch on <strong>CasparCG via Bridge</strong> or <strong>vMix via
-            Bridge</strong> and press <strong>Publish</strong>. If it is already published, press
+            vMix, switch on <strong>CasparCG</strong> or <strong>vMix</strong>
+            under NoaCG Bridge and press <strong>Publish</strong>. If it is already published, press
             <strong>Load</strong>. For OBS, publish it, then press <strong>Put on air</strong>.</li>
         </ol>
         <p class="dl-note">
@@ -187,7 +187,7 @@
         <!-- WHICH BROWSER. `id="browsers"` is an address: the pairing page and Playout settings
              link here when a browser keeps asking. Each row says what that browser does with
              the one permission the hosted studio needs, because that is the whole difference.
-             Safari is not measured (docs/BRIDGE.md section 1b), so its row says so. -->
+             Safari has none and goes through a small window (docs/BRIDGE.md section 1e). -->
         <details class="dl-fold" id="browsers">
           <summary>Which browser</summary>
         <table class="dl-browsers" data-testid="bridge-browsers">
@@ -208,11 +208,10 @@
               </td>
             </tr>
             <tr>
-              <th scope="row"><span class="dl-pill dl-pill--no">Not supported</span></th>
+              <th scope="row"><span class="dl-pill">Supported</span></th>
               <td>
-                <strong>Safari.</strong> As far as we know, it does not let a web page reach a
-                program on the same computer, and has no setting to allow it. Use another
-                browser, or <code>noacg caspar play</code> from a terminal.
+                <strong>Safari.</strong> Pairing opens a small window from NoaCG Bridge. Leave it
+                open; you can minimize it. If Safari blocks it, allow pop-ups for this site.
               </td>
             </tr>
           </tbody>

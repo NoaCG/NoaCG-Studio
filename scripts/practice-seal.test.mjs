@@ -330,6 +330,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/components/home/signInBringNote.ts': ACCOUNT,
     'src/components/home/useAutoPublish.ts': PUBLISHED,
     'src/components/home/useGraphicsOnAir.ts': 'a channel named by pageName',
+    'src/components/home/useProductionOpen.ts': 'a lock that keeps the library in its form while a production is open, in practice too',
     'src/components/home/useSignInBring.ts': ACCOUNT,
     'src/components/home/useSignInCarry.ts': ACCOUNT,
     'src/control/audioJobs.ts': FILES,
@@ -343,7 +344,6 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/accountScope.ts': ACCOUNT,
     'src/model/brand.ts': ACCOUNT,
     'src/model/closingSaves.ts': 'library edits a closing page may not have stored, the same in practice as the library',
-    'src/model/dashboardTrial.ts': 'whether this tab was opened with the dashboard',
     'src/model/dashboardView.ts': LOOKS,
     'src/model/docKind.ts': ACCOUNT,
     'src/model/durableStore.ts': ACCOUNT,
@@ -355,6 +355,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/practicePage.ts': 'the module that chooses',
     'src/model/prefs.ts': LOOKS,
     'src/model/project.ts': ACCOUNT,
+    'src/model/shyCues.ts': LOOKS,
     'src/model/storageHealth.ts': ACCOUNT,
   }, 'This module keeps something in the browser that an ordinary page would find.');
 });

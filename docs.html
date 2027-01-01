@@ -146,7 +146,7 @@
           <ul>
             <li><strong>OBS and vMix</strong> show a graphic as a
               <a href="#browser-source">browser source</a>.</li>
-            <li><strong>CasparCG</strong>: the playout dashboard loads it there through
+            <li><strong>CasparCG</strong>: the production page loads it there through
               <a href="/tools#bridge">NoaCG Bridge</a>. The same program also connects to vMix and
               OBS.</li>
           </ul>
@@ -229,7 +229,7 @@
               <strong>Update</strong> to send it. Until you do, the panel says
               <em>"1 change not on air yet"</em> (before you publish, <em>"not on PROGRAM yet"</em>).
               <strong>Out</strong> takes the graphic off. For OBS, vMix or CasparCG, see
-              <a href="#dashboard">the playout dashboard</a>.
+              <a href="#dashboard">the production page</a>.
             </p>
           </section>
 
@@ -1250,7 +1250,7 @@ Storm warning issued</code></pre>
           <h2>OBS, vMix &amp; any browser source</h2>
           <p>
             A published production has <strong>one output URL</strong>. It shows the whole show on
-            a transparent background, and the <a href="#dashboard">playout dashboard</a> drives it
+            a transparent background, and the <a href="#dashboard">production page</a> drives it
             live. Any source that can load a web page can show it.
           </p>
           <ul>
@@ -1395,7 +1395,7 @@ Storm warning issued</code></pre>
             <li>Pair the browser from the page Bridge opens.</li>
             <li>In <strong>Settings &rarr; Playout</strong>, choose the overlay channel for the
               graphics and, for clips, the media folder.</li>
-            <li>In the production's Playout panel, switch on <strong>vMix via Bridge</strong> and
+            <li>In the production's Playout panel, switch on <strong>vMix</strong> under NoaCG Bridge and
               press <strong>Load</strong>. <strong>Unload</strong> takes it off again.</li>
             <li>Add clips, stills and audio with <strong>From vMix&hellip;</strong>. They play in
               the <strong>NoaCG Clips</strong> and <strong>NoaCG Audio</strong> inputs. Cut to
@@ -1419,6 +1419,22 @@ Storm warning issued</code></pre>
             Take graphics in and out from NoaCG, so they animate. Taking the input off its
             overlay in vMix removes every graphic at once, with no exit animation: keep that for
             emergencies.
+          </p>
+
+          <h3 id="mimolive">mimoLive</h3>
+          <ol>
+            <li>Press <strong>+</strong> above the sources and add a
+              <strong>Web Browser Capture</strong>.</li>
+            <li>Paste the production's output URL.</li>
+            <li>Press <strong>Show Web Browser</strong> and make that window large enough for the
+              whole picture.</li>
+            <li>Show the source in a <strong>Placer</strong> layer above your video, and leave it
+              up. Take graphics in and out from NoaCG.</li>
+          </ol>
+          <p>
+            We tried an exported graphic in mimoLive 6.19 on a Mac: the background was see-through
+            and the motion smooth. We have not yet tried the output URL, sound, or a graphic over
+            live video there, so check yours before the show.
           </p>
 
           <h3 id="browser-troubleshooting">When it does not work</h3>
@@ -1527,7 +1543,7 @@ Storm warning issued</code></pre>
           </p>
           <p>
             To put a production on its layer, open its <strong>Playout</strong> panel and switch on
-            <strong>CasparCG via Bridge</strong>. The first Publish then loads the output, and
+            <strong>CasparCG</strong> under NoaCG Bridge. The first Publish then loads the output, and
             <strong>Load</strong> and <strong>Unload</strong> do it by hand. Load sends the one
             command above. Pairing and connecting never touch a layer. After that, every cue reaches the page CasparCG is showing through the production itself,
             and the Bridge sends nothing more.
@@ -1540,8 +1556,8 @@ Storm warning issued</code></pre>
             <li>On the hosted studio, the browser asks once whether the site may reach your local
               network. Firefox words it &ldquo;access other apps and services on this
               device&rdquo;. The pairing page tells you before you click.</li>
-            <li>Chrome and Edge are recommended, and Firefox works. Safari refuses to let a page
-              reach a local program at all, and has no setting that allows it.</li>
+            <li>Chrome and Edge are recommended, and Firefox works. Safari works through a small
+              window that pairing opens. Leave that window open; you can minimize it.</li>
             <li>A browser set to forget site permissions, which is common on shared school
               computers, asks again every day or every tab. The
               <a href="/tools#browsers">browser notes on the Products page</a> name the policy
@@ -1624,8 +1640,8 @@ Storm warning issued</code></pre>
             </p>
             <p>The 2.3.2 install answered the same listing and one template round.</p>
             <p>
-              <strong>Not yet verified:</strong> the pairing prompt on the hosted studio, a Linux
-              server, and Safari. If it misbehaves on yours, the manual command above is the same
+              <strong>Not yet verified:</strong> the pairing prompt on the hosted studio, and a
+              Linux server. If it misbehaves on yours, the manual command above is the same
               live link, and we would like to hear about it.
             </p>
           </div>
@@ -1720,7 +1736,7 @@ CG 1-20 STOP</code></pre>
 
         <!-- ═══════════════════════ DASHBOARD ═══════════════════════ -->
         <section id="dashboard">
-          <h2>The playout dashboard</h2>
+          <h2>The production page</h2>
           <p>
             A <strong>production</strong> is one show: its graphics, a rundown of cues you prepare
             in advance, and one output URL that stays the same. Each graphic is its own layer, so a
@@ -1793,6 +1809,38 @@ CG 1-20 STOP</code></pre>
               sponsor card. There is one picture layer per production, so a new still replaces
               the last one.</span></li>
           </ul>
+
+          <h3 id="production-dashboard">Buttons instead of a list</h3>
+          <p>
+            A <strong>dashboard</strong> is pages of buttons beside the rundown, for a show that does
+            not run in order. A button takes a cue or a folder on air, and the next press takes it off.
+            A button for lights or another device sends its cue.
+          </p>
+          <ol>
+            <li>Open <strong>Setup</strong> and press <strong>Add a dashboard</strong>. Everybody who
+              works on the production gets it. The page still opens on the rundown.</li>
+            <li>Press <strong>Dashboard</strong> at the top of the page, then
+              <strong>Fill from the rundown</strong>.</li>
+            <li>Press <strong>Arrange</strong> to add, move, colour and group the buttons. Nothing is
+              sent while it is on. Press <strong>Done</strong> to use them.</li>
+          </ol>
+          <p>
+            A red button is on air. To make a button for lights or another device, first add its cue
+            to the rundown, for example an <a href="#osc">OSC cue</a>. Then press the cue's name in
+            Arrange.
+          </p>
+          <p>
+            A score, a choice and a graphic's own actions are buttons too. <strong>Fill from the
+            rundown</strong> adds them. In Arrange they are under <strong>Quick buttons</strong>, each
+            under its graphic. Plus and minus also count while the graphic is off air: the button says
+            <em>Off air</em>, and the next take shows the new figure. That needs one cue of the graphic
+            in the rundown. If two graphics show the same score, connect both to the same value
+            in <a href="#data">Data</a>, or each keeps its own.
+          </p>
+          <p>
+            <strong>Turn off the dashboard</strong> in Setup takes it away for everybody. It keeps the
+            pages and changes nothing on air. The dashboard needs a window at least 901 pixels wide.
+          </p>
         </section>
 
         <section id="companion">
@@ -1954,7 +2002,7 @@ CG 1-20 STOP</code></pre>
           <p>
             None of these links runs the show. To run one together, move the production into a
             team; each member then opens it on the production page, signed in as themselves.
-            <a href="#dashboard">The playout dashboard</a> and
+            <a href="#dashboard">The production page</a> and
             <a href="#audience">audience join pages</a> cover what each link does. In a production that is not in a team, only the account that made it can edit its
             rundown or republish it.
           </p>

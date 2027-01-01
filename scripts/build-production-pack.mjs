@@ -29,6 +29,8 @@
 //                                   public/packs/home-ground/;
 //   packs/boundary               -> the cricket set that NoaCG Creator offers, and its sheet in
 //                                   public/packs/boundary/;
+//   packs/basics                 -> one file a graphic in public/packs/basics/, behind the tiles of the
+//                                   production page's + Add (docs/work-specs/basics/spec.md);
 //   packs/community/<slug>       -> public/packs/community/<slug>.noacgpack.json plus its
 //                                   preview image, and public/packs/community/index.json - the
 //                                   seeded Community packs shelf the template wizard lists
@@ -190,6 +192,16 @@ function buildOne(packDir, outDir, manifest) {
     for (const f of failures) console.error(`  · ${f}`);
     process.exit(1);
   }
+  if ((manifest ?? readManifest(packDir)).each) {
+    // One file a graphic, for a page that fetches them one at a time (src/packs/basicsFiles.ts).
+    const into = join(outDir, slug);
+    rmSync(into, { recursive: true, force: true });
+    mkdirSync(into, { recursive: true });
+    const slugs = (manifest ?? readManifest(packDir)).graphics.map((g) => g.slug);
+    pack.graphics.forEach((g, i) => writeFileSync(join(into, `${slugs[i]}.noacgpack.json`), JSON.stringify({ ...pack, name: g.name, graphics: [g] }) + '\n'));
+    console.log(`build-production-pack: wrote ${pack.graphics.length} graphics, one file each -> public/packs/${slug}/`);
+    return { slug, pack };
+  }
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, `${slug}.noacgpack.json`), JSON.stringify(pack, null, 2) + '\n');
   // The files a reader downloads beside the pack (instructions, starter files), as written.
@@ -274,5 +286,6 @@ if (process.argv[2]) {
   buildOne(join(repo, 'packs', 'boundary'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ground'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'full-court'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'basics'), join(repo, 'public', 'packs'));
   buildCommunityShelf();
 }

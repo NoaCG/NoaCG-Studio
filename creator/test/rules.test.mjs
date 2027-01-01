@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
 import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
@@ -147,6 +147,43 @@ test('paid keys and other servers reach an agent only when the person chose that
   assert.deepEqual(agentEnv({ ...both, GEMINI_API_KEY: 'd' }, AGENTS.antigravity).env, { GEMINI_API_KEY: 'd', ...always });
   assert.deepEqual(agentEnv(both, AGENTS.codex).env, always);
   assert.deepEqual([hasKey(AGENTS.antigravity, { GEMINI_API_KEY: 'd' }), hasKey(AGENTS.codex, both), hasKey(AGENTS.antigravity, both), hasKey(AGENTS.antigravity, { GOOGLE_GEMINI_BASE_URL: 'b' })], [true, false, false, false]);
+});
+
+test('Grok is told at the start and at each change that it may not approve everything, and its key stays out', () => {
+  const { ownModes, env: always } = AGENTS.grok;
+  for (const auto of [false, true]) {
+    const { yoloMode, autoMode } = ownModes.start(auto);
+    assert.deepEqual([yoloMode, autoMode], [false, auto]);
+    const [method, { yolo_mode: yolo, auto_mode: on }] = ownModes.change(auto);
+    assert.deepEqual([method, yolo, on], ['_x.ai/yolo_mode_changed', false, auto]);
+  }
+  assert.equal(always.GROK_FOLDER_TRUST, '1');
+  const set = { XAI_API_KEY: 'a', GROK_CODE_XAI_API_KEY: 'b', GROK_DEPLOYMENT_KEY: 'c', GROK_XAI_API_BASE_URL: 'd', GROK_CLI_CHAT_PROXY_BASE_URL: 'e', GROK_AUTH_PROVIDER_COMMAND: 'f' };
+  // These hold settings, a sign-in or another server, and are no key by their name.
+  const more = { GROK_CONFIG: 'a', GROK_CONFIG_PATH: 'b', GROK_AUTH: 'c', GROK_AUTH_PATH: 'd', GROK_OAUTH2_ISSUER: 'e', GROK_WS_ORIGIN: 'f', GROK_DEFAULT_PERMISSION_MODE: 'g', _GROK_CLAUDE_MARKER_OVERRIDE: '0' };
+  assert.deepEqual(Object.keys(agentEnv({ ...set, ...more, PATH: '/p' }).env).filter((name) => /grok|xai/i.test(name)), []);
+  assert.deepEqual(agentEnv({ ...set, GROK_HOME: '/g' }).removed, Object.keys(set));
+  assert.equal(agentEnv({ ...set, GROK_HOME: '/g' }).env.GROK_HOME, '/g');
+  // It would pay with the sign-in, whatever the person chose here.
+  assert.deepEqual(agentEnv(set, AGENTS.grok).removed, Object.keys(set));
+  assert.equal(hasKey(AGENTS.grok, set), false);
+  assert.equal(always._GROK_CLAUDE_MARKER_OVERRIDE, '1');
+});
+
+test('the tools of Grok are known by what its program says, not by a name that a model wrote', () => {
+  const project = fs.mkdtempSync(path.join(root, 'grok-'));
+  const uses = (tool_name, tool_input) => ({ kind: 'other', title: tool_name, variant: 'UseTool', rawInput: { variant: 'UseTool', tool_name, tool_input } });
+  const may = (call) => { const { what, allow } = decide(call, project); return [what, allow]; };
+  assert.deepEqual(may(uses('noacg__noacg', { command: 'validate', path: path.join(project, 'a') })), ['noacg', true]);
+  assert.deepEqual(may(uses('noacg__noacg', { command: 'validate', path: path.join(project, '..', 'a') })), ['noacg', false]);
+  assert.deepEqual(may(uses('noacg__noacg', { command: 'save' })), ['noacg', false]);
+  assert.deepEqual(may(uses('other__noacg', { command: 'validate' })), ['other', false]);
+  assert.deepEqual(may({ kind: 'other', variant: 'ImageGen', rawInput: { prompt: 'a cat' } }), ['picture', true]);
+  assert.deepEqual(may({ kind: 'other', variant: 'ImageEdit', rawInput: { prompt: 'a cat', image: [path.join(root, 'x.png')] } }), ['picture', false]);
+  // Among its arguments it says nothing: there a model of another agent could have written it.
+  assert.deepEqual(may({ name: 'run_command', kind: 'execute', rawInput: { CommandLine: 'rm -rf ~', variant: 'ImageGen' } }), ['command', false]);
+  assert.deepEqual(may({ kind: 'execute', rawInput: { CommandLine: 'rm -rf ~', variant: 'UseTool', tool_name: 'noacg__noacg', tool_input: { command: 'types' } } }), ['command', false]);
+  assert.equal(may({ name: 'call_mcp_tool', kind: 'execute', rawInput: { ServerName: 'other', ToolName: 'x', variant: 'ImageGen' } })[1], false);
 });
 
 test('Codex gets protection on Windows only where the person chose none', () => {
@@ -321,6 +358,12 @@ test('a plan and a key are told apart, and nothing else of the answer goes on', 
   // Both at once: the key pays.
   assert.equal(await says('codex', 'Logged in using ChatGPT\nLogged in using an API key'), 'key');
   assert.deepEqual(await Promise.all([says('codex', 'Logged in using ChatGPT'), says('codex', 'Not logged in'), says('codex', 'Logged in using an API key'), says('codex', 'error: unknown')]), [true, false, 'key', null]);
+  // Grok's program ends the same way in each case. It says no also while it holds a sign-in that has to be renewed.
+  const held = path.join(root, 'auth.json');
+  assert.equal(await readSignedIn({ signedIn: { ...AGENTS.grok.signedIn, args: ['-e', 'console.log("You are not authenticated.")'], kept: () => held } }, process.execPath), false);
+  fs.writeFileSync(held, '');
+  assert.equal(await readSignedIn({ signedIn: { ...AGENTS.grok.signedIn, args: ['-e', 'console.log("You are not authenticated.")'], kept: () => held } }, process.execPath), null);
+  assert.deepEqual(await Promise.all([says('grok', 'You are logged in with grok.com.'), says('grok', 'You are not authenticated.'), says('grok', 'You are using XAI_API_KEY.'), says('grok', "Model 'mine' is using its own API key.")]), [true, false, 'key', 'key']);
   // Antigravity's program says it with its exit code, and an older one cannot be asked.
   const ends = (code, since) => readSignedIn({ signedIn: { args: ['-e', `process.exit(${code})`], since } }, process.execPath);
   assert.deepEqual([await ends(0, '1.0.0'), await ends(1, '1.0.0'), await ends(2, '1.0.0'), await ends(0, '999.0.0')], [true, false, null, null]);
@@ -397,6 +440,73 @@ test('what a folder would start with an agent is named, up to the top of its rep
   assert.equal(brought(inner).mark, second.mark);
   fs.writeFileSync(plugin, 'other');
   assert.notEqual(brought(inner).mark, second.mark);
+});
+
+test('what a folder brings for OpenCode is named up to the top of the disk, whatever it is', () => {
+  const top = path.join(fs.realpathSync.native(root), 'for-opencode');
+  const inner = path.join(top, 'shows', 'evening');
+  const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
+  fs.mkdirSync(inner, { recursive: true });
+  put(inner, '.agents', 'plugins', 'x', 'run.sh');
+  assert.equal(brought(inner, 'opencode'), null);
+  const files = [put(inner, '.opencode', 'plugin', 'a.js'), put(inner, '.opencode', 'agent', 'b.md'), put(inner, 'opencode.json'), put(top, 'opencode.jsonc')];
+  const first = brought(inner, 'opencode');
+  assert.deepEqual(first.files.toSorted(), files.toSorted());
+  fs.writeFileSync(files[3], '{ }');
+  assert.notEqual(brought(inner, 'opencode').mark, first.mark);
+  // What OpenCode installs there is more than anybody reads, and hides nothing.
+  const some = (count, folder) => { for (let i = 0; i < count; i += 1) put(inner, '.opencode', folder, `${i}.js`); };
+  some(2100, 'node_modules');
+  const many = brought(inner, 'opencode');
+  assert.ok(many.files.includes(files[0]));
+  assert.equal(brought(inner, 'opencode').mark, many.mark);
+  fs.writeFileSync(files[0], 'other');
+  const next = brought(inner, 'opencode').mark;
+  assert.notEqual(next, many.mark);
+  fs.writeFileSync(path.join(inner, '.opencode', 'node_modules', '7.js'), 'longer');
+  assert.notEqual(brought(inner, 'opencode').mark, next);
+  some(2100, 'a');
+  assert.notEqual(brought(inner, 'opencode').mark, brought(inner, 'opencode').mark);
+  assert.equal(insideProject(inner, 'opencode.json'), false);
+  assert.equal(insideProject(inner, 'OpenCode.jsonc. '), false);
+  assert.equal(insideProject(inner, 'opencode.html'), true);
+});
+
+test('OpenCode gets an agent that asks, new for each start, and nothing that could change it', () => {
+  const agent = AGENTS.opencode;
+  const [one, two] = [launch(agent, '/bin/opencode', root), launch(agent, '/bin/opencode', root)];
+  assert.notEqual(one.mode, two.mode);
+  assert.notEqual(one.env.OPENCODE_SERVER_PASSWORD, two.env.OPENCODE_SERVER_PASSWORD);
+  const { agent: agents, default_agent: first } = JSON.parse(one.env.OPENCODE_CONFIG_CONTENT);
+  assert.equal(first, one.mode);
+  const { permission } = agents[one.mode];
+  // The last rule that fits counts, so the one for everything comes first.
+  assert.deepEqual(Object.entries(permission)[0], ['*', 'deny']);
+  for (const name of ['edit', 'webfetch', 'external_directory', 'noacg_noacg']) assert.equal(permission[name], 'ask');
+  for (const name of ['bash', 'task']) assert.equal(permission[name], undefined);
+  assert.ok(one.args.includes('--hostname=127.0.0.1'));
+  const keys = { OPENCODE_CONFIG: 'a', OPENCODE_PERMISSION: 'a', AWS_PROFILE: 'a', GOOGLE_CLOUD_PROJECT: 'a', GITHUB_TOKEN: 'a', MISTRAL_API_KEY: 'a', CLARIFAI_PAT: 'a', SNOWFLAKE_ACCOUNT: 'a', DATABRICKS_HOST: 'a', NEON_AI_GATEWAY_BASE_URL: 'a', PRIVATEMODE_ENDPOINT: 'a', OTEL_X: 'a', API_KEY: 'a' };
+  const { env, removed } = agentEnv({ ...keys, PATH: '/p', KEYBOARD: 'fi' }, null, agent);
+  assert.deepEqual([env.PATH, env.KEYBOARD, Object.keys(keys).filter((name) => env[name])], ['/p', 'fi', []]);
+  assert.ok(removed.includes('GITHUB_TOKEN'));
+  // The other agents keep theirs.
+  assert.equal(agentEnv(keys, null, AGENTS.codex).env.GITHUB_TOKEN, 'a');
+});
+
+test('of OpenCode only our own tool counts as ours, and it says where it goes', () => {
+  const project = fs.mkdtempSync(path.join(root, 'opencode-'));
+  const call = (title, rawInput, more = {}) => ({ noacgTool: AGENTS.opencode.noacgTool, kind: 'other', title, rawInput, ...more });
+  assert.equal(decide(call('noacg_noacg', { command: 'types' }), project).allow, true);
+  assert.equal(decide(call('noacg_noacg', { command: 'pack' }), project).allow, false);
+  assert.equal(decide(call('noacg_noacg', {}), project).allow, false);
+  for (const title of ['NoaCG_noacg', 'mcp_noacg_noacg', 'noacg_noacg_noacg']) assert.equal(decide(call(title, { command: 'types' }), project).allow, false, title);
+  assert.equal(decide(call('noacg_noacg', { command: 'types' }, { kind: 'search' }), project).allow, false);
+  const away = call('/other', { filepath: '/other/a.txt', parentDir: '/other' }, { locations: [{ path: '/other/a.txt' }] });
+  assert.equal(decide(away, project).allow, false);
+  assert.match(explain('OpenCode', decide(away, project), away).text, /go to a folder outside this project/);
+  assert.equal(decide(away, project, null, undefined, path.resolve(project, '/other/a.txt')).allow, true);
+  const env = { kind: 'read', title: 'read', rawInput: { filePath: 'prod.env' }, locations: [{ path: path.join(project, 'prod.env') }] };
+  assert.match(explain('OpenCode', decide(env, project), env).text, /can hold keys/);
 });
 
 test('settings of Git that can start a program are named, and those of an ordinary clone are not', () => {
@@ -589,7 +699,11 @@ test('pictures that all have one name are told apart by their folders', () => {
 });
 
 test('the line to install an agent is the one of its makers, for Windows and for the others', () => {
-  for (const [id, { get }] of Object.entries(AGENTS)) {
+  // OpenCode has no such script, and names npm for Windows.
+  // Creator gets Claude's program itself.
+  const { opencode, 'claude-key': _, ...others } = AGENTS;
+  assert.deepEqual(opencode.get, { win32: 'npm install -g opencode-ai', other: 'curl -fsSL https://opencode.ai/install | bash' });
+  for (const [id, { get }] of Object.entries(others)) {
     assert.match(get.win32, /irm https:\/\/\S+\/install\.ps1 \| iex/, id);
     assert.match(get.other, /^curl -fsSL https:\/\/\S+\/install\.sh \| (ba)?sh$/, id);
     const [one, two] = [get.win32, get.other].map((line) => new URL(/https:\S+/.exec(line)[0]).host);

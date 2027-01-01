@@ -38,6 +38,7 @@ function rig(over = {}) {
     typing: () => false,
     offer: { list: () => ({ graphics: page.liveCue.Name ? [{ graphic: 'Name', pinned: false, live: page.liveCue.Name, cue: 'x', caps: [goal, pick, barred] }] : [] }), act: ok('act') },
     allOutKeeps: new Set(),
+    endAsks: () => { page.askedAt = calls.length; },
     aired: {},
     typedAired: () => false, boundNow: () => ({}), unread: () => [],
     fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
@@ -94,7 +95,14 @@ test('AC-4: every server and device cue is refused by name, and a published prod
 
 test('AC-4: All out takes off each graphic that is up, leaves the scene graphics, and calls nothing else', async () => {
   const { page, press, calls } = rig();
+  page.liveCue = { Name: 'c1' };
+  await press('take', 'c2', { rev: cueRevision(ben) });
+  assert.equal(page.askedAt, undefined);
+  page.liveCue = {};
+  calls.length = 0;
+  // A Take that the user holds, or has not said yes to, ends with it, also when nothing is up.
   assert.equal((await press('all-out')).note, 'No graphic was up.');
+  assert.equal(page.askedAt, 0);
   page.liveCue = { Name: 'c1', Score: 'c9', Bug: 'c8', Gone: null };
   page.allOutKeeps = new Set(['Bug']);
   assert.equal((await press('all-out')).outcome, 'ran');

@@ -262,6 +262,91 @@ test('clicks', async ({ page }) => {
     await expect(page.getByTestId('home-page')).toBeVisible();
   }
   rows.push(report('Home card', home));
+
+  // A production opened from its card on Home, the first press of a page load included.
+  const opened: Press[] = [];
+  await page.goto('/app#/home/productions');
+  await page.reload();
+  for (let i = 0; i < Math.min(PRESSES, 8); i++) {
+    const open = page.getByTestId(`production-row-${fx.showId}`).getByTestId('open-production');
+    await open.waitFor();
+    await page.waitForTimeout(2_500 * Math.min(CPU, 3));
+    opened.push(await click(page, open));
+    await expect(take).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(2_500 * Math.min(CPU, 3));
+    await page.getByTestId('production-back').click();
+  }
+  rows.push(report('open a production', opened));
   await page.goto(production);
   console.log(save());
+});
+
+/** Pages of buttons of these sizes, each of cues and graphics' own controls (dashboard-pages/quick-rules.md Q9). */
+const BUTTONS = [10, 20, 40, 60, 80, 100, 120];
+
+test('dashboard', async ({ page }) => {
+  test.setTimeout((4 + PRESSES * 0.6 * Math.max(1, CPU / 2)) * 60_000);
+  await fakeBridge(page);
+  await seedSettings(page);
+  const fx = await buildFixture(page, FIXTURE);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  await expect(page.getByTestId('dashboard-figure').first()).toBeVisible();
+  const kinds = await page.evaluate(async ({ id, sizes }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { error } = m.editDashboardPages(id, ([filled]) => {
+      const all = filled.groups.flatMap((g) => g.buttons);
+      // The score first, then cues and controls by turns.
+      const figure = all.find((b) => b.kind === 'control' && b.control?.startsWith('step:'))!;
+      const [cues, controls] = [all.filter((b) => b.kind !== 'control'), all.filter((b) => b.kind === 'control')];
+      const nth = (i: number) => (i === 0 ? figure : i % 2 ? cues[(i >> 1) % cues.length] : controls[(i >> 1) % controls.length]);
+      return sizes.map((n) => ({ id: `n${n}`, name: `${n} buttons`, groups: [{ id: `g${n}`, name: '', size: 'S' as const, buttons: Array.from({ length: n }, (_, i) => ({ ...nth(i), id: `b${n}-${i}` })) }] }));
+    });
+    if (error) throw new Error(error);
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    const show = m.loadShows().find((s) => s.id === id)!;
+    return { cues: show.cues!.length, graphics: new Set(show.dashboardPages!.flatMap((p) => p.groups.flatMap((g) => g.buttons)).filter((b) => b.kind === 'control').map((b) => b.target)).size };
+  }, { id: fx.showId, sizes: BUTTONS });
+  console.log(`${kinds.cues} cues, controls of ${kinds.graphics} graphics`);
+  // From the reload that brings the measured build.
+  await page.addInitScript(TIMINGS);
+  await switchBuild(page, 'prod', async () => {
+    await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
+  await expect(page.getByTestId('dashboard')).toBeVisible();
+  await page.waitForTimeout(3_000);
+  const rows: ReturnType<typeof report>[] = [];
+  const settle = () => page.waitForTimeout(700);
+  const next = page.getByTestId('dashboard-next');
+  const name = page.getByTestId('dashboard-page');
+  for (const live of [false, true]) {
+    while (await page.getByTestId('dashboard-prev').isEnabled()) await page.getByTestId('dashboard-prev').click();
+    if (live) {
+      const score = page.getByTestId('dashboard-button').filter({ hasText: 'LP2 Score' });
+      while (!(await score.count())) await next.click();
+      await score.first().click();
+      await expect(score.first()).toHaveAttribute('data-look', 'air', { timeout: 20_000 });
+      while (await page.getByTestId('dashboard-prev').isEnabled()) await page.getByTestId('dashboard-prev').click();
+    }
+    for (const n of BUTTONS) {
+      await expect(name).toContainText(`${n} buttons`);
+      const figure = page.getByTestId('dashboard-figure').first();
+      const presses: Press[] = [];
+      for (let i = 0; i <= PRESSES; i++) {
+        const was = await figure.locator('b').innerText();
+        presses.push(await click(page, figure.getByTestId('dashboard-plus')));
+        await expect(figure.locator('b')).not.toHaveText(was);
+        await settle();
+      }
+      rows.push(report(`plus ${live ? 'on' : 'off'} air, ${n} buttons`, presses.slice(1)));
+      writeResult(`dashboard-${FIXTURE}-${BUILD}-cpu${CPU}`, rows);
+      if (await next.isEnabled()) await next.click();
+    }
+  }
 });

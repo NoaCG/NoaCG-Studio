@@ -50,8 +50,8 @@ by somebody else may not run on a person's Claude plan, so what is said about it
 - A project folder from somebody else starts nothing: its settings for an agent are left out, or the person
   is asked first.
 - The window is simple: a chat and a canvas. Beside the message the person can choose how strong new
-  work should be. Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static,
-  Essential, Alive, Cinematic. The choice only guides the agent, and Auto leaves it to the agent.
+  work should be, in look and movement together: Normal, Extra or Over the top. The choice only guides
+  the agent, Normal leaves it to the agent, and what the person writes counts more.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
 - Add to Studio is one clear action with a summary first. It adds exactly what the summary showed, never
   duplicates by itself, and never updates a graphic in a published production. New graphics can be added to
@@ -131,7 +131,7 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 
 - Chat, canvas, Controls, selecting an element, a text and typeface edit by hand, undo and redo of
   the whole project across a restart, with large media and with files changed by someone else.
-- The chosen look and motion reach the agent with the message and stay with the project.
+- The chosen style reaches the agent with the message and stays with the project.
 - A narrow request changes nothing else. A permission question is shown as waiting, not as done.
 - NoaCG calls inside the project go ahead without a question for all three agents, in the form each
   one reports them. The same calls on another place, another server, `save` and `pack` are asked.
@@ -372,7 +372,7 @@ window, and checked only with a stand-in agent:
 Not tried with real agents or a real computer: how the graphics look in Studio, the import of a package
 there, Stop in the middle of making a graphic, whether the message that an agent is done is seen, an
 agent's own sign-in to its end and Transcribe, a drawing or a spreadsheet with Codex and Antigravity,
-dragging files in, the motion of the Cinematic look, several parts pointed at in one message, a used-up
+dragging files in, whether an agent keeps a small change small while a style is on, several parts pointed at in one message, a used-up
 plan limit, a clean computer and macOS. The owner's own walk is also still to come.
 
 For the phases after it:
@@ -537,9 +537,18 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
 - **Three versions.** A button beside the message asks for three versions of what the message describes. With no
   words it is about the graphic on the picture. The person's own agent makes them as three ordinary graphics in
   folders named `<name>-version-1` to `-3`, so nothing else is kept, and an agent that is asked in plain words
-  makes them in the same way. They stand together in the row of graphics, one is on the picture at a time, and
-  "Use this one" keeps it under the shared name and removes the others, as one step of undo. When they were made
-  of a graphic that was there, that one can be kept too. Add to Studio waits until one is chosen.
+  makes them in the same way. They stand together in the row of graphics and stay ordinary graphics: each gets a title
+  of its own, so that a cue and a production mean one of them, and all can be exported. "Keep only this version", behind
+  the name of a graphic, keeps one under the shared name and removes the others, after a question and as one step of undo.
+  It also ends the notes about versions of that set that were not made.
+- **What was not made.** A version or a new graphic that a message asked for and did not bring has its place in the row
+  and a card beside the picture, with the reason and "Try again", which makes only that. The reason is the fault that
+  happened or the agent's own first sentence, never a guess. After Stop nothing is offered: the person ended it
+  themselves, and the message is still in the chat. An open question and a fault that ended a message stand
+  in the same place, because people do not read the chat while they wait.
+- **The look of a new graphic.** The person chooses "New look" or "Like" one of the graphics, for one message. Before
+  that every new graphic followed the first good one, so a weak first one spoiled all later ones. The graphics of one
+  running order still follow each other.
 - **Upright video.** The list at the name of a graphic makes one for upright video, 1080 by 1920, as a second
   graphic with a layout of its own. Graphics of different shapes are not laid on top of each other.
 - **A production for each shape.** The picture of a production is as large as its largest graphic in each
@@ -583,11 +592,11 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
 - **The reasoning level (30 December).** The button under the message shows the model and how long it thinks, and its menu
   holds the levels that the agent offers for that model. A choice is kept for the project and model, and new projects begin
   with it. Without a choice the level that the person set for the agent stays. Who set none begins every new conversation
-  with Codex at Medium, which the menu calls "suggested for graphics"; a conversation that runs keeps its level. After
-  Creator changed the model itself it sends the level in the agent's settings file, else Medium for Codex and the model's
-  default for others. Where that file cannot be read or names a profile it sends none. It writes no settings of an agent.
-  "Ultra" and "Persistent" are offered only to a person who has them set already. Each finished message keeps its model
-  and level, and the log has them.
+  with Codex, and with Opus or Sonnet in Claude, at Medium, which the menu calls "suggested for graphics"; a conversation
+  that runs keeps its level. After Creator changed the model itself it sends the level in the agent's settings file, else
+  Medium for these and the model's default for others. Where that file cannot be read or names a profile it sends none. It
+  writes no settings of an agent. "Ultra" and "Persistent" are offered only to a person who has them set already. Each
+  finished message keeps its model and level, and the log has them.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
 - **No bare templates.** A new graphic comes on the picture when it is done: when the agent's work ends, or, of several
@@ -687,6 +696,17 @@ Three versions and upright video worked. The repairs after it:
   Play and Stop beside them and five backgrounds. The rows are the live preview's own. The picture follows while a slider
   moves and does not load again. Each change is one step of Undo, in words. Another animation is played at once. While an
   agent works the rows are locked, because it writes the same files.
+- **Tune in order, with a way back (31 December).** How a graphic comes and goes stands first, then at most four colors,
+  then position and size. The rest is behind "More colors" and "More settings". Colors that were made nearly the same
+  (`app/ui/alike.mjs`) are one choice: they change together and keep what sets them apart. Greys, whites and blacks never
+  are, and words never go with a ground. "More colors" has each one alone, with its opacity.
+  A double click on a slider, or the arrow beside a value, takes it back to how it was made, and "Reset all" takes back
+  everything on the page. Each is one step of Undo. "As it was made" is the value before the first change in Tune. A value
+  that the agent or another program writes later is how the graphic is made from then on, and what they leave alone keeps
+  its way back. Undo, redo and a restart know the one of their own moment, because each step of undo keeps it. For values
+  that were set before this version there is only Undo. A color goes back in every graphic that has the same one while
+  "In all graphics" is ticked, each to its own. A double click on the slider for how solid a color is takes
+  back only that.
 - **"Done" means that the check passed.** The line above the picture speaks of the files as they are now: "Done", "Needs
   attention" when the check found a problem, "Still to check" after an edit by hand, and "Not checked yet" with the reason
   when the check could not run: no internet, no Chrome or Edge, or too slow. The result is kept with the files, so undo and

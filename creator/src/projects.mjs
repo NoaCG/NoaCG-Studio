@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { formOf, strangeIn } from './elsewhere.mjs';
 import { History, NOT_OURS, writeWhole } from './history.mjs';
+import { remembered } from './tune.mjs';
 
 const exists = (folder) => fs.stat(folder).then((at) => at.isDirectory(), () => false);
 
@@ -136,7 +137,7 @@ export class Projects {
     const { folder, name, elsewhere } = await this.#read(id);
     if (!await exists(folder)) throw new Error(`The folder of "${name}" is not there: ${folder}`);
     const store = path.join(this.data, id, 'history');
-    const history = await History.open(folder, store, { form: formOf(elsewhere) }).catch(async (error) => {
+    const history = await History.open(folder, store, { form: formOf(elsewhere), remember: remembered }).catch(async (error) => {
       // A first look that failed, as on a full disk, leaves copies that nothing would ever use.
       if (!await fs.stat(path.join(store, 'history.json')).catch(() => null)) await fs.rm(store, { recursive: true, force: true }).catch(() => {});
       throw error;
