@@ -223,7 +223,9 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   const verbPart = (verb: string): QuickPart => {
     const s = boardVerbState(verb, verbFacts());
     return {
-      key: `verb ${verb}`, verb: true, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused, ...(verb === 'take' ? { takes: true as const } : {}),
+      key: `verb ${verb}`, verb: true, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused,
+      // What is in a folder is part of what a Take of it is for, as with the folder's own button.
+      ...(verb === 'take' ? { takes: true as const, set: (preview.on && facts(preview.on, false).target) ?? undefined } : {}),
       run: verb === 'take' ? takePreview : async (at) => { preview.run(verb as Exclude<BoardVerb, 'take'>, at); return { outcome: 'accepted' }; },
     };
   };
