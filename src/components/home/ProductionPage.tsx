@@ -6350,10 +6350,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); setMixAsk(null); } };
   /** A press that would leave two rows of one table on air. */
   const gateMix = (target: SampleTarget, at?: number, again?: () => void, editing?: boolean): 'go' | 'held' | 'yes' => {
-    const asked = mixAsks.press(mixIo, target, at);
-    const cue = cues.find((c) => c.id === target.id);
-    if (asked === 'held') mixHeld.current = { first: firstAsks.passed(), up: !!cue && cueOnAirNow(cue), editing, again };
-    return asked;
+    // Only with a new question: another press that comes too early to answer leaves the one that stands as it is.
+    const set: typeof mixIo.set = (ask) => {
+      const cue = cues.find((c) => c.id === target.id);
+      if (ask) mixHeld.current = { first: firstAsks.passed(), up: !!cue && cueOnAirNow(cue), editing, again };
+      mixIo.set(ask);
+    };
+    return mixAsks.press({ ...mixIo, set }, target, at);
   };
   const gateUpdate = (at?: number) =>
     editingCue && editingIsLive ? gateMix({ kind: 'update', id: editingCue.id, cueIds: [editingCue.id] }, at, () => void updateNow.current?.(), true) : 'go';

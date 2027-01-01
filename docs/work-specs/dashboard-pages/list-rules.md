@@ -128,7 +128,7 @@ A list finds its rows by an index of the table that is made once for each versio
 - An agent's Take, Re-take or *Update* is refused until a person said yes. The answer names no row, because it is recorded.
 - An *Update* question is about the cue that is open, and ends when another one is opened.
 - It comes after *Asks first* and before the question about our sample name.
-- **Limits.** It cannot see a mix inside one cue, nor in cues whose texts are the same in every row. L6 keeps a chosen row whole, which prevents those. Scenes of OBS and the published control page do not ask. A cue whose text was changed by hand so that it is no row's is not checked, and neither is a graphic on air when nobody knows what it was last sent. After a reload, and on a computer where somebody else chose the row, the page does not know that the next district is normal work: it asks at each district until the graphics agree.
+- **Limits.** It cannot see a mix inside one cue, nor in cues whose texts are the same in every row. L6 keeps a chosen row whole, which prevents those. Scenes of OBS and the published control page do not ask. A cue whose text was changed by hand so that it is no row's is not checked, and neither is a graphic on air when nobody knows what it was last sent. After a reload, and on a computer where somebody else chose the row, the page does not know that the next district is normal work: it asks at each district until the graphics agree. There a *One by one* step can also ask about the cue that it takes off itself.
 
 ## Failure cases
 
