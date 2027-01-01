@@ -158,7 +158,7 @@ test.describe('community pack review (configured)', () => {
       await page.setViewportSize({ width: 1366, height: 768 });
     }
     await review.getByRole('button', { name: 'Approve' }).click();
-    await expect(mine).toContainText('Live');
+    await expect(mine).toContainText('Published');
 
     // LIVE: a signed-out visitor finds it after the seeds and installs it.
     await openShelf(visitor);
@@ -310,7 +310,7 @@ test.describe('community pack review (configured)', () => {
     await waiting.getByRole('button', { name: 'Approve' }).click();
     const mine = page.getByTestId('your-packs').locator('.wz-community-row', { hasText: SERIES });
     await expect(mine).toHaveCount(1);
-    await expect(mine).toContainText('Live');
+    await expect(mine).toContainText('Published');
 
     // A visitor installs version 1 before the update exists.
     const visitor = await browser.newPage();
@@ -333,7 +333,7 @@ test.describe('community pack review (configured)', () => {
     // The update waits for review while the live version stays on the shelf; one waits at a time.
     await expect(mine).toHaveCount(2);
     await expect(mine.filter({ hasText: 'In review' })).toContainText('version 2');
-    await expect(mine.filter({ hasText: 'Live' }).getByRole('button', { name: 'Submit an update' })).toHaveCount(0);
+    await expect(mine.filter({ hasText: 'Published' }).getByRole('button', { name: 'Submit an update' })).toHaveCount(0);
     const live = page.locator('.wz-community-card', { hasText: SERIES });
     await expect(live).toHaveCount(1);
     await expect(live).toContainText('1 graphic');
@@ -351,7 +351,7 @@ test.describe('community pack review (configured)', () => {
     // Approval replaces the old version: one row, one card, the new contents.
     await waiting.getByRole('button', { name: 'Approve' }).click();
     await expect(mine).toHaveCount(1);
-    await expect(mine).toContainText('Live · version 2');
+    await expect(mine).toContainText('Published · version 2');
     await expect(live).toHaveCount(1);
     await expect(live).toContainText('2 graphics');
     if (SHOTS) {
@@ -371,7 +371,7 @@ test.describe('community pack review (configured)', () => {
     await mine.getByRole('button', { name: 'Submit an update' }).click();
     await page.getByTestId('submit-pack-go').click();
     await expect(mine.filter({ hasText: 'In review' })).toContainText('version 3');
-    await mine.filter({ hasText: 'Live' }).getByRole('button', { name: 'Withdraw' }).click();
+    await mine.filter({ hasText: 'Published' }).getByRole('button', { name: 'Withdraw' }).click();
     await expect(page.getByTestId('withdraw-pack')).toContainText('its waiting update is withdrawn with it');
     await page.getByTestId('withdraw-pack-go').click();
     await expect(mine.filter({ hasText: 'Withdrawn' })).toHaveCount(2);
