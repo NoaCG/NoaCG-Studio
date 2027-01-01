@@ -119,7 +119,7 @@ function productionOverlay(template: SpxTemplate, config?: ProductionSounds): Sp
   const runtimeConfig = { ...config, assets: config.assets.map(({storageKey: _transport,...ref})=>ref) };
   const prefix = `var NOACG_PRODUCTION_SOUNDS = ${JSON.stringify(runtimeConfig).replace(/\//g, '\\u002f').replace(/</g, '\\u003c')};\nvar noacgSoundConfigError = ${JSON.stringify(changed ? 'Sound triggers changed. Review and rebind in Playout.' : null)};\n`;
   if (!ownRuntime) {
-    js = SOUND_RUNTIME_JS + '\n' + js + '\n' + LIFECYCLE_SOUND_JS.replace("noacgSoundVisual = 'graphic'", `noacgSoundVisual = ${JSON.stringify(template.type === 'picture' ? 'picture:' + (template.fields.find(f => f.field === 'f0')?.value ?? '') : 'graphic').replace(/\//g, '\\u002f')}`);
+    js = SOUND_RUNTIME_JS + '\n' + js + '\n' + LIFECYCLE_SOUND_JS.replace("noacgSoundVisual = 'graphic'", () => `noacgSoundVisual = ${JSON.stringify(template.type === 'picture' ? 'picture:' + (template.fields.find(f => f.field === 'f0')?.value ?? '') : 'graphic').replace(/\//g, '\\u002f')}`);
   }
   js += '\n' + PRODUCTION_SOUND_HOOKS;
   const assets = config.assets.map(ref => ({ path: `assets/sound-${ref.hash}.${ref.name.split('.').pop()!.toLowerCase()}`, data: AUDIO_REF_PREFIX + ref.hash, audio: ref }));
