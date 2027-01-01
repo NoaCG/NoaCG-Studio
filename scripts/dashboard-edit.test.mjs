@@ -9,7 +9,7 @@ import './lib/tsResolve.mjs';
 
 const E = await import('../src/model/dashboardEdit.ts');
 const { landAmong, landButton } = await import('../src/model/dashboardDrag.ts');
-const { FIRST_PAGE_ID, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
+const { FIRST_PAGE_ID, mergeDashboardPages, previewsFirst } = await import('../src/model/dashboardPages.ts');
 
 const pages = (...lines) => lines.map((line) => {
   const [id, rest] = line.split(':');
@@ -271,4 +271,16 @@ test('two people change one list at once: one whole list stands, with its own ta
   const { kind, target, option, cues } = find(merged, 'a');
   assert.deepEqual([kind, target, option, cues, lost], ['list', 't2', 'B', ['c1', 'c2'], true]);
   assert.deepEqual(find(E.pointButton('a', { kind: 'cue', target: 'cue-9' })(base), 'a').cues, undefined);
+});
+
+test('preview-rules.md P1: a new page does with a press what the page beside it does, and two people change that and a button at once', () => {
+  const first = BASE.map((p) => (p.id === 'p1' ? { ...p, press: 'preview' } : p));
+  assert.equal(E.addPage('p1', 'new', ids())(first)[1].press, 'preview');
+  assert.ok(!('press' in E.addPage('p2', 'new', ids())(first)[2]));
+  assert.deepEqual([previewsFirst(first[0]), previewsFirst(first[1]), previewsFirst({ press: 'later' })], [true, false, true]);
+  for (const [ours, theirs] of [[first, E.patchButton('a', { color: 'blue' })(BASE)], [E.patchButton('a', { color: 'blue' })(BASE), first]]) {
+    const { pages, lost } = mergeDashboardPages(BASE, ours, theirs);
+    assert.deepEqual([pages[0].press, find(pages, 'a').color, lost], ['preview', 'blue', false]);
+  }
+  assert.ok(!('press' in mergeDashboardPages(first, BASE, first).pages[0]), 'and back');
 });

@@ -84,6 +84,8 @@ const editButtons = (pages: Pages, buttonId: string, change: (buttons: Dashboard
 export const addPage = (after: string | null, id: string, newId: NewId): PagesEdit => (pages) => {
   const page: DashboardPage = { id: pages.length ? id : FIRST_PAGE_ID, name: pages.length ? freeName(pages) : 'Page 1', groups: [newGroup(newId())] };
   const at = pages.findIndex((p) => p.id === after);
+  // It does with a press what the page it is made beside does.
+  if (at >= 0 && pages[at].press !== undefined) page.press = pages[at].press;
   return at < 0 ? [...pages, page] : [...pages.slice(0, at + 1), page, ...pages.slice(at + 1)];
 };
 export const renamePage = (pageId: string, name: string): PagesEdit => (pages) => inPlace(pages, pageId, (p) => ({ ...p, name }));

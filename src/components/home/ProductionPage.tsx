@@ -56,7 +56,7 @@ import {
 } from '../../model/shows';
 import { dataChangeCount } from '../../model/dataChanges';
 import { BUTTONS_FOLDER, folderMode } from '../../model/showFolders';
-import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
+import { cursorRowId, folderName, folderRowId, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { answerFromAir } from '../../model/teamShowMerge';
@@ -177,7 +177,7 @@ import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { dropHeldEnter } from '../../control/heldEnter';
 import { rowAfter, type HeldRow } from '../../control/heldRow';
-import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
+import { folderListOf, leadsButton, takeMeaning, takeTurned, turnedNote, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
@@ -394,7 +394,7 @@ import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
-import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists } from './Dashboard';
+import Dashboard, { groupOfOffer, type BoardHandle, type BoardLists, type BoardPreview } from './Dashboard';
 import { useDashboard } from './useDashboard';
 import { ownColor, type ButtonFacts, type ButtonOffer, type CueFacts } from '../../control/buttonPress';
 import { isBoardFolder, putGroup, type PagesEdit } from '../../model/dashboardEdit';
@@ -1250,11 +1250,24 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   useLayoutEffect(() => {
     if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning, takeDrawn.current.list);
   });
+  /** The same of what is on PREVIEW, which a page's Take is about: with SPACE previews first it is not always what
+   *  is selected. */
+  const [previewTurned] = useState(() => takeTurned(() => performance.now()));
+  const previewDrawn = useRef<{ target: string | null; meaning: string; list: string | null; party: TakeParty } | null>(null);
+  useLayoutEffect(() => {
+    if (previewDrawn.current) previewTurned.drew(previewDrawn.current.target, previewDrawn.current.meaning, previewDrawn.current.list);
+  });
+  const askedPreview = (action: 'take' | 'out', pressed: TakeParty) => {
+    const leads = previewDrawn.current && leadsButton(previewDrawn.current.party, action, pressed);
+    if (leads) previewTurned.asked(leads);
+  };
   /** This operator's edit of the rundown, as it will be drawn (null: given up): a step it moves in the
    *  held folder is no surprise (#4876). */
   const rundownIsMine = (edited: Parameters<typeof folderListOf>[0] | null) => {
     const drawn = takeDrawn.current;
     if (drawn?.target && drawn.list !== null) turned.edited(edited && folderListOf(edited, drawn.target));
+    const shown = previewDrawn.current;
+    if (shown?.target && shown.list !== null) previewTurned.edited(edited && folderListOf(edited, shown.target));
   };
   const setOwnShows = (next: Show[]) => {
     rundownIsMine(next.find((s) => s.id === id) ?? null);
@@ -4254,9 +4267,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const keepPlayout = ownsPlayout.current;
 
   const selectCue = useCallback(
-    (cueId: string) => {
+    (cueId: string, keepTyped?: 'keep typed') => {
       void flushDraft(); void historyRef.current?.closeGroup();
-      cancelDraft();
+      if (!keepTyped) cancelDraft();
       turned.picked();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
@@ -6494,6 +6507,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const askedPress = (action: 'take' | 'out', pressed: TakeParty) => {
     const leads = leadsButton({ folderId: selectedFolder?.id, cueId: selectedCue?.id, graphic: selectedGraphic }, action, pressed);
     if (leads) turned.asked(leads);
+    askedPreview(action, pressed);
     if (action === 'out') outEndsSample(pressed);
   };
   /** An Out of what the question is about ends it. */
@@ -6545,6 +6559,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const notePressEnds = (graphic: string, event: string | null) => {
     if (!pressEnds(poolMachines.get(graphic)?.js ?? '', machineStates[graphic], event)) return;
     if (leadsButton({ folderId: selectedFolder?.id, cueId: selectedCue?.id, graphic: selectedGraphic }, 'out', partyOnAir(graphic))) turned.ended();
+    if (previewDrawn.current && leadsButton(previewDrawn.current.party, 'out', partyOnAir(graphic))) previewTurned.ended();
   };
 
   /**
@@ -6613,8 +6628,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // does a yes count: a third SPACE, pressed as the button turns to TAKE OFF, is held and says why.
     if (!press?.panel && !answered) {
       const leadsTo = LEADS_TO.get(decision.do);
-      if (leadsTo) turned.asked(leadsTo);
-      else if (decision.do === 'take' || (decision.do === 'trigger' && !decision.refused)) askedPress('take', partyOf(decision.cue));
+      if (leadsTo) {
+        turned.asked(leadsTo);
+        if (decision.do === 'all-out') previewTurned.asked('off');
+        else askedPreview(leadsTo === 'on' ? 'take' : 'out', 'folderId' in decision ? { folderId: decision.folderId } : { cueId: selectedCue?.id, graphic: selectedGraphic });
+      } else if (decision.do === 'take' || (decision.do === 'trigger' && !decision.refused)) askedPress('take', partyOf(decision.cue));
     }
     if (decision.do === 'take') bounce.took(decision.cue.id);
     if (decision.do === 'folder-take') bounce.took(decision.folderId);
@@ -7583,6 +7601,30 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const color = accentColor(cue.accentColor) ?? accentColor(show.graphicColors?.[cue.sourceId]);
     return color ? ownColor(color) : null;
   };
+  previewDrawn.current = previewFolder
+    ? { target: previewFolder.id, meaning: takeMeaning(folderUp(previewFolder.id), previewStep), list: folderListOf(show, previewFolder.id), party: { folderId: previewFolder.id } }
+    : { target: previewCue?.id ?? null, meaning: takeMeaning(!!previewCue && cueOnAirNow(previewCue), null), list: null, party: { cueId: previewCue?.id, graphic: previewCue && partyOf(previewCue).graphic } };
+  /** PREVIEW and the verbs for the board (docs/work-specs/dashboard-pages/preview-rules.md). */
+  const boardPreview: BoardPreview = {
+    on: previewFolder ? { kind: 'folder', target: previewFolder.id } : previewCue ? { kind: 'cue', target: previewCue.id } : null,
+    put: ({ kind, target }) => {
+      // Drawn at once: the next press may be the Take of it.
+      flushSync(() => {
+        if (kind === 'folder') selectFolder(target, folderRowId(target));
+        // Its own text, typed and still being saved, is what the Take after this airs.
+        else selectCue(target, cueDraft.part.get()?.cueId === target ? 'keep typed' : undefined);
+        setStaged({ kind, id: target });
+      });
+      const row = rundown.rows.find((r) => r.id === (kind === 'folder' ? folderRowId(target) : (rundown.rowOf.get(target) ?? target)));
+      if (row) revealCue(rowTestId(row));
+    },
+    turned: (target, at) => {
+      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at);
+      return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
+    },
+    facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
+    run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
+  };
   const board = dashboard?.view === 'dashboard' && (
     <PanelBoundary name="dashboard">
       <Dashboard
@@ -7592,6 +7634,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         facts={boardFacts}
         ask={askBoard}
         send={pressBoard}
+        preview={boardPreview}
         quick={quickGraphic}
         runQuick={runQuick}
         lists={lists}
@@ -7611,7 +7654,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       />
     </PanelBoundary>
   );
-  const pressAllOut = () => { turned.asked('off'); void outAll(); };
+  const pressAllOut = () => { turned.asked('off'); previewTurned.asked('off'); void outAll(); };
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
     // A chip press holds the rundown where the operator left it, as a cue shortcut does.
