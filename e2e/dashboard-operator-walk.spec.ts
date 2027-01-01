@@ -791,6 +791,16 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await settle();
   await score1.click();
   await expect(score1).toHaveAttribute('data-offer', 'out');
+  // Its Out goes while another finger is still down on another button, and that one sends nothing by it.
+  await settle();
+  await quiz.dispatchEvent('pointerdown', { pointerId: 7, isPrimary: true, button: 0 });
+  await score1.click();
+  await expect(score1).toHaveAttribute('data-look', 'off');
+  await quiz.dispatchEvent('pointercancel', { pointerId: 7 });
+  await expect(quiz).toHaveAttribute('data-look', 'off');
+  await settle();
+  await score1.click();
+  await expect(score1).toHaveAttribute('data-offer', 'out');
   await page.getByTestId('verb-out-all').click();
   await expect(score1).toHaveAttribute('data-look', 'off');
 
@@ -1860,6 +1870,55 @@ test('what a Preview first page does when something changes just before Take: th
   await expect(seats).toHaveAttribute('data-look', 'off');
   await elsewhere('press');
   await expect(mark).toHaveText('→ PVW');
+  // What was on PREVIEW before is still there: the Take for Seats airs nothing of it, and SPACE after that does.
+  await pause();
+  await take.click();
+  await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  await page.waitForTimeout(900);
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  expect(await logRows.count()).toBe(rows);
+  await take.click();
+  await expect(pair).toHaveAttribute('data-look', 'up');
+  // An Out with a second finger, while the first is still on another button.
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await out.click();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await pause();
+  rows = await logRows.count();
+  // The same for the TAKE beside the monitors and SPACE.
+  await pair.click();
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ AIR');
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ PVW');
+  await pause();
+  for (const press of [() => page.getByTestId('verb-take').click(), () => page.keyboard.press('Space')]) {
+    await press();
+    await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  }
+  await pause();
+  expect(await logRows.count()).toBe(rows);
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  // And where SPACE previews first, with the cursor of the rundown on another cue than PREVIEW has.
+  await page.getByTestId('space-mode').check();
+  await pair.click();
+  await page.getByTestId('view-rundown').click();
+  await page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Turnout' }).first().getByTestId('select-cue').click();
+  await page.getByTestId('view-dashboard').click();
+  await expect(take).toContainText('Pair');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ AIR');
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ PVW');
+  await pause();
+  await page.getByTestId('verb-take').click();
+  await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  await expect(take).toContainText('Pair');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await page.getByTestId('space-mode').uncheck();
 
   // ── The open page is deleted, and the one that takes its place goes straight to air ──
   await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');

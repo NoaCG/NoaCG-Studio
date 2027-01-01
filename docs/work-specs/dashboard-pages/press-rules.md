@@ -47,8 +47,8 @@ The first line that fits:
 
 ## R2. What a press holds
 
-- **Down** (pointer, or Enter without auto-repeat) notes the cue, its graphic, the offer *as drawn*, and how many times that offer has turned. One press is held at a time:
-  another finger's down and up are ignored and do not end it. The mouse or the same key down again has lost its up, and its new press counts. A touch has a new
+- **Down** (pointer, or Enter without auto-repeat) notes the cue, its graphic, the offer *as drawn*, and how many times that offer has turned. While a finger is down on a
+  button, another finger's press of a *Take* is left out. An *Out* waits for nobody: it goes, and the first press stands. No finger's up ends another's press. The mouse or the same key down again has lost its up, and its new press counts. A touch has a new
   `pointerId` each time, so for a finger only an up or a cancel ends the press held.
 - **Up on the same button** runs only if all of it is still true, read from the newest state and not from the last drawing. Otherwise nothing is sent and
   the button and the status line say: "<name> changed while you pressed, so nothing was sent."

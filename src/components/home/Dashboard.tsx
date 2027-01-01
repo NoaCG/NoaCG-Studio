@@ -71,6 +71,8 @@ export interface BoardPreview {
   put: (of: OnPreview) => void;
   /** Why a Take of it, pressed at `at`, may be meant for what was there a moment before; or null. */
   turned: (target: string, at: number) => string | null;
+  /** A press that was to put something there did nothing. */
+  missed: () => void;
   facts: Pick<BoardVerbFacts, 'view' | 'folder'>;
   /** Any verb but Take. */
   run: (verb: Exclude<BoardVerb, 'take'>, at: number) => void;
@@ -240,7 +242,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   /** When each button was drawn that somebody else had changed between air and PREVIEW. */
   const changedAt = useRef(new Map<string, number>());
   const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf,
-    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null) });
+    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null), missed: preview.missed });
   useImperativeHandle(handle, () => ({ over: presses.over, picking: presses.picking }), [presses.over, presses.picking]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;
