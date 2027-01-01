@@ -1094,8 +1094,25 @@ function packTimings(show: Show, exported: readonly ShowCue[]): { timings: Pick<
   return { timings, leftOut };
 }
 
-/** The export dialog's one line naming what the pack left out, or '' when nothing was. */
-export function packLeftOutNote(leftOut: readonly string[]): string {
+/** Whole parts of a production that the file has no place for (#5410). A duplicate keeps each of them. */
+export function packMissingParts(show: Pick<Show, 'datasets' | 'dashboardPages' | 'sources' | 'questions'>): string[] {
+  const counted = (n: number | undefined, one: string): string[] => (n ? [`${n} ${one}${n === 1 ? '' : 's'}`] : []);
+  return [
+    ...counted(show.datasets?.length, 'table'),
+    ...(show.dashboardPages?.length ? ['the dashboard'] : []),
+    ...counted(show.sources?.length, 'linked data source'),
+    ...counted(show.questions?.length, 'audience question'),
+  ];
+}
+
+/** What the export dialog says of what the pack left out, or '' when nothing was: the whole `parts`, all
+ *  of them, and then the smaller things of the rundown. */
+export function packLeftOutNote(leftOut: readonly string[], parts: readonly string[] = []): string {
+  if (parts.length) {
+    const all = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+    const rest = packLeftOutNote(leftOut).replace('Left out:', 'Also left out:');
+    return [`Left out: ${all}. For a copy with everything, use “Duplicate production” in its menu on Home.`, rest].filter(Boolean).join(' ');
+  }
   if (!leftOut.length) return '';
   const shown = leftOut.slice(0, 2);
   const rest = leftOut.length - shown.length;

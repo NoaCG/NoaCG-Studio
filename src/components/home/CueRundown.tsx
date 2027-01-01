@@ -85,7 +85,9 @@ import { obsItems, serverItems } from './pickedItems';
 import { ArmedTag, RowAutoChip } from './CueTiming';
 import { armedNext, armStands, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
+import { actionOnKey, nameOf } from '../../control/keyList';
 import { cueShortcutLabel } from '../../model/cueShortcuts';
+import { KEY_WORDS, useMyKeys } from '../playoutKeys';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { addAgainDrops } from '../../control/addAgainDrops';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
@@ -154,6 +156,12 @@ interface Aim {
 
 /** Beside a CasparCG address, a graphic's layer number reads like one of the server's. */
 const TWO_LAYER_SYSTEMS = 'NoaCG layers and CasparCG layers are separate: a graphic and a clip on another CasparCG layer never replace each other.';
+
+/** A cue's key, dim where one of this browser's own keys has it. */
+function CueKey({ hotkey }: { hotkey: string }) {
+  const taker = actionOnKey(hotkey, useMyKeys().keys);
+  return <kbd className={`pd-cue-hotkey${taker ? ' pd-cue-hotkey-still' : ''}`} title={taker ? `${nameOf(taker, KEY_WORDS)} has this key` : verbWords('trigger-cue')}>{cueShortcutLabel(hotkey)}</kbd>;
+}
 
 /**
  * THE CUE RUNDOWN of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2 and §4): the rows, the
@@ -1430,7 +1438,7 @@ export default function CueRundown({
                 {onlyPressed(cue) && (
                   <span className="pd-cue-mark" role="img" aria-label="Only when pressed" title="Only when pressed" data-testid="cue-only-pressed-sign">◉</span>
                 )}
-                {cue.hotkey && <kbd className="pd-cue-hotkey" title={verbWords('trigger-cue')}>{cueShortcutLabel(cue.hotkey)}</kbd>}
+                {cue.hotkey && <CueKey hotkey={cue.hotkey} />}
                 <span className="pd-cue-type" data-testid="cue-type-text">{kind.name}</span>
                 {alsoScenes.has(cue.id) && (
                   <span className="pd-cue-mark" role="img" aria-label={alsoScenes.get(cue.id)!.says} title={alsoScenes.get(cue.id)!.says} data-testid="cue-also-in">

@@ -13,6 +13,7 @@
  * Nothing here holds state of its own: the one press guard is the shell's ref, passed in.
  */
 import type { Route } from '../../../app/router';
+import { ifRoomHelps } from '../../../model/reserveWords';
 import type { openOnCue } from '../../../control/openingCue';
 import type { addReadyGraphicToShow } from '../../../control/productionAdmission';
 import type { captureLookFromTemplate } from '../../../model/packets';
@@ -81,7 +82,7 @@ export function makeDoors(io: DoorIo) {
       action: `Saving “${name}”`,
       error: error ?? 'The graphic could not be saved.',
       outcome:
-        'It is still open in the wizard, unsaved. You can export it without saving, or free some room and press Export it again.',
+        `It is still open in the wizard, unsaved. You can export it without saving${ifRoomHelps(', or free some room and press Export it again')}.`,
     });
 
   /**
@@ -125,7 +126,7 @@ export function makeDoors(io: DoorIo) {
         action: `Adding “${name}” to a production`,
         error: saved.error ?? 'The graphic could not be saved.',
         outcome:
-          'Your graphic is still open in the wizard, unsaved. Free some room, then press “Add to the production” again.',
+          `Your graphic is still open in the wizard, unsaved.${ifRoomHelps(' Free some room, then press “Add to the production” again.')}`,
       });
       return;
     }
@@ -165,7 +166,7 @@ export function makeDoors(io: DoorIo) {
         error: created,
         // Where the reader actually IS: the wizard, still on Finish (the door no longer routes
         // through the editor), so the retry is the door they just pressed - not a trip to Home.
-        outcome: `“${name}” is saved in your library. Free some room, then press “Add to the production” again.`,
+        outcome: `“${name}” is saved in your library.${ifRoomHelps(' Free some room, then press “Add to the production” again.')}`,
       });
       return;
     }
@@ -175,7 +176,7 @@ export function makeDoors(io: DoorIo) {
       io.raiseStorageAlert({
         action: `Adding “${name}” to “${target.name}”`,
         error: pooledError,
-        outcome: `“${name}” is saved in your library. Free some room, then press “Add to the production” again.`,
+        outcome: `“${name}” is saved in your library.${ifRoomHelps(' Free some room, then press “Add to the production” again.')}`,
       });
       return;
     }

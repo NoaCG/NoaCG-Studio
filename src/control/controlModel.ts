@@ -13,6 +13,7 @@ import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
 import type { FolderEnds } from './folderEnds';
 import { parseAnimData } from '../blocks/animData';
+import { behaviourDataFault, parseBehaviourData } from '../blocks/behaviourData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
 import { slug } from '../model/slug';
@@ -53,6 +54,20 @@ export function withPressMins(descriptors: FieldDescriptor[], buttons: readonly 
   return descriptors.map((d) => {
     const mins = buttons.flatMap((b) => (b.min && d.key in b.min ? [b.min[d.key]] : []));
     return mins.length > 0 ? { ...d, pressMin: Math.min(...mins) } : d;
+  });
+}
+
+/** The descriptors with the number fields that air a figure as it was typed (#5426). One that the
+ *  graphic's behaviour counts with says so; one it reads as anything else (a row pick matches its
+ *  text) stays out, and so does a graphic whose behaviour this build cannot read. */
+export function withTypedFigures(descriptors: FieldDescriptor[], js: string): FieldDescriptor[] {
+  const behaviour = parseBehaviourData(js);
+  if (!behaviour && behaviourDataFault(js) !== 'absent') return descriptors;
+  return descriptors.map((d) => {
+    const kind = behaviour?.kinds?.[d.key]?.kind ?? 'text';
+    if (d.kind !== 'number' || !['text', 'number', 'counter'].includes(kind)) return d;
+    const time = /^([01]\d|2[0-4])\.[0-5]\d$/.test(String(d.defaultValue));
+    return { ...d, asTyped: { ...(kind !== 'text' ? { counted: true } : {}), ...(time ? { time } : {}) } };
   });
 }
 

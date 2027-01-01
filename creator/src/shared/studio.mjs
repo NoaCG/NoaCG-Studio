@@ -1372,10 +1372,16 @@ var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
 // src/model/figureWithin.ts
-function figureWithin(text2, min, max) {
-  let figure = Number(text2);
+function figureWithin(text2, min, max, typed2) {
+  const from = Number(text2);
+  let figure = from;
   if (typeof min === "number") figure = Math.max(min, figure);
   if (typeof max === "number") figure = Math.min(max, figure);
+  const written = /^[+-]?(\d*)\.(\d+)$/.exec(text2.trim());
+  if (typed2 && written && figure === from && !(typed2.counted && written[2].length > 2)) {
+    if (typed2.time && /^0\d\.[0-5]\d$/.test(text2.trim())) return text2.trim();
+    return (figure < 0 ? "-" : "") + (written[1].replace(/^0+(?=\d)/, "") || "0") + "." + written[2];
+  }
   const shown = figure.toFixed(2);
   return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
 }
@@ -2101,7 +2107,7 @@ function xmlText(raw) {
 }
 var attrs = (text2) => {
   const out = {};
-  for (const m of text2.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2];
+  for (const m of text2.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2] ?? m[3];
   return out;
 };
 var runs = (xml2) => xmlText(
@@ -2164,7 +2170,7 @@ async function openXlsx(bytes) {
   const part = async (path) => await zip.file(path)?.async("string") ?? null;
   const workbook = await part("xl/workbook.xml");
   if (!workbook) return NOT_A_WORKBOOK;
-  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*"(1|true)"/.test(workbook);
+  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](1|true)["']/.test(workbook);
   const parts = /* @__PURE__ */ new Map();
   for (const m of (await part("xl/_rels/workbook.xml.rels") ?? "").matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);

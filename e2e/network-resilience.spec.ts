@@ -105,6 +105,19 @@ test('a wedged IndexedDB degrades on the boot timeout: the app opens, warns, and
   await expect(notice).toHaveAttribute('data-reason', 'timeout');
   await expect(notice).toContainText('Saved work could not be loaded');
   await walkTemplateCreate(page);
+
+  // The reserve has no room: the library is whole, so nothing is offered for deletion (#5406).
+  await page.evaluate(async () => {
+    const { useStorageAlert } = await __noacgImport('/src/store/storageAlert.ts');
+    const { LIBRARY_NOT_OPEN } = await __noacgImport('/src/model/reserveWords.ts');
+    useStorageAlert.getState().raise({ action: 'Saving "Strap"', error: LIBRARY_NOT_OPEN });
+  });
+  const alert = page.getByTestId('storage-alert');
+  await expect(alert).toContainText('not lost');
+  await expect(alert).not.toContainText(/delete|remov/i);
+  await expect(page.getByTestId('storage-alert-home')).toHaveCount(0);
+  await page.getByTestId('storage-alert-close').click();
+  await expect(alert).toHaveCount(0);
 });
 
 test('an IndexedDB that throws on open falls back to localStorage with the honest notice', async ({ page }) => {
