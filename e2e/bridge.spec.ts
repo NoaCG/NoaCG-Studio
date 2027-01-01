@@ -256,6 +256,29 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
   expect(result.lone.notes.join(' ')).not.toContain('the graphic works');
 });
 
+test('an SVG scaffold says when nobody can change a word in it', async ({ page }) => {
+  // Words drawn as shapes, or inside a picture, import as artwork with no operator field. The note
+  // tells an agent how to make them fields; text kept as drawn with `static:` is a choice, not a gap.
+  await toBridge(page);
+  const notes = await page.evaluate(async () => {
+    const svg = (inner: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect x="100" y="850" width="700" height="90" fill="#123"/>${inner}</svg>`;
+    const text = (id: string) => `<text id="${id}" x="130" y="910" font-family="Arial" font-size="44" fill="#fff">Ella Marttinen</text>`;
+    const of = async (inner: string) => (await window.noacgBridge.scaffold({ svg: svg(inner), fileName: 'strap.svg' })).notes.join(' ');
+    return {
+      shapes: await of('<path id="Words" d="M130 870h20v50h-20z" fill="#fff"/>'),
+      live: await of(text('Name')),
+      kept: await of(text('static:Name')),
+    };
+  });
+  const gap = 'the SVG has no text layers';
+  expect(notes.shapes).toContain('Operator fields: none.');
+  expect(notes.shapes).toContain(gap);
+  expect(notes.live).not.toContain(gap);
+  expect(notes.kept).toContain('Operator fields: none.');
+  expect(notes.kept).not.toContain(gap);
+});
+
 test('an SVG scaffold measures a board set in a bundled face in that face, as the studio does', async ({ page }) => {
   // #3023: the bridge page declared none of the studio's bundled faces, so text set in Oswald was
   // measured in a fallback, and --fill picked a drawing the studio's press does not. The board is

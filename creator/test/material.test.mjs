@@ -62,7 +62,7 @@ test('the agent is told what each thing is for', () => {
   assert.match(note, /"material\/a\.png" is only an example.*copy no part/);
   // While nobody chose that, a message that asks for the logo gets the file.
   const guess = (use) => givenNote([{ name: 'a.png', kind: 'picture', use, guessed: true }]);
-  assert.match(guess('example'), /asks to put it, or a logo, in the graphic, use the file itself.*Otherwise it is only an example/);
+  assert.match(guess('example'), /asks to put it, or a logo, in the graphic, use the file itself.*it is only an example/);
   assert.match(guess('logo'), /"material\/a\.png" is a logo\./);
   assert.match(note, /3 rows and the columns "Nr", "Name"/);
   assert.match(note, /material\/data\.json/);

@@ -149,7 +149,7 @@ const SAYS = {
 /** Where the use is only a guess, the words leave room for what the message says. */
 function saysOf(name, kind, use, guessed) {
   if (guessed && use === GUESS) return 'guess';
-  if (guessed && use === 'logo' && !LOGO.test(name)) return 'drawing';
+  if (guessed && use === 'logo' && /\.svg$/i.test(name) && !LOGO.test(name)) return 'drawing';
   return /\.pdf$/i.test(name) ? 'pdf' : use ?? kind;
 }
 
