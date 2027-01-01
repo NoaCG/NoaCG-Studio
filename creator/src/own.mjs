@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { joined, leftBehind, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
-import { setValues, valuesOf, withName } from './handedit.mjs';
+import { joined, leftBehind, lieAsThere, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
+import { isNamed, setValues, valuesOf, withName } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { aboutLayers } from './layers.mjs';
@@ -1428,7 +1428,8 @@ export class Own {
         const file = workbook && await this.#newFile(`${project.name} ${workbook.name}`, workbook.bytes);
         const there = backup && { graphics: [...this.bench.graphics], ...await readRundown(project.folder).then((rundown) => ({ rundown }), () => ({ rundown: null, broken: true })) };
         const names = backup && namesFor(all.map(({ name }) => name), there.graphics.map(({ title }) => title), there.rundown);
-        const graphics = backup ? all.map((one, i) => ({ ...one, name: names[i], template: { ...one.template, name: names[i], settings: { ...one.template.settings, description: names[i] }, html: calledIn(one.template.html, names[i]) } })) : all;
+        // One that keeps its name keeps its page: what it says of itself is not always its name.
+        const graphics = backup ? all.map((one) => ({ ...one, layer: backup.layers.get(one.name.trim()) })).map((one, i) => (names[i] === one.name && isNamed(one.template.html, one.name) ? one : { ...one, name: names[i], template: { ...one.template, name: names[i], settings: { ...one.template.settings, description: names[i] }, html: calledIn(one.template.html, names[i]) } })) : all;
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
@@ -1444,23 +1445,26 @@ export class Own {
   /** The running order of a backup file comes to the project's. Called inside a step, with the graphics there already.
    *  @returns {Promise<string | undefined>} what the person has to know of it */
   async #showCame(folder, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
-    const lost = [...left];
+    let lost = [...left];
     // Without a word in the file each of them stays up. Where the project names those that stay, they have to be named too.
     const stays = said ?? (rundown?.stays ? Object.fromEntries(were.map((name) => [name, true])) : null);
+    const here = new Map(were.map((name, i) => [name, names[i]]));
     let next = rundown;
     if (broken && show) lost.push(`the running order, because ${RUNDOWN} in this project cannot be read`);
     else if (show) {
-      const came = joined(rundown, show, new Map(were.map((name, i) => [name, names[i]])), graphics.map(({ title }) => title));
+      const came = joined(rundown, show, here, graphics.map(({ title }) => title));
       lost.push(...came.left);
       next = came.rundown ?? rundown;
     }
+    // Studio counts by the folders where nothing is said.
+    const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
+    const about = broken ? [] : await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
+    // What replaces what is the same only where nothing else was before.
+    if (!broken && (stays !== 'other' || !graphics.length) && lieAsThere(next, about, { stays, layers }, here)) lost = lost.filter((one) => one !== OVER);
     // One with a fault is for the person or the agent to repair, and stays as it is.
-    if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
+    else if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
     else if (!broken) {
-      // Studio counts by the folders where nothing is said.
-      const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
-      const about = await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
-      const came = stayingAs(next, about, { stays, layers }, new Map(were.map((name, i) => [name, names[i]])));
+      const came = stayingAs(next, about, { stays, layers }, here);
       next = came.rundown;
       if (!came.over && !lost.includes(OVER)) lost.unshift(OVER);
       if (!came.said) lost.push(REPLACE);
