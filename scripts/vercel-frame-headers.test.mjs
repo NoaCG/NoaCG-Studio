@@ -136,7 +136,8 @@ for (const url of OTHER_URLS) {
 
 // Safari keeps a page it left for the Back button, with its unfinished saves, and they then hold the
 // library's database until Safari is quit (#5377). WebKit keeps no https page that says no-store.
-// /bridge stores it too, and only ever opens in the command line tool's own Chromium. Chromium and Firefox drop such saves themselves, and keep the page that opens without a network.
+// /bridge stores it too, and only ever opens in the command line tool's own Chromium. Chromium and
+// Firefox drop such saves themselves, and keep the page that opens without a network.
 const KIT = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
 const CHROMIUM = 'AppleWebKit/537.36 (KHTML, like Gecko)';
 const WEBKIT = {
