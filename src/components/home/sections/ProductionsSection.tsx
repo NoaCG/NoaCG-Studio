@@ -645,7 +645,7 @@ export default function ProductionsSection({
           </button>
         )}
         <span className={`prod-badge${live ? ' live' : ''}`} data-testid="production-badge">
-          {live ? '● Live' : 'Idle'}
+          {live ? 'Published' : 'Not published'}
         </span>
         <div className="spacer" />
         {!canDelete ? null : confirmDelete === r.id ? (
