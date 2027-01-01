@@ -64,7 +64,7 @@
 // names - an account's library is invisible to it, never damaged by it.
 
 import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId } from './cueDraftCommit';
-import { accountKey, libraryAccount, unscopedKey } from './accountScope';
+import { accountKey, enterReserveCopy, libraryAccount, RESERVE_SYNC_NOTES_KEY, SYNC_NOTES_KEY, unscopedKey } from './accountScope';
 import { uuid } from './id';
 import { heldAside, HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
 import * as byRecord from './recordStore.ts';
@@ -834,6 +834,7 @@ function finishDegraded(reason: DurableDegradeReason): void {
   if (settled) return;
   settled = true;
   degradeReason = reason;
+  if (reason !== 'no-indexeddb') enterReserveCopy();
   db = null;
   usingIndexedDb = false;
   hydrated = true;
@@ -866,6 +867,14 @@ async function migrateFromLocalStorage(
   // authoritative - no copy, no marker, and the next healthy boot migrates the then-current
   // values instead of a snapshot from a session that kept editing after it.
   if (settled) return;
+  // The sync notes of a copy go where it goes, and first: a timeout below leaves a snapshot in the
+  // database, which the next healthy boot then reads with the notes it had.
+  const notes = localStorageKeys().filter((key) => unscopedKey(key) === RESERVE_SYNC_NOTES_KEY);
+  const giveNotes = () => notes.map((key) => {
+    try { lsSet(SYNC_NOTES_KEY + key.slice(RESERVE_SYNC_NOTES_KEY.length), lsGet(key) ?? '{}'); return true; }
+    catch { return false; }
+  });
+  giveNotes();
   await idbWrite(target, [...moving, [MIGRATED_KEY, new Date().toISOString()]]);
   // The narrow losing case: the timeout fired while the transaction was in flight. The copy
   // and the marker are in the database now, but this session is on localStorage - keep the
@@ -877,6 +886,8 @@ async function migrateFromLocalStorage(
     stored.set(key, value);
     lsRemove(key);
   }
+  // Again, now that there is room for them: a full localStorage may have refused them above.
+  giveNotes().forEach((given, i) => given && lsRemove(notes[i]));
 }
 
 // ── The seam the model modules use ───────────────────────────────────────────

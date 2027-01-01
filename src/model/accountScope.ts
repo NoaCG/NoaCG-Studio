@@ -78,6 +78,23 @@ function readStoredAccount(): string | null {
   }
 }
 
+/**
+ * THE RESERVE COPY (#5367). A page whose browser has a database that did not open or answer at start
+ * runs on localStorage instead (durableStore.ts). What is there is another copy of the library, as a
+ * second browser's would be: mostly empty, and never read again once the database answers. So sync
+ * keeps notes of its own for it (backend/sync.ts). A browser with no database at all has only the one
+ * copy, and is not on a reserve.
+ */
+let reserve = false;
+export const onReserveCopy = (): boolean => reserve;
+export function enterReserveCopy(): void {
+  reserve = true;
+}
+/** The sync notes of the library in the database, and of the reserve copy. Neither name begins with the
+ *  other's: a page reads every note that begins with its own (backend/sync.ts `sentKeys`). */
+export const SYNC_NOTES_KEY = 'spx-gfx-sync';
+export const RESERVE_SYNC_NOTES_KEY = 'spx-gfx-reserve-sync';
+
 /** The account whose library this page uses, or null for the signed-out workspace. */
 export function libraryAccount(): string | null {
   return current;
