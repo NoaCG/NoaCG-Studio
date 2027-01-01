@@ -388,8 +388,9 @@ const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
  * THE DRAWN SHAPE BEHIND AN SVG TEXT, or null (#5424). In a drawing the bar is a sibling of the
  * text, painted before it, so no ancestor holds it. It is the last shape before the text in the
  * document whose fill lies behind all of it. A shape with a clip or a mask of its own is no panel,
- * because how much of it shows is not known here. With one of those, or a shape behind a part of the
- * text, painted over the panel, the panel counts and its colour does not.
+ * because how much of it shows is not known here, and neither is a picture or a `use`, which can be
+ * see-through anywhere. With one of those, or a shape behind a part of the text, painted over the
+ * panel, the panel counts and its colour does not.
  *
  * Opacity counts up to what the shape and the text have in common: a group that fades both in says
  * nothing about one against the other, as it does not for a panel that holds its text.
@@ -411,14 +412,15 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
       points.push(toScreen ? p.matrixTransform(toScreen) : p);
     }
   }
-  const shapes = Array.from(root.querySelectorAll<SVGGeometryElement>('rect, path, circle, ellipse, polygon'));
+  const shapes = Array.from(root.querySelectorAll<SVGGraphicsElement>('rect, path, circle, ellipse, polygon, image, use'));
   // A later shape behind a part of the text only: what lies behind the rest is then not behind all of it.
   let patched = false;
   for (const shape of shapes.reverse()) {
     if (!(shape.compareDocumentPosition(text) & 4) || shape.closest(UNPAINTED)) continue; // 4: the text follows
     const cs = win.getComputedStyle(shape);
-    if (cs.fill === 'none' || cs.visibility === 'hidden') continue;
-    let alpha = parseFloat(cs.fillOpacity);
+    const filled = 'isPointInFill' in shape ? (shape as SVGGeometryElement) : null; // null: a picture or a `use`
+    if ((filled && cs.fill === 'none') || cs.visibility === 'hidden') continue;
+    let alpha = filled ? parseFloat(cs.fillOpacity) : 1;
     let shown = true;
     let whole = true;
     for (let n: Element | null = shape; n && !n.contains(text); n = n.parentElement) {
@@ -427,13 +429,16 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
       if (s.display === 'none') shown = false;
       if (s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
     }
-    const fill = parseColor(cs.fill);
+    const fill = filled && parseColor(cs.fill);
     if ((fill ? fill.a : 1) * alpha < 0.5) continue;
     const matrix = shown ? shape.getScreenCTM() : null;
     if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;
     const local = matrix.inverse();
-    const covered = points.filter((p) => shape.isPointInFill(p.matrixTransform(local))).length;
-    if (!whole || covered < points.length) {
+    const area = shape.getBBox();
+    const covered = points.map((p) => p.matrixTransform(local)).filter((p) => (filled
+      ? filled.isPointInFill(p)
+      : p.x >= area.x && p.x <= area.x + area.width && p.y >= area.y && p.y <= area.y + area.height)).length;
+    if (!filled || !whole || covered < points.length) {
       patched ||= covered > 0;
       continue;
     }

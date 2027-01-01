@@ -105,6 +105,8 @@ const FIXTURES = [
  * it on screen. `ratio` is whether the colour behind the text is known.
  */
 const BAR = 'x="200" y="700" width="900" height="110"';
+/** One white pixel. */
+const PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=';
 const DRAWINGS = [
   { name: 'a bar drawn before the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/>` },
   { name: 'a close bar, inside the box of the line', backed: true, ratio: true, shapes: '<rect x="215" y="722" width="900" height="66" fill="#0a0c10"/>' },
@@ -114,6 +116,11 @@ const DRAWINGS = [
   { name: 'a bar with a white half painted over it', backed: true, ratio: false, shapes: `<rect ${BAR} fill="#0a0c10"/><rect x="200" y="700" width="250" height="110" fill="#ffffff"/>` },
   { name: 'a bar with a clipped shape painted over it', backed: true, ratio: false, shapes: `<clipPath id="half"><rect width="450" height="1080"/></clipPath><rect ${BAR} fill="#0a0c10"/><rect ${BAR} fill="#ffffff" clip-path="url(#half)"/>` },
   { name: 'a bar with a patch beside the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/><rect x="1000" y="700" width="100" height="110" fill="#ffffff"/>` },
+  { name: 'a bar with a picture painted over it', backed: true, ratio: false, group: 'fill="none"', shapes: `<rect ${BAR} fill="#0a0c10"/><image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/>` },
+  { name: 'a bar with a picture beside the text', backed: true, ratio: true, shapes: `<rect ${BAR} fill="#0a0c10"/><image x="1000" y="700" width="100" height="110" href="${PICTURE}"/>` },
+  { name: 'a bar with a reused shape painted over it', backed: true, ratio: false, shapes: `<defs><rect id="again" ${BAR} fill="#ffffff"/></defs><rect ${BAR} fill="#0a0c10"/><use href="#again"/>` },
+  { name: 'a bar painted over a picture', backed: true, ratio: true, shapes: `<image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/><rect ${BAR} fill="#0a0c10"/>` },
+  { name: 'a picture with no bar, which can be see-through', backed: false, ratio: false, shapes: `<image ${BAR} preserveAspectRatio="none" href="${PICTURE}"/>` },
   { name: 'a bar with a gradient', backed: true, ratio: false, shapes: `<linearGradient id="grad"><stop stop-color="#000"/><stop offset="1" stop-color="#333"/></linearGradient><rect ${BAR} fill="url(#grad)"/>` },
   { name: 'a group that fades in both', backed: true, ratio: true, group: 'opacity="0"', shapes: `<rect ${BAR} fill="#0a0c10"/>` },
   { name: 'nothing drawn but the text', backed: false, ratio: false, shapes: '' },
