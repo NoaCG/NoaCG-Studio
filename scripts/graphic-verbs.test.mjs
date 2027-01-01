@@ -4309,6 +4309,9 @@ const plusThenUpdate = async ({ fast = false, event = false } = {}) => {
   r.page.fieldLabel = (_graphic, key) => ({ f3: 'Home' })[key];
   roads(r).fast = fast;
   const values = { f3: '7', f0: 'New name' };
+  r.page.savedValues = () => ({ ...values });
+  r.page.cueView = () => ({ values: { ...values } });
+  for (const write of ['writeCue', 'writeLive']) r.page[write] = (_id, wrote) => { r.log.push(['wrote', wrote]); Object.assign(values, wrote); };
   const view = () => {
     const cue = graphicCue('c1', 'Strap', { ...values });
     return sel({ editingCue: cue, airCue: cue, selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
@@ -4329,7 +4332,16 @@ const plusThenUpdate = async ({ fast = false, event = false } = {}) => {
     answer(r.sends.at(-1).answer);
     return { ...(await updating), data };
   };
-  return { r, clock, values, view, press, update, sent };
+  /** Take the cue again, answer it, and say what its text was. */
+  const take = async (answer = (send) => send.resolve({ ...noneLeft })) => {
+    const taking = r.verbs.take(view().editingCue);
+    await settle();
+    answer(r.sends.at(-1).answer);
+    await taking;
+    for (let i = 0; i < 5; i += 1) await settle();
+    return Object.assign({}, ...r.sends.at(-1).batches.flat().map(({ msg }) => msg.data));
+  };
+  return { r, clock, values, view, press, update, take, sent };
 };
 const ASKS = 'Home stays as it is on air: the last press is not confirmed. Update again to send 7.';
 const TEXT = { f0: 'New name' };
@@ -4448,26 +4460,86 @@ test('the second Update sends the figure only when the same question was asked: 
   assert.deepEqual((await pressed.update()).data, TEXT);
 });
 
-test('a landed Take of the cue settles what a press with no answer left open; a failed second Update does not', async () => {
-  const taken = await plusThenUpdate({ fast: true });
-  await taken.press(NO_ANSWER());
-  const cue = taken.view().editingCue;
-  const taking = taken.r.verbs.take(cue);
-  await settle();
-  taken.r.sends.at(-1).answer.resolve({ ...noneLeft });
-  await taking;
-  assert.deepEqual((await taken.update()).data, WHOLE);
+const COUNTED = { f3: '8', f0: 'New name' };
+const WENT = 'Home went out as 8: the last press was not confirmed.';
 
-  // The same when the Take lands first and the press ends without an answer after it.
+for (const [name, how] of Object.entries({ 'a plus': {}, 'a plus this page showed at once': { fast: true }, 'a goal this page showed at once': { event: true, fast: true } })) {
+  test(`a Re-take after ${name} that got no answer airs the figure the press made, and the cue has it (#5452)`, async () => {
+    const { r, values, press, take, update } = await plusThenUpdate(how);
+    await press(NO_ANSWER());
+    assert.deepEqual(await take(), COUNTED);
+    assert.equal(r.notes.at(-1), WENT);
+    assert.equal(values.f3, '8');
+    const next = await update();
+    assert.deepEqual([next.data, next.note], [COUNTED, undefined], 'nothing is left to ask');
+  });
+}
+
+test('a Re-take right after a plus, before its answer or its save, airs the new figure and says nothing (#5452)', async () => {
+  const { r, values, press, take } = await plusThenUpdate({ fast: true });
+  await press();
+  const data = await take((send) => { r.sends[0].answer.resolve({ ...noneLeft }); void settle().then(() => send.resolve({ ...noneLeft })); });
+  assert.deepEqual([data, values.f3], [COUNTED, '8']);
+  assert.ok(!r.notes.includes(WENT));
+
+  const saving = await plusThenUpdate({ fast: true });
+  saving.r.page.flush = () => new Promise(() => {});
+  await saving.press();
+  saving.r.sends[0].answer.resolve({ ...noneLeft });
+  await settle();
+  assert.deepEqual(await saving.take(), COUNTED);
+  assert.ok(!saving.r.notes.includes(WENT));
+});
+
+test('two presses without an answer count twice in a Re-take; a figure put in the cue on purpose stands; a refused press counts nothing', async () => {
+  const two = await plusThenUpdate({ fast: true });
+  await two.press(NO_ANSWER());
+  await two.press(NO_ANSWER());
+  assert.equal((await two.take()).f3, '9');
+
+  const typed = await plusThenUpdate({ fast: true });
+  await typed.press(NO_ANSWER());
+  typed.values.f3 = '12';
+  assert.equal((await typed.take()).f3, '12');
+  assert.equal(typed.values.f3, '12');
+
+  const refused = await plusThenUpdate({ fast: true });
+  await refused.press(new Error('down'));
+  assert.equal((await refused.take()).f3, '7');
+});
+
+test('a Take that failed leaves the press open and the cue as it was; typed while the Take was out, the typed figure stays in the cue', async () => {
+  const failed = await plusThenUpdate({ fast: true });
+  await failed.press(NO_ANSWER());
+  await failed.take((send) => send.reject(new Error('down')));
+  assert.equal(failed.values.f3, '7');
+  assert.deepEqual((await failed.update()).data, TEXT);
+
+  const typed = await plusThenUpdate({ fast: true });
+  await typed.press(NO_ANSWER());
+  await typed.take((send) => { typed.values.f3 = '20'; send.resolve({ ...noneLeft }); });
+  assert.equal(typed.values.f3, '20');
+});
+
+test('Back and Reset after a press without an answer send the figure it made (#5452)', async () => {
+  const { r, values, view, press } = await plusThenUpdate({ fast: true });
+  await press(NO_ANSWER());
+  const going = r.verbs.snap(view(), null);
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.deepEqual(r.sends.at(-1).batches[0].find(({ msg }) => msg.t === 'update').msg.data, COUNTED);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await going;
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.deepEqual([r.notes.at(-1), values.f3], [WENT, '8']);
+});
+
+test('a Take that lands settles the presses before it, also one that ends without an answer after it; a failed second Update does not', async () => {
   const late = await plusThenUpdate({ fast: true });
   await late.press();
-  const taking2 = late.r.verbs.take(late.view().editingCue);
-  await settle();
-  late.r.sends.at(-1).answer.resolve({ ...noneLeft });
-  await taking2;
+  await late.take();
   late.r.sends[0].answer.reject(NO_ANSWER());
-  await settle();
-  assert.deepEqual((await late.update()).data, WHOLE);
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.deepEqual((await late.update()).data, COUNTED);
 
   const heard = await plusThenUpdate({ fast: true });
   await heard.press(NO_ANSWER());
@@ -4476,7 +4548,7 @@ test('a landed Take of the cue settles what a press with no answer left open; a 
   await heard.update({ answer: (send) => send.reject(new Error('down')) });
   hearRows(heard.r, heard.r.sends[0].batches[0]);
   for (let i = 0; i < 5; i += 1) await settle();
-  assert.deepEqual(heard.r.log.at(-1), ['writeCue', 'c1', '{"f3":"8"}'], 'the press is heard, so the cue has its figure');
+  assert.equal(heard.values.f3, '8', 'the press is heard, so the cue has its figure');
 });
 
 test('an Update with nothing but a figure nobody is sure of sends nothing the first time', async () => {

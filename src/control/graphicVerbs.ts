@@ -945,7 +945,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const writeHeard = ({ graphic, cueId, stamp, saved, write }: Omit<Doubt, 'key' | 'figure' | 'was' | 'from'>, figures: Record<string, string>, from: Record<string, string>) => {
     const written = writeAfter(saved, () => write(Object.fromEntries(Object.entries(figures).filter(([key]) => (knownFrom.get(figureAt(graphic, cueId, key)) ?? 0) <= stamp))));
     lateWrite(graphic, written);
-    pressIsOut(graphic, { written, from, stamp, landed: true });
+    pressIsOut(graphic, { written, cueId, from, figures, stamp, landed: true });
   };
   /** A press on air that failed: true when its own row is here already, so it landed and its figures are written. */
   const doubted = (p: GraphicPage, sent: Sent, { figures, from, ...press }: { graphic: string; cueId: string; stamp: number; figures: Record<string, string>; from: Record<string, string>; saved: Doubt['saved']; write: Doubt['write'] }): boolean => {
@@ -981,21 +981,21 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Per graphic, this page's live presses whose figures are not in the cue yet: what an Update waits for. An Undo
    *  of a reset is one from its second turn on: before it, each would wait for the other. */
   const pressesOut = new Map<string, Set<PressOut>>();
-  /** `from`: what each figure this press changes was counted from, known once it is counted. `landed`: it was answered, so
-   *  only the cue waits for the figure. */
-  interface PressOut { written: Promise<void>; from: Readonly<Record<string, string>>; stamp: number; landed?: boolean }
+  /** `from`: what each figure this press changes was counted from, and `figures` what it makes of them, known once it is
+   *  counted. `landed`: it was answered, so only the cue waits for the figure. */
+  interface PressOut { written: Promise<void>; cueId: string; from: Readonly<Record<string, string>>; figures: Readonly<Record<string, string>>; stamp: number; landed?: boolean }
   const pressIsOut = (graphic: string, out: PressOut) => {
     const all = pressesOut.get(graphic) ?? new Set();
     pressesOut.set(graphic, all.add(out));
     const gone = () => void all.delete(out);
     out.written.then(gone, gone);
   };
-  /** What a press tells while it is out: its late write into the cue once it landed, and what it counted from. */
-  interface PressTells { writes: (write: Promise<void>) => void; from: (figures: Record<string, string>, stamp: number) => void }
+  /** What a press tells while it is out: its late write into the cue once it landed, and what it counted. */
+  interface PressTells { writes: (write: Promise<void>) => void; counted: (press: Pick<PressOut, 'cueId' | 'from' | 'figures' | 'stamp'>) => void }
   const untilWritten = async <T>(p: GraphicPage, graphic: string, run: (tells: PressTells) => Promise<T>, holdsUpdate = true): Promise<T> => {
     const undone = p.pressOut?.();
     let settled = () => {};
-    const out: PressOut = { written: new Promise<void>((resolve) => { settled = resolve; }), from: {}, stamp: 0 };
+    const out: PressOut = { written: new Promise<void>((resolve) => { settled = resolve; }), cueId: '', from: {}, figures: {}, stamp: 0 };
     if (holdsUpdate) pressIsOut(graphic, out);
     const done = () => {
       settled();
@@ -1009,7 +1009,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
           out.landed = true;
           lateWrite(graphic, later);
         },
-        from: (figures, stamp) => Object.assign(out, { from: figures, stamp }),
+        counted: (press) => void Object.assign(out, press),
       });
     } finally {
       if (write) write.then(done, done);
@@ -1020,11 +1020,46 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  its figure is not in the cue yet, and the cue still holds what the press counted from. What the operator put in the
    *  cue on purpose differs from that, and goes. `said`: only those whose press is not known to have landed. */
   const figuresUnsure = (graphic: string, cueId: string, data: Readonly<Record<string, string>>, said = false): string[] =>
-    Object.keys(data).filter((key) =>
-      liveOut(graphic).some((out) => !(said && out.landed) && !settledSince(graphic, cueId, key, out.stamp) && out.from[key] === data[key])
-      || doubtsOf(graphic, cueId, key).some((d) => d.from === data[key] && d.figure !== d.from));
-  const liveOut = (graphic: string) => [...(pressesOut.get(graphic) ?? [])];
-  const doubtsOf = (graphic: string, cueId: string, key: string) => [...doubts].filter((d) => d.graphic === graphic && d.cueId === cueId && d.key === key && !settledSince(graphic, cueId, key, d.stamp));
+    Object.keys(data).filter((key) => openPresses(graphic, cueId, key).some((press) => !(said && press.landed()) && press.from === data[key]));
+  /** The live presses that changed this figure while the cue does not hold it yet: still out, or ended without an answer. */
+  const openPresses = (graphic: string, cueId: string, key: string) =>
+    [
+      ...[...(pressesOut.get(graphic) ?? [])].filter((out) => out.cueId === cueId && key in out.from).map((out) => ({ from: out.from[key], figure: out.figures[key], stamp: out.stamp, landed: () => out.landed === true })),
+      ...[...doubts].filter((d) => d.graphic === graphic && d.cueId === cueId && d.key === key).map((d) => ({ from: d.from, figure: d.figure, stamp: d.stamp, landed: () => false })),
+    ].filter((press) => press.figure !== press.from && !settledSince(graphic, cueId, key, press.stamp));
+  /** What these values of the cue become with its open presses counted (#5452), for a send that carries the whole set: a
+   *  press is an exact figure, so it counts once whatever its own command came to. What the operator put in the cue on
+   *  purpose stands, as for an Update. `note`: which of them are not confirmed. */
+  const asPressed = (p: GraphicPage, graphic: string, cueId: string, values: Readonly<Record<string, string>>) => {
+    const counted = Object.keys(values).flatMap((key) => {
+      const open = openPresses(graphic, cueId, key);
+      const newest = open.reduce<(typeof open)[number] | null>((last, press) => (last && last.stamp > press.stamp ? last : press), null);
+      return newest && newest.figure !== values[key] && open.some((press) => press.from === values[key]) ? [{ key, ...newest }] : [];
+    });
+    return {
+      values: Object.fromEntries(counted.map(({ key, figure }) => [key, figure])),
+      note: () => {
+        const unsure = counted.filter((press) => !press.landed());
+        return unsure.length === 0 ? '' : `${io.nameList(unsure.map(({ key, figure }) => `${p.fieldLabel?.(graphic, key) ?? key} went out as ${figure || 'empty'}`))}: the last press was not confirmed.`;
+      },
+    };
+  };
+  /** A landed send carried the figure an open press made: the cue has it too, unless somebody changed it there. */
+  const countedBy = (graphic: string, cueId: string, sent: Readonly<Record<string, string>>, stamp: number) => {
+    const was = Object.keys(sent).flatMap((key) => {
+      const open = openPresses(graphic, cueId, key).filter((press) => press.stamp < stamp);
+      return open.some((press) => press.figure === sent[key]) ? [[key, open.map((press) => press.from)] as const] : [];
+    });
+    if (was.length === 0) return;
+    const p = page();
+    lateWrite(graphic, writeAfter(saveAfter(p), () => {
+      const now = p.savedValues(cueId);
+      const write = Object.fromEntries(was.filter(([key, from]) => from.some((value) => value === now?.[key]) && (knownFrom.get(figureAt(graphic, cueId, key)) ?? 0) <= stamp).map(([key]) => [key, sent[key]]));
+      if (Object.keys(write).length === 0) return;
+      for (const [key, figure] of Object.entries(write)) pressWrote.set(`${cueId}:${key}`, figure);
+      p.writeLive(cueId, write);
+    }));
+  };
   /** Whether a newer send of the figure landed, which may be before the older press ends without an answer. */
   const settledSince = (graphic: string, cueId: string, key: string, stamp: number) => (knownFrom.get(figureAt(graphic, cueId, key)) ?? 0) > stamp;
   /** Per cue, what an Update would have sent with the figures it left alone, once it said so: the same one pressed again
@@ -1195,17 +1230,20 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const cueId = marker ? marker.cue : session.air.get().liveCue[graphic];
         const vote = items.some((item) => (item.msg as { vote?: unknown }).vote !== undefined);
         const unsent = cueId && !vote ? corrections.sent(graphic, cueId, partsOn(graphic, cueId, parts), moved) : () => {};
-        return [{ graphic, cueId, keys: Object.keys(parts), batch: index, unsent, entry: Object.keys(figures).length > 0 ? rule.book(graphic, stamp, figures) : null }];
+        return [{ graphic, cueId, parts, batch: index, unsent, entry: Object.keys(figures).length > 0 ? rule.book(graphic, stamp, figures) : null }];
       }),
     );
     /** Settle them with what the send came to: `reached` says whether a batch's commands for a
      *  graphic reached the output (each batch lands or fails on its own). */
     const settle = (reached: (graphic: string, batch: number) => boolean) => {
-      for (const { graphic, cueId, keys, batch, entry, unsent } of entries) {
+      for (const { graphic, cueId, parts, batch, entry, unsent } of entries) {
         if (entry) rule.settle(graphic, entry, reached(graphic, batch));
         if (!reached(graphic, batch)) unsent();
         // Air has these figures from this send, whatever an older press with no answer came to.
-        else if (cueId) cleared(graphic, cueId, keys, stamp);
+        else if (cueId) {
+          countedBy(graphic, cueId, parts, stamp);
+          cleared(graphic, cueId, Object.keys(parts), stamp);
+        }
       }
       // An Out that reached the output took the graphic off: nothing pressed before it is a base.
       batches.forEach((batch, index) => {
@@ -1598,7 +1636,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Bound fields come from the LIVE tree, not from what this cue stored when it was prepared
     // (plan §2.7): otherwise taking an old cue would re-air a stale score. A typed cue's data is its
     // envelope's, bound values included, and its native `data` is empty.
-    const { data: values, typed: envelope } = sendData(p, cue, graphic, selection, typed, kept.values);
+    const { data: prepared, typed: envelope } = sendData(p, cue, graphic, selection, typed, kept.values);
+    const pressed = asPressed(p, graphic, cue.id, prepared);
+    const values = { ...prepared, ...pressed.values };
     const look = kept.look(appearance, { data: values, ...envelope });
     if (look) ({ appearance, place } = look);
     // Captured at the press, so a correction for the cue this replaces cannot follow it on air.
@@ -1689,7 +1729,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (place && appearance && reachedOutput(sent, graphic)) p.placeTaken?.(cue, graphic, appearance, values, place, latest);
     p.clearMisses([cue.id]);
     const named = namedOnce(label, cue.label);
-    const said = kept.note(typed.status !== 'ok');
+    const said = [kept.note(typed.status !== 'ok'), pressed.note()].filter(Boolean).join(' ');
     if (said) s.note(said);
     if (p.answersOnOutput?.(graphic)) return { ok: true, unconfirmed: true, note: `${named} sent to the outputs` };
     return { ok: true, note: `✓ ${named}` };
@@ -1749,7 +1789,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!editingCue || !graphic || !sel.editingIsLive) return refused(offAirNote(graphic ?? 'The graphic'));
     // A plus pressed just before is in the cue only once it is answered and saved. An Update sends the whole cue,
     // so without this wait it would put the old figure back on air (#5362).
-    const before = liveOut(graphic);
+    const before = [...(pressesOut.get(graphic) ?? [])];
     if (!before.length) return behind([graphic], updateOn(s, p, editingCue, graphic, pressedAt));
     const stands = rule.claim(graphic, editingCue.id);
     const wasOn = onLayer(graphic) === editingCue.id;
@@ -1840,7 +1880,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const all = { ...data };
     const unsure = figuresUnsure(graphic, editingCue.id, all);
     // The cue's own text, not what a source or a running vote has moved since, and the newest press behind the figures left alone.
-    const behindThem = [...liveOut(graphic).filter((out) => unsure.some((key) => key in out.from)), ...unsure.flatMap((key) => doubtsOf(graphic, editingCue.id, key))];
+    const behindThem = unsure.flatMap((key) => openPresses(graphic, editingCue.id, key));
     const votes = p.voteFigures?.(graphic) ?? [];
     const what = JSON.stringify([Object.entries(p.cueView(editingCue).values).filter(([key]) => !votes.includes(key)), own, Math.max(0, ...behindThem.map(({ stamp }) => stamp))]);
     const asked = figuresLeft.get(editingCue.id);
@@ -2091,7 +2131,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const ofRow = ofItsRow(p, graphic, editingCue.id);
       // The press number the send takes, which it takes at once.
       const stamp = rule.nextStamp();
-      tells.from(next === from ? {} : { [fieldKey]: from }, stamp);
+      tells.counted({ cueId: editingCue.id, from: { [fieldKey]: from }, figures: { [fieldKey]: next }, stamp });
       let sent: Sent;
       let saved: Promise<unknown> | undefined;
       try {
@@ -2609,7 +2649,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  another page just corrected, as they are on air (`keptOf`). */
   const airValues = (p: GraphicPage, sel: VerbSelection, kept: Record<string, string> = {}): Record<string, string> => {
     if (!sel.airCue) return {};
-    const values = { ...p.cueView(sel.airCue).values, ...kept };
+    const cues = { ...p.cueView(sel.airCue).values, ...kept };
+    const values = { ...cues, ...(sel.selectedGraphic ? asPressed(p, sel.selectedGraphic, sel.airCue.id, cues).values : {}) };
     // The next row, chosen and not yet sent: only a Take or an Update airs it (list-rules.md L2).
     if (sel.selectedGraphic) {
       for (const key of stagedOf(p, sel.selectedGraphic, sel.airCue.id)) {
@@ -2724,7 +2765,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // The press number the send takes, which it takes at once.
     const from = Object.fromEntries(Object.keys(adjusted).map((key) => [key, String(valueOf(key) ?? '')]));
     const stamp = rule.nextStamp();
-    tells.from(Object.fromEntries(Object.entries(from).filter(([key, was]) => adjusted[key] !== was)), stamp);
+    if (sel.airCue) tells.counted({ cueId: sel.airCue.id, from, figures: adjusted, stamp });
     let outcome: Sent;
     let saved: Promise<unknown> | undefined;
     try {
@@ -2896,7 +2937,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       let done: PressDone = { outcome: 'accepted' };
       if (live && own.length > 0) {
         const from = Object.fromEntries(own.map(({ key, set }) => [key, set]));
-        tells.from(from, stamp);
+        tells.counted({ cueId, from, figures: data, stamp });
         const sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data } }]], 'Undo', false, data);
         done = doneOf(sent, graphic);
         if (!sent.ok) {
@@ -2946,6 +2987,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       await p.flush();
       if (!still()) return;
       const kept = sel.airCue ? keptOf(graphic, sel.airCue) : null;
+      const pressed = sel.airCue ? asPressed(p, graphic, sel.airCue.id, { ...p.cueView(sel.airCue).values, ...kept?.values }) : null;
       const sent = await runWith(s,
         [
           [
@@ -2955,7 +2997,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         ],
         'Snap',
       );
-      const said = sent && kept?.note(true);
+      const said = sent ? [kept?.note(true), pressed?.note()].filter(Boolean).join(' ') : '';
       if (said) s.note(said);
     });
   };
