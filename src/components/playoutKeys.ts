@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from '../control/spaceMode';
 import { loadPrefs, savePrefs } from '../model/prefs';
-import { keyOwner, reserved, updatesBox, FIND_KEY, type KeyOwner, type KeyPress, type VerbKeys } from '../control/keyOwner';
+import { keyOwner, reserved, updatesBox, type KeyOwner, type KeyPress, type VerbKeys } from '../control/keyOwner';
 import { cueShortcutBindings, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
 import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
@@ -100,6 +100,9 @@ export function typingInto(target: EventTarget | null): boolean {
   return el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
 }
 
+/** The find box's key. By character, whatever Shift: `/` is Shift+7 on a Finnish or German keyboard. */
+const FIND_KEY = '/';
+
 /** key -> verb. `arrowup`/`arrowdown` walk the rundown; SPACE is the take TOGGLE. A key added here is
  *  added to model/cueShortcuts.ts OPERATOR_KEYS, or this does not compile. */
 const VERB_BY_KEY: Record<Exclude<OperatorKey, typeof FIND_KEY>, PlayoutVerb> = {
@@ -152,6 +155,7 @@ const NO_REPEAT = new Set<PlayoutVerb>(['take', 'retake', 'update', 'next', 'out
 const VERB_KEYS: VerbKeys<PlayoutVerb> = {
   plain: KEY_MAP,
   ctrl: MOD_MAP,
+  find: { plain: FIND_KEY, ctrl: 'k' },
   // Shift with Up or Down extends the selection; the cursor stays where it is.
   shifted: { 'select-prev': 'extend-prev', 'select-next': 'extend-next' },
   underMenu: new Set(['select-clear']),
@@ -174,8 +178,6 @@ export function useCueShortcutSet(cues: readonly Pick<ShowCue, 'id' | 'hotkey'>[
  *  `data-holds-keys` (the legend chip's colour, #2302), so Delete and Ctrl+Z there never edit the
  *  rundown behind it. */
 const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
-/** Something open on the page has the keys: a menu, or a dialog. */
-export const keysHeld = (): boolean => !!document.querySelector(`[aria-modal="true"], ${HOLDS_KEYS}`);
 const dialogOpen = (): boolean => !!document.querySelector('[aria-modal="true"]');
 
 const pressOf = (e: KeyboardEvent): KeyPress => ({
@@ -188,7 +190,7 @@ export function ownerOf(e: KeyboardEvent, shortcuts: Record<string, string>): Ke
   const typing = typingInto(e.target);
   // The page is looked through only for a press that nobody has yet.
   if (e.defaultPrevented || e.isComposing || typing) return null;
-  return keyOwner(pressOf(e), { typing, dialog: dialogOpen(), menu: !!document.querySelector(HOLDS_KEYS), textSelected: textSelected(), stray: strayKey(e), cues: shortcuts }, VERB_KEYS);
+  return keyOwner(pressOf(e), { typing, dialog: dialogOpen(), menu: !!document.querySelector(HOLDS_KEYS), textSelected: (e.ctrlKey || e.metaKey) && textSelected(), stray: strayKey(e), cues: shortcuts }, VERB_KEYS);
 }
 
 /** The box seen at a pressed point inside an area closed to edits. The browser passes such a press on to

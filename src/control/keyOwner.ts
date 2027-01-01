@@ -38,6 +38,9 @@ export interface VerbKeys<V extends string> {
   plain: Readonly<Record<string, V>>;
   /** With Ctrl, or Cmd on a Mac. */
   ctrl: Readonly<Record<string, V>>;
+  /** The find box's: a character whatever Shift, and a letter with Ctrl or Cmd. Looked up after the cues' keys,
+   *  as the page turn is, so a cue that had one before keeps firing. */
+  find: { plain: string; ctrl: string };
   /** With Shift, a verb that becomes another. */
   shifted: Readonly<Partial<Record<V, V>>>;
   /** Left to an open menu: Escape. */
@@ -57,10 +60,6 @@ export type KeyOwner<V extends string> =
   | { owner: 'turn'; step: -1 | 1; act: boolean }
   | { owner: 'swallow' }
   | null;
-
-/** The find box's key, by character, whatever Shift: `/` is Shift+7 on a Finnish or German keyboard. It and
- *  the page turn are looked up after the cues' keys, so a cue that had one before keeps firing. */
-export const FIND_KEY = '/';
 
 export function keyOwner<V extends string>(p: KeyPress, page: KeyPage, verbs: VerbKeys<V>): KeyOwner<V> {
   if (p.handled || p.composing || page.dialog || page.typing) return null;
@@ -84,9 +83,9 @@ export function keyOwner<V extends string>(p: KeyPress, page: KeyPage, verbs: Ve
   if (page.menu) return null;
   const cue = ids.filter((id) => id.includes('@') || !reserved(id, verbs)).map((id) => page.cues[id]).find(Boolean);
   if (cue) return { owner: 'cue', cue, act: !p.repeat };
-  // Ctrl+K by the letter the layout prints, or by position where that is not a Latin letter.
-  const k = key === 'k' || (p.code === 'KeyK' && !/^[a-z]$/i.test(p.key));
-  if (!p.alt && (ctrl ? k && !p.shift : p.key === FIND_KEY)) return { owner: 'find', act: !p.repeat };
+  // By the letter the layout prints, or by position where that is not a Latin letter.
+  const letter = key === verbs.find.ctrl || (p.code === `Key${verbs.find.ctrl.toUpperCase()}` && !/^[a-z]$/i.test(p.key));
+  if (!p.alt && (ctrl ? letter && !p.shift : p.key === verbs.find.plain)) return { owner: 'find', act: !p.repeat };
   if (p.alt || p.repeat) return null;
   if (!ctrl) return key === 'delete' && !p.shift ? { owner: 'edit', edit: 'delete' } : null;
   if (key === 'z') return { owner: 'edit', edit: p.shift ? 'redo' : 'undo' };

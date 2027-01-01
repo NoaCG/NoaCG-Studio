@@ -8,6 +8,7 @@ import { keyOwner, pressesFocused, updatesBox } from '../src/control/keyOwner.ts
 const VERBS = {
   plain: { ' ': 'take', r: 'retake', 0: 'out', arrowup: 'up', escape: 'clear' },
   ctrl: { c: 'copy' },
+  find: { plain: '/', ctrl: 'k' },
   shifted: { up: 'extend' },
   underMenu: new Set(['clear']),
   moves: new Set(['up']),
