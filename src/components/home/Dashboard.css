@@ -30,8 +30,6 @@
 .pd-strip-name { width: 200px; max-width: 100%; display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .pd-strip-name span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-strip-name small { color: var(--text-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
-.pd-strip-press { flex: none; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 28px; white-space: nowrap; }
-.pd-strip-press.previews { border-color: var(--amber); color: #f8c675; font-weight: 600; }
 .pd-strip-choice { display: inline-flex; flex: none; }
 .pd-strip-choice button:first-child { border-radius: 6px 0 0 6px; }
 .pd-strip-choice button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
@@ -58,7 +56,7 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key > i { flex: none; font-style: normal; font-size: 12px; font-weight: 700; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd-key-S { width: 118px; height: 46px; padding: 3px 8px; font-size: 13px; }
 .pd-key-S > span { -webkit-line-clamp: 1; line-clamp: 1; }
-.pd-key-S.is-off:not(.said) { justify-content: center; }
+.pd-key-S.is-off:not(.said, .marked) { justify-content: center; }
 .pd-key-L { width: 234px; height: 100px; padding: 8px 11px; font-size: 21px; }
 .pd-key-L > i { font-size: 14px; line-height: 18px; }
 /* The colour the cue has in the rundown. A button's own fills it. */
@@ -77,6 +75,16 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 /* On PREVIEW, in the colour that PREVIEW has on the page; on air it keeps its red (preview-rules.md P2). */
 .pd-key.previewed, .pd-key.previewed:hover { outline: 3px solid var(--amber); outline-offset: -1px; }
 .pd-key.previewed:is(.is-off, .is-sent) > i { color: #f8c675; }
+/* Where a press goes, on the line of the state's word. White, not red: red is what is on air. */
+.pd-key.marked { position: relative; }
+.pd-key.marked > i { padding-right: 52px; }
+.pd-goes { position: absolute; right: 5px; bottom: 5px; padding: 0 4px; border: 1px solid #cfd8e6; border-radius: 3px; background: #0b0d11; color: #f2f4f8; font-size: 10.5px; font-weight: 700; line-height: 14px; white-space: nowrap; }
+.pd-goes.pvw { border-color: var(--amber); color: #ffc061; }
+.pd-key-S > .pd-goes { right: 4px; bottom: 3px; }
+/* No room for the word: its frame says it. */
+.pd-key-S.previewed.is-off:not(.said) > i { display: none; }
+.pd-key-L > .pd-goes { right: 8px; bottom: 7px; padding: 0 6px; font-size: 14px; line-height: 19px; }
+.pd-key-L.marked > i { padding-right: 68px; }
 /* Take and the other verbs. Take is the light one, not red: red is what is on air. */
 .pd-verb-key { border-color: #5a6b88; transition: none; }
 .pd-verb-key > i { font-weight: 500; }
@@ -151,7 +159,8 @@ p.pd-board-empty { margin: 0; }
 /* Arrange: nothing here is sent. */
 .pd-board.arranging .pd-board-page { outline: 2px dashed var(--amber); outline-offset: -2px; }
 .pd-board.arranging .pd-group { cursor: pointer; }
-.pd-group.chosen, .pd-key.chosen { box-shadow: 0 0 0 3px var(--amber); }
+/* White: amber is what is on PREVIEW. */
+.pd-group.chosen, .pd-key.chosen { box-shadow: 0 0 0 3px #e8ecf3; }
 .pd-board.arranging :is(.pd-key, .pd-group-name) { cursor: grab; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pd-board [data-dragged] { opacity: 0.4; }
 .pd-dragging, .pd-dragging * { cursor: grabbing !important; }

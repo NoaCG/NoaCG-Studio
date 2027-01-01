@@ -178,6 +178,8 @@ import { takeBounce } from '../../control/takeBounce';
 import { dropHeldEnter } from '../../control/heldEnter';
 import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, turnedNote, type TakeParty } from '../../control/takeTurned';
+import { boardPressed } from '../../control/boardPressed';
+import { STILL_DOWN } from '../../control/quickPress';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import { BUTTON_GONE, NO_DECK, deckPages, type DeckOffer } from '../../control/deckPages';
 import { NOTHING_IN_PREVIEW, boardVerbState, NOTHING_WENT, settledAs, verbDone } from '../../control/boardVerbs';
@@ -1260,6 +1262,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   useLayoutEffect(() => {
     if (previewDrawn.current) previewTurned.drew(previewDrawn.current.target, previewDrawn.current.meaning, previewDrawn.current.list);
   });
+  /** The dashboard's own presses, which TAKE just after one would undo (control/boardPressed.ts). */
+  const [onBoard] = useState(() => boardPressed(() => performance.now()));
   const askedPreview = (action: 'take' | 'out', pressed: TakeParty) => {
     const leads = previewDrawn.current && leadsButton(previewDrawn.current.party, action, pressed);
     if (leads) previewTurned.asked(leads);
@@ -6164,6 +6168,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     owedTakes: () => sendDebts.current.owedTakes(),
     judgeOut: verbs.judgeOut,
     pressed: verbs.pressed,
+    takenAfter: verbs.takenAfter,
+    unanswered: verbs.markersOut,
     outOf: verbs.outOf,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
@@ -6620,6 +6626,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     // Editing the rundown (docs/CLIP_PLAYBACK_PLAN.md §20.2): its keys are the editor's, and air nothing.
     if (rundownHidden && ['copy', 'cut', 'paste', 'folder-new'].includes(key)) return;
     if (editVerb(key)) return;
+    if (key === 'take' && press?.at !== undefined && boardHandle.current?.picking()) {
+      setNote(STILL_DOWN);
+      return;
+    }
     const decision = decideVerb(key, press, {
       ...view,
       cues,
@@ -6636,7 +6646,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
-      turned: turned.held,
+      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : null),
       taking: serverTakes.has,
     });
     if (press?.panel === 'page' && decision.do === 'none') return NOTHING_WENT;
@@ -7540,6 +7550,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return outFolder(folder, ownOuts(rundown.members.get(folder.id) ?? [], { facts: (id) => cueFacts(id, false), server: outServer, graphic: outGraphicCue }));
   };
   const pressBoard = async (cueId: string, action: ButtonOffer, answered: boolean): Promise<DockOutcome> => {
+    onBoard.pressed(cueId, true);
     const folder = folders.find((f) => f.id === cueId);
     if (folder) return pressBoardFolder(folder, action, answered);
     const cue = boardCue(cueId);
@@ -7686,6 +7697,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         else selectCue(target, cueDraft.part.get()?.cueId === target ? 'keep typed' : undefined);
         setStaged({ kind, id: target });
       });
+      onBoard.pressed(target, false);
       const row = rundown.rows.find((r) => r.id === (kind === 'folder' ? folderRowId(target) : (rundown.rowOf.get(target) ?? target)));
       if (row) revealCue(rowTestId(row));
     },

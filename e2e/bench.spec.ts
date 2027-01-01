@@ -833,6 +833,58 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules((res as { errors: { rule: string }[] }).errors)).toContain('bench-binding');
   });
 
+  test('a script that looks for its elements while it loads in the head trips bench-runtime (#5254)', async ({ page }) => {
+    await toApp(page);
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const tag = '<script src="js/template.js"></' + 'script>';
+      const box = '<div class="fx"><div style="position:absolute;left:200px;top:200px;font-size:40px;color:#fff;">Plain graphic</div></div>';
+      const observes = "new MutationObserver(function () {}).observe(document.querySelector('.fx'), { childList: true });";
+      const remembers = "var box = document.querySelector('.fx'); window.play = function () { box.style.visibility = 'visible'; };";
+      const waits = "document.addEventListener('DOMContentLoaded', function () {" + observes + "});";
+      const dollar = "function money(n) { return '$' + n; }";
+      const plays = async (js) => {
+        const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+        const frame = document.createElement('iframe');
+        await new Promise((done) => {
+          frame.onload = done;
+          frame.srcdoc = composeDocument(fixture({ html: doc(box).replace('</head>', tag + '</head>'), js: FIXTURE_JS + js }));
+          document.body.appendChild(frame);
+        });
+        return { ok: typeof frame.contentWindow.play === 'function', errors: [] };
+      };
+      const run = (head, js, end = '') => bench(fixture({ html: doc(box + end).replace('</head>', head + '</head>'), js: FIXTURE_JS + js }), { houseContract: false });
+      return {
+        observes: await run(tag, observes),
+        remembers: await run(tag, remembers),
+        // What the head says after the script is not there yet when it runs.
+        tooEarly: await run(tag + '<script>window.named = {};</' + 'script>', 'window.named.x = 1;'),
+        afterIt: await run('<script>window.named = {};</' + 'script>' + tag, 'window.named.x = 1;'),
+        // The same scripts where the elements exist, and one whose text holds a closing tag.
+        atEnd: await run('', observes, tag),
+        deferred: await run(tag.replace(' src', ' defer src'), observes),
+        module: await run(tag.replace(' src', ' type=module src'), observes),
+        moduleSpaced: await run(tag.replace(' src', ' type = "module" src'), observes),
+        // It fails in the head and runs again at the end, where it works.
+        twice: await run(tag, observes, tag.replace('.js', '.js?v=2')),
+        inComment: await run('<!-- ' + tag + ' -->', observes),
+        waits: await run(tag, waits + "var closing = '</body></head>';"),
+        styled: await bench(fixture({ html: doc(box).replace('</head>', tag + '</head>'), js: FIXTURE_JS, css: '.fx { visibility: hidden; } /* before </head> */' }), { houseContract: false }),
+        plain: await run(tag, ''),
+        dollar: await run(tag, dollar),
+        dollarInPreview: await plays(dollar),
+      };
+    })()`) as Record<string, { ok: boolean; errors: { rule: string; message: string }[] }>;
+    for (const name of ['observes', 'remembers']) {
+      const said = res[name].errors.filter((e) => e.rule === 'bench-runtime').map((e) => e.message).join(' ');
+      expect(said, name).toContain('js/template.js loads in the <head>');
+    }
+    expect(rules(res.tooEarly.errors)).toContain('bench-runtime');
+    for (const name of ['afterIt', 'atEnd', 'deferred', 'module', 'moduleSpaced', 'twice', 'inComment', 'waits', 'styled', 'plain']) expect(res[name].errors, name).toEqual([]);
+    // A dollar sign before a quote reaches the page as written, here and in the preview (#5328).
+    expect(res.dollar.errors).toEqual([]);
+    expect(res.dollarInPreview.ok).toBe(true);
+  });
+
   test('the house editability contract is enforced by default and waivable for imports', async ({ page }) => {
     await toApp(page);
     const res = await page.evaluate(`(async () => { ${HELPERS}
