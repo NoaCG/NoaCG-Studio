@@ -8857,3 +8857,42 @@ test('#5274: a folder\'s Out tells the other pages that it is over where its gra
   await done;
   assert.equal(r.sends.length, 2);
 });
+
+test('#5274: a folder\'s Out says what stayed of a graphic it waited for', async () => {
+  const said = [];
+  for (const [owed, first, answers] of [[{}, 'out', [fails, fails]], [{ Strap: { cue: 'a' } }, 'z', [lands]]]) {
+    const r = rig({ fast: true, liveCue: owed.Strap ? {} : { Strap: 'a' } });
+    const f = folderOver(r);
+    f.owes(owed);
+    if (first === 'out') void r.verbs.outGraphic('Strap');
+    else f.take(first);
+    await settle();
+    const done = f.fp.out(f.folder);
+    await settle();
+    for (const [i, answer] of answers.entries()) await answer(r, i);
+    await done;
+    assert.equal(r.sends.length, answers.length);
+    said.push(f.said.at(-1));
+  }
+  assert.deepEqual(said, [
+    'Out: Opening did not take all of it off. Out failed: refused',
+    'Out: Opening did not take all of it off. A may be on air. Out of A was not sent: Z is on Strap now.',
+  ]);
+});
+
+test('#5274: a Take that a publish makes while a folder\'s Out waits is not a newer press, so the cue goes off', async () => {
+  const r = rig({ fast: true, liveCue: { Strap: 'a' } });
+  const f = folderOver(r);
+  void r.verbs.outGraphic('Strap');
+  await settle();
+  const done = f.fp.out(f.folder);
+  await settle();
+  void r.verbs.joinGraphic(f.cueOf('a'));
+  await settle();
+  await lands(r, 1);
+  await fails(r, 0);
+  assert.deepEqual(wentOut(r), ['out Strap', 'take Strap', 'out Strap']);
+  await lands(r, 2);
+  await done;
+  assert.equal(r.liveCue().Strap, undefined);
+});
