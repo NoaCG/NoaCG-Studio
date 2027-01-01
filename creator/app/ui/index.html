@@ -128,9 +128,10 @@
     <div id="saved" role="status"></div>
   </div>
 </div>
-<dialog id="kits" aria-label="Templates"></dialog>
-<dialog id="several" aria-label="Choose a graphic"></dialog>
-<dialog id="options" aria-label="Settings">
+<!-- "any": a click outside closes it, as Escape does. Not where something typed would be lost. -->
+<dialog id="kits" closedby="any" aria-label="Templates"></dialog>
+<dialog id="several" closedby="any" aria-label="Choose a graphic"></dialog>
+<dialog id="options" closedby="any" aria-label="Settings">
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>
   <section id="heard" aria-label="When an agent is done or waits"><h3>When an agent is done or waits</h3><label><input type="checkbox" id="messages">Show a message</label><label><input type="checkbox" id="sounds">Play a sound</label></section>
@@ -150,31 +151,31 @@
   <button type="button" id="tolicences">Licences</button>
   <button type="button" id="toabout">About NoaCG Creator</button>
 </div>
-<dialog id="sure" class="small" aria-labelledby="surewhat">
+<dialog id="sure" closedby="any" class="small" aria-labelledby="surewhat">
   <h2 id="surewhat"></h2><p id="surehow"></p>
   <form method="dialog" class="row"><span class="space"></span><button id="surenot" value="" autofocus>Cancel</button><button id="sureyes" class="first" value="yes"></button></form>
 </dialog>
-<dialog id="keys" class="small" aria-label="Keys">
+<dialog id="keys" closedby="any" class="small" aria-label="Keys">
   <form method="dialog" class="row"><h2>Keys</h2><span class="space"></span><button class="quiet">Close</button></form>
   <dl></dl>
 </dialog>
-<dialog id="reporting" class="small" aria-label="Report a problem">
+<dialog id="reporting" closedby="any" class="small" aria-label="Report a problem">
   <form method="dialog" class="row"><h2>Report a problem</h2><span class="space"></span><button class="quiet">Close</button></form>
   <p>Tell us what you asked for and what happened instead. Creator sends nothing by itself.</p>
   <p>The log says when Creator started and updated, when agents worked and which faults came. It holds no messages, names or files of yours. Add it if you like.</p>
   <div class="row"><button type="button" class="details">Copy details</button><button type="button" id="showlog">Show the log</button><span class="space"></span><button type="button" id="report" class="first">Write to us</button></div>
 </dialog>
-<dialog id="licences" class="small" aria-label="Licences">
+<dialog id="licences" closedby="any" class="small" aria-label="Licences">
   <form method="dialog" class="row"><h2>Licences</h2><span class="space"></span><button class="quiet">Close</button></form>
   <p>NoaCG Creator is free and open source, under the Apache-2.0 licence.</p>
   <div class="files"><button type="button" value="creator">NoaCG Creator</button><button type="button" value="parts">The parts it is made of</button><button type="button" value="electron">Electron</button><button type="button" value="chromium">Chromium</button></div>
 </dialog>
-<dialog id="aboutcreator" class="small" aria-label="About NoaCG Creator">
+<dialog id="aboutcreator" closedby="any" class="small" aria-label="About NoaCG Creator">
   <form method="dialog" class="row"><img src="icon.png" alt="" width="32" height="32"><h2>NoaCG Creator</h2><span class="space"></span><button class="quiet">Close</button></form>
   <p><span id="version"></span><br><span id="build"></span></p>
   <div class="row"><button type="button" class="details">Copy details</button></div>
 </dialog>
-<dialog id="privacy" aria-label="Privacy">
+<dialog id="privacy" closedby="any" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
   <h3>What leaves this computer</h3>
   <p>Your messages go to the company behind the agent you chose: OpenAI for Codex, Google for Antigravity, xAI for Grok, Anthropic for Claude. With OpenCode they go to the company behind the model that you choose there, or stay on this computer when the model runs here. So do the files the agent reads, what you add to a message, and pictures of your graphics. Creator adds short notes, for example with the names of the graphics in the project, your house rules, or what was not finished in an earlier chat.</p>

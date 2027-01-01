@@ -128,6 +128,7 @@ async function openKits() {
     make('div', { class: 'row' }, make('h2', {}, 'Templates'), make('span', { class: 'space' }), shut()),
     make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, kit.looks ? make('i', { class: 'four' }, drawn(by('kits'), kit, 'Title', 'Name', 'List', 'Starting soon')) : cover(faceOf(kit)), make('span', {}, kit.name)))),
   );
+  by('kits').closedBy = 'any';
   if (!by('kits').open) by('kits').showModal();
   void show(kits.filter((kit) => !kit.looks).map(faceOf));
 }
@@ -171,7 +172,10 @@ function openKit(kit) {
   const chosen = () => [...form.querySelectorAll('[type=checkbox]:checked')].map((input) => input.value);
   const count = () => { add.textContent = `Add ${chosen().length}`; add.disabled = !chosen().length; };
   form.addEventListener('change', count);
+  // From the first choice on a click outside would throw something away.
+  form.addEventListener('input', () => { by('kits').closedBy = 'closerequest'; });
   count();
+  by('kits').closedBy = 'any';
   by('kits').replaceChildren(form);
   if (!by('kits').open) by('kits').showModal();
   if (!look) void show(kit.set ? [kit.set] : kit.graphics.map((one) => one.design));

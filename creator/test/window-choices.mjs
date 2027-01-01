@@ -186,6 +186,19 @@ async function bins() {
   await window.click('#bin-clock-version-3');
   await window.keyboard.press('Escape');
   assert.equal((await names()).length, 4, 'Escape keeps it');
+  // A click beside the question closes it and does nothing else, one on its own text leaves it open.
+  await window.click('#bin-clock-version-3');
+  // So does marking that text with the mouse when it ends outside.
+  await window.hover('#surehow');
+  await window.mouse.down();
+  await window.mouse.move(4, 300);
+  await window.mouse.up();
+  await window.click('#surehow');
+  assert.ok(await window.isVisible('#sure'));
+  const { x, y, width } = await window.locator('#bin-clock-version-2').boundingBox();
+  await window.mouse.click(x + width / 2, y + 4);
+  await until(() => window.isVisible('#sure'), false);
+  assert.equal((await names()).length, 4, 'a click outside keeps it');
   for (const at of [0, 1]) await window.locator('#strip .set .tick').nth(at).check();
   await see('6c two chosen');
   await window.click('#pickbin');
