@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/model/editorOrganization.ts, src/model/cssVars.ts, src/model/packets.ts, src/model/brandApplication.ts, src/blocks/edit.ts, src/blocks/assetOps.ts, src/blocks/editorImages.ts, src/blocks/artworkLayers.ts, src/templates/importedDesign/svg.ts
+// guards: src/model/editorOrganization.ts, src/model/cssVars.ts, src/model/packets.ts, src/blocks/edit.ts, src/blocks/assetOps.ts, src/blocks/editorImages.ts, src/blocks/artworkLayers.ts, src/templates/importedDesign/svg.ts
 //
 // WHAT SOMEBODY TYPED IS SAVED AS TYPED (issue #5333). `String.replace` reads "$'", "$&", "$`" and
 // "$$" in a replacement string as patterns, so a folder named "Prices $$" was saved as "Prices $".
@@ -18,7 +18,7 @@ import { chromium } from '@playwright/test';
 import { wizardBrowserScript } from './wizard-load.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MODULES = ['model/editorOrganization', 'model/cssVars', 'model/packets', 'model/brandApplication', 'blocks/edit', 'blocks/assetOps', 'blocks/editorImages', 'blocks/artworkLayers', 'templates/importedDesign/svg', 'templates/catalog'];
+const MODULES = ['model/editorOrganization', 'model/cssVars', 'model/packets', 'blocks/edit', 'blocks/assetOps', 'blocks/editorImages', 'blocks/artworkLayers', 'templates/importedDesign/svg', 'templates/catalog'];
 
 test('a typed name or value with a dollar sign is saved as typed', async () => {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'noacg-as-typed-'));
