@@ -8175,6 +8175,23 @@ test('a row chosen, then plus and a goal on the row on air: the cue keeps the ch
   }
 });
 
+test('a name put right by hand, then plus, a goal and Reset: the cue takes the figure, and the name waits for its Update (#5407)', async () => {
+  const goal = { event: 'goal', label: 'Goal', adjust: { votes: 1 }, payload: ['name'] };
+  const pressSend = (_button, _bound, valueOf) => { const votes = String(Number(valueOf('votes')) + 1); return { payload: { name: valueOf('name'), votes }, fields: { votes } }; };
+  for (const press of [(r) => r.verbs.bump(r.on('Strap'), 'votes', 1), (r) => r.verbs.event(r.on('Strap'), goal), (r) => r.verbs.snap(r.on('Strap'), null)]) {
+    const r = listRig({ holds: [{ ...NORTH, name: 'Norths' }, NORTH], ioWith: { pressSend } });
+    r.page.stagedFields = () => ['name'];
+    const done = press(r);
+    await settle();
+    const data = JSON.stringify(r.sends[0].batches);
+    assert.ok(!data.includes('Norths'), data);
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await done;
+    await settle();
+    assert.deepEqual(r.saved.c1, { name: 'Norths', votes: data.includes('41') ? '41' : '40' });
+  }
+});
+
 test('a plus pressed before the row was chosen, answered after it, is not written over the row', async () => {
   const r = listRig();
   const plus = r.verbs.bump(r.on('Strap'), 'votes', 1);

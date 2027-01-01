@@ -177,6 +177,19 @@ function pending(choice: Choice | undefined, { cue, fill }: Fill, settled: boole
   return texts.every((key) => cell(cue.aired!, key) === cell(was, key));
 }
 
+/** The texts put right by hand in a cue that is still of the row on air (L2): another text in it is one that no other row
+ *  has, and what was typed is no other row's. One text only, unless the one that stands names the row. */
+function putRight(r: Read, f: Fill, choice: Choice | undefined, settled: boolean): string[] | null {
+  const { cue, fill } = f;
+  if (!cue.aired || choseIt(choice, f) || pending(choice, f, settled)) return null;
+  const typed = differing(f).filter((key) => !cue.figures.has(key));
+  const having = (key: string) => rowsWith(r.table, fill[key], cell(cue.values, key));
+  const own = Object.keys(fill).filter((key) => !cue.figures.has(key) && !typed.includes(key) && cell(cue.values, key).trim() !== '' && having(key).length === 1);
+  const [row] = own.length > 0 ? having(own[0]) : [];
+  if (typed.length === 0 || !row || own.some((key) => having(key)[0] !== row) || typed.some((key) => having(key).some((x) => x !== row))) return null;
+  return typed.length === 1 || own.some((key) => fill[key] === r.names) ? typed : null;
+}
+
 /** The cue holds another row than its graphic shows (L2). */
 function staged(r: Read, f: Fill, choice: Choice | undefined, same: SameRow | undefined, settled: boolean): boolean {
   const { cue } = f;
@@ -324,12 +337,14 @@ export function choiceBack(choice: Choice | undefined, cues: readonly Pick<ListC
   return back.size ? back : null;
 }
 
-/** The fields of a cue that this list fills, while the cue holds another row than its graphic shows (L2). */
+/** The fields of a cue that this list fills, while the cue holds another row than its graphic shows, or else the texts
+ *  put right by hand in it (L2). */
 export function stagedFields(table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined, cueId: string, choice: Choice | undefined, same?: SameRow, settled = true): string[] {
   if (!table) return [];
   const r = read(table, cues, side);
   const f = r.fills.find((x) => x.cue.id === cueId);
-  return f && staged(r, f, choice, same, settled) ? Object.keys(f.fill) : [];
+  if (!f) return [];
+  return putRight(r, f, choice, settled) ?? (staged(r, f, choice, same, settled) ? Object.keys(f.fill) : []);
 }
 
 export interface ListOffer {
