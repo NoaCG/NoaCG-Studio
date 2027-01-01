@@ -3,6 +3,7 @@
 // the explicit keep). Mirrors the PacketManager modal conventions.
 
 import { useRef, useState } from 'react';
+import { storageFull } from '../../model/reserveWords';
 import {
   deleteSavedVideoProject,
   listSavedVideoProjects,
@@ -31,7 +32,7 @@ export default function SavedVideoProjects({ onClose }: Props) {
   // the write.
   const saveCurrent = () => {
     void keepVideoProject(project).then((failure) => {
-      setNote(failure ? 'Could not save - browser storage is full.' : `Saved "${project.name}".`);
+      setNote(failure ? storageFull('Could not save - browser storage is full.') : `Saved "${project.name}".`);
       refresh();
     });
   };

@@ -36,6 +36,7 @@ import type { AssetFile, SpxTemplate, TemplateType } from './types';
 export { brandSlotField } from './brandSlot.ts';
 import { extOf, isFontAsset } from '../assets/assetUtils';
 import { durable } from './durableStore';
+import { storageFull } from './reserveWords';
 import { readHeld, storedAsRead, writeHeld } from './heldRecords.ts';
 import { uuid } from './id';
 
@@ -168,7 +169,7 @@ function saveList<T extends Packet | SavedLook>(key: string, list: T[]): string 
     notifyDataChanged();
     return null;
   } catch {
-    return 'Browser storage is full — remove a graphic (large fonts/images count) or export and delete a packet.';
+    return storageFull('Browser storage is full — remove a graphic (large fonts/images count) or export and delete a packet.');
   }
 }
 

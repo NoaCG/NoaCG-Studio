@@ -119,7 +119,7 @@ function ClockText({ descriptor: d, value, onChange, testId, box }: FieldControl
  *  square buttons beside its own box stood taller than the text fields around it. */
 function NumberControl({ descriptor: d, value, onChange, testId, asText, onEmpty, setsClock, box }: FieldControlProps) {
   const takeBack = useTakeBack(!!setsClock, value, onChange);
-  const figure = (text: string): FieldValue => (asText && !setsClock ? figureWithin(text, d.min, d.max) : clampToField(d, Number(text)));
+  const figure = (text: string, typed?: FieldDescriptor['asTyped']): FieldValue => (asText && !setsClock ? figureWithin(text, d.min, d.max, typed) : clampToField(d, Number(text)));
   // Hold the raw text while typing so the box can be empty or mid-edit ("-", "1."); the value
   // only commits once the text parses as a number.
   const [draft, setDraft] = useState<string | null>(null);
@@ -155,7 +155,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, asText, onEmpty
         setDraft(e.target.value);
         const n = Number(e.target.value);
         if (setsClock && takeBack.typed(e.target.value, clampToField(d, n))) return;
-        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(figure(e.target.value));
+        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(figure(e.target.value, d.asTyped));
         else if (!setsClock) onEmpty?.();
       }}
       onBlur={() => { setDraft(null); takeBack.end(); }} // an unparsable draft falls back to the committed value

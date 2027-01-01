@@ -67,6 +67,7 @@ import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId 
 import { accountKey, enterReserveCopy, libraryAccount, RESERVE_SYNC_NOTES_KEY, SYNC_NOTES_KEY, unscopedKey } from './accountScope';
 import { uuid } from './id';
 import { heldAside, HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
+import { storageFull } from './reserveWords';
 import * as byRecord from './recordStore.ts';
 import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing, withdrawClosing } from './closingSaves.ts';
 import { isRecordKey, RECORD_KEYS, type RecordIndex, type RecordKey, type Unreadable } from './recordStore.ts';
@@ -708,6 +709,25 @@ async function takeClosing(): Promise<void> {
   }
 }
 
+const takingClosing = new Set<Promise<void>>();
+function startTakingClosing(): void {
+  const taking: Promise<void> = takeClosing().finally(() => takingClosing.delete(taking));
+  takingClosing.add(taking);
+}
+
+/** Once this page has taken in what closed pages noted, or has waited as long as a start does. A sync
+ *  pass reads the library after it: an edit that arrives during the pass, on a record the cloud changed
+ *  as well, makes one "(conflicted copy)" without it and one with it (#5405). */
+export async function closingTaken(): Promise<void> {
+  if (takingClosing.size === 0) return;
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(takingClosing),
+    new Promise<void>((resolve) => { limit = setTimeout(resolve, HYDRATE_TIMEOUT_MS); }),
+  ]);
+  clearTimeout(limit);
+}
+
 async function runHydration(): Promise<void> {
   if (typeof indexedDB === 'undefined') {
     finishDegraded('no-indexeddb');
@@ -754,7 +774,7 @@ async function runHydration(): Promise<void> {
     // `storage` event already tells the other tabs, and where there is no mirror to invalidate.
     startCrossTabInvalidation();
     // Not waited for: another tab's transaction could hold it, and the start with it.
-    void takeClosing();
+    startTakingClosing();
   } catch {
     try {
       opened.close();
@@ -1353,7 +1373,7 @@ export function rebasedDurableSet(
     }
     try { lsSet(physical(key), next.value as string); }
     catch (e) {
-      const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+      const message = isQuotaError(e) ? storageFull(FULL_MESSAGE) : FAILED_MESSAGE;
       recordReceipt({ sequence: ++writeSeq, key, value: stored, account: namespace, settled: Promise.resolve(message) });
       reportError(key, message, writeSeq);
       return;
@@ -1672,7 +1692,7 @@ function startCrossTabInvalidation(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   // Another tab closed as it saved.
   window.addEventListener('storage', (event) => {
-    if (event.key === physical(CLOSING_SAVES_KEY) && event.newValue !== null) void takeClosing();
+    if (event.key === physical(CLOSING_SAVES_KEY) && event.newValue !== null) startTakingClosing();
   });
   channel = new BroadcastChannel(CHANNEL_NAME);
   channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown; byRecord?: unknown; wrote?: TabWrites }>) => {

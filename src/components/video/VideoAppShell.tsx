@@ -5,6 +5,7 @@
 // the app-wide flag) opens on top of either shell.
 
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { ifRoomHelps, storageFull } from '../../model/reserveWords';
 import { useVideoProjectStore, type VideoPanelTab } from '../../store/videoProjectStore';
 import StudioNav from '../StudioNav';
 import AuthStatus from '../auth/AuthStatus';
@@ -116,7 +117,7 @@ export default function VideoAppShell() {
   // Confirmed before it says so: a refusal is known only a moment after the write.
   const saveToList = () => {
     void keepVideoProject(project).then((failure) => {
-      setSaveNote(failure ? '✗ Storage full' : '✓ Saved');
+      setSaveNote(failure ? ifRoomHelps('✗ Storage full') || '✗ Not saved' : '✓ Saved');
       setTimeout(() => setSaveNote(null), 2500);
     });
   };
@@ -171,7 +172,7 @@ export default function VideoAppShell() {
             className="status-bad"
             style={{ fontSize: 11, marginLeft: 10 }}
             data-testid="video-autosave-failed"
-            title="Browser storage is full - remove large assets or save space, or your latest changes won't survive a reload"
+            title={storageFull("Browser storage is full - remove large assets or save space, or your latest changes won't survive a reload")}
           >
             ⚠ autosave failing
           </span>

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, duplicated, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -414,6 +414,21 @@ test('shared data goes with some of the graphics only where one of them follows 
   assert.deepEqual([data(['Strap'], true), data(['Clock'], true), data(['Clock'], false)], [rundown.data, undefined, rundown.data]);
   const wide = { upright: false, hasWide: true, taken: null };
   assert.deepEqual([equipmentGoes(wide).goes, equipmentGoes({ ...wide, part: true }), equipmentGoes({ ...wide, part: true, here: true }).goes], [true, { goes: false, where: null, offer: true }, true]);
+});
+
+test('a copy of a graphic follows the same live values, with a cue only where the original has one', () => {
+  const rundown = { cues: [row('Title')], bindings: { Goal: { f0: 'a.b' } } };
+  assert.deepEqual(duplicated(rundown, 'Goal', 'Goal 2'), { ...rundown, bindings: { Goal: { f0: 'a.b' }, 'Goal 2': { f0: 'a.b' } } });
+  assert.deepEqual(duplicated({ cues: [row('Goal'), row('Title')] }, 'Goal', 'Goal 2').cues.map(({ graphic }) => graphic), ['Goal', 'Goal 2', 'Title']);
+});
+
+test('a copy of a graphic leaves a folder that goes up with one Take as it is, and comes after it', () => {
+  const rundown = { cues: [row('Goal'), row('Title'), row('End')], folders: [{ name: 'Opening', mode: 'together', cues: ['Goal', 'Title'] }] };
+  const now = duplicated(rundown, 'Goal', 'Goal 2');
+  assert.deepEqual([now.cues.map(({ graphic }) => graphic), now.folders], [['Goal', 'Title', 'Goal 2', 'End'], rundown.folders]);
+  assert.equal(fault(now, ['Goal', 'Title', 'End', 'Goal 2']), null);
+  const open = { ...rundown, folders: [{ name: 'Opening', cues: ['Goal', 'Title'] }] };
+  assert.deepEqual(duplicated(open, 'Goal', 'Goal 2').folders[0].cues, ['Goal', 'Goal 2', 'Title']);
 });
 
 test('which graphics stay up goes with their names, and never to the command', () => {

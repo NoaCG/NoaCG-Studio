@@ -1,6 +1,7 @@
 // runs on: dev server - reads and swaps playoutKeys.ts by its /src URL
 // covers: src/components/home/CueShortcutDialog.tsx, src/components/playoutKeys.ts, src/control/keyOwner.ts, src/components/home/ProductionPage.tsx, src/components/home/CueRundown.tsx, src/components/home/ServerDiagnostics.tsx, src/model/cueShortcuts.ts, src/model/teamOutbox.ts, src/model/durableStore.ts, src/store/templateStore.ts, src/assets/svgImport.ts, src/control/productionAdmission.ts, src/output/prepare.ts, src/components/AccountAuthoringGate.tsx
 // covers: src/components/home/CueEditor.tsx
+// covers: src/components/home/KeysDialog.tsx, src/components/tabInside.ts, src/components/home/ProductionSetupMenu.tsx, src/control/keyList.ts, src/components/home/ActionKeyDialog.tsx, src/components/home/KeyWindow.tsx, src/model/myKeys.ts, src/components/SpaceModeToggle.tsx
 // covers: src/components/AccountSaveNotice.tsx, src/components/SyncStatus.tsx, src/components/syncReading.ts, src/backend/{auth,accountLibrary,syncController,sync,supabaseProvider,teamProductions}.ts
 // covers: src/components/home/useDeferredEdits.ts, src/packs/graphicsPack.ts, src/components/wizard/CreationWizard.tsx
 // covers: src/model/shows.ts
@@ -282,6 +283,157 @@ test('a reserved key says why, a taken key offers Move it here, and a removed sh
   await page.keyboard.press('v');
   await holdKeyRepeats(page, 2, 'KeyV', 'v');
   expect(bridge.actions).toHaveLength(0);
+});
+
+test('the list of keys shows the row of a pressed key and airs nothing, and a cue gets its key there', async ({ page }) => {
+  const { bridge } = await rehearsal(page);
+  await assign(page, 'VICTORY', 'v');
+  await page.getByTestId('production-setup').click(); await page.getByTestId('setup-keys').click();
+  const list = page.getByTestId('keys-dialog'), pressed = list.locator('[data-pressed]'), said = list.getByTestId('keys-said');
+  await page.keyboard.press('Space'); await expect(pressed).toContainText('Take, or take off');
+  await page.keyboard.press('v'); await expect(pressed).toContainText('VICTORY'); await expect(pressed).toHaveCount(1);
+  await page.keyboard.press('0'); await expect(pressed).toContainText('Out');
+  await page.keyboard.press('j'); await expect(said).toHaveText('J is free'); await expect(pressed).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/studio-keys-list.png' });
+  // Typing searches, and a cue without a key is found and given one.
+  await list.getByTestId('keys-search').fill('fail'); await expect(list.getByTestId('keys-row')).toHaveCount(1);
+  // From the keyboard, where a Space on the row opens its key and takes nothing.
+  await page.keyboard.press('Tab');
+  await expect(list.getByTestId('keys-row').getByRole('button')).toBeFocused(); await page.keyboard.press('Space');
+  const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
+  // A program that works the page can name a key without its place (#5374).
+  await pressKey(page, { code: '', key: '!' }, dialog.getByRole('textbox')); await expect(dialog.getByRole('alert')).toContainText('Only a letter or a plain digit');
+  await pressKey(page, { code: '', key: 'j' }, dialog.getByRole('textbox')); await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true); }
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click(); await expect(dialog).toHaveCount(0);
+  await expect(list.getByTestId('keys-row')).toContainText('J');
+  // Focus stays in the window, after a press beside it too: nothing behind it can be reached.
+  await page.mouse.click(5, 300);
+  for (let i = 0; i < 8; i++) { await page.keyboard.press('Shift+Tab'); expect(await list.evaluate((el) => el.contains(document.activeElement))).toBe(true); }
+  await page.keyboard.press('F8'); await page.mouse.click(5, 300);
+  await page.keyboard.press('Escape'); await expect(list).toHaveCount(0);
+  expect(bridge.actions).toHaveLength(0);
+  await parkFocusOffControls(page); await pressKey(page, { code: '', key: 'j' });
+  await expect.poll(() => bridge.actions.length).toBe(1);
+});
+
+test('Take moves to the keypad Enter: it takes whatever has the focus, and Space does nothing after a click', async ({ page, context }) => {
+  const { bridge, id } = await rehearsal(page);
+  const sent = (verb: string) => bridge.actions.filter((a) => a.verb === verb).length;
+  const enter = { code: 'NumpadEnter', key: 'Enter' };
+  const victory = page.locator('.pd-cue', { hasText: 'VICTORY' });
+  await assign(page, 'FAIL', 'g');
+  await page.getByTestId('production-setup').click(); await page.getByTestId('setup-keys').click();
+  const list = page.getByTestId('keys-dialog');
+  const row = (name: string) => list.locator(`[data-row="${name}"]`);
+  const box = page.getByRole('dialog', { name: 'Shortcut', exact: true });
+  await row('verb:take').getByTestId('keys-change').click();
+  await pressKey(page, 'F5', box.getByRole('textbox')); await expect(box.getByRole('alert')).toContainText('belong to the browser');
+  await pressKey(page, enter, box.getByRole('textbox')); await expect(box.getByTestId('shortcut-said')).toHaveText('Assigned.');
+  await page.screenshot({ path: 'test-results/studio-my-key.png' });
+  await page.keyboard.press('Escape'); await expect(box).toHaveCount(0);
+  await expect(row('verb:take')).toContainText('NumEnter');
+  // A cue's key and another action's key, each with its words.
+  await row('verb:out').getByTestId('keys-add').click();
+  await pressKey(page, 'g', box.getByRole('textbox')); await expect(box.getByTestId('shortcut-said')).toContainText('FAIL has this key in this show. Yours goes first.');
+  await page.keyboard.press('Escape'); await expect(list.locator('[data-row^="cue:"]', { hasText: 'FAIL' })).toContainText('Out has this key');
+  await row('verb:retake').getByTestId('keys-change').click();
+  await pressKey(page, 'u', box.getByRole('textbox')); await expect(box.getByTestId('shortcut-taken')).toContainText('Used by Update, which then has no key');
+  await box.getByTestId('shortcut-move').click(); await expect(box.getByTestId('shortcut-said')).toHaveText('Assigned.');
+  await page.keyboard.press('Escape'); await page.screenshot({ path: 'test-results/studio-my-keys.png' });
+  await list.getByTestId('keys-undo').click(); await expect(row('verb:update')).toContainText('U'); await expect(row('verb:retake')).toContainText('R');
+  // A set key shows its row, also where a button of the window has the focus.
+  await row('verb:out').getByTestId('keys-add').or(list.getByTestId('keys-close')).first().focus();
+  await pressKey(page, enter, page.locator(':focus') as never); await expect(list.locator('[data-pressed]')).toContainText('Take, or take off'); await expect(list).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(list).toHaveCount(0);
+  await expect(page.locator('.pd-cue', { hasText: 'FAIL' }).locator('.pd-cue-hotkey')).toHaveAttribute('title', 'Out has this key');
+
+  await expect(page.getByTestId('verb-take')).toContainText('NumEnter');
+  await victory.getByTestId('select-cue').click();
+  // The focus on a button that Enter would press: the press goes to Take alone.
+  const setup = page.getByTestId('production-setup');
+  await setup.focus(); await expect(setup).toBeFocused(); expect(sent('take')).toBe(0);
+  await page.keyboard.down('NumpadEnter'); await page.keyboard.down('NumpadEnter'); await page.keyboard.up('NumpadEnter');
+  await expect.poll(() => sent('take')).toBe(1); await expect(page.getByTestId('setup-keys')).toHaveCount(0);
+  // A free Space: nothing for the button that a click left in focus, also after an arrow key. After Tab it presses.
+  await page.getByTestId('space-mode').click(); const on = await page.getByTestId('space-mode').isChecked();
+  await page.keyboard.press('Space'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Space');
+  await expect(page.getByTestId('space-mode')).toBeChecked({ checked: on });
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await expect(page.getByTestId('space-mode')).toBeFocused();
+  await page.keyboard.press('Space'); await expect(page.getByTestId('space-mode')).toBeChecked({ checked: !on });
+  await page.waitForTimeout(300); expect(sent('take')).toBe(1);
+  if (await page.getByTestId('space-mode').isChecked()) await page.getByTestId('space-mode').click();
+  // In a text box the letter is typed.
+  await page.getByTestId('cue-label').focus(); await page.keyboard.press('End'); await page.keyboard.press('g');
+  await expect(page.getByTestId('cue-label')).toHaveValue('VICTORYg'); await page.keyboard.press('Backspace'); await page.keyboard.press('Tab');
+  const off = bridge.actions.length;
+  await parkFocusOffControls(page); await page.keyboard.press('g');
+  await expect.poll(() => bridge.actions.length).toBe(off + 1); expect(sent('take')).toBe(1);
+
+  // Another window of the browser puts everything back, and this one follows from its next press.
+  const other = await context.newPage();
+  await other.goto(`/app#/production/${id}`);
+  await other.getByTestId('production-setup').click(); await other.getByTestId('setup-keys').click();
+  await other.getByTestId('keys-all-default').click(); await other.getByTestId('keys-all-default-yes').click();
+  await expect(other.getByTestId('keys-said')).toContainText('G plays FAIL again in this show.');
+  await expect(page.getByTestId('verb-take')).toContainText('SPACE');
+  await other.close();
+  const before = sent('take');
+  await parkFocusOffControls(page); await pressKey(page, enter); await page.keyboard.press('Space');
+  await expect.poll(() => sent('take')).toBe(before + 1);
+});
+
+test('keys of one\'s own on a cue that asks first: a short press airs nothing, a second airs it, and Out is Out alone', async ({ page }) => {
+  const { bridge, id } = await rehearsal(page);
+  const ownKeys = (keys: Record<string, string[]>) => page.evaluate((raw) => { localStorage.setItem('spx-gfx-keys', raw); window.dispatchEvent(new Event('focus')); }, JSON.stringify({ v: 1, keys }));
+  await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.writeShowChange(id, (show) => ({ ...show, cues: show.cues!.map((c) => (c.label === 'VICTORY' ? { ...c, askFirst: true as const } : c)) }));
+  }, id);
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.locator('.pd-cue')).toHaveCount(4);
+  const TAKE = { 'verb:take': ['@F2:F2'], 'verb:out': ['@NumpadEnter:NumEnter'] };
+  await ownKeys(TAKE);
+  await page.locator('.pd-cue', { hasText: 'VICTORY' }).getByTestId('select-cue').click();
+  await expect(page.getByTestId('verb-take')).toContainText('F2');
+  const takes = () => bridge.actions.filter((a) => a.verb === 'take').length;
+  const setup = page.getByTestId('production-setup');
+  await setup.focus();
+  await page.keyboard.press('F2');
+  await page.waitForTimeout(1_300);
+  expect(takes(), 'a short press').toBe(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('F2'); await page.waitForTimeout(1_300); await page.keyboard.up('F2');
+  await expect.poll(takes).toBe(1);
+  // Out, with the focus on a Take that asks, also after another view.
+  await page.locator('.pd-cue', { hasText: 'FAIL' }).getByTestId('select-cue').click();
+  await page.keyboard.press('F2');
+  await expect.poll(takes).toBe(2);
+  await page.locator('.pd-cue', { hasText: 'VICTORY' }).getByTestId('select-cue').click();
+  await page.evaluate(() => { location.hash = `${location.hash}/data`; });
+  await page.getByTestId('tab-playout').click();
+  await expect(page.getByTestId('verb-take')).toHaveAttribute('data-takes', /./);
+  await page.getByTestId('verb-take').focus(); await expect(page.getByTestId('verb-take')).toBeFocused();
+  const was = bridge.actions.length;
+  await page.keyboard.down('NumpadEnter'); await page.waitForTimeout(1_300);
+  await expect(page.locator('[data-holding]')).toHaveCount(0);
+  await page.keyboard.up('NumpadEnter'); await page.waitForTimeout(300);
+  // This cue is off, so Out has nothing to stop, and the button in focus is not pressed by it.
+  expect(bridge.actions.length).toBe(was);
+  // On the cue that is on, the same press is its Out.
+  await page.locator('.pd-cue', { hasText: 'FAIL' }).getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').focus();
+  await page.keyboard.press('NumpadEnter');
+  await expect.poll(() => bridge.actions.length).toBe(was + 1);
+  expect(takes()).toBe(2);
+  await page.locator('.pd-cue', { hasText: 'VICTORY' }).getByTestId('select-cue').click();
+  // The keys change while the key is down: its release ends the hold, and starts nothing.
+  await setup.focus();
+  await page.keyboard.down('F2'); await page.waitForTimeout(300);
+  await ownKeys({ ...TAKE, 'verb:take': ['@F4:F4'] });
+  await page.keyboard.up('F2'); await page.waitForTimeout(1_300);
+  expect(takes()).toBe(2); expect(bridge.actions.length).toBe(was + 1);
 });
 
 test('shortcuts bind by position with Ctrl, Alt and Shift, take Å, Ä and Ö, and fire at once', async ({ page }) => {

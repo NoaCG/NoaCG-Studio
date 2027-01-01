@@ -1,5 +1,5 @@
 import { SPACE_MODE_TITLE } from '../control/spaceMode';
-import type { SpaceMode } from './playoutKeys';
+import { inKeys, useKeyCap, type SpaceMode } from './playoutKeys';
 
 /**
  * THE CHECKBOX for the two SPACE modes (docs/PLAYOUT_DASHBOARD.md §2f), rendered by both React
@@ -22,8 +22,9 @@ export function SpaceModeToggle({
   onChange: (mode: SpaceMode) => void;
   testId: string;
 }) {
+  const key = useKeyCap('verb:take');
   return (
-    <label className="pd-space-mode" title={SPACE_MODE_TITLE}>
+    <label className="pd-space-mode" title={inKeys(SPACE_MODE_TITLE, key)}>
       <input
         type="checkbox"
         checked={mode === 'preview-then-take'}
@@ -31,7 +32,7 @@ export function SpaceModeToggle({
         data-testid={testId}
       />
       <span>
-        Rundown: <kbd>SPACE</kbd> to Preview
+        Rundown: {key ? <kbd>{key}</kbd> : 'Take'} to Preview
       </span>
     </label>
   );

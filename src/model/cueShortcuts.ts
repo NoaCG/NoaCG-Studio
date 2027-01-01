@@ -135,8 +135,8 @@ export function keypadHidesShift(p: { code: string; key: string; numLock?: boole
 }
 
 /** A press in the shortcut dialog. `dead` is what the key prints when it is a dead key. */
-export type DialogPress = ShortcutPress & { meta?: boolean; altGraph?: boolean; numLock?: boolean; dead?: string | null };
-type ShortcutAnswer = { value: string } | { refused: string } | null;
+export type DialogPress = ShortcutPress & { meta?: boolean; altGraph?: boolean; numLock?: boolean; dead?: string | null; mac?: boolean };
+export type ShortcutAnswer = { value: string } | { refused: string } | null;
 
 /**
  * What a press in the shortcut dialog assigns, or why it cannot, in one line; null for a press
@@ -144,26 +144,68 @@ type ShortcutAnswer = { value: string } | { refused: string } | null;
  * operator's own keys, which no cue may take, with or without Shift.
  */
 export function shortcutFromPress(p: DialogPress, verbKeys: ReadonlySet<string> = VERB_KEYS): ShortcutAnswer {
-  const answer = keyAnswer(p, verbKeys);
+  return judged(p, keyAnswer(p, verbKeys));
+}
+
+/** The same for a key of the page's own actions (./myKeys.ts): the keypad's Enter may be one, and what the other
+ *  actions have is the caller's to ask. */
+export function actionKeyFromPress(p: DialogPress): ShortcutAnswer {
+  const space = p.code === 'Space' ? { ...p, key: 'Space' } : p;
+  // Find's own sign, which many layouts have on a digit: the label says it, so the key is known again as Find's.
+  if (p.key === '/' && !p.ctrl && !p.alt && !p.meta && /^Digit/.test(p.code)) return judged(p, { value: `${p.shift ? 'shift+' : ''}@${p.code}:/` });
+  if (!p.code) return namedAnswer(p, NONE) && { refused: 'The key came without its place on the keyboard.' };
+  if (p.code === 'NumpadEnter' && !p.meta && !p.ctrl && !p.alt) return judged(p, { value: `${p.shift ? 'shift+' : ''}@NumpadEnter:NumEnter` });
+  return judged(p, keyAnswer(space, NONE, true));
+}
+const NONE: ReadonlySet<string> = new Set();
+
+/** What only a new key is refused for. */
+function judged(p: DialogPress, answer: ShortcutAnswer): ShortcutAnswer {
   if (!answer || 'refused' in answer) return answer;
   // The page ignores AltGr presses, and the key's position alone would fire on the plain key.
   if (p.altGraph) return { refused: ALT_GR };
   if (keypadHidesShift(p)) return { refused: 'Windows hides Shift on the keypad.' };
   // By the key's name too: with Num Lock off, keypad 9 and 3 are Page Up and Page Down to the browser.
   if (p.ctrl && (BROWSER_CTRL_SINCE.has(p.code) || BROWSER_CTRL_SINCE.has(p.key))) return { refused: BROWSER_KEEPS };
-  return answer;
+  const kept = keptAway(p);
+  return kept ? { refused: kept } : answer;
+}
+
+/** A press that the browser or the system keeps, or that closes or leaves the page, in one line. */
+function keptAway(p: DialogPress): string | null {
+  const arrow = /^Arrow/.test(p.code);
+  if (/^(?:PrintScreen|Pause|ContextMenu|Power|Sleep|WakeUp|Eject|Media|Audio|Browser|Launch)/.test(p.code)) return 'The computer keeps that key.';
+  if (p.code === 'Enter' && p.ctrl) return 'The page uses Ctrl+Enter.';
+  if (p.ctrl && p.mac && (p.code === 'Space' || arrow || p.code === 'F2')) return 'The Mac keeps Ctrl with Space, an arrow and F2.';
+  if (p.ctrl && (/^(?:Digit|Numpad)\d$/.test(p.code) || /^(?:KeyQ|F4|Minus|Equal|NumpadAdd|NumpadSubtract)$/.test(p.code) || /^[-+=_]$/.test(p.key))) return 'The browser keeps Ctrl with Q, F4, the digits, + and -.';
+  if (p.ctrl && p.shift && p.code === 'Delete') return 'The browser keeps Ctrl+Shift+Delete.';
+  if (p.alt && (p.code === 'F4' || p.code === 'Space' || p.code === 'Tab' || p.code === 'Home' || arrow)) return 'The computer or the browser keeps Alt with F4, Space, Tab, Home and the arrows.';
+  if (p.alt && p.mac && !/^(?:F\d|Numpad|Page|End|Insert|Delete|Backspace)/.test(p.code)) return 'Option writes signs on a Mac.';
+  if (p.shift && (p.code === 'Escape' || p.code === 'F10')) return 'The browser keeps Shift with Esc and F10.';
+  return null;
+}
+
+/** A press that names its key but not its place, as a program that works the page can send it (#5374): a letter or
+ *  a digit is kept by character, the one form such a press fires. */
+function namedAnswer(p: DialogPress, verbKeys: ReadonlySet<string>): ShortcutAnswer {
+  if (p.meta || MODIFIER_CODES.test(p.key) || /^(?:Tab|Enter|Escape|Process|Unidentified|Dead)$/.test(p.key)) return null;
+  const key = p.key.toLowerCase();
+  if (!p.ctrl && !p.alt && verbKeys.has(key)) return { refused: `${key === ' ' ? 'Space' : p.key.length > 1 ? p.key : p.key.toUpperCase()} is an operator key.` };
+  const value = p.ctrl || p.alt ? null : normalizeCueShortcut(`${p.shift ? 'shift+' : ''}${key}`);
+  return value ? { value } : { refused: 'The key came without its place on the keyboard. Only a letter or a plain digit works that way.' };
 }
 
 /** The part of the dialog's answer that a saved shortcut owes too (`shortcutRefusal`). */
-function keyAnswer(p: DialogPress, verbKeys: ReadonlySet<string>): ShortcutAnswer {
-  if (p.meta || MODIFIER_CODES.test(p.code) || !p.code) return null;
+function keyAnswer(p: DialogPress, verbKeys: ReadonlySet<string>, deletes = false): ShortcutAnswer {
+  if (!p.code) return namedAnswer(p, verbKeys);
+  if (p.meta || MODIFIER_CODES.test(p.code)) return null;
   if (!p.ctrl && !p.alt && (p.code === 'Tab' || p.code === 'Enter' || p.code === 'NumpadEnter' || p.code === 'Escape')) return null;
   if (p.ctrl && p.alt) return { refused: ALT_GR };
   if (BROWSER_F_KEYS.has(p.code)) return { refused: 'F5, F11 and F12 belong to the browser.' };
   if (p.ctrl && BROWSER_CTRL.has(p.code)) return { refused: BROWSER_KEEPS };
   if (p.ctrl && (['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY'].includes(p.code) || (p.code === 'KeyK' && !p.shift))) return { refused: 'The rundown uses Ctrl+C, X, V, Z, Y and K.' };
   // The rundown's own Delete (playoutKeys `useRundownEditKeys`), which a cue would take first.
-  if (!p.ctrl && !p.alt && !p.shift && p.code === 'Delete') return { refused: 'The rundown uses Delete.' };
+  if (!deletes && !p.ctrl && !p.alt && !p.shift && p.code === 'Delete') return { refused: 'The rundown uses Delete.' };
   // These keypad keys are judged by position alone: a digit types an arrow without Num Lock, Divide its own `/`.
   if (!p.ctrl && !p.alt && ((!/^Numpad(?:\d|Divide)$/.test(p.code) && verbKeys.has(p.key.toLowerCase())) || [...verbKeys].some((key) => codesOf(key).includes(p.code)))) {
     return { refused: `${labelOf(p) === ' ' || p.code === 'Space' ? 'Space' : labelOf(p)} is an operator key.` };

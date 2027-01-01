@@ -1,10 +1,7 @@
 import { useRef, useState } from 'react';
 import { durableStoreHealth } from '../model/durableStore';
+import { HELD_BY_ANOTHER_PAGE } from '../model/reserveWords';
 import { useNoticeHeight } from './useNoticeHeight';
-
-/** Safari, and every browser on an iPhone or iPad: a page kept for the Back button can hold the
- *  database until the browser is quit (#5377). Chromium names its frozen version, 537.36. */
-const HELD_BY_ANOTHER_PAGE = /AppleWebKit\/(?!537\.36)/.test(navigator.userAgent);
 
 /**
  * The boot-health notice for a browser where the durable store could not run on IndexedDB

@@ -9,7 +9,7 @@ import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, 
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
-import { ownerOf, useCueShortcutSet } from '../playoutKeys';
+import { hearKeys, useCueShortcutSet } from '../playoutKeys';
 import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
@@ -375,18 +375,17 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     const next = pages[at + by];
     if (next) open(next.id);
   };
-  const keys = useRef({ turn, shortcuts, shown });
-  keys.current = { turn, shortcuts, shown };
+  const keys = useRef({ turn, shortcuts });
+  keys.current = { turn, shortcuts };
+  // Off screen the keys are the other view's.
   useEffect(() => {
-    const press = (e: KeyboardEvent) => {
-      const k = keys.current.shown ? ownerOf(e, keys.current.shortcuts) : null;
-      if (k?.owner !== 'turn') return;
+    if (!shown) return;
+    return hearKeys((k, e) => {
+      if (k.owner !== 'turn') return;
       e.preventDefault();
       if (k.act) keys.current.turn(k.step);
-    };
-    window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
-  }, []);
+    }, () => keys.current.shortcuts);
+  }, [shown]);
   const drag = useBoardDrag({
     on: arranging,
     turn,

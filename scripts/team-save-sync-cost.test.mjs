@@ -85,13 +85,14 @@ function page() {
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
     // The real event readers; the library is an account's, so sync runs.
     '../model/durableStore': {
-      libraryInUse: () => 'owner', canAuthorAccount: () => true, commitDurableWrites: async () => null,
+      libraryInUse: () => 'owner', canAuthorAccount: () => true, commitDurableWrites: async () => null, closingTaken: async () => {},
       markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
       changeSyncedElsewhere: durableStore.changeSyncedElsewhere, changeTeamOnly: durableStore.changeTeamOnly,
       changeWrote: durableStore.changeWrote, ownWrites: durableStore.ownWrites,
     },
     './storage': { LocalStorageProvider: class {} },
     '../model/accountScope': { onReserveCopy: () => false },
+    '../model/reserveWords': {},
     '../model/keptWrite': {},
     './supabaseProvider': provider,
     './sync': {
