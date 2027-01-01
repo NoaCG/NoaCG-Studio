@@ -7661,6 +7661,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         colorOf={boardColor}
         readOnly={!authoringAllowed}
         live={started && practised === null}
+        olderPage={livePresence.olderBoard}
         shown={!sub}
         onEditCue={(cueId) => { selectCue(cueId); dashboard.setSide('arrange-cue'); }}
         handle={boardHandle}
