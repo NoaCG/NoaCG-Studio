@@ -76,7 +76,7 @@ To pin something else, press **⋯** on its row in the rundown, then **Pin**. To
 
 1. **Start clock** and **Stop clock** follow the referee.
 2. **Goal** adds one to the score and says "Goal!". **−1** takes one away.
-3. A penalty: stop the clock, press **2:00** for the team. It waits, and runs when you press Start clock. For another length type it in the penalty's box, such as 5:00. Four minutes is 4:00.
+3. A penalty: press **2:00** for the team. While the clock is stopped it waits, and runs when you press Start clock. While the clock runs it starts at once. For another length type it in the penalty's box, such as 5:00. Four minutes is 4:00.
 4. A goal ends a penalty early: press **end**.
 5. A second player in the box has buttons of its own under **Second penalty**.
 6. When the period ends, press **Stop clock** first, then **Next period**. Penalties that are still running wait for the next Start clock.

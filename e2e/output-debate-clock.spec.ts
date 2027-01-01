@@ -3,7 +3,7 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/model/countRecovery.ts, src/preview/composeDocument.ts, src/components/home/PlayoutMonitors.tsx, src/control/matchClockWire.ts, src/control/machineFollow.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/preview/composeDocument.ts, src/components/home/PlayoutMonitors.tsx, src/control/matchClockWire.ts, src/assets/settlePress.ts, src/control/machineFollow.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,8 @@ interface Debate {
   report: () => Report | null;
   /** The board is on air with this report, before any output has booted. */
   onAirWith: (report: Report) => void;
+  /** Another output page of the same production, beside the first. */
+  alsoOn: (other: Page) => Promise<void>;
 }
 
 /** A released older engine, as a board saved on it carries it (scripts/fixtures/debate-engine/). */
@@ -68,52 +70,54 @@ async function openDebate(page: Page, savedOn?: string, design = 'dc01', change:
     spec.js = spec.js.slice(0, start) + olderEngine(savedOn) + spec.js.slice(end);
   }
 
-  // There is no socket to join here, so rows arrive on the follow's poll floor (CONTROL_POLL_MS, 30 s).
-  // The same poll, run more often in the shell's own document: never in a graphic's.
-  await page.addInitScript(() => {
-    if (window !== window.top) return;
-    const every = window.setInterval.bind(window);
-    window.setInterval = ((run: TimerHandler, ms?: number) => every(run, ms === 30_000 ? 200 : ms)) as typeof window.setInterval;
-  });
-
   const rows: Row[] = [];
   let reported: Report | null = null;
   let on = false;
-  await standInBackendConfig(page, BACKEND);
-  await page.route(`${BACKEND}/**`, async (route: Route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
-    const path = new URL(req.url()).pathname;
-    const json = (body: unknown) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (path.endsWith('/rpc/control_output_resolve')) {
-      return json({
-        id: '00000000-0000-4000-8000-0000000000d2',
-        title: 'Debate Probe',
-        output: {
-          v: 1,
-          resolution: spec.resolution,
-          graphics: [{ key: GRAPHIC, ...spec, assets: [], layer: 20 }],
-          cues: [],
-          ver: { n: 1, at: new Date().toISOString(), h: 'abcdef0123456789', g: {} },
-        },
-        live: reported ? { [GRAPHIC]: { ...reported, event: 1000 + reported.seq } } : {},
-        last_event_id: 0,
-        epoch: EPOCH,
-        legacy: false,
-      });
-    }
-    if (path.endsWith('/rpc/control_output_tail_seq')) {
-      const after = Number((req.postDataJSON() as { p_after?: number }).p_after ?? 0);
-      const head = { seq: rows.length, graphics: on ? { [GRAPHIC]: { on: true } } : {} };
-      return json({ epoch: EPOCH, rows: rows.filter((r) => r.seq > after).slice(0, 500), head });
-    }
-    if (path.endsWith('/rpc/control_output_report_seq')) {
-      const b = req.postDataJSON() as { p_data: Record<string, string>; p_state: unknown; p_seq: number };
-      reported = { data: b.p_data, state: b.p_state, seq: b.p_seq };
-      return json(null);
-    }
-    return json([]);
-  });
+  const serve = async (to: Page): Promise<void> => {
+    // There is no socket to join here, so rows arrive on the follow's poll floor (CONTROL_POLL_MS, 30 s).
+    // The same poll, run more often in the shell's own document: never in a graphic's.
+    await to.addInitScript(() => {
+      if (window !== window.top) return;
+      const every = window.setInterval.bind(window);
+      window.setInterval = ((run: TimerHandler, ms?: number) => every(run, ms === 30_000 ? 200 : ms)) as typeof window.setInterval;
+    });
+    await standInBackendConfig(to, BACKEND);
+    await to.route(`${BACKEND}/**`, async (route: Route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+      const path = new URL(req.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (path.endsWith('/rpc/control_output_resolve')) {
+        return json({
+          id: '00000000-0000-4000-8000-0000000000d2',
+          title: 'Debate Probe',
+          output: {
+            v: 1,
+            resolution: spec.resolution,
+            graphics: [{ key: GRAPHIC, ...spec, assets: [], layer: 20 }],
+            cues: [],
+            ver: { n: 1, at: new Date().toISOString(), h: 'abcdef0123456789', g: {} },
+          },
+          live: reported ? { [GRAPHIC]: { ...reported, event: 1000 + reported.seq } } : {},
+          last_event_id: 0,
+          epoch: EPOCH,
+          legacy: false,
+        });
+      }
+      if (path.endsWith('/rpc/control_output_tail_seq')) {
+        const after = Number((req.postDataJSON() as { p_after?: number }).p_after ?? 0);
+        const head = { seq: rows.length, graphics: on ? { [GRAPHIC]: { on: true } } : {} };
+        return json({ epoch: EPOCH, rows: rows.filter((r) => r.seq > after).slice(0, 500), head });
+      }
+      if (path.endsWith('/rpc/control_output_report_seq')) {
+        const b = req.postDataJSON() as { p_data: Record<string, string>; p_state: unknown; p_seq: number };
+        reported = { data: b.p_data, state: b.p_state, seq: b.p_seq };
+        return json(null);
+      }
+      return json([]);
+    });
+  };
+  await serve(page);
   return {
     cue,
     write: (msg, ago = 0) => {
@@ -127,6 +131,7 @@ async function openDebate(page: Page, savedOn?: string, design = 'dc01', change:
       reported = report;
       on = true;
     },
+    alsoOn: serve,
   };
 }
 
@@ -1237,3 +1242,88 @@ test('a run clock that ended by itself starts over with the next cue, on air, of
   bug.write({ t: 'event', event: 'clockStart' });
   await expect(digits(page)).toHaveText(/^0:0[1-9]$/, { timeout: 20_000 });
 });
+
+// ── A CLOCK THAT FOLLOWS THE MATCH CLOCK (#5375): a penalty given in play once stood at 2:00. ──
+// Both graphics put their own clock back at the press and wait, as Home Ice did when it was released and
+// as a maker may write it: the output has to start it all the same.
+
+const packed = (pack: string, has: string): Spec => {
+  const file = fileURLToPath(new URL(`../public/packs/${pack}.noacgpack.json`, import.meta.url));
+  return (JSON.parse(readFileSync(file, 'utf8')) as { graphics: Spec[] }).graphics.find((g) => g.js.includes(has))!;
+};
+const PENALTIES = [
+  {
+    name: 'Home Ice with its penalty button rewritten',
+    field: 'f6',
+    press: 'pen1',
+    shown: '#tab1',
+    cue: { f0: 'NPI', f1: '0', f2: 'TIM', f3: '0', f4: '1', f5: '20:00', f6: '0:00', f7: '0:00', f8: '0:00', f9: '0:00' },
+    make: (): Spec => {
+      const spec = packed('home-ice', 'function penPress');
+      const js = spec.js.replace(/function penPress\(i\) \{[\s\S]*?\n\}/, 'function penPress(i) {\n  pens[i].left = penSeconds(trim(el(PENALTY[i]).textContent));\n  pens[i].at = null;\n  paintBug();\n}');
+      expect(js, 'the button is rewritten').not.toBe(spec.js);
+      return { ...spec, js };
+    },
+  },
+  {
+    name: 'a board made by the guide',
+    field: SHOT_FIELD,
+    press: 'shotNew',
+    shown: `#${SHOT_FIELD}`,
+    cue: null,
+    make: (board: Spec): Spec => {
+      const made = withShotClock(board);
+      const html = made.html.replace(/data-start-on="[^"]*" data-stop-on="[^"]*" data-reset-on="[^"]*"/, 'data-start-on="clockStart" data-stop-on="clockStop"');
+      const js = made.js.replaceAll('"shotStart"', '"clockStart"').replace(/function newShot\(\) \{.*\}/, 'function newShot() { shotBase = 120; shotSince = null; paintShot(); }');
+      expect([html !== made.html, js.includes('shotBase = 120')]).toEqual([true, true]);
+      return { ...made, html, js };
+    },
+  },
+];
+for (const { name, field, press, shown, cue, make } of PENALTIES) {
+  test(`a penalty given in play counts at once on every output, through a restart and a Stop: ${name}`, async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const show = await openDebate(page, undefined, 'sb09', make);
+    const values = cue ?? { ...show.cue, [field]: '0:00' };
+    const second = await context.newPage();
+    await show.alsoOn(second);
+    for (const output of [page, second]) {
+      await output.goto('/output?production=debate-probe');
+      await expect(output.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+    }
+    const left = async (output: Page): Promise<number> => {
+      const hit = /(\d+):(\d\d)/.exec((await board(output).locator(shown).textContent()) ?? '');
+      return hit ? Number(hit[1]) * 60 + Number(hit[2]) : Number.NaN;
+    };
+    const both = () => Promise.all([left(page), left(second)]);
+    const agree = async (from: number, to: number, why: string) => {
+      await expect.poll(async () => (await both()).every((s) => s >= from && s <= to), { timeout: 20_000, message: why }).toBe(true);
+      const [a, b] = await both();
+      expect(Math.abs(a - b), `${why}: one time on both outputs`).toBeLessThanOrEqual(1);
+    };
+    show.write({ t: 'update', data: values });
+    show.write({ t: 'play' });
+    show.write({ t: 'event', event: 'clockStart' }, 60_000);
+    await page.waitForTimeout(1_000);
+
+    show.write({ t: 'event', event: press, payload: { [field]: '2:00' } }, 20_000);
+    await agree(80, 100, 'it counts from the press');
+    await page.reload();
+    await agree(70, 100, 'after one output restarts');
+    show.write({ t: 'event', event: 'clockStop' });
+    await page.waitForTimeout(1_500);
+    const stopped = await both();
+    expect(stopped[0], 'a Stop keeps what is left').toBeLessThanOrEqual(100);
+    expect(stopped[1], 'the same on both').toBe(stopped[0]);
+    await page.waitForTimeout(1_500);
+    expect(await both(), 'and it stands').toEqual(stopped);
+
+    // Given while the clock stands it waits for Start, and a time typed in play counts too.
+    show.write({ t: 'event', event: press, payload: { [field]: '4:00' } });
+    await agree(240, 240, 'it waits');
+    show.write({ t: 'event', event: 'clockStart' }, 10_000);
+    await agree(200, 230, 'and runs from Start');
+    show.write({ t: 'update', data: { ...values, [field]: '5:00' } }, 20_000);
+    await agree(250, 280, 'a typed time');
+  });
+}
