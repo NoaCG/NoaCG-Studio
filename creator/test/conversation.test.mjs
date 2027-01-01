@@ -713,6 +713,20 @@ test('while an agent works without a word, a new graphic and what it does are to
   assert.equal(conversation.doing, null);
 });
 
+test('what an agent does is told with the graphic or the picture of the person that it is about', async () => {
+  let conversation;
+  const said = [];
+  conversation = await talk('', { onChange: () => { const now = conversation?.doing && JSON.stringify([conversation.doing, conversation.about]); if (now && now !== said.at(-1)) said.push(now); } });
+  const graphic = { graphic: 'lower-third' };
+  await conversation.send(agent, 'Look under other names');
+  assert.deepEqual(said.splice(0).map((one) => JSON.parse(one)), [['Changing files', graphic], ['Checking the graphic', graphic], ['Looking at a picture', graphic]]);
+  // Two were shown, and nothing says which one this is.
+  await conversation.send(agent, 'Look at two');
+  assert.deepEqual(JSON.parse(said.splice(0).at(-1)), ['Looking at a picture', { graphic: null }]);
+  await conversation.send(agent, 'Look at what was brought');
+  assert.deepEqual(said.map((one) => JSON.parse(one)), [['Looking at a picture', { file: 'Logo.png' }], ['Looking at a picture', { file: 'Poster' }], ['Looking at a picture', null]]);
+});
+
 test('an agent that installs parts of its own first says so until it works', async () => {
   const parts = Promise.withResolvers();
   const whole = await talk();

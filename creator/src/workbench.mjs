@@ -222,6 +222,7 @@ export class Workbench {
       // The message that the agent works on. Work begins a moment before its entry is there.
       asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
+      about: (talk?.doing && talk.about) || null,
       quiet: talk?.quiet ?? null,
       since: talk?.since ?? null,
       latest: talk?.latest ?? null,
