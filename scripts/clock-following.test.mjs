@@ -143,9 +143,10 @@ test('one button that sets the match time and gives a penalty reads the time it 
 });
 
 test('every receiver runs the press first, then the value, in any group, whatever one of them throws', () => {
+  const receiver = controlReceiverScript('Bug', 'bug');
   const exported = `var channel, window = {}, location = { search: '' }, setInterval = function () {};
     function BroadcastChannel() { channel = this; this.postMessage = function () {}; }
-    ${controlReceiverScript('Bug', 'bug').replace(/<\/?script[^>]*>/g, '')}
+    ${receiver.slice(receiver.indexOf('>') + 1, receiver.lastIndexOf('</'))}
     function apply(m) { channel.onmessage({ data: m }); }`;
   for (const js of [applyMessageJs(false), exported]) {
     const ran = [];
