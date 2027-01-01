@@ -144,7 +144,7 @@ button.pd-key.pd-list { padding: 6px 9px; }
 .pd-list-top .pd-list-send { width: 100%; min-height: 52px; border-radius: 7px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 12px; font-size: 15px; }
 .pd-list-rows button { min-height: 44px; }
 .pd-list-rows button span { white-space: normal; }
-.pd-list-rows small { display: block; font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-side-list small { display: block; font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-list-rows button.is-air { box-shadow: inset 5px 0 0 #ef4444; }
 .pd-list-rows button em { color: inherit; font-size: 12px; font-weight: 700; }
 .pd-side-tick { display: flex; align-items: center; gap: 9px; min-height: 34px; color: var(--text); font-size: 14px; }

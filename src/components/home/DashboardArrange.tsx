@@ -216,11 +216,12 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
           </div>
         ))}
         {showLists && tables.map((l) => {
+          const fills = l.cues.map((id) => show.cues?.find((c) => c.id === id)?.label).filter(Boolean).join(', ');
           const name = `${l.name}${l.option ? ` ${l.option}` : ''}`;
           const there = listsHere.has(`${l.table} ${l.option ?? ''}`);
           return (
-            <button key={`${l.table} ${l.option ?? ''}`} type="button" onClick={() => pick({ kind: 'list', target: l.table, ...(l.option ? { option: l.option } : {}), cues: [...l.cues] })} aria-label={`Add list ${name}${there ? ', already on this page' : ''}`} data-testid="arrange-add-list">
-              <span>{name}</span>
+            <button key={`${l.table} ${l.option ?? ''}`} type="button" onClick={() => pick({ kind: 'list', target: l.table, ...(l.option ? { option: l.option } : {}), cues: [...l.cues] })} aria-label={`Add list ${name}, fills ${fills}${there ? ', already on this page' : ''}`} data-testid="arrange-add-list">
+              <span>{name}<small title={fills}>{fills}</small></span>
               <em aria-hidden="true">{there ? '✓ ' : ''}+</em>
             </button>
           );
