@@ -11,8 +11,8 @@ import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { aboutLayers } from './layers.mjs';
 import { BASICS } from './basics.mjs';
-import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf, usesOfLayers } from './material.mjs';
-import { isPhotoshop, keepLayers, Photoshop, until } from './photoshop.mjs';
+import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, pictureFor, sheetNote, usesOf, usesOfLayers } from './material.mjs';
+import { isPhotoshop, keepLayers, Photoshop, PICTURE, until } from './photoshop.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
@@ -66,6 +66,8 @@ function stays(about, had, values, held) {
   const gone = about.fields.filter(({ field }) => !Object.hasOwn(values, field) && (had ? Object.hasOwn(had, field) : String(held[field] ?? '').trim()));
   return gone.length ? [`Not in the new table, so unchanged: ${list(gone.map(({ field, title }) => title ?? field))}.`] : [];
 }
+/** The finished picture of what came, as a file in the folder: a Photoshop file has one beside its layers. */
+const finished = ({ name, kind, about }) => (kind === 'picture' ? name : kind === 'layers' && about.picture ? `${name}/${PICTURE}` : null);
 /** Whether a graphic is still filled from the same place. */
 const samePlace = (one, other) => Boolean(one) === Boolean(other) && one?.file === other?.file && one?.sheet?.sheetId === other?.sheet?.sheetId;
 /** Which cells of a spreadsheet cannot be read. */
@@ -107,7 +109,7 @@ export class Own {
       busy: this.#busy,
       ask: this.#ask,
       choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? this.photoshop.asks(project),
-      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }) })), ...this.photoshop.of(project)],
+      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(finished(one) && { finished: true }), ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }), ...(one.place && { place: one.place }) })), ...this.photoshop.of(project)],
       dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
       brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
       tables,
@@ -139,9 +141,12 @@ export class Own {
   // ── Beside the message ──
 
   /** @param {string[]} files places on this computer, chosen by the person
-   *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is */
-  async add(files, passing = []) {
+   *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is
+   *  @param {string} [use] what the person chose these files for, before they chose the files
+   *  @returns {Promise<number>} how many of them have that use now, or will once they are read */
+  async add(files, passing = [], use = null) {
     const wrong = [];
+    let fit = 0;
     const { project } = this.bench;
     const batch = [];
     // Last, and their reading goes on after this: until then what the others say must not be lost.
@@ -150,7 +155,7 @@ export class Own {
     for (const file of [...files.filter((one) => !isPhotoshop(one)), ...photoshop]) {
       const name = path.basename(file);
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
-      if (isPhotoshop(name)) { this.#here(project); await tried(() => this.photoshop.add(project, file, passing.includes(file))); continue; }
+      if (isPhotoshop(name)) { this.#here(project); if (await tried(async () => { await this.photoshop.add(project, file, passing.includes(file), use); return true; })) fit += 1; continue; }
       const found = await tried(() => readPackage(file));
       this.#here(project);
       if (found?.elsewhere) await tried(() => this.#comes(name, found));
@@ -161,18 +166,22 @@ export class Own {
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
           const one = await tried(() => bring(project.folder, file));
+          if (one && use && usesOf(one.name).includes(use)) Object.assign(one, { use, guessed: false });
+          else if (one && use === 'artwork' && /\.pdf$/i.test(one.name)) one.own = true;
           if (one) this.#give(one);
+          if (one && use && (one.use === use || one.own)) fit += 1;
           if (one?.name === BRAND) await this.agree(project);
           return [];
         });
       }
     }
     if (wrong.length) this.bench[photoshop.length ? 'sayToo' : 'say'](wrong.join(' '));
+    return fit;
   }
 
   /** The layers of a Photoshop file, once nothing else is at work in the project.
    *  @returns {Promise<boolean>} whether they are there */
-  async #layers({ project: id, label, file, signal }, made, about) {
+  async #layers({ project: id, label, file, signal, use }, made, about) {
     const here = () => this.bench.project?.id === id;
     while (await until(() => !here() || !this.bench.working, signal)) {
       if (!here()) return false;
@@ -196,7 +205,7 @@ export class Own {
       }
       if (!kept) return false;
       const uses = usesOfLayers(path.basename(file), about);
-      const one = { name: kept.name, kind: 'layers', label, about, uses, use: uses[0] };
+      const one = { name: kept.name, kind: 'layers', label, about, uses, use: use ?? uses[0] };
       if (here()) this.#give(one);
       // Taken out in the last moment: it is in the project now, and the window offers to delete it.
       if (here() && signal.aborted) this.drop(one.name);
@@ -216,6 +225,21 @@ export class Own {
   use(name, use) {
     const one = this.#given.find((given) => given.name === name);
     if (one && (one.uses ?? usesOf(name)).includes(use)) Object.assign(one, { use, guessed: false });
+    this.bench.onChange();
+  }
+
+  /** A picture beside the message, for the page to show. @returns {Promise<{ src: string, width?: number, height?: number }|null>} */
+  async look(name) {
+    const { project } = this.bench;
+    const [one] = project ? await this.#there(project, this.#given.filter((given) => given.name === name && finished(given))) : [];
+    return one ? pictureFor(project.folder, finished(one)) : null;
+  }
+
+  /** Where a picture of only the graphic stands on the screen, in px of 1920 by 1080. */
+  place(name, { x, y, width, height }) {
+    const one = this.#given.find((given) => given.name === name);
+    if (!one || ![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width < 1 || height < 1 || x + width > 1920 || y + height > 1080) return;
+    one.place = { x, y, width, height };
     this.bench.onChange();
   }
 

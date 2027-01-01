@@ -540,12 +540,21 @@ const offline = () => view.state !== 'checking' && !navigator.onLine;
 const minutesSince = (time) => Math.floor((Date.now() - time) / 60_000);
 /** For how many minutes nothing came from the agent. A file that changed is a sign of it too. */
 const silent = () => (view.quiet ? minutesSince(Math.max(view.quiet, view.latest?.at ?? 0)) : 0);
+/** What the agent does, in words that say what it is for. */
+function doingWhat() {
+  const { doing, about } = view;
+  if (about?.file) return `looking at your picture “${about.file}”`;
+  const title = about && view.show?.tiles.find(({ name }) => name === about.graphic)?.title;
+  const say = title && { 'Changing files': `changing “${title}”`, 'Checking the graphic': `checking “${title}”`, 'Looking at a picture': `checking how “${title}” looks` }[doing];
+  // Of which one it is nobody can tell, but it is its own.
+  return say || (about && doing === 'Looking at a picture' ? 'checking how its work looks' : doing?.toLowerCase());
+}
 function doingNow() {
-  const { state, doing } = view;
+  const { state } = view;
   if (offline()) return 'waits for the internet connection';
   const minutes = silent();
   if (minutes >= 2) return `nothing heard for ${minutes} minutes`;
-  return ((state !== 'checking' && doing) || WORKING[state]).toLowerCase();
+  return (state !== 'checking' && doingWhat()) || WORKING[state].toLowerCase();
 }
 /** How long it works already, and what changed last. */
 function soFar() {
@@ -553,9 +562,10 @@ function soFar() {
   const { since, latest, graphics, state } = view;
   const minutes = since ? minutesSince(since) : 0;
   if (!minutes) return '';
-  const title = graphics.find(({ name }) => name === latest?.name)?.title;
-  const ago = latest && minutesSince(latest.at);
-  return `${minutes} min so far${latest && state === 'working' ? `. Last change: ${title ? `“${title}”, ` : ''}${ago ? `${ago} min ago` : 'just now'}` : ''}`;
+  // The line above names the graphic that the agent is at.
+  const title = latest?.name !== view.about?.graphic && graphics.find(({ name }) => name === latest?.name)?.title;
+  const ago = latest && (minutesSince(latest.at) ? `${minutesSince(latest.at)} min ago` : 'just now');
+  return `${minutes} min on your message${latest && state === 'working' ? `. Last change${title ? `: “${title}”,` : ''} ${ago}` : ''}`;
 }
 function drawState() {
   const [how, text] = standing();
@@ -563,8 +573,10 @@ function drawState() {
   now.hidden = !WORKING[view.state];
   now.className = 'now';
   now.textContent = now.hidden ? '' : `${agentName(view.by ?? view.agent)}: ${doingNow()}`;
+  now.title = now.textContent;
   // Beside the line that is read aloud: this one changes every minute.
   by('far').textContent = now.hidden ? '' : soFar();
+  by('far').title = by('far').textContent;
   by('far').hidden = !by('far').textContent;
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', (how === 'now' || how === 'ask') && !besides());

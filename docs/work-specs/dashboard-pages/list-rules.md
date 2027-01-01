@@ -20,6 +20,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 - Not a cue with typed OGraf data, nor one that this version cannot read. A field that is connected to Data, that a live candidate gives, or that a running vote counts is left alone, and a cue with no other field for the table is not
   offered. Since the list never fills such a field, what is wrong with one never stops *Update all*.
 - A cell that was never filled counts as empty: the list writes "" and compares with "". So a new row with no votes yet never shows the votes of the district before it. (*Load row* leaves such a field as it is, and stays so.)
+- A newer file of the same name can replace the table (`src/model/tableReplace.ts`, #5421). It stays the same table, so its lists go on. No cue changes and nothing is sent: the list says "Changed" until the row is chosen again.
 - Lists that come from a live source (a cue's *Live candidate*) are not in this part. Their cues are picked in the editor as today.
 
 ## L2. Choosing
@@ -50,7 +51,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 
 - **Chosen:** the row whose values all of the list's cues hold. If no row matches whole, the one row whose name they hold, with "Changed": the table or a cue was edited since. A row's name is its first column that fills a
   text in every cue of the list, or else in one of them; without such a column only a whole match counts. A cue that has no field for the name is taken to be of the named row, unless it holds just what another row has. If the cues hold rows that differ, "Different rows". If they hold no row, "Nothing chosen".
-- **On air:** in the list, the row whose name (or, with no graphic that shows the name, whose values) a graphic on air was last sent. Red only where the output is live, else "Up", as on the rundown. While the page does not know what is on air no row is marked.
+- **On air:** in the list, the row whose name (or, with no graphic that shows the name, whose values) a graphic on air was last sent. Red only where the output is live, else "Up", as on the rundown. While the page does not know what is on air no row is marked. Where the table now has something else than a graphic that shows the name was last sent, the mark says what is on air: "On air: 21.45" beside a row that reads 22.00 (#5422). Choosing the row again takes the table's values in.
 - **Two rows that look the same** are both marked. Nothing is guessed.
 - The button is as wide as a figure: the table's name and the chosen row, and *Update all* with the number that waits. Both parts are always there, so nothing moves. With one cue it says *Update*.
 

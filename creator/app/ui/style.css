@@ -220,6 +220,17 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 .given small { margin-left: 4px; color: var(--dim); }
 .given span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #write .given select { background: none; color: var(--dim); padding: 2px 4px; field-sizing: content; }
+#screen { display: grid; gap: 6px; color: var(--mid); font-size: 13px; }
+#screen > div { position: relative; width: 100%; max-width: 420px; aspect-ratio: 16 / 9; border-radius: 8px; }
+#screen > div::before { content: ''; position: absolute; inset: 5%; border: 1px dashed #ffffff30; border-radius: 3px; }
+#screen [role=group] { position: absolute; outline: 1.5px solid var(--amber); cursor: move; touch-action: none; }
+#screen [role=group]:focus-visible { outline-width: 3px; }
+#screen img { display: block; width: 100%; height: 100%; }
+#screen b { position: absolute; width: 11px; height: 11px; border: 2px solid var(--app); border-radius: 50%; background: var(--amber); }
+#screen b::after { content: ''; position: absolute; inset: -8px; }
+#screen .nw, #screen .sw { left: -6px; } #screen .ne, #screen .se { right: -6px; }
+#screen .nw, #screen .ne { top: -6px; } #screen .sw, #screen .se { bottom: -6px; }
+#screen .nw, #screen .se { cursor: nwse-resize; } #screen .ne, #screen .sw { cursor: nesw-resize; }
 .given button { border: 0; padding: 1px 7px; min-width: 24px; min-height: 24px; }
 .over iframe { pointer-events: none; }
 .over #write { border-color: var(--amber); }
@@ -325,7 +336,7 @@ input.tick:checked, #whichones input:checked { border-color: #3aa0ff; background
 #strip .broken i { place-items: center; place-content: center; gap: 6px; background: var(--ground, transparent); border-style: dashed; color: var(--red); font-style: normal; font-size: 12px; }
 #strip [aria-pressed=true] { color: var(--text); }
 #strip [aria-pressed=true] i { outline: 2px solid var(--amber); outline-offset: 1px; }
-#strip i, #picture, #sketch { background-color: #1c2531; background-image: radial-gradient(60% 80% at 68% 38%, #53647c 0, #2c3848 45%, #18202b 100%); }
+#strip i, #picture, #sketch, #screen > div { background-color: #1c2531; background-image: radial-gradient(60% 80% at 68% 38%, #53647c 0, #2c3848 45%, #18202b 100%); }
 #strip img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; display: block; min-height: 0; }
 #room { flex: 1; min-height: 0; position: relative; }
 #picture { position: absolute; border-radius: 8px; overflow: hidden; }
@@ -436,7 +447,7 @@ input.tick:checked, #whichones input:checked { border-color: #3aa0ff; background
 #empty:has(#sketch:not([hidden])) { container-type: size; }
 #sketch { position: relative; flex: none; width: min(100cqw, (100cqh - 40px) * 16 / 9); aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; }
 #sketch canvas, #picture canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 999; pointer-events: none; }
-#starts { display: flex; gap: 8px; }
+#starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; }
 #basics { flex-direction: column; gap: 8px; width: min(530px, 100%); padding: 8px; border-radius: 12px; background: var(--raised); color: var(--text); font-size: 14px; }
 #basics i { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
 #basics .drawn { border-radius: 5px; }

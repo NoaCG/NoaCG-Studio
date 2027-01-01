@@ -49,6 +49,7 @@ import { duplicateGraphic, graphicById, graphicNameIndex, librarySaveEffect, upd
 import { freeName } from '../../../model/poolIdentity';
 import type { LibraryIo, MadeGraphic, WalkMemory } from '../shell/walkState';
 import { PREFIX } from '../../../templates/importedDesign/shared';
+import { keepPlace } from './keepPlace';
 import { fillFromReading, type TypeReading } from './typeReading';
 import { artOf, carryKeys, carryTitles, matchReimport, parseHtml, renameFields, runsOldCountdown, sourceKey, type ReimportItem } from '../../../templates/importedDesign/reimport';
 import { withLayoutLines, withSmallestText } from '../../../templates/importedDesign/svg';
@@ -1987,8 +1988,12 @@ export function svgDraftFromImport(
   // Fit-to-frame like the raster path: a larger canvas scales DOWN to the
   // frame (vector — nothing is lost); the viewBox in the markup is untouched,
   // only the design-space size the box is sized by changes.
+  // A drawing of the frame's own shape from 720p up is the whole frame, whatever its size: the
+  // empty space in it says where the graphic stands, so a smaller one scales UP to cover.
+  const least = Math.min(res.width / 1.5, res.width > res.height ? 1280 : 720);
+  const wholeFrame = result.width >= least && Math.abs((result.width * res.height) / (result.height * res.width) - 1) < 0.005;
   const fit =
-    result.width > res.width || result.height > res.height
+    wholeFrame || result.width > res.width || result.height > res.height
       ? Math.min(res.width / result.width, res.height / result.height)
       : 1;
   // The rows and the behaviour: the answers a proposal may later replace (svgDropAnswers).
@@ -1996,8 +2001,8 @@ export function svgDraftFromImport(
   const fresh: SvgDropPatch = {
     designSvg: {
       ...result,
-      width: Math.round(result.width * fit),
-      height: Math.round(result.height * fit),
+      width: wholeFrame ? res.width : Math.round(result.width * fit),
+      height: wholeFrame ? res.height : Math.round(result.height * fit),
     },
     ...answers,
     // The switches and choices the names declare outright (`show:`, `choice:`).
@@ -2499,7 +2504,7 @@ export function svgReimported(prior: { template: SpxTemplate; baseline?: SpxTemp
   if (!priorArt || !artOf(parseHtml(built.html))) return null;
   const match = matchReimport({ ...prior.template, html: priorHtml }, prior.baseline, built);
   const unresolved = [...match.unresolved];
-  let template = renameFields(built, match.rename);
+  let template = keepPlace(renameFields(built, match.rename), prior.template);
   const baseline = template;
   const priorData = parseAnimData(prior.template.js);
   const firstData = prior.baseline ? parseAnimData(prior.baseline.js) : null;
@@ -2636,7 +2641,7 @@ export function reimportIo(
 let reviewCache: { built: SpxTemplate; id: string; at: string; result: SvgReimport | null } | null = null;
 
 /** What Finish says about a reimport over the graphic `name` holds (FinishStep `reimport`), or
- *  null when the save is the ordinary one or carries everything. */
+ *  null when the save is the ordinary one. */
 export function finishReimport(built: SpxTemplate | null, name: string, library: LibraryNameEntry[], madeId: string | null, memory: WalkMemory) {
   // The save's own test (`reimportTarget`), so Finish and the save agree.
   const target = reimportTarget(librarySaveEffect(library, name, madeId), memory.made, library);
@@ -2645,9 +2650,8 @@ export function finishReimport(built: SpxTemplate | null, name: string, library:
   if (reviewCache?.built !== built || reviewCache.id !== held.id || reviewCache.at !== held.updatedAt) {
     reviewCache = { built, id: held.id, at: held.updatedAt, result: svgReimported({ template: held.template, baseline: held.baseline }, built) };
   }
-  const unresolved = reviewCache.result?.unresolved ?? [];
-  const silenced = reviewCache.result?.silenced ?? [];
-  if (unresolved.length === 0 && silenced.length === 0) return null;
+  if (!reviewCache.result) return null;
+  const { unresolved, silenced, template } = reviewCache.result;
   // A Replace anyway tick belongs to the list it was given for, on this target. With no list
   // shown the tick is left as it was, and the save honours it only when its own list carries the
   // same signature (shell/walkState.ts `saveBuiltGraphic`, #1987 point 1), so a tick can never
@@ -2659,6 +2663,7 @@ export function finishReimport(built: SpxTemplate | null, name: string, library:
   }
   return {
     sig,
+    fields: template.fields.map((f) => f.field),
     unresolved,
     silenced,
     separateName: freeName(library.map((g) => g.name), name),

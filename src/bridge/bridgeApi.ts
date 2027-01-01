@@ -316,6 +316,10 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     }
     const options = styleOptions(req.style);
     const imported = importSvgMarkup(req.svg);
+    // An upright drawing in the shape of a phone is made for an upright picture.
+    if (!options.resolution && imported.width >= 720 && Math.abs((imported.width * 16) / (imported.height * 9) - 1) < 0.005) {
+      options.resolution = { width: 1080, height: 1920, label: '1080×1920' };
+    }
     const pictures = await shrinkSvgPictures(imported.markup);
     const { design: designSvg, mapping } = await svgDefaultImport(
       { ...imported, markup: pictures.markup },
@@ -331,7 +335,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     const notes = [
       'Imported as the studio imports a dropped SVG by default: the layer names, then the drawing itself, decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour
-        ? `${mapping.from === 'told' ? 'As you said, this is' : mapping.from === 'drawing' ? 'What the drawing says and how it is laid out made this' : 'Your layer names made this'} a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.${mapping.from === 'drawing' ? ' If it is something else, scaffold again with --as.' : ''}`
+        ? `${mapping.from === 'told' ? 'As you said, this is' : mapping.from === 'drawing' ? 'What the drawing says and how it is laid out made this' : 'Your layer names made this'} a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.${mapping.from === 'drawing' ? ' It starts with its own fields, so words and figures drawn there are empty until they are filled in. If it is something else, scaffold again with --as; `--as none` keeps everything as drawn.' : ''}`
         : mapping.proposed
           ? `${mapping.from === 'told' ? 'You said this is' : 'Your layer names point at'} a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
           : 'Plain artwork: its text layers are operator fields.',

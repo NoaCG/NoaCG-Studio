@@ -10,10 +10,10 @@ import { FORMATS, isForeign, strangerOf } from './elsewhere.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
 import { HOUSE, houseNote, rulesChanged } from './house.mjs';
-import { folderOf, Looks, placeOf, SHOWS } from './looks.mjs';
-import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } from './pictures.mjs';
+import { folderOf, Looks, placeOf, SHOWS, within } from './looks.mjs';
+import { formsOf, madeAt, madePicture, namedFiles, openedPicture, savedPicture, takenPicture } from './pictures.mjs';
 import { FOLDER, RULES } from './material.mjs';
-import { commandOf, noacgCall } from './policy.mjs';
+import { commandOf, noacgCall, pathsOf } from './policy.mjs';
 import { changes, changeWords, missing, readRundown, RUNDOWN, seen, strip } from './show.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
@@ -33,7 +33,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Make and check graphics with the "noacg" tool. Its docs, topic "skill", explain how.
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
-- Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts in all fields at once, with each field left empty in turn (no empty box stays behind), over a busy picture, and from a sofa: the smallest words on it must still be easy to read. A long name takes a second line before it gets small, and never loses its end. Correct what you would not put on air, and look again.
+- Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts in all fields at once, with each field left empty in turn (no empty box stays behind), over a busy picture, and from a sofa: the smallest words on it must still be easy to read. A long name takes a second line before it gets small, and never loses its end. Correct what you would not put on air, and look again. The person's own finished graphic made anew is the exception for sizes: it keeps the ones it was drawn with, and you only tell them which words are small.
 - Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Export" in this window. The noacg command is not signed in here on purpose, so do not try to.
@@ -49,7 +49,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - When the person asks for several graphics of one show, write its running order first: the file "rundown.json" in this folder, with every graphic you are going to make by its title. The docs, topic "show", explain the file, also for equipment cues. When three or more of them are new, end your turn right there, in one short line and without a question of your own: the window shows the list, asks once whether it is right, and gives you the answer. Go straight on when the person has said to start without asking, or when the order was there before. Then make them all. The window shows which are still to come, and an order that is there changes only when the person asks for it. A new graphic for a show that has one gets its row there too, where it fits.
 - Beside "cues", "rundown.json" says which graphics stay up, by title: "stays": { "Score": true }. On air a graphic takes the place of the one before it unless "stays" names it, so write it with the running order, and {} when none stays. true is for one that stays while others come and go, such as a score, a logo or an info bar, and for one that lies over another graphic, such as a name over a full picture. "behind" is for a background under all the others. A graphic from a template set needs an entry only in a show that has others too: then true for its score and its corner mark, and false for its full pictures and everything that takes turns. Two that come and go together are a folder of the mode "together". Only this window reads "stays": the docs do not have it and "noacg" refuses it, and it stays in the file all the same.
 - When a detail is missing, choose what fits the show and say what you chose. When you would recommend an answer yourself, do that instead of asking. Ask only when a wrong guess would waste the work. Put such questions in one message, and make the graphic after the answer to them, whatever is still open. Only when the person wants to be asked, ask more.
-- Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for. Upright is 1080 by 1920: give that to "scaffold" as its "resolution". Keep the look of the first one, but lay it out anew for a phone that is held upright: larger type, and nothing important at the very top, at the very bottom or at the right edge, where the apps put their own buttons. Say "upright" in its title.
+- Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for. Upright is 1080 by 1920: give that to "scaffold" as its "resolution". Keep the look of the first one, but lay it out anew for a phone that is held upright: larger type, and nothing important at the very top, at the very bottom or at the right edge, where the apps put their own buttons. Say "upright" in its title. Only when the person's own finished graphic is upright already, make it upright alone and keep it laid out as they drew it.
 - When the person asks for several versions to choose from: ${HOW}
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
@@ -179,6 +179,9 @@ export class Conversation {
   auto = false;
   /** What the agent does now, in a few words, or null. */
   doing = null;
+  /** What that is about, as far as it is known: `{ graphic }`, by its folder and null when it is one of several, or
+   *  `{ file }`, a picture of the person's. */
+  about = null;
   entries = [];
   #heard = 0;
   /** Since when this agent works, without the time in which it waited for the person, or null. */
@@ -1227,10 +1230,12 @@ export class Conversation {
     } else if (event.type === 'installs') {
       if (this.doing) return;
       this.doing = 'Installs its own parts first, which can take some minutes';
+      this.about = null;
       this.onChange();
     } else if (event.type === 'begins') {
       this.#looks.began(event.call);
       this.doing = doing(event.call);
+      this.about = this.#aboutNow(event.call);
       this.onChange();
     } else if (event.type === 'tool') {
       this.#speaking = null;
@@ -1373,5 +1378,24 @@ export class Conversation {
   }
 
   #graphics() { return this.known().names; }
+
+  /** What a call that begins is about, for the person. Only words: whatever is wrong with its names stops nothing. */
+  #aboutNow(call) {
+    try {
+      const at = (file) => folderOf(this.project, file);
+      const picture = openedPicture(call);
+      if (picture && within(at(FOLDER), at(picture))) {
+        // A drawing that was brought can be a folder with its parts.
+        const parts = path.relative(at(FOLDER), at(picture)).split(path.sep).length;
+        return { file: picture.split(/[\\/]/).at(-parts) };
+      }
+      const changed = ['edit', 'delete', 'move'].includes(call.kind) && pathsOf(call)[0];
+      const place = changed ? at(changed) : this.#looks.shows(call, this.#session?.pictures ?? null, [...this.#files.keys()]);
+      if (!place) return place === null ? { graphic: null } : null;
+      const graphic = this.#graphics().filter((name) => within(at(name), place)).sort((a, b) => b.length - a.length)[0];
+      return graphic ? { graphic } : null;
+    } catch { return null; }
+  }
+
   #touched() { return touched(this.project, this.known()); }
 }

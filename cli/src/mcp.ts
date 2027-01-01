@@ -41,6 +41,7 @@ import { insideRoot, picturesFrom, stayInside } from './folderGuard.js';
 import { convertPsd, describePsd, describeStructure, listPsd, PSD_PATIENCE_MS } from './commands/psd.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, flagList, parseArgs, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
+import { compareWith, describeAgainst, readPicture } from './against.js';
 import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, missingPictures, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, stillData, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
@@ -84,6 +85,7 @@ const ARGUMENTS = {
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'since last op, as 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
+  against: arg(z.string(), 'picture to compare with'),
   topic: arg(z.string(), 'skill, or its topic'),
   folder: arg(z.string()),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
@@ -108,7 +110,7 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   fonts: ['font', 'path'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
-  screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
+  screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background', 'against'],
   docs: ['topic'],
   save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace', 'repeat'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
@@ -130,7 +132,7 @@ const VERB_ABOUT: Record<McpCommand, string> = {
 
 /** Read a file the agent names into a graphic, so only a server held to a folder (`--root`) offers
  *  them; the schema other sessions pay for stays as it was. */
-const HELD_ONLY: readonly ArgName[] = ['svg', 'as', 'fill'];
+const HELD_ONLY: readonly ArgName[] = ['svg', 'as', 'fill', 'against'];
 /** Likewise: such a server's agent may have no terminal to run `noacg fonts` or `noacg psd` in. */
 const HELD_ONLY_VERBS: readonly McpCommand[] = ['psd', 'fonts'];
 
@@ -142,7 +144,7 @@ interface Offer {
   about: Record<McpCommand, string>;
 }
 const offerOf = (saves: boolean, held: boolean): Offer => {
-  const reads = held ? READS : { ...READS, scaffold: READS.scaffold.filter((a) => !HELD_ONLY.includes(a)) };
+  const reads = held ? READS : { ...READS, scaffold: READS.scaffold.filter((a) => !HELD_ONLY.includes(a)), screenshot: READS.screenshot.filter((a) => !HELD_ONLY.includes(a)) };
   const verbs = held ? MCP_COMMANDS : MCP_COMMANDS.filter((v) => !HELD_ONLY_VERBS.includes(v));
   return saves
     ? { verbs, reads, about: VERB_ABOUT }
@@ -451,6 +453,8 @@ async function screenshot(input: Input): Promise<Result> {
   if (input.screenshots && input.at !== undefined) throw new UsageError('"at" is for one frame. With "screenshots", put "wait:2s" among the "events".');
   const atMs = input.at !== undefined ? parseDuration(input.at, '"at"') : undefined;
   const background = await resolveBackground(input.background, MCP_ARGS.background);
+  if (input.against !== undefined && (sequence || background || input.state === 'off')) throw new UsageError('"against" compares the frame on air with a picture: it goes with "state" and "data" only.');
+  const against = input.against !== undefined ? await readPicture(input.against, '"against"') : null;
   const b = await bridge();
   const { bytes, fileName } = await readPackageInput(target);
   const pkg = await b.readPackage(bytes, fileName);
@@ -462,7 +466,13 @@ async function screenshot(input: Input): Promise<Result> {
   const pictures = missingPictures(t, data ?? {}, events);
   const said: Content = pictures.length ? text(pictures.join('\n')) : [];
   if (!sequence) {
-    const still = await shoot(b.bench, b.origin, await b.compose(t, await stillData(b, t, input.state ?? 'onair', data)), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
+    const html = await b.compose(t, await stillData(b, t, input.state ?? 'onair', data));
+    const size = { width: t.resolution.width, height: t.resolution.height };
+    if (against) {
+      const { result, image: both } = await compareWith(await shoot(b.bench, b.origin, html, undefined, size), against);
+      return { content: [...said, ...text(describeAgainst(result).join('\n')), image(both)] };
+    }
+    const still = await shoot(b.bench, b.origin, html, undefined, { ...frame, ...size });
     return { content: [...said, image(still)] };
   }
   if (input.screenshots) {
@@ -559,6 +569,7 @@ async function pathsInsideRoot(input: Input): Promise<Input> {
   if (input.path) placed.path = await insideRoot(input.path);
   if (input.out) placed.out = await insideRoot(input.out);
   if (input.svg) placed.svg = await insideRoot(input.svg);
+  if (input.against) placed.against = await insideRoot(input.against.trim());
   if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background.trim());
   if (input.paths) placed.paths = await Promise.all(input.paths.map(insideRoot));
   return placed;

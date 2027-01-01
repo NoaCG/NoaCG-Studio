@@ -202,6 +202,20 @@ describe('AC-2: about five percent smaller, with no pivot drift', () => {
     assert.deepEqual([frame.dx, frame.dy, frame.s], [0, -30, 1]);
   });
 
+  test('a picture alone spans the frame only where it fills it: a wide logo takes size and place (#5423)', () => {
+    const picture = (y, h) => ({ info: { x: 0, y, w: 1920, h }, paint: { x: 0, y, w: 1920, h }, minText: null, pictures: true });
+    assert.equal(A.geometryLimit(picture(220, 640), HD), null);
+    assert.equal(A.geometryLimit(picture(0, 1080), HD), 'spans');
+    const at = composed(picture(220, 640).info, A.resolveFrame(eff({ v: 1, place: 'br', scale: 0.25 }, undefined), picture(220, 640), HD, HD));
+    assert.deepEqual([at.x + at.w, at.y + at.h, at.w], [1800, 961, 480]);
+    // Anything else as wide is still a band, and the mark counts only where both answers carry it.
+    const strip = { ...picture(220, 640), pictures: undefined };
+    assert.equal(A.geometryLimit(strip, HD), 'spans');
+    assert.equal(A.qualify(strip, picture(220, 640)).pictures, undefined);
+    assert.equal(A.qualify(picture(220, 640), picture(220, 640)).pictures, true);
+    assert.deepEqual(A.readMeasurement(picture(220, 640)), picture(220, 640));
+  });
+
   test('a ticker with no information box takes no preset; with no measurement the size acts about the frame', () => {
     const ticker = { info: null, paint: { x: 0, y: 1000, w: 1920, h: 60 }, minText: null };
     assert.equal(A.geometryLimit({ ...ticker, paint: { x: 100, y: 1000, w: 600, h: 60 } }, HD), 'no-presets');
@@ -568,6 +582,9 @@ describe('measurements: identified and qualified', () => {
     assert.equal(fresh.fresh, true);
     near(right(composed(longer, fresh.send.frame)), 1800, 'measured again, the edge sits on the inset');
     assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, x: 4 }, undefined), fresh: false }), false, 'a nudge alone never waits');
+    const photo = { info: { x: 0, y: 0, w: 1920, h: 1080 }, paint: { x: 0, y: 0, w: 1920, h: 1080 }, minText: null, pictures: true };
+    assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, x: 4 }, undefined), fresh: false, m: photo }), true, 'but on pictures the box it holds can be of another one, which decides whether x counts');
+    assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, y: 4 }, undefined), fresh: false, m: photo }), false, 'up and down count on both');
     assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, scale: 0.95 }, undefined), fresh: false }), true, 'a size resolves about the box too');
   });
 

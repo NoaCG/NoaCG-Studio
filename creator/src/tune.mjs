@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { motionName, motionText, pickMotion, putMotionText, readMotion } from '@noacg/cli/dist/preview/motion.js';
+import { motionName, motionText, pickMotion, putMotionText, readData, readMotion } from '@noacg/cli/dist/preview/motion.js';
 import { formatColor, parseColor, readRootVars } from '@noacg/cli/dist/preview/tune.js';
 import { applyTune, readTune } from '@noacg/cli/dist/preview/tuning.js';
 import { bringTypeface } from './handedit.mjs';
@@ -24,6 +24,16 @@ const read = async (folder, { width, height }) => ({ ...await textsOf((file) => 
 
 /** @param {{ width: number, height: number }} size of the graphic */
 export const tuned = async (folder, size) => readTune(await read(folder, size));
+
+/** Whether a graphic only fades in and out. Tune's names leave out what they have no word for, such as a bar that grows. */
+export async function onlyFades(folder, size) {
+  const { js } = await read(folder, size);
+  const steps = js === null ? undefined : readData(js)?.steps;
+  const { in: entrance, out } = js === null ? {} : readMotion(js);
+  if (entrance?.motion !== 'fade' || out?.motion !== 'fade') return false;
+  return [steps[0], steps.at(-1)].every(({ layers, loops = {} }) => !Object.keys(loops).length
+    && Object.values(layers).every((props) => Object.entries(props).every(([prop, keys]) => prop === 'opacity' || (Array.isArray(keys) && keys.length < 2))));
+}
 
 // ── The typeface ──
 //

@@ -22,7 +22,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - What you type below a picture stays with the project, also after you close it. A file for OGraf or CasparCG starts with these words. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
 - Choose how far a new graphic may go, under Style beside the message: Normal, Extra, or Over the top for look and movement that go far on purpose. What you write yourself counts more.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
-- While an agent works, a line above the message says for how long, and which graphic it changed last.
+- While an agent works, a line above the message says what it does and for which graphic, for how long, and what it changed last. Agents check their own work in pictures of it, and that is told too.
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like. Every version is a graphic of its own. When one was not made, its place says why, with “Try again”.
 - The picture stays large in a small window: on a laptop its fields stand beside it, and the arrows above it show the picture alone. Esc goes back.
@@ -37,7 +37,9 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
 - The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
-- Add a picture of a graphic you already have, such as a PNG or JPG, and choose “Turn into a graphic” beside the message. Your agent makes it anew with texts that you can change. An Illustrator file (.ai) works too: say in your message what to make of it.
+- “Make a template from a file or picture” takes a graphic you already have: SVG, Photoshop, PNG, JPG, PDF or Illustrator. Your agent makes it anew with texts that you can change. A picture fades in and out softly, and Tune changes that. The same with a picture that you added as a file: choose “Turn into a graphic” beside it.
+- When such a picture shows only the graphic and not the whole screen, a small screen beside the message shows where it will stand. Move it, or pull a corner, before you send.
+- A packed drawing (.svgz) opens like any SVG. For a file that Creator cannot read, such as TIFF, EPS or PowerPoint, it says what to save instead.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Playout.
