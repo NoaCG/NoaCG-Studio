@@ -34,8 +34,6 @@ interface Sent {
   /** Written while a resend of the graphic was out, so written again whatever its answer is, and
    *  whoever else reports the graphic (4). */
   again: boolean;
-  /** The turn an answer was given up on: the log must have been read since. Null when the database answered. */
-  lostAt: number | null;
 }
 
 export interface ReportResend {
@@ -78,7 +76,9 @@ export function createReportResend(page: {
   let joinedAt: number | null = null;
   /** When the last read of the log was asked: null while one is out, or when it did not reach the end. */
   let read: number | null = null;
-  const upToDate = (lostAt: number | null) => joinedAt !== null && read !== null && read > joinedAt && (lostAt === null || read > lostAt);
+  /** When an answer was last given up on, whichever report it was for: 0 before one. */
+  let lostAt = 0;
+  const upToDate = () => joinedAt !== null && read !== null && read > joinedAt && read > lostAt;
 
   const schedule = (ms: number) => {
     if (timed || out || waiting.size === 0) return;
@@ -89,8 +89,7 @@ export function createReportResend(page: {
   const next = () => {
     timed = false;
     if (out) return;
-    for (const [graphic, report] of waiting) {
-      if (!upToDate(report.lostAt)) continue;
+    for (const graphic of upToDate() ? waiting.keys() : []) {
       writing = graphic;
       try {
         if (page.write(graphic)) return;
@@ -102,21 +101,21 @@ export function createReportResend(page: {
     }
     schedule(wait);
   };
-  const park = (graphic: string, report: Sent, lostAt: number | null) => {
+  const park = (graphic: string, report: Sent) => {
     if (newest.get(graphic) !== report || report.covered) return;
-    report.lostAt = lostAt;
     waiting.set(graphic, report);
   };
 
   return {
     sent(graphic, ran, answer) {
-      const report: Sent = { ran, covered: false, again: writing !== graphic && out !== null && out.graphic === graphic, lostAt: null };
+      const report: Sent = { ran, covered: false, again: writing !== graphic && out !== null && out.graphic === graphic };
       newest.set(graphic, report);
       waiting.delete(graphic);
       if (writing === graphic) out = { graphic, report };
       const settle = (said: ReportAnswer) => {
         const failed = said === 'busy' || said === 'unanswered';
-        if (failed || report.again) park(graphic, report, said === 'unanswered' ? turn() : null);
+        if (said === 'unanswered') lostAt = turn();
+        if (failed || report.again) park(graphic, report);
         if (!out || out.report !== report) {
           schedule(wait);
           return;

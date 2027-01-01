@@ -254,6 +254,25 @@ test('that one goes out though another output reported the change meanwhile', as
   assert.equal(r.page.stored.get('Poll'), 'off');
 });
 
+test('a lost answer holds back every report until the log is read again, whichever report it was for', async () => {
+  const r = rig();
+  r.page.db = 'busy';
+  await r.change('Poll', 'on');
+  await r.change('Clock', 'on');
+  r.page.db = 'hang';
+  await r.pass(FIRST_WAIT_MS);
+  await r.change('Poll', 'off', 2);
+  await r.page.hung[1]('stored');
+  await r.page.hung[0]('unanswered'); // the resend, no longer the newest of its graphic
+  r.page.db = 'stored';
+  const before = r.page.wrote.length;
+  await r.pass(600_000);
+  assert.equal(r.page.wrote.length, before);
+  r.read();
+  await r.pass(600_000);
+  assert.deepEqual(r.page.wrote.slice(before).map(([, graphic, state]) => [graphic, state]).sort(), [['Clock', 'on'], ['Poll', 'off']]);
+});
+
 test('a graphic whose report cannot be built holds up no other', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const r = rig();

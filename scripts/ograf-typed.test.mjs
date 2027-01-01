@@ -316,7 +316,7 @@ test('the output reader: a native message is not read, a values update is read, 
   assert.ok(gate > 0 && gate < main.indexOf("if (verb === 'update' ||", gate) && gate < main.indexOf('stage.apply(row.graphic', gate));
   // A held graphic never reports, so a reboot's recovery replays the refused command and holds
   // again: the report's write and the re-bank both skip it.
-  const report = main.indexOf('const scheduleReport = ');
+  const report = main.indexOf('const writeReport = ');
   const held = main.indexOf('if (typedRefused.has(graphic)) {', report);
   assert.ok(report > 0 && held > report && held < main.indexOf('controlOutputReport(', report), 'the report skips a held graphic before it writes');
   assert.match(main, /if \(seq <= at \|\| typedRefused\.has\(graphic\)\) continue;/);
