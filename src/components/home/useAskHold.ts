@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { pressesFocused } from '../../control/keyOwner';
 import { createHold, HOLD_MS } from '../../control/phonePresses';
 import './useAskHold.css';
 
@@ -121,7 +122,7 @@ export function useAskHold(asking: RefObject<Asking>, run: (key: string, press: 
     };
     const keyDown = (e: KeyboardEvent) => {
       const el = takesOf(e.target);
-      if (!el || (e.key !== 'Enter' && !(e.key === ' ' && onBoard(el))) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!el || !pressesFocused(e, onBoard(el))) return;
       // The board hears its own keys (useBoardPresses.ts).
       if (e.repeat) { if (page.held()?.el === el && !onBoard(el)) e.preventDefault(); return; }
       if (page.button(el, e.code) && !onBoard(el)) e.preventDefault();

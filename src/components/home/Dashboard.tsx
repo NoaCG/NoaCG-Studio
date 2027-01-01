@@ -9,8 +9,7 @@ import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, 
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
-import { pressIdentities } from '../../model/cueShortcuts';
-import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
+import { ownerOf, useCueShortcutSet } from '../playoutKeys';
 import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
@@ -373,12 +372,10 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   keys.current = { turn, shortcuts, shown };
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.key !== 'PageUp' && e.key !== 'PageDown') return;
-      if (!keys.current.shown || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingInto(e.target) || keysHeld()) return;
-      const ids = pressIdentities({ code: e.code, key: e.key, ctrl: false, alt: false, shift: false });
-      if (ids.some((id) => keys.current.shortcuts[id])) return;
+      const k = keys.current.shown ? ownerOf(e, keys.current.shortcuts) : null;
+      if (k?.owner !== 'turn') return;
       e.preventDefault();
-      if (!e.repeat) keys.current.turn(e.key === 'PageUp' ? -1 : 1);
+      if (k.act) keys.current.turn(k.step);
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);

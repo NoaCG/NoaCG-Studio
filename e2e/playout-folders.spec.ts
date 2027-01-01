@@ -7,7 +7,7 @@
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
 // covers: src/components/home/useCueBridge.ts, src/control/bridgeLook.ts
 // covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts, src/components/home/ObsSceneCueEditor.tsx, src/components/home/useObsScenes.ts, src/control/obsSceneSend.ts
-// covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
+// covers: src/components/playoutKeys.ts, src/control/keyOwner.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/components/home/ProductionShell.tsx, src/components/home/useFolderCollapse.ts
