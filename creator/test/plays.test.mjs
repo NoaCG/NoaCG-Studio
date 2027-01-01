@@ -1,6 +1,7 @@
 // How a template from elsewhere is played and shown: what its page is told, and what is made of its answers.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -636,4 +637,25 @@ test('a page in older letters is read as they are, and who listens to it leaves 
   await get('/logo.png');
   for (const address of ['/904110007', page.page]) await get(address, { [LISTENS]: '1' });
   assert.deepEqual(page.missing(), ['/logo.png']);
+});
+
+// Counted where the system lists the open files of a program. Windows lets nobody replace an open file.
+test('a page that goes away in the middle leaves no file open', { skip: process.platform !== 'linux' }, async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-page-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'a.html'), '<html></html>');
+  const film = path.join(root, 'film.mp4');
+  fs.writeFileSync(film, Buffer.alloc(4_000_000));
+  const page = await serveTemplate({ dir: root, note: { format: 'html', at: 'a.html' }, embedIn: 'noacg-creator://app', onChange: () => {} });
+  t.after(() => page.close());
+  const held = () => fs.readdirSync('/proc/self/fd').filter((one) => { try { return fs.readlinkSync(`/proc/self/fd/${one}`) === film; } catch { return false; } }).length;
+  // Gone at any moment: before the answer, or while it comes.
+  for (let i = 0; i < 60; i += 1) {
+    await new Promise((resolve) => {
+      const asked = http.get(`${page.origin}/film.mp4`, { agent: false }, (answer) => { answer.on('error', () => {}); if (i % 2) asked.destroy(); });
+      asked.on('error', () => {}).on('close', resolve).on('socket', (socket) => { if (i % 2 === 0) socket.once('connect', () => setTimeout(() => asked.destroy(), i % 5)); });
+    });
+  }
+  for (const end = Date.now() + 5000; held() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(held(), 0);
 });

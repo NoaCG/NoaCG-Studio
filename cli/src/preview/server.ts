@@ -14,6 +14,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, promises as fs, statSync, watch, type FSWatcher } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import { pipeline } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { cliVersion, configDir } from '../config.js';
@@ -529,7 +530,9 @@ async function openGraphic(dir: string, host: Host) {
       // The graphic's own page and its panel carry the preview's few lines (./frame.ts); the files do not.
       if (path.relative(pkg.root, file) === pkg.entry) return void res.end(withFrameClient(await fs.readFile(file, 'utf8'), host.pageOrigin()));
       if (path.relative(pkg.root, file) === PANEL) return void res.end(withPanelClient(await fs.readFile(file, 'utf8'), host.pageOrigin()));
-      createReadStream(file).on('error', () => res.destroy()).pipe(res);
+      // A page can go away before this or in the middle of it. The file must not stay open then: Windows lets nobody replace it.
+      if (res.destroyed) return;
+      pipeline(createReadStream(file), res, () => {});
     })().catch(() => res.destroy());
   });
 

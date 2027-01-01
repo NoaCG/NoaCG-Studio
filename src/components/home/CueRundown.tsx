@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addOgrafGraphic,
-  addBasicsCue,
+  addBasicsCue, addStarterCues,
   addPlayoutItems,
   type fillWantedFile,
   loadShows,
@@ -72,6 +72,7 @@ import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
 import BasicsTiles from './BasicsTiles';
+import StarterButton from './StarterButton';
 import { basicsTemplate, fetchBasics, keepBasics } from '../../packs/basicsFiles';
 import type { BasicsTile } from '../../model/basics';
 import { SlotRemaining } from './ClipClock';
@@ -921,6 +922,18 @@ export default function CueRundown({
     // Never away from a cue or a folder chosen during the wait: the next Take is that one's.
     if (result.cueId && nextTakeNow.current === before) selectCue(result.cueId);
   };
+  /** The starter show into this empty rundown. */
+  const addStarter = async (starter: Parameters<typeof addStarterCues>[1]): Promise<string | null> => {
+    if (openShow.current !== show.id) return null;
+    const { shows: next, cueId, kept } = keptWrite(() => addStarterCues(show.id, starter));
+    setShows(next);
+    const error = await kept;
+    if (openShow.current !== show.id) return null;
+    // Said beside the rundown: the button is gone as soon as there are cues.
+    setRundownNote(error);
+    if (cueId && !error && !nextTakeNow.current) selectCue(cueId);
+    return null;
+  };
   // One definition owns both entry points: terminology, help, availability and action.
   const addActions = [
     { id: 'add-cue', label: 'Cue on selected graphic', help: undefined, disabled: !selectedGraphicId, footer: false, run: () => {
@@ -1158,9 +1171,12 @@ export default function CueRundown({
       )}
 
       {cues.length === 0 && (
-        <p className="hint pd-cues-empty" data-testid="no-cues">
-          No cues yet. Add your first graphic below, and it appears here, ready to take on air.
-        </p>
+        <>
+          <p className="hint pd-cues-empty" data-testid="no-cues">
+            No cues yet. Add your first graphic below, and it appears here, ready to take on air.
+          </p>
+          {authoring && <div className="pd-cues-starter"><StarterButton key={show.id} testid="rundown-starter" onReady={addStarter} /></div>}
+        </>
       )}
 
 

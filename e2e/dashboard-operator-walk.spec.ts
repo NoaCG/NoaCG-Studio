@@ -1591,6 +1591,7 @@ test('what a Preview first page does when something changes just before Take: th
   await evaluateInPage(page, () => {
     (window as unknown as { __tap: (id: string, types?: string[]) => void }).__tap = (id, types = ['pointerdown', 'pointerup']) => {
       const el = document.querySelector(`[data-board-button="${id}"]`)!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       for (const type of types) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
     };

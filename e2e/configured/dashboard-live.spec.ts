@@ -285,9 +285,9 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.waitForTimeout(1_000);
   await button(page, 'Score and clock').click();
   await looks(other, 'Score and clock', 'off');
-  // The points of both computers are saved and read by both: a save still on its way would meet the choice below in
-  // the same cue, where the first one saved stands (teamShowMerge.ts `mergeCue`).
-  for (const p of [other, page, other]) await p.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
+  // The points of both computers are saved and read by both, so that the list's part starts from one record.
+  const syncs = (p: Page) => p.evaluate(async () => { await (await __noacgImport('/src/backend/syncController.ts')).syncNow(); });
+  for (const p of [other, page, other]) await syncs(p);
 
   // One choice for two graphics (list-rules.md L6): made on one computer, sent from the other.
   const back = async (p: Page, seen: () => Promise<void>) => expect(async () => {
@@ -357,9 +357,38 @@ test('a button on air follows both computers and the output, waits for the log a
   await says('93');
   await waits(page, 0);
   await page.keyboard.press('Escape');
+  // A row chosen over a point heard from the other computer, whose save comes only then: the merge keeps the row,
+  // and the next Take airs the row (#5305). This computer's own reads and saves wait meanwhile.
+  for (const p of [page, other, page]) await syncs(p);
+  const replaced = page.getByTestId('production-team-note');
+  if (await replaced.count()) await replaced.getByRole('button', { name: 'OK' }).click();
+  const waiting: (() => void)[] = [];
+  let saves = false;
+  await page.route(/\/rest\/v1\/(rpc\/)?documents/, async (route) => {
+    if (!saves) await new Promise<void>((go) => { waiting.push(go); });
+    await route.fallback();
+  });
+  await score(other).getByTestId('dashboard-plus').click();
+  await expect(score(page).locator('b')).toHaveText('94', { timeout: 20_000 });
+  await choose(page, 'Anna Row');
+  await page.keyboard.press('Escape');
+  await syncs(other);
   await page.waitForTimeout(1_000);
   await page.getByTestId('verb-out-all').click();
   for (const name of ['Commentators', 'Score and clock']) await looks(other, name, 'off');
+  saves = true;
+  waiting.forEach((go) => go());
+  await syncs(page);
+  await expect(list(page)).toContainText('Anna Row');
+  await page.waitForTimeout(1_000);
+  await expect(replaced, 'nothing of this computer was replaced').toHaveCount(0);
+  await button(page, 'Score and clock').click();
+  await looks(other, 'Score and clock', 'air');
+  await says('ANN');
+  await shows(71);
+  await page.waitForTimeout(1_000);
+  await button(page, 'Score and clock').click();
+  await looks(other, 'Score and clock', 'off');
 
   // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
   const setup = async (press: string) => {
@@ -454,6 +483,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await page.evaluate(() => {
     const tap = (id: string) => {
       const el = document.querySelector(`[data-board-button="${id}"]`)!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
     };
@@ -494,6 +524,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
       if (at.getAttribute('data-look') !== 'off') return;
       seen.disconnect();
       const el = document.querySelector('[data-board-button="v-take"]')!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
     }).observe(at, { attributes: true });
@@ -517,6 +548,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
       if (document.querySelector('[data-testid="dashboard-press"]')) return;
       seen.disconnect();
       const el = document.querySelector('[data-board-button="b-Turnout"]')!;
+      el.scrollIntoView({ block: 'nearest' });
       const { x, y, width, height } = el.getBoundingClientRect();
       window.setTimeout(() => { for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 })); }, 50);
     }).observe(at, { childList: true, subtree: true });
