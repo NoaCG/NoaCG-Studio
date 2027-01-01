@@ -147,7 +147,7 @@ export default function ProductionShell({
   // from a screen showing neither monitor. The hosted page has no workspaces and passes nothing.
   const shortcuts = useCueShortcutSet(show.cues ?? NO_CUES);
   usePlayoutVerbKeys(onKey, sub === null, shortcuts.bindings);
-  useRundownEditKeys(onEditKey, sub === null);
+  useRundownEditKeys(onEditKey, sub === null, shortcuts.bindings);
   const teamsAvailable = useTeamsAvailable();
   const openShare = useTeamsUi((s) => s.openShare);
   const openTeam = useTeamsUi((s) => s.openTeam);

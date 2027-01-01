@@ -2,7 +2,7 @@
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/home/{serverThumbnail,clipLength}.ts
 // covers: src/control/{playoutLink,playoutProtocol,serverPlayout,serverPlayoutStore,serverState,serverStatePoll,playoutSlots}.ts
-// covers: src/components/playoutKeys.ts
+// covers: src/components/playoutKeys.ts, src/control/keyOwner.ts
 // covers: src/control/storePart.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/ProductionShell.tsx
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts

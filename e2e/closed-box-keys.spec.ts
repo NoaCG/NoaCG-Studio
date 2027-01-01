@@ -1,4 +1,4 @@
-// covers: src/components/playoutKeys.ts, src/components/fields/typingFocus.ts, src/components/AccountAuthoringGate.tsx
+// covers: src/components/playoutKeys.ts, src/control/keyOwner.ts, src/components/fields/typingFocus.ts, src/components/AccountAuthoringGate.tsx
 // covers: src/components/home/{CueAdjust,CueEditor,CueShortcutDialog,FolderEditor,ProductionShell}.tsx
 //
 // A BOX THAT CLOSES WHILE IT IS TYPED IN. Editing pauses when the account's session runs out, and the
