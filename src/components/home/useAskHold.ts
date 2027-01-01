@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { pressesFocused } from '../../control/keyOwner';
 import { createHold, HOLD_MS } from '../../control/phonePresses';
+import { createOwnClick } from './ownClick';
 import './useAskHold.css';
 
 const IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (timer: unknown) => window.clearTimeout(timer as number) };
@@ -19,8 +20,6 @@ interface Held {
 
 const takesOf = (at: EventTarget | null) => (at instanceof Element ? at.closest<HTMLElement>('[data-takes]') : null);
 const usable = (el: HTMLElement) => el.isConnected && !(el as HTMLButtonElement).disabled && !el.closest('[inert]') && el.checkVisibility();
-/** The click of a release comes within this long, on a phone too. */
-const RELEASE_MS = 500;
 const onBoard = (el: HTMLElement) => el.dataset.boardButton !== undefined;
 
 /** The cues that ask, and the key of a Take of one as things stand: undefined for one that does not ask. */
@@ -57,6 +56,7 @@ export function useAskHold(asking: RefObject<Asking>, run: (key: string, press: 
     let held: Held | null = null;
     /** The release after a full hold is still to come, and its click is not a press. */
     let spent = false;
+    const release = createOwnClick(() => { spent = false; });
     const mark = (on: boolean) => {
       if (!held) return;
       const all = held.el ? [held.el] : [...document.querySelectorAll<HTMLElement>('[data-takes]')].filter((el) => now.current.asking.key(el.dataset.takes!) === held!.key);
@@ -94,7 +94,7 @@ export function useAskHold(asking: RefObject<Asking>, run: (key: string, press: 
       });
       return true;
     };
-    return { start, end, button, held: () => held, spent: () => spent, clear: () => { spent = false; } };
+    return { start, end, button, held: () => held, spent: () => spent, released: release.heard, clear: () => { release.over(); spent = false; } };
   });
 
   useEffect(() => {
@@ -111,7 +111,7 @@ export function useAskHold(asking: RefObject<Asking>, run: (key: string, press: 
     const up = (e: PointerEvent) => {
       if (page.held()?.by === e.pointerId) page.end();
       // A release off the button brings no click, and must not cost the next one.
-      if (page.spent()) window.setTimeout(page.clear, RELEASE_MS);
+      if (page.spent()) page.released();
     };
     const click = (e: MouseEvent) => {
       // `detail` 0: a key's click, or a screen reader's.

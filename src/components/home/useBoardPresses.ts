@@ -3,10 +3,9 @@ import { createButtonPresses, heardOn, type ButtonFacts, type ButtonPressIo, typ
 import { createDockPresses, type DockMark } from '../../control/dockPress';
 import { HELD_EVENT } from './useAskHold';
 import { pressesFocused } from '../../control/keyOwner';
+import { createOwnClick, pointerMade } from './ownClick';
 import { createQuickPresses, type QuickPart, type QuickPresses } from '../../control/quickPress';
 
-/** A click this soon after a finger, the mouse or a key is that one's own, and has been judged. */
-const OWN_CLICK_MS = 500;
 const TIMERS = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 
 const buttonOf = (at: Element | null): string | null => at?.closest<HTMLElement>('[data-board-button]')?.dataset.boardButton ?? null;
@@ -80,14 +79,15 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
     dock.reconcile((cueId) => heardOn(page.current.facts(cueId)));
   });
 
-  /** When the last finger, mouse button or key of a press went down or up, and the fingers still down. */
-  const last = useRef(-Infinity);
+  /** The browser's own click after a finger, mouse button or key that was heard. */
+  const [ownClick] = useState(() => createOwnClick());
+  /** The fingers still down. */
   const fingers = useRef(new Set<number>());
   /** Enter and Space, while down on a button of the board. */
   const heldKeys = useRef(new Set<string>());
   useEffect(() => {
     const up = (e: globalThis.PointerEvent) => {
-      last.current = performance.now();
+      ownClick.heard();
       if (!fingers.current.delete(e.pointerId)) return;
       const at = buttonOf(document.elementFromPoint(e.clientX, e.clientY));
       presses.up(at, e.pointerId);
@@ -96,14 +96,14 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       window.setTimeout(letGo);
     };
     const lost = (e: globalThis.PointerEvent) => {
-      if (e.type !== 'pointermove') last.current = performance.now();
+      if (e.type !== 'pointermove') ownClick.heard();
       if (fingers.current.delete(e.pointerId)) { presses.up(null, e.pointerId); quick.up(null, e.pointerId); }
     };
     /** A mouse whose up was never heard, as after the menu of a right click: it is up. */
     const moved = (e: globalThis.PointerEvent) => { if (e.pointerType === 'mouse' && e.buttons === 0) lost(e); };
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      last.current = performance.now();
+      ownClick.heard();
       if (e.type !== 'keyup' || !heldKeys.current.delete(e.key)) return;
       // The browser's own click of Space comes as the key is up.
       e.preventDefault();
@@ -123,7 +123,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       const by = (e as CustomEvent<number | string>).detail;
       if (!at) return;
       e.preventDefault();
-      last.current = performance.now();
+      ownClick.heard();
       const key = by === 'Space' ? ' ' : 'Enter';
       if (!(typeof by === 'number' ? fingers.current.delete(by) : heldKeys.current.delete(key))) return;
       presses.up(at, typeof by === 'number' ? by : key);
@@ -147,8 +147,9 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       window.removeEventListener('blur', away);
       document.removeEventListener('visibilitychange', hidden);
       away();
+      ownClick.over();
     };
-  }, [presses, quick]);
+  }, [presses, quick, ownClick]);
 
   /** `cueId` null: the part is a graphic's own control. */
   const press = (e: { target: EventTarget; timeStamp: number }, run: (button: string, cueId: string | null) => void) => {
@@ -173,7 +174,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
     onPointerDown(e) {
       if (e.button !== 0) return;
       press(e, (button, cueId) => {
-        last.current = performance.now();
+        ownClick.heard();
         fingers.current.add(e.pointerId);
         down(button, cueId, e.timeStamp, e.pointerId);
       });
@@ -189,8 +190,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       });
     },
     onClick(e) {
-      const own = fingers.current.size > 0 || performance.now() - last.current < OWN_CLICK_MS;
-      if (own) return letGo();
+      if (fingers.current.size > 0 || ownClick.waits() || pointerMade(e.nativeEvent)) return letGo();
       // No finger, mouse or key made it: a screen reader did.
       press(e, (button, cueId) => (cueId ? presses.click(button, cueId, e.timeStamp) : quick.click(button, e.timeStamp)));
     },
