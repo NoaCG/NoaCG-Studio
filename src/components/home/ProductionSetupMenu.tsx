@@ -38,6 +38,7 @@ export function ProductionSetupMenu({
   onAgents,
   onPlayoutSettings,
   onView,
+  onKeys,
   onNormalize,
   onExport,
   tour,
@@ -64,6 +65,8 @@ export function ProductionSetupMenu({
   onPlayoutSettings?: () => void;
   /** How this page looks here (home/ViewSettingsDialog.tsx). */
   onView: () => void;
+  /** Every key of this page (home/KeysDialog.tsx). Absent where no keys are. */
+  onKeys?: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
    *  (home/NormalizeAllDialog.tsx). Absent while CasparCG is off for the production. */
   onNormalize?: () => void;
@@ -171,6 +174,11 @@ export function ProductionSetupMenu({
         <button role="menuitem" onClick={pick(onView)} data-testid="setup-view">
           <IconSliders /> View settings…
         </button>
+        {onKeys && (
+          <button role="menuitem" onClick={pick(onKeys)} data-testid="setup-keys">
+            <IconSliders /> Keyboard shortcuts…
+          </button>
+        )}
         {onNormalize && (
           <button role="menuitem" onClick={pick(onNormalize)} data-testid="setup-normalize">
             <IconSliders /> Normalize audio…

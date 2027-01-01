@@ -1,6 +1,7 @@
 // runs on: dev server - reads and swaps playoutKeys.ts by its /src URL
 // covers: src/components/home/CueShortcutDialog.tsx, src/components/playoutKeys.ts, src/control/keyOwner.ts, src/components/home/ProductionPage.tsx, src/components/home/CueRundown.tsx, src/components/home/ServerDiagnostics.tsx, src/model/cueShortcuts.ts, src/model/teamOutbox.ts, src/model/durableStore.ts, src/store/templateStore.ts, src/assets/svgImport.ts, src/control/productionAdmission.ts, src/output/prepare.ts, src/components/AccountAuthoringGate.tsx
 // covers: src/components/home/CueEditor.tsx
+// covers: src/components/home/KeysDialog.tsx, src/components/tabInside.ts, src/components/home/ProductionSetupMenu.tsx, src/control/keyList.ts
 // covers: src/components/AccountSaveNotice.tsx, src/components/SyncStatus.tsx, src/components/syncReading.ts, src/backend/{auth,accountLibrary,syncController,sync,supabaseProvider,teamProductions}.ts
 // covers: src/components/home/useDeferredEdits.ts, src/packs/graphicsPack.ts, src/components/wizard/CreationWizard.tsx
 // covers: src/model/shows.ts
@@ -282,6 +283,38 @@ test('a reserved key says why, a taken key offers Move it here, and a removed sh
   await page.keyboard.press('v');
   await holdKeyRepeats(page, 2, 'KeyV', 'v');
   expect(bridge.actions).toHaveLength(0);
+});
+
+test('the list of keys shows the row of a pressed key and airs nothing, and a cue gets its key there', async ({ page }) => {
+  const { bridge } = await rehearsal(page);
+  await assign(page, 'VICTORY', 'v');
+  await page.getByTestId('production-setup').click(); await page.getByTestId('setup-keys').click();
+  const list = page.getByTestId('keys-dialog'), pressed = list.locator('[data-pressed]'), said = list.getByTestId('keys-said');
+  await page.keyboard.press('Space'); await expect(pressed).toContainText('Take, or take off');
+  await page.keyboard.press('v'); await expect(pressed).toContainText('VICTORY'); await expect(pressed).toHaveCount(1);
+  await page.keyboard.press('0'); await expect(pressed).toContainText('Out');
+  await page.keyboard.press('j'); await expect(said).toHaveText('J is free'); await expect(pressed).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/studio-keys-list.png' });
+  // Typing searches, and a cue without a key is found and given one.
+  await list.getByTestId('keys-search').fill('fail'); await expect(list.getByTestId('keys-row')).toHaveCount(1);
+  // From the keyboard, where a Space on the row opens its key and takes nothing.
+  await page.keyboard.press('Tab');
+  await expect(list.getByTestId('keys-row').getByRole('button')).toBeFocused(); await page.keyboard.press('Space');
+  const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
+  // A program that works the page can name a key without its place (#5374).
+  await pressKey(page, { code: '', key: '!' }, dialog.getByRole('textbox')); await expect(dialog.getByRole('alert')).toContainText('Only a letter or a plain digit');
+  await pressKey(page, { code: '', key: 'j' }, dialog.getByRole('textbox')); await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true); }
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click(); await expect(dialog).toHaveCount(0);
+  await expect(list.getByTestId('keys-row')).toContainText('J');
+  // Focus stays in the window, after a press beside it too: nothing behind it can be reached.
+  await page.mouse.click(5, 300);
+  for (let i = 0; i < 8; i++) { await page.keyboard.press('Shift+Tab'); expect(await list.evaluate((el) => el.contains(document.activeElement))).toBe(true); }
+  await page.keyboard.press('F8'); await page.mouse.click(5, 300);
+  await page.keyboard.press('Escape'); await expect(list).toHaveCount(0);
+  expect(bridge.actions).toHaveLength(0);
+  await parkFocusOffControls(page); await pressKey(page, { code: '', key: 'j' });
+  await expect.poll(() => bridge.actions.length).toBe(1);
 });
 
 test('shortcuts bind by position with Ctrl, Alt and Shift, take Å, Ä and Ö, and fire at once', async ({ page }) => {

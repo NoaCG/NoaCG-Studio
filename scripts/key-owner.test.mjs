@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { keyOwner, pressesFocused, updatesBox } from '../src/control/keyOwner.ts';
+import { shortcutFromPress } from '../src/model/cueShortcuts.ts';
 
 const VERBS = {
   plain: { ' ': 'take', r: 'retake', 0: 'out', arrowup: 'up', escape: 'clear' },
@@ -92,4 +93,16 @@ test('Ctrl+Enter updates from a box, and Enter or the board\'s Space presses wha
   assert.equal(updatesBox(enter, { dialog: true }), false);
   const press = (key, ctrlKey = false) => ({ key, ctrlKey, metaKey: false, altKey: false });
   assert.deepEqual([press('Enter'), press(' '), press('Enter', true), press('g')].map((p) => [pressesFocused(p, true), pressesFocused(p, false)]), [[true, true], [true, false], [false, false], [false, false]]);
+});
+
+test('a press that names its key but not its place is a cue\'s key by character, and fires it (#5374)', () => {
+  const named = (key, more = {}) => shortcutFromPress({ code: '', key, ctrl: false, alt: false, shift: false, ...more });
+  assert.deepEqual(named('g'), { value: 'g' });
+  assert.deepEqual(named('G', { shift: true }), { value: 'shift+g' });
+  assert.deepEqual(named('7'), { value: '7' });
+  for (const [key, more] of [['r'], ['R', { shift: true }], [' '], ['0'], ['/'], ['ArrowUp'], ['!'], ['å'], ['F2'], ['Delete'], ['g', { ctrl: true }], ['g', { alt: true }], ['!', { shift: true }]]) assert.ok(named(key, more).refused, key);
+  for (const key of ['Shift', 'Control', 'Tab', 'Enter', 'Escape', 'Process', 'Unidentified']) assert.equal(named(key), null, key);
+  assert.equal(named('g', { meta: true }), null);
+  assert.deepEqual(ask('g', { code: '' }, { cues: { g: 'goal' } }), { owner: 'cue', cue: 'goal', act: true });
+  assert.deepEqual(ask('g', {}, { cues: { g: 'goal' } }), { owner: 'cue', cue: 'goal', act: true }, 'and a real key does too');
 });

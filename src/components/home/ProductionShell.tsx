@@ -57,6 +57,7 @@ export default function ProductionShell({
   panelDialog,
   onPlayoutSettings,
   onView,
+  onKeys,
   tour,
   onNormalize,
   onLinks,
@@ -108,6 +109,8 @@ export default function ProductionShell({
   onPlayoutSettings?: () => void;
   /** Setup › View settings (home/ViewSettingsDialog.tsx). */
   onView: () => void;
+  /** Setup › Keyboard shortcuts (home/KeysDialog.tsx). */
+  onKeys?: () => void;
   /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
   onNormalize?: () => void;
   onLinks?: () => void;
@@ -390,6 +393,7 @@ export default function ProductionShell({
           practice={practice}
           onPlayoutSettings={onPlayoutSettings}
           onView={onView}
+          onKeys={sub === null ? onKeys : undefined}
           onNormalize={onNormalize}
           onLinks={onLinks}
           onLook={onLook}
