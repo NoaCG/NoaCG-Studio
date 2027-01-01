@@ -168,6 +168,9 @@ const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \
 /** What a layout finding is about, without the state it was found in or its measurements. */
 const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/\d+%/g, '');
 const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
+/** What a script says that was handed no element, and why there may be none. */
+const NO_ELEMENT = /\bnull\b|not of type '(?:Node|Element)'/;
+const IN_HEAD = ' The page loads js/template.js in its <head>, before any element exists: look for elements inside update() and play(), or move the script tag to the end of the <body>.';
 /** Title-safe margin (fraction of the canvas each side) - escaping it is a warning. */
 const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */
@@ -1288,6 +1291,7 @@ export async function benchTemplateRuntime(
   // channel (see BENCH_ERROR_TYPE) and filters by source so nothing cross-talks.
   const asyncErrors: string[] = [];
   let phase = 'load';
+  let scriptInHead = false as boolean;
   const startedAt = Date.now();
   const onMessage = (ev: MessageEvent) => {
     if (ev.source === iframe.contentWindow && ev.data && ev.data.type === BENCH_ERROR_TYPE) {
@@ -1300,7 +1304,9 @@ export async function benchTemplateRuntime(
     await new Promise<void>((resolve, reject) => {
       iframe.onload = () => resolve();
       iframe.onerror = () => reject(new Error('the bench iframe failed to load'));
-      iframe.srcdoc = composeDocument(template).split('spx-preview-error').join(BENCH_ERROR_TYPE);
+      // The script runs where the package runs it: one that looks for an element while it loads in
+      // the head is fine at the end of the body, and never comes on air in the package (#5254).
+      iframe.srcdoc = composeDocument(template, { scriptInPlace: true }).split('spx-preview-error').join(BENCH_ERROR_TYPE);
       document.body.appendChild(iframe);
     });
 
@@ -1308,6 +1314,7 @@ export async function benchTemplateRuntime(
     const doc = iframe.contentDocument;
     if (!win || !doc) throw new Error('the bench iframe has no document');
     const g = win as unknown as TemplateGlobals;
+    scriptInHead = !!doc.head?.querySelector('#spx-template-js');
 
     // Fonts change every measurement - wait for them (capped: a missing font must not hang
     // the bench), then two frames so layout is current.
@@ -2011,6 +2018,8 @@ export async function benchTemplateRuntime(
   for (const msg of [...new Set(asyncErrors)].slice(0, 3)) {
     errors.push(issue('bench-runtime', `Runtime error during ${msg}`));
   }
+  const noElement = errors.find((e) => e.rule === 'bench-runtime' && NO_ELEMENT.test(e.message));
+  if (noElement && scriptInHead) noElement.message += IN_HEAD;
 
   return { ok: errors.length === 0, errors, warnings };
 }

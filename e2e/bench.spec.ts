@@ -833,6 +833,33 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules((res as { errors: { rule: string }[] }).errors)).toContain('bench-binding');
   });
 
+  test('a script that looks for its elements while it loads in the head trips bench-runtime (#5254)', async ({ page }) => {
+    await toApp(page);
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const tag = '<script src="js/template.js"></' + 'script>';
+      const box = '<div class="fx"><div style="position:absolute;left:200px;top:200px;font-size:40px;color:#fff;">Plain graphic</div></div>';
+      const observes = "new MutationObserver(function () {}).observe(document.querySelector('.fx'), { childList: true });";
+      const remembers = "var box = document.querySelector('.fx'); window.play = function () { box.style.visibility = 'visible'; };";
+      const waits = "document.addEventListener('DOMContentLoaded', function () {" + observes + "});";
+      const run = (head, js, end = '') => bench(fixture({ html: doc(box + end).replace('</head>', head + '</head>'), js: FIXTURE_JS + js }), { houseContract: false });
+      return {
+        observes: await run(tag, observes),
+        remembers: await run(tag, remembers),
+        // The same scripts where the elements exist, and one whose text holds a closing tag.
+        atEnd: await run('', observes, tag),
+        deferred: await run(tag.replace(' src', ' defer src'), observes),
+        inComment: await run('<!-- ' + tag + ' -->', observes),
+        waits: await run(tag, waits + "var closing = '</body></head>';"),
+        plain: await run(tag, ''),
+      };
+    })()`) as Record<string, { ok: boolean; errors: { rule: string; message: string }[] }>;
+    for (const name of ['observes', 'remembers']) {
+      const said = res[name].errors.filter((e) => e.rule === 'bench-runtime').map((e) => e.message).join(' ');
+      expect(said, name).toContain('loads js/template.js in its <head>');
+    }
+    for (const name of ['atEnd', 'deferred', 'inComment', 'waits', 'plain']) expect(res[name].errors, name).toEqual([]);
+  });
+
   test('the house editability contract is enforced by default and waivable for imports', async ({ page }) => {
     await toApp(page);
     const res = await page.evaluate(`(async () => { ${HELPERS}

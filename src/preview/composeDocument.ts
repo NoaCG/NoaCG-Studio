@@ -56,6 +56,19 @@ export function stripLocalAssetTags(html: string): string {
     .replace(/<script\b[^>]*src=["'](?:\.\/)?(?:js\/|css\/)[^"']*["'][^>]*>\s*<\/script>/gi, '');
 }
 
+/** Stands where the script goes in the body until the document is put together. */
+const SCRIPT_SLOT = '<!--noacg-template-js-->';
+
+/** Where the html's own tag runs js/template.js. Null where that is the end of the page, as the
+ *  preview runs it: no tag (one in a comment is none), or one the browser holds back until the
+ *  page is read. */
+function scriptPlace(html: string): { inHead: boolean; start: number; end: number } | null {
+  const read = html.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length));
+  const tag = /<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js["'][^>]*>\s*<\/script>/i.exec(read);
+  if (!tag || /\s(?:defer|async)\b|\stype=["']module["']/i.test(tag[0])) return null;
+  return { inHead: tag.index < read.search(/<\/head>/i), start: tag.index, end: tag.index + tag[0].length };
+}
+
 /** What a document drawn again and again needs beside the runtime (`ComposeOptions.redrawn`), for the
  *  inside of the control script. The elements made since it was first drawn are noted for the snap's
  *  reset, as animRuntime.ts `noacgNoteAllInline` notes those that stood before: never what GSAP moved.
@@ -102,6 +115,12 @@ export interface ComposeOptions {
   /** Only output documents opt in. Authoring and monitor compositions are silent. */
   sound?: 'program';
   soundQuiet?: boolean;
+  /**
+   * Run the template's script where its own tag loads it, as an exported HTML package does, instead
+   * of at the end of the body. In the head no element exists yet, so a script that looks for one
+   * while it loads fails there and nowhere else. The runtime bench only (#5254).
+   */
+  scriptInPlace?: boolean;
   /**
    * Authoring/pasteboard mode — the EDITOR PREVIEW ONLY. Render the canvas inset by this pad
    * (canvas px) inside a larger viewport so content positioned OUTSIDE the canvas (an
@@ -220,7 +239,9 @@ export function composeDocument(template: SpxTemplate, options: ComposeOptions =
   // Inline uploaded assets (assets/foo.png -> data URL) so the preview renders media
   // without a server. The exported package keeps the relative paths + real files.
   // `inset` rewritten into longhands for CasparCG 2.3's Chromium 71, which drops it (assets/cssCompat.ts).
-  let html = expandInsetInMarkup(stripLocalAssetTags(inlineAssetRefs(template.html, template.assets)));
+  const place = options.scriptInPlace ? scriptPlace(template.html) : null;
+  const source = place && !place.inHead ? `${template.html.slice(0, place.start)}${SCRIPT_SLOT}${template.html.slice(place.end)}` : template.html;
+  let html = expandInsetInMarkup(stripLocalAssetTags(inlineAssetRefs(source, template.assets)));
   const css = expandInset(inlineAssetRefs(options.authoring ? authoringCompositionCss(template.css, template.resolution) : template.css, template.assets));
 
   const { width, height } = template.resolution;
@@ -1384,14 +1405,22 @@ window.addEventListener('unhandledrejection', function (ev) {
 </script>`
     : '';
 
-  // Error capture + template JS go right before </body> so the DOM exists when functions run.
+  // Error capture + template JS go right before </body> so the DOM exists when functions run, unless
+  // the caller asked for the place the package runs it (scriptInPlace).
+  const scriptTags = `${captureTag}\n${jsTag}`;
+  const atEnd = place ? '' : scriptTags;
   if (/<\/body>/i.test(html)) {
     html = html.replace(
       /<\/body>/i,
-      `${captureTag}\n${jsTag}${settleTag}${liveControlTag}${simulateTag}${canvasControlTag}\n</body>`,
+      `${atEnd}${settleTag}${liveControlTag}${simulateTag}${canvasControlTag}\n</body>`,
     );
   } else {
-    html = html + captureTag + jsTag + settleTag + liveControlTag + simulateTag + canvasControlTag;
+    html = html + atEnd + settleTag + liveControlTag + simulateTag + canvasControlTag;
+  }
+
+  if (place) {
+    const at = place.inHead ? html.search(/<\/head>/i) : html.indexOf(SCRIPT_SLOT);
+    html = `${html.slice(0, at)}${scriptTags}\n${html.slice(at)}`;
   }
 
   return html;
