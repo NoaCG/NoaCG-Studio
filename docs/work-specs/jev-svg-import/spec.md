@@ -270,6 +270,8 @@ Sheet changes update declared imported credits, ticker and editable multiline-te
 
 Layers remain editable fields and animation targets; verified-match IDs, keyframes, source bindings and controls survive save/reopen/reimport; unresolved work is protected.
 
+A text that was only restyled or moved is a verified match by the name its designer gave it, where that name belongs to one layer and nothing speaks against it (#5434).
+
 ### AC-16: Receiving-host qualification
 
 Generated packages pass existing isolated receiving-host tests; hosted clock recovery is distinguished from standalone capability and physical studio acceptance.

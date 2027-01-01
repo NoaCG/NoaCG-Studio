@@ -188,6 +188,14 @@ export interface SvgImportResult {
 /** Marker attribute connecting a candidate record to its node in the markup. Stripped from
  *  the emitted template at build (templates/importedDesign/svg.ts). */
 export const SVG_CANDIDATE_ATTR = 'data-noacg-candidate';
+/** THE NAME THE DESIGNER GAVE a text layer, for a later import of the changed drawing to find the
+ *  layer by (templates/importedDesign/reimport.ts), since the build replaces its id. Written only
+ *  where the name is evidence: the text layer itself carries it, no other field has it, no other
+ *  layer has it with a number, and it is neither a design app's own name nor the words in the layer. Marks
+ *  the node until the build, which moves every name to one list on the artwork's root
+ *  (svgBind.ts): on the text itself it lengthened the tag, and the formatter then broke the line
+ *  inside the text. */
+export const SVG_NAME_ATTR = 'data-noacg-name';
 /** The marker prefix of a named circle offered only as a vote's ring (`rounds`): "r0", "r1", ... */
 export const SVG_ROUND_PREFIX = 'r';
 
@@ -1967,6 +1975,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // picker beside the field called Question (row E's walk, 2026-09-21). A group that also holds
   // shapes (a badge left visible with its auto-named caption) is still a drawing and stays.
   const namedTexts = new Set<Element>();
+  const nameSources: Element[] = [];
   const candidates: SvgTextCandidate[] = nodes.map((el, i) => {
     const id = `t${i}`;
     el.setAttribute(SVG_CANDIDATE_ATTR, id);
@@ -1976,6 +1985,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
     // group Illustrator made of the layer. The whole inventory rides along, because whether a
     // group's name belongs to ONE text layer is what decides the climb (candidateName).
     const { name, fromGroup, source } = candidateName(el, svg, nodes);
+    nameSources.push(source);
     if (source.tagName.toLowerCase() === 'g' && holdsOnlyText(source)) namedTexts.add(source);
     const { label, marked, drawing: stated } = stripFieldPrefix(name);
     const sample = candidateSample(el, fontSize);
@@ -2173,6 +2183,27 @@ export function importSvgMarkup(source: string): SvgImportResult {
         height: h,
       };
     });
+
+  // Before the repeats are numbered here; some files arrive numbered already ("Name", "Name 2" from
+  // a Photoshop file). Such a number says where a layer stands, not which it is, so neither counts:
+  // that exporter numbers groups, plates and texts in one count, so every named layer is asked.
+  // A group's name says nothing either: another text may sit in that group next time.
+  svg.querySelectorAll(`[${SVG_NAME_ATTR}]`).forEach((el) => el.removeAttribute(SVG_NAME_ATTR));
+  const spoken = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  const uncounted = (name: string) => name.replace(/(?<=.)[\s_-]*\d+$/, '');
+  const given = bindable.map((c) => spoken(c.label));
+  const layers = Array.from(svg.querySelectorAll('*'), (el) => ({ el, name: spoken(stripFieldPrefix(layerName(el)).label) }))
+    .filter((layer) => layer.name);
+  candidates.forEach((c, i) => {
+    const name = spoken(c.label);
+    if (c.label === `Text ${i + 1}` || isGeneratedId(c.label) || name.includes('|')) return;
+    if (!textLayerOf(nodes[i]).contains(nameSources[i])) return;
+    const words = [spoken(c.sample), spoken(nodes[i].textContent ?? '')];
+    if (words.includes(name) || words.includes(uncounted(name))) return;
+    if (given.some((other, at) => at !== i && other === name)) return;
+    if (layers.some(({ el, name: other }) => el !== nameSources[i] && other !== name && (other === uncounted(name) || uncounted(other) === name))) return;
+    nodes[i].setAttribute(SVG_NAME_ATTR, name);
+  });
 
   // A layer name is a designer's private note ("Name" on three different straps) and becomes an
   // OPERATOR'S label. Three rows reading "Name", and a control page with three identical inputs,
