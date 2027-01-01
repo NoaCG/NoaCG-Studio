@@ -1223,9 +1223,9 @@ async function boot(): Promise<void> {
   // WHICH row moves the clock, to what, and in which order is `clockRowEffect` — pure, in
   // control/matchClockWire.ts, so an offline spec can drive it. This page only ever runs against
   // a live backend, and a decision left in this closure could be verified nowhere.
-  const applyClock = (graphic: string, values: Record<string, string>) => {
+  const applyClock = (graphic: string, values: Record<string, string>, settle?: true) => {
     mergedData.set(graphic, { ...mergedData.get(graphic), ...values });
-    stage.apply(graphic, { t: 'update', data: values });
+    stage.apply(graphic, { t: 'update', data: values, ...(settle ? { settle } : {}) });
   };
 
   /**
@@ -1326,6 +1326,7 @@ async function boot(): Promise<void> {
     const declared = declaredClocks.get(graphic);
     const stopped = declared ? stoppedAtZero(row, clock, declared, mergedData.get(graphic), rowNow) : null;
     if (stopped) applyClock(graphic, stopped);
+    const prior = mergedData.get(graphic);
     // A press the graphic refuses changes nothing here (#4546): `counts` is what this row does to the
     // record, null for nothing. The row itself still goes to the graphic, which says what it draws.
     const held = clock ? { spec: clock, value: mergedData.get(graphic)?.[clock.field] } : null;
@@ -1338,7 +1339,6 @@ async function boot(): Promise<void> {
       const merged = { ...mergedData.get(row.graphic), ...msg.data };
       // …except the CLOCK fields, which are not ordinary values: a resend of the cue's plain
       // time must not erase the origin this renderer stamped onto it (clockValueAfterRow).
-      const prior = mergedData.get(row.graphic);
       const data = msg.data;
       const clockFields: string[] = [];
       const keepOrigin = (field: string, after: (held: string | undefined, incoming: string) => string) => {
@@ -1387,7 +1387,10 @@ async function boot(): Promise<void> {
       ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
     const press = told.press ?? (counts ? pressBeside(counts.msg, effect, declared) : undefined);
-    const declaredEffect = declared && counts ? declaredClocksEffect(counts, declared, mergedData.get(row.graphic), rowNow, press, clock) : null;
+    const declaredEffect = declared && counts ? declaredClocksEffect(counts, declared, mergedData.get(row.graphic), rowNow, press, clock, {
+      prior,
+      match: clock && (effect?.value ?? mergedData.get(row.graphic)?.[clock.field]),
+    }) : null;
     if (declaredEffect && Object.keys(declaredEffect.before).length > 0) applyClock(row.graphic, declaredEffect.before);
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
@@ -1413,7 +1416,7 @@ async function boot(): Promise<void> {
     if (road) live.applied(road, incoming, receivedAt);
     if (clock && effect?.when === 'after') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'after') applyClock(row.graphic, pairEffect.values);
-    if (declaredEffect && Object.keys(declaredEffect.after).length > 0) applyClock(row.graphic, declaredEffect.after);
+    if (declaredEffect && Object.keys(declaredEffect.after).length > 0) applyClock(row.graphic, declaredEffect.after, declaredEffect.settle);
     // Last, since a Take leaves the clock's group where the clock now stands, and may have put up a
     // newer body (`beforePlay`), which is followed by its own machine and clock. A row applied with no
     // stage counts too: it is what air did.

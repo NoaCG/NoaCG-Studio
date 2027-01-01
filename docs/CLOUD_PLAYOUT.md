@@ -473,7 +473,12 @@ The page:
   first event or Update after it (`stoppedAtZero`, #4535; an Update whose row has no time waits until
   10 seconds past the zero), and Start pressed there starts none of
   them. A typed time that ends the match clock, 0:00 in a countdown (#4743) or one at or past the stop,
-  is a Stop at that Update's instant: the graphic gets `clockStop`, and so does every clock that names it. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
+  is a Stop at that Update's instant: the graphic gets `clockStop`, and so does every clock that names it.
+  A clock whose only start event is `clockStart`, with `clockStop` among its stops and no `data-new-run`, FOLLOWS the match clock (`followsMatch`, #5375): a time
+  given to it, by a press's payload or typed, runs from that row's instant while the match clock runs and is
+  held while it stands (`givenValue`). Its typed time therefore always waits for the server's instant. The
+  update that carries the value says `settle: true`, and the page then runs the press's own calls first
+  (`src/assets/settlePress.ts`), so a graphic whose function puts its clock back cannot undo it. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
 - **A CLOCK FOR ONE COMPETITOR AFTER ANOTHER STARTS OVER WITH ANOTHER CUE (#4861).** Two cues of one
   score bug and two competitors on one run clock are the same rows, so the graphic says which it is:
   `data-new-run` on the clock's element (match clock or declared, never imported). A Take of such a graphic names its cue

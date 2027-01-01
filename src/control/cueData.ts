@@ -1,4 +1,5 @@
-// LOADING A DATA ROW INTO A CUE - the binding, written ONCE.
+// LOADING A DATA ROW INTO A CUE - the rows, written ONCE. Which column fills which field is
+// model/datasetFields.ts.
 //
 // A production dataset (the Data workspace) fills a cue's fields by matching column LABELS to
 // field TITLES (`datasetValuesForFields`). The matching around that call is not
@@ -12,30 +13,10 @@
 // `buildPanelSpec`), which is the same contract its cues and entries already have - what is
 // published is what an operator can reach, and editing a dataset means republishing.
 
-import type { DatasetRow, ShowDataset } from '../model/shows';
+import type { ShowDataset } from '../model/shows';
+import { SIDES, datasetMatches, datasetValuesForFields, hasSideFields, matchDescriptors } from '../model/datasetFields.ts';
 
-/**
- * The BINDING: which of a template's fields a dataset row can fill, by matching column LABELS
- * to field TITLES (trimmed, case-insensitive). Returns fieldId -> value for the matches only —
- * unmatched columns are skipped, unmatched fields keep their cue values. Deterministic and
- * fully visible (rename a column or a field title and the match changes with it); loading is
- * always a deliberate operator action into a CUE, never a live wire to air.
- */
-export function datasetValuesForFields(
-  dataset: ShowDataset,
-  row: DatasetRow,
-  fields: { key: string; label: string }[],
-): Record<string, string> {
-  const byLabel = new Map(dataset.columns.map((c) => [c.label.trim().toLowerCase(), c.key] as const));
-  const out: Record<string, string> = {};
-  for (const f of fields) {
-    const columnKey = byLabel.get(f.label.trim().toLowerCase());
-    if (columnKey === undefined) continue;
-    const v = row.values[columnKey];
-    if (v !== undefined) out[f.key] = v;
-  }
-  return out;
-}
+export { datasetMatches, hasSideFields };
 
 /** A row an operator can load into the edited cue, with its values already resolved. */
 export interface CueDataRow {
@@ -47,56 +28,6 @@ export interface CueDataRow {
   side: string | null;
   /** fieldId -> value, for the matched columns only. */
   values: Record<string, string>;
-}
-
-/** The sides a two-sided board names in its field titles. */
-const SIDES = ['A', 'B'] as const;
-
-/** A field title with its side token removed - "Team A colour" -> "Team colour". */
-function stripSide(label: string, side: string): string {
-  return label.replace(new RegExp(`\\s+${side}\\b`), '').replace(/\s{2,}/g, ' ').trim();
-}
-
-/** True when this graphic titles its fields per side ("Team A", "Score B", …). */
-export function hasSideFields(descriptors: { key: string; label: string }[]): boolean {
-  return descriptors.some((d) => SIDES.some((s) => new RegExp(`\\b${s}\\b`).test(d.label)));
-}
-
-/**
- * THE SIDE GESTURE. A dataset row is ONE team, but a two-team board titles its fields "Team A" /
- * "Score A" / "Team B" / … - so a row can never match them directly and the whole teams preset
- * bound nothing. Dropping the standalone side token off the FIELD TITLE closes it:
- *
- *     Team A -> Team · Score A -> Score · Team A colour -> Team colour · Team A logo -> Team logo
- *     Period, Clock -> unchanged, no column, skipped as before
- *
- * The plain literal titles go in as well and win where they exist, so a column named exactly
- * "Team A" still binds literally. The other side's fields are removed entirely, so loading team
- * A can never overwrite team B.
- */
-function sideDescriptors(descriptors: { key: string; label: string }[], side: string) {
-  return descriptors
-    .filter((d) => !SIDES.some((s) => s !== side && new RegExp(`\\b${s}\\b`).test(d.label)))
-    .map((d) => ({ key: d.key, label: stripSide(d.label, side) }));
-}
-
-/** The descriptors a row is matched against for one load. */
-function matchDescriptors(descriptors: { key: string; label: string }[], side: string | null) {
-  if (!side) return descriptors;
-  return [...sideDescriptors(descriptors, side), ...descriptors];
-}
-
-/**
- * Whether a graphic can load this dataset's rows at all: some column is named like one of its
- * fields. On a sided board that includes both sideless forms, or a "Team"/"Score" table would be
- * judged against "Team A" and dropped.
- */
-export function datasetMatches(descriptors: { key: string; label: string }[], ds: Pick<ShowDataset, 'columns'>): boolean {
-  const gate = hasSideFields(descriptors)
-    ? SIDES.flatMap((s) => sideDescriptors(descriptors, s)).concat(descriptors)
-    : descriptors;
-  const labels = new Set(ds.columns.map((c) => c.label.trim().toLowerCase()));
-  return gate.some((d) => labels.has(d.label.trim().toLowerCase()));
 }
 
 /**

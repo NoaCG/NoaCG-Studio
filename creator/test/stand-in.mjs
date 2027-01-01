@@ -156,6 +156,7 @@ async function answer(sessionId, prompt) {
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
     if (/only its order/.test(text)) { write('rundown.json', '{"name":"Show","cues":[{"graphic":"Results"}]}')(); talk('The order is there.'); return 'end_turn'; }
     if (/only a note/.test(text)) write('note.txt', 'later')();
+    if (/ask before/.test(text) && await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []) === 'refused') return 'end_turn';
     if (/cannot/.test(text) && !fs.existsSync(`${memory}.able`)) { talk('I could not make it, because this session can only read the project. Please enable write access.'); return 'end_turn'; }
     await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
       if (graphic) bring(graphic, path.join(project, 'results'));

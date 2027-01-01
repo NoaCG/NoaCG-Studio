@@ -214,6 +214,7 @@ export class Workbench {
       // `held`: it goes only when the person sends it.
       later: this.#waits(open ?? {}).filter(({ id }) => id !== open.going).map((one) => ({ ...one, held: !open.goes.has(one.id) })),
       draft: project?.draft ?? '',
+      shown: project?.[REMEMBERED.shown] ?? null,
       style: open && styleFrom(project.style),
       state,
       // The message that the agent works on. Work begins a moment before its entry is there.
@@ -1305,6 +1306,12 @@ export class Workbench {
     const project = this.#alive.get(id)?.project;
     if (project) project.draft = draft;
     this.#later(id, { draft });
+  }
+
+  /** Keeps which graphic is on the picture, so that the next start shows it again. */
+  async keepShown(id, graphic) {
+    const project = this.#alive.get(id)?.project;
+    if (project && project[REMEMBERED.shown] !== graphic) await this.rememberFor(id, { [REMEMBERED.shown]: graphic });
   }
 
   /** Keeps what a person typed below the picture of a graphic, with what its files said. It is not in the files: it comes
