@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { dictation, presses, RECORD, refused } from '../src/dictate.mjs';
-import { bring, brought, givenNote, keepTable, kindOf, materialNote, usesOf } from '../src/material.mjs';
+import { bring, brought, givenNote, keepTable, kindOf, materialNote, pictureFor, usesOf } from '../src/material.mjs';
 
 async function folders(t) {
   const made = await fs.mkdtemp(path.join(os.tmpdir(), 'creator-material-'));
@@ -15,6 +16,18 @@ async function folders(t) {
   await fs.mkdir(project);
   return { from, project, file: async (name, content) => { await fs.mkdir(path.dirname(path.join(from, name)), { recursive: true }); await fs.writeFile(path.join(from, name), content); return path.join(from, name); } };
 }
+
+test('a drawing is as large as the import makes it', async (t) => {
+  const { project, file } = await folders(t);
+  // A page in millimetres is as large as the import makes it, and a print size on a drawing in px says nothing.
+  const page = (width, height, box) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"${box ? ` viewBox="0 0 ${box}"` : ''}></svg>`;
+  for (const [name, text, width, height] of [['mm', page('508mm', '285.75mm', '508 285.75'), 1920, 1080], ['pt', page('1440pt', '810pt', '1440 810'), 1920, 1080], ['cm', page('10cm', '5.6cm', '1880 316'), 1880, 316], ['percent', page('100%', '100%', '940 158'), 940, 158], ['none', page('940', '158'), 940, 158]]) {
+    const { name: kept, use } = await bring(project, await file(`${name}.svg`, text));
+    assert.equal(use, width === 1920 ? 'artwork' : 'logo', name);
+    const { width: w, height: h } = await pictureFor(project, kept);
+    assert.deepEqual([w, h], [width, height], name);
+  }
+});
 
 test('a file is copied, and a first guess is made of what it is for', async (t) => {
   const { project, file } = await folders(t);
@@ -66,6 +79,22 @@ test('an Illustrator file comes as the PDF that it holds, and one without is ref
   assert.doesNotMatch(givenNote([{ name: 'Plan.pdf', kind: 'document' }]), /Illustrator/);
   await assert.rejects(bring(project, await file('Old.ai', '%!PS-Adobe-3.0')), /Old\.ai holds nothing that an agent can read\. Save it from Illustrator as SVG/);
   assert.equal((await brought(project)).length, 1);
+});
+
+test('a packed drawing comes as the SVG in it', async (t) => {
+  const { project, file } = await folders(t);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"/>';
+  assert.deepEqual(await bring(project, await file('Our strap.SVGZ', gzipSync(svg))), { name: 'Our strap.svg', kind: 'picture', use: 'artwork', guessed: true, label: 'Our strap.SVGZ' });
+  assert.equal(await fs.readFile(path.join(project, 'material', 'Our strap.svg'), 'utf8'), svg);
+  await assert.rejects(bring(project, await file('cut.svgz', gzipSync(svg).subarray(0, 20))), /cut\.svgz is damaged.*Save it again as SVG/);
+});
+
+test('a file that another program can save differently is refused with the way out', async (t) => {
+  const { project, file } = await folders(t);
+  for (const [name, way] of [['a.bmp', /Save the picture as PNG, and add that file/], ['b.TIFF', /as PNG/], ['c.tga', /as PNG/], ['d.ora', /\(PSD\) or as PNG/], ['e.eps', /as SVG with its texts as text/], ['f.pptx', /as PDF or PNG/]]) {
+    await assert.rejects(bring(project, await file(name, 'x')), way, name);
+  }
+  await assert.rejects(fs.readdir(path.join(project, 'material')));
 });
 
 test('the agent is told what each thing is for', () => {

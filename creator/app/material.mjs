@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { dialog, Menu, net, shell } from 'electron';
 import { dictation } from '../src/dictate.mjs';
-import { USES } from '../src/material.mjs';
+import { FINISHED, USES } from '../src/material.mjs';
 import { typefaceIn } from '../src/page.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 
@@ -61,8 +61,15 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
         const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], ...(packed === true && { filters: [{ name: 'ZIP or HTML', extensions: ['zip', 'html', 'htm'] }] }) });
         if (!canceled) await own.add(filePaths);
       },
+      /** A finished graphic that becomes one with fields. @returns {Promise<number>} how many came */
+      finished: async () => {
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures, SVG, PDF, Photoshop and Illustrator', extensions: FINISHED }] });
+        return canceled ? 0 : own.add(filePaths, [], 'artwork');
+      },
       sheet: (text) => own.sheet(String(text)),
       use: (name, use) => own.use(String(name), String(use)),
+      pictured: (name) => own.look(String(name)),
+      stands: (name, place) => own.place(String(name), Object(place)),
       drop: (name) => own.drop(String(name)),
       erase: (name) => own.erase(String(name)),
       brand: (text) => own.takeBrand(String(text)),

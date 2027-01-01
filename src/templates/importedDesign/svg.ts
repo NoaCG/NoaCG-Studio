@@ -50,7 +50,7 @@ import { creditsArtworkFields, creditsArtworkLayers, creditsIndex, creditsRollCs
 import { creditsArtworkCss, creditsArtworkRuntimeJs, creditsWholeRuntimeJs } from './creditsArtwork';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 import { DESIGN_PRESETS } from './designPresets';
-import { escapeHtml, PREFIX } from './shared';
+import { escapeHtml, PREFIX, zoneWithRoom } from './shared';
 import { bindSvgMarkup, candidateLabel } from './svgBind';
 import { svgFontCss } from './svgFonts';
 import { hasQrLayer, QR_CSS, QR_HOOK, qrField, qrHolderHtml, qrRuntimeJs } from './svgQr';
@@ -388,15 +388,15 @@ export function assembleImportedSvg(o: ResolvedOptions): SpxTemplate {
   // Steps are off: the whole design is one unit - a layer can still be given its own press
   // later, from the timeline.
   const settings = baseSettings({ name, uicolor: '7' }, o, { steps: '1' });
-  const scale = computeScale(o);
-
   // Same anchoring rule as the raster import: frame-sized artwork covers the canvas as
   // drawn; anything smaller is a free-floating object and gets a zone.
   const fullFrame = svg.width === o.resolution.width && svg.height === o.resolution.height;
+  // Frame-sized artwork is in this frame's own px already, so only the author's size applies.
+  const scale = fullFrame ? o.sizeScale : computeScale(o);
   const rootPosition = fullFrame
     ? `  left: 0;                         /* the artwork is frame-sized - it covers the canvas as drawn */
   top: 0;`
-    : zoneCssText(o.zone, o.nudge, o.resolution);
+    : zoneCssText(zoneWithRoom(o, svg.width * scale), o.nudge, o.resolution);
 
   // The SVG rides inline, indented to sit inside the box - no asset path, no fetch, so every
   // single-file export target stays single-file.

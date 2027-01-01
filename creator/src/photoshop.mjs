@@ -140,8 +140,9 @@ export class Photoshop {
     return one ? { name: one.label, plain: true, templates: one.boards.map((title, at) => ({ at: String(at), title: plain(title) || 'Without a name' })) } : null;
   }
 
-  /** @param {boolean} passing whether the file is only there for now */
-  add(project, file, passing) { return this.#during(this.#add(project, file, passing)); }
+  /** @param {boolean} passing whether the file is only there for now
+   *  @param {string|null} [use] what the person chose it for */
+  add(project, file, passing, use) { return this.#during(this.#add(project, file, passing, use)); }
 
   /** Known until it is done. */
   async #during(work) {
@@ -149,8 +150,8 @@ export class Photoshop {
     try { return await work; } finally { this.#going.delete(work); }
   }
 
-  async #add(project, file, passing) {
-    const one = { id: `reading ${randomUUID()}`, label: path.basename(file), project: project.id, file, stop: new AbortController(), tries: 0 };
+  async #add(project, file, passing, use) {
+    const one = { id: `reading ${randomUUID()}`, label: path.basename(file), project: project.id, file, stop: new AbortController(), tries: 0, use };
     // At once, so that taking it out or leaving the project ends it from here on.
     this.#all.push(one);
     this.changed();

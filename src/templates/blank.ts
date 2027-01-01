@@ -109,7 +109,6 @@ export function createAuthoringBlankTemplate(res: Resolution = DEFAULT_GRAPHICS_
   const template = IMPORTED_DESIGN.create({
     lines: [], importedImages: [], resolution: res, fps,
     designArt: { path: '', width: res.width, height: res.height },
-    sizeScale: 1 / Math.min(res.width / 1920, res.height / 1080),
   });
   // Only this freshly generated empty-art stand-in changes. A literal remains editable
   // and stays transparent when a later brand legitimately replaces its panel palette.
