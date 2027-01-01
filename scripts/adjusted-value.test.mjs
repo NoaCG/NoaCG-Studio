@@ -1,4 +1,4 @@
-// guards: src/control/adjustedValue.ts, cli/src/adjustedValue.ts, src/control/controlPanelHtml.ts, src/control/productionControllerHtml.ts, src/control/productionDataSession.ts
+// guards: src/control/adjustedValue.ts, src/model/figureWithin.ts, cli/src/adjustedValue.ts, src/control/controlPanelHtml.ts, src/control/productionControllerHtml.ts, src/control/productionDataSession.ts
 //
 // THE SUM BEHIND A +1 (#4151). Every surface with a +1, a −1 or a − / + pair moves the figure it
 // shows by exactly that much: the module, its source as the two exported pages carry it, that
@@ -16,6 +16,7 @@ import { join } from 'node:path';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const mod = await import('../src/control/adjustedValue.ts');
 const cli = await import('../cli/src/adjustedValue.ts');
+const { figureWithin } = await import('../src/model/figureWithin.ts');
 const { foldPresses } = await import('../src/control/productionDataSession.ts');
 
 const fromPageJs = (js) => {
@@ -85,7 +86,7 @@ for (const [name, sum] of builds) {
 }
 
 test('a number box keeps two written decimals inside its limits', () => {
-  for (const within of [mod.figureWithin, page.figureWithin, builtPage.figureWithin]) {
+  for (const within of [figureWithin, page.figureWithin, builtPage.figureWithin]) {
     for (const [text, min, max, want] of [
       ['12.50', undefined, undefined, '12.50'], ['13.50', 0, 10, '10.00'], ['-1.50', 0, 10, '0.00'], ['12.50', 0, 10.125, '10.125'],
       ['12.5', undefined, undefined, '12.5'], ['3.0', undefined, undefined, '3'], ['11', null, 10, '10'], ['1.250', null, null, '1.25'], ['07', null, null, '7'],

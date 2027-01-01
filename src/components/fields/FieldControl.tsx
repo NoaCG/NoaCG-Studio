@@ -10,7 +10,8 @@
 
 import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
-import { adjustedValue, figureWithin } from '../../control/adjustedValue';
+import { adjustedValue } from '../../control/adjustedValue';
+import { figureWithin } from '../../model/figureWithin';
 import { noClockValue } from '../../control/matchClockWire';
 import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';

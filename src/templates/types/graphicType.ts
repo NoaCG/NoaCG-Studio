@@ -26,7 +26,7 @@ import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import type { TemplatePart } from '../../model/structure';
 import type { StyleTag } from '../../model/fonts';
-import { figureWithin } from '../../control/adjustedValue';
+import { figureWithin } from '../../model/figureWithin';
 import { fieldPlanOf } from '../../model/wizard';
 import type {
   AnimPresetId,

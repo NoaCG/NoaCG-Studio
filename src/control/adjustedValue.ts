@@ -5,6 +5,8 @@
 // the build lowers into a shared helper (no `?.`, no `??`). The CLI holds a copy
 // (cli/src/adjustedValue.ts). scripts/adjusted-value.test.mjs runs every one of them on one table.
 
+import { figureWithin } from '../model/figureWithin.ts';
+
 /** The figure a value starts with, moved by `delta`: 2.5 and 1 make 3.5. A comma followed by one or
  *  two digits is a decimal comma; before three digits it may group thousands and ends the figure.
  *  The answer has a decimal point, the one mark a number box and a design's own sums read. The sum
@@ -28,16 +30,6 @@ export function adjustedValue(current: string | number | null | undefined, delta
   const figure = delta < 0 && typeof min === 'number' && from.figure + delta < min ? Math.min(from.figure, min) : sum;
   const shown = figure.toFixed(2);
   return typeof current === 'string' && from.two && Number(shown) === figure ? shown : String(figure);
-}
-
-/** A figure as a number box keeps it in text: inside the box's own limits, and with two decimals
- *  where it was written with two. */
-export function figureWithin(text: string, min: number | null | undefined, max: number | null | undefined): string {
-  let figure = Number(text);
-  if (typeof min === 'number') figure = Math.max(min, figure);
-  if (typeof max === 'number') figure = Math.min(max, figure);
-  const shown = figure.toFixed(2);
-  return /\.\d\d$/.test(text.trim()) && Number(shown) === figure ? shown : String(figure);
 }
 
 /** Both as a page's script declares them: the exported pages' copy. */

@@ -7,7 +7,6 @@ import {
   isSourcePath,
   matchTitle,
   parseDataTree,
-  parseLiteral,
   reparseLeaf,
   setPath,
   sourceIdOf,
@@ -129,7 +128,7 @@ export default function ProductionDataPanel({
   const addField = () => {
     const path = newPath.trim();
     if (path === '') return;
-    write(setPath(liveData, path, parseLiteral(newValue)));
+    write(setPath(liveData, path, reparseLeaf('', newValue)));
     setNewPath('');
     setNewValue('');
   };

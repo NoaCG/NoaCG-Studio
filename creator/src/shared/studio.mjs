@@ -1371,6 +1371,15 @@ function createActionButtons(words2) {
 var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
+// src/model/figureWithin.ts
+function figureWithin(text2, min, max) {
+  let figure = Number(text2);
+  if (typeof min === "number") figure = Math.max(min, figure);
+  if (typeof max === "number") figure = Math.min(max, figure);
+  const shown = figure.toFixed(2);
+  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
+}
+
 // src/control/adjustedValue.ts
 function adjustedValue(current, delta, min) {
   const read = (value) => {
@@ -1387,13 +1396,6 @@ function adjustedValue(current, delta, min) {
   const figure = delta < 0 && typeof min === "number" && from.figure + delta < min ? Math.min(from.figure, min) : sum;
   const shown = figure.toFixed(2);
   return typeof current === "string" && from.two && Number(shown) === figure ? shown : String(figure);
-}
-function figureWithin(text2, min, max) {
-  let figure = Number(text2);
-  if (typeof min === "number") figure = Math.max(min, figure);
-  if (typeof max === "number") figure = Math.min(max, figure);
-  const shown = figure.toFixed(2);
-  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
 }
 var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});
 var figureWithin = (${String(figureWithin)});`;
