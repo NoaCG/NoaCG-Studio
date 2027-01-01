@@ -714,4 +714,20 @@ test('typing goes with a row that somebody else chose, also where the cue looks 
   h.hook.cuePress([{ cueId: 'topic', values: { f0: 'Harbour' } }], () => h.elsewhere(choose), true);
   h.dataChanged();
   assert.equal(h.cancelled.length, 0);
+  // Nor is one that is being saved while somebody changes something else; a choice of theirs meanwhile is.
+  for (const theirs of ['a note', 'a choice']) {
+    const load = harness(extra, () => false), stall = deferred();
+    const put = (id, values) => () => { load.elsewhere(show => { Object.assign(show.cues.find(c => c.id === id).values, values); return show; }); };
+    load.holds.push(stall.promise);
+    const loading = load.hook.write(() => load.setScore('score', 'x')() && (put('topic', { f0: 'Harbour' })(), { shows: load.shows(), error: null }), 'Load row');
+    await tick();
+    load.hook.beginGroup('score:x', load.cue('score'));
+    const typed = load.hook.writeDraft('score', () => load.setScore('score', '5')());
+    if (theirs === 'a note') load.elsewhere(show => { show.cues[0].note = 'theirs'; return show; });
+    else put('topic', { f0: 'Old Town' })();
+    stall.resolve();
+    await Promise.all([loading, typed]);
+    await load.hook.settle();
+    assert.equal(load.cue('score').values.score, theirs === 'a note' ? '5' : 'x', theirs);
+  }
 });

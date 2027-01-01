@@ -5268,7 +5268,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   editingCueIdRef.current = editingCue?.id ?? null;
   /** A row chosen on this page for these cues, from a list, *Load row* or a spreadsheet (model/rowChoice.ts). */
   const choseRow = (values: readonly (readonly [cueId: string, values: Record<string, string>])[]) => {
-    rowChosen(id, values.map(([cueId]) => cueId));
+    rowChosen(id, values, show?.cues);
     for (const [cueId, own] of values) choiceNotice.chose(cueId, own);
   };
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */

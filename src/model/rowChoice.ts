@@ -18,10 +18,18 @@ import { cueTakenWhole, sameValue } from './rundownHistory.ts';
 /** How long a choice of this page stands over what was saved meanwhile. An older one goes back. */
 export const CHOICE_STANDS_MS = 60_000;
 
-const made = new Map<string, number>();
-/** A row was chosen on this page for these cues, or the choice undone. */
-export function rowChosen(showId: string, cueIds: Iterable<string>, at = Date.now()): void {
-  for (const id of cueIds) made.set(`${showId}:${id}`, at);
+type Values = Readonly<Record<string, string>>;
+/** What this page put into a cue when it chose a row, and what the cue held before, back to the first of several
+ *  choices in a row: a save can carry the last of them. */
+interface Made { at: number; values: Values; before: readonly Values[] }
+const made = new Map<string, Made>();
+/** A row was chosen on this page, or the choice undone. `before`: the cues as they were. */
+export function rowChosen(showId: string, cues: Iterable<readonly [cueId: string, values: Values]>, before: Show['cues'], at = Date.now()): void {
+  for (const [id, values] of cues) {
+    const key = `${showId}:${id}`, last = made.get(key), held = before?.find((c) => c.id === id)?.values ?? {};
+    const follows = !!last && at - last.at <= CHOICE_STANDS_MS && Object.keys(last.values).every((f) => last.values[f] === held[f]);
+    made.set(key, { at, values, before: [...(follows ? last.before : []), held] });
+  }
 }
 
 interface GroupCue {
@@ -105,48 +113,65 @@ function groupsOf({ base, ours, theirs }: Sides): RowGroup[] {
   return [...groups.values()];
 }
 
+const cellOf = (row: ShowDataset['rows'][number], column: string) => row.values[column] ?? '';
+/** The rows whose texts are all in this cue: each row where the cue shows none of its own, as with a figure alone. */
+const fitting = (rows: ShowDataset['rows'], show: Show, { id, fill, texts }: GroupCue) =>
+  rows.filter((row) => texts.every((f) => cellOf(row, fill[f]) === held(cueOf(show, id), f)));
 /** M2. The ids of the rows a side's cues hold: those that every cue which fits a row has in common. */
 function rowsHeld(show: Show, { table, cues }: RowGroup, whole = false): string[] {
   const rows = tableOf(show, table)?.rows ?? [];
-  const cell = (row: ShowDataset['rows'][number], column: string) => row.values[column] ?? '';
-  const fits = cues.flatMap(({ id, fill, texts }) => {
-    const cue = cueOf(show, id);
-    if (!cue || !texts.some((f) => held(cue, f).trim() !== '')) return [];
-    const of = rows.filter((row) => texts.every((f) => cell(row, fill[f]) === held(cue, f)));
-    return of.length > 0 ? [of] : [];
+  const fits = cues.flatMap((cue) => {
+    if (!cueOf(show, cue.id) || !cue.texts.some((f) => held(cueOf(show, cue.id), f).trim() !== '')) return [];
+    const of = fitting(rows, show, cue);
+    return of.length > 0 ? [new Set(of)] : [];
   });
-  const common = (fits[0] ?? []).filter((row) => fits.every((of) => of.includes(row)));
+  const common = [...(fits[0] ?? [])].filter((row) => fits.every((of) => of.has(row)));
   return common.filter((row) => !whole || cues.every(({ id, fill }) => {
     const cue = cueOf(show, id);
-    return !cue || Object.entries(fill).every(([f, column]) => cell(row, column) === held(cue, f));
+    return !cue || Object.entries(fill).every(([f, column]) => cellOf(row, column) === held(cue, f));
   })).map((row) => row.id);
 }
 
 type Did = 'chose' | 'unsure' | 'same' | 'edited';
-/** What a side did to a group, the rows it holds now, the cues whose texts it changed, and those of the choice. */
-interface Done { did: Did; rows: string[]; moved: string[]; cues: GroupCue[] }
+/** What a side did to a group, the rows it holds now, and the cues that are part of the choice. */
+interface Done { did: Did; rows: string[]; cues: GroupCue[]; known: boolean }
 const changedCue = (base: Show, side: Show, { id, fill }: GroupCue): boolean => {
   const [was, is] = [cueOf(base, id), cueOf(side, id)];
   return !!is && Object.keys(fill).some((f) => held(was, f) !== held(is, f));
 };
-/** M3. `known`: this page chose a row for these cues a moment ago, so a figure counted on top hides nothing. */
-function didOf(base: Show, side: Show, other: Show, group: RowGroup, known: (cueIds: readonly string[]) => boolean = () => false): Done {
+/** M3. `own`: what this page put into a cue when it chose a row, not long ago. */
+function didOf(base: Show, side: Show, other: Show, group: RowGroup, own: (cueId: string) => Made | undefined = () => undefined): Done {
   const both = group.cues.filter(({ id }) => cueOf(base, id) && cueOf(side, id));
-  const moved = both.filter(({ id, texts }) => texts.some((f) => held(cueOf(base, id), f) !== held(cueOf(side, id), f))).map(({ id }) => id);
+  const moved = both.filter(({ id, texts }) => texts.some((f) => held(cueOf(base, id), f) !== held(cueOf(side, id), f)));
+  // This page chose since `base`: one that `base` holds already, or that somebody
+  // answered with another, is over, and a later edit is no choice.
+  const known = moved.length > 0 && moved.every(({ id, texts }) => {
+    const put = own(id), from = cueOf(base, id);
+    return !!put && texts.some((f) => f in put.values && put.values[f] !== held(from, f));
+  }) && moved.some(({ id, texts }) => own(id)!.before.some((was) => texts.every((f) => (was[f] ?? '') === held(cueOf(base, id), f))));
   const [was, rows] = [rowsHeld(base, group), rowsHeld(side, group)];
-  const still = was.filter((id) => rows.includes(id));
+  const is = new Set(rows);
+  const still = was.filter((id) => is.has(id));
+  const alike = still.length === was.length && rows.length === was.length;
   // Texts that are alike in every row ("Reds", "Blues") fit many rows, and a name that fits none says nothing.
   // So a changed text is the same row only where it left exactly the rows it found.
   const did = moved.length === 0 ? (still.length > 0 ? 'same' : 'edited')
-    : still.length > 0 && still.length === was.length ? (rows.length === was.length ? 'same' : 'edited')
-    : rows.length === 0 ? 'edited'
+    : alike && (was.length === 1 || (was.length > 1 && !known)) ? 'same'
+    : known ? 'chose'
+    : rows.length === 0 || (still.length > 0 && still.length === was.length) ? 'edited'
     : was.length > 0 && still.length === 0 ? 'chose'
-    : known(moved) || rowsHeld(side, group, true).length > 0 ? 'unsure' : 'edited';
-  // A cue the choice left alone is none of it, unless it holds the chosen row as it is ("0" and "0").
-  const chosen = tableOf(side, group.table)?.rows.filter((row) => rows.includes(row.id)) ?? [];
-  const cues = group.cues.filter((cue) => cueOf(side, cue.id) && cueOf(other, cue.id) && (changedCue(base, side, cue)
-    || chosen.some((row) => Object.entries(cue.fill).every(([f, column]) => (row.values[column] ?? '') === held(cueOf(side, cue.id), f)))));
-  return { did, rows, moved, cues };
+    : rowsHeld(side, group, true).length > 0 ? 'unsure' : 'edited';
+  // A cue the choice left as it was is part of it only where it does not tell the row by itself ("Reds", "0"):
+  // else it held the chosen row before, or never got it, and nothing in it was made for another row.
+  const all = tableOf(side, group.table)?.rows ?? [];
+  // What this page put there names its row, also where a name was put right by hand since.
+  const put = known ? all.filter((row) => group.cues.every(({ id, fill, texts }) => texts.every((f) => (own(id)?.values[f] ?? cellOf(row, fill[f])) === cellOf(row, fill[f])))) : [];
+  const chosen = new Set(put.length > 0 ? put : all.filter((row) => is.has(row.id)));
+  const holdsAll = (put: Values | undefined, { id, fill }: GroupCue) => !!put && Object.keys(fill).every((f) => put[f] === held(cueOf(side, id), f));
+  const took = (cue: GroupCue) => fitting(all, side, cue).some((row) => !chosen.has(row))
+    && (known ? holdsAll(own(cue.id)?.values, cue) : [...chosen].some((row) => Object.entries(cue.fill).every(([f, column]) => cellOf(row, column) === held(cueOf(side, cue.id), f))));
+  const cues = group.cues.filter((cue) => cueOf(side, cue.id) && cueOf(other, cue.id) && (changedCue(base, side, cue) || took(cue)));
+  return { did, rows: [...chosen].map((row) => row.id), cues, known };
 }
 
 /** One field of one cue, and the side it comes from: `saved` where ours goes back. */
@@ -174,15 +199,18 @@ export function settleRows(sides: Sides, { back, inDoubt = false, now = Date.now
   const changed = (side: Show, cues: readonly GroupCue[]) => cues.some((cue) => !!cueOf(base, cue.id) && changedCue(base, side, cue));
   const all = groupsOf(sides).filter((g) => changed(ours, g.cues) || changed(theirs, g.cues));
   if (!all.some((g) => changed(ours, g.cues)) || !all.some((g) => changed(theirs, g.cues))) return none;
-  /** This page chose a row for each of these cues, and not long ago. */
-  const fresh = (cueIds: readonly string[]) => cueIds.every((id) => now - (made.get(`${ours.id}:${id}`) ?? -Infinity) <= CHOICE_STANDS_MS);
-  const judged = all.map((group) => ({ group, ours: didOf(base, ours, theirs, group, fresh), theirs: didOf(base, theirs, ours, group) }));
+  const own = (cueId: string) => {
+    const put = made.get(`${ours.id}:${cueId}`);
+    return put && now - put.at <= CHOICE_STANDS_MS ? put : undefined;
+  };
+  const judged = all.map((group) => ({ group, ours: didOf(base, ours, theirs, group, own), theirs: didOf(base, theirs, ours, group) }));
   type Judged = (typeof judged)[number];
   /** A list that knows the row before and after answers for the single cues in it. */
   const answered = (side: 'ours' | 'theirs', j: Judged) => !j.group.list && judged.some((l) => l.group.list && l.group.table === j.group.table
     && (l[side].did === 'chose' || l[side].did === 'same') && l.group.cues.some((c) => c.id === j.group.cues[0].id && Object.keys(j.group.cues[0].fill).every((f) => f in c.fill)));
   const moved = (side: 'ours' | 'theirs') => judged.filter((j) => (j[side].did === 'chose' || j[side].did === 'unsure') && !answered(side, j));
-  const agreed = (j: Judged) => j.ours.rows.length === j.theirs.rows.length && j.ours.rows.every((id) => j.theirs.rows.includes(id)) && j.theirs.did !== 'edited' && j.ours.did !== 'edited';
+  const agreed = (j: Judged) => j.ours.rows.length === j.theirs.rows.length && j.theirs.did !== 'edited' && j.ours.did !== 'edited'
+    && new Set([...j.ours.rows, ...j.theirs.rows]).size === j.ours.rows.length;
   const saved = moved('theirs').filter((j) => !agreed(j));
   const mine = moved('ours').filter((j) => !agreed(j));
   const shares = (a: readonly GroupCue[], b: readonly GroupCue[]) => a.some((x) => b.some((y) => x.id === y.id && Object.keys(x.fill).some((f) => f in y.fill)));
@@ -192,7 +220,7 @@ export function settleRows(sides: Sides, { back, inDoubt = false, now = Date.now
     return !!b && !!o && !!t && (cueTakenWhole(b, o) || cueTakenWhole(b, t));
   });
   const goes = new Set(mine.filter((j) => back.has(j.group.key) || saved.some((s) => shares(j.ours.cues, s.theirs.cues))
-    || (changed(theirs, j.ours.cues) && (inDoubt || !fresh(j.ours.moved) || whole(j)))));
+    || (changed(theirs, j.ours.cues) && (inDoubt || !j.ours.known || whole(j)))));
   for (let before = -1; before !== goes.size;) {
     before = goes.size;
     for (const j of mine) if (!goes.has(j) && [...goes].some((g) => shares(j.ours.cues, g.ours.cues))) goes.add(j);

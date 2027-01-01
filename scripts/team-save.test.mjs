@@ -975,7 +975,7 @@ test('a row chosen here beside a count saved there: whole, also after a save wit
     const h = harness(false, graphics, undefined, undefined, undefined, cues('Old Town', '0'), { datasets });
     const theirs = { ...storedOf(h.local()), cues: cues('Old Town', '3'), updatedAt: '2027-01-01T12:00:01.000Z' };
     h.disk.resolve(null);
-    rowChosen('show', ['cue']);
+    rowChosen('show', [['cue', { f0: 'Harbour', f1: '0' }]], h.local().cues);
     h.change('2027-01-01T12:00:00.000Z', { cues: cues('Harbour', '0') });
     await script(h, [refusal('t1'), changes('t1', everyMember(theirs)), saved]);
     return plain(h.requests.at(-1).p_doc.cues[0].values);

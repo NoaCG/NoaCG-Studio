@@ -170,6 +170,21 @@ export function useRundownHistory(
     const now = active?.seen?.datasets?.length ? found ?? fresh() : undefined;
     return now && active ? rowsChosen(active.seen!, now).flatMap(row => row.fields).filter(f => f.cueId === active.cueId).map(f => f.field) : [];
   };
+  /** The cue values that a write of this page changed, laid over what the typing was last judged against. */
+  const ownWrite = (active: Typing | null, before: Pick<RundownSlice, 'cues'>, after: Pick<RundownSlice, 'cues'>) => {
+    if (!active?.seen?.cues) return;
+    const was = new Map(before.cues.map(cue => [cue.id, cue.values])), is = new Map(after.cues.map(cue => [cue.id, cue.values]));
+    active.seen = { ...active.seen, cues: active.seen.cues.map(cue => {
+      const [from, to] = [was.get(cue.id), is.get(cue.id)];
+      if (!from || !to) return cue;
+      const values = { ...cue.values };
+      for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
+        if (from[key] === to[key]) continue;
+        if (key in to) values[key] = to[key]; else delete values[key];
+      }
+      return { ...cue, values };
+    }) };
+  };
   /** Whether the typing's cue is as the typing knew it, and no row was chosen under it. */
   const untouched = (active: Typing | null, now: RundownSlice | null, rowFields: readonly string[]) => matchesTyping(active, now) && rowFields.length === 0;
   /** A teammate changed other parts of a cue being typed in a team production (#4125): move the
@@ -358,6 +373,8 @@ export function useRundownHistory(
     if (!ownsWrite()) return false;
     const accepted = fresh();
     const acceptedSlice = accepted ? rundownSlice(accepted) : null;
+    // What this write itself changed is no row chosen elsewhere. What others changed meanwhile still is.
+    if (locallyAccepted && intended) for (const saved of new Set([draft, activeAtWrite, typing.current])) ownWrite(saved, before, intended);
     const confirmedText = team && draft && stagedText !== null
       ? error === RUNDOWN_CHANGED ? confirmedTeamCueText(team, draft.cueId, stagedText) : !error ? stagedText : null
       : localCue ? cueFieldsKey(pressedCue(localCue)) : null;
@@ -383,10 +400,6 @@ export function useRundownHistory(
         const text = saved === draft && confirmedText !== null ? confirmedText : cueTextKey(intended, saved.cueId);
         if (cueTextKey(acceptedSlice, saved.cueId) === text) moveTyping(saved, before, acceptedSlice, saved === draft);
       }
-    }
-    // What this write alone changed is no row chosen elsewhere.
-    if (locallyAccepted && intended && acceptedSlice && sameRundown(acceptedSlice, intended)) {
-      for (const saved of new Set([draft, activeAtWrite, typing.current])) if (saved?.seen) saved.seen = accepted;
     }
     // The history moved while the save was out: a change made elsewhere. A stored typed text whose
     // cue is untouched counts as sent; anything else is as today (D5, D6).
@@ -520,7 +533,7 @@ export function useRundownHistory(
         if (active?.cueId === edit.cueId && active.text !== null && active.text === cueTextKey(before, edit.cueId)
           && cueTextKey(now, edit.cueId) === recoveredText) {
           moveTyping(active, before, now, false);
-          if (sameRundown(now, after)) active.seen = current;
+          ownWrite(active, before, after);
         }
         // A step only for exactly what it wrote; a change made elsewhere folded into the recovery's
         // starting point is never taken in. A change since it landed is judged later, as any is.
@@ -676,7 +689,7 @@ export function useRundownHistory(
       }
       // A row that this page chose is no change made elsewhere, in whatever cue of it.
       for (const draft of new Set([...way.typings, ...(typing.current ? [typing.current] : [])])) {
-        if (draft.seen) draft.seen = { ...draft.seen, cues: draft.seen.cues?.map(cue => cue.id === cueId ? { ...cue, values: { ...cue.values, ...made.values } } : cue) };
+        ownWrite(draft, { cues: [from] }, { cues: [{ ...from, values: { ...from.values, ...made.values } }] });
       }
       callbacks.current.pressedInto?.(made, from, to);
     });

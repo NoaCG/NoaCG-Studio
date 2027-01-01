@@ -49,14 +49,14 @@ const put = (s, id, values, rest = {}) => ({ ...s, cues: s.cues.map((c) => (c.id
 const line = (s) => s.cues.map((c) => Object.values(c.values).join(' ')).join(' | ');
 const merge = (base, ours, theirs, ...more) => mergeTeamShow(base, ours, theirs, AT, ...more);
 const ALL = ['topic', 'score', 'turnout'];
-/** Our page chose just now. */
-const now = () => rowChosen('s', ALL);
-const old = () => rowChosen('s', ALL, Date.now() - CHOICE_STANDS_MS - 1);
+/** Our page chose this just now. */
+const now = (s = show(ZERO, 1), was = show(ZERO, 0), at = Date.now()) => rowChosen('s', s.cues.map((c) => [c.id, c.values]), was.cues, at);
+const old = (s, was) => now(s, was, Date.now() - CHOICE_STANDS_MS - 1);
 
 for (const [name, rows] of [['with votes', COUNTED], ['all at 0', ZERO], ['the same parties everywhere', PARTIES]]) {
   test(`1: a choice beside a count stands whole, whoever saved first: ${name}`, () => {
     const base = show(rows, 0), chose = show(rows, 1), counted = put(base, 'score', { f2: '70' });
-    now();
+    now(chose, base);
     const late = merge(base, chose, counted);
     assert.equal(line(late.doc), line(chose));
     assert.deepEqual(late.lost, []);
@@ -118,7 +118,7 @@ test('4: what the chooser counted or corrected before the save stays with the ch
 
 test('5: an Undo is a choice of the row before', () => {
   const base = show(ZERO, 1), undone = show(ZERO, 0), counted = put(base, 'score', { f2: '3' });
-  now();
+  now(undone, base);
   assert.equal(line(merge(base, undone, counted).doc), line(undone));
   assert.equal(line(merge(base, counted, undone).doc), line(undone));
 });
@@ -158,19 +158,20 @@ test('8: one save merged twice: a choice before or after the first merge, and a 
   assert.equal(line(twice(put(base, 'topic', {}, { note: 'x' }), chose, counted).doc), line(chose));
   // A name typed in Score lost in the first merge; the choice after it is whole.
   const typed = put(base, 'score', { f1: 'Me' });
+  now(chose, typed);
   assert.equal(line(twice(typed, chose, put(base, 'score', { f1: 'You' })).doc), line(chose));
 });
 
 test('8: a typed draft in one of the cues goes with the row', () => {
   const draft = (from, to) => [{ cueId: 'score', before: cueFieldsKey(from.cues[1]), after: cueFieldsKey(to.cues[1]) }];
   const base = show(PARTIES, 0);
-  now();
   // Their choice leaves the text of this cue as it was.
   const typed = put(base, 'score', { f2: '3' });
   const theirs = merge(base, typed, show(PARTIES, 1), draft(base, typed));
   assert.equal(line(theirs.doc), line(show(PARTIES, 1)));
   assert.deepEqual(theirs.lost, ['“Points 1” in the cue “Score”']);
   const zero = show(ZERO, 0), ours = show(ZERO, 1);
+  now();
   assert.equal(line(merge(zero, ours, put(zero, 'turnout', { f6: '9' }), draft(zero, ours)).doc), line(ours), 'ours stands');
   const back = put(show(ZERO, [2, 0, 0]), 'turnout', { f6: '9' });
   assert.equal(line(merge(zero, ours, { ...back, dashboardPages: pages(list(['topic'], 'x')) }, draft(zero, ours)).doc), line(back), 'ours goes back, its draft too');
@@ -210,18 +211,31 @@ test('10: Load row without a list; straps that are meant to differ; rows with eq
   const straps = (a, b, c) => ({ id: 's', name: 'S', updatedAt: AT, graphics: [graphic('Strap', [field('f0', 'Name'), field('f1', 'Role')])], datasets: [people], dashboardPages: pages(list(['a', 'b', 'c'])), cues: [strap('a', a), strap('b', b), strap('c', c)] });
   const [ann, bo, cy] = [['Ann', 'Host'], ['Bo', 'Guest'], ['Cy', 'Guest']];
   const start = straps(ann, bo, cy);
-  rowChosen('s', ['a']);
+  rowChosen('s', [['a', { f0: 'Cy', f1: 'Guest' }]], start.cues);
   const two = merge(start, straps(cy, bo, cy), straps(ann, ['Bo K', 'Guest'], cy));
   assert.deepEqual([line(two.doc), two.lost], [line(straps(cy, ['Bo K', 'Guest'], cy)), []], 'another strap is another matter');
+  rowChosen('s', [['a', { f0: 'Ann', f1: 'Host' }]], start.cues);
   const cleared = merge(start, straps(['', ''], bo, cy), straps(['Ann', 'Anchor'], bo, cy));
   assert.equal(cleared.doc.cues[0].values.f1, 'Anchor', 'clearing a name chooses no row');
+  // Ann was chosen here, is saved, and is put right by hand: no new choice, so the other strap keeps its name.
+  for (const [mine, other] of [[straps(['Ann K', 'Host'], bo, cy), straps(ann, ['Bo L', 'Guest'], cy)], [straps(ann, ['Bo L', 'Guest'], cy), straps(['Ann K', 'Host'], bo, cy)]]) {
+    const { doc, lost } = merge(start, mine, other);
+    assert.deepEqual([line(doc), lost], [line(straps(['Ann K', 'Host'], ['Bo L', 'Guest'], cy)), []]);
+  }
+  // Bo chosen for the first strap is nothing to the one that showed Bo already.
+  rowChosen('s', [['a', { f0: 'Bo', f1: 'Guest' }]], start.cues);
+  const [loaded2, chair] = [straps(bo, bo, cy), straps(ann, ['Bo', 'Chair'], cy)];
+  for (const [mine, other] of [[loaded2, chair], [chair, loaded2]]) {
+    const { doc, lost } = merge(start, mine, other);
+    assert.deepEqual([line(doc), lost], [line(straps(bo, ['Bo', 'Chair'], cy)), []]);
+  }
 });
 
 test('10: a two-sided graphic: a row for one side leaves the other side’s count', () => {
   const teams = { id: 't', name: 'Teams', kind: 'teams', columns: [{ key: 'n', label: 'Team' }, { key: 's', label: 'Score' }], rows: [['Reds', '0'], ['Blues', '0'], ['Greens', '0']].map(([n, s], i) => ({ id: `r${i}`, values: { n, s } })) };
   const fields = [field('f0', 'Team A'), field('f1', 'Score A', 'number'), field('f2', 'Team B'), field('f3', 'Score B', 'number')];
   const match = (a, x, b, y) => ({ id: 's', name: 'S', updatedAt: AT, graphics: [graphic('Board', fields)], datasets: [teams], dashboardPages: pages(list(['m'], 'a', 't', 'A'), list(['m'], 'b', 't', 'B')), cues: [{ id: 'm', sourceId: 'Board', label: 'Match', values: { f0: a, f1: x, f2: b, f3: y } }] });
-  rowChosen('s', ['m']);
+  rowChosen('s', [['m', { f0: 'Greens', f1: '0' }]], match('Reds', '0', 'Blues', '0').cues);
   const base = match('Reds', '0', 'Blues', '0');
   assert.equal(line(merge(base, match('Greens', '0', 'Blues', '0'), match('Reds', '2', 'Blues', '1')).doc), 'Greens 0 Blues 1');
 });
@@ -258,23 +272,23 @@ test('1: the same parties everywhere, and a district name that is not in the tab
   const chose = show(PARTIES, 1);
   for (const f0 of ['Old Town (prel.)', '']) {
     const base = put(show(PARTIES, 0), 'topic', { f0 }), counted = put(base, 'score', { f2: '3' });
-    now();
+    now(chose, base);
     assert.equal(line(merge(base, chose, counted).doc), line(chose), 'this page knows that it chose');
     const onTop = put(chose, 'score', { f2: '1' });
     assert.equal(line(merge(base, onTop, counted).doc), line(onTop), 'and counted');
     const early = merge(base, counted, chose);
     assert.equal(line(early.doc), line(chose));
     assert.deepEqual(early.lost, ['“Points 1” in the cue “Score”']);
-    old();
+    old(chose, base);
     assert.equal(line(merge(base, chose, counted).doc), line(counted));
     assert.equal(rowsChosen(base, chose)[0].name, 'Harbour');
   }
   // The name put right and a vote counted in one save.
   const base = show(PARTIES, 0), both = put(put(base, 'topic', { f0: 'Old Town (prel.)' }), 'score', { f2: '3' });
-  now();
   const late = merge(base, both, chose);
   assert.equal(line(late.doc), line(chose));
   assert.match(late.lost.join(), /District.*Points 1/);
+  now(chose, base);
   assert.equal(line(merge(base, chose, both).doc), line(chose));
 });
 
@@ -285,12 +299,38 @@ test('a cue that the choice left alone keeps the other count', () => {
   const lists = { dashboardPages: pages(list(['topic', 'score'], 'a'), list(['score', 'turnout'], 'b')) };
   for (const [from, chose, whole] of [[base, loaded, want], [show(COUNTED, 0, lists), show(COUNTED, [1, 1, 0], lists), put(show(COUNTED, [1, 1, 0]), 'turnout', { f6: '81' })]]) {
     const other = { ...counted, dashboardPages: from.dashboardPages };
-    rowChosen('s', ['topic', 'score']);
+    rowChosen('s', chose.cues.slice(0, 2).map((c) => [c.id, c.values]), from.cues);
     for (const [ours, theirs] of [[chose, other], [other, chose]]) {
       const { doc, lost } = merge(from, ours, theirs);
       assert.deepEqual([line(doc), lost], [line(whole), []]);
     }
   }
+});
+
+test('a choice that somebody answered is over; one of several in a row counts from the first', () => {
+  const base = show(ZERO, 0), castle = show(ZERO, 2);
+  now(show(ZERO, 1), base);
+  // Harbour was saved, they chose Castle over it. A name put right here now is no choice of Harbour.
+  const mine = put(castle, 'topic', { f0: 'Castle K' }), counted = put(castle, 'score', { f2: '3' });
+  assert.equal(line(merge(castle, mine, counted).doc), line(put(mine, 'score', { f2: '3' })));
+  now(show(ZERO, 1), base);
+  now(castle, show(ZERO, 1));
+  assert.equal(line(merge(base, castle, put(base, 'score', { f2: '3' })).doc), line(castle));
+});
+
+test('a cue that held the chosen row already keeps the count made on it', () => {
+  const base = show(ZERO, [0, 1, 1]), chose = show(ZERO, 1), counted = put(base, 'score', { f2: '3' });
+  now(chose, base);
+  for (const [ours, theirs] of [[chose, counted], [counted, chose]]) {
+    const { doc, lost } = merge(base, ours, theirs);
+    assert.deepEqual([line(doc), lost], [line(put(chose, 'score', { f2: '3' })), []]);
+  }
+});
+
+test('4: this page chose and put the name right before the save, with the same parties everywhere', () => {
+  const base = show(PARTIES, 0), chose = show(PARTIES, 1), ours = put(chose, 'topic', { f0: 'Harbour (prel.)' });
+  now(chose, base);
+  assert.equal(line(merge(base, ours, put(base, 'score', { f2: '3' })).doc), line(ours));
 });
 
 test('a table or a page of another shape stops no save', () => {
