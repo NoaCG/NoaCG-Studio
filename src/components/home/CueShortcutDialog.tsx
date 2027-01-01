@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { setCueShortcut, type Show, type ShowCue } from '../../model/shows';
-import { keptWrite } from '../../model/keptWrite';
 import { cueShortcutHolders, cueShortcutParts, deadKeyLabel, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
 import { useModalGate } from '../spaceKey';
 
@@ -10,7 +9,13 @@ import { useModalGate } from '../spaceKey';
  * page cannot have says why in one line; a key another cue holds offers "Move it here". Tab,
  * Enter and Escape keep their dialog meanings, so the dialog stays usable from the keyboard.
  */
-export default function CueShortcutDialog({ show, cue, onClose, setShows }: { show: Show; cue: ShowCue; onClose: () => void; setShows: (shows: Show[]) => void }) {
+export default function CueShortcutDialog({ show, cue, onClose, write }: {
+  show: Show;
+  cue: ShowCue;
+  onClose: () => void;
+  /** The rundown's own write, so a key is a step of Undo and never "changed elsewhere" (#5341). */
+  write: (mutation: () => { shows: Show[]; error: string | null }) => Promise<boolean>;
+}) {
   useModalGate();
   const capture = useRef<HTMLDivElement>(null);
   const [key, setKey] = useState<string | null>(normalizeCueShortcut(cue.hotkey));
@@ -28,10 +33,13 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
   const save = async (value: string | null, move = false) => {
     setBusy(true);
     try {
-      const result = keptWrite(() => setCueShortcut(show.id, cue.id, value, { move }));
-      const failure = await result.kept;
-      if (failure) throw new Error(failure);
-      setShows(result.shows);
+      let refused: string | null = null;
+      const saved = await write(() => {
+        const result = setCueShortcut(show.id, cue.id, value, { move });
+        refused = result.error;
+        return result;
+      });
+      if (!saved) throw new Error(refused ?? 'The shortcut was not saved. Try again.');
       setKey(value);
       setTaken(null);
       setSaid(value ? { tone: 'ok', text: 'Assigned' } : null);

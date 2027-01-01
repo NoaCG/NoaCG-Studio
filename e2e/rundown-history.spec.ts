@@ -1284,6 +1284,30 @@ test('prepared fields and notes are distinct intentions and a new successful edi
   expect(branch).not.toBe(noted);
 });
 
+// Issue #5341: the shortcut's own window wrote beside the history.
+test('a cue shortcut given after typing in another cue is a step of Undo, a moved one both ways', async ({ page }) => {
+  const ids = await seed(page), before = await snapshot(page, ids.show); await select(page, 'Alpha');
+  const keys = async () => (JSON.parse(await snapshot(page, ids.show)).cues as { hotkey?: string }[]).map(c => c.hotkey ?? null);
+  const give = async (name: string, press: string, move = false) => {
+    await row(page, name).getByTestId('cue-menu').click(); await page.getByTestId('cue-shortcut').click();
+    const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
+    await dialog.getByRole('textbox').press(press);
+    if (move) await dialog.getByTestId('shortcut-move').click();
+    await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click(); await expect(dialog).toHaveCount(0);
+  };
+  await page.getByTestId('cue-field-f0').fill('Typed name'); await select(page, 'Beta');
+  await expect.poll(async () => JSON.parse(await snapshot(page, ids.show)).cues[0].values.f0).toBe('Typed name'); const typed = await snapshot(page, ids.show);
+  await give('Gamma', 'g'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+  await expect(page.getByText('changed elsewhere')).toHaveCount(0);
+  await give('Beta', 'g', true); await expect.poll(keys).toEqual([null, '@KeyG:G', null]);
+  await parkFocusOffControls(page);
+  await key(page, 'Control+z'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, typed);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
+  await key(page, 'Control+y'); await key(page, 'Control+y'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+});
+
 test('account pausing retains the last character and clears application history', async ({ page }) => {
   await page.addInitScript(() => { if (window.top === window) localStorage.setItem('spx-gfx-account', 'history-account'); });
   const ids = await seed(page);
