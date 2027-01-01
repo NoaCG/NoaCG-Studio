@@ -4376,6 +4376,43 @@ test('an Update that waited for a plus says nothing of its figure when the plus 
   assert.ok(!r.notes.includes(ASKS));
 });
 
+test('a press heard while an Update waits, or answered and still being saved: the old figure stays back (#5445)', async () => {
+  const hangs = new Promise(() => {});
+  const heard = await plusThenUpdate({ fast: true });
+  heard.r.page.flush = () => hangs;
+  await heard.press(NO_ANSWER());
+  heard.r.page.flush = async () => hearRows(heard.r, heard.r.sends[0].batches[0]);
+  assert.deepEqual((await heard.update()).data, TEXT);
+
+  const only = await plusThenUpdate({ fast: true });
+  delete only.values.f0;
+  const view = () => sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true });
+  only.r.page.flush = () => hangs;
+  await only.press();
+  only.r.sends[0].answer.resolve({ ...noneLeft });
+  await settle();
+  only.r.page.flush = async () => {};
+  const updating = only.r.verbs.update(view());
+  await unheldUpdate(only.r);
+  assert.deepEqual(await updating, { outcome: 'refused', note: 'Home is still being saved, so nothing was sent.' });
+  assert.equal(only.r.sends.length, 1);
+});
+
+test('an Update asks nothing when a later press replaced it, and a running vote makes it no other question', async () => {
+  const skipped = await plusThenUpdate({ fast: true });
+  await skipped.press(NO_ANSWER());
+  await skipped.update({ answer: (send) => send.resolve({ ...noneLeft, superseded: ['Strap'] }) });
+  assert.ok(!skipped.r.notes.includes(ASKS));
+
+  const vote = await plusThenUpdate({ fast: true });
+  vote.r.page.voteFigures = () => ['f0'];
+  await vote.press(NO_ANSWER());
+  await vote.update();
+  vote.clock.now += 1_000;
+  vote.values.f0 = '41 %';
+  assert.deepEqual((await vote.update()).data, { f3: '7', f0: '41 %' });
+});
+
 test('the second Update sends the figure only when the same question was asked: not after a failed or unanswered first one, another text or a new press', async () => {
   const failed = await plusThenUpdate({ fast: true });
   await failed.press(NO_ANSWER());
