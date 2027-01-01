@@ -557,3 +557,14 @@ export function boundPressFailure(error: { message: string; code?: string } | nu
   return Object.assign(new Error(error?.message ?? `Request failed (${status})`), { press });
 }
 
+/** What became of an output's report (`controlOutputReportSeq`, #5338): `busy`, the database
+ *  answered that it cannot take it now; `unanswered`, nothing is known, or a gateway answered for
+ *  it; `refused`, it will not take it later either. */
+export type ReportAnswer = 'stored' | 'busy' | 'unanswered' | 'refused';
+export function reportAnswer(error: { message: string; code?: string } | null, status: number): ReportAnswer {
+  if (!error) return 'stored';
+  if (boundPressFailure(error, status).press !== 'retry') return 'refused';
+  // Five characters is a SQLSTATE, the database's own word.
+  return /^[0-9A-Z]{5}$/.test(error.code ?? '') ? 'busy' : 'unanswered';
+}
+

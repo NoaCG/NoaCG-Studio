@@ -494,6 +494,14 @@ export interface GraphicVerbs {
   /** Whether somebody took the graphic here after the press `made`, and that Take stands: a late Out of that press
    *  leaves it alone. Known at once, or once the Take is answered, 4 s at most. */
   takenAfter: (graphic: string, made: number) => boolean | Promise<boolean>;
+  /** How a folder's Out reaches a graphic with a press of this page not answered (evidence/fix-5274.md C3, C5):
+   *  `behind` a Take of one of its `cueIds`, or once what is out there is answered. Null with none out. */
+  outOver: (graphic: string, cueIds: ReadonlySet<string>) => 'behind' | 'wait' | null;
+  /** Waits for what is out on the graphic now, 4 s at most. Then whether a Take newer than the press `made` stands
+   *  there: one made `here`, a timed cue's too, or another screen's heard meanwhile. */
+  answered: (graphic: string, made: number) => Promise<'here' | 'elsewhere' | null>;
+  /** Whether this page's sends reach a graphic in the order they were made. */
+  inOrder: () => boolean;
   /** An operator's Out of these cues, in that press or one made now: their Takes that still wait are not sent. */
   outOf: (cueIds: readonly string[], press?: number) => void;
   /** An agent's All out, at its press: no Take that still waits is sent. Its number, for its Outs. */
@@ -987,14 +995,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   // marker, so the sender numbers them at the press and writes the marker from their answers:
   // a press that overtook another and then failed leaves the earlier one's cue, a failed press
   // gives back what stood before it, and a late older answer never marks over a newer one. ──
+  // Unpublished, the one sender is this page: its answers come in press order.
+  const sendsOrdered = () => {
+    const slug = sender().published;
+    return !slug || io.sendsInOrder?.(slug) !== false;
+  };
   const markers = createMarkerSender({
     live: () => session.air.get().liveCue,
     mark: (graphic, cue) => mark([graphic], cue),
-    // Unpublished, the one sender is this page: its answers come in press order.
-    ordered: () => {
-      const slug = sender().published;
-      return !slug || io.sendsInOrder?.(slug) !== false;
-    },
+    ordered: sendsOrdered,
     catchingUp: () => bootCatchingUp(session),
     mintOid: io.mintOid,
   });
@@ -1023,6 +1032,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Rows a reloaded page still catches up on may be older than its presses. A stop that only ends a
     // waiting folder took nothing off (T6).
     if (!bootCatchingUp(session)) for (const { graphic, msg } of foreign) if (msg.t === 'stop' && !(msg as { ends?: { idle?: boolean } }).ends?.idle) outs.heard.set(graphic, pressed());
+    if (!bootCatchingUp(session)) for (const { graphic, msg } of foreign) if (msg.t === 'cue' && (msg as { cue?: string | null }).cue) takenElsewhere.set(graphic, (takenElsewhere.get(graphic) ?? 0) + 1);
     for (const { graphic, msg } of items) {
       const mark = msg.t === 'update' ? readVoteMark((msg as { vote?: unknown }).vote) : null;
       if (mark) heardVote(graphic, mark);
@@ -1503,6 +1513,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const handTakes = new Map<string, number>();
   /** The newest of those that landed, and its cue. */
   const handLanded = new Map<string, { press: number; cue: string }>();
+  /** The same, timed cues' Takes included. */
+  const landedHere = new Map<string, { press: number; cue: string }>();
+  /** Per graphic, how many Takes of other screens were heard. */
+  const takenElsewhere = new Map<string, number>();
   /** Each graphic's newest Take, sent or not. */
   const takesMade = new Map<string, number>();
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {
@@ -1586,12 +1600,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(p.newRun(graphic) ? { newRun: true } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
     const press = s.folder ?? order;
-    const handLands = () => {
-      if (byHand && press >= (handLanded.get(graphic)?.press ?? 0)) handLanded.set(graphic, { press, cue: cue.id });
+    const lands = () => {
+      for (const [map, counts] of [[handLanded, byHand], [landedHere, !joined]] as const) if (counts && press >= (map.get(graphic)?.press ?? 0)) map.set(graphic, { press, cue: cue.id });
     };
     // A Take with no answer whose row is heard later landed after all.
     const lateTake = (g: string) => {
-      if (g === graphic) handLands();
+      if (g === graphic) lands();
       captured.find((x) => x.g === g)?.c.late?.();
     };
     const batches = withPeersOff(peers, take);
@@ -1606,7 +1620,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     const latest = lookStands(graphic);
     const sent = await sending;
-    if (sent.ok ? reachedOutput(sent, graphic) : sent.landed) handLands();
+    if (sent.ok ? reachedOutput(sent, graphic) : sent.landed) lands();
     if (!sent.ok) {
       // The Take's own call landed and a later one of only Outs did not (more graphics up on the layer
       // than one call takes): it is taken, and what may still be up beside it is named.
@@ -2181,23 +2195,39 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outOf: GraphicVerbs['outOf'] = (cueIds, press = pressed()) => {
     for (const id of cueIds) newest(outs.cues, id, press);
   };
+  /** What is out on the graphic now is answered, or 4 s are over. */
+  const outsAnswered = async (graphic: string): Promise<void> => {
+    let timer: unknown;
+    const limit = new Promise<void>((resolve) => { timer = io.setTimeout(resolve, RESEND_WINDOW_MS); });
+    await Promise.race([Promise.all([...rule.outs(graphic), markers.answered(graphic)]), limit]);
+    io.clearTimeout(timer);
+  };
   /** One command of a press (`made`), an Out that leaves late: whether a Take pressed since has the graphic.
    *  That Take's answer is waited for, 4 s at most: one that failed holds nothing, and the Out goes. A newer Take
    *  pressed while it waits is waited for in its turn, and refused, leaves the graphic to the one that landed (#4934). */
-  const takenSince = async (graphic: string, made: number): Promise<boolean> => {
-    if ((handTakes.get(graphic) ?? 0) <= made) return false;
-    for (let seen = made, newestTake = handTakes.get(graphic) ?? 0; newestTake > seen; newestTake = handTakes.get(graphic) ?? 0) {
-      seen = newestTake;
-      let timer: unknown;
-      const limit = new Promise<void>((resolve) => { timer = io.setTimeout(resolve, RESEND_WINDOW_MS); });
-      await Promise.race([Promise.all(rule.outs(graphic)), limit]);
-      io.clearTimeout(timer);
+  const takenSince = async (graphic: string, made: number, takes = handTakes, landings = handLanded): Promise<boolean> => {
+    const newestTake = () => takes.get(graphic) ?? 0;
+    for (let seen = made; newestTake() > seen; ) {
+      seen = newestTake();
+      await outsAnswered(graphic);
     }
-    const landed = handLanded.get(graphic);
+    const landed = landings.get(graphic);
     const at = onLayer(graphic);
     return !!landed && landed.press > made && !!at && (at === landed.cue || at === lastTaken.get(graphic));
   };
   const takenAfter: GraphicVerbs['takenAfter'] = (graphic, made) => (handTakes.get(graphic) ?? 0) > made && takenSince(graphic, made);
+  const outOver: GraphicVerbs['outOver'] = (graphic, cueIds) => {
+    const out = markers.outOn(graphic);
+    if (!out.length) return null;
+    const foreign = (cue: string | null) => cue !== null && !cueIds.has(cue);
+    return out[out.length - 1] && !out.some(foreign) && !foreign(markers.heardUp(graphic)) ? 'behind' : 'wait';
+  };
+  const answered: GraphicVerbs['answered'] = async (graphic, made) => {
+    const before = takenElsewhere.get(graphic);
+    await outsAnswered(graphic);
+    if (await takenSince(graphic, made, takesPressed, landedHere)) return 'here';
+    return takenElsewhere.get(graphic) === before ? null : 'elsewhere';
+  };
   const allOutPressed = () => (outs.all = pressed());
 
   /** WHETHER AN OUT MADE FOR ONE CUE GOES (fix-4863.md G1, G2). It waits only while this page's own press
@@ -2902,5 +2932,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!undone) corrections.chosen(cueId, values);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => (filled ? corrections.chosen(cueId, values) : corrections.typedIn(cueId, values)), followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, countHeard, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => (filled ? corrections.chosen(cueId, values) : corrections.typedIn(cueId, values)), followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, countHeard, cuesEdited, looksEdited };
 }
