@@ -164,8 +164,8 @@ function keyAnswer(p: DialogPress, verbKeys: ReadonlySet<string>): ShortcutAnswe
   if (p.ctrl && (['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY'].includes(p.code) || (p.code === 'KeyK' && !p.shift))) return { refused: 'The rundown uses Ctrl+C, X, V, Z, Y and K.' };
   // The rundown's own Delete (playoutKeys `useRundownEditKeys`), which a cue would take first.
   if (!p.ctrl && !p.alt && !p.shift && p.code === 'Delete') return { refused: 'The rundown uses Delete.' };
-  // A keypad key is judged by its position alone: it types an arrow without Num Lock, and its own `/`.
-  if (!p.ctrl && !p.alt && ((!p.code.startsWith('Numpad') && verbKeys.has(p.key.toLowerCase())) || [...verbKeys].some((key) => codesOf(key).includes(p.code)))) {
+  // These keypad keys are judged by position alone: a digit types an arrow without Num Lock, Divide its own `/`.
+  if (!p.ctrl && !p.alt && ((!/^Numpad(?:\d|Divide)$/.test(p.code) && verbKeys.has(p.key.toLowerCase())) || [...verbKeys].some((key) => codesOf(key).includes(p.code)))) {
     return { refused: `${labelOf(p) === ' ' || p.code === 'Space' ? 'Space' : labelOf(p)} is an operator key.` };
   }
   const label = labelOf(p);
@@ -190,7 +190,8 @@ export function shortcutRefusal(stored: unknown): string | null {
   if ('refused' in answer) return answer.refused;
   // A label that is not its key's own would show the operator one key and fire on another.
   // A keypad key's label was once what it typed: `+`, `,` or, without Num Lock, `Delete`.
-  const older = !!m && !!KEYPAD_LABELS[m[2]] && /^(?:[^\p{L}\d]|Delete)$/u.test(m[3]);
+  // Only the keypad's own `/` may read `/`: that character is an operator key everywhere else.
+  const older = !!m && !!KEYPAD_LABELS[m[2]] && /^(?:[^\p{L}\d]|Delete)$/u.test(m[3]) && (m[3] !== '/' || m[2] === 'NumpadDivide');
   return m && answer.value !== value && !older ? unusable : null;
 }
 

@@ -1188,6 +1188,18 @@ test('a teammate’s save that crosses the press of cues in a spreadsheet stands
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('a shortcut the team did not take yet is said to work here, as it does', async ({ page }) => {
+  const { ids, state } = await teamBackend(page), hotkey = async () => JSON.parse(await snapshot(page, ids.show)).cues[1].hotkey ?? null;
+  await row(page, 'Beta').getByTestId('cue-menu').click(); await page.getByTestId('cue-shortcut').click();
+  const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
+  state.fail = true; await dialog.getByRole('textbox').press('g');
+  await expect(dialog.getByTestId('shortcut-said')).toContainText('The key works here'); expect(await hotkey()).toBe('@KeyG:G');
+  state.fail = false; await dialog.getByRole('textbox').press('h');
+  await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
+  await expect.poll(() => state.doc?.cues?.[1].hotkey).toBe('@KeyH:H');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('team metadata CAS retry preserves metadata and a recovered forward save becomes one acknowledged step', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page), before = await snapshot(page, ids.show);
   await duplicate(page); await expect.poll(() => state.doc?.cues?.length).toBe(4);

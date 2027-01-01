@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { setCueShortcut, type Show, type ShowCue } from '../../model/shows';
+import { loadEditableShow, setCueShortcut, type Show, type ShowCue } from '../../model/shows';
 import { cueShortcutHolders, cueShortcutParts, deadKeyLabel, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
 import { useModalGate } from '../spaceKey';
 
@@ -39,10 +39,15 @@ export default function CueShortcutDialog({ show, cue, onClose, write }: {
         refused = result.error;
         return result;
       });
-      if (!saved) throw new Error(refused ?? 'The shortcut was not saved. Try again.');
+      // A team's save can fail, or merge a teammate's change, with the key already in use on this page.
+      const here = !saved && !refused && show.teamId
+        ? loadEditableShow(show.id, show.teamId)?.cues?.find((c) => c.id === cue.id) : undefined;
+      const inUse = !!here && normalizeCueShortcut(here.hotkey) === value;
+      if (!saved && !inUse) throw new Error(refused ?? 'The shortcut was not saved. Try again.');
       setKey(value);
       setTaken(null);
-      setSaid(value ? { tone: 'ok', text: 'Assigned' } : null);
+      if (!saved) setSaid({ tone: 'bad', text: `${value ? 'The key works' : 'The key is removed'} here. See the note in the rundown about the team.` });
+      else setSaid(value ? { tone: 'ok', text: 'Assigned' } : null);
     } catch (e) {
       setSaid({ tone: 'bad', text: e instanceof Error ? e.message : String(e) });
     } finally {

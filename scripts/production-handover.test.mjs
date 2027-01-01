@@ -444,7 +444,7 @@ test('a shortcut the dialog refuses, or typed data this build cannot read, is na
   assert.deepEqual(left, ['shortcut of “Open”', 'typed data of “Host”', 'typed data of “Close”']);
   assert.equal(store.parsePack(JSON.stringify(file)).error, null);
   const refusal = (extra) => store.parsePack(JSON.stringify({ ...file, cues: [{ ...file.cues[0], ...extra }] })).error;
-  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', '@Digit5:9', '@F2:V', '@F2:Dead', '@Numpad5:Dead', '@Numpad5:Space', '@NumpadAdd:r', 'nonsense', 5]) {
+  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', '@Digit5:9', '@F2:V', '@F2:Dead', '@Numpad5:Dead', '@Numpad5:Space', '@NumpadAdd:r', '@NumpadAdd:/', '@NumpadDecimal:/', '@NumpadComma:R', '@NumpadEqual:0', 'nonsense', 5]) {
     assert.match(refusal({ hotkey: key }) ?? `${key} was taken`, /^The cue “Open”: /);
   }
   for (const key of ['v', 'shift+f', '1', '@BracketLeft:Å', '@F2:F2', 'ctrl+shift+@KeyK:K', '@Equal:´', '@Equal:Equal', 'shift+@Period:Colon', '@NumpadAdd:Num+', '@NumpadDivide:Num/']) assert.equal(refusal({ hotkey: key }), null, key);
