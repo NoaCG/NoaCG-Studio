@@ -1244,8 +1244,8 @@ test('a run clock that ended by itself starts over with the next cue, on air, of
 });
 
 // ── A CLOCK THAT FOLLOWS THE MATCH CLOCK (#5375): a penalty given in play once stood at 2:00. ──
-// Both graphics put their own clock back at the press and wait, as Home Ice did when it was released and
-// as a maker may write it: the output has to start it all the same.
+// The second graphic puts its own clock back at the press and waits, as a maker may write it and as Home
+// Ice did when it was released: the output has to start it all the same.
 
 const packed = (pack: string, has: string): Spec => {
   const file = fileURLToPath(new URL(`../public/packs/${pack}.noacgpack.json`, import.meta.url));
@@ -1253,17 +1253,12 @@ const packed = (pack: string, has: string): Spec => {
 };
 const PENALTIES = [
   {
-    name: 'Home Ice with its penalty button rewritten',
+    name: 'Home Ice',
     field: 'f6',
     press: 'pen1',
     shown: '#tab1',
     cue: { f0: 'NPI', f1: '0', f2: 'TIM', f3: '0', f4: '1', f5: '20:00', f6: '0:00', f7: '0:00', f8: '0:00', f9: '0:00' },
-    make: (): Spec => {
-      const spec = packed('home-ice', 'function penPress');
-      const js = spec.js.replace(/function penPress\(i\) \{[\s\S]*?\n\}/, 'function penPress(i) {\n  pens[i].left = penSeconds(trim(el(PENALTY[i]).textContent));\n  pens[i].at = null;\n  paintBug();\n}');
-      expect(js, 'the button is rewritten').not.toBe(spec.js);
-      return { ...spec, js };
-    },
+    make: (): Spec => packed('home-ice', 'function penPress'),
   },
   {
     name: 'a board made by the guide',

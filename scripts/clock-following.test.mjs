@@ -1,4 +1,4 @@
-// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/blocks/animMigration.ts, packs/home-ice/parts/scorebug.js
+// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/assets/settlePress.ts, src/control/localReceiver.ts, src/blocks/animMigration.ts, packs/home-ice/parts/scorebug.js
 //
 // A CLOCK THAT ONLY FOLLOWS THE MATCH CLOCK (#5375). A hockey penalty given while the match clock ran
 // stood still until the next Start, and came back in full at the Stop. Every case runs on an output's
@@ -15,6 +15,8 @@ import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
 import { needsServerInstantAtZero } from '../src/control/matchClockWire.ts';
 import './lib/tsResolve.mjs';
 
+const { applyMessageJs } = await import('../src/control/localReceiver.ts');
+const { SETTLE_PRESS_JS } = await import('../src/assets/settlePress.ts');
 const { prepareOutRuntime } = await import('../src/blocks/animMigration.ts');
 const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockVerbRows };`)();
 const T = 1_800_000_000_000;
@@ -133,6 +135,28 @@ test('unchanged: a clock with a start, a newRun or no clockStop of its own, and 
   assert.match(play([START, [event('shotReset', { f6: '0:14' }), 15]], { declared: [own] }).held.f6, /^0:24@\//);
   const imported = { ...DOWN, events: { start: 'clockStart', stop: 'clockStop', reset: 'clockReset' }, startsOnTake: true };
   assert.equal(play([START, [given('f6'), 15]], { match: imported, exported: false }).held.f6, '2:00');
+});
+
+test('one button that sets the match time and gives a penalty reads the time it sets', () => {
+  const both = (f5) => event('pen', { f5, f6: '2:00' });
+  assert.match(play([START, [both('10:00'), 30]]).held.f6, /^2:00(@\/|$)/);
+});
+
+test('every receiver runs the press first, then the value, in any group, whatever one of them throws', () => {
+  for (const js of [applyMessageJs(false), `${SETTLE_PRESS_JS}\nfunction apply(m) { if (m.settle) settlePress(); update(JSON.stringify(m.data)); }`]) {
+    const ran = [];
+    const timeline = (name, { time = 0, paused = false } = {}) => ({ time: (to) => (to === undefined ? time : (ran.push(name), name === 'broken' && assert.fail('its own code'))), paused: () => paused });
+    const noacgGroupTl = { main: timeline('main'), bad: timeline('broken'), pen: timeline('pen'), begun: timeline('begun', { time: 0.4 }), held: timeline('held', { paused: true }) };
+    const noacgMachine = { groups: [...Object.keys(noacgGroupTl), 'never'].map((id) => ({ id })) };
+    const thrown = [];
+    const apply = new Function('noacgMachine', 'noacgGroupTl', 'update', 'setTimeout', `${js}\nreturn apply;`)(noacgMachine, noacgGroupTl, () => ran.push('value'), (run) => thrown.push(run));
+    apply({ t: 'update', data: {}, settle: true });
+    assert.deepEqual(ran, ['main', 'broken', 'pen', 'value']);
+    assert.equal(thrown.length, 1, 'and it is reported');
+    ran.length = 0;
+    apply({ t: 'update', data: {} });
+    assert.deepEqual(ran, ['value'], 'any other update as before');
+  }
 });
 
 test('a changed time takes the slow road, a resend and the first Take do not', () => {

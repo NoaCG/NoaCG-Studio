@@ -361,7 +361,8 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf, run) {
     var moved = step(clock, msg);
     if (press && clock.on) step(clock, { t: 'event', event: press });
     if (press || !clockFollows(native, clock)) return;
-    var nativeValue = values[native.field] !== undefined ? values[native.field] : wireOf(native.field);
+    var nativeValue = values[native.field] !== undefined ? values[native.field]
+      : msg.payload && msg.payload[native.field] !== undefined ? msg.payload[native.field] : wireOf(native.field);
     var given = msg.t === 'event' ? (moved || !msg.payload ? undefined : msg.payload[clock.field])
       : msg.t === 'update' && clockOrigin(nativeValue) !== null && typed[clock.field] ? stands[clock.field] : undefined;
     var value = given === undefined ? null : clockGiven(clock, String(given), native, nativeValue, at);

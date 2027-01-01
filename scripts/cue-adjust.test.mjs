@@ -980,7 +980,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // replayed in its own time (issue #5172), as is a score board that lights the figure that rose (issue #5175),
     // and for a clock given its time in play, which runs after the press's own code has (issue #5375).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'da581ff24f0c9291c458f26244d638c95001387ee6cbb9d78c74ebd021d6af94');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'bd7d7151bf01eb0c17bfe545150b2cba28da8032ee50d11f7210b914954a0b1a');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
