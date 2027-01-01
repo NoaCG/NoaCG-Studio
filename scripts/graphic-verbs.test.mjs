@@ -1992,60 +1992,6 @@ test('an Update that waits for a plus: an Out pressed meanwhile ends it, and a p
   assert.deepEqual(slow.r.sends[1].batches[0][0].msg.data, { f0: 'Name' }, 'without the figure the plus moved');
 });
 
-/** A plus from 7 with a text that waits too; the page's clock is the test's. */
-const plusThenUpdate = async () => {
-  const clock = { now: 1_000 };
-  const r = rig({ aired: { Strap: { f3: '7', f0: 'Name' } }, liveCue: { Strap: 'c1' }, ioWith: { now: () => clock.now } });
-  const view = (values = {}) => sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7', f0: 'New name', ...values }), selectedGraphic: 'Strap', editingIsLive: true });
-  const plus = r.verbs.bump(view(), 'f3', 1);
-  await settle();
-  const update = async (values, wait = false) => {
-    const updating = r.verbs.update(view(values));
-    if (wait) await unheldUpdate(r);
-    await settle();
-    r.sends.at(-1).answer.resolve({ ...noneLeft });
-    return updating;
-  };
-  return { r, clock, plus, update, sent: () => r.sends.map((x) => x.batches[0][0].msg.data) };
-};
-
-test('an Update after a plus that got no answer leaves the figure as it is on air and says so; pressed again it sends it', async () => {
-  const { r, clock, plus, update, sent } = await plusThenUpdate();
-  r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
-  assert.equal((await plus).outcome, 'unknown');
-  await update();
-  assert.deepEqual(sent().at(-1), { f0: 'New name' }, 'the text goes, and the old figure does not');
-  assert.match(r.notes.at(-1), /stays as it is on air: the last press got no answer\. Update again to send 7\./);
-  clock.now += 200;
-  await update();
-  assert.deepEqual(sent().at(-1), { f0: 'New name' }, 'a double click is no answer');
-  clock.now += 700;
-  await update();
-  assert.deepEqual(sent().at(-1), { f3: '7', f0: 'New name' }, 'the operator decides');
-  clock.now += 700;
-  await update();
-  assert.deepEqual(sent().at(-1), { f3: '7', f0: 'New name' }, 'and is asked once');
-});
-
-test('an Update that waited four seconds for a plus sends its text without the old figure; a figure typed since goes', async () => {
-  const { update, sent } = await plusThenUpdate();
-  await update({}, true);
-  assert.deepEqual(sent().at(-1), { f0: 'New name' });
-  await update({ f3: '12' }, true);
-  assert.deepEqual(sent().at(-1), { f3: '12', f0: 'New name' });
-});
-
-test('an Update with nothing but a figure nobody is sure of sends nothing the first time', async () => {
-  const r = rig({ aired: { Strap: { f3: '7' } }, liveCue: { Strap: 'c1' } });
-  const view = sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true });
-  const plus = r.verbs.bump(view, 'f3', 1);
-  await settle();
-  r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
-  await plus;
-  assert.equal((await r.verbs.update(view)).outcome, 'refused');
-  assert.equal(r.sends.length, 1);
-});
-
 test('an unbound bump with nothing aired counts from the cue as stored, never a draft staged in PREP, then from 0', async () => {
   const r = rig();
   const cue = graphicCue('c1', 'Strap', { f3: '4' });
@@ -4355,6 +4301,151 @@ function roads(r) {
 const homeAired = (r) => r.session.air.get().aired.Score?.home;
 const sentHomes = (r) => r.sends.map((send) => send.batches[0].find((item) => item.msg.t === 'update' || item.msg.t === 'event')?.msg).map((msg) => msg?.data?.home ?? msg?.payload?.home);
 
+/** A plus from 7 with a text that waits too; the page's clock is the test's. `fast`: this page shows the 8 at the press. */
+const NO_ANSWER = () => Object.assign(new Error('the server did not answer'), { unanswered: true });
+const plusThenUpdate = async ({ fast = false, event = false } = {}) => {
+  const clock = { now: 1_000 };
+  const r = rig({ aired: { Strap: { f3: '7', f0: 'Name' } }, liveCue: { Strap: 'c1' }, ioWith: { now: () => clock.now, ...(event ? { pressSend: paysMoved } : {}) } });
+  r.page.fieldLabel = (_graphic, key) => ({ f3: 'Home' })[key];
+  roads(r).fast = fast;
+  const values = { f3: '7', f0: 'New name' };
+  const view = () => {
+    const cue = graphicCue('c1', 'Strap', { ...values });
+    return sel({ editingCue: cue, airCue: cue, selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
+  };
+  const press = async (answer) => {
+    const plus = event ? r.verbs.event(view(), { event: 'goal', adjust: { f3: 1 } }) : r.verbs.bump(view(), 'f3', 1);
+    await settle();
+    if (answer) r.sends.at(-1).answer.reject(answer);
+    return answer ? plus : undefined;
+  };
+  const sent = () => r.sends.at(-1).batches[0][0].msg.data;
+  /** Press Update, answer it, and say what it sent. */
+  const update = async ({ wait = false, answer = (send) => send.resolve({ ...noneLeft }) } = {}) => {
+    const updating = r.verbs.update(view());
+    if (wait) await unheldUpdate(r);
+    await settle();
+    const data = sent();
+    answer(r.sends.at(-1).answer);
+    return { ...(await updating), data };
+  };
+  return { r, clock, values, view, press, update, sent };
+};
+const ASKS = 'Home stays as it is on air: the last press is not confirmed. Update again to send 7.';
+const TEXT = { f0: 'New name' };
+const WHOLE = { f3: '7', f0: 'New name' };
+
+for (const [name, how] of Object.entries({ 'a plus': {}, 'a plus this page showed at once': { fast: true }, 'a goal': { event: true }, 'a goal this page showed at once': { event: true, fast: true } })) {
+  test(`an Update after ${name} that got no answer leaves the figure as it is on air and says so; pressed again it sends it (#5445)`, async () => {
+    const { r, clock, press, update } = await plusThenUpdate(how);
+    assert.equal((await press(NO_ANSWER())).outcome, 'unknown');
+    const first = await update();
+    assert.deepEqual(first.data, TEXT, 'the text goes, and the old figure does not');
+    assert.deepEqual([first.outcome, first.note, r.notes.at(-1)], ['accepted', ASKS, ASKS]);
+    clock.now += 200;
+    assert.deepEqual((await update()).data, TEXT, 'a double click is no answer');
+    clock.now += 700;
+    assert.deepEqual((await update()).data, WHOLE, 'the operator decides');
+    clock.now += 100;
+    assert.deepEqual((await update()).data, WHOLE, 'and is asked once');
+  });
+}
+
+test('an Update that waited four seconds for a plus sends its text without the old figure; a figure typed since goes', async () => {
+  const { r, values, press, update } = await plusThenUpdate({ fast: true });
+  await press();
+  assert.deepEqual((await update({ wait: true })).data, TEXT);
+  // It ends with no answer at all: still not known.
+  r.sends[0].answer.reject(NO_ANSWER());
+  await settle();
+  assert.deepEqual((await update()).data, TEXT);
+  values.f3 = '12';
+  assert.deepEqual((await update()).data, { f3: '12', f0: 'New name' });
+  values.f3 = '7';
+  assert.deepEqual((await update()).data, WHOLE, 'air is known again, so a figure typed back to 7 goes');
+});
+
+test('an Update that waited for a plus says nothing of its figure when the plus turns out to have landed', async () => {
+  const { r, press, update } = await plusThenUpdate({ fast: true });
+  await press();
+  const done = await update({ wait: true, answer: (send) => {
+    r.sends[0].answer.resolve({ ...noneLeft });
+    void settle().then(() => send.resolve({ ...noneLeft }));
+  } });
+  assert.deepEqual([done.data, done.note], [TEXT, undefined]);
+  assert.ok(!r.notes.includes(ASKS));
+});
+
+test('the second Update sends the figure only when the same question was asked: not after a failed or unanswered first one, another text or a new press', async () => {
+  const failed = await plusThenUpdate({ fast: true });
+  await failed.press(NO_ANSWER());
+  await failed.update({ answer: (send) => send.reject(new Error('down')) });
+  failed.clock.now += 1_000;
+  assert.deepEqual((await failed.update()).data, TEXT, 'the first one failed, so nothing was said of the figure');
+
+  const slow = await plusThenUpdate({ fast: true });
+  await slow.press(NO_ANSWER());
+  const first = slow.r.verbs.update(slow.view());
+  await settle();
+  slow.clock.now += 1_000;
+  const second = slow.r.verbs.update(slow.view());
+  await settle();
+  assert.ok(slow.r.sends.slice(1).every((send) => !('f3' in send.batches[0][0].msg.data)));
+  for (const send of slow.r.sends.slice(1)) send.answer.resolve({ ...noneLeft });
+  await settle();
+  for (const send of slow.r.sends.slice(1)) send.answer.resolve({ ...noneLeft });
+  await Promise.all([first, second]);
+
+  const text = await plusThenUpdate({ fast: true });
+  await text.press(NO_ANSWER());
+  await text.update();
+  text.clock.now += 180_000;
+  text.values.f0 = 'The next name';
+  assert.deepEqual((await text.update()).data, { f0: 'The next name' });
+
+  const pressed = await plusThenUpdate({ fast: true });
+  await pressed.press(NO_ANSWER());
+  await pressed.update();
+  pressed.clock.now += 1_000;
+  await pressed.press(NO_ANSWER());
+  assert.deepEqual((await pressed.update()).data, TEXT);
+});
+
+test('a landed Take of the cue settles what a press with no answer left open; a failed second Update does not', async () => {
+  const taken = await plusThenUpdate({ fast: true });
+  await taken.press(NO_ANSWER());
+  const cue = taken.view().editingCue;
+  const taking = taken.r.verbs.take(cue);
+  await settle();
+  taken.r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await taking;
+  assert.deepEqual((await taken.update()).data, WHOLE);
+
+  const heard = await plusThenUpdate({ fast: true });
+  await heard.press(NO_ANSWER());
+  await heard.update();
+  heard.clock.now += 1_000;
+  await heard.update({ answer: (send) => send.reject(new Error('down')) });
+  hearRows(heard.r, heard.r.sends[0].batches[0]);
+  await settle();
+  assert.ok(heard.r.log.some((row) => JSON.stringify(row).includes('"f3":"8"') && /^write/.test(row[0])), 'the press is heard, so the cue has its figure');
+});
+
+test('an Update with nothing but a figure nobody is sure of sends nothing the first time', async () => {
+  const { r, clock, values, press } = await plusThenUpdate({ fast: true });
+  delete values.f0;
+  const view = () => sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true });
+  await press(NO_ANSWER());
+  assert.deepEqual(await r.verbs.update(view()), { outcome: 'refused', note: ASKS });
+  assert.equal(r.sends.length, 1);
+  clock.now += 1_000;
+  const again = r.verbs.update(view());
+  await settle();
+  assert.deepEqual(r.sends[1].batches[0][0].msg.data, { f3: '7' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await again).outcome, 'accepted');
+});
+
 test('a +1 that failed on the fast road is never the base, though an older slow row is heard after it (F1)', async () => {
   const scorebug = graphicCue('h1', 'Score', { home: '7' });
   const r = rig({ seed: false, liveCue: { Score: 'h1' }, aired: { Score: { home: '7' } }, ioWith: { pressSend: paysMoved } });
@@ -6002,6 +6093,28 @@ test('unpublished, a card taken again after it cleared itself, or after an Out, 
     assert.deepEqual(r.sends[2].batches[0][0].msg.data, { home: '3', away: '2' });
     r.sends[2].answer.resolve({ ...noneLeft });
     assert.equal((await updating).outcome, 'accepted');
+  });
+  test('an Update after an Undo of New game that got no answer leaves the scores as they are on air (#5445)', async () => {
+    const values = { home: '3', away: '2', name: 'Cup' };
+    const r = board({ liveCue: { Score: 'a1' } });
+    roads(r).fast = true;
+    r.page.savedValues = () => ({ ...values });
+    r.page.cueView = () => ({ values: { ...values } });
+    r.page.writeLive = (_id, wrote) => Object.assign(values, wrote);
+    await press(r, NEW_GAME);
+    const undoing = r.verbs.undoReset();
+    for (let i = 0; i < 5; i++) await settle();
+    r.sends[1].answer.reject(NO_ANSWER());
+    await undoing;
+    const updating = r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Score', editingIsLive: true }));
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual(r.sends[2].batches[0][0].msg.data, { name: 'Cup' });
+    r.sends[2].answer.resolve({ ...noneLeft });
+    await updating;
+    // Its row is heard: the Undo did land, so the cue follows.
+    hearRows(r, r.sends[1].batches[0]);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual(values, { home: '3', away: '2', name: 'Cup' });
   });
   test('New game, its Undo and an Update pressed before the first is answered: none waits for another\'s time limit (#5362)', async () => {
     const r = board({ liveCue: { Score: 'a1' } });
