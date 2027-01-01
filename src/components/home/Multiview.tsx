@@ -29,7 +29,7 @@ export interface MultiviewHandle {
   applyTo(cardId: string, items: ControlSendItem[]): void;
 }
 
-type StateCb = (graphic: string, state: { groups?: Record<string, string> } | null, overflow: string[]) => void;
+type StateCb = (graphic: string, state: { groups?: Record<string, string> } | null, overflow: string[], stopped: boolean) => void;
 
 /** The Outs under the pictures (control/multiview.ts `outRows`), by card id. */
 export interface CardOuts {

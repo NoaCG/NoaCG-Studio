@@ -12,6 +12,7 @@ import type { OrderRule } from '../../control/listOrder';
 import { listLines } from '../../control/listShapes';
 import { listColumns, listEdits, listShape } from '../../control/listTable';
 import { composeDocument } from '../../preview/composeDocument';
+import { guardLoops } from '../../preview/guardLoops';
 import { framingTransform, type GraphicBox } from '../../preview/frameGraphic';
 import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
 import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk, type ValueCell, type ValuePlace } from '../../preview/valuePlaces';
@@ -171,7 +172,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
 }) {
   // By its parts: the template is a fresh lookup at every render, and a new document reloads the frame.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => withPlaces(composeDocument(template, { liveControl: true })), [template.html, template.css, template.js, template.assets]);
+  const doc = useMemo(() => guardLoops(withPlaces(composeDocument(template, { liveControl: true }))), [template.html, template.css, template.js, template.assets]);
   const canvas = useRef(template.resolution);
   canvas.current = template.resolution;
   const frame = useRef<HTMLIFrameElement>(null);

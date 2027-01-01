@@ -49,6 +49,10 @@ export interface PreviewHeldMessage {
  * a graphic "not prepared (script error)" on READY (docs/work-specs/playout-ready/spec.md R7).
  */
 export const PREVIEW_ERROR_TYPE = 'spx-preview-error';
+
+/** A loop of the graphic ran too long and was stopped (./guardLoops.ts), said once per document.
+ *  Only a guarded preview says it. */
+export const PREVIEW_STOPPED_TYPE = 'spx-preview-stopped';
 export interface PreviewErrorMessage {
   type: typeof PREVIEW_ERROR_TYPE;
   message: string;

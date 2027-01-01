@@ -234,6 +234,9 @@ export interface StagedFrame {
 }
 
 export interface OutputStageOptions {
+  /** Applied to each NoaCG document after it is composed: the app's own monitors stop a graphic's
+   *  endless loop (preview/guardLoops.ts). Absent on every output, which runs the graphic as it is. */
+  guard?: (srcdoc: string) => string;
   /** Every Take drawn settled (obs-scenes OS1a R9): a scene link's stage, where no entrance frame
    *  may reach OBS preview or program. Absent: a Take plays its entrance, as always. */
   settled?: boolean;
@@ -650,7 +653,8 @@ export function createOutputStage(
         if (frame.current) for (const cb of heldCbs) cb();
       }
     });
-    iframe.srcdoc = composeDocument(templateFromSpec(spec), { liveControl: true, sound: options.sound, soundQuiet: options.soundQuiet });
+    const srcdoc = composeDocument(templateFromSpec(spec), { liveControl: true, sound: options.sound, soundQuiet: options.soundQuiet });
+    iframe.srcdoc = options.guard ? options.guard(srcdoc) : srcdoc;
     if (after) after.insertAdjacentElement('afterend', iframe);
     else stage.appendChild(iframe);
     return frame;
@@ -1230,8 +1234,9 @@ export function createOutputStage(
       if (!frame || capMs <= 0) return null;
       const template = templateFromSpec(frame.spec);
       const styled = hasStyle(look);
+      const srcdoc = composeDocument(template, { liveControl: true });
       const box = await measureDocument({
-        srcdoc: composeDocument(template, { liveControl: true }),
+        srcdoc: options.guard ? options.guard(srcdoc) : srcdoc,
         size: template.resolution,
         values,
         style: styled ? documentStyle(look, (src) => assetData(graphic, src)) : null,

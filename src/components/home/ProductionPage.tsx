@@ -261,7 +261,7 @@ import { FONTS } from '../../model/fonts';
 import type { BookAir } from '../../control/cueBook';
 import { getCssVariable } from '../../model/cssVars';
 import type { PreviewStyle } from './measureCue';
-import { measureCue, PHONE_MEASURE_CAP_MS } from './measureCue';
+import { measureCueBehind, PHONE_MEASURE_CAP_MS } from './measureCue';
 import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, setShowLookLogo, stepAdjust } from '../../model/shows';
 import { ADJUST_ROWS, patchWithin, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
@@ -933,10 +933,10 @@ interface MeasureInput {
   /** The type and colour the cue airs in (phase 2), applied before the settle. */
   style: PreviewStyle | null;
 }
-/** Both background measurers compose a cue through measureCue. */
-const MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
+/** Both background measurers compose a cue through measureCueBehind. */
+const MEASURE_IO = { measure: (input: unknown) => measureCueBehind((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
 /** The phone page's: it has no PREVIEW that would measure the cue again (control/cueAdjust.ts). */
-const PHONE_MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style, MEASURE_PATIENTLY, PHONE_MEASURE_CAP_MS) };
+const PHONE_MEASURE_IO = { measure: (input: unknown) => measureCueBehind((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style, MEASURE_PATIENTLY, PHONE_MEASURE_CAP_MS) };
 const bootLiveOf = (air: AirPart) => air.bootLive;
 const entriesOf = (log: LogPart) => log.entries;
 
@@ -5602,7 +5602,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  reply counts. A graphic still loading in the monitor is never asked (the stage drops a state
    *  ask for an unloaded document), so its first reply follows its queued Take; one already loaded
    *  applies the Take at once, so a poll answer crossing it is a few milliseconds early at most. */
-  const noteProgramState = (graphic: string, state: { groups?: Record<string, string>; count?: CountState } | null, overflow?: string[]) => {
+  const noteProgramState = (graphic: string, state: { groups?: Record<string, string>; count?: CountState } | null, overflow?: string[], stopped = false) => {
+    // Its loop was stopped on this page alone (preview/guardLoops.ts), so it may stand elsewhere than
+    // on the outputs: on air only their own word says where it is, and Back is worked out from that.
+    if (stopped && hostedSlug) {
+      markWaits.answered(graphic);
+      armEngine.current?.onProgramState(graphic);
+      return;
+    }
     noteMachineState(graphic, state, overflow);
     const count = state?.count;
     setProgramCounts((m) => (JSON.stringify(m[graphic]) === JSON.stringify(count) ? m : { ...m, [graphic]: count }));
@@ -5839,7 +5846,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const holds = session.air.get().looks?.[graphic];
       const worn = holds && appearanceEquals(holds, sent) ? holds : sent;
       const style = hasStyle(worn) ? { id: '', ...documentStyle(worn, onAirFile) } : null;
-      void measureCue(templateForSavedGraphic(g, library), values, style, MEASURE_QUALIFY)
+      void measureCueBehind(templateForSavedGraphic(g, library), values, style, MEASURE_QUALIFY)
         .catch(() => null)
         .then((m) => {
           const resolved = placedAppearance(sent, place, m);

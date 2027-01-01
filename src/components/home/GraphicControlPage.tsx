@@ -30,6 +30,8 @@ import {
 } from '../../control/controlModel';
 import { renderControlPanelHtml } from '../../control/controlPanelHtml';
 import { composeDocument } from '../../preview/composeDocument';
+import { StoppedNote, useStopped } from './StoppedNote';
+import { guardLoops, forgetStopped } from '../../preview/guardLoops';
 import {
   FRAME_HOLD_CAP_MS,
   postPreviewCmd,
@@ -226,7 +228,11 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const locked = designLocked(doc);
   // A stranger's OGraf package carries its own document; the choice is offered on NoaCG's own.
   const language = !template || isForeignGraphic(template) ? null : languageChoice(template.html);
-  const srcdoc = useMemo(() => (template ? composeDocument(template, { liveControl: true }) : ''), [template]);
+  /** "Try again" after its script was stopped (preview/guardLoops.ts): the document once more. */
+  const [tries, setTries] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const srcdoc = useMemo(() => (template ? guardLoops(composeDocument(template, { liveControl: true })) : ''), [template, tries]);
+  const { stopped } = useStopped(iframeRef, srcdoc, tries);
 
   /** Post a command into the live preview (no-op if the iframe hasn't loaded one yet). */
   const postCmd = useCallback((msg: PreviewCmd) => {
@@ -782,7 +788,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
               2026-10-02 review found. */}
           <div className="control-page-stage" ref={stageRef} data-testid="control-stage">
             <iframe
-              key={doc.id}
+              key={`${doc.id}:${tries}`}
               ref={iframeRef}
               title="Graphic preview"
               srcDoc={srcdoc}
@@ -796,6 +802,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                 transform: `translate(-50%, -50%) scale(${fit})`,
               }}
             />
+            {stopped && <StoppedNote onRetry={() => { forgetStopped(srcdoc); setTries((n) => n + 1); }} />}
             {motionTrial?.of === doc.template && (
               <MotionTrialFrame
                 trial={motionTrial}

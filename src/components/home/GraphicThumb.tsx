@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { composeDocument } from '../../preview/composeDocument';
+import { guardLoops } from '../../preview/guardLoops';
 import { frameGraphic, framingTransform, type GraphicBox } from '../../preview/frameGraphic';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { SpxTemplate } from '../../model/types';
+import { useStopped } from './StoppedNote';
 
 /**
  * A Home card's THUMBNAIL: the real graphic, rendered small and parked at its settled on-air
@@ -159,7 +161,7 @@ export default function GraphicThumb({
   // (composeDocument's settleWithData, the shared recipe) and reports its box back over
   // postMessage instead of being reached into from here.
   const doc = useMemo(
-    () => (visible ? composeDocument(template, { settleWithData: data, posterAt: template.posterAt }) : ''),
+    () => (visible ? guardLoops(composeDocument(template, { settleWithData: data, posterAt: template.posterAt })) : ''),
     [visible, template, data],
   );
 
@@ -176,6 +178,7 @@ export default function GraphicThumb({
     return () => window.removeEventListener('message', onMessage);
   }, [visible]);
 
+  const { stopped } = useStopped(frameRef, doc);
   const framing = frameGraphic(box, { width, height }, { w: boxW, h: boxH });
 
   return (
@@ -196,6 +199,7 @@ export default function GraphicThumb({
           style={{ width, height, transform: framingTransform(framing) }}
         />
       )}
+      {stopped && <span className="gfx-thumb-stopped" data-testid="thumb-stopped">Script stopped</span>}
     </div>
   );
 }

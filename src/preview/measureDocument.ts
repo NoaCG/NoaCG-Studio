@@ -11,7 +11,7 @@
 // intersect the viewport, and a design that comes to rest on its own clock would then never settle.
 // On an output, whose window is the picture, `invisible` also gives it no opacity.
 
-import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE } from './previewProtocol.ts';
+import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE, PREVIEW_STOPPED_TYPE } from './previewProtocol.ts';
 
 let serial = 0;
 
@@ -40,6 +40,8 @@ export interface MeasureDocument {
   capMs: number;
   /** Paint nothing, even a speck, and start no media (an output's window is the picture). */
   invisible?: boolean;
+  /** A loop of the graphic was stopped (./guardLoops.ts), so there is no answer. */
+  onStopped?: () => void;
 }
 
 export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): Promise<M | null> {
@@ -87,6 +89,11 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== iframe.contentWindow) return;
       const msg = ev.data as { type?: string; id?: number; played?: boolean } | undefined;
+      // Stopped halfway (./guardLoops.ts): what it drew is not its box.
+      if (msg && msg.type === PREVIEW_STOPPED_TYPE) {
+        job.onStopped?.();
+        return done(null);
+      }
       if (msg && msg.type === PREVIEW_RESTYLED_TYPE && asked < 0) return settle();
       if (!msg || msg.type !== PREVIEW_BOX_TYPE) return;
       if (msg.id === between) {

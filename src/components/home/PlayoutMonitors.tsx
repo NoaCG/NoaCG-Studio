@@ -27,6 +27,8 @@ import Multiview, { type CardOuts, type MultiviewHandle } from './Multiview';
 import type { MultiviewCard } from '../../control/multiview';
 import type { OutputPayload } from '../../control/hostedControl';
 import { composeDocument } from '../../preview/composeDocument';
+import { guardLoops, forgetStopped } from '../../preview/guardLoops';
+import { StoppedNote, useStopped } from './StoppedNote';
 import { said } from '../../control/practiceWords';
 import { practised } from '../../model/practicePage';
 
@@ -63,7 +65,7 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
   // Composed once per graphic version and library, as PREVIEW's own document is: the template is a
   // fresh lookup each render, and recomposing it would reload the frame on every one.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true, redrawn: true }), [frame.key, library]);
+  const doc = useMemo(() => guardLoops(composeDocument(frame.template, { liveControl: true, redrawn: true })), [frame.key, library]);
   const latest = useRef(frame);
   latest.current = frame;
   const draw = useCallback(() => {
@@ -254,7 +256,7 @@ export default function PlayoutMonitors({
   /** ProgramStage's `logos`. */
   logos?: ReadonlyMap<string, string>;
   programRef: Ref<ProgramStageHandle>;
-  onState: (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => void;
+  onState: (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[], stopped?: boolean) => void;
   /** PROGRAM's held lists with a newer one waiting (ProgramStage.onWaits). */
   onWaits: (graphic: string, waits: boolean) => void;
   onReady: () => void;
@@ -345,6 +347,12 @@ export default function PlayoutMonitors({
     setCounting(!!previewUp);
     if (counting) setPreviewLoads(previewLoads + 1);
   }
+  /** PREVIEW's document with its loops guarded, and whether one was stopped: what it then draws is
+   *  measured for nothing. "Try again" loads it once more, with the whole time. */
+  const [tries, setTries] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const guardedDoc = useMemo(() => (previewDoc ? guardLoops(previewDoc) : ''), [previewDoc, tries]);
+  const { stopped: previewStopped, now: stoppedNow } = useStopped(previewIframe, guardedDoc, previewLoads);
   const settlePreview = useCallback((data: string) => {
     retries.current.forEach(clearTimeout);
     retries.current.clear();
@@ -364,6 +372,8 @@ export default function PlayoutMonitors({
     const timers = retries.current;
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== previewIframe.current?.contentWindow) return;
+      // Stopped halfway: nothing it says is its box.
+      if (stoppedNow()) return;
       const msg = ev.data as { type?: string; id?: number; played?: boolean } | undefined;
       if (!msg || msg.type !== PREVIEW_BOX_TYPE || typeof msg.id !== 'number') return;
       const job = asked.current.get(msg.id);
@@ -392,7 +402,7 @@ export default function PlayoutMonitors({
       window.removeEventListener('message', onMessage);
       timers.forEach(clearTimeout);
     };
-  }, []);
+  }, [stoppedNow]);
   /** TYPE AND COLOUR: the style the PREVIEW document was last told, '' for none. A new document
    *  starts with none, so its load tells it again before the settle; the document holds that settle
    *  until the faces are in. */
@@ -660,7 +670,7 @@ export default function PlayoutMonitors({
                   ref={previewIframe}
                   title="Cue preview"
                   sandbox="allow-scripts"
-                  srcDoc={previewDoc}
+                  srcDoc={guardedDoc}
                   onLoad={() => {
                     styleSent.current = '';
                     postStyle();
@@ -690,6 +700,15 @@ export default function PlayoutMonitors({
                   />
                 )}
               </div>
+              {previewStopped && (
+                <StoppedNote
+                  onRetry={() => {
+                    forgetStopped(guardedDoc);
+                    setTries((n) => n + 1);
+                    setPreviewLoads((n) => n + 1);
+                  }}
+                />
+              )}
             </div>
           ) : previewServer ? (
             // A cue over the playout server's own library: its still and length, since the page

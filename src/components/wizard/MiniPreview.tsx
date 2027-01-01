@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { composeDocument } from '../../preview/composeDocument';
+import { guardLoops } from '../../preview/guardLoops';
 import { frameGraphic, framingTransform, type GraphicBox } from '../../preview/frameGraphic';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { TemplateVariant } from '../../model/wizard';
@@ -80,7 +81,7 @@ export default function MiniPreview({ variant, palette, template: built, lazy }:
     return JSON.stringify(merged);
   }, [template]);
   const doc = useMemo(
-    () => (template ? composeDocument(template, { settleWithData: data, posterAt: variant?.posterAt }) : ''),
+    () => (template ? guardLoops(composeDocument(template, { settleWithData: data, posterAt: variant?.posterAt })) : ''),
     [template, data, variant],
   );
   const { width, height } = template?.resolution ?? { width: 1920, height: 1080 };

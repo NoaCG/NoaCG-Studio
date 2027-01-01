@@ -1098,6 +1098,14 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-frame-empty { display: flex; align-items: center; justify-content: center; }
 .pd-frame-note { padding: 0 12px; text-align: center; }
 .prod-monitor-stage { position: absolute; inset: 0; overflow: hidden; }
+/* A graphic's script was stopped in this picture (home/StoppedNote.tsx). */
+.pd-stopped {
+  position: absolute; left: 8px; right: 8px; top: 32px; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 8px; border: 1px solid var(--amber); border-radius: 4px;
+  background: rgba(5, 7, 11, 0.92); color: var(--text); font-size: 12px; text-align: left;
+}
+.pd-stopped button { flex: none; padding: 2px 8px; font-size: 12px; }
 /* THE GRAPHICS MULTIVIEW (obs-scene-operations AC-5): PROGRAM's place beside PREVIEW, one card per
    scene and a Program card, scrolling inside the monitor's own height so the verbs under it never
    move. A card out of view holds no frames (Multiview.tsx), so a long list costs what is on screen.

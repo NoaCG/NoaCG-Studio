@@ -1,6 +1,8 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
 import { createOutputStage, type OutputStage } from '../../output/stage';
+import { forgetStopped, guardLoops, saysStopped } from '../../preview/guardLoops';
+import { StoppedNote } from './StoppedNote';
 import type { PreviewMachineState } from '../../preview/previewProtocol';
 
 /**
@@ -32,8 +34,11 @@ const PayloadStage = forwardRef<
      *
      *  `overflow` rides the same reply: the field ids the graphic could not make fit even at
      *  its readability floor, so a host with field boxes can warn before the value airs
-     *  (docs/SVG_IMPORT_PLAN.md §3). Empty for every graphic that fits. */
-    onState?: (graphic: string, state: PreviewMachineState | null, overflow: string[]) => void;
+     *  (docs/SVG_IMPORT_PLAN.md §3). Empty for every graphic that fits.
+     *
+     *  `stopped`: a loop of the graphic was stopped here (preview/guardLoops.ts), so it may stand
+     *  elsewhere than on the outputs, which run it as it is. */
+    onState?: (graphic: string, state: PreviewMachineState | null, overflow: string[], stopped: boolean) => void;
     /** Whether a graphic's held list (the styled credits) has a newer one waiting for the next
      *  Take (output/stage.ts `onWaits`). Polled with the state, so it needs `onState` too. */
     onWaits?: (graphic: string, waits: boolean) => void;
@@ -74,6 +79,9 @@ const PayloadStage = forwardRef<
    * into, so "plays since this renderer came up" is the figure that stays comparable.
    */
   const plays = useRef(0);
+  /** The graphics a loop of which was stopped on this stage, and the presses on "Try again", each a new stage. */
+  const [halted, setHalted] = useState<readonly string[]>([]);
+  const [tries, setTries] = useState(0);
   // The stage is rebuilt per payload; the callback identity must not force that, so the
   // subscription reads through a ref.
   const onStateRef = useRef(onState);
@@ -89,7 +97,18 @@ const PayloadStage = forwardRef<
   useEffect(() => {
     const root = host.current;
     if (!root || !payload) return;
+    const stopped = new Set<string>();
+    setHalted([]);
+    const onMessage = (ev: MessageEvent) => {
+      if (!ev.source || !saysStopped(ev.data)) return;
+      const frame = [...root.querySelectorAll('iframe')].find((f) => f.contentWindow === ev.source);
+      if (!frame) return;
+      stopped.add(frame.title);
+      setHalted([...stopped]);
+    };
+    window.addEventListener('message', onMessage);
     const built = createOutputStage(root, payload, {
+      guard: guardLoops,
       // Scale into the MONITOR, not the viewport — the /output page keeps the window default.
       fit: () => ({ width: root.clientWidth, height: root.clientHeight }),
       faceAsset: (src) => faceAssetRef.current?.(src) ?? null,
@@ -98,8 +117,8 @@ const PayloadStage = forwardRef<
     stage.current = built;
     plays.current = 0;
     root.setAttribute('data-plays', '0');
-    built.onState((graphic, state, over) => onStateRef.current?.(graphic, state, over));
-    built.onWaits((graphic, waits) => onWaitsRef.current?.(graphic, waits));
+    built.onState((graphic, state, over) => onStateRef.current?.(graphic, state, over, stopped.has(graphic)));
+    built.onWaits((graphic, waits) => void (stopped.has(graphic) || onWaitsRef.current?.(graphic, waits)));
 
     // RE-ASK FOR MACHINE STATE, once a second, exactly as the published /output renderer has
     // always done (src/output/main.ts). The stage posts a single `{cmd:'state'}` after each
@@ -128,11 +147,12 @@ const PayloadStage = forwardRef<
     onReadyRef.current?.();
     return () => {
       window.clearInterval(poll);
+      window.removeEventListener('message', onMessage);
       ro.disconnect();
       stage.current = null;
       built.destroy();
     };
-  }, [payload, settled]);
+  }, [payload, settled, tries]);
 
   useImperativeHandle(
     ref,
@@ -156,7 +176,8 @@ const PayloadStage = forwardRef<
   );
 
   return (
-    // Inert as soon as it holds frames: Tab into one would take the playout keys along (#4783).
+    <>
+    {/* Inert as soon as it holds frames: Tab into one would take the playout keys along (#4783). */}
     <div className="prod-monitor-stage" ref={host} inert={!!payload} data-testid={testId ?? 'program-stage'}>
       {!payload && !error && <p className="hint prod-monitor-note">Building the output…</p>}
       {error && <p className="status-bad prod-monitor-note">Could not build the output: {error}</p>}
@@ -164,6 +185,16 @@ const PayloadStage = forwardRef<
           broken one. The caption goes the moment any layer is on. */}
       {payload && emptyLabel && <p className="hint prod-monitor-empty">{emptyLabel}</p>}
     </div>
+    {payload && halted.length > 0 && (
+      <StoppedNote
+        names={[...halted]}
+        onRetry={() => {
+          for (const frame of host.current?.querySelectorAll('iframe') ?? []) if (halted.includes(frame.title)) forgetStopped(frame.srcdoc);
+          setTries((n) => n + 1);
+        }}
+      />
+    )}
+    </>
   );
 });
 

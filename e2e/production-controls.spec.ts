@@ -4528,3 +4528,96 @@ test('Adjust reads a quiz board\'s smallest text and warns when a smaller size w
   await expect(floor).toHaveAttribute('data-tone', 'ok');
   expect(Math.abs((await px()) - 26)).toBeLessThanOrEqual(1);
 });
+
+// A GRAPHIC WHOSE SCRIPT NEVER ENDS (#5444). Its preview frames share this page's thread, so each
+// stops its loop itself (preview/guardLoops.ts; the arithmetic is scripts/guard-loops.test.mjs).
+test('a graphic whose script never ends leaves Home and the production page working, and says why', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/app#/home');
+  await awaitDurableReady(page);
+  const id = await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const show = createShowNamed('Evening News');
+    const add = (name: string, js: string) => {
+      const made = variantsFor('lower-third')[0].create({});
+      const { doc } = createGraphic({ ...made, js: made.js + js }, { name });
+      addGraphicToShow(show.id, doc!.template, { graphicId: doc!.id });
+    };
+    add('Endless Strap', '\n(function () { while (true) { document.body.offsetWidth; } })();\n');
+    add('Endless Play', '\nvar playOnce = play; window.play = function () { playOnce(); for (;;) document.body.offsetWidth; };\n');
+    add('Good Strap', '');
+    return show.id;
+  });
+  await settleDurableWrites(page);
+
+  await page.goto('/app#/home/graphics');
+  await page.reload();
+  await expect(page.getByTestId('graphic-thumb')).toHaveCount(3);
+  // A small picture is drawn settled, never played, so the one that loops when it plays is drawn there.
+  await expect(page.getByTestId('thumb-stopped')).toHaveCount(1, { timeout: 30_000 });
+
+  await page.goto(`/app#/production/${id}`);
+  const preview = page.getByTestId('production-preview');
+  const program = page.getByTestId('program-frame');
+  const cue = (name: string) => page.getByTestId('cue-list').getByText(name).first();
+  await cue('Endless Strap').click();
+  await expect(preview.getByTestId('preview-stopped')).toHaveText(/^Script stopped\. Outputs may stop on it\./, { timeout: 30_000 });
+  await expect(program.getByTestId('preview-stopped')).toContainText('Endless Strap');
+
+  // Nothing is held back: the cue is taken, updated and cleared as any other.
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('program-monitor').locator('.pd-what')).toContainText('Endless Strap');
+  await page.getByTestId('verb-update').click();
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('program-monitor').locator('.pd-what')).not.toContainText('Endless Strap');
+
+  // Try again draws it once more, and it is stopped once more.
+  const loads = await preview.locator('iframe').first().elementHandle();
+  await preview.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => loads!.evaluate((frame) => frame.isConnected)).toBe(false);
+  await expect(preview.getByTestId('preview-stopped')).toBeVisible({ timeout: 30_000 });
+
+  // One that loops when it plays is stopped where it plays.
+  await cue('Endless Play').click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.getByTestId('preview-stopped')).toContainText('Endless Strap, Endless Play', { timeout: 30_000 });
+
+  // Stopped by playing, it is still measured, which never plays it: its place on air and in an export
+  // comes from that. What a stopped frame drew is no measurement.
+  const boxes = await page.evaluate(async () => {
+    const { loadGraphics } = await __noacgImport('/src/model/library.ts');
+    const { measureCueBehind } = await __noacgImport('/src/components/home/measureCue.ts');
+    const measured = (name: string) => measureCueBehind(loadGraphics().find((g) => g.name === name)!.template, {});
+    return { strap: await measured('Endless Strap'), play: await measured('Endless Play') };
+  });
+  expect(boxes.strap).toBeNull();
+  expect(boxes.play).not.toBeNull();
+
+  // The good one on PREVIEW has no note, and PROGRAM names only what it stopped itself.
+  await cue('Good Strap').click();
+  await expect(preview.getByTestId('preview-stopped')).toHaveCount(0);
+  await expect(program.getByTestId('preview-stopped')).not.toContainText('Good Strap');
+});
+
+test('published, a graphic stopped on PROGRAM here no longer says where the outputs stand', async ({ page }) => {
+  await publishedPage(page, () => null, 'qz01');
+  const chip = page.getByTestId('machine-state-chip');
+  await page.getByTestId('verb-take').click();
+  const program = page.getByTestId('program-stage').locator('iframe');
+  const frame = (await (await program.elementHandle())!.contentFrame())!;
+  await expect(chip).toHaveText('Off');
+  await frame.evaluate(() => (window as unknown as { play: () => void }).play());
+  await expect(chip, 'PROGRAM is heard until then').toHaveText('Question');
+  const stopped = await frame.evaluate(() => {
+    const check = (window as unknown as { __noacgLoop: () => void }).__noacgLoop;
+    try { for (;;) check(); } catch (e) { return String(e); }
+  });
+  expect(stopped).toContain('ran too long');
+  await expect(page.getByTestId('program-frame').getByTestId('preview-stopped')).toBeVisible();
+  // The press that the first test here sees on the chip within a poll.
+  await frame.evaluate(() => (window as unknown as { noacgDispatch: (e: string, p: unknown) => void }).noacgDispatch('select', { f6: 'B' }));
+  await page.clock.runFor(3000);
+  await expect(chip).toHaveText('Question');
+});

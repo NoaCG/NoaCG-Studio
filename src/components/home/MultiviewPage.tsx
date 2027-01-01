@@ -319,7 +319,7 @@ export default function MultiviewPage({ id }: { id: string }) {
           onCardReady={restoreCard}
           // Each card's renderer says where its graphics stand, so a card scrolled back into view
           // snaps to that pose rather than replaying an entrance (AC-5), as on the playout page.
-          onState={(graphic, state) => notePose(graphic, state ?? null)}
+          onState={(graphic, state, _overflow, stopped) => { if (!stopped) notePose(graphic, state ?? null); }}
         />
       )}
     </Shell>

@@ -80,6 +80,7 @@ const ProgramStage = forwardRef<
       graphic: string,
       state: { groups?: Record<string, string> } | null,
       overflow: string[],
+      stopped: boolean,
     ) => void;
     /** A held list with a newer one waiting for the next Take — see PayloadStage.onWaits. */
     onWaits?: (graphic: string, waits: boolean) => void;
