@@ -1571,21 +1571,11 @@ const keepDraft = (id, text) => {
 /** How many changes the project had since Undo by key emptied the message, or null when it did not. With fewer now, some
  *  were undone later than the message. */
 let emptied = null;
-/** The undo or redo that runs. The next one waits for it: a redo by key looks first at what there is. */
-let moved = Promise.resolve();
-const move = (way) => {
-  const of = project;
-  moved = moved.then(() => (project === of ? act(way) : null));
-};
 /** Redo by key in a message that Undo emptied: what was undone last comes back first. */
-const redoHere = () => {
+const redoHere = async () => {
   const of = project;
-  moved = moved.then(async () => {
-    const now = emptied !== null && await creator.do('view').catch(() => null);
-    if (project !== of) return;
-    if (now && now.redo && now.steps.length < emptied) return act('redo');
-    if (document.activeElement === by('message')) document.execCommand('redo');
-  });
+  const how = await act('redo', emptied);
+  if (how?.none && project === of && document.activeElement === by('message')) document.execCommand('redo');
 };
 by('message').addEventListener('input', ({ inputType }) => {
   emptied = inputType === 'historyUndo' && !by('message').value ? view.steps.length : null;
@@ -1717,8 +1707,7 @@ by('write').addEventListener('mousedown', (event) => { if (event.target.closest(
 by('write').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
 by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!event.repeat) void send(); } });
 by('stop').addEventListener('click', () => act('stop'));
-by('undo').addEventListener('click', () => move('undo'));
-by('redo').addEventListener('click', () => move('redo'));
+for (const way of ['undo', 'redo']) by(way).addEventListener('click', () => void act(way));
 by('nobody').addEventListener('click', () => by('options').showModal());
 by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
@@ -1788,7 +1777,7 @@ window.addEventListener('keydown', (event) => {
   event.preventDefault();
   // The rows leave a number alone that somebody is in. It has to show what comes back.
   if (event.target.type === 'number') event.target.blur();
-  if (again && event.target.id === 'message' && emptied !== null) redoHere(); else move(again ? 'redo' : 'undo');
+  if (again && event.target.id === 'message' && emptied !== null) void redoHere(); else void act(again ? 'redo' : 'undo');
 });
 
 // Someone who installed an agent comes back to the window.

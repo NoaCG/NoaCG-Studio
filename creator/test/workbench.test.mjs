@@ -133,6 +133,23 @@ test('an edit that was undone before its check is checked when it comes back', a
   assert.deepEqual([undo, redo], ['Text: Anna', null]);
 });
 
+test('presses that come close together run in their order, and a redo that is asked only for fewer changes says when there is none', async () => {
+  await open();
+  const write = (text) => bench.setText({ graphic: 'strap', selector: '#f0', text });
+  await write('Anna');
+  await write('Ben');
+  const { steps: { length } } = await bench.view();
+  assert.equal((await bench.redo(length)).none, true, 'nothing was undone');
+  const [, first, , second] = await Promise.all([bench.undo(), bench.redo(length), bench.undo(), bench.redo(length - 1)]);
+  assert.deepEqual([first.none, second.none], [false, true], 'one that was undone before the message stays undone');
+  assert.ok(read('strap', 'index.html').includes('Anna'));
+  // A change that is made after two presses of Undo is not taken back by them.
+  await bench.redo();
+  await Promise.all([bench.undo(), bench.undo(), write('Cleo')]);
+  assert.ok(read('strap', 'index.html').includes('Cleo'));
+  assert.equal((await bench.view()).redo, null);
+});
+
 test('a change does not wait for the check of the changes before it, also when those came close together', async () => {
   let running = 0;
   await open({ checkAfter: 100, validate: (folder, signal) => new Promise((resolve) => {

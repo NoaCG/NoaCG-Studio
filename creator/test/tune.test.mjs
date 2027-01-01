@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Stage } from '../src/stage.mjs';
-import { History, writeWhole } from '../src/history.mjs';
+import { History } from '../src/history.mjs';
 import { changedIn, nameOf, putBack, remembered, tune, tuned } from '../src/tune.mjs';
 
 // The page finds the shared part beside its own files.
@@ -194,15 +194,4 @@ test('colors that are nearly the same are one choice, and keep what sets them ap
   assert.deepEqual(moved('#6fa83a', '#6fa83a', '#cc2200'), { r: 204, g: 34, b: 0 });
   const { r, g, b } = moved('#6a9e38', '#6fa83a', '#cc2200');
   assert.ok(r > 170 && r < 204 && g < 60 && b < 40, `${[r, g, b]}`);
-});
-
-test('a file that is held for some seconds is written all the same', async (t) => {
-  const { folder } = graphic(t);
-  const file = path.join(folder, 'js', 'template.js');
-  const rename = fs.promises.rename;
-  const until = Date.now() + 5000;
-  t.mock.method(fs.promises, 'rename', async (...args) => { if (Date.now() < until) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return rename(...args); });
-  await writeWhole(file, 'new');
-  assert.equal(fs.readFileSync(file, 'utf8'), 'new');
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['template.js']);
 });

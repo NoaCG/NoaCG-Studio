@@ -1545,12 +1545,25 @@ export class Workbench {
 
   /** @param {string} [at] only while this step is the newest one */
   undo(at) { return this.#move('undo', at); }
-  redo() { return this.#move('redo'); }
+  /** @param {number} [below] only while the project has fewer changes than this. Otherwise nothing happens, and it says `none`.
+   *  It is asked here, in its turn: what the window knows can be older than the presses that are on their way. */
+  async redo(below) {
+    if (below === undefined) return this.#move('redo');
+    if (this.#busy(this.#need())) return { none: true };
+    let none = false;
+    const how = await this.#move('redo', undefined, ({ steps }) => {
+      const now = steps.findIndex((step) => step.now);
+      none = now < 0 || now === steps.length - 1 || now + 1 >= below;
+      return !none;
+    });
+    return { ...how, none: none || how.busy === true };
+  }
 
-  #move(way, at) {
+  #move(way, at, may = () => true) {
     this.#stopCheck();
     return this.#next(async (open) => {
       const { history } = open;
+      if (!may(history)) return void (open.owed.size && this.#planCheck(open));
       if (at && history.steps.find((step) => step.now)?.at !== at) throw new Error('Something else was changed since. Undo takes back the newest change first.');
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);

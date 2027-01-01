@@ -250,12 +250,14 @@ async function wayBack(place, css) {
     const { left, top, width, height } = slider?.getBoundingClientRect() ?? {};
     return box && width > 0 && [left + width * 0.8, top + height / 2];
   })).jsonValue();
-  await window.mouse.dblclick(...await pressed());
-  await until(() => place.inputValue(), at);
-  await until(async () => (await view()).undo, 'Position: as it was made');
+  const press = await pressed();
   // The list stays where the person is in it when its rows are drawn anew.
   const down = () => window.evaluate(() => document.getElementById('rows').scrollTop);
   const was = await down();
+  await window.mouse.dblclick(...press);
+  await until(() => place.inputValue(), at);
+  await until(async () => (await view()).undo, 'Position: as it was made');
+  assert.equal(await down(), was);
   await window.click('#undo');
   await until(async () => (await view()).undo, before);
   await until(() => place.inputValue(), '444');
