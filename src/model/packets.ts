@@ -436,7 +436,7 @@ export function applyLookToTemplate(template: SpxTemplate, brand: ProjectBrand):
     // without the other would leave a graphic's clock in a typeface nobody measured, and a
     // number that changes width is the failure the token exists to prevent (model/fonts.ts).
     if (brand.customFont) {
-      css = css.replace(FONT_BLOCK_RE, customFontFaceCss(brand.customFont));
+      css = css.replace(FONT_BLOCK_RE, () => customFontFaceCss(brand.customFont!));
       setIf('font-heading', customFontStack(brand.customFont));
       setIf('font-numeric', numericFontStack(brand.customFont));
       css = ensureNumericFontFace(css, brand.customFont);
@@ -496,6 +496,6 @@ export function withBrandLogo(template: SpxTemplate, logo: AssetFile): SpxTempla
 function markTag(tag: string, path: string): string {
   const shown = tag.replace(/\s*style="display:\s*none"/, '');
   return /\bsrc="[^"]*"/.test(shown)
-    ? shown.replace(/\bsrc="[^"]*"/, `src="${path}"`)
-    : shown.replace(/<img/, `<img src="${path}"`);
+    ? shown.replace(/\bsrc="[^"]*"/, () => `src="${path}"`)
+    : shown.replace(/<img/, () => `<img src="${path}"`);
 }

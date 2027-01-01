@@ -190,7 +190,8 @@ export interface GraphicMeasurement {
  *
  * Both rectangles are clipped to every overflow-clipping ancestor and to the frame, since a Range's
  * rectangle is not clipped by `overflow: hidden` and every ticker is a window over a wider track.
- * The caller qualifies them (control/cueAdjust.ts `qualify`: two answers 250 ms apart agreeing).
+ * The caller qualifies them (control/cueAdjust.ts `qualify`: two answers 250 ms apart agreeing,
+ * in a measuring frame with one between them too).
  * Serialized like `reportGraphicBox`, so it refers to nothing outside itself.
  */
 export function measureGraphic(win: Window): GraphicMeasurement | null {

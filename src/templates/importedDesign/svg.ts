@@ -237,7 +237,7 @@ export function withLayoutLines(js: string, add: LayoutLine[], titleOf: (el: str
     const rows = /\n {2}rules: \[\n([\s\S]*?)\n {2}\]/.exec(body)?.[1];
     if (rows === undefined) return null;
     const rebuilt = /var NOACG_LAYOUT = \{[\s\S]*?\n\};/.exec(layoutTableJs(rows ? [rows] : [], said))![0];
-    return js.replace(table[0], rebuilt);
+    return js.replace(table[0], () => rebuilt);
   }
   const at = js.indexOf(SVG_FIT_JS);
   if (at === -1) return null;

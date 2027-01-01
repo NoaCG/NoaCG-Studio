@@ -1,6 +1,6 @@
 // covers: src/control/**
 // covers: src/components/fields/**
-// covers: src/components/playoutKeys.ts, src/components/{home,save}/**
+// covers: src/components/playoutKeys.ts, src/control/keyOwner.ts, src/components/{home,save}/**
 // focus
 
 import { test, expect } from '@playwright/test';

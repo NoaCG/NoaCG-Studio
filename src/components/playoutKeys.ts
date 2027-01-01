@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from '../control/spaceMode';
 import { loadPrefs, savePrefs } from '../model/prefs';
-import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
+import { keyOwner, reserved, updatesBox, type KeyOwner, type KeyPress, type VerbKeys } from '../control/keyOwner';
+import { cueShortcutBindings, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
 import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
 import { releasePlaces } from './home/strayPress';
@@ -99,6 +100,9 @@ export function typingInto(target: EventTarget | null): boolean {
   return el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
 }
 
+/** The find box's key. By character, whatever Shift: `/` is Shift+7 on a Finnish or German keyboard. */
+const FIND_KEY = '/';
+
 /** key -> verb. `arrowup`/`arrowdown` walk the rundown; SPACE is the take TOGGLE. A key added here is
  *  added to model/cueShortcuts.ts OPERATOR_KEYS, or this does not compile. */
 const VERB_BY_KEY: Record<Exclude<OperatorKey, typeof FIND_KEY>, PlayoutVerb> = {
@@ -148,13 +152,19 @@ function textSelected(): boolean {
 /** Verbs a held key fires once, not once per auto-repeat: each press means the opposite of the last. */
 const NO_REPEAT = new Set<PlayoutVerb>(['take', 'retake', 'update', 'next', 'out', 'trigger-cue', 'pause-toggle', 'hold']);
 
-/** The find box's key. Not in KEY_MAP: a cue shortcut saved on `/` before it was taken keeps
- *  firing, so it is matched only after the cue shortcuts. By character, whatever Shift: `/` is
- *  Shift+7 on a Finnish or German keyboard. */
-const FIND_KEY = '/';
+const VERB_KEYS: VerbKeys<PlayoutVerb> = {
+  plain: KEY_MAP,
+  ctrl: MOD_MAP,
+  find: { plain: FIND_KEY, ctrl: 'k' },
+  // Shift with Up or Down extends the selection; the cursor stays where it is.
+  shifted: { 'select-prev': 'extend-prev', 'select-next': 'extend-next' },
+  underMenu: new Set(['select-clear']),
+  moves: new Set(['select-prev', 'select-next']),
+  once: NO_REPEAT,
+};
 
 export function cueShortcutReserved(key: string): boolean {
-  return !normalizeCueShortcut(key) || !!KEY_MAP[key.replace('shift+', '')];
+  return reserved(key, VERB_KEYS);
 }
 
 /** The rundown's cue shortcuts, live: an assignment works the moment it is saved, here and on the
@@ -168,8 +178,20 @@ export function useCueShortcutSet(cues: readonly Pick<ShowCue, 'id' | 'hotkey'>[
  *  `data-holds-keys` (the legend chip's colour, #2302), so Delete and Ctrl+Z there never edit the
  *  rundown behind it. */
 const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
-/** Something open on the page has the keys: a menu, or a dialog. */
-export const keysHeld = (): boolean => !!document.querySelector(`[aria-modal="true"], ${HOLDS_KEYS}`);
+const dialogOpen = (): boolean => !!document.querySelector('[aria-modal="true"]');
+
+const pressOf = (e: KeyboardEvent): KeyPress => ({
+  code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, repeat: e.repeat, composing: e.isComposing,
+  altGraph: e.getModifierState('AltGraph'), numLock: e.getModifierState('NumLock'), handled: e.defaultPrevented,
+});
+
+/** Who hears this press on the playout view (control/keyOwner.ts). Every listener of the view asks it. */
+export function ownerOf(e: KeyboardEvent, shortcuts: Record<string, string>): KeyOwner<PlayoutVerb> {
+  const typing = typingInto(e.target);
+  // The page is looked through only for a press that nobody has yet.
+  if (e.defaultPrevented || e.isComposing || typing) return null;
+  return keyOwner(pressOf(e), { typing, dialog: dialogOpen(), menu: !!document.querySelector(HOLDS_KEYS), textSelected: (e.ctrlKey || e.metaKey) && textSelected(), stray: strayKey(e), cues: shortcuts }, VERB_KEYS);
+}
 
 /** The box seen at a pressed point inside an area closed to edits. The browser passes such a press on to
  *  what is behind the area, so the areas are open for the moment of the question. */
@@ -300,66 +322,34 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
   useLayoutEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph') || document.querySelector('[aria-modal="true"]')) return;
-      if (typingInto(e.target)) return;
-      if (strayKey(e)) return e.preventDefault();
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MOD_MAP[e.key.toLowerCase()]) {
-        if (textSelected()) return;
-        e.preventDefault();
-        if (!e.repeat) onKey(MOD_MAP[e.key.toLowerCase()], { repeat: false });
-        return;
-      }
-      // The operator's verb keys come first, unmodified; everything else may be a cue shortcut,
-      // matched by the key's position with its Ctrl, Alt and Shift (D13), or by the character for
-      // a shortcut saved before positions were (`v`, `shift+f`).
-      let verb = e.ctrlKey || e.metaKey || e.altKey ? undefined : KEY_MAP[e.key.toLowerCase()];
-      if (!verb) {
-        if (document.querySelector(HOLDS_KEYS)) return;
-        // Ctrl+K by the letter the layout prints, or by position where that is not a Latin letter.
-        const k = e.key.toLowerCase() === 'k' || (e.code === 'KeyK' && !/^[a-z]$/i.test(e.key));
-        const find = !e.altKey && (e.ctrlKey || e.metaKey ? k && !e.shiftKey : e.key === FIND_KEY);
-        const ids = e.metaKey ? [] : pressIdentities({ code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
-        const cue = ids.filter((id) => id.includes('@') || !cueShortcutReserved(id)).map((id) => shortcuts[id]).find(Boolean);
-        if (cue) { e.preventDefault(); if (!e.repeat) onKey('trigger-cue', { repeat: false, cue, at: e.timeStamp }); }
-        else if (find) { e.preventDefault(); if (!e.repeat) onKey('find', { repeat: false }); }
-        return;
-      }
-      // Shift with Up or Down extends the selection; the cursor stays where it is.
-      if (e.shiftKey && verb === 'select-prev') verb = 'extend-prev';
-      if (e.shiftKey && verb === 'select-next') verb = 'extend-next';
-      // Escape belongs to an open menu or dialog first: one that handled it has marked it so.
-      if (verb === 'select-clear' && (e.defaultPrevented || document.querySelector(`${HOLDS_KEYS}, [aria-modal="true"]`))) return;
+      const k = ownerOf(e, shortcuts);
+      if (!k || k.owner === 'edit' || k.owner === 'turn') return;
       e.preventDefault();
-      if (e.repeat && NO_REPEAT.has(verb)) return;
-      onKey(verb, { repeat: e.repeat, at: e.timeStamp });
+      if (k.owner === 'swallow' || !k.act) return;
+      if (k.owner === 'verb') onKey(k.verb, { repeat: e.repeat, at: e.timeStamp });
+      else if (k.owner === 'cue') onKey('trigger-cue', { repeat: false, cue: k.cue, at: e.timeStamp });
+      else onKey('find', { repeat: false });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onKey, enabled, shortcuts]);
 }
 
-/** The one verb of a box being typed in: Ctrl+Enter (Cmd on a Mac) is the Update press, where the box's
- *  surface asks for it (home/PictureEditor.tsx). It stands down as the verb keys above do. */
-export const updatesFromBox = (e: KeyboardEvent): boolean =>
-  e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat
-  && !e.defaultPrevented && !e.isComposing && !e.getModifierState('AltGraph') && !document.querySelector('[aria-modal="true"]');
+/** The Update press of a box being typed in (control/keyOwner.ts `updatesBox`). */
+export const updatesFromBox = (e: KeyboardEvent): boolean => updatesBox(pressOf(e), { dialog: dialogOpen() });
 
 export type RundownEditKey = 'delete' | 'undo' | 'redo';
 /** Local authoring keys, separate from live verbs and hardware/exported controllers. */
-export function useRundownEditKeys(onKey: (key: RundownEditKey) => boolean, enabled: boolean): void {
+export function useRundownEditKeys(onKey: (key: RundownEditKey) => boolean, enabled: boolean, shortcuts: Record<string, string> = {}): void {
   useEffect(() => {
     if (!enabled) return;
     const press = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.getModifierState('AltGraph') || typingInto(e.target) || document.querySelector(`[aria-modal="true"], ${HOLDS_KEYS}`)) return;
-      const key = e.key.toLowerCase(), modified = e.ctrlKey || e.metaKey;
-      const action: RundownEditKey | null = modified
-        ? key === 'z' ? e.shiftKey ? 'redo' : 'undo' : key === 'y' && e.ctrlKey && !e.shiftKey ? 'redo' : null
-        : key === 'delete' && !e.shiftKey ? 'delete' : null;
-      if (action && onKey(action)) e.preventDefault();
+      const k = ownerOf(e, shortcuts);
+      if (k?.owner === 'edit' && onKey(k.edit)) e.preventDefault();
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
-  }, [onKey, enabled]);
+  }, [onKey, enabled, shortcuts]);
 }
 
 /**

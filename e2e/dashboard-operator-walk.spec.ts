@@ -1,3 +1,4 @@
+// covers: src/control/keyOwner.ts
 // covers: src/components/home/{ProductionPage,PlayoutMonitors,CueRundown}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/control/{controlModel,hostedControl}.ts
@@ -1055,6 +1056,7 @@ test('an election night: a district chosen from a list changes nothing on air un
   await page.getByTestId('dashboard-arrange').click();
   await page.getByTestId('dashboard-add-buttons').first().click();
   await page.getByTestId('arrange-lists-part').click();
+  await expect(page.getByTestId('arrange-add-list'), 'it says what it fills before it is added').toContainText(/District,.*Turnout/);
   await page.getByTestId('arrange-add-list').click();
   await shot(page, 'list-1-arrange');
   await page.getByTestId('dashboard-arrange').click();
@@ -1073,6 +1075,15 @@ test('an election night: a district chosen from a list changes nothing on air un
   await expect(list).toContainText('Nothing chosen');
 
   // ── Off air: chosen by the keyboard, nothing is sent, and a Take right after it airs the new row ──
+  // A double click is one press. A later press closes the rows, also one without a pointer, and holds no keys.
+  await open.dblclick();
+  await expect(find).toBeFocused();
+  await page.waitForTimeout(600);
+  await expect(panel).toBeVisible();
+  await open.evaluate((el: HTMLElement) => el.click());
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByLabel('The box you were in closed')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
   await open.click();
   await expect(page.getByTestId('dashboard-list-row')).toHaveCount(200);
   await expect(panel).toContainText('2300 more');

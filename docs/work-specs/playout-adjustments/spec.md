@@ -334,7 +334,8 @@ SVG text fit does not follow it. It remains the right knob for a designer and ma
   band's text sits well inside its edges (lt63 keeps its words 120 and 128 px in while its
   background reaches both frame edges, `src/templates/lowerThirds/lt63.ts`). Both rectangles are
   **qualified** only when the document has a deterministic settled pose: the settle completed, no
-  timeline is still running, and two measurements 250 ms apart agree. A document whose motion has
+  timeline is still running, and two measurements 250 ms apart agree, in a measuring frame also
+  with one between them (#5246: words that swing stand in one place twice around a turn). A document whose motion has
   no finite end (a marquee, a loop, a staggered reveal that never parks) reports its painted
   extent (the clipping window's rectangle) and no information box; a document that answers
   nothing (a foreign package, a broken template) has no measurement. A design with no house entrance

@@ -111,7 +111,7 @@ ${bodyOf(one)}
 
 /** As the window draws it before anything is made: the page and the styles, with what the script would add. */
 const drawing = (one) => ({
-  body: one.id !== 'list' ? bodyOf(one) : bodyOf(one).replace('<div id="list-rows"></div>', `<div id="list-rows">${one.fields[1].value.split('\n').map((line) => line.split(' | ').map(escaped))
+  body: one.id !== 'list' ? bodyOf(one) : bodyOf(one).replace('<div id="list-rows"></div>', () => `<div id="list-rows">${one.fields[1].value.split('\n').map((line) => line.split(' | ').map(escaped))
     .map(([time, words]) => `<div class="list-row"><span class="list-time">${time}</span><span>${words}</span></div>`).join('')}</div>`),
   css: stylesOf(one),
 });

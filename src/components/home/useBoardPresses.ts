@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createButtonPresses, heardOn, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { createDockPresses, type DockMark } from '../../control/dockPress';
 import { HELD_EVENT } from './useAskHold';
+import { pressesFocused } from '../../control/keyOwner';
 import { createQuickPresses, type QuickPart, type QuickPresses } from '../../control/quickPress';
 
 /** A click this soon after a finger, the mouse or a key is that one's own, and has been judged. */
@@ -187,7 +188,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf,
       });
     },
     onKeyDown(e) {
-      if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!pressesFocused(e, true)) return;
       press(e, (button, cueId) => {
         // Its click would come at once, before the key is up.
         e.preventDefault();

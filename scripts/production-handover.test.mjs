@@ -444,10 +444,18 @@ test('a shortcut the dialog refuses, or typed data this build cannot read, is na
   assert.deepEqual(left, ['shortcut of “Open”', 'typed data of “Host”', 'typed data of “Close”']);
   assert.equal(store.parsePack(JSON.stringify(file)).error, null);
   const refusal = (extra) => store.parsePack(JSON.stringify({ ...file, cues: [{ ...file.cues[0], ...extra }] })).error;
-  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', '@Digit5:9', '@F2:V', '@Numpad5:Space', 'nonsense', 5]) {
+  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', '@Digit5:9', '@F2:V', '@F2:Dead', '@Numpad5:Dead', '@Numpad5:Space', '@NumpadAdd:r', '@NumpadAdd:/', '@NumpadDecimal:/', '@NumpadComma:R', '@NumpadEqual:0', 'nonsense', 5]) {
     assert.match(refusal({ hotkey: key }) ?? `${key} was taken`, /^The cue “Open”: /);
   }
-  for (const key of ['v', 'shift+f', '1', '@BracketLeft:Å', '@F2:F2', 'ctrl+shift+@KeyK:K']) assert.equal(refusal({ hotkey: key }), null, key);
+  for (const key of ['v', 'shift+f', '1', '@BracketLeft:Å', '@F2:F2', 'ctrl+shift+@KeyK:K', '@Equal:´', '@Equal:Equal', 'shift+@Period:Colon', '@NumpadAdd:Num+', '@NumpadDivide:Num/']) assert.equal(refusal({ hotkey: key }), null, key);
+  // What the dialog gave before issue #5340, under its older names, still opens and is still written.
+  const before = ['@Equal:Dead', 'shift+@BracketRight:Dead', '@NumpadAdd:+', '@NumpadSubtract:-', '@NumpadMultiply:*', '@NumpadDecimal:,', '@NumpadDecimal:.', '@NumpadDecimal:Delete', 'ctrl+@NumpadDivide:/', 'alt+@NumpadDivide:/', 'ctrl+@KeyR:R', 'ctrl+shift+@KeyR:R', 'ctrl+@PageUp:PageUp', 'ctrl+@PageDown:PageDown'];
+  for (const key of before) {
+    assert.equal(refusal({ hotkey: key }), null, key);
+    const named = [];
+    const again = await store.buildPack({ ...show, cues: [{ ...show.cues[0], hotkey: key }] }, (lines) => named.push(...lines));
+    assert.deepEqual([named, again.cues[0].hotkey], [[], key]);
+  }
   assert.match(refusal({ typed: { v: 1 } }), /“Open”: its typed data cannot be read/);
   assert.match(refusal({ typedArgs: { v: 2 } }), /“Open”: its typed data cannot be read/);
   // Typed values on a graphic that declares no data could never be taken.

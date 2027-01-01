@@ -9,8 +9,7 @@ import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, 
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
-import { pressIdentities } from '../../model/cueShortcuts';
-import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
+import { ownerOf, useCueShortcutSet } from '../playoutKeys';
 import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
@@ -85,6 +84,9 @@ export interface BoardHandle {
   /** A finger is down on a cue that goes to PREVIEW: TAKE and SPACE wait for it (preview-rules.md P8). */
   picking: () => boolean;
 }
+
+/** A second click this soon is the same press twice. */
+const DOUBLE_MS = 500;
 
 /**
  * PAGES OF BUTTONS in the place of the cue editor (docs/work-specs/dashboard-pages/board-rules.md): the
@@ -377,12 +379,10 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   keys.current = { turn, shortcuts, shown };
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.key !== 'PageUp' && e.key !== 'PageDown') return;
-      if (!keys.current.shown || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingInto(e.target) || keysHeld()) return;
-      const ids = pressIdentities({ code: e.code, key: e.key, ctrl: false, alt: false, shift: false });
-      if (ids.some((id) => keys.current.shortcuts[id])) return;
+      const k = keys.current.shown ? ownerOf(e, keys.current.shortcuts) : null;
+      if (k?.owner !== 'turn') return;
       e.preventDefault();
-      if (!e.repeat) keys.current.turn(e.key === 'PageUp' ? -1 : 1);
+      if (k.act) keys.current.turn(k.step);
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
@@ -479,10 +479,26 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   // Its button is gone, or the board was left: nothing stands open for it.
   const listGone = state.side === 'list' && !rowsOf;
   useEffect(() => { if (listGone) setSide(null); }, [listGone, setSide]);
-  const toggleList = (id: string) => {
+  /** When its rows were opened: the second click of a double one leaves them open. */
+  const listOpened = useRef(0);
+  const closeRows = () => {
+    // Its person closes it: its *Find* box did not vanish under their hands (components/playoutKeys.ts).
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.closest('.pd-side')) at.blur();
+    setOpenList(null);
+    setSide(null);
+  };
+  const toggleList = (id: string, at: number) => {
     const shut = state.side === 'list' && openList === id;
-    setOpenList(shut ? null : id);
-    setSide(shut ? null : 'list');
+    if (shut && at - listOpened.current < DOUBLE_MS) {
+      // The second click took the focus from *Find*, and what is typed next would be the show's keys.
+      if (!window.matchMedia('(pointer: coarse)').matches) document.querySelector<HTMLElement>('.pd-side .pd-side-find')?.focus();
+      return;
+    }
+    if (shut) { closeRows(); return; }
+    listOpened.current = at;
+    setOpenList(id);
+    setSide('list');
   };
   const listKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => (
     <ListKey
@@ -493,7 +509,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       color={b.color ?? null}
       marks={presses.quickMarks}
       open={rowsOf?.id === b.id}
-      onOpen={() => toggleList(b.id)}
+      onOpen={(at) => toggleList(b.id, at)}
       chosen={chosen?.kind === 'button' && chosen.id === b.id}
       onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
     />
@@ -643,7 +659,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           press={presses}
           onChoose={(rowId) => lists.choose(rowsOf, rowId)}
           onUndo={lists.undo(rowsOf)}
-          onClose={() => setSide(null)}
+          onClose={closeRows}
         />
       )}
       {state.side === 'arrange' && page && (
