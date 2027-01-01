@@ -1021,10 +1021,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  cue on purpose differs from that, and goes. `said`: only those whose press is not known to have landed. */
   const figuresUnsure = (graphic: string, cueId: string, data: Readonly<Record<string, string>>, said = false): string[] =>
     Object.keys(data).filter((key) =>
-      liveOut(graphic).some((out) => !(said && out.landed) && out.from[key] === data[key])
+      liveOut(graphic).some((out) => !(said && out.landed) && !settledSince(graphic, cueId, key, out.stamp) && out.from[key] === data[key])
       || doubtsOf(graphic, cueId, key).some((d) => d.from === data[key] && d.figure !== d.from));
   const liveOut = (graphic: string) => [...(pressesOut.get(graphic) ?? [])];
-  const doubtsOf = (graphic: string, cueId: string, key: string) => [...doubts].filter((d) => d.graphic === graphic && d.cueId === cueId && d.key === key);
+  const doubtsOf = (graphic: string, cueId: string, key: string) => [...doubts].filter((d) => d.graphic === graphic && d.cueId === cueId && d.key === key && !settledSince(graphic, cueId, key, d.stamp));
+  /** Whether a newer send of the figure landed, which may be before the older press ends without an answer. */
+  const settledSince = (graphic: string, cueId: string, key: string, stamp: number) => (knownFrom.get(figureAt(graphic, cueId, key)) ?? 0) > stamp;
   /** Per cue, what an Update would have sent with the figures it left alone, once it said so: the same one pressed again
    *  sends them. Another text, or a newer press without an answer, asks again. */
   const figuresLeft = new Map<string, { what: string; at: number }>();
