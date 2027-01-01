@@ -802,6 +802,7 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await settle();
   await score1.click();
   await expect(score1).toHaveAttribute('data-offer', 'out');
+  await page.getByTestId('verb-out-all').click();
   await expect(score1).toHaveAttribute('data-look', 'off');
 
   // A key that a cue of the show has for itself plays that cue and turns no page (case 22).
@@ -1240,6 +1241,8 @@ test('an election night: a district chosen from a list changes nothing on air un
   await cue('Turnout').click();
   await cue('District').click();
   await choose('District 2403');
+  // A button that has just turned back to Take takes nothing.
+  await page.waitForTimeout(800);
   await cue('District').click();
   await air('District', 'District 2403');
   await page.getByTestId('view-rundown').click();
@@ -1260,6 +1263,27 @@ test('an election night: a district chosen from a list changes nothing on air un
   await expect(asks).toContainText('Update anyway?');
   await page.getByTestId('mix-yes').click();
   await air('Turnout', 'Turnout in District 2405');
+  // It is about the cue it was pressed on: with another one open it is over, and nothing is sent.
+  await title('Turnout in District 2406');
+  await page.getByTestId('verb-update').click();
+  await expect(asks).toBeVisible();
+  sent = await log.count();
+  await page.getByTestId('select-cue').filter({ hasText: 'District' }).first().click();
+  await expect(asks).toHaveCount(0);
+  expect(await log.count()).toBe(sent);
+  // The cue's own key plays it again while it is up, and asks as a Take does.
+  const turnout = page.locator('.pd-cue').filter({ hasText: 'Turnout' }).first();
+  await turnout.getByTestId('cue-menu').click();
+  await page.getByTestId('cue-shortcut').click();
+  await page.keyboard.press('F9');
+  await expect(turnout.locator('.pd-cue-hotkey')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('F9');
+  await expect(asks).toContainText('Turnout has District 2406. Take anyway?');
+  expect(await log.count()).toBe(sent);
+  await page.getByTestId('mix-yes').click();
+  await air('Turnout', 'Turnout in District 2406');
+  await expect(asks).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

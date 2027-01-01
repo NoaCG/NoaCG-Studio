@@ -68,6 +68,15 @@ test('another graphic on air counts with what it was last sent', () => {
   assert.deepEqual(mix([up('topic', HARBOUR, null), cue('score', OLD)], 'score'), [], 'nobody knows what it shows');
 });
 
+test('what the press replaces is no longer on air after it', () => {
+  // Two cues of one graphic, or of two on one layer: the first still shows Old Town, and goes as the second comes.
+  const cues = [up('topic', HARBOUR, OLD), cue('score', HARBOUR)];
+  const ask = (now, replaced) => mixesOf([list], facts(now), () => undefined, ['score'], new Set(replaced)).map((m) => m.text);
+  assert.deepEqual(ask(cues, ['score', 'topic']), []);
+  assert.deepEqual(ask(cues, ['score']), ['Topic has Old Town on air, Score has Harbour.']);
+  assert.deepEqual(ask([up('topic', OLD, HARBOUR), cue('score', HARBOUR)], ['topic']), ['Topic has Old Town, Score has Harbour.'], 'its next Take would');
+});
+
 test('the next district is taken graphic by graphic where this page chose it', () => {
   const choice = (...ids) => ({ was: new Map(), aired: new Map(), wrote: new Map(ids.map((id) => [id, HARBOUR])) });
   const cues = [up('topic', HARBOUR, OLD), cue('score', HARBOUR)];

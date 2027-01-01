@@ -1180,9 +1180,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** The press that would leave two rows of one table on air, until it is answered (control/mixedRows.ts, #5387). */
   const [mixAsk, setMixAsk] = useState<SampleAsk | null>(null);
   const [mixAsks] = useState(createMixAsks);
-  /** As `sampleFirst`, and for an Update the same press once more. */
+  /** As `sampleFirst`, and for an Update the same press once more. `up`: its cue was on air. `editing`: it is the edited
+   *  cue's, so it ends when another one is. */
   const updateNow = useRef<(() => Promise<void>) | null>(null);
-  const mixHeld = useRef<{ first: string | null; again?: () => void }>({ first: null });
+  const mixHeld = useRef<{ first: string | null; up: boolean; editing?: boolean; again?: () => void }>({ first: null, up: false });
   /** The line of a cue that asks first (control/askFirst.ts), until it is answered. */
   const [firstAsk, setFirstAsk] = useState<FirstAsk | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production
@@ -6288,13 +6289,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   if (sampleAsk && !asksSample) setSampleAsk(null);
   const listButtons = () => (practised !== null ? [] : (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list'));
   /** The lists that would show two rows once these are sent, and nobody said yes to. */
-  const mixesIn = (cueIds: readonly string[]) => mixesOf(listButtons(), listFacts, (listId) => listChoices.get(listId), cueIds).filter((m) => mixAsks.unanswered(m.list, m.held));
+  const mixesIn = (cueIds: readonly string[]) => {
+    const sent = cues.flatMap((c) => (cueIds.includes(c.id) ? cueGraphicName(c) ?? [] : []));
+    const replaced = new Set(sent.flatMap((graphic) => [graphic, ...layerPeersOf(graphic)]));
+    return mixesOf(listButtons(), listFacts, (listId) => listChoices.get(listId), cueIds, replaced).filter((m) => mixAsks.unanswered(m.list, m.held));
+  };
   const mixNamed = (cueIds: readonly string[]) => mixesIn(cueIds).map((m) => ({ cueId: m.list, name: m.held }));
-  // Ends as the sample name's does. A Take's also once its cue is up, and an Update's once it is not.
+  // Ends as the sample name's does, and once its cue went on air or off, or an Update would send another cue.
   const mixOver = (ask: SampleAsk): boolean => {
     if (ask.kind === 'folder' || ask.kind === 'step') return !folders.some((f) => f.id === ask.id);
     const cue = cues.find((c) => c.id === ask.id);
-    return !cue || cueOnAirNow(cue) !== (ask.kind === 'retake' || ask.kind === 'update');
+    return !cue || cueOnAirNow(cue) !== mixHeld.current.up || (!!mixHeld.current.editing && editingCue?.id !== ask.id);
   };
   const asksMix = mixAsk && mixAsk.show === show.id && !removal && !(phone && phoneState.locked) && !mixOver(mixAsk) && sampleStands(mixAsk, mixNamed(mixAsk.cueIds)).length > 0 ? mixAsk : null;
   if (mixAsk && !asksMix) setMixAsk(null);
@@ -6344,13 +6349,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); setMixAsk(null); } };
   /** A press that would leave two rows of one table on air. */
-  const gateMix = (target: SampleTarget, at?: number, again?: () => void): 'go' | 'held' | 'yes' => {
+  const gateMix = (target: SampleTarget, at?: number, again?: () => void, editing?: boolean): 'go' | 'held' | 'yes' => {
     const asked = mixAsks.press(mixIo, target, at);
-    if (asked === 'held') mixHeld.current = { first: firstAsks.passed(), again };
+    const cue = cues.find((c) => c.id === target.id);
+    if (asked === 'held') mixHeld.current = { first: firstAsks.passed(), up: !!cue && cueOnAirNow(cue), editing, again };
     return asked;
   };
   const gateUpdate = (at?: number) =>
-    editingCue && editingIsLive ? gateMix({ kind: 'update', id: editingCue.id, cueIds: [editingCue.id] }, at, () => void updateNow.current?.()) : 'go';
+    editingCue && editingIsLive ? gateMix({ kind: 'update', id: editingCue.id, cueIds: [editingCue.id] }, at, () => void updateNow.current?.(), true) : 'go';
   /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then two rows of one table, then
    *  our own sample name. */
   const gateTake = (target: FirstTarget | null, at?: number, by?: FirstPress): 'go' | 'held' | 'yes' => {
@@ -7878,9 +7884,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   });
   const firstLine = asksFirstNow && <PressQuestion text={firstQuestion(asksFirstNow, firstNames(asksFirstNow, cueById), firstFolder ? folderName(firstFolder) : null)} yes={asksFirstNow.kind === 'test' ? 'Send' : 'Take'} onYes={() => answerFirst(asksFirstNow)} onNo={() => setFirstAsk(null)} testId="first" />;
   const sampleQuestion = asksSample && <SampleNameQuestion name={askStands[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
-  const mixNow = asksMix && mixesIn(asksMix.cueIds)[0];
+  // A yes is for every list it was asked about, so each is named.
+  const mixNow = asksMix && [...new Set(mixesIn(asksMix.cueIds).map((m) => m.text))].join(' ');
   const mixVerb = asksMix?.kind === 'update' ? 'Update anyway' : 'Take anyway';
-  const mixQuestion = mixNow && <DrawnQuestion text={`${mixNow.text} ${mixVerb}?`} yes={mixVerb} onDrawn={mixAsks.drew} onYes={answerMix} onNo={() => setMixAsk(null)} testId="mix" />;
+  const mixQuestion = mixNow && <DrawnQuestion text={`${mixNow} ${mixVerb}?`} yes={mixVerb} onDrawn={mixAsks.drew} onYes={answerMix} onNo={() => setMixAsk(null)} testId="mix" />;
   const pressAsks = mixQuestion || sampleQuestion || firstLine;
   const airAsks = airAsk
     ? <PressQuestion text={airQuestion(airAsk, airKnown.current)} yes="Send" onYes={airAsk.yes} onNo={() => setAirAsk(null)} testId="air" />

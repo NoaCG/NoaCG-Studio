@@ -1,5 +1,5 @@
 // A TAKE THAT WOULD PUT TWO ROWS OF ONE TABLE ON AIR ASKS ONCE (#5387; docs/work-specs/dashboard-pages/list-rules.md
-// L8). The topic can hold Harbour and the score Old Town, each of them right by itself. So a press is judged by
+// L10). The topic can hold Harbour and the score Old Town, each of them right by itself. So a press is judged by
 // what the cues of a list would show after it: two that each hold rows, and none in common, are a mix.
 //
 // It reads only the texts that tell rows apart. A figure is counted on air, so it is no sign of another row.
@@ -52,8 +52,9 @@ const chosenHere = (choice: Choice | undefined, told: readonly Told[]) =>
   });
 
 /** The lists that a press would leave with two rows. `cueIds`: the cues it sends, as they are now. A cue that is on air
- *  already and would show the same texts there makes no mix. */
-export function mixesOf(lists: readonly MixList[], facts: ListFacts, choiceOf: (listId: string) => Choice | undefined, cueIds: readonly string[]): Mix[] {
+ *  already and would show the same texts there makes no mix. `replaced`: the graphics that the press replaces, so what
+ *  they show now is no longer there. */
+export function mixesOf(lists: readonly MixList[], facts: ListFacts, choiceOf: (listId: string) => Choice | undefined, cueIds: readonly string[], replaced: ReadonlySet<string> = new Set()): Mix[] {
   const sends = new Set(cueIds);
   return lists.flatMap((list) => {
     if (!list.cues?.some((id) => sends.has(id))) return [];
@@ -61,7 +62,10 @@ export function mixesOf(lists: readonly MixList[], facts: ListFacts, choiceOf: (
     if (!read) return [];
     const { table, names, told } = read;
     const own = chosenHere(choiceOf(list.id), told);
-    const after = told.map((t) => ({ t, onAir: !t.sends && !own && t.airs !== null, rows: !t.sends && !own && t.airs !== null ? t.airs : t.holds }));
+    const after = told.map((t) => {
+      const stays = t.sends || own || replaced.has(t.cue.graphic) ? null : t.airs;
+      return { t, onAir: stays !== null, rows: stays ?? t.holds };
+    });
     const changes = ({ cue, texts }: Told) => !cue.live || !cue.aired || texts.some((key) => cell(cue.values, key) !== cell(cue.aired!, key));
     for (const [i, a] of after.entries()) for (const b of after.slice(i + 1)) {
       if (![a, b].some(({ t }) => t.sends && changes(t)) || !apart(a.rows, b.rows)) continue;
