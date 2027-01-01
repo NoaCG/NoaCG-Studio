@@ -158,6 +158,19 @@ async function looks() {
   await see('5d stopped');
   await window.click('#attention button:has-text("Leave it")');
   await until(() => window.isVisible('#attention'), false);
+  // Nor one that ended at a no. Its way on is another one.
+  await window.click('#another');
+  await window.click('#ask');
+  await say('A clock, and ask before');
+  await window.click('#attention button:has-text("Don’t allow")');
+  await window.waitForSelector('#attention:has-text("You said no, so"):has-text("Nothing was made yet.")');
+  assert.deepEqual(await window.locator('#attention button').allInnerTexts(), ['Go on without it', 'Leave it']);
+  await see('5e not allowed');
+  await window.click('#attention button:has-text("Go on without it")');
+  await window.waitForSelector('#talk .person:has-text("Go on without that.")');
+  await idle();
+  await until(() => window.isVisible('#attention'), false);
+  await window.click('#auto');
   await window.click('#strip button:has-text("Version 1")');
 }
 

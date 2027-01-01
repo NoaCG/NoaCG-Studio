@@ -297,7 +297,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.evaluate(async () => {
     const m = await __noacgImport('/src/model/shows.ts');
     const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-    m.importShowDataset(id, { header: ['Commentator 1', 'Short name 1', 'Score 1'], rows: [['Anna Row', 'ANN', '71'], ['Bea Row', 'BEA', '82'], ['Cleo Row', 'CLE', '93']] }, { name: 'Pairs' });
+    m.importShowDataset(id, { header: ['Commentator 1', 'Short name 1', 'Score 1'], rows: [['Anna Row', 'ANN', '71'], ['Bea Row', 'BEA', '82'], ['Cleo Row', 'CLE', '93'], ['Dora Row', 'DOR', '71']] }, { name: 'Pairs' });
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
   });
@@ -389,6 +389,30 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.waitForTimeout(1_000);
   await button(page, 'Score and clock').click();
   await looks(other, 'Score and clock', 'off');
+  // A row with the same figure as the one before, chosen while the other computer counts and saves first (#5372): the
+  // count was for the old row, so it goes, and the one who counted is told. Nothing on the board moves for it.
+  for (const p of [page, other, page]) await syncs(p);
+  const before = other.getByTestId('production-team-note');
+  if (await before.count()) await before.getByRole('button', { name: 'OK' }).click();
+  saves = false;
+  waiting.length = 0;
+  await score(other).getByTestId('dashboard-plus').click();
+  await expect(score(other).locator('b')).toHaveText('72');
+  await choose(page, 'Dora Row');
+  await page.keyboard.press('Escape');
+  await syncs(other);
+  const top = (await list(other).boundingBox())!.y;
+  saves = true;
+  waiting.forEach((go) => go());
+  await syncs(page);
+  await back(other, () => expect(list(other)).toContainText('Dora Row', { timeout: 4_000 }));
+  await expect(other.getByTestId('production-note')).toContainText('Dora Row was chosen on another computer. Your 72 for Score 1');
+  expect((await list(other).boundingBox())!.y, 'the line moves no button').toBe(top);
+  for (const p of [page, other]) {
+    await expect(score(p).locator('b')).toHaveText('71');
+    await expect(list(p), 'the row is whole').not.toContainText('Changed');
+    await expect(p.getByTestId('production-team-note')).toHaveCount(0);
+  }
 
   // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
   const setup = async (press: string) => {

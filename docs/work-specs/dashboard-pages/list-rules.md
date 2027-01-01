@@ -86,7 +86,16 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 ## L6. Two people
 
 - The choice is a cue edit: the other computer sees it when it sees any cue edit, and its button then shows the same row and what waits.
-- Both change one cue at the same moment, also one by a choice and one by a plus: the whole text of the earlier save stands, as with every cue edit. A point that this computer had already heard on air before the row was chosen is no such moment: the choice stands (#5305). Each cue is judged by itself. That can leave the cues with different rows; the button says so, and *Update all* asks.
+- **A chosen row stays whole** (`src/model/rowChoice.ts`, #5372). When two saves meet and one side chose another row, every field the row fills comes from that side, in every cue the choice changed or that looks the same in every row ("Reds", "0"), whoever saved first. A cue that only one side has, or that held the chosen row before, is left as it is. A count or text of the other side in those fields was made on the row that was replaced. The person who made it is told what is gone: in the notice of the merge, or in the status line where the other computer's save brought it. Nothing is written back to the table. A figure being typed in such a field ends the same way; a name, a note or another field goes on.
+- Nothing is saved for this: a choice is known by the cues going from one row of the table to another. *Undo* is one, the same row chosen again is none, and *Load row* is one for its cue.
+- The saved version stands for the whole row, and this side's choice goes back in every cue, when both chose different rows, when the choice is over a minute old or this page did not make it, when a cue of it can only be taken whole from the saved version, and when a save without an answer meets another person's version.
+- Where nobody chose a row, both changing one cue at the same moment goes as with every cue edit: the whole text of the earlier save stands. A point that this computer had already heard on air before an edit was made is no such moment: the edit stands (#5305).
+- **Limits.**
+  - A choice can't be told from counting where no cue of the list shows a text that tells the rows apart.
+  - Nor can another computer's choice with a name put right by hand on top before the save, in a single cue or where the other cues look the same in every row, and its first choice, over cues that held no clear row, with a count on top.
+  - Rows with equal texts are one row.
+  - A name put back to the table's, with just the table's figures beside it, looks like a choice.
+  - Another computer's choice in one list also takes the first count in a figure-only cue of a second list that shares a cue with it, where the figure was the chosen row's already (0 and 0).
 - Both press *Update all*: the same values twice. Nothing moves the second time.
 - If one updates while the other chooses, the one that updates sends what its page showed.
 
@@ -131,3 +140,5 @@ A list finds its rows by an index of the table that is made once for each versio
 | 21 | *Back* and *Reset* after a choice: the old row stays on air | Node |
 | 22 | The Live dock after a choice | Node |
 | 23 | No record of what a graphic was last sent: an action leaves the fields out | Node |
+| 24 | A choice on one computer and a count, a text or another choice on the other, saved in either order, with every figure at 0 too: one whole row in every cue | Node, configured |
+| 25 | The same in a save that is merged twice, with a typed draft, with a cue removed or taken by a message, and a choice over a minute old | Node |

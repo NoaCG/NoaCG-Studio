@@ -8,6 +8,7 @@ import ts from 'typescript';
 import * as cuePress from '../src/model/cuePress.ts';
 import * as history from '../src/model/rundownHistory.ts';
 import * as teamMerge from '../src/model/teamShowMerge.ts';
+import { rowChosen } from '../src/model/rowChoice.ts';
 import { rolldown } from 'rolldown';
 import * as pacing from '../src/backend/pacing.ts';
 import * as copySettle from '../src/model/copySettle.ts';
@@ -962,6 +963,38 @@ test('a refusal without the document reads what changed, merges and saves; the n
   assert.equal(sent.cues[0].label, 'C', "and this tab's newest text is on it");
   assert.equal(sent.name, 'Theirs', 'members the read left out come from the kept form');
   assert.equal(h.retained(), null);
+});
+
+test('a row chosen here beside a count saved there: whole, also after a save without an answer and a quick Undo (#5372)', async () => {
+  const field = (id, title, ftype = 'textfield') => ({ field: id, title, ftype, value: '' });
+  const graphics = [{ id: 'g', name: 'G', template: { fields: [field('f0', 'District'), field('f1', 'Points', 'number')] } }];
+  const datasets = [{ id: 'd', name: 'D', kind: 'generic', columns: [{ key: 'd', label: 'District' }, { key: 'p', label: 'Points' }], rows: ['Old Town', 'Harbour'].map((d, i) => ({ id: `r${i}`, values: { d, p: '0' } })) }];
+  const cues = (f0, f1) => [{ id: 'cue', sourceId: 'g', label: 'A', values: { f0, f1 } }];
+  const saved = { data: { saved: true, updated_at: 't9', updated_by: 'owner' }, error: null };
+  const run = async (script) => {
+    const h = harness(false, graphics, undefined, undefined, undefined, cues('Old Town', '0'), { datasets });
+    const theirs = { ...storedOf(h.local()), cues: cues('Old Town', '3'), updatedAt: '2027-01-01T12:00:01.000Z' };
+    h.disk.resolve(null);
+    rowChosen('show', [['cue', { f0: 'Harbour', f1: '0' }]], h.local().cues);
+    h.change('2027-01-01T12:00:00.000Z', { cues: cues('Harbour', '0') });
+    await script(h, [refusal('t1'), changes('t1', everyMember(theirs)), saved]);
+    return plain(h.requests.at(-1).p_doc.cues[0].values);
+  };
+  assert.deepEqual(await run(async (h, answers) => { h.answers.push(...answers); await h.controller.pushForTest('show'); }), { f0: 'Harbour', f1: '0' });
+  assert.deepEqual(await run(async (h, answers) => {
+    h.answers.push({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+    await h.controller.pushForTest('show');
+    h.answers.push(...answers);
+    await h.controller.pushForTest('show');
+  }), { f0: 'Old Town', f1: '3' }, 'the other person may have answered our choice');
+  assert.deepEqual(await run(async (h, [refused, ...rest]) => {
+    const push = h.controller.pushForTest('show');
+    await new Promise((resolve) => setImmediate(resolve));
+    h.change('2027-01-01T12:00:02.000Z', { cues: cues('Old Town', '0') });
+    h.answers.push(...rest);
+    h.request.resolve(refused);
+    await push;
+  }), { f0: 'Old Town', f1: '3' }, 'the count is back with its row');
 });
 
 test('a kept form that will not take the answer is read again whole (#2615)', async () => {

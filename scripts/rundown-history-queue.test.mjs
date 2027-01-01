@@ -9,6 +9,7 @@ import ts from 'typescript';
 import * as history from '../src/model/rundownHistory.ts';
 import * as cuePress from '../src/model/cuePress.ts';
 import * as heldRecords from '../src/model/heldRecords.ts';
+import * as rowChoice from '../src/model/rowChoice.ts';
 import * as draftSaveOrderModule from '../src/model/draftSaveOrder.ts';
 
 const source = readFileSync(new URL('../src/components/home/useRundownHistory.ts', import.meta.url), 'utf8');
@@ -17,9 +18,9 @@ const { outputText } = ts.transpileModule(source, { compilerOptions: { module: t
 const deferred = () => Promise.withResolvers();
 const tick = () => new Promise(done => setTimeout(done, 0));
 
-function harness() {
+function harness(extra = {}, carried = undefined) {
   let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
-    cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
+    cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }], ...extra }];
   const recovery = deferred();
   const timers = [], holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
   /** Store reads: `count` every one, `whole` those of the whole store (`loadShows`), which parse every
@@ -70,6 +71,7 @@ function harness() {
     '../../model/rundownHistory': { ...history, rundownSlice: show => { reads.slices += 1; return history.rundownSlice(show); } },
     '../../model/cuePress': cuePress,
     '../../model/heldRecords': heldRecords,
+    '../../model/rowChoice': rowChoice,
     '../../model/draftSaveOrder': draftSaveOrderModule,
   };
   const module = { exports: {} }, events = {};
@@ -79,7 +81,7 @@ function harness() {
     window: { addEventListener: (type, run) => { events[type] = run; }, removeEventListener() {} },
   });
   const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true),
-    (from, to) => rebases.push([from.id, from.values.name, to.values.name]), undefined, undefined, (press, from, to) => pressedInto.push([from.values, to.values]));
+    (from, to) => rebases.push([from.id, from.values.name, to.values.name]), undefined, carried, (press, from, to) => pressedInto.push([from.values, to.values]));
   const cue = id => shows[0].cues.find(c => c.id === id);
   /** The checked writer `updateShowCueChecked` stands for: refuses a cue whose text moved. */
   const setName = (id, name) => expected => {
@@ -106,6 +108,10 @@ function harness() {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, score } } : c) }]);
     return shows;
   });
+  const setValues = (id, values) => () => {
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, ...values } } : c) }]);
+    return { shows, error: null };
+  };
   /** A checked save that keeps the cue's other values, as the page's does. */
   const setLabel = (id, label) => () => {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label } : c) }]);
@@ -115,7 +121,7 @@ function harness() {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label, values: { ...c.values, score } } : c) }]);
     return { shows, error: null };
   };
-  return { hook, cue, goal, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
+  return { hook, cue, goal, setValues, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
     pause: () => events['noacg-account-authoring'](), dataChanged: () => events['spx-data-changed'](), reads, notes, cancelled, rebases, recovery,
     remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
     elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
@@ -677,4 +683,62 @@ test('a row chosen for two cues is one press: no step, and an older step undoes 
   assert.equal(await h.hook.restore('undo'), true);
   assert.deepEqual([h.cue('b').label, h.cue('b').values.score, h.cue('a').values.score], ['B', '40', '40']);
   assert.equal(await h.hook.restore('undo'), false, 'the row is no step');
+});
+
+test('typing goes with a row that somebody else chose, also where the cue looks the same; a note goes on (#5372)', async () => {
+  const field = (id, title, ftype = 'textfield') => ({ field: id, title, ftype, value: '' });
+  const rows = ['Old Town', 'Harbour'].map((district, i) => ({ id: `r${i}`, values: { d: district, n: 'Reds', p: '0' } }));
+  const cue = (id, sourceId, values) => ({ id, sourceId, label: id, values });
+  const extra = {
+    graphics: [{ id: 't', name: 'T', template: { fields: [field('f0', 'District')] } }, { id: 's', name: 'S', template: { fields: [field('f1', 'Name'), field('f2', 'Points', 'number'), field('f3', 'Place')] } }],
+    datasets: [{ id: 'd', name: 'D', kind: 'generic', columns: [{ key: 'd', label: 'District' }, { key: 'n', label: 'Name' }, { key: 'p', label: 'Points' }], rows }],
+    dashboardPages: [{ id: 'p', name: '', groups: [{ id: 'g', name: '', size: 'm', buttons: [{ id: 'l', kind: 'list', target: 'd', cues: ['topic', 'score'] }] }] }],
+    cues: [cue('topic', 't', { f0: 'Old Town' }), cue('score', 's', { f1: 'Reds', f2: '0', f3: 'Top' })],
+  };
+  const choose = show => { show.cues[0].values.f0 = 'Harbour'; return show; };
+  for (const [typed, goesOn] of [[{ f2: '3' }, false], [{ f3: 'Bottom' }, true], [{}, true]]) {
+    for (const before of ['the save', 'the next look']) {
+      let mine;
+      const h = harness(extra, (_id, from, to, oneText, rowFields) => !!history.carriedCueText(from, { ...mine, note: 'n' }, to, oneText, rowFields));
+      mine = { label: 'score', note: null, values: { ...h.cue('score').values, ...typed } };
+      h.hook.beginGroup('score:x', h.cue('score'));
+      await h.hook.settle();
+      h.elsewhere(choose);
+      if (before === 'the next look') h.dataChanged();
+      const saved = await h.hook.writeDraft('score', () => h.setScore('score', 'typed')());
+      assert.equal(h.cue('score').values.score, goesOn ? 'typed' : undefined, `${JSON.stringify(typed)}, chosen before ${before}`);
+      assert.equal(h.cancelled.length > 0, !goesOn);
+      if (!goesOn) { assert.equal(saved, false); assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'and it is said'); }
+    }
+  }
+  // A row chosen on this page is its own.
+  const h = harness(extra, () => false);
+  h.hook.beginGroup('score:x', h.cue('score'));
+  await h.hook.settle();
+  h.hook.cuePress([{ cueId: 'topic', values: { f0: 'Harbour' } }], () => h.elsewhere(choose), true);
+  h.dataChanged();
+  assert.equal(h.cancelled.length, 0);
+  // Nor is one that is being saved while somebody changes something else; a choice of theirs meanwhile is.
+  for (const theirs of ['a note', 'a choice']) {
+    const load = harness(extra, () => false), stall = deferred();
+    const put = (id, values) => () => { load.elsewhere(show => { Object.assign(show.cues.find(c => c.id === id).values, values); return show; }); };
+    load.holds.push(stall.promise);
+    const loading = load.hook.write(() => load.setScore('score', 'x')() && (put('topic', { f0: 'Harbour' })(), { shows: load.shows(), error: null }), 'Load row');
+    await tick();
+    load.hook.beginGroup('score:x', load.cue('score'));
+    const typed = load.hook.writeDraft('score', () => load.setScore('score', '5')());
+    if (theirs === 'a note') load.elsewhere(show => { show.cues[0].note = 'theirs'; return show; });
+    else put('topic', { f0: 'Old Town' })();
+    stall.resolve();
+    await Promise.all([loading, typed]);
+    await load.hook.settle();
+    assert.equal(load.cue('score').values.score, theirs === 'a note' ? '5' : 'x', theirs);
+  }
+  // A hidden page saves a row loaded here at once; typing goes on over it.
+  const hidden = harness(extra, () => false);
+  hidden.hook.beginGroup('topic:f0', hidden.cue('topic'));
+  await hidden.hook.settle();
+  await hidden.hook.retainDraft('topic', hidden.setValues('topic', { f0: 'Harbour' }));
+  assert.equal(await hidden.hook.writeDraft('topic', hidden.setValues('topic', { f0: 'Harbour 1' })), true);
+  assert.deepEqual([hidden.cue('topic').values.f0, hidden.cancelled.length], ['Harbour 1', 0]);
 });
