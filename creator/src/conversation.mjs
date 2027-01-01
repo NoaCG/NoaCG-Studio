@@ -10,10 +10,10 @@ import { FORMATS, isForeign, strangerOf } from './elsewhere.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
 import { HOUSE, houseNote, rulesChanged } from './house.mjs';
-import { folderOf, Looks, placeOf, SHOWS } from './looks.mjs';
-import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } from './pictures.mjs';
+import { folderOf, Looks, placeOf, SHOWS, within } from './looks.mjs';
+import { formsOf, madeAt, madePicture, namedFiles, openedPicture, savedPicture, takenPicture } from './pictures.mjs';
 import { FOLDER, RULES } from './material.mjs';
-import { commandOf, noacgCall } from './policy.mjs';
+import { commandOf, noacgCall, pathsOf } from './policy.mjs';
 import { changes, changeWords, missing, readRundown, RUNDOWN, seen, strip } from './show.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
@@ -179,6 +179,9 @@ export class Conversation {
   auto = false;
   /** What the agent does now, in a few words, or null. */
   doing = null;
+  /** What that is about, as far as it is known: `{ graphic }`, by its folder and null when it is one of several, or
+   *  `{ file }`, a picture of the person's. */
+  about = null;
   entries = [];
   #heard = 0;
   /** Since when this agent works, without the time in which it waited for the person, or null. */
@@ -1227,10 +1230,12 @@ export class Conversation {
     } else if (event.type === 'installs') {
       if (this.doing) return;
       this.doing = 'Installs its own parts first, which can take some minutes';
+      this.about = null;
       this.onChange();
     } else if (event.type === 'begins') {
       this.#looks.began(event.call);
       this.doing = doing(event.call);
+      this.about = this.#aboutNow(event.call);
       this.onChange();
     } else if (event.type === 'tool') {
       this.#speaking = null;
@@ -1373,5 +1378,24 @@ export class Conversation {
   }
 
   #graphics() { return this.known().names; }
+
+  /** What a call that begins is about, for the person. Only words: whatever is wrong with its names stops nothing. */
+  #aboutNow(call) {
+    try {
+      const at = (file) => folderOf(this.project, file);
+      const picture = openedPicture(call);
+      if (picture && within(at(FOLDER), at(picture))) {
+        // A drawing that was brought can be a folder with its parts.
+        const parts = path.relative(at(FOLDER), at(picture)).split(path.sep).length;
+        return { file: picture.split(/[\\/]/).at(-parts) };
+      }
+      const changed = ['edit', 'delete', 'move'].includes(call.kind) && pathsOf(call)[0];
+      const place = changed ? at(changed) : this.#looks.shows(call, this.#session?.pictures ?? null, [...this.#files.keys()]);
+      if (!place) return place === null ? { graphic: null } : null;
+      const graphic = this.#graphics().filter((name) => within(at(name), place)).sort((a, b) => b.length - a.length)[0];
+      return graphic ? { graphic } : null;
+    } catch { return null; }
+  }
+
   #touched() { return touched(this.project, this.known()); }
 }

@@ -19,7 +19,7 @@ const PICTURE_OUT = /^--(out|screenshots)$/;
 export const placeOf = (project, file) => { const at = placeFrom(project, file) ?? path.resolve(project, file); return process.platform === 'win32' ? at.toLowerCase() : at; };
 /** The same for a folder that a tool is given. */
 export const folderOf = (project, file) => { const all = formsOf(file).map((form) => placeOf(project, form)); return all.find((one) => fs.existsSync(one)) ?? all[0]; };
-const within = (folder, file) => file === folder || file.startsWith(folder + path.sep);
+export const within = (folder, file) => file === folder || file.startsWith(folder + path.sep);
 const nameOf = (file) => file.split(/[\\/]/).at(-1).toLowerCase();
 
 /** A picture from a browser of the agent's own. It can be of this graphic or of any page. */
@@ -159,6 +159,14 @@ export class Looks {
       if (n && n === best) of.add(graphic);
     }
     return of.size > 1 ? null : [...of][0];
+  }
+
+  /** The place of the graphic that a call shows, as it begins. Null and undefined mean what they mean in `#opened`.
+   *  @param {string|null} own where the agent's program keeps its pictures @param {string[]} assets the files of the project */
+  shows(call, own, assets) {
+    const args = call.args ?? noacgCall(call);
+    if (!args) return this.#opened(call.raw ?? call, own, assets);
+    return SHOWS.has(args.command) && typeof args.path === 'string' ? folderOf(this.project, args.path) : undefined;
   }
 
   /** Whether it looked at one graphic. @param {string[]} graphics all of them, by their folders in the project
