@@ -360,6 +360,8 @@ test('a button on air follows both computers and the output, waits for the log a
   // A row chosen over a point heard from the other computer, whose save comes only then: the merge keeps the row,
   // and the Take right after it airs the row (#5305). This computer's own reads and saves wait meanwhile.
   for (const p of [page, other, page]) await syncs(p);
+  const replaced = page.getByTestId('production-team-note');
+  if (await replaced.count()) await replaced.getByRole('button', { name: 'OK' }).click();
   const waiting: (() => void)[] = [];
   let saves = false;
   await page.route(/\/rest\/v1\/(rpc\/)?documents/, async (route) => {
@@ -378,6 +380,8 @@ test('a button on air follows both computers and the output, waits for the log a
   waiting.forEach((go) => go());
   await syncs(page);
   await expect(list(page)).toContainText('Anna Row');
+  await expect(replaced, 'nothing of this computer was replaced').toHaveCount(0);
+  await page.waitForTimeout(1_000);
   await button(page, 'Score and clock').click();
   await looks(other, 'Score and clock', 'air');
   await says('ANN');
