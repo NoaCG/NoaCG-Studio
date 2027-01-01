@@ -66,9 +66,11 @@ export function rowsForSide(rows: CueDataRow[], side: string): CueDataRow[] {
   return rows.some((r) => r.side !== null) ? rows.filter((r) => r.side === side) : rows;
 }
 
-/** The row after `lastId` within the same side, so ↷ Next walks a question bank in order. */
+/** The row after `lastId` within the same side, so ↷ Next walks a question bank in order. None once that row is gone
+ *  (#5421): starting over would bring the first question again. */
 export function nextRow(rows: CueDataRow[], side: string, lastId: string | null): CueDataRow | null {
   const list = rowsForSide(rows, side);
+  if (lastId !== null && !rows.some((r) => r.id === lastId)) return null;
   const at = list.findIndex((r) => r.id === lastId);
   return list[at + 1] ?? null;
 }

@@ -69,10 +69,11 @@ export default function DashboardList({ button, state, rows, live, marks, press,
       <div ref={list} className="pd-side-list pd-list-rows">
         {shown.rows.map((row) => {
           const up = state.air.has(row.id);
+          const instead = state.air.get(row.id);
           return (
             <button key={row.id} type="button" className={up && live ? 'is-air' : undefined} aria-pressed={state.chosen.rows.has(row.id)} onClick={(e) => { onChoose(row.id); if (e.detail) e.currentTarget.blur(); }} data-testid="dashboard-list-row">
               <span><bdi>{row.name}</bdi>{row.more && <small>{row.more}</small>}</span>
-              {up && <em>{live ? 'On air' : 'Up'}</em>}
+              {up && <em title={instead}>{live ? 'On air' : 'Up'}{instead && `: ${instead}`}</em>}
             </button>
           );
         })}

@@ -22,7 +22,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - What you type below a picture stays with the project, also after you close it. A file for OGraf or CasparCG starts with these words. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
 - Choose how far a new graphic may go, under Style beside the message: Normal, Extra, or Over the top for look and movement that go far on purpose. What you write yourself counts more.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
-- While an agent works, a line above the message says for how long, and which graphic it changed last.
+- While an agent works, a line above the message says what it does and for which graphic, for how long, and what it changed last. Agents check their own work in pictures of it, and that is told too.
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like. Every version is a graphic of its own. When one was not made, its place says why, with “Try again”.
 - The picture stays large in a small window: on a laptop its fields stand beside it, and the arrows above it show the picture alone. Esc goes back.

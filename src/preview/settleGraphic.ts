@@ -177,6 +177,8 @@ export interface GraphicMeasurement {
   info: { x: number; y: number; w: number; h: number } | null;
   paint: { x: number; y: number; w: number; h: number } | null;
   minText: number | null;
+  /** Present when all it paints is pictures fitted into the frame, each counted as far as it paints. */
+  pictures?: true;
 }
 
 /**
@@ -187,6 +189,10 @@ export interface GraphicMeasurement {
  * - `info`: the union of the document's information, its text ranges and its pictures;
  * - `paint`: the union of everything it paints, decoration included (a band, a scrim);
  * - `minText`: the smallest text it draws, in px as it appears (its transforms included).
+ *
+ * A picture fitted whole into a box as wide as the frame (`object-fit: contain`) counts as far as it
+ * paints, so a logo in a full-frame picture graphic has its own size and not the frame's (#5423).
+ * While such a picture loads there is no box yet, and the caller asks again.
  *
  * Both rectangles are clipped to every overflow-clipping ancestor and to the frame, since a Range's
  * rectangle is not clipped by `overflow: hidden` and every ticker is a window over a wider track.
@@ -226,6 +232,42 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
       const check = (el as Element & { checkVisibility?: (o: object) => boolean }).checkVisibility;
       return check ? check.call(el, { opacityProperty: true, visibilityProperty: true }) : win.getComputedStyle(el).visibility !== 'hidden';
     };
+    // What a picture paints of its box: null while it loads, and the box itself wherever that is what
+    // it paints or what it paints cannot be told. Chromium says 300 x 150 for an SVG with no size and no
+    // viewBox, and lets it paint the whole box; one drawn at that very size says so in its own markup.
+    let fitted = 0;
+    let others = 0;
+    const noShape = (src: string): boolean => {
+      const data = /^data:image\/svg\+xml[^,]*;base64,(.*)/i.exec(src);
+      let root = '';
+      try {
+        // Enough of it to hold the first tag, and whole groups of four, as base64 is read.
+        root = (data && (/<svg\b(?:"[^"]*"|'[^']*'|[^>"'])*>/.exec(win.atob(data[1].slice(0, 65536))) || [])[0]) || '';
+      } catch { /* it cannot be told */ }
+      const boxed = /\sviewBox\s*=\s*["']\s*(-?[\d.]+[\s,]+){3}[\d.]+\s*["']/.test(root) && !/\spreserveAspectRatio\s*=\s*["']\s*none/.test(root);
+      return !boxed && !(/\swidth\s*=\s*["']\s*[\d.]+[a-z]*\s*["']/.test(root) && /\sheight\s*=\s*["']\s*[\d.]+[a-z]*\s*["']/.test(root));
+    };
+    const painted = (el: Element, cs: CSSStyleDeclaration, box: R): R | null => {
+      const img = el as HTMLImageElement;
+      if (el.tagName !== 'IMG' || cs.objectFit !== 'contain' || box.l > 1 || box.r < W - 1) return box;
+      if (!img.complete && img.getAttribute('src')) return null;
+      const bw = box.r - box.l;
+      const bh = box.b - box.t;
+      const own = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft, cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth];
+      const plain = own.every((v) => parseFloat(v) === 0) && cs.backgroundImage === 'none' && cs.boxShadow === 'none' && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor);
+      const upright = Math.abs(bw - img.offsetWidth) <= 1 && Math.abs(bh - img.offsetHeight) <= 1;
+      const at = /^(-?[\d.]+)(%|px) (-?[\d.]+)(%|px)$/.exec(cs.objectPosition);
+      const sizeless = img.naturalWidth === 300 && img.naturalHeight === 150 && /^data:image\/svg|\.svg([?#]|$)/i.test(img.currentSrc) && noShape(img.currentSrc);
+      if (!img.naturalWidth || !img.naturalHeight || sizeless || !plain || !upright || !at) return box;
+      const fit = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
+      const w = img.naturalWidth * fit;
+      const h = img.naturalHeight * fit;
+      const l = box.l + (at[2] === '%' ? ((bw - w) * parseFloat(at[1])) / 100 : parseFloat(at[1]));
+      const t = box.t + (at[4] === '%' ? ((bh - h) * parseFloat(at[3])) / 100 : parseFloat(at[3]));
+      fitted++;
+      return cut(box, { l, t, r: l + w, b: t + h }) || box;
+    };
+    let loading = false;
     let info: R | null = null;
     let paint: R | null = null;
     let minText = 0;
@@ -247,6 +289,7 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
         info = join(info, c);
         paint = join(paint, c);
         any = true;
+        others++;
       }
       if (any) {
         const box = parent.getBoundingClientRect();
@@ -277,6 +320,7 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
         const shape = shapeWindow && cut(shapeWindow, of(el.getBoundingClientRect()));
         if (!shape) continue;
         paint = join(paint, shape);
+        others++;
         if (name === 'image') info = join(info, shape);
         continue;
       }
@@ -290,24 +334,32 @@ export function measureGraphic(win: Window): GraphicMeasurement | null {
         parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) > 0;
       if (!paints) continue;
       const window_ = clipOf(el.parentElement);
-      const c = window_ && cut(window_, of(el.getBoundingClientRect()));
+      const before = fitted;
+      const box = painted(el, cs, of(el.getBoundingClientRect()));
+      if (!box) loading = true;
+      const c = window_ && box && cut(window_, box);
       if (!c) continue;
       paint = join(paint, c);
+      if (fitted === before) others++;
       if (picture) info = join(info, c);
     }
     const rect = (r: R | null) => (r ? { x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t } : null);
     const root = doc.body.querySelector('div');
     const old = root ? root.getBoundingClientRect() : null;
-    return {
+    const measured: GraphicMeasurement = {
       type: 'spx-preview-box',
       x: old ? old.left : 0,
       y: old ? old.top : 0,
       w: old ? old.width : 0,
       h: old ? old.height : 0,
-      info: rect(info),
-      paint: rect(paint),
+      info: loading ? null : rect(info),
+      paint: loading ? null : rect(paint),
       minText: minText > 0 ? Math.round(minText * 10) / 10 : null,
     };
+    // Set here and not spread in: the build turns a spread into a call to a helper of its own, which the
+    // graphic's document does not have, and every measurement then answers null.
+    if (!loading && fitted > 0 && others === 0) measured.pictures = true;
+    return measured;
   } catch {
     /* best-effort: a broken template answers nothing, and has no measurement */
     return null;

@@ -39,6 +39,9 @@ export interface Measurement {
   paint: Rect | null;
   /** The smallest rendered text, in px, or null when it draws none. */
   minText: number | null;
+  /** All it paints is pictures fitted whole into the frame (`object-fit: contain`): an uploaded logo
+   *  or photo, no words and nothing behind it. */
+  pictures?: true;
 }
 
 /** The frame transform that travels. */
@@ -215,10 +218,13 @@ export function presetOffset(place: Zone9, box: Rect, stage: Size): { dx: number
   return { dx: to.x - from.x, dy: to.y - from.y };
 }
 
-/** A painted extent that touches both horizontal edges of its frame within 1 px: a band. */
+/** A painted extent that touches both horizontal edges of its frame within 1 px: a band. A picture
+ *  alone is one only where it fills the whole frame: a wide logo is as wide as the frame because it
+ *  was fitted into it, and has no edges to keep there (issue #5423). */
 export function spansFrame(m: Measurement | null, frame: Size): boolean {
   const p = m?.paint;
-  return !!p && p.x <= 1 && p.x + p.w >= frame.width - 1;
+  if (!p || p.x > 1 || p.x + p.w < frame.width - 1) return false;
+  return !m.pictures || (p.y <= 1 && p.y + p.h >= frame.height - 1);
 }
 
 /** Why a part of the block cannot act, or null when everything can. */
@@ -692,6 +698,7 @@ export function qualify(a: Measurement, b: Measurement): Measurement {
     info: near(a.info, b.info) ? b.info : null,
     paint: near(a.paint, b.paint) ? b.paint : null,
     minText: a.minText !== null && b.minText !== null && Math.abs(a.minText - b.minText) <= 1 ? b.minText : null,
+    ...(a.pictures && b.pictures ? { pictures: true as const } : {}),
   };
 }
 
@@ -721,7 +728,7 @@ export function readMeasurement(raw: unknown): Measurement | null {
       : null;
   };
   if (!('info' in r) && !('paint' in r)) return null;
-  return { info: rect(r.info), paint: rect(r.paint), minText: typeof r.minText === 'number' && r.minText > 0 ? r.minText : null };
+  return { info: rect(r.info), paint: rect(r.paint), minText: typeof r.minText === 'number' && r.minText > 0 ? r.minText : null, ...(r.pictures === true ? { pictures: true as const } : {}) };
 }
 
 // ── Words ─────────────────────────────────────────────────────────────────────────────────────────

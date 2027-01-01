@@ -1571,11 +1571,17 @@ try {
   // How long it works, and which graphic changed last. A change is a sign of life: only without one it says that nothing was heard.
   const works = await view();
   const ago = (minutes) => Date.now() - minutes * 60_000 - 1000;
-  const changed = (minutes) => draw({ ...works, since: ago(7), quiet: ago(5), latest: { at: ago(minutes), name: 'lower-third' } });
+  const changed = (minutes, more) => draw({ ...works, since: ago(7), quiet: ago(5), latest: { at: ago(minutes), name: 'lower-third' }, ...more });
   await changed(1);
-  await window.waitForSelector('#far:has-text("7 min so far. Last change: “Strap”, 1 min ago")');
+  await window.waitForSelector('#far:has-text("7 min on your message. Last change: “Strap”, 1 min ago")');
   assert.doesNotMatch(await window.textContent('#now'), /nothing heard/);
   await see('1a4 how long');
+  // What a picture is for, when that is known.
+  for (const [about, words] of [[{ graphic: 'lower-third' }, 'checking how “Strap” looks'], [{ file: 'Logo.png' }, 'looking at your picture “Logo.png”'], [{ graphic: null }, 'checking how its work looks'], [null, 'looking at a picture']]) {
+    await changed(1, { doing: 'Looking at a picture', about });
+    await window.waitForSelector(`#now:text-is("Stand-in: ${words}")`);
+    assert.match(await window.textContent('#far'), about?.graphic ? /message\. Last change 1 min ago$/ : /message\. Last change: “Strap”, 1 min ago$/);
+  }
   await changed(4);
   await window.waitForSelector('#now:has-text("nothing heard for 4 minutes")');
   await see('1a5 nothing heard');
