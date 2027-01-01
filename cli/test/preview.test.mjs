@@ -260,6 +260,24 @@ test('package files are served read-only under a policy that keeps the graphic o
   assert.deepEqual(await listing(dir), before, 'serving a package writes nothing into it');
 });
 
+// Counted where the system lists the open files of a program. Windows keeps an open file in its place.
+test('a page that goes away in the middle leaves no file open', { skip: process.platform !== 'linux' }, async () => {
+  const dir = await writePackage();
+  const film = await fs.realpath(dir).then((real) => path.join(real, 'film.bin'));
+  await fs.writeFile(film, Buffer.alloc(4_000_000));
+  const running = await preview(dir);
+  const held = async () => (await Promise.all((await fs.readdir('/proc/self/fd')).map((one) => fs.readlink(`/proc/self/fd/${one}`).catch(() => '')))).filter((one) => one === film).length;
+  // Gone at any moment: before the answer, or while it comes.
+  for (let i = 0; i < 60; i += 1) {
+    await new Promise((resolve) => {
+      const asked = http.get(`${running.contentUrl}film.bin`, { agent: false }, (answer) => { answer.on('error', () => {}); if (i % 2) asked.destroy(); });
+      asked.on('error', () => {}).on('close', resolve).on('socket', (socket) => { if (i % 2 === 0) socket.once('connect', () => setTimeout(() => asked.destroy(), i % 5)); });
+    });
+  }
+  for (const end = Date.now() + 5000; await held() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await held(), 0);
+});
+
 test('what must not be served is refused: paths that climb out, hidden files, symlinks', async (t) => {
   const dir = await writePackage();
   const outside = path.join(path.dirname(dir), 'outside.txt');

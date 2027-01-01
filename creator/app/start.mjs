@@ -415,7 +415,7 @@ export async function start(options = {}) {
     reply: (id, answers) => bench.answer(String(id), answers && typeof answers === 'object' ? answers : null),
     stop: () => bench.stop(),
     undo: (at) => boxed(() => bench.undo(at === undefined ? undefined : String(at))),
-    redo: () => boxed(() => bench.redo()),
+    redo: (below) => boxed(() => bench.redo(Number.isInteger(below) ? below : undefined)),
     /** Clicks the first of these graphics that shows something at this place. */
     click: async (names, x, y) => {
       for (const name of names) if (await answerOf(frame(name), clickAt(x, y))) return name;
