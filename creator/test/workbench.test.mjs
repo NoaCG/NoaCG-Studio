@@ -1393,10 +1393,23 @@ test('a fault after all is removed leaves one step, and Undo takes it back with 
   await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
   const was = whole();
   bench.own.forget = async () => { delete bench.own.forget; fs.writeFileSync(path.join(project, 'reporter', 'index.html'), 'mine'); throw new Error('The disk is full'); };
-  assert.equal((await bench.removeGraphics(['strap'])).error, 'This went only by half. Undo brings back what is missing.');
+  assert.equal((await bench.removeGraphics(['strap'])).error, 'This went only by half. Undo brings back what is missing. It also takes back what another program saved meanwhile, and Redo has that.');
   assert.deepEqual([names(), fs.readFileSync(path.join(project, 'reporter', 'index.html'), 'utf8'), (await bench.view()).undo], [['reporter'], 'mine', 'Remove strap, not finished']);
   await bench.undo();
   assert.deepEqual([whole(), (await bench.view()).redo], [was, 'Remove strap, not finished']);
+});
+
+test('a removal that went through is no failure when only its note needed a second try', async () => {
+  await open();
+  await bench.settled();
+  const { rename } = files;
+  let n = 0;
+  files.rename = async (from, to) => { if (to.endsWith('history.json') && !fs.existsSync(path.join(project, 'strap')) && !n++) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); };
+  let how;
+  try { how = await bench.removeGraphics(['strap']); } finally { files.rename = rename; }
+  assert.deepEqual([n > 0, how.error, how.titles?.length, names()], [true, undefined, 1, ['reporter']]);
+  await bench.undo();
+  assert.deepEqual(names(), ['reporter', 'strap']);
 });
 
 test('graphics go also through a link to the project, and when two of their files are one on the disk', async (t) => {

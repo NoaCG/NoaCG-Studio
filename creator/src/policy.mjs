@@ -116,6 +116,8 @@ export const goesOutside = (call) => Boolean(call.noacgTool) && call.kind === 'o
 /** In the project, and still a question. */
 export const SETS = 'such a file can hold settings';
 export const HIDDEN = 'its name hides a part of a file';
+/** Whether the words of a search can lead out of the folder that it names. */
+export const leadsOut = (call) => [call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''));
 /** Its words can lead out of the project, and need not. */
 export const SEARCHES = 'it may search outside the project';
 export const SECRETS = 'such a file often holds keys';
@@ -186,6 +188,6 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
   if (what === 'read' && paths.some((file) => SECRET.test(file))) return { allow: false, what, why: SECRETS };
   const asked = paths.filter((file) => !insideProject(project, file) && !(what === 'read' && shown && path.resolve(project, file) === shown));
   if (asked.length) return { allow: false, what, why: lieInside(project, asked) ?? 'outside the project' };
-  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: SEARCHES };
+  if (leadsOut(call)) return { allow: false, what, why: SEARCHES };
   return paths.length ? { allow: true, what, why: 'inside the project' } : { allow: false, what, why: 'it does not say which file' };
 }

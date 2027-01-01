@@ -67,7 +67,7 @@ export async function endAll(root, known = []) {
     const all = await programs();
     // A busy computer did not say in time. It is asked once more, because what goes on now would never end.
     if (!all && !silent) { silent = true; continue; }
-    if (!all) return [];
+    if (!all) break;
     for (const one of family(root, all)) if (!mine.some(({ pid, born }) => pid === one.pid && born === one.born)) mine.push(one);
     left = windows ? all.filter((one) => mine.some(({ pid, born }) => pid === one.pid && born === one.born)) : family(root, all);
     if (!left.length) return [];

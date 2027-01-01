@@ -206,7 +206,7 @@ export class History {
       const noticed = await this.#notice();
       const [seen, kept] = whole ? [(await this.#scan()).files, (await this.#tree(this.#at)).files] : [];
       await this.#save({ kind: 'turn', ...about, ...(whole && { arriving: this.#arriving }) });
-      let [wrote, done] = [false, false];
+      let [wrote, done] = [false, null];
       const still = async (name) => {
         if (name.split('/').some((part) => NOT_OURS.has(part.toLowerCase()))) return;
         const [is, was] = [seen.get(name), kept.get(name)];
@@ -217,11 +217,13 @@ export class History {
       };
       try {
         const result = await work({ still, writes: () => { wrote = true; } });
-        done = true;
+        done = { result };
         return { result, step: await this.#keep(about, { amend, even }), noticed };
       } catch (error) {
         if (whole && !done) await this.#afterHalf(about, whole, wrote, error);
         else await this.#keep(about, { amend });
+        // All of it went, and only the notes needed a second try.
+        if (whole && done) return { ...done, step: this.steps[this.#at], noticed };
         throw error;
       }
     });
@@ -341,7 +343,7 @@ export class History {
       cause = trouble;
     }
     const half = await this.#keep({ ...about, label: `${about.label}, not finished` }).catch(() => null);
-    throw new Error(`${BUSY.has(cause?.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ' Undo brings back what is missing.' : ''}`, { cause });
+    throw new Error(`${BUSY.has(cause?.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ` Undo brings back what is missing.${half.added.length + half.changed.length ? ' It also takes back what another program saved meanwhile, and Redo has that.' : ''}` : ''}`, { cause });
   }
 
   /** Puts back what is missing in these folders since the newest step. */

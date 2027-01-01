@@ -2,7 +2,7 @@
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
 import { openedPicture } from './pictures.mjs';
-import { commandOf, goesOutside, HIDDEN, makesPicture, noacgCall, pathsOf, placeToRead, SEARCHES, SECRETS, SETS, webCall } from './policy.mjs';
+import { commandOf, goesOutside, HIDDEN, leadsOut, makesPicture, noacgCall, pathsOf, placeToRead, SEARCHES, SECRETS, SETS, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -41,9 +41,10 @@ export function explain(name, request, call, project) {
   if (request.what === 'edit') return places.length ? say(`change ${where}`) : say('change a file, and does not say which one');
   if (call.noacgTool && call.title === 'doom_loop') return say('take the same step again. It may be stuck');
   if (goesOutside(call)) return say('go to a folder outside this project');
+  const beyond = leadsOut(call) ? ', and maybe search outside this project' : '';
   if (request.why === SEARCHES) return say('search for files, maybe outside this project');
-  if (request.why === SECRETS) return say('read a file that can hold keys or passwords');
-  if (request.what === 'read') return places.length ? say(`read ${where}`) : say('read a file, and does not say which one');
+  if (request.why === SECRETS) return say(`read a file that can hold keys or passwords${beyond}`);
+  if (request.what === 'read') return places.length ? say(`read ${where}${where.endsWith('of this project') ? beyond : ''}`) : say('read a file, and does not say which one');
   if (request.what === 'command') {
     const command = commandOf(raw) || call.title || '';
     if (!command) return say('take a step that it does not describe');
