@@ -5873,6 +5873,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return machine ? eventMoves(machine.buttons.filter((b) => b.event === event), machine) : [];
     },
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
+    fieldLabel: (graphic, key) => poolMachines.get(graphic)?.descriptors.find((d) => d.key === key)?.label,
     unreadFor: (cue, graphic) => {
       const unread = unreadOf(cue, graphic, cueDraft.view(cue).values);
       const reason = unreadWords(unread, graphic);

@@ -1970,7 +1970,7 @@ for (const [name, flushHeld] of [['answered', false], ['saved', true]]) {
 test('an Update that waits for a plus: an Out pressed meanwhile ends it, and a plus with no answer holds it four seconds at most', async () => {
   const start = async () => {
     const r = rig({ aired: { Strap: { f3: '7' } }, liveCue: { Strap: 'c1' } });
-    const view = sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
+    const view = sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7', f0: 'Name' }), selectedCue: graphicCue('c1', 'Strap', { f3: '7', f0: 'Name' }), selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
     void r.verbs.bump(view, 'f3', 1);
     await settle();
     const updating = r.verbs.update(view);
@@ -1989,6 +1989,61 @@ test('an Update that waits for a plus: an Out pressed meanwhile ends it, and a p
   await unheldUpdate(slow.r);
   await settle();
   assert.equal(slow.r.sends.length, 2, 'it goes once the wait ends');
+  assert.deepEqual(slow.r.sends[1].batches[0][0].msg.data, { f0: 'Name' }, 'without the figure the plus moved');
+});
+
+/** A plus from 7 with a text that waits too; the page's clock is the test's. */
+const plusThenUpdate = async () => {
+  const clock = { now: 1_000 };
+  const r = rig({ aired: { Strap: { f3: '7', f0: 'Name' } }, liveCue: { Strap: 'c1' }, ioWith: { now: () => clock.now } });
+  const view = (values = {}) => sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7', f0: 'New name', ...values }), selectedGraphic: 'Strap', editingIsLive: true });
+  const plus = r.verbs.bump(view(), 'f3', 1);
+  await settle();
+  const update = async (values, wait = false) => {
+    const updating = r.verbs.update(view(values));
+    if (wait) await unheldUpdate(r);
+    await settle();
+    r.sends.at(-1).answer.resolve({ ...noneLeft });
+    return updating;
+  };
+  return { r, clock, plus, update, sent: () => r.sends.map((x) => x.batches[0][0].msg.data) };
+};
+
+test('an Update after a plus that got no answer leaves the figure as it is on air and says so; pressed again it sends it', async () => {
+  const { r, clock, plus, update, sent } = await plusThenUpdate();
+  r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
+  assert.equal((await plus).outcome, 'unknown');
+  await update();
+  assert.deepEqual(sent().at(-1), { f0: 'New name' }, 'the text goes, and the old figure does not');
+  assert.match(r.notes.at(-1), /stays as it is on air: the last press got no answer\. Update again to send 7\./);
+  clock.now += 200;
+  await update();
+  assert.deepEqual(sent().at(-1), { f0: 'New name' }, 'a double click is no answer');
+  clock.now += 700;
+  await update();
+  assert.deepEqual(sent().at(-1), { f3: '7', f0: 'New name' }, 'the operator decides');
+  clock.now += 700;
+  await update();
+  assert.deepEqual(sent().at(-1), { f3: '7', f0: 'New name' }, 'and is asked once');
+});
+
+test('an Update that waited four seconds for a plus sends its text without the old figure; a figure typed since goes', async () => {
+  const { update, sent } = await plusThenUpdate();
+  await update({}, true);
+  assert.deepEqual(sent().at(-1), { f0: 'New name' });
+  await update({ f3: '12' }, true);
+  assert.deepEqual(sent().at(-1), { f3: '12', f0: 'New name' });
+});
+
+test('an Update with nothing but a figure nobody is sure of sends nothing the first time', async () => {
+  const r = rig({ aired: { Strap: { f3: '7' } }, liveCue: { Strap: 'c1' } });
+  const view = sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true });
+  const plus = r.verbs.bump(view, 'f3', 1);
+  await settle();
+  r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
+  await plus;
+  assert.equal((await r.verbs.update(view)).outcome, 'refused');
+  assert.equal(r.sends.length, 1);
 });
 
 test('an unbound bump with nothing aired counts from the cue as stored, never a draft staged in PREP, then from 0', async () => {
