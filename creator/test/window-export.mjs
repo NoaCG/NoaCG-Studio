@@ -150,6 +150,8 @@ async function zips() {
   await exportTo('ograf');
   assert.match(await window.innerText('#saved'), /Saved as ograf\.zip[^]*What you typed below “Strap” is not in the file/);
   fs.writeFileSync(page, was);
+  // The next export is asked what was typed, and that is told from the files that the panel has taken.
+  await until(() => window.frameLocator('#fields iframe').locator('body').evaluate(() => typeof window.creatorFrom?.files?.f0), 'string');
   await window.keyboard.press('Escape');
 }
 
