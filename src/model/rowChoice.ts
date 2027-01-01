@@ -157,8 +157,8 @@ const changedCue = (base: Show, side: Show, { id, fill }: GroupCue): boolean => 
 function didOf(base: Show, side: Show, other: Show, group: RowGroup, own: (cueId: string) => Made | undefined = () => undefined): Done {
   const both = group.cues.filter(({ id }) => cueOf(base, id) && cueOf(side, id));
   const moved = both.filter(({ id, texts }) => texts.some((f) => held(cueOf(base, id), f) !== held(cueOf(side, id), f)));
-  // This page chose since `base`: one that `base` holds already, or that somebody
-  // answered with another, is over, and a later edit is no choice.
+  // This page chose since `base`. A choice that `base` holds already, or that somebody answered with another, is
+  // over, and a later edit is no choice.
   const known = moved.length > 0 && moved.every(({ id, texts }) => {
     const put = own(id), from = cueOf(base, id);
     return !!put && texts.some((f) => f in put.values && put.values[f] !== held(from, f));
