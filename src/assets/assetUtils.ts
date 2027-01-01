@@ -153,7 +153,7 @@ export function inlineAssetRefs(code: string, assets: AssetFile[]): string {
     // Match the relative path, optionally prefixed with ./ , inside quotes or url().
     const rel = asset.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(\\.\\/)?${rel}`, 'g');
-    out = out.replace(re, asset.data);
+    out = out.replace(re, () => asset.data as string);
   }
   return header + out;
 }
