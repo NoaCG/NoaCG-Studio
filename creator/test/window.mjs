@@ -1326,11 +1326,55 @@ async function firstShow(kept, site) {
   const colors = (at) => [...new Set(fs.readdirSync(at, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => /--accent: ([^;]+)/.exec(fs.readFileSync(path.join(at, one.name, 'css', 'template.css'), 'utf8'))[1]))];
   await see('9a the first show');
   await smallWindows();
+  // The controls of this graphic come a moment later. The tabs stay under the mouse till it leaves them, and then the controls get their room.
+  const top = () => window.locator('#totune').evaluate((one) => one.getBoundingClientRect().top);
+  const room = () => window.locator('#panels').evaluate((one) => one.style.getPropertyValue('--panel'));
+  const choose = (title) => window.locator(`#strip button:has-text("${title}")`).first().evaluate((one) => one.click());
+  await until(async () => await room() !== '', true);
+  await window.hover('#totune');
+  const had = await room();
+  // A slow machine can need longer than they wait, so what is kept is when they moved.
+  await window.evaluate(() => { const at = performance.now(); new MutationObserver((_, all) => { window.movedAfter = performance.now() - at; all.disconnect(); }).observe(document.querySelector('#panels'), { attributeFilter: ['style'] }); });
+  await choose('Topic');
+  await until(() => window.evaluate(() => window.movedAfter > 1400), true);
+  await choose('Starting soon');
+  await until(room, had);
+  await choose('Topic');
+  await window.hover('#message');
+  await until(async () => await room() === had, false);
+  // One that was chosen before has its room at once.
+  const topic = await room();
+  await choose('List');
+  await until(async () => await room() === topic, false);
+  await choose('Topic');
+  assert.equal(await room(), topic);
+  // The row is one place for the keyboard: the picture, its box and its bin, and then the plus. The arrow keys go along it, and what
+  // they come to is wholly in view.
+  const at = () => window.evaluate(() => document.activeElement.id);
+  const folder = Object.fromEntries((await view()).graphics.map(({ title, name }) => [title, name]));
+  await window.focus('#large');
+  for (const expected of [`see-${folder.Topic}`, `pick-${folder.Topic}`, `bin-${folder.Topic}`, 'another']) { await window.keyboard.press('Tab'); assert.equal(await at(), expected); }
+  await window.keyboard.press('Home');
+  assert.equal(await at(), `see-${folder['Starting soon']}`);
+  const inView = () => window.evaluate(() => { const [one, row, plus] = [document.activeElement.closest('.t'), document.getElementById('strip'), document.getElementById('another')].map((each) => each.getBoundingClientRect()); return one.left >= row.left && one.right <= plus.left; });
+  for (const title of ['Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']) { await window.keyboard.press('ArrowRight'); assert.equal(await at(), `see-${folder[title]}`); assert.ok(await inView(), title); }
+  await window.keyboard.press('ArrowLeft');
+  await window.keyboard.press('Enter');
+  await until(() => window.getAttribute(`[id="see-${folder.List}"]`, 'aria-pressed'), 'true');
+  assert.equal(await at(), `see-${folder.List}`);
+  // A right click duplicates a graphic. The copy stands beside it and comes to the front, and Undo takes it away.
+  await window.click('#strip button:has-text("Topic")', { button: 'right' });
+  await see('9a the menu of a graphic');
+  await window.click('#duplicate');
+  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Starting soon,Title,Corner,Name,Two names,Topic,Topic 2,List,Thank you');
+  await until(() => window.locator('#strip [aria-pressed=true]').innerText(), 'Topic 2');
+  await see('9a duplicated');
+  await until(() => window.getAttribute('#undo', 'title'), 'Duplicate Topic');
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 8);
+  // After the mouse no small picture has the keyboard, so the space bar plays.
   await window.click('#strip button:has-text("Topic")');
-  // The page makes room for the controls of this graphic when they come, and the tabs move with it.
-  await window.frameLocator('#fields iframe').getByText('Small line').waitFor();
-  const tab = async () => JSON.stringify(await window.locator('#totune').boundingBox());
-  await until(async () => { const before = await tab(); await window.waitForTimeout(300); return await tab() === before; }, true);
+  assert.equal(await window.evaluate(() => document.activeElement === document.body), true);
   await window.click('#totune');
   await window.waitForSelector('#everywhere:has-text("In all 8 graphics") input:checked');
   await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');

@@ -31,6 +31,9 @@ export const isMarked = (html) => MARK.test(String(html));
  *  @param {number} layer of the file. A copy that somebody made in another folder has a mark that counts for nothing, and another layer */
 export const markedAnew = (html, folder, layer) => html.replace(MARK, (all, set, _of, number, shared = '') => (Number(number) === layer ? `<meta name="${NAME}" content="${set} ${folder} ${number}${shared}" />` : all));
 
+/** The page of a copy in another folder, with the mark that it gets, or with none. */
+export const markedAs = (html, folder, mark) => { const plain = html.replace(new RegExp(`\\n? *${MARK.source}`), ''); return mark ? marked(plain, mark, folder) : plain; };
+
 /** What the mark of a page says, or null for a graphic that no set gave a number.
  *  @param {string} folder where the page is. A version counts as what it is a version of */
 export function markIn(html, folder) {
@@ -221,4 +224,32 @@ export async function handedOn(folder, name) {
     const page = path.join(folder, entry);
     await fs.writeFile(page, marked(await fs.readFile(page, 'utf8'), mark, name));
   };
+}
+
+/** A graphic was duplicated: on air the copy behaves as the original does, and the others stay as they are among themselves.
+ *  What the running order says of the original it says of the copy too. One that a set gave a number gets the same when that is
+ *  for taking turns, and otherwise the next free one on its side, because two on one number would replace each other.
+ *  @param {object[]} graphics of `aboutLayers`, all that were there before, with the original at `at`
+ *  @param {object | null} rundown
+ *  @returns {{ mark: object | null, stays: true | false | 'behind' | undefined }} `mark` for its page, and the word for the running order */
+export function asOriginal(graphics, at, rundown) {
+  const { title, mark, transition } = graphics[at];
+  const stays = staysIn(rundown);
+  if (stays && Object.hasOwn(stays, title)) return { mark: null, stays: stays[title] };
+  if (!mark || transition || mark.shared) return { mark, stays: undefined };
+  const part = partsOf(graphics, {})[at];
+  const before = layersFrom(graphics, rundown);
+  // Graphics without a number get what is free, so a new number can move them. One that changes who covers whom is no place for a copy.
+  const fits = (layer) => {
+    const all = [...graphics, { title: '', mark: { set: mark.set, layer }, transition: false }];
+    const after = layersFrom(all, rundown);
+    return partsOf(all, {}).at(-1) === part && after && after.indexOf(after.at(-1)) === graphics.length
+      && before?.every((a, i) => before.every((b, j) => Math.sign(a - b) === Math.sign(after[i] - after[j])));
+  };
+  // Away from those that take turns first. At the end of the range, between it and them.
+  const below = Array.from({ length: mark.layer - 1 }, (_, i) => mark.layer - 1 - i);
+  const above = Array.from({ length: MOST - mark.layer }, (_, i) => mark.layer + 1 + i);
+  const layer = (part === 'behind' ? [...below, ...above] : [...above, ...below]).find(fits);
+  if (!layer) throw new Error(`There is no free layer for a copy of ${title}.`);
+  return { mark: { set: mark.set, layer }, stays: undefined };
 }
