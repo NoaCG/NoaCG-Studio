@@ -496,7 +496,7 @@ async function dragsButtons(page: Page) {
   await page.waitForTimeout(800);
   await page.getByTestId('dashboard-arrange').click();
   // The window was left with the mouse down, and its up was never heard: All out goes at the first press.
-  const allOut = page.getByRole('button', { name: 'All out' });
+  const allOut = page.getByTestId('verb-out-all');
   await go(await middle(keys.nth(0)));
   await page.mouse.down();
   await page.evaluate(() => {
