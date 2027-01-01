@@ -89,7 +89,8 @@ export function renamed(rundown, from, to) {
 }
 
 /** The rundown after a graphic was duplicated. The copy gets one cue, with what the first one of the original says, right
- *  after the original's and in the same folder, and it follows the same live values.
+ *  after the original's and in the same folder, and it follows the same live values. A folder that goes up with one Take
+ *  stays as it is, and the cue comes after it: the copy would go up on top of the original.
  *  @param {true | false | 'behind'} [stays] what `stays` says of the copy */
 export function duplicated(rundown, from, to, stays) {
   const at = rundown.cues.findLastIndex((cue) => titleOf(cue) === text(from));
@@ -98,10 +99,12 @@ export function duplicated(rundown, from, to, stays) {
   if (at < 0) return next;
   const last = labelOf(rundown.cues[at]);
   const first = rundown.cues.find((cue) => titleOf(cue) === text(from));
+  const whole = readHandover(rundown).folders?.find(({ mode, cues }) => mode === 'together' && cues.includes(last));
+  const after = whole ? rundown.cues.findLastIndex((cue) => whole.cues.includes(labelOf(cue))) : at;
   return {
     ...next,
-    cues: rundown.cues.toSpliced(at + 1, 0, { ...first, graphic: to, label: to }),
-    ...(rundown.folders && { folders: rundown.folders.map((one) => (one.cues?.includes(last) ? { ...one, cues: one.cues.toSpliced(one.cues.indexOf(last) + 1, 0, to) } : one)) }),
+    cues: rundown.cues.toSpliced(after + 1, 0, { ...first, graphic: to, label: to }),
+    ...(rundown.folders && !whole && { folders: rundown.folders.map((one) => (one.cues?.includes(last) ? { ...one, cues: one.cues.toSpliced(one.cues.indexOf(last) + 1, 0, to) } : one)) }),
   };
 }
 

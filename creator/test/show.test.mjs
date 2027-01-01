@@ -422,6 +422,15 @@ test('a copy of a graphic follows the same live values, with a cue only where th
   assert.deepEqual(duplicated({ cues: [row('Goal'), row('Title')] }, 'Goal', 'Goal 2').cues.map(({ graphic }) => graphic), ['Goal', 'Goal 2', 'Title']);
 });
 
+test('a copy of a graphic leaves a folder that goes up with one Take as it is, and comes after it', () => {
+  const rundown = { cues: [row('Goal'), row('Title'), row('End')], folders: [{ name: 'Opening', mode: 'together', cues: ['Goal', 'Title'] }] };
+  const now = duplicated(rundown, 'Goal', 'Goal 2');
+  assert.deepEqual([now.cues.map(({ graphic }) => graphic), now.folders], [['Goal', 'Title', 'Goal 2', 'End'], rundown.folders]);
+  assert.equal(fault(now, ['Goal', 'Title', 'End', 'Goal 2']), null);
+  const open = { ...rundown, folders: [{ name: 'Opening', cues: ['Goal', 'Title'] }] };
+  assert.deepEqual(duplicated(open, 'Goal', 'Goal 2').folders[0].cues, ['Goal', 'Goal 2', 'Title']);
+});
+
 test('which graphics stay up goes with their names, and never to the command', () => {
   const titles = ['Goal', 'Title'];
   const rundown = { cues: [row('Goal'), row('Title')], stays: { Goal: true, Title: 'behind' } };
