@@ -1294,11 +1294,7 @@ function hold(file, { asks = true, goes = true } = {}) {
   const { rename, rm } = files;
   const refuse = () => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' }); };
   files.rename = async (from, to) => (asks && from === file && to === file ? refuse() : rename(from, to));
-  files.rm = async (at, options) => {
-    if (!goes || !file.startsWith(`${at}${path.sep}`)) return rm(at, options);
-    for (const one of fs.readdirSync(at)) if (!file.startsWith(path.join(at, one))) await rm(path.join(at, one), options);
-    return refuse();
-  };
+  files.rm = async (at, options) => (goes && at === file ? refuse() : rm(at, options));
   return () => Object.assign(files, { rename, rm });
 }
 
@@ -1325,15 +1321,27 @@ test('graphics go together or not at all when another program holds a file of on
   assert.deepEqual(whole(), was);
 });
 
-test('what somebody else saves while a removal fails stays', async () => {
+test('what somebody else saves while a removal fails stays, also in the graphic that should go', async () => {
   await open();
-  const other = path.join(project, 'reporter', 'index.html');
+  const mine = [['strap', 'index.html'], ['strap', 'notes.txt'], ['reporter', 'index.html'], ['rundown.json']];
   const back = hold(path.join(project, 'strap', 'index.html'), { asks: false });
   const { rm } = files;
-  files.rm = async (...what) => { fs.writeFileSync(other, 'mine'); return rm(...what); };
+  files.rm = async (...what) => { for (const one of mine) fs.writeFileSync(path.join(project, ...one), 'mine'); return rm(...what); };
   try { await bench.removeGraphics(['strap']); } finally { files.rm = rm; back(); }
-  assert.deepEqual([read('reporter', 'index.html'), read('strap', 'css', 'template.css')], ['mine', 'b { color: red }\n']);
+  assert.deepEqual([...mine.map((one) => read(...one)), read('strap', 'css', 'template.css')], [...mine.map(() => 'mine'), 'b { color: red }\n']);
   assert.equal((await bench.view()).undo, 'Changed outside Creator');
+});
+
+test('what was written before a removal failed can be done again, and the project is as before', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
+  await bench.settled();
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  const was = whole();
+  bench.own.forget = async () => { delete bench.own.forget; throw new Error('The disk is full'); };
+  assert.equal((await bench.removeGraphics(['strap'])).error, 'The disk is full');
+  assert.deepEqual([whole(), names()], [was, ['reporter', 'strap']]);
+  assert.equal((await bench.view()).redo, 'Remove strap, not finished');
 });
 
 test('one version is kept only when all the others can go', async () => {
@@ -1355,7 +1363,7 @@ test('one version is kept only when all the others can go', async () => {
 test('a file that a real program holds on Windows keeps its graphic, and the picture is there again', { skip: process.platform !== 'win32' }, async () => {
   await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
   const was = whole();
-  const file = path.join(project, 'strap', 'index.html');
+  const file = path.join(project, 'strap', 'css', 'template.css');
   const holder = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'Read'); 'held'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'inherit'] });
   try {
     await once(holder.stdout, 'data');
@@ -1363,8 +1371,13 @@ test('a file that a real program holds on Windows keeps its graphic, and the pic
     assert.deepEqual(whole(), was);
     assert.deepEqual(names(), ['reporter', 'strap']);
   } finally { holder.stdin.end('\n'); await once(holder, 'exit'); }
-  await bench.removeGraphics(['reporter', 'strap']);
-  assert.deepEqual([names(), whole()], [[], {}]);
+  // A terminal that is open in the folder keeps no graphic there.
+  const terminal = spawn('powershell', ['-NoProfile', '-Command', "'here'; [Console]::In.ReadLine() | Out-Null"], { cwd: path.join(project, 'strap'), stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await once(terminal.stdout, 'data');
+    await bench.removeGraphics(['reporter', 'strap']);
+    assert.deepEqual([names(), whole()], [[], {}]);
+  } finally { terminal.stdin.end('\n'); await once(terminal, 'exit'); }
   await bench.undo();
   assert.deepEqual([names(), whole()], [['reporter', 'strap'], was]);
 });
