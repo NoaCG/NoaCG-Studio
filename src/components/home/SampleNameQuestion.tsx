@@ -7,8 +7,13 @@ import { sampleQuestion } from '../../control/sampleName';
  * is Take, and the same Take pressed again is a yes too.
  */
 export default function SampleNameQuestion({ name, onDrawn, onYes, onNo }: { name: string; onDrawn: (at: number) => void; onYes: () => void; onNo: () => void }) {
+  return <DrawnQuestion text={sampleQuestion(name)} yes="Take anyway" onDrawn={onDrawn} onYes={onYes} onNo={onNo} testId="sample" />;
+}
+
+/** Such a question that the same press answers too, from a moment after it was drawn. */
+export function DrawnQuestion({ onDrawn, ...question }: { onDrawn: (at: number) => void } & Parameters<typeof PressQuestion>[0]) {
   useLayoutEffect(() => onDrawn(performance.now()));
-  return <PressQuestion text={sampleQuestion(name)} yes="Take anyway" onYes={onYes} onNo={onNo} testId="sample" />;
+  return <PressQuestion {...question} />;
 }
 
 /** Such a question of any press: the phone page and the Live dock ask one before a press while they cannot see

@@ -15,7 +15,7 @@ import { knownIn, outAgain } from './elsewhere.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { House } from './house.mjs';
-import { FOLDER } from './material.mjs';
+import { FOLDER, isOwn } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
@@ -23,7 +23,7 @@ import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, 
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
-import { changedIn, colorOf, facesOf, isTypeface, nameOf, putBack, rowName, setFace, sharing, tune, tuned, usesOf } from './tune.mjs';
+import { changedIn, colorOf, facesOf, isTypeface, nameOf, onlyFades, putBack, rowName, setFace, sharing, tune, tuned, usesOf } from './tune.mjs';
 import { aboutLayers, asOriginal, handedOn, markedAs } from './layers.mjs';
 import { namesFor } from './backup.mjs';
 import { freeName } from './starts.mjs';
@@ -1512,6 +1512,7 @@ export class Workbench {
       if (open.leaving) return void await this.#keep(open, message);
       const like = message.like && open.stage.graphics.find(({ name }) => name === message.like) ? message.like : undefined;
       if (message.like && !like) open.notice = 'The graphic whose look this one should take over is gone. It gets a new look.';
+      const before = new Set(open.stage.graphics.map(({ name }) => name));
       const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look: await this.#lookOf(open, { fresh, like, versions }), points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted });
       if (went === false) return void await this.#keep(open, message);
       if (await talk.keep()) await kept();
@@ -1536,6 +1537,7 @@ export class Workbench {
         if (!house || house.agreed) await this.house.agree(project);
         await this.#keepOwed(open);
         await this.#found(open, checks);
+        if (material?.given.some(isOwn)) await this.#fades(open, before);
       } catch (error) { if (talk.entries.at(-1).type !== 'trouble') open.notice = inWords(error); }
     } finally {
       open.sending = false;
@@ -1543,6 +1545,15 @@ export class Workbench {
       this.onChange();
     }
     if (open.owed.size) this.#planCheck(open);
+  }
+
+  /** A finished picture does not say how it moves. What was chosen in its place stands over the canvas, once. */
+  async #fades(open, before) {
+    const soft = [];
+    for (const { name, title } of open.stage.graphics.filter((one) => !before.has(one.name))) {
+      if (await onlyFades(this.#ownFolder(name), this.#shape(name)).catch(() => false)) soft.push(`“${title}”`);
+    }
+    if (soft.length && !open.notice) open.notice = `${soft.join(', ')} ${soft.length > 1 ? 'fade' : 'fades'} in and out. Under “Tune” you can choose another movement.`;
   }
 
   answer(id, answer) { this.#need().talk.answer(id, answer); }

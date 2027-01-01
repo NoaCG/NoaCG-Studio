@@ -219,7 +219,7 @@ async function packStore() {
   writeFileSync(entry, [
     `export * from ${JSON.stringify(path.join(root, 'src/model/shows.ts'))};`,
     `export { withPinnedGraphic, withPinnedItem } from ${JSON.stringify(path.join(root, 'src/model/profile.ts'))};`,
-    `export { buildPack, parsePack, packLeftOutNote } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
+    `export { buildPack, parsePack, packLeftOutNote, packMissingParts } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
   ].join('\n'));
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
@@ -296,6 +296,28 @@ test('folders and pins naming a shared label are left out and named, so the expo
   assert.equal(store.packLeftOutNote(left), 'Left out: folder “Hosts” (shared cue label) and pin “Host” (shared cue label).');
   assert.equal(store.packLeftOutNote(['a', 'b', 'c', 'd']), 'Left out: a, b and 2 more.');
   assert.equal(store.packLeftOutNote([]), '');
+});
+
+test('the note names every whole part the file has no place for, and where a full copy is made (#5410)', async () => {
+  const store = await packStore();
+  const note = (show, left) => store.packLeftOutNote(left ?? [], store.packMissingParts(show));
+  const full = ' For a copy with everything, use “Duplicate production” in its menu on Home.';
+  assert.equal(note({}), '');
+  assert.equal(note({ datasets: [], dashboardPages: [], sources: [], questions: [] }), '');
+  assert.equal(note({ datasets: [{}] }), `Left out: 1 table.${full}`);
+  assert.equal(note({ datasets: [{}], dashboardPages: [{}] }), `Left out: 1 table and the dashboard.${full}`);
+  assert.equal(note({ datasets: [{}, {}], dashboardPages: [{}, {}], sources: [{}], questions: [{}, {}] }, ['a', 'b', 'c']),
+    `Left out: 2 tables, the dashboard, 1 linked data source and 2 audience questions.${full} Also left out: a, b and 1 more.`);
+  // Each of them is in a duplicate, and in no file.
+  const show = production(store, 'Full', ['One']);
+  const parts = { datasets: [{ id: 't', name: 'T', kind: 'generic', columns: [], rows: [] }], dashboardPages: [{ id: 'first', name: '', groups: [] }], sources: [{ id: 's' }], questions: [{ id: 'q' }] };
+  store.upsertShows([{ ...show, ...parts }]);
+  const copy = store.duplicateShowChecked(show.id).show;
+  const file = await store.buildPack({ ...show, ...parts });
+  for (const part of Object.keys(parts)) {
+    assert.deepEqual(copy[part], parts[part]);
+    assert.ok(!(part in file));
+  }
 });
 
 test('an exported cue keeps its timed end and its folder delay, and the import reads them back', async () => {

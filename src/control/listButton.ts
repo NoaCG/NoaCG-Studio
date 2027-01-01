@@ -19,7 +19,7 @@ export interface ListCue {
   id: string;
   label: string;
   graphic: string;
-  fields: readonly { key: string; label: string }[];
+  fields: readonly { key: string; label: string; kind?: string }[];
   /** Fields that are never the list's to fill: connected ones, a live candidate's, a running vote's. */
   others: Readonly<Record<string, unknown>>;
   /** The fields that a press on air moves. */
@@ -116,6 +116,9 @@ function read(table: ShowDataset, cues: readonly ListCue[], side: string | undef
   const column = table.columns.find((c) => fills.length > 0 && fills.every(names(c))) ?? table.columns.find((c) => fills.some(names(c)));
   return { table, fills, names: column?.key ?? null };
 }
+
+/** What a list fills in each of its cues, and the column that names a row (./mixedRows.ts). */
+export const listFills = read;
 
 /** The rows of a table by what one column holds. A table is a new one after every edit. */
 const indexes = new WeakMap<ShowDataset, Map<string, Map<string, ShowDataset['rows']>>>();
@@ -298,6 +301,12 @@ export function createListAsk() {
 /** The first of these columns that holds something, or its place in the table. */
 const nameOf = (table: ShowDataset, row: ShowDataset['rows'][number], names: string | null): string =>
   (names ? cell(row.values, names) : '') || table.columns.map((c) => cell(row.values, c.key)).find((v) => v.trim() !== '') || `Row ${table.rows.indexOf(row) + 1}`;
+
+/** The same for rows that one cue fits; null where they have several names. */
+export function rowName(table: ShowDataset, rows: ShowDataset['rows'], names: string | null): string | null {
+  const all = new Set(rows.map((row) => nameOf(table, row, names)));
+  return all.size === 1 ? [...all][0] : null;
+}
 
 /** The rows that hold `find` in any cell, in the table's order: `ROWS_DRAWN` of them, and how many more there are. */
 export function listRows(table: ShowDataset, cues: readonly ListCue[], side: string | undefined, find: string): { rows: ListRow[]; more: number } {

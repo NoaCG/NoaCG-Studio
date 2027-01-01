@@ -531,22 +531,107 @@ async function photoshop() {
 
 /** A finished picture of the person's own graphic: one choice beside the message, and the agent is to make it anew with fields. */
 async function finishedPicture() {
-  await window.evaluate((all) => {
+  const dropStrap = (name, width, height) => window.evaluate(async ([called, w, h]) => {
+    const g = Object.assign(new OffscreenCanvas(w, h)).getContext('2d');
+    g.fillStyle = '#132038';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#20c9b0';
+    g.fillRect(0, 0, h / 12, h);
+    g.fillStyle = '#fff';
+    g.font = `600 ${h / 2.4}px sans-serif`;
+    g.fillText('Elin Nyström', h / 4, h / 1.5);
     const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], 'Our strap.png', { type: 'image/png' }));
+    data.items.add(new File([await g.canvas.convertToBlob()], called, { type: 'image/png' }));
     document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
-  }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+  }, [name, width, height]);
+  await dropStrap('Our strap.png', 1880, 240);
   const use = window.locator('#given .given:has-text("Our strap.png") select');
   await use.waitFor();
   assert.deepEqual(await use.locator('option').allInnerTexts(), ['Logo', 'Use this picture', 'Only an example', 'Turn into a graphic']);
   assert.equal(await use.inputValue(), 'example');
   await use.selectOption({ label: 'Turn into a graphic' });
   await until(async () => (await view()).given.map(({ use: now }) => now).join(), 'artwork');
+  // It holds only the graphic, so a small screen asks where it stands. The first place is right for many.
+  const box = window.locator('#screen [role=group]');
+  await box.waitFor();
+  const place = async () => JSON.stringify((await view()).given.find(({ label }) => label === 'Our strap.png').place);
+  await until(place, '{"x":120,"y":864,"width":940,"height":120}');
   await see('8 own picture');
+  const drag = async (at, dx, dy) => {
+    const { x, y, width, height } = await at.boundingBox();
+    await window.mouse.move(x + width / 2, y + height / 2);
+    await window.mouse.down();
+    await window.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 4 });
+    await window.mouse.up();
+  };
+  // The screen ends where it ends: a pull far past its corner puts the graphic into it.
+  await drag(box, 2000, -2000);
+  await until(place, '{"x":980,"y":0,"width":940,"height":120}');
+  await drag(box.locator('.sw'), 2000, 0);
+  await until(async () => JSON.parse(await place()).width, 160);
+  await drag(box.locator('.sw'), -2000, 0);
+  await until(place, '{"x":0,"y":0,"width":1920,"height":245}');
+  await box.press('ArrowDown');
+  await box.press('-');
+  await until(place, '{"x":0,"y":10,"width":1910,"height":244}');
+  // Keys as fast as they come: a picture of the program that is older takes none of them back.
+  for (let n = 0; n < 30; n += 1) await box.press('ArrowDown');
+  await until(place, '{"x":0,"y":310,"width":1910,"height":244}');
+  // Another picture that comes while the hand holds this one leaves it in the hand.
+  const { x, y, width, height } = await box.boundingBox();
+  await window.mouse.move(x + width / 2, y + height / 2);
+  await window.mouse.down();
+  await window.mouse.move(x + width / 2, y - 2000);
+  await dropStrap('Second strap.png', 940, 158);
+  const second = window.locator('#given .given:has-text("Second strap.png")');
+  await second.waitFor();
+  await second.locator('select').evaluate((node) => { node.value = 'artwork'; node.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until(() => box.count(), 2);
+  await window.mouse.up();
+  await until(place, '{"x":0,"y":0,"width":1910,"height":244}');
+  await second.locator('button').click();
+  await until(() => box.count(), 1);
+  await box.press('ArrowDown');
+  await until(place, '{"x":0,"y":10,"width":1910,"height":244}');
+  // A picture of the whole screen shows its place itself.
+  await dropStrap('Whole screen.png', 1280, 720);
+  const whole = window.locator('#given .given:has-text("Whole screen.png")');
+  await whole.locator('select').selectOption({ label: 'Turn into a graphic' });
+  await until(async () => (await view()).given.map(({ use: now }) => now).join(), 'artwork,artwork');
+  assert.equal(await box.count(), 1);
+  await whole.locator('button').click();
+  await use.selectOption({ label: 'Logo' });
+  await until(() => window.isVisible('#screen'), false);
+  await use.selectOption({ label: 'Turn into a graphic' });
+  await box.waitFor();
   await say('Here it is');
   await idle();
   const told = JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
-  assert.match(told, /"material\/Our strap\.png" is the person's own graphic as a finished picture\. Rebuild that same graphic with each of its texts as a field/);
+  assert.match(told, /"material\/Our strap\.png" is the person's own graphic as a finished picture\. Rebuild that same graphic with each of its texts as a field.*the picture covers x 0 to 1910 and y 10 to 254\. Put it exactly there/);
+  assert.equal(await window.isVisible('#screen'), false);
+  // The start of its own: the file is a graphic at once, and the words stand there to be sent.
+  const ours = path.join(root, 'Our ticker.png');
+  fs.copyFileSync(path.join(project, 'material', 'Our strap.png'), ours);
+  await app.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, ours);
+  await window.click('#more');
+  await window.click('#add button:has-text("Make a template from a file or picture")');
+  await box.waitFor();
+  await until(() => window.inputValue('#message'), 'Make this graphic into a template. Keep its look, and let me change its texts.');
+  await see('8 from a file');
+  // Words of the person's own stay, and where no file came there are none.
+  await window.click('#given .given button');
+  await window.fill('#message', 'For Monday');
+  const again = async () => { await window.click('#more'); await window.click('#add button:has-text("Make a template from a file or picture")'); };
+  await again();
+  await box.waitFor();
+  await window.waitForTimeout(500);
+  assert.equal(await window.inputValue('#message'), 'For Monday');
+  await window.click('#given .given button');
+  await window.fill('#message', '');
+  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }); });
+  await again();
+  await window.waitForTimeout(500);
+  assert.equal(await window.inputValue('#message'), '');
 }
 
 /** One of NoaCG's own beside them: that one goes to Studio, and the others are named. */

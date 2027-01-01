@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { reportedSnap } from '../../control/outputRecovery';
+import { inKeys, useKeyCap } from '../playoutKeys';
 import type { GraphicDoc } from '../../model/library';
 import type { PlayoutItem, Show, ShowCue } from '../../model/shows';
 import type { Resolution, SpxTemplate } from '../../model/types';
@@ -308,6 +309,7 @@ export default function PlayoutMonitors({
   /** With OBS scenes on and no folder marked: one line saying so, under the two monitors. */
   noSceneLine?: boolean;
 }) {
+  const takeKey = useKeyCap('verb:take');
   const previewIframe = useRef<HTMLIFrameElement>(null);
   const previewView = useCueView(draft, previewCue);
   const settleData = previewCue && previewView ? settleOf(previewCue, previewView.values) : '';
@@ -710,7 +712,7 @@ export default function PlayoutMonitors({
           ) : (
             <div className="pd-frame pd-frame-empty" style={{ aspectRatio: stageAspect }}>
               <p className="hint">
-                {emptyHint ?? (!hasCues ? 'Add a cue to preview it here.' : 'SPACE on the selected cue shows it here.')}
+                {emptyHint ?? (!hasCues ? 'Add a cue to preview it here.' : inKeys('SPACE on the selected cue shows it here.', takeKey))}
               </p>
             </div>
           )}

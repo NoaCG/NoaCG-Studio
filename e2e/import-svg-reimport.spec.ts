@@ -1,5 +1,5 @@
 // covers: src/templates/importedDesign/reimport.ts, src/blocks/svgIdentity.ts
-// covers: src/components/wizard/import/draft.ts, src/assets/embeddedMedia.ts
+// covers: src/components/wizard/import/draft.ts, src/components/wizard/import/keepPlace.ts, src/assets/embeddedMedia.ts
 // covers: src/components/wizard/shell/walkState.ts, src/components/wizard/steps/FinishStep.tsx, src/components/wizard/CreationWizard.tsx
 //
 // REIMPORT KEEPS THE WORK (docs/work-specs/jev-svg-import/spec.md, row 27, AC-15). Changed artwork
