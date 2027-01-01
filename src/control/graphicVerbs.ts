@@ -971,8 +971,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const now = p.savedValues(cueId)?.[key];
     return [...doubts].some((d) => d.graphic === graphic && d.cueId === cueId && d.key === key && key in unreplaced(graphic, { [key]: d.figure }, d.stamp) && (now === d.was || now === pressWrote.get(`${cueId}:${key}`)));
   };
+  /** Per graphic, this page's live presses whose figures are not in the cue yet: what an Update waits for. */
+  const pressesOut = new Map<string, Set<Promise<void>>>();
   const untilWritten = async <T>(p: GraphicPage, graphic: string, run: (writes: (write: Promise<void>) => void) => Promise<T>): Promise<T> => {
-    const done = p.pressOut?.();
+    const undone = p.pressOut?.();
+    const all = pressesOut.get(graphic) ?? new Set();
+    let settled = () => {};
+    const out = new Promise<void>((resolve) => { settled = resolve; });
+    pressesOut.set(graphic, all.add(out));
+    const done = () => {
+      all.delete(out);
+      settled();
+      undone?.();
+    };
     let write: Promise<void> | undefined;
     try {
       return await run((later) => {
@@ -980,9 +991,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         lateWrite(graphic, later);
       });
     } finally {
-      const end = () => done?.();
-      if (write) write.then(end, end);
-      else end();
+      if (write) write.then(done, done);
+      else done();
     }
   };
   const typedFirst = (p: GraphicPage, cue: ShowCue | null) => (cue?.typed !== undefined ? p.flush() : undefined);
@@ -1699,7 +1709,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return { outcome: went === true ? 'accepted' : went ? 'unknown' : 'failed' };
     }
     if (!editingCue || !graphic || !sel.editingIsLive) return refused(offAirNote(graphic ?? 'The graphic'));
-    return behind([graphic], updateOn(s, p, editingCue, graphic));
+    // A plus pressed just before is in the cue only once it is answered and saved. An Update sends the whole cue,
+    // so without this wait it would put the old figure back on air (#5362).
+    const before = pressesOut.get(graphic);
+    if (!before?.size) return behind([graphic], updateOn(s, p, editingCue, graphic));
+    const stands = rule.claim(graphic, editingCue.id);
+    const wasOn = onLayer(graphic) === editingCue.id;
+    return behind([graphic], within(Promise.all(before), COUNT_WAIT_MS).then(() => {
+      if (stands() && (!wasOn || onLayer(graphic) === editingCue.id)) return updateOn(s, page(), editingCue, graphic);
+      s.note(changedNote(graphic));
+      return refused(changedNote(graphic));
+    }));
   };
   /**
    * A RUNNING VOTE'S COUNTS ON AIR, with no press (#3423, control/resultFollow.ts): one fields-only

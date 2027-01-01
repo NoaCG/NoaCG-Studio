@@ -1926,6 +1926,71 @@ test('W1: two fast unbound +1s with every save held: the second goes once the fi
   assert.deepEqual(r.log.filter(([k]) => k === 'writeCue').at(-1), ['writeCue', 'c1', '{"f3":"9"}'], 'the cue ends at the second figure');
 });
 
+// ── AN UPDATE AFTER A COUNT (#5362): the cue holds the new figure only once the press is answered and saved.
+for (const [name, flushHeld] of [['answered', false], ['saved', true]]) {
+  test(`an Update pressed before a plus is ${name} waits for it, so the old figure never goes back on air`, async () => {
+    const r = rig({ flushHeld, aired: { Strap: { f3: '7', f0: 'Name' } }, liveCue: { Strap: 'c1' } });
+    const cue = graphicCue('c1', 'Strap', { f3: '7', f0: 'Name' });
+    const view = sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true });
+    // The page's cue takes the figure as it is written.
+    const draft = r.page.cueView;
+    r.page.cueView = (c) => {
+      const wrote = r.log.filter(([k]) => k === 'writeCue').at(-1);
+      const text = draft(c);
+      return wrote ? { ...text, values: { ...text.values, ...JSON.parse(wrote[2]) } } : text;
+    };
+    const plus = r.verbs.bump(view, 'f3', 1);
+    await settle();
+    if (flushHeld) {
+      r.sends[0].answer.resolve({ ...noneLeft });
+      await plus;
+      await settle();
+    }
+    const updating = r.verbs.update(view);
+    await settle();
+    assert.equal(r.sends.length, 1, 'the Update waits');
+    // A plus pressed after it goes after it.
+    const later = r.verbs.bump(view, 'f3', 1);
+    if (flushHeld) r.flushes[0].resolve();
+    else r.sends[0].answer.resolve({ ...noneLeft });
+    await settle();
+    for (const f of r.flushes) f.resolve();
+    await settle();
+    assert.deepEqual(r.sends.map((x) => x.batches[0][0].msg.data), [{ f3: '8' }, { f3: '8', f0: 'Name' }]);
+    r.sends[1].answer.resolve({ ...noneLeft });
+    assert.equal((await updating).outcome, 'accepted');
+    await settle();
+    assert.deepEqual(r.sends[2].batches[0][0].msg.data, { f3: '9' });
+    r.sends[2].answer.resolve({ ...noneLeft });
+    for (const f of r.flushes) f.resolve();
+    await later;
+  });
+}
+
+test('an Update that waits for a plus: an Out pressed meanwhile ends it, and a plus with no answer holds it four seconds at most', async () => {
+  const start = async () => {
+    const r = rig({ aired: { Strap: { f3: '7' } }, liveCue: { Strap: 'c1' } });
+    const view = sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
+    void r.verbs.bump(view, 'f3', 1);
+    await settle();
+    const updating = r.verbs.update(view);
+    await settle();
+    return { r, view, updating };
+  };
+  const out = await start();
+  void out.r.verbs.out(out.view);
+  await settle();
+  for (const s of out.r.sends) s.answer.resolve({ ...noneLeft });
+  assert.equal((await out.updating).outcome, 'refused');
+  assert.ok(!out.r.sends.some((x) => x.batches.flat().some(({ msg }) => msg.t === 'update' && Object.keys(msg.data).length > 0 && !('f3' in msg.data && msg.data.f3 === '8'))), 'the Update sent nothing');
+
+  const slow = await start();
+  assert.equal(slow.r.sends.length, 1);
+  await unheldUpdate(slow.r);
+  await settle();
+  assert.equal(slow.r.sends.length, 2, 'it goes once the wait ends');
+});
+
 test('an unbound bump with nothing aired counts from the cue as stored, never a draft staged in PREP, then from 0', async () => {
   const r = rig();
   const cue = graphicCue('c1', 'Strap', { f3: '4' });
@@ -3727,6 +3792,14 @@ test('a landed figure stays the base when the send that would replace it fails (
   await third;
 });
 
+/** An Update waits four seconds for a live press still out (#5362); this ends that wait, so the Update overtakes it. */
+const unheldUpdate = async (r) => {
+  await settle();
+  const [, ms] = r.log.filter(([k]) => k === 'timer').at(-1);
+  assert.equal(ms, 4000);
+  r.timers.at(-1)();
+};
+
 test('a failed older send gives back no landed figure a newer send replaced (F2)', async () => {
   const banner = graphicCue('b1', 'Score', { home: '0' });
   const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7' } } });
@@ -3740,6 +3813,7 @@ test('a failed older send gives back no landed figure a newer send replaced (F2)
   assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '9' });
   // The cue, staged at 0, is sent again and lands while the +1 is still out.
   const updating = r.verbs.update(view());
+  await unheldUpdate(r);
   await settle();
   assert.deepEqual(r.sends[2].batches[0][0].msg.data, { home: '0' });
   r.sends[2].answer.resolve({ ...noneLeft });
@@ -3763,6 +3837,7 @@ test('a late older answer that landed books nothing over a figure a newer send l
   assert.deepEqual(r.sends[0].batches[0][0].msg.data, { home: '8' });
   // The cue, staged at 0, is sent again and lands while the +1 is still out.
   const updating = r.verbs.update(view());
+  await unheldUpdate(r);
   await settle();
   assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '0' });
   r.sends[1].answer.resolve({ ...noneLeft });
@@ -3785,6 +3860,7 @@ test('a late older answer writes nothing into the cue over a figure a newer send
     await settle();
     // The cue, staged at 0, is sent again and lands while the older press is still out.
     const updating = r.verbs.update(view());
+    await unheldUpdate(r);
     await settle();
     assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '0' }, press);
     r.sends[1].answer.resolve({ ...noneLeft });
@@ -4315,6 +4391,7 @@ test('two overlapping sends that both fail around a landed ⚡ goal lose no figu
   await settle();
   // An Update goes out while the goal is out; the goal lands; a second Update goes out.
   const first = r.verbs.update(view());
+  await unheldUpdate(r);
   await settle();
   r.sends[1].answer.resolve({ ...noneLeft });
   await goal;
