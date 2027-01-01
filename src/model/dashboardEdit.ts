@@ -89,14 +89,8 @@ export const addPage = (after: string | null, id: string, newId: NewId): PagesEd
   return at < 0 ? [...pages, page] : [...pages.slice(0, at + 1), page, ...pages.slice(at + 1)];
 };
 export const renamePage = (pageId: string, name: string): PagesEdit => (pages) => inPlace(pages, pageId, (p) => ({ ...p, name }));
-/** What a press of a cue does on this page (preview-rules.md P6). To PREVIEW, a page without a Take gets one, with an Out beside it, first, where a full page does not hide it. */
-export const setPress = (pageId: string, first: boolean, newId: NewId): PagesEdit => (pages) => inPlace(pages, pageId, (p) => {
-  if (previewsFirst(p) === first) return null;
-  const page = patched(p, { press: first ? 'preview' : undefined });
-  if (!first || p.groups.some((g) => g.buttons.some((b) => b.kind === 'verb' && b.target === 'take'))) return page;
-  const verb = (target: string, size?: 'L'): DashboardButton => ({ id: newId(), kind: 'verb', target, ...(size ? { size } : {}) });
-  return { ...page, groups: [{ ...newGroup(newId()), buttons: [verb('take', 'L'), verb('out')] }, ...p.groups] };
-});
+/** What a press does on this page, for the buttons with no choice of their own (preview-rules.md P6). */
+export const setPress = (pageId: string, first: boolean): PagesEdit => (pages) => inPlace(pages, pageId, (p) => (previewsFirst(p) === first ? null : patched(p, { press: first ? 'preview' : undefined })));
 export const stepPage = (pageId: string, by: Step): PagesEdit => (pages) => stepped(pages, pageId, by);
 export const removePage = (pageId: string): PagesEdit => (pages) => (pages.some((p) => p.id === pageId) ? pages.filter((p) => p.id !== pageId) : null);
 
@@ -148,7 +142,7 @@ export const putGroup = (open: string | null, group: GroupOf, newId: NewId): Pag
 /** The button is for something else now. Its place, size and colour stay. */
 export const pointButton = (buttonId: string, point: ButtonPoint): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, { control: undefined, option: undefined, by: undefined, cues: undefined, ...point })));
-export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size' | 'by' | 'cues'>>): PagesEdit => (pages) =>
+export const patchButton = (buttonId: string, patch: Partial<Pick<DashboardButton, 'color' | 'size' | 'by' | 'cues' | 'press'>>): PagesEdit => (pages) =>
   editButtons(pages, buttonId, (buttons) => inPlace(buttons, buttonId, (b) => patched(b, patch)));
 export const stepButton = (buttonId: string, by: Step): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => stepped(buttons, buttonId, by));
 export const removeButton = (buttonId: string): PagesEdit => (pages) => editButtons(pages, buttonId, (buttons) => buttons.filter((b) => b.id !== buttonId));
