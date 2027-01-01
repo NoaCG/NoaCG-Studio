@@ -228,6 +228,12 @@ jobs:
       - name: The real programs with a pretend model
         if: ${{ matrix.part != 'rules' }}
         run: npm run test:programs
+      # What it asks about a file depends on how Windows writes a place.
+      - name: OpenCode with a pretend model on Windows
+        if: ${{ matrix.part == 'programs' }}
+        run: |
+          npm install -g --no-audit --no-fund opencode-ai@1.19.6
+          node test/programs.mjs opencode
       # The real Claude Code with a made-up key and a stand-in for Anthropic: it reaches nobody and costs nothing.
       - name: Claude Code, paid with a key
         if: ${{ matrix.part != 'rules' }}

@@ -30,8 +30,9 @@
 .pd-strip-name { width: 200px; max-width: 100%; display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .pd-strip-name span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-strip-name small { color: var(--text-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
-.pd-strip-choice { display: inline-flex; flex: none; }
-.pd-strip-choice button:first-child { border-radius: 6px 0 0 6px; }
+.pd-strip-choice { display: inline-flex; align-items: center; flex: none; }
+.pd-strip-choice span { margin-right: 7px; font-size: 13px; color: var(--text-dim); }
+.pd-strip-choice button:nth-child(2) { border-radius: 6px 0 0 6px; }
 .pd-strip-choice button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
 .pd-strip-older { flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .pd-strip-fold { width: 118px; }
@@ -225,6 +226,15 @@ p.pd-board-empty { margin: 0; }
   .pd-body[data-view='dashboard'] .pd-verb-aside { flex: 1 1 0; min-width: 0; }
   .pd-body[data-view='dashboard'] .pd-onair-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .pd-body[data-view='dashboard'] .pd-onair-line > :is(.pd-up-here-part, .pd-maybe-air) { display: inline; }
+}
+/* The SPACE checkbox stands under the verbs, never beside Out: what TAKE is called, and a rundown made
+   wider, can take all the room there, and a click meant for one would find the other. A question has the
+   whole line while it stands. */
+@media (min-width: 901px) and (max-width: 1365px) {
+  .pd-body[data-view='dashboard'] .pd-verbs { position: relative; }
+  .pd-body[data-view='dashboard'] .pd-space-mode { position: absolute; top: calc(100% + 8px); right: 0; z-index: 1; }
+  .pd-body[data-view='dashboard'] .pd-status-slot:not(:has(.pd-removal-ask)) { margin-right: 196px; }
+  .pd-body[data-view='dashboard'] .pd-stagehead:has(.pd-removal-ask) .pd-space-mode { visibility: hidden; }
 }
 @media (max-width: 900px) {
   .pd-board { order: 2; min-height: 0; }

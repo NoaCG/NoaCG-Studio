@@ -14,7 +14,7 @@ import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
 import { Looks, placeOf } from '../src/looks.mjs';
-import { decide, insideProject, webCall } from '../src/policy.mjs';
+import { decide, insideProject, webCall, withDrive } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -27,8 +27,8 @@ link('way-out', elsewhere);
 link('nowhere', path.join(elsewhere, 'later'));
 
 test('inside means inside, links included', () => {
-  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html', 'agents/a', '_agents.md', '_agents-2/a', 'my_agents/a', '_agentx']) assert.equal(insideProject(project, file), true, file);
-  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', '_agents', '_agent/rules.md', '_agents/a.json', 'strap/_Agents/a', '_AGENT./a', '_agents /a', '_agents. ./a', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
+  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html', 'agents/a', '.gitkeep', 'strap/fonts/.gitkeep', '_agents.md', '_agents-2/a', 'my_agents/a', '_agentx']) assert.equal(insideProject(project, file), true, file);
+  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', '.git/.gitkeep', '.gitkeep/a', '.gitkeep2', '_agents', '_agent/rules.md', '_agents/a.json', 'strap/_Agents/a', '_AGENT./a', '_agents /a', '_agents. ./a', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
 });
 
 const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });
@@ -493,6 +493,19 @@ test('OpenCode gets an agent that asks, new for each start, and nothing that cou
   assert.equal(agentEnv(keys, null, AGENTS.codex).env.GITHUB_TOKEN, 'a');
 });
 
+test('a place where the system lets nobody look is asked about, and the question still comes', (t) => {
+  t.mock.method(fs, 'lstatSync', () => { throw Object.assign(new Error('closed'), { code: 'EACCES' }); });
+  const closed = path.join(project, 'closed', 'new.css');
+  const edits = { kind: 'edit', rawInput: { file_path: closed } };
+  const tool = { noacgTool: 'mcp.noacg.noacg', kind: 'other', title: 'mcp.noacg.noacg', rawInput: { command: 'validate', path: closed, file: closed } };
+  for (const call of [edits, { ...edits, kind: 'read' }, AGENTS.opencode.noacgTool && { ...tool, noacgTool: AGENTS.opencode.noacgTool, title: 'noacg_noacg' }]) {
+    const about = decide(call, project, elsewhere, () => ({ names: [], elsewhere: { theirs: { format: 'spx' } } }));
+    assert.equal(about.allow, false);
+    assert.match(explain('Codex', about, call, project).text, /outside this project/);
+  }
+  assert.ok(placeOf(project, closed));
+});
+
 test('of OpenCode only our own tool counts as ours, and it says where it goes', () => {
   const project = fs.mkdtempSync(path.join(root, 'opencode-'));
   const call = (title, rawInput, more = {}) => ({ noacgTool: AGENTS.opencode.noacgTool, kind: 'other', title, rawInput, ...more });
@@ -507,6 +520,32 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
   assert.equal(decide(away, project, null, undefined, path.resolve(project, '/other/a.txt')).allow, true);
   const env = { kind: 'read', title: 'read', rawInput: { filePath: 'prod.env' }, locations: [{ path: path.join(project, 'prod.env') }] };
   assert.match(explain('OpenCode', decide(env, project), env).text, /can hold keys/);
+  // A question about a file says truly where it is. The name that the agent writes stays in the details.
+  const write = (...files) => { const one = { kind: 'edit', title: 'write', rawInput: { filepath: files[0], diff: '' }, locations: files.map((at) => ({ path: at })) }; const { text, places } = explain('OpenCode', decide(one, project), one, project); return [decide(one, project).allow, text, places]; };
+  const own = path.join(project, 'strap', '.npmrc');
+  assert.deepEqual(write(own), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
+  assert.deepEqual(write('/other/a.txt', own).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
+  // Through a link the real place counts, and is the one to read.
+  fs.symlinkSync(elsewhere, path.join(project, 'way-out'), 'junction');
+  assert.deepEqual(write('way-out/a.css').slice(1), ['OpenCode wants to change a file outside this project', [path.join(fs.realpathSync.native(elsewhere), 'a.css')]]);
+  assert.match(write('strap/a.css:x')[1], /a hidden part of a file of this project/);
+  const said = (one) => explain('Claude', decide(one, project), one, project).text;
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: 'strap' } }), 'Claude wants to search for files, maybe outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: 'KEY=..*', path: 'strap/.env' } }), 'Claude wants to read a file that can hold keys or passwords, and maybe search outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '../../**', path: '.claude' } }), 'Claude wants to read a settings file of this project, and maybe search outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: elsewhere } }), 'Claude wants to read a file outside this project');
+  // Small models write a place on Windows like this. It is the same place, in the project or not.
+  assert.deepEqual(['/C:/a/b.css', '\\c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a'].map((file) => withDrive(file, 'win32')), ['C:/a/b.css', 'c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a']);
+  assert.equal(withDrive('/C:/a', 'linux'), '/C:/a');
+  if (process.platform === 'win32') {
+    const slashed = (file) => `/${file.replaceAll('\\', '/')}`;
+    assert.equal(write(slashed(path.join(project, 'strap', 'css', 'template.css')))[0], true);
+    assert.deepEqual(write(slashed(own)), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
+    for (const two of ['//', '\\\\']) assert.equal(write(two + path.join(project, 'strap', 'css', 'template.css'))[0], false);
+    assert.equal(write(slashed(path.join(project, 'way-out', 'a.css')))[0], false);
+    assert.deepEqual(write(slashed(path.join(elsewhere, 'a.css'))).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
+  }
+  assert.deepEqual([write(path.join(project, 'strap', 'fonts', '.gitkeep'))[0], write(path.join(project, 'strap', 'css', 'template.css'))[0]], [true, true]);
 });
 
 test('settings of Git that can start a program are named, and those of an ordinary clone are not', () => {

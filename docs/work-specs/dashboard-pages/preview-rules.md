@@ -13,7 +13,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 - Two buttons of one cue may differ: one puts it on PREVIEW, the other on air. They share its state, as any two buttons of one cue.
 - Only a cue and a folder have the choice (P4). A group has none: two places to look are enough.
 - Not one switch for the show, and not kept per computer: a page would put things on air at the first press on another computer.
-- *SPACE previews first* stays as it is, for the key, and each works without the other.
+- *Rundown: SPACE to Preview* (called *SPACE previews first* below) stays as it is, for stepping through the rundown, also while a dashboard is open. Neither changes the other, and each names what it is for: the checkbox says *Rundown*, the page's choice *Buttons*.
 
 **P2. Seen at a glance, on the button.** Once a press of any button in the show goes to PREVIEW, every cue's and folder's button on every page has a mark in its lower right corner: *→ PVW* in amber, or *→ AIR* in white, each an outline. The word alone tells them apart. The arrow says "goes to", so neither reads as what is there now.
 - The mark is what a press is for, so it stays the same whatever is on air: a button marked *AIR* still takes its cue off while it is on.
