@@ -360,8 +360,8 @@ function countRig() {
     r.edited(['f0']);
     r.corrections.chosen('c1', { f0 });
   };
-  const over = (ours, theirs, base = '2') => r.corrections.counted('c1', 'f0', base, theirs, ours);
-  return { ...r, count, choose, over };
+  const stands = (ours, theirs, base = '2') => r.corrections.counted('c1', 'f0', base, ours, theirs);
+  return { ...r, count, choose, stands, over: (...of) => stands(...of) === 'ours' };
 }
 
 test('an edit made over a count heard before it is the newer, until another page is heard again (#5305)', () => {
@@ -432,6 +432,12 @@ test('what proves no order: a text, an Undo, a figure from before the common one
   slow.save({ f0: '3' });
   slow.choose('71');
   assert.equal(slow.over('71', '5', '3'), true, 'the save of an earlier count arrived late');
+  const back = countRig();
+  back.count('3', '5');
+  back.save({ f0: '5' });
+  back.save({ f0: '3' });
+  back.choose('71');
+  assert.equal(back.over('71', '5', '3'), false, 'set back to 3, and read here');
   const old = countRig();
   old.count('5');
   old.choose('71');
@@ -455,6 +461,30 @@ test('a press of this page written into the open editor is no typing, and one ma
   on.retake();
   on.take('c1', { f0: '72' }, { f0: '72' });
   assert.equal(on.over('72', '5'), true);
+  const long = countRig();
+  long.take('c1', { f0: '3' }, { f0: '3' });
+  long.at.now += CORRECTION_KEPT_MS;
+  long.count('5', '6');
+  long.type({ f0: '3' });
+  assert.equal(long.over('3', '6', '5'), true, 'typed, though a press once gave the same figure');
+});
+
+test('a text that is the common one is an edit too where it was typed or chosen last (#5305)', () => {
+  const r = countRig();
+  r.count('5');
+  assert.equal(r.stands('2', '5'), 'theirs', 'nobody edited it here');
+  r.choose('2');
+  assert.equal(r.stands('2', '5'), 'ours', 'the chosen row has the same figure');
+  r.count('6');
+  assert.equal(r.stands('2', '6'), null, 'counted after the choice');
+  r.at.now += COUNT_PROOF_MS;
+  r.count('7');
+  assert.equal(r.stands('2', '7'), 'theirs', 'chosen long ago');
+  const undone = countRig();
+  undone.count('5');
+  for (const f0 of ['2', '25']) undone.type({ f0 });
+  undone.save({ f0: '2' });
+  assert.equal(undone.stands('2', '5'), null, 'an Undo');
 });
 
 test('a command of this page heard back is neither a count nor another page (#5305)', () => {

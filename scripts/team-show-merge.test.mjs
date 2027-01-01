@@ -746,14 +746,24 @@ test('an edit made over a count heard before it stands, but only where such coun
   const base = at({ name: 'Al', home: '2', away: '0' });
   const row = at({ name: 'Bea', home: '71', away: '0' });
   const counted = { home: '5', away: '1' };
-  const made = new Set(['71', '72']);
-  t.after(answerFromAir('show', () => null, (_cue, field, _was, theirs, ours) => counted[field] === theirs && (ours === undefined || made.has(ours))));
+  /** What was typed or chosen here after the counts, and before one. */
+  const made = { home: ['71'] }, early = {};
+  t.after(answerFromAir('show', () => null, (_cue, field, was, ours, theirs) =>
+    counted[field] !== theirs ? null : made[field]?.includes(ours) ? 'ours' : ours === was && !early[field] ? 'theirs' : null));
   const merged = (ours, theirs, from = base) => {
     const { doc, lost, textLost } = mergeTeamShow(from, ours, theirs, AT);
     return [doc.cues[0].values, lost.length, textLost.length];
   };
   assert.deepEqual(merged(row, at({ name: 'Al', home: '5', away: '0' })), [{ name: 'Bea', home: '71', away: '0' }, 0, 0]);
-  assert.deepEqual(merged(row, at({ name: 'Al', home: '5', away: '1' })), [{ name: 'Bea', home: '71', away: '1' }, 0, 0], 'both teams were counted');
+  const both = at({ name: 'Al', home: '5', away: '1' });
+  assert.deepEqual(merged(at({ name: 'Al', home: '71', away: '0' }), both), [{ name: 'Al', home: '71', away: '1' }, 0, 0], 'home typed alone: the other team\'s count stays');
+  made.away = ['0'];
+  assert.deepEqual(merged(row, both), [{ name: 'Bea', home: '71', away: '0' }, 0, 0], 'the chosen row is whole, its unchanged figure too');
+  assert.deepEqual(merged(at({ name: 'Bea', home: '2', away: '0' }), at({ name: 'Al', home: '2', away: '1' })), [{ name: 'Bea', home: '2', away: '0' }, 0, 0]);
+  delete made.away;
+  early.away = true;
+  assert.deepEqual(merged(row, both), [both.cues[0].values, 1, 1], 'the other team was counted after the choice');
+  delete early.away;
   const [figure, renamed] = [at({ name: 'Al', home: '71', away: '0' }), { name: 'Ann', home: '5', away: '0' }];
   assert.deepEqual(merged(figure, at(renamed)), [renamed, 1, 1], 'a new name never gets the figure typed for the old one');
   assert.deepEqual(merged(row, at(renamed)), [renamed, 1, 1]);

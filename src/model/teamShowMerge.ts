@@ -199,9 +199,10 @@ function textDiffers(a: ShowCue, b: ShowCue): string[] {
  *  press moved the figure to last on air. Null when presses do not say. */
 export type AiredFirst = (cueId: string, field: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
 
-/** Whether `theirs`, a saved value that replaced `base` in a cue's field, is a count that another page made
- *  and this page heard on air. With `ours`, also that this page typed or chose `ours` after hearing it. */
-export type CountHeard = (cueId: string, field: string, base: string, theirs: string, ours?: string) => boolean;
+/** Which text stands where `theirs`, a saved value that replaced `base` in a cue's field, is a count that
+ *  another page made and this page heard on air: ours where it was typed or chosen here after that (it can be
+ *  the same as `base`), theirs where nobody edited the field here. Null when neither is known. */
+export type CountHeard = (cueId: string, field: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
 
 interface FromAir { aired: AiredFirst; counted?: CountHeard }
 const fromAir = new Map<string, FromAir>();
@@ -273,13 +274,19 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     return newer !== 'theirs';
   });
   const counted = oneText ? undefined : air?.counted;
-  const collide = ours.filter((part) => theirText.has(part));
-  const madeOver = (part: string) => {
-    const field = part.slice(VALUE.length);
-    return !!counted && part.startsWith(VALUE)
-      && counted(t.id, field, b.values?.[field] ?? '', t.values?.[field] ?? '', collide.includes(part) ? o.values?.[field] ?? '' : undefined);
-  };
-  if (collide.length && [...theirText].every((part) => part === 'note' || !apart.has(part) || madeOver(part))) collide.forEach((part) => theirText.delete(part));
+  if (counted) {
+    // Their changes that air has not settled above, and what stands for each.
+    const open = [...theirText].filter((part) => part !== 'note' && apart.has(part) && (ours.includes(part) || !ourText.includes(part)));
+    const stands = open.map((part) => {
+      const field = part.slice(VALUE.length);
+      return part.startsWith(VALUE) ? counted(t.id, field, b.values?.[field] ?? '', o.values?.[field] ?? '', t.values?.[field] ?? '') : null;
+    });
+    if (stands.every((side) => side !== null)) open.forEach((part, i) => {
+      if (stands[i] !== 'ours') return;
+      theirText.delete(part);
+      if (!ours.includes(part)) ours.push(part);
+    });
+  }
   if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) parts.unshift(...ours);
   else {
     const values = { ...t.values };

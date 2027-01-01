@@ -566,7 +566,7 @@ export interface GraphicVerbs {
   /** Which of two values both sides of a save gave a cue's field is the newer by the presses on air
    *  (model/teamShowMerge.ts `AiredFirst`). */
   airedFirst: AiredFirst;
-  /** Whether a saved value is a count this page heard before its own edit (model/teamShowMerge.ts `CountHeard`). */
+  /** Which text stands where a saved value is a count this page heard (model/teamShowMerge.ts `CountHeard`). */
   countHeard: CountHeard;
   /** This page changed its record other than by typing in the draft (place and size, a typed form,
    *  Undo): what changed is its own, and never held as another page has it on air. */
@@ -2860,13 +2860,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!graphic || page().voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: ours }))) return null;
     return corrections.newer(graphic, cueId, field, base, ours, theirs);
   };
-  const countHeard: CountHeard = (cueId, field, base, theirs, ours) => {
+  const countHeard: CountHeard = (cueId, field, base, ours, theirs) => {
     const p = page();
     const cue = p.cueById?.(cueId);
     // The cue may be off air by now: its graphic says whether the field is its own.
     const graphic = cue && p.graphicOf(cue);
-    if (!graphic || p.voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: theirs }))) return false;
-    return corrections.counted(cueId, field, base, theirs, ours);
+    if (!graphic || p.voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: theirs }))) return null;
+    return corrections.counted(cueId, field, base, ours, theirs);
   };
   const cuesEdited: GraphicVerbs['cuesEdited'] = (before, after) => {
     for (const { id, keys } of editedParts(before, after)) corrections.edited(id, keys);
