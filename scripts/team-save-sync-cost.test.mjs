@@ -91,6 +91,7 @@ function page() {
       changeWrote: durableStore.changeWrote, ownWrites: durableStore.ownWrites,
     },
     './storage': { LocalStorageProvider: class {} },
+    '../model/accountScope': { onReserveCopy: () => false },
     '../model/keptWrite': {},
     './supabaseProvider': provider,
     './sync': {
