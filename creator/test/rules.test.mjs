@@ -493,6 +493,19 @@ test('OpenCode gets an agent that asks, new for each start, and nothing that cou
   assert.equal(agentEnv(keys, null, AGENTS.codex).env.GITHUB_TOKEN, 'a');
 });
 
+test('a place where the system lets nobody look is asked about, and the question still comes', (t) => {
+  t.mock.method(fs, 'lstatSync', () => { throw Object.assign(new Error('closed'), { code: 'EACCES' }); });
+  const closed = path.join(project, 'closed', 'new.css');
+  const edits = { kind: 'edit', rawInput: { file_path: closed } };
+  const tool = { noacgTool: 'mcp.noacg.noacg', kind: 'other', title: 'mcp.noacg.noacg', rawInput: { command: 'validate', path: closed, file: closed } };
+  for (const call of [edits, { ...edits, kind: 'read' }, AGENTS.opencode.noacgTool && { ...tool, noacgTool: AGENTS.opencode.noacgTool, title: 'noacg_noacg' }]) {
+    const about = decide(call, project, elsewhere, () => ({ names: [], elsewhere: { theirs: { format: 'spx' } } }));
+    assert.equal(about.allow, false);
+    assert.match(explain('Codex', about, call, project).text, /outside this project/);
+  }
+  assert.ok(placeOf(project, closed));
+});
+
 test('of OpenCode only our own tool counts as ours, and it says where it goes', () => {
   const project = fs.mkdtempSync(path.join(root, 'opencode-'));
   const call = (title, rawInput, more = {}) => ({ noacgTool: AGENTS.opencode.noacgTool, kind: 'other', title, rawInput, ...more });

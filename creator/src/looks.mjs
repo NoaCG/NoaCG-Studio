@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { formsOf, namedFiles, openedPicture } from './pictures.mjs';
-import { commandOf, makesPicture, noacgCall, realPlace } from './policy.mjs';
+import { commandOf, makesPicture, noacgCall, placeFrom } from './policy.mjs';
 
 /** The commands of the NoaCG tool that can show a graphic. */
 export const SHOWS = new Set(['validate', 'inspect', 'screenshot']);
@@ -16,7 +16,7 @@ const alike = (a, b) => { let n = 0; while (n < a.length && n < b.length && a.at
 const PICTURE_OUT = /^--(out|screenshots)$/;
 
 /** One form for a file's name, however an agent writes it. */
-export const placeOf = (project, file) => { const at = realPlace(path.resolve(project, file)); return process.platform === 'win32' ? at.toLowerCase() : at; };
+export const placeOf = (project, file) => { const at = placeFrom(project, file) ?? path.resolve(project, file); return process.platform === 'win32' ? at.toLowerCase() : at; };
 /** The same for a folder that a tool is given. */
 export const folderOf = (project, file) => { const all = formsOf(file).map((form) => placeOf(project, form)); return all.find((one) => fs.existsSync(one)) ?? all[0]; };
 const within = (folder, file) => file === folder || file.startsWith(folder + path.sep);

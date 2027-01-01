@@ -38,8 +38,10 @@ const SECRET = /\.env(\.[^\\/]*)?[. ]*$/iu;
  *  name there, because a folder is never called "C:". */
 export const withDrive = (file, platform = process.platform) => (platform === 'win32' ? file.replace(/^[\\/](?=[a-z]:[\\/])/i, '') : file);
 
-/** Where a file really is that an agent names, from the folder of the project. */
-const placeFrom = (root, file) => realPlace(path.resolve(root, withDrive(file)));
+/** Where a file really is that an agent names, from the folder of the project, or null where the system lets nobody look. */
+export function placeFrom(root, file) {
+  try { return realPlace(path.resolve(root, withDrive(file))); } catch { return null; }
+}
 
 /** Where a file is in the project, with "/" between the folders, links included, or null for one that is not in it. */
 export function placeInProject(project, file) {
@@ -47,7 +49,9 @@ export function placeInProject(project, file) {
   // Two slashes lead to another computer, whatever follows.
   if (process.platform === 'win32' && /^[\\/]{2,}[a-z]:/i.test(file)) return null;
   const root = fs.realpathSync.native(project);
-  const relative = path.relative(root, placeFrom(root, file));
+  const at = placeFrom(root, file);
+  if (at === null) return null;
+  const relative = path.relative(root, at);
   return path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' ? null : relative.split(path.sep).join('/');
 }
 
@@ -65,13 +69,11 @@ const lieInside = (project, files) => {
   return places.includes(null) ? null : places.some((place) => place.includes(':')) ? HIDDEN : SETS;
 };
 
-/** The same for the person to read: what lies elsewhere by its real place, where a link leads to. A name that Windows
- *  cannot look up stays as it is. */
-export function placeToRead(project, file) {
-  try { return placeInProject(project, file) ?? (file.includes('\0') ? file : placeFrom(fs.realpathSync.native(project), file)); } catch { return file; }
-}
+/** The same for the person to read: what lies elsewhere by its real place, where a link leads to. A name that cannot be
+ *  looked up stays as it is. */
+export const placeToRead = (project, file) => placeInProject(project, file) ?? (file.includes('\0') ? file : placeFrom(fs.realpathSync.native(project), file) ?? file);
 
-const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
+const within = (folder, file) => { if (file === null) return false; const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
 /** The arguments of a NoaCG tool call, or null when the call is something else. `variant` is the kind of tool as the
  *  session took it from an agent that fills it in itself, and never what a model wrote among its arguments. */
@@ -147,6 +149,8 @@ function onForeign(args, project, look) {
   const root = realPlace(project);
   return (named.length ? named : ['.']).some((file) => {
     const at = placeFrom(root, file);
+    // It counts as outside the project then, which is asked about.
+    if (at === null) return false;
     const place = path.relative(root, at).split(path.sep).join('/');
     // One that holds the project holds all of it.
     return touchesForeign(place === '..' || place.startsWith('../') ? (within(at, root) ? '' : place) : place, known, !fs.existsSync(at));
@@ -169,7 +173,7 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
     // own image model puts them (src/connect.mjs). `file` is looked at when that folder is wider.
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
-    const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), realPlace(path.resolve(project, args.file)));
+    const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), placeFrom(project, args.file));
     // The person's own NoaCG plugin has a server without those limits.
     const free = /^mcp__plugin_/.test(call._meta?.claudeCode?.toolName ?? '');
     const file = (pictures || free) && !own ? args.file : undefined;
