@@ -19,7 +19,7 @@ export const RULES = 'rules.md';
 const KINDS = {
   picture: /\.(png|jpe?g|webp|gif|avif|svg)$/i,
   typeface: /\.(ttf|otf|woff2?)$/i,
-  document: /\.(pdf|txt|md|docx|rtf)$/i,
+  document: /\.(pdf|ai|txt|md|docx|rtf)$/i,
   media: /\.(mp4|webm|mov|mp3|wav|m4a|ogg)$/i,
 };
 
@@ -30,6 +30,17 @@ export const USES = {
   example: 'Only an example',
   artwork: 'Turn into a graphic',
 };
+
+/** An Illustrator file normally holds its page as a PDF too. That part is what an agent can read. */
+const ILLUSTRATOR = /\.ai$/i;
+async function pageOf(file) {
+  const handle = await fs.open(file);
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
+    if (!buffer.subarray(0, bytesRead).includes('%PDF-')) throw new Error(`${path.basename(file)} holds nothing that an agent can read. Save it from Illustrator as SVG, and add that file.`);
+  } finally { await handle.close(); }
+  return `${path.basename(file).replace(ILLUSTRATOR, '')}.pdf`;
+}
 
 export function kindOf(name) {
   if (isTable(name)) return 'table';
@@ -52,7 +63,7 @@ async function useOf(file) {
   return full || /<(\w+:)?text[\s>]/.test(svg) || /\s(id|data-name)\s*=\s*["']QR["']/i.test(svg) ? 'artwork' : 'logo';
 }
 
-export const usesOf = (name) => (kindOf(name) !== 'picture' ? [] : Object.keys(USES).filter((use) => use !== 'artwork' || /\.svg$/i.test(name)));
+export const usesOf = (name) => (kindOf(name) === 'picture' ? Object.keys(USES) : []);
 
 /** What the layers of a Photoshop file can be for, the first guess first: all but one use need its finished picture. */
 export function usesOfLayers(name, about) {
@@ -102,14 +113,15 @@ async function whole(file) {
 /** Copies a file into the project. @returns {Promise<{ name: string, kind: string, use?: string, guessed?: true }>} `guessed`: the person has not chosen the use */
 export async function bring(project, file) {
   const kind = kindOf(file);
-  if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, Photoshop files, typefaces, tables, documents, video, sound and NoaCG packages.`);
+  if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, Photoshop and Illustrator files, typefaces, tables, documents, video, sound and NoaCG packages.`);
   const stat = await fs.stat(file);
   if (!stat.isFile()) throw new Error('Choose files, not a folder.');
   if (/\.svg$/i.test(file)) await whole(file);
   const folder = await folderIn(project);
-  const { name, there } = await place(folder, path.basename(file), async (at, { size }) => size === stat.size && size < 100e6 && await sum(at) === await sum(file));
+  const own = ILLUSTRATOR.test(file) ? await pageOf(file) : path.basename(file);
+  const { name, there } = await place(folder, own, async (at, { size }) => size === stat.size && size < 100e6 && await sum(at) === await sum(file));
   if (!there) await fs.copyFile(file, path.join(folder, name), fs.constants.COPYFILE_EXCL);
-  return { name, kind, ...(kind === 'picture' && { use: await useOf(file), guessed: true }) };
+  return { name, kind, ...(own !== path.basename(file) && { label: path.basename(file) }), ...(kind === 'picture' && { use: await useOf(file), guessed: true }) };
 }
 
 /** Keeps a table as a new CSV file. @returns {Promise<string>} its name */
@@ -140,6 +152,7 @@ const SAYS = {
   guess: `is a picture, and the person has not said what it is for. When the message asks to put it, or a logo, in the graphic, use the file itself, copied into the graphic, and never redraw it. When it asks for this very graphic, to use it or to change its texts, ${REBUILD}. A new graphic in its style is something else, also when the picture is their own: then, and when the message does not tell, it is only an example of a look: follow what the person likes about it, but copy no part of it and no name, logo or text from it`,
   drawing: `is a drawing without text that can be typed, perhaps a logo. Use the file itself, copied into the graphic, and never redraw it. Only when the message asks for this very drawing as a graphic, import it with the "noacg" tool, command "scaffold" with this file as "svg". ${NO_TEXTS}`,
   artwork: `is the person's own drawing of a graphic. Import it with the "noacg" tool, command "scaffold" with this file as "svg", and never redraw it. ${NO_TEXTS}`,
+  rebuild: `is the person's own graphic as a finished picture. ${REBUILD[0].toUpperCase()}${REBUILD.slice(1)}`,
   typeface: 'is a typeface. Copy it into the graphics that use it',
   document: 'is a document. Read it for what the message needs',
   pdf: `is a document. Read it for what the message needs. Only when it asks for the very graphic that a page shows, ${REBUILD}`,
@@ -150,6 +163,7 @@ const SAYS = {
 function saysOf(name, kind, use, guessed) {
   if (guessed && use === GUESS) return 'guess';
   if (guessed && use === 'logo' && /\.svg$/i.test(name) && !LOGO.test(name)) return 'drawing';
+  if (use === 'artwork' && !/\.svg$/i.test(name)) return 'rebuild';
   return /\.pdf$/i.test(name) ? 'pdf' : use ?? kind;
 }
 

@@ -34,6 +34,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
 - The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
+- Add a picture of a graphic you already have, such as a PNG or JPG, and choose “Turn into a graphic” beside the message. Your agent makes it anew with texts that you can change. An Illustrator file (.ai) works too: say in your message what to make of it.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Playout.
