@@ -1219,7 +1219,9 @@ test('the history and the recovery reads are this production\'s own log, and a f
         if (error) throw new Error(`${error.code} ${error.message}`);
       };
       for (let n = 0; n < 3; n += 1) await report(a.output_slug, 'A', n);
-      for (let n = 0; n < LOG_HISTORY_SPAN + 50; n += 30) await Promise.all(Array.from({ length: 30 }, (_, i) => report(b.output_slug, 'B', n + i)));
+      // One after another: reports of one production wait for the same row, each for a second at most, and nothing
+      // here sends a refused one again.
+      for (let n = 0; n < LOG_HISTORY_SPAN + 50; n += 1) await report(b.output_slug, 'B', n);
       await report(a.output_slug, 'A', 3);
       const head = (await readControlLog(a.slug, { after: 0 }))?.head ?? 0;
       const named = (rows: { graphic: string; msg: unknown }[]) => rows.map((r) => `${r.graphic}${(r.msg as { data?: { n?: number } }).data?.n}`);
