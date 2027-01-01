@@ -4303,14 +4303,15 @@ const sentHomes = (r) => r.sends.map((send) => send.batches[0].find((item) => it
 
 /** A plus from 7 with a text that waits too; the page's clock is the test's. `fast`: this page shows the 8 at the press. */
 const NO_ANSWER = () => Object.assign(new Error('the server did not answer'), { unanswered: true });
-const plusThenUpdate = async ({ fast = false, event = false } = {}) => {
+const plusThenUpdate = async ({ fast = false, event = false, io = {} } = {}) => {
   const clock = { now: 1_000 };
-  const r = rig({ aired: { Strap: { f3: '7', f0: 'Name' } }, liveCue: { Strap: 'c1' }, ioWith: { now: () => clock.now, ...(event ? { pressSend: paysMoved } : {}) } });
+  const r = rig({ aired: { Strap: { f3: '7', f0: 'Name' } }, liveCue: { Strap: 'c1' }, ioWith: { now: () => clock.now, ...(event ? { pressSend: paysMoved } : {}), ...io } });
   r.page.fieldLabel = (_graphic, key) => ({ f3: 'Home' })[key];
   roads(r).fast = fast;
   const values = { f3: '7', f0: 'New name' };
   r.page.savedValues = () => ({ ...values });
   r.page.cueView = () => ({ values: { ...values } });
+  r.page.cueById = (id) => (id === 'c1' ? graphicCue('c1', 'Strap', { ...values }) : undefined);
   for (const write of ['writeCue', 'writeLive']) r.page[write] = (_id, wrote) => { r.log.push(['wrote', wrote]); Object.assign(values, wrote); };
   const view = () => {
     const cue = graphicCue('c1', 'Strap', { ...values });
@@ -4506,6 +4507,93 @@ test('two presses without an answer count twice in a Re-take; a figure put in th
   const refused = await plusThenUpdate({ fast: true });
   await refused.press(new Error('down'));
   assert.equal((await refused.take()).f3, '7');
+});
+
+/** Answered presses whose save never ends: the cue stays at 7, and every later send finds it so. */
+const saveIsOut = async (answers, how = { fast: true }) => {
+  const t = await plusThenUpdate(how);
+  t.r.page.flush = () => new Promise(() => {});
+  for (const answer of answers) {
+    await t.press(answer);
+    if (!answer) t.r.sends.at(-1).answer.resolve({ ...noneLeft });
+    await settle();
+  }
+  /** What an Update sends that gave up waiting for the presses' saves. Its own save goes through. */
+  const updateSends = async () => {
+    t.r.page.flush = async () => {};
+    void t.r.verbs.update(t.view());
+    await unheldUpdate(t.r);
+    await settle();
+    return t.sent();
+  };
+  return { ...t, updateSends };
+};
+
+test('two goals in a row, then a Re-take before the cue is saved, air both, with the first answered or not (#5452)', async () => {
+  for (const how of [{ fast: true }, { event: true, fast: true }]) {
+    assert.equal((await (await saveIsOut([null, null], how)).take()).f3, '9');
+    assert.equal((await (await saveIsOut([NO_ANSWER(), null], how)).take()).f3, '9');
+  }
+});
+
+test('a second Re-take before the cue is saved airs the press too, and an Update then leaves the figure as it is on air (#5452)', async () => {
+  for (const answer of [null, NO_ANSWER()]) {
+    const t = await saveIsOut([answer]);
+    assert.equal((await t.take()).f3, '8');
+    assert.equal((await t.take()).f3, '8');
+    assert.equal(t.values.f3, '7', 'not saved yet');
+    assert.deepEqual(await t.updateSends(), TEXT);
+  }
+});
+
+test('an Update while two answered presses are still being saved leaves the figure as it is on air (#5452)', async () => {
+  const t = await saveIsOut([null, null]);
+  assert.deepEqual(await t.updateSends(), TEXT);
+});
+
+test('a middle figure put in the cue on purpose stands, also after two presses without an answer', async () => {
+  const t = await plusThenUpdate({ fast: true });
+  await t.press(NO_ANSWER());
+  await t.press(NO_ANSWER());
+  t.values.f3 = '8';
+  assert.equal((await t.take()).f3, '8');
+  assert.equal(t.values.f3, '8');
+});
+
+test('the next row of a list, a source and a live candidate never get a press of the cue on air (#5452)', async () => {
+  for (const set of [(page) => { page.stagedFields = () => ['f3']; }, (page) => { page.boundFields = () => ({ f3: 'home.score' }); page.resolvedOf = () => ({ f3: '7' }); }, (page) => { page.candidateFields = () => ['f3']; }]) {
+    const t = await plusThenUpdate({ fast: true });
+    await t.press(NO_ANSWER());
+    set(t.r.page);
+    assert.equal((await t.take()).f3, '7');
+    assert.equal(t.values.f3, '7');
+  }
+});
+
+test('a next row goes out whole with an Update, whatever a press of the row before it came to', async () => {
+  const t = await plusThenUpdate({ fast: true });
+  await t.press(NO_ANSWER());
+  t.r.page.stagedFields = () => ['f3', 'f0'];
+  assert.deepEqual((await t.update()).data, WHOLE);
+});
+
+test('a plus and a minus without an answer leave the figure where it was', async () => {
+  const t = await plusThenUpdate({ fast: true });
+  await t.press(NO_ANSWER());
+  const minus = t.r.verbs.bump(t.view(), 'f3', -1);
+  await settle();
+  t.r.sends.at(-1).answer.reject(NO_ANSWER());
+  await minus;
+  assert.equal((await t.take()).f3, '7');
+});
+
+test('a New game after a plus, both answered and still being saved, goes out with a Re-take (#5452)', async () => {
+  const t = await saveIsOut([null], { fast: true, io: { movedKeys: () => ['f3'], pressSend: (button) => ({ payload: button.set, fields: button.set }) } });
+  const reset = t.r.verbs.event(t.view(), { event: 'newGame', set: { f3: '0' } });
+  await settle();
+  t.r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await reset;
+  assert.equal((await t.take()).f3, '0');
 });
 
 test('a Take that failed leaves the press open and the cue as it was; typed while the Take was out, the typed figure stays in the cue', async () => {
