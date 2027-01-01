@@ -93,7 +93,7 @@ begin
       (null,            '{"by": -1}',                   '-1'),
       ('true',          '{"by": 1}',                    null)
   ) t(old, press, want) loop
-    v_got := public.production_data_pressed(v_case.old, v_case.press);
+    v_got := public.production_data_moved(v_case.old, (v_case.press->>'by')::numeric, (v_case.press->>'min')::numeric);
     -- Text beside text: as jsonb, 13.5 and 13.50 are the same number.
     if v_got::text is distinct from v_case.want::text then
       raise exception '0211 self-check failed: % pressed with % gave %, not %', v_case.old, v_case.press, v_got, v_case.want;

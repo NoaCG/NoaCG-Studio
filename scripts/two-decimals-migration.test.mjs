@@ -23,6 +23,7 @@ test("production_data_moved is 0180's, line for line, but for the two decimals",
   assert.deepEqual(now.filter((l) => !old.includes(l)).map((l) => l.trim()).filter((l) => !l.startsWith('--')), [
     'if length(coalesce(v_read[2], v_read[3])) = 2 and v_read[4] is null and scale(v_to) < 2 then',
     'v_to := round(v_to, 2);',
+    'end if;',
   ]);
 });
 
