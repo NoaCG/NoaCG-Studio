@@ -63,6 +63,8 @@ export interface AgentPage {
   offer: PanelOffer;
   /** Graphics the page's own All out leaves up (the production's OBS scenes). */
   allOutKeeps: ReadonlySet<string>;
+  /** End the user's own hold and the questions that wait for a yes: no Take goes on after an All out. */
+  endAsks: () => void;
   /** Changes when somebody else moves the graphic (graphicVerbs.ts `movedBy`). */
   movedBy: (graphic: string) => string;
   verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next' | 'under' | 'outAll' | 'allOutPressed'>;
@@ -330,6 +332,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       return said(done.outcome, worded(done.note));
     }
     if (press.verb === 'all-out') {
+      page.endAsks();
       const made = page.verbs.allOutPressed();
       const up = page.air?.allOut() ?? Object.keys(page.liveCue).filter((g) => page.liveCue[g] && !page.allOutKeeps.has(g));
       const ending = page.air?.endFolders?.(up) ?? null;
