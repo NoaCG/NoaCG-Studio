@@ -972,7 +972,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return [...doubts].some((d) => d.graphic === graphic && d.cueId === cueId && d.key === key && key in unreplaced(graphic, { [key]: d.figure }, d.stamp) && (now === d.was || now === pressWrote.get(`${cueId}:${key}`)));
   };
   /** Per graphic, this page's live presses whose figures are not in the cue yet: what an Update waits for. An Undo
-   *  of a reset is not one of them: it takes a second turn, behind an Update pressed since, so each would wait for the other. */
+   *  of a reset is one from its second turn on: before it, each would wait for the other. */
   const pressesOut = new Map<string, Set<Promise<void>>>();
   const untilWritten = async <T>(p: GraphicPage, graphic: string, run: (writes: (write: Promise<void>) => void) => Promise<T>, holdsUpdate = true): Promise<T> => {
     const undone = p.pressOut?.();
@@ -2846,7 +2846,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // The reset itself first, then its shared values, then the comparison: each in the press order.
     return untilWritten(page(), graphic, () => afterPress(graphic, async () => undefined)
       .then(() => (lastReset?.values?.some(({ path }) => path) ? Promise.allSettled([...boundOut].map(({ landed }) => landed)) : undefined))
-      .then(() => afterPress(graphic, run))
+      .then(() => untilWritten(page(), graphic, () => afterPress(graphic, run)))
       .then(outcomeOf), false);
   };
   const cuesRead: GraphicVerbs['cuesRead'] = (cues) => {

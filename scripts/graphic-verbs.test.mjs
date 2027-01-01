@@ -5928,6 +5928,26 @@ test('unpublished, a card taken again after it cleared itself, or after an Out, 
   };
   const lives = (r) => r.log.filter(([k]) => k === 'writeLive').map((row) => row[2]);
 
+  test('an Update pressed while an Undo of New game is out waits for it, and sends the scores it put back (#5362)', async () => {
+    const values = { home: '3', away: '2' };
+    const r = board({ liveCue: { Score: 'a1' } });
+    r.page.savedValues = () => ({ ...values });
+    r.page.cueView = () => ({ values: { ...values } });
+    r.page.writeLive = (_id, wrote) => Object.assign(values, wrote);
+    await press(r, NEW_GAME);
+    assert.deepEqual(values, { home: '0', away: '0' });
+    const undoing = r.verbs.undoReset();
+    for (let i = 0; i < 5; i++) await settle();
+    const updating = r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Score', editingIsLive: true }));
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(r.sends.length, 2, 'the Update waits');
+    r.sends[1].answer.resolve({ ...noneLeft });
+    await undoing;
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual(r.sends[2].batches[0][0].msg.data, { home: '3', away: '2' });
+    r.sends[2].answer.resolve({ ...noneLeft });
+    assert.equal((await updating).outcome, 'accepted');
+  });
   test('New game, its Undo and an Update pressed before the first is answered: none waits for another\'s time limit (#5362)', async () => {
     const r = board({ liveCue: { Score: 'a1' } });
     const going = r.verbs.event(view, NEW_GAME);
