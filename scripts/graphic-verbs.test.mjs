@@ -8188,7 +8188,7 @@ test('a name put right by hand, then plus, a goal and Reset: the cue takes the f
     r.sends[0].answer.resolve({ ...noneLeft });
     await done;
     await settle();
-    assert.deepEqual(r.saved.c1, { name: 'Norths', votes: data.includes('41') ? '41' : '40' });
+    assert.deepEqual(r.saved.c1, { name: 'Norths', votes: data.includes('"votes":"41"') ? '41' : '40' });
   }
 });
 
