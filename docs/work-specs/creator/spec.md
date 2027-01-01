@@ -707,6 +707,19 @@ Three versions and upright video worked. The repairs after it:
   that were set before this version there is only Undo. A color goes back in every graphic that has the same one while
   "In all graphics" is ticked, each to its own. A double click on the slider for how solid a color is takes
   back only that.
+- **Duplicating.** "Duplicate" in the menu of a graphic (a right click on its small picture, or its name at the top) makes a
+  second one in one step of Undo, without an agent. It has the files as they are now and the words that stand in the fields,
+  the same live values, and the next free name ("Strap 2"). Its one cue says what the first cue of the original says, and
+  stands after the original's, in the same folder. A folder that goes up with one Take stays as it is, and the cue comes
+  after it. On air the copy does what the original does, and the others stay as they are:
+  what the running order says of the original it says of the copy, where a template set lets the original take turns the
+  copy has the same number in the set, and otherwise the next free one on its side. A spreadsheet stays with the original.
+  A graphic that was made elsewhere, and one that is a whole project, have no such button.
+- **The row by keyboard.** The small pictures are one place for Tab, however many there are: the picture, its box to tick, its
+  bin, and then the plus. The arrow keys, Home and End go along the row, and what they come to is wholly in view.
+- **The tabs under the picture stay where they are** while the mouse is on them: the controls of a graphic that was just
+  chosen get their own height when it leaves them, and at the latest after one and a half seconds. A graphic that was
+  chosen before gets it at once.
 - **The typeface in Tune.** Above "Text size" stands the typeface of the whole graphic, from the same list as in the bar
   over a clicked text. It is the one that the graphic names at the top of its stylesheet (`--font-heading`). One of its own
   for labels or numbers is behind "More settings". A text whose typeface was chosen in the bar keeps it. It goes for this

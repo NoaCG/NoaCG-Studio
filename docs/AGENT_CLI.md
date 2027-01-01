@@ -220,7 +220,9 @@ does when it goes to its output URL; `add`, `publish`, `take`/`update`/
 ### Someone's SVG (#768)
 
 The one road when a user hands over their artwork. The artwork IS the graphic: an agent never
-redraws an approximation of it.
+redraws an approximation of it. One exception: artwork without text layers imports with no
+operator fields, and the scaffold says so. Its outlined words are replaced by `<text>` in a copy, and a
+picture inside an SVG, like a PNG, JPG or PDF of a finished graphic, is rebuilt with every text a field.
 
 1. `noacg scaffold --svg board.svg --out ./board`. Read the notes and the Mapping block: which
    behaviour the names or the drawing made (`quiz`, `vote`, `score`...), the operator fields, and every box with

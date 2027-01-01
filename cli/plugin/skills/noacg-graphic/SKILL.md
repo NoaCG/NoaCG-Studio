@@ -119,6 +119,20 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      drawing, change the SVG. Layer names: https://noacg.studio/docs#svg-layers.
      **Their Photoshop file** (.psd, .psb) goes through `noacg psd their.psd --out ./art` first: then
      import `art/artwork.svg`, compare with `art/picture.png`, and tell them what the report says differs.
+     **An SVG that imports with `Operator fields: none`**, unless its texts are `static:`, has no text layers. Words that
+     are shapes: in a copy, replace only those with `<text>` layers that say the same there, and scaffold it. Words
+     in a picture: see below.
+   - **The user gave you their own graphic as a finished picture** (PNG, JPG, PDF, a screenshot) and wants to
+     use it or change its texts: its words are part of the picture, so rebuild that same graphic. (A picture
+     shown only as an example of a look is not this.) Look at it large, part by part, and build every shape
+     and text where it stands there, scaled to 1920x1080, with panels that follow longer texts. Each text
+     becomes a field that starts with the picture's words, in the nearest face of `noacg fonts`. Leave out
+     what is only behind the graphic: footage, a grey or checkered ground. Never lay live text over the
+     whole picture, or the old words show. What cannot be drawn, such as a logo or a photo, is taken from
+     it: put the picture (of a PDF, its page as a PNG) in the package and show only that piece; a photo
+     that changes is a field. Put a screenshot beside theirs at the same size, correct what differs most,
+     and repeat until both read as one graphic. Then tell them what does not match, often the typeface,
+     and what would help: the font, the logo or photos as files, or an SVG with its text kept as text.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them. A picture you

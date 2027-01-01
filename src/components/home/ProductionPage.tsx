@@ -457,6 +457,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
+import KeysDialog from './KeysDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
 import { offerPicture, pictureOffered } from '../../model/pictureChoice';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
@@ -1133,6 +1134,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [cueBookOpen, setCueBookOpen] = useState(false);
   /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
@@ -6206,10 +6208,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // ── AUTHORING THE RUNDOWN (home/useRundownAuthoring.ts): its edits, the clipboard, the pictures and
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
-    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, savedShow, editIds, removeCues, cutIds,
+    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, writeNow, savedShow, editIds, removeCues, cutIds,
     newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
-    id, show, setShows, setOwnShows, setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
+    id, show, setShows, setOwnShows, typingOwed: () => !!cueDraft.part.get() || [...typedFlushers.current.values()].some((typing) => typing()), setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn,
     removalAir: () => ({
@@ -8459,6 +8461,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onView={() => setViewOpen(true)}
+      onKeys={() => setKeysOpen(true)}
       onPlayoutSettings={playoutSystemOn && inStudio ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -9251,7 +9254,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           />
         )}
 
-        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? Number(folderSlotOf(throughRoleOf(editingCue)!.folder).split('-')[0]) : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
+        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} writeNow={writeNow} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? Number(folderSlotOf(throughRoleOf(editingCue)!.folder).split('-')[0]) : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
@@ -9333,7 +9336,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
         onOnlyPressed={(cueIds, on) => void writeRundown(() => setOnlyPressed(show.id, cueIds, on), 'Only when pressed')}
-        writeShortcut={(mutation) => writeRundown(mutation, 'Keyboard shortcut', 'The shortcut was not saved')}
+        writeRundown={writeRundown}
+        writeNow={writeNow}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
         fillingRef={fillingRef}
@@ -9417,6 +9421,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           offerPicture(offer);
           setPicture(offer);
         }} />
+      )}
+      {keysOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
+          <KeysDialog show={show} pages={!!dashboard} onClose={() => setKeysOpen(false)}
+            write={authoringAllowed ? (mutation) => writeRundown(mutation, 'Keyboard shortcut', 'The shortcut was not saved') : undefined} />
+        </PanelBoundary>
       )}
       {playoutSettingsOpen && inStudio && (
         <PanelBoundary name="dialog" note={DIALOG_FAULT}>

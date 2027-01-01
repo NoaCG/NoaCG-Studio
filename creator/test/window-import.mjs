@@ -529,6 +529,26 @@ async function photoshop() {
   assert.equal((await view()).graphics.length, before);
 }
 
+/** A finished picture of the person's own graphic: one choice beside the message, and the agent is to make it anew with fields. */
+async function finishedPicture() {
+  await window.evaluate((all) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], 'Our strap.png', { type: 'image/png' }));
+    document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+  const use = window.locator('#given .given:has-text("Our strap.png") select');
+  await use.waitFor();
+  assert.deepEqual(await use.locator('option').allInnerTexts(), ['Logo', 'Use this picture', 'Only an example', 'Turn into a graphic']);
+  assert.equal(await use.inputValue(), 'example');
+  await use.selectOption({ label: 'Turn into a graphic' });
+  await until(async () => (await view()).given.map(({ use: now }) => now).join(), 'artwork');
+  await see('8 own picture');
+  await say('Here it is');
+  await idle();
+  const told = JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
+  assert.match(told, /"material\/Our strap\.png" is the person's own graphic as a finished picture\. Rebuild that same graphic with each of its texts as a field/);
+}
+
 /** One of NoaCG's own beside them: that one goes to Studio, and the others are named. */
 async function mixed() {
   await say('Make a lower third');
@@ -602,7 +622,7 @@ try {
   await window.fill('#name', 'Evening news');
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
-  for (const journey of [straps, tides, pages, written, several, hostile, photoshop, mixed, endless]) await journey();
+  for (const journey of [straps, tides, pages, written, several, hostile, photoshop, finishedPicture, mixed, endless]) await journey();
   console.log('Templates from elsewhere went through the window.');
 } catch (error) {
   console.error(`After "${step}":`, error);

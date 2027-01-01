@@ -152,7 +152,7 @@ function textSelected(): boolean {
 /** Verbs a held key fires once, not once per auto-repeat: each press means the opposite of the last. */
 const NO_REPEAT = new Set<PlayoutVerb>(['take', 'retake', 'update', 'next', 'out', 'trigger-cue', 'pause-toggle', 'hold']);
 
-const VERB_KEYS: VerbKeys<PlayoutVerb> = {
+export const VERB_KEYS: VerbKeys<PlayoutVerb> = {
   plain: KEY_MAP,
   ctrl: MOD_MAP,
   find: { plain: FIND_KEY, ctrl: 'k' },
@@ -162,6 +162,11 @@ const VERB_KEYS: VerbKeys<PlayoutVerb> = {
   moves: new Set(['select-prev', 'select-next']),
   once: NO_REPEAT,
 };
+
+/** What a press means on the page itself, for the list of keys (home/KeysDialog.tsx), whose own window holds them. */
+export function meaningOf(e: KeyboardEvent, shortcuts: Record<string, string>): KeyOwner<PlayoutVerb> {
+  return keyOwner({ ...pressOf(e), handled: false, repeat: false }, { typing: false, dialog: false, menu: false, textSelected: false, stray: false, cues: shortcuts }, VERB_KEYS);
+}
 
 export function cueShortcutReserved(key: string): boolean {
   return reserved(key, VERB_KEYS);

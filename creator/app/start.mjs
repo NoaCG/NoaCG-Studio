@@ -341,6 +341,7 @@ export async function start(options = {}) {
     removeproject: (id) => bench.removeProject(String(id)),
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
     unsay: (text) => bench.unsay(String(text)),
+    duplicate: (graphic) => bench.duplicate(String(graphic)),
     remove: (names) => bench.removeGraphics([names].flat().map(String)),
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),

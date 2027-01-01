@@ -1437,8 +1437,8 @@ test('pictures that do not save are said as not added, never with a tick, and ad
 
   await fillStorage(page);
   await page.getByTestId('add-pictures-input').setInputFiles([pictureFile('Opening slide.png')]);
-  await expect(page.getByTestId('production-note')).toContainText('The pictures were not added');
-  await expect(page.getByTestId('production-note')).not.toContainText('✓');
+  await expect(page.getByTestId('status-slot')).toContainText('The pictures were not added');
+  await expect(page.getByTestId('status-slot')).not.toContainText('✓');
   await expect(pictures).toHaveCount(0);
   // Claimed, so the app's generic "Could not save" announcement does not follow it.
   await expect(page.getByText('Could not save')).toHaveCount(0);
@@ -1446,6 +1446,7 @@ test('pictures that do not save are said as not added, never with a tick, and ad
   await freeStorage(page);
   await page.getByTestId('add-pictures-input').setInputFiles([pictureFile('Opening slide.png')]);
   await expect(page.getByTestId('production-note')).toContainText('✓ 1 picture added');
+  await expect(page.getByTestId('status-slot')).not.toContainText('not added');
   await expect(pictures).toHaveCount(1);
 });
 

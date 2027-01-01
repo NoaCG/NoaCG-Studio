@@ -65,6 +65,8 @@ const JUDGED = {
   differs: 'The graphic made of it DIFFERS from Photoshop\'s own picture',
   'not compared': 'It was NOT compared with Photoshop\'s own picture',
 };
+/** What an import leaves that found no text: the docs tell how its words become fields all the same. */
+export const NO_TEXTS = 'If that finds no operator fields and the person wants to change the words, follow the docs, topic "skill", under "Operator fields: none"';
 /** For the agent: what this folder is, and what to do with it.
  *  @param {{ use: string, about: object, says: string }} one `says` what a picture with that use is for */
 export function layersNote(folder, { use, about, says }) {
@@ -75,7 +77,7 @@ export function layersNote(folder, { use, about, says }) {
     return `- ${at(PICTURE)}, the finished picture of a Photoshop file, ${says}.${box && use !== 'example' ? ' It is see-through nowhere, so over video it stands in a box: say so to the person.' : ''} ${strange}`;
   }
   return [
-    `- "${folder}" is the person's own Photoshop file, made into layers. Import ${at(DRAWING)} with the "noacg" tool, command "scaffold" with this file as "svg", and never redraw it.${picture ? ` ${at(PICTURE)} is how it looks in Photoshop: compare the graphic with it.` : ''} Read ${at(REPORT)}. To give fields better names, change a copy of the drawing and leave this folder as it is. ${strange}`,
+    `- "${folder}" is the person's own Photoshop file, made into layers. Import ${at(DRAWING)} with the "noacg" tool, command "scaffold" with this file as "svg", and never redraw it. ${NO_TEXTS}.${picture ? ` ${at(PICTURE)} is how it looks in Photoshop: compare the graphic with it.` : ''} Read ${at(REPORT)}. To give fields better names, change a copy of the drawing and leave this folder as it is. ${strange}`,
     `  ${JUDGED[result] ?? JUDGED['not compared']}${result === 'differs' && differs.first.length ? `, most in ${list(differs)}.` : result === 'agrees' ? '' : '.'}${why ? ` The command says: ${quoted(why, 200)}.` : ''}`,
     changed.first.length && `  Not as in Photoshop: ${list(changed, ({ name, kept, notes }) => `${quoted(name)} (${kept ? '' : 'not kept: '}${quoted(notes, 200)})`)}.`,
     unchecked.first.length && `  Not checked, because hidden or covered: ${list(unchecked)}.`,

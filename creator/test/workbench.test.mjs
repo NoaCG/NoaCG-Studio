@@ -1280,6 +1280,31 @@ test('a graphic is renamed, colored and removed by hand, and undo brings all of 
   assert.equal(read('strap', 'index.html'), page);
 });
 
+test('a graphic is duplicated with its words, its color and a cue of its own, and Undo takes the copy away', async () => {
+  const id = await open();
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('<head>', '<head><title>Strap</title>'));
+  fs.mkdirSync(path.join(project, 'strap', 'deep', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' } }, { graphic: 'Strap', label: 'Ben' }, { graphic: 'Later', label: 'Strap 2' }], folders: [{ name: 'Guests', cues: ['Anna', 'Ben'] }] }));
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  bench.keepTyped(id, 'strap', { f0: { value: 'Carla', was: 'Anna' } });
+  const before = whole();
+  // The name of one that is only planned is not free.
+  const made = await bench.duplicate('strap');
+  assert.equal(made, 'strap-3');
+  assert.equal(read(made, 'index.html'), read('strap', 'index.html').replace('<title>Strap</title>', '<title>Strap 3</title>'));
+  assert.deepEqual([fs.existsSync(path.join(project, made, 'deep', '.git')), bench.graphics.find(({ name }) => name === made).title, (await bench.about(made, '#f0')).color, bench.typedIn(made).fields.f0.value], [false, 'Strap 3', '#ff8800', 'Carla']);
+  const { cues, folders } = JSON.parse(read('rundown.json'));
+  assert.deepEqual([cues.map(({ label }) => label), cues[2], folders], [['Anna', 'Ben', 'Strap 3', 'Strap 2'], { graphic: 'Strap 3', label: 'Strap 3', values: { f0: 'Anna' } }, [{ name: 'Guests', cues: ['Anna', 'Ben', 'Strap 3'] }]]);
+  await bench.undo();
+  assert.deepEqual([whole(), names()], [before, ['reporter', 'strap']]);
+  assert.equal(await bench.duplicate('gone'), null);
+  // One whose page has no name cannot get another. Nothing of a copy stays.
+  const there = whole();
+  assert.equal(await bench.duplicate('reporter'), null);
+  assert.match((await bench.view()).notice, /has no name in its page/);
+  assert.deepEqual(whole(), there);
+});
+
 test('a graphic with a Git history of its own is not removed, because undo could not bring that back', async () => {
   await open();
   fs.mkdirSync(path.join(project, 'strap', 'deep', '.git'), { recursive: true });

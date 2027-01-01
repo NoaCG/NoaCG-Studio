@@ -777,6 +777,30 @@ function tile(title, src, pressed, onclick) {
   return button;
 }
 
+/** The row is one place for the keyboard, however many pictures it has: Tab goes to one of them, its box and its bin, and then
+ *  to the plus. The arrow keys go from picture to picture. */
+const placesIn = () => [...by('strip').querySelectorAll('.t, button:not(#another)')].filter((one) => one.matches('.t') || !one.closest('.t'));
+const partsOf = (place) => (place.matches('button') ? [place] : [...place.querySelectorAll('button, input')]);
+function oneStop(at = by('strip').querySelector('[aria-pressed=true]')) {
+  const places = placesIn();
+  const here = places.find((place) => place.contains(at)) ?? places[0];
+  for (const place of places) for (const part of partsOf(place)) part.tabIndex = place === here ? 0 : -1;
+}
+by('strip').addEventListener('focusin', ({ target }) => {
+  if (target.id !== 'another') oneStop(target);
+  // Not after a press with the mouse: the picture would move away from under it.
+  if (target.matches(':focus-visible')) (target.closest('.t') ?? target).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+});
+by('strip').addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const all = [...placesIn(), by('another')];
+  const at = all.findIndex((one) => one.contains(event.target));
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[event.key];
+  if (at < 0 || to === undefined) return;
+  event.preventDefault();
+  if (all[to]) partsOf(all[to])[0].focus();
+});
+
 const repair = (name) => `The graphic “${name}” cannot be shown. Repair it.`;
 /** A place in the show whose graphic is not made yet. */
 const planned = ({ title }) => make('div', { class: 'planned', title: 'Not made yet' }, make('i'), make('span', {}, title));
@@ -914,7 +938,12 @@ function drawPicture() {
   drawLook();
   if (fresh('strip', view.unmade, shown, together, picks.choice(), blank, place?.key, making, ended.map((name) => [name, checkOf(name)]), view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
-      const button = tile(one.version ? versionOf(one) : one.title, one.thumbnail, together ? picks.isChosen(one.name) : one.name === shown, (event) => { if (picks.holds(event) && graphics.length > 1) picks.also(one.name, shown); else lookAt(one.name); });
+      const button = tile(one.version ? versionOf(one) : one.title, one.thumbnail, together ? picks.isChosen(one.name) : one.name === shown, (event) => {
+        // After the mouse, the space bar plays the picture. By key the small one keeps the keyboard.
+        if (event.detail) event.currentTarget.blur();
+        if (picks.holds(event) && graphics.length > 1) picks.also(one.name, shown); else lookAt(one.name);
+      });
+      button.id = `see-${one.name}`;
       const how = ended.includes(one.name) && checkOf(one.name);
       if (how) button.firstChild.append(how === 'fault' ? make('b', { class: 'bad', title: 'Needs attention' }, icon(WARN)) : make('b', { title: 'Done' }, icon(CHECK)));
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
@@ -952,6 +981,7 @@ function drawPicture() {
       return [make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, all.map(([, element]) => element))];
     }), ...making.filter(({ key }) => !places.some(({ name }) => name === key)).map(inWork), ...cannot.map(broken), ...(!graphic && !here() ? [openPlace()] : []),
     make('button', { type: 'button', id: 'another', ariaLabel: 'New graphic', title: 'New graphic', onclick: clear }, make('i', {}, icon('M8 3v10M3 8h10'))));
+    oneStop();
     if (held) by(held)?.focus();
   }
   // A long show does not fit, and the one on the picture is seen in it too.
@@ -1046,10 +1076,22 @@ by('newlook').addEventListener('click', () => { likes = null; drawLook(); by('me
 by('likelook').addEventListener('click', () => { likes ??= (likable().find(({ name }) => name === before) ?? likable()[0])?.name ?? null; drawLook(); by('message').focus(); });
 by('likewhich').addEventListener('change', ({ target }) => { likes = target.value; drawLook(); });
 
-function roomForPanel() {
-  const { height } = panels.get(shown) ?? {};
+/** How high the controls of each graphic were, so that one chosen again has its room at once. */
+const heights = new Map();
+const heightOf = (name) => `${project}/${name}`;
+let roomLater = null;
+function giveRoom() {
+  clearTimeout(roomLater);
+  roomLater = null;
+  const height = heights.get(heightOf(shown));
   if (height) by('panels').style.setProperty('--panel', `${height}px`);
 }
+/** The controls tell their height a moment after the graphic was chosen. The tabs above them don't move from under a mouse that
+ *  is about to press one. It can leave them unheard, because the picture is a page of its own, so they wait no longer than that. */
+function roomForPanel() {
+  if (by('side').matches(':hover')) roomLater ??= setTimeout(giveRoom, 1500); else giveRoom();
+}
+by('side').addEventListener('mouseleave', giveRoom);
 
 let scale = 1;
 function fit() {
@@ -1079,7 +1121,7 @@ window.addEventListener('message', ({ source, origin, data }) => {
   if (panel) {
     if (origin === panel.origin && data?.creatorBoxes) boxesAgain(under);
     if (origin === panel.origin && data?.creatorValues) void act('values', origin, data.creatorValues);
-    if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { panel.height = data.creatorPanel; roomForPanel(); }
+    if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { heights.set(heightOf(under), data.creatorPanel); roomForPanel(); }
     return;
   }
   const [name, frame] = [...frames].find(([, one]) => one.element.contentWindow === source) ?? [];
@@ -1365,9 +1407,10 @@ by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open'
 
 // ── Names, and taking away ──
 
-let naming = null; // { rename, take, upright, folder }
-function openAbout(button, name, remove, title, rename, take, { upright = null, folder = null, only = null } = {}) {
-  naming = { rename, take, upright, folder, only };
+let naming = null; // { rename, take, upright, folder, only, duplicate }
+function openAbout(button, name, remove, title, rename, take, { upright = null, folder = null, only = null, duplicate = null } = {}) {
+  naming = { rename, take, upright, folder, only, duplicate };
+  by('duplicate').hidden = !duplicate;
   by('onlythis').hidden = !only;
   by('upright').hidden = !upright;
   by('showfolder').hidden = !folder;
@@ -1384,7 +1427,7 @@ by('remove').addEventListener('click', () => { by('about').hidePopover(); void n
 function openMenu(button) {
   const { name, title, width, height, version, elsewhere } = current();
   openAbout(button, title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => throwAway([name]),
-    { only: version && (() => keepOnly({ name, version })), upright: width > height && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)) });
+    { only: version && (() => keepOnly({ name, version })), duplicate: !elsewhere && name !== '.' && (() => duplicate(name)), upright: width > height && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)) });
 }
 by('which').addEventListener('click', () => openMenu(by('which')));
 // The same for a small picture. The press puts that graphic on the picture first.
@@ -1395,6 +1438,11 @@ by('strip').addEventListener('contextmenu', (event) => {
   lookAt(of);
   if (current()?.name === of && !by('which').disabled) openMenu([...by('strip').children].flatMap((one) => [one, ...one.children]).find((one) => one.dataset.of === of) ?? by('which'));
 });
+async function duplicate(name) {
+  const made = await act('duplicate', name);
+  if (view.graphics.some((one) => one.name === made)) lookAt(made);
+}
+by('duplicate').addEventListener('click', () => { by('about').hidePopover(); void naming.duplicate(); });
 by('upright').addEventListener('click', () => { by('about').hidePopover(); void naming.upright(); });
 by('onlythis').addEventListener('click', () => { by('about').hidePopover(); void naming.only(); });
 by('showfolder').addEventListener('click', () => { by('about').hidePopover(); void naming.folder(); });

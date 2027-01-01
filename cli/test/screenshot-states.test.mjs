@@ -572,6 +572,12 @@ test('a CSS fade that a press starts a frame later runs in the frames, and has e
   // The graphic resumes its own animation half way.
   const [resumed] = await widths([520], {}, 0, "document.getAnimations()[0].currentTime = 1000");
   assert.ok(resumed > 290 && resumed < 310, `half a second on from half way: ${resumed}`);
+  // No real time gets in: a page that needs far longer for each frame than the frame stands for gives the same
+  // picture as a quick one.
+  const frames = (work) => `document.getAnimations()[0].currentTime = 1000; const frame = () => { for (let i = 0; i < ${work}; i++) Math.sqrt(i); requestAnimationFrame(frame); }; requestAnimationFrame(frame)`;
+  const [quick] = await widths([1070], {}, 550, frames(0));
+  const [slow] = await widths([1070], {}, 550, frames(4e7));
+  assert.equal(slow, quick, 'a slow machine moves the bar no further');
 });
 
 test('the picture check sees a real picture over the text, and leaves a well placed one alone (#4054)', async (t) => {
