@@ -7464,12 +7464,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         const written = keptWrite(() => updateShowCuesChecked(show.id, values));
         ({ error } = written);
         if (error) return;
+        // Before the page is drawn with it: the line about another computer's choice reads what is drawn.
+        choseRow([...values]);
         setShows(written.shows);
         void written.kept.then((failure) => failure && setNote(`Chosen on this page, but not saved: ${failure}`));
       }, true);
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
-    if (practised === null) choseRow([...values]);
     for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, undone || practised !== null); }
     return true;
   };

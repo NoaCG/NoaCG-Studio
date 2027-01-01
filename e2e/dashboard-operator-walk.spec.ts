@@ -1146,6 +1146,21 @@ test('an election night: a district chosen from a list changes nothing on air un
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(list).toContainText('District 2405');
+
+  // ── What was typed here goes with this page's own choice, and no other computer is blamed for it (#5372) ──
+  await page.getByTestId('view-rundown').click();
+  await page.getByTestId('select-cue').filter({ hasText: 'Turnout' }).first().click();
+  const figure = page.locator('input[data-testid^="cue-field-"]').and(page.locator('[value="34"], [value="35"]')).first();
+  await figure.fill('12');
+  await settleDurableWrites(page);
+  await page.getByTestId('view-dashboard').click();
+  await expect(list).toContainText('Changed');
+  await open.click();
+  await find.fill('District 2402');
+  await row('District 2402').click();
+  await expect(list).not.toContainText('Changed');
+  await expect(list).toContainText('District 2402');
+  await expect(note.filter({ hasText: 'another computer' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
