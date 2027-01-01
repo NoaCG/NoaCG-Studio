@@ -718,6 +718,9 @@ test('what an agent does is told with the graphic or the picture of the person t
   const said = [];
   conversation = await talk('', { onChange: () => { const now = conversation?.doing && JSON.stringify([conversation.doing, conversation.about]); if (now && now !== said.at(-1)) said.push(now); } });
   const graphic = { graphic: 'lower-third' };
+  // One that is there: of a graphic whose first file is only being written nobody knows a name.
+  fs.mkdirSync(path.join(project, 'lower-third'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'lower-third', 'index.html'), 'lower-third');
   await conversation.send(agent, 'Look under other names');
   assert.deepEqual(said.splice(0).map((one) => JSON.parse(one)), [['Changing files', graphic], ['Checking the graphic', graphic], ['Looking at a picture', graphic]]);
   // Two were shown, and nothing says which one this is.
