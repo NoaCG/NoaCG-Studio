@@ -307,24 +307,27 @@ test('an earlier id another node of the new artwork holds is not given back', as
   // Version two drops the name, so the role builds as f0 and would take back f1, but a
   // designer's rectangle in version two is already called f1.
   const b = V3.replace(/\s*<text[^>]*id="name">Guest name<\/text>/, '').replace('</svg>', '  <rect id="f1" x="1200" y="10" width="20" height="20" fill="#fff"/>\n</svg>');
-  const r = await page.evaluate(async ([first, second]) => {
-    const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
-    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
-    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
-    const D = await __noacgImport('/src/components/wizard/import/draft.ts');
-    const variant = variantsFor('imported-design').find((v) => v.id === 'svg01')!;
-    const build = (markup: string) => {
-      const patch = D.svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
-      return buildDraftTemplate(variant, mergeDraft(initialDraft(), { ...patch, name: 'Guest' }));
-    };
-    const prior = build(first);
-    const out = D.svgReimported({ template: prior, baseline: prior }, build(second))!;
-    const doc = new DOMParser().parseFromString(out.template.html, 'text/html');
-    return { prior: prior.fields.map((f) => `${f.field} ${f.title}`), unresolved: out.unresolved, f1Nodes: doc.querySelectorAll('[id="f1"]').length };
-  }, [V1, b.replace(/\s*<text[^>]*id="role">Guest role<\/text>/, '').replace('</svg>', '  <text x="70" y="166" font-size="22" id="role">Guest role</text>\n</svg>')]);
-  expect(r.prior).toEqual(['f0 name', 'f1 role']);
-  expect(r.unresolved).toEqual([{ kind: 'removed', label: 'name' }, { kind: 'ambiguous', label: 'role' }]);
-  expect(r.f1Nodes).toBeLessThanOrEqual(1);
+  // The role as it was, and restyled, when only its name still says which layer it is (#5434).
+  for (const [size, kind] of [[22, 'ambiguous'], [23, 'removed']] as const) {
+    const r = await page.evaluate(async ([first, second]) => {
+      const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
+      const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+      const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+      const D = await __noacgImport('/src/components/wizard/import/draft.ts');
+      const variant = variantsFor('imported-design').find((v) => v.id === 'svg01')!;
+      const build = (markup: string) => {
+        const patch = D.svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
+        return buildDraftTemplate(variant, mergeDraft(initialDraft(), { ...patch, name: 'Guest' }));
+      };
+      const prior = build(first);
+      const out = D.svgReimported({ template: prior, baseline: prior }, build(second))!;
+      const doc = new DOMParser().parseFromString(out.template.html, 'text/html');
+      return { prior: prior.fields.map((f) => `${f.field} ${f.title}`), unresolved: out.unresolved, f1Nodes: doc.querySelectorAll('[id="f1"]').length };
+    }, [V1, b.replace(/\s*<text[^>]*id="role">Guest role<\/text>/, '').replace('</svg>', '  <text x="70" y="166" font-size="' + size + '" id="role">Guest role</text>\n</svg>')]);
+    expect(r.prior).toEqual(['f0 name', 'f1 role']);
+    expect(r.unresolved).toEqual([{ kind: 'removed', label: 'name' }, { kind, label: 'role' }]);
+    expect(r.f1Nodes).toBeLessThanOrEqual(1);
+  }
 });
 
 test('an edited identity a designer node of the new artwork happens to wear is not trusted', async ({ page }) => {
@@ -522,6 +525,176 @@ test('a state-machine edit made after the import is not compared: the documented
   expect(r.name).not.toBe('Renamed after the import');
 });
 
+// ── THE SAME NAME (#5434) ────────────────────────────────────────────────────────────────────
+// A restyled or moved text has no exact key, and is known by the name its designer gave it. Each
+// row is one pair of drawings; `kept` maps an earlier field to the words its layer now draws.
+
+/** A drawing of text layers, each `[id, words, x, y, fill, group]`; the group `plate` makes it
+ *  the rectangle under one. */
+type Line = [id: string | null, words: string, x: number, y: number, fill?: string, group?: string];
+const drawing = (lines: Line[]) => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" font-family="sans-serif">
+  <rect x="0" y="0" width="1280" height="400" fill="#122036"/>
+${lines.map(([id, words, x, y, fill = '#ffffff', group]) => {
+    if (group === 'plate') return `  <rect id="${id}" x="${x}" y="${y}" width="300" height="40" fill="#333"/>`;
+    const text = `<text${id ? ` id="${id}"` : ''} x="${x}" y="${y}" font-size="30" fill="${fill}">${words}</text>`;
+    return group ? `  <g id="${group}"><rect x="${x}" y="${y}" width="9" height="9" fill="#333"/>${text}</g>` : `  ${text}`;
+  }).join('\n')}
+</svg>`;
+
+interface Work {
+  /** Field names typed on the Fields step, by layer label: of the first import, of the second. */
+  relabel?: Record<string, string>;
+  relabelAgain?: Record<string, string>;
+  /** A label changed after the import, by title. */
+  later?: Record<string, string>;
+  /** A rule the editor writes for a field, by title. */
+  colour?: string;
+  /** An attribute changed on a field's own node, by title. */
+  attribute?: string;
+  noBaseline?: boolean;
+  /** Saved before the import kept the designer's names. */
+  noNames?: boolean;
+  /** A layer switched off with the editor's eye after the first import. */
+  hide?: string;
+  /** Layers left as drawing in both imports. */
+  off?: string[];
+}
+
+async function sameName(page: Page, first: Line[] | string, second: Line[] | string, work: Work = {}) {
+  return page.evaluate(async ([a, b, w]) => {
+    const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+    const D = await __noacgImport('/src/components/wizard/import/draft.ts');
+    const variant = variantsFor('imported-design').find((v) => v.id === 'svg01')!;
+    const build = (markup: string, names: Record<string, string> = {}) => {
+      const patch = D.svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
+      const svgFields = patch.svgFields.map((f) => ({ ...f, title: names[f.title] ?? f.title, on: f.on && !(w.off ?? []).includes(f.title) }));
+      return buildDraftTemplate(variant, mergeDraft(initialDraft(), { ...patch, svgFields, svgBehaviour: null, name: 'Guest' }));
+    };
+    const first = build(a, w.relabel);
+    const baseline = w.noNames ? { ...first, html: first.html.replace(/\s+data-noacg-names="[^"]*"/, '') } : first;
+    if (w.noNames && baseline.html === first.html) throw new Error('no kept names to take out');
+    const idOf = (title: string) => baseline.fields.find((f) => f.title === title)!.field;
+    let prior = { ...baseline, fields: baseline.fields.map((f) => ({ ...f, title: w.later?.[f.title] ?? f.title })) };
+    if (w.colour) prior = { ...prior, css: `${prior.css}\n#${idOf(w.colour)} {\n  fill: #ff0000;\n}\n` };
+    if (w.attribute) prior = { ...prior, html: prior.html.replace(`id="${idOf(w.attribute)}"`, `id="${idOf(w.attribute)}" letter-spacing="3"`) };
+    if (w.hide) {
+      const { editArtworkMetadata } = await __noacgImport('/src/blocks/artworkEdits.ts');
+      prior = editArtworkMetadata(prior, `#${idOf(w.hide)}`, { hidden: true });
+    }
+    const out = D.svgReimported({ template: prior, ...(w.noBaseline ? {} : { baseline }) }, build(b, w.relabelAgain))!;
+    const doc = new DOMParser().parseFromString(out.template.html, 'text/html');
+    const now = new Set(out.template.fields.map((f) => f.field));
+    return {
+      kept: Object.fromEntries(baseline.fields.filter((f) => now.has(f.field)).map((f) => [f.title, doc.getElementById(f.field)?.textContent ?? null])),
+      unresolved: out.unresolved.map((u) => `${u.kind} ${u.label}`),
+    };
+  }, [typeof first === 'string' ? first : drawing(first), typeof second === 'string' ? second : drawing(second), work] as const);
+}
+
+const GUEST: Line[] = [['Name', 'Anna Example', 70, 100], ['Role', 'Chair, Tampere', 70, 150]];
+
+test('a restyled or moved text keeps its field by the name its designer gave it (#5434)', async ({ page }) => {
+  await page.goto('/app');
+  const all = { kept: { Name: 'Anna Example', Role: 'Chair, Tampere' }, unresolved: [] };
+  const restyles: Record<string, Line[]> = {
+    colour: [GUEST[0], ['Role', 'Chair, Tampere', 70, 150, '#ffcc00']],
+    moved: [GUEST[0], ['Role', 'Chair, Tampere', 73, 153]],
+    'both, and the other one too': [['Name', 'Anna Example', 60, 90, '#ffcc00'], ['Role', 'Chair, Tampere', 73, 153, '#00ccff']],
+  };
+  for (const [what, second] of Object.entries(restyles)) expect(await sameName(page, GUEST, second), what).toEqual(all);
+  // A new layer in front takes the first number of the build; new words are only the sample.
+  expect(await sameName(page, GUEST, [['Badge', 'LIVE', 900, 40], ['Name', 'Ben Sample', 60, 90], ['Role', 'Host', 70, 150, '#ffcc00']]))
+    .toEqual({ kept: { Name: 'Ben Sample', Role: 'Host' }, unresolved: [] });
+  // Names with the designer's own numbers, in their own groups, and a label changed afterwards.
+  const teams: Line[] = [['Score 1', '0', 70, 100, undefined, 'Home'], ['Score 2', '3', 300, 100, undefined, 'Away']];
+  const restyled = teams.map(([id, words, x, y, , group]) => [id, words, x, y, '#ffcc00', group] as Line);
+  expect(await sameName(page, teams, restyled, { later: { 'Score 1': 'Score 2' } }))
+    .toEqual({ kept: { 'Score 1': '0', 'Score 2': '3' }, unresolved: [] });
+  // Names typed on the Fields step are labels: the layers are still told by the designer's names.
+  expect(await sameName(page, GUEST, restyles['both, and the other one too'], { relabel: { Name: 'Role', Role: 'Town' } }))
+    .toEqual({ kept: { Role: 'Anna Example', Town: 'Chair, Tampere' }, unresolved: [] });
+  // An unchanged drawing matches whatever the labels say.
+  expect(await sameName(page, GUEST, GUEST, { relabel: { Name: 'Role', Role: 'Town' } }))
+    .toEqual({ kept: { Role: 'Anna Example', Town: 'Chair, Tampere' }, unresolved: [] });
+});
+
+test('a name that is no evidence, or speaks against the place, never moves one field\'s words to another layer (#5434)', async ({ page }) => {
+  await page.goto('/app');
+  const none = (...labels: string[]) => ({ kept: {}, unresolved: labels });
+  const yellow = (lines: Line[]) => lines.map(([id, words, x, y, , group]) => [id, words, x, y, '#ffcc00', group] as Line);
+  // Two lines that traded places in one style.
+  expect(await sameName(page, GUEST, [['Name', 'Anna Example', 70, 150], ['Role', 'Chair, Tampere', 70, 100]]), 'traded places')
+    .toEqual(none('ambiguous Name', 'ambiguous Role'));
+  // Only one of the two has a name that says anything ("Title" draws its own name).
+  const half: Line[] = [['Title', 'Title', 70, 100], ['Host', 'Anna Example', 70, 150]];
+  expect(await sameName(page, half, [['Title', 'Title', 70, 150], ['Host', 'Anna Example', 70, 100]]), 'traded, one name')
+    .toEqual(none('ambiguous Title', 'ambiguous Host'));
+  // Rows moved by one row: a new one on top, and the top one gone.
+  const rows: Line[] = [['Row A', 'Anna', 70, 100], ['Row B', 'Ben', 70, 150], ['Row C', 'Carl', 70, 200]];
+  const pushed = await sameName(page, rows, [['Row N', 'Nina', 70, 100], ['Row A', 'Anna', 70, 150], ['Row B', 'Ben', 70, 200], ['Row C', 'Carl', 70, 250]]);
+  expect(pushed.kept, 'pushed down').toEqual({});
+  expect(pushed.unresolved).toHaveLength(3);
+  const pulled = await sameName(page, rows, [['Row B', 'Ben', 70, 100], ['Row C', 'Carl', 70, 150]]);
+  expect(pulled.kept, 'moved up').toEqual({});
+  expect(pulled.unresolved).toHaveLength(3);
+  // Repeated names, also with one of the two left as drawing.
+  const twice: Line[] = [['Score', '1', 70, 100, undefined, 'Home'], ['Score', '2', 300, 100, undefined, 'Away']];
+  expect(await sameName(page, twice, yellow(twice)), 'repeated').toEqual(none('removed Score', 'removed Score 2'));
+  expect(await sameName(page, twice, yellow(twice), { off: ['Score'] }), 'repeated, one off').toEqual(none('removed Score 2'));
+  // One of two same-named rows dropped: the survivor may be the other team's.
+  expect(await sameName(page, [twice[0]], yellow([twice[1]])), 'another group').toEqual(none('removed Score'));
+  // No name at all, and a name that is only the layer's own words.
+  const plain: Line[] = [[null, 'Anna', 70, 100], [null, 'Ben', 70, 150]];
+  expect(await sameName(page, plain, [[null, 'Ben', 75, 105, '#ffcc00'], [null, 'Anna', 75, 155, '#ffcc00']]), 'unnamed, words traded')
+    .toEqual(none('removed Anna', 'removed Ben'));
+  expect(await sameName(page, [['Host', 'Host', 70, 100]], [['Host', 'Anna', 90, 150, '#ffcc00']]), 'own words').toEqual(none('removed Host'));
+  // The new drawing would drop what somebody changed on the layer after its import.
+  const role = yellow([GUEST[1]]);
+  expect(await sameName(page, GUEST, [GUEST[0], ...role], { colour: 'Role' }), 'colour from the editor')
+    .toEqual({ kept: { Name: 'Anna Example' }, unresolved: ['removed Role'] });
+  expect(await sameName(page, GUEST, [GUEST[0], ...role], { attribute: 'Role' }), 'changed node')
+    .toEqual({ kept: { Name: 'Anna Example' }, unresolved: ['removed Role'] });
+  expect(await sameName(page, GUEST, [GUEST[0], ...role], { hide: 'Role' }), 'hidden in the editor')
+    .toEqual({ kept: { Name: 'Anna Example' }, unresolved: ['removed Role'] });
+  // Names the file numbered itself say where a row stands: a new row above renumbers them all.
+  const counted: Line[] = [['Name', 'Anna', 70, 100], ['Name 2', 'Ben', 70, 150]];
+  expect(await sameName(page, counted, [['Name', 'Nina', 70, 90], ['Name 2', 'Anna', 70, 130], ['Name 3', 'Ben', 70, 170]]), 'renumbered')
+    .toEqual(none('removed Name', 'removed Name 2'));
+  expect(await sameName(page, counted, [['Name', 'Nina', 70, 50], ['Name 2', 'Anna', 70, 100], ['Name 3', 'Ben', 70, 150]]), 'renumbered, in place')
+    .toEqual({ kept: { Name: 'Anna', 'Name 2': 'Ben' }, unresolved: [] });
+  // The same count through a row's group, and through the plate under a text.
+  expect(await sameName(page, [['Host 2', 'Anna', 70, 100, undefined, 'Host']], [['Host 2', 'Nina', 70, 90, undefined, 'Host'], ['Host 4', 'Anna', 70, 130, undefined, 'Host 3']]), 'counted with its group')
+    .toEqual(none('removed Host 2'));
+  expect(await sameName(page, [['Host', 'Anna', 70, 100, undefined, 'Host 2']], [['Host', 'Nina', 70, 90, undefined, 'Host 2'], ['Host 3', 'Anna', 70, 130, undefined, 'Host 4']]), 'its group counted')
+    .toEqual(none('removed Host'));
+  const plate = (name: string, line: Line): Line[] => [[name, '', line[2], line[3], undefined, 'plate'], line];
+  expect(await sameName(page, plate('Name', ['Name 2', 'Anna', 70, 100]), [...plate('Name', ['Name 2', 'Nina', 70, 90]), ...plate('Name 3', ['Name 4', 'Anna', 70, 130])]), 'counted with its plate')
+    .toEqual(none('removed Name 2'));
+  // A hidden twin with the same name, and the two change places.
+  const twins = (shown: Line, hidden: Line) => drawing([shown, hidden]).replace(/<text(?=[^>]*>OFF )/, '<text display="none"');
+  expect(await sameName(page, twins(['Guest', 'Anna', 70, 100], ['Guest', 'OFF Ben', 70, 150]), twins(['Guest', 'Ben', 75, 155], ['Guest', 'OFF Anna', 70, 100])), 'a hidden twin')
+    .toEqual(none('removed Guest'));
+  // The same on curved texts, where the path inside the text carries the name.
+  const curve = (words: string, y: number, rest: string, fill: string) => `<text font-size="30" fill="${fill}"${rest}><textPath href="#arc" data-name="Guest" startOffset="${y}">${words}</textPath></text>`;
+  const arcs = (...texts: string[]) => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" font-family="sans-serif"><defs><path id="arc" d="M50 300 Q600 50 1200 300"/></defs>${texts.join('')}</svg>`;
+  expect((await sameName(page, arcs(curve('Anna', 10, '', '#ffffff'), curve('Ben', 300, ' display="none"', '#ffffff')), arcs(curve('Anna', 10, ' display="none"', '#ffcc00'), curve('Ben', 300, '', '#ffcc00')))).kept, 'a hidden curved twin').toEqual({});
+  expect(await sameName(page, [['Live 2', 'Live', 70, 100]], [['Live 2', 'Anna', 90, 150]]), 'own words, numbered').toEqual(none('removed Live 2'));
+  // A name of the group around it: another text may sit there next time.
+  const strap = await sameName(page, [[null, 'Anna', 70, 100, undefined, 'Strap']], [[null, 'LIVE', 400, 60, undefined, 'Strap'], ['Title', 'Anna', 75, 105, undefined, 'Strap']]);
+  expect(strap.kept, 'name of the group').toEqual({});
+  expect(strap.unresolved).toHaveLength(1);
+  // A name with a bar in it cannot be kept in the list.
+  expect(await sameName(page, [['Name | Role', 'Anna', 70, 100]], [['Name | Role', 'Anna', 75, 105]]), 'a bar').toEqual(none('removed Name | Role'));
+  // A graphic saved before the names were kept: the restyled text is listed, the other one matches.
+  expect(await sameName(page, GUEST, [GUEST[0], ...role], { noNames: true }), 'saved before the names')
+    .toEqual({ kept: { Name: 'Anna Example' }, unresolved: ['removed Role'] });
+  // A save from before baselines; and a field that is now a number.
+  expect((await sameName(page, GUEST, [GUEST[0], ...role], { noBaseline: true })).kept, 'no baseline').toEqual({ Name: 'Anna Example' });
+  expect((await sameName(page, GUEST, [GUEST[0], ['Role', '84', 75, 155]])).kept, 'now a number').toEqual({ Name: 'Anna Example' });
+});
+
 // ── THE DOORS ────────────────────────────────────────────────────────────────────────────────
 // The same reimport through the product: import into a production, make work on the saved
 // graphic, then import the next version under the same name.
@@ -630,6 +803,58 @@ test('reimporting changed artwork through Finish keeps the graphic, its ids, key
   expect(after.bindings).toEqual(before.bindings);
   expect(after.bindings).toEqual({ Guest: { f1: 'guest.role' } });
   expect(after.pool).toEqual(['Guest']);
+});
+
+test('a restyled text imported under the same name keeps the cue, its typed words and its binding (#5434)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/app');
+  await dropSvg(page, asFile(V1, 'v1'));
+  await intoProduction(page, 'Guest', 'Show');
+  await makeWork(page);
+  // Words typed for the show, in the cue itself.
+  const typed = await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    const cue = show.cues![0];
+    updateShowCue(show.id, cue.id, { values: { ...cue.values, f0: 'Anna Virtanen', f1: 'Chair, Tampere' } });
+    return { id: cue.id, sourceId: cue.sourceId };
+  });
+  await settleDurableWrites(page);
+  const before = await state(page);
+
+  // Next week's look: both texts moved and recoloured, and a badge drawn before them.
+  const restyled = V2.replace('x="70" y="118" font-size="36"', 'x="74" y="121" font-size="38" fill="#ffcc00"')
+    .replace('x="70" y="166" font-size="22"', 'x="74" y="170" font-size="22" fill="#9fd3ff"');
+  await reimportToFinish(page, asFile(restyled, 'restyled'));
+  await expect(page.getByTestId('wz-finish-reimport')).toHaveCount(0);
+  await page.getByTestId('wz-finish-production-go').click();
+  await expect(page.getByTestId('wz-finish-production-confirm')).toContainText('Replace it in this production?');
+  await expect(page.getByTestId('wz-finish-production-confirm')).not.toContainText('no longer match');
+  await page.getByTestId('wz-finish-production-confirm-go').click();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+
+  const after = await state(page);
+  expect(after.library.map((g) => g.id)).toEqual(before.library.map((g) => g.id));
+  expect(after.library[0].fields).toEqual(['f2 badge LIVE', 'f0 name Presenter', 'f1 Job title Guest role']);
+  expect(after.library[0].keyed).toEqual(['#f1']);
+  expect(after.pool).toEqual(['Guest']);
+  expect(after.bindings).toEqual({ Guest: { f1: 'guest.role' } });
+  expect(after.cueIdentity).toEqual([typed]);
+  const now = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    return { values: show.cues![0].values, html: show.graphics[0].template.html };
+  });
+  expect(now.values).toMatchObject({ f0: 'Anna Virtanen', f1: 'Chair, Tampere' });
+  expect(now.html).toContain('#ffcc00');
+
+  // And the week after: the names were kept with their new fields, so it works again.
+  await reimportToFinish(page, asFile(restyled.replace('#ffcc00', '#ff8800').replace('x="74" y="170"', 'x="80" y="176"'), 'week-three'));
+  await expect(page.getByTestId('wz-finish-reimport')).toHaveCount(0);
+  await pressAdd(page);
+  const third = await state(page);
+  expect(third.library[0].fields).toEqual(after.library[0].fields);
+  expect(third.cueIdentity).toEqual([typed]);
 });
 
 test('a removed layer saves the new version beside the earlier one; Replace anyway keeps a copy', async ({ page }) => {
