@@ -178,8 +178,6 @@ const ENDS = {
 };
 
 const endOf = ({ end, agent }) => ENDS[end]?.(agentName(agent)) ?? `${agentName(agent)} ended early`;
-/** The way on after a no. */
-const goOnWithout = () => make('button', { onclick: ({ target }) => once(target, 'send', 'Go on without that.') }, 'Go on without it');
 
 /** Why a check could not run, by the names of src/check.mjs. */
 const NOT_RUN = {
@@ -271,7 +269,7 @@ function done(entry, open, last) {
   if (away && !told) lines.push(did(WARN, notRun(away.away)));
   const copy = withCopy(checks.filter((check) => how(check) !== 'away').map((check) => (check.away ? view.kept[check.graphic] : check.kept)));
   if (copy) lines.push(did(NOTE, copy));
-  if (entry.end === 'refused' && last && view.state === 'idle') lines.push(goOnWithout());
+  if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (offer) lines.push(offer);
   // What was cut off has it beside the picture, until it is closed there.
   else if ((entry.end === 'lost' || (entry.end === 'interrupted' && entry.left)) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
@@ -363,15 +361,16 @@ function trouble(entry, _open, last, onCanvas = false, lacking = false) {
 }
 
 /** What the picture does not show by itself: a message for a new graphic that ended before there was any of it, and work
- *  that Creator's own end cut off. A fault, and an answer that says why nothing was made, have a card of their own,
- *  but after a no the person goes on without that step. */
+ *  that Creator's own end cut off. A fault, and an answer that says why nothing was made, have a card of their own. */
 function cutOff(entry) {
   if (entry.left || view.state !== 'idle' || !newest(entry) || undone(entry)) return null;
   if (entry.end === 'interrupted') return [`${ENDS.interrupted(agentName(entry.agent))}.`];
   const asked = view.entries.slice(0, view.entries.indexOf(entry)).findLast(({ type }) => type === 'person');
   // Of several agents each has an answer of its own.
   const none = view.entries.slice(view.entries.indexOf(asked)).every(({ changed, gone, rows }) => ![changed, gone, rows].some((one) => one?.length));
-  return !['end_turn', 'failed'].includes(entry.end) && (entry.end === 'refused' || !entry.nothing) && asked && none && (asked.fresh || !view.graphics.length) ? [endOf(entry), 'Nothing was made yet.'] : null;
+  if (['end_turn', 'failed'].includes(entry.end) || !asked || !none || !(asked.fresh || !view.graphics.length)) return null;
+  // Three versions are asked for again as a whole: going on in words would lose who makes which.
+  return entry.nothing && (entry.end !== 'refused' || asked.versions) ? null : [endOf(entry), 'Nothing was made yet.'];
 }
 
 /** What a message asked for and did not bring, with the reason. */
@@ -388,10 +387,9 @@ function lacks(entry) {
   const cut = cutOff(entry);
   if (cut) {
     const [title, why] = cut;
-    const wayOn = entry.end === 'refused' ? goOnWithout() : entry.end === 'interrupted' ? make('button', { onclick: ({ target }) => once(target, 'send', 'Go on with it.') }, 'Go on with it') : make('button', { onclick: ({ target }) => once(target, 'resend', entry.id) }, 'Try again');
-    wayOn.className = 'first';
+    const [words, ...wayOn] = { refused: ['Go on without it', 'send', 'Go on without that.'], interrupted: ['Go on with it', 'send', 'Go on with it.'] }[entry.end] ?? ['Try again', 'resend', entry.id];
     return make('div', { class: 'lacks cut' }, did(WARN, title), why && make('p', {}, why), make('div', { class: 'row' },
-      wayOn,
+      make('button', { class: 'first', onclick: ({ target }) => once(target, ...wayOn) }, words),
       make('span', { class: 'space' }), make('button', { class: 'quiet', onclick: () => act('letgo', entry.id, null) }, 'Leave it')));
   }
   if (entry.nothing && newest(entry)) return card('Nothing was made', entry.nothing, null, entry.agent);
