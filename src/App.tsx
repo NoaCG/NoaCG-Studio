@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ifRoomHelps } from './model/reserveWords';
 // NO OLD-EDITOR IMPORT, on purpose (owner, 2026-09-24). The old code editor (AppShell) was closed
 // then and deleted on 2026-10-17; nothing here may pull an editor shell (and Monaco behind it)
 // into the bundle every visitor downloads except the two surfaces below.
@@ -346,7 +347,7 @@ export default function App() {
       raiseStorageAlert({
         action: 'Saving to this browser',
         error: detail?.message ?? 'Your work could not be saved to browser storage.',
-        outcome: 'Your work is still open here. Export it or free some room, then save again.',
+        outcome: `Your work is still open here.${ifRoomHelps(' Export it or free some room, then save again.')}`,
         background: true,
       });
       // The topbar must not keep reading "Saved" for a write that did not land.

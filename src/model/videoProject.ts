@@ -6,6 +6,7 @@
 
 import type { VideoProject } from './videoTypes';
 import { durable } from './durableStore';
+import { storageFull } from './reserveWords';
 import { keptWrite } from './keptWrite';
 import { readHeld, storedAsRead, writeHeld } from './heldRecords.ts';
 
@@ -207,7 +208,7 @@ export function loadAllSavedVideoRecords(): SavedVideoRecord[] {
 export function upsertSavedVideoRecords(records: SavedVideoRecord[]): string | null {
   const ids = new Set(records.map((r) => r.id));
   const rest = readSaved().filter((r) => !ids.has(r.id));
-  return writeSaved([...records, ...rest]) ? null : 'This browser could not store the videos.';
+  return writeSaved([...records, ...rest]) ? null : storageFull('This browser could not store the videos.');
 }
 
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). */
