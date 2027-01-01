@@ -3084,6 +3084,27 @@ test('shy cues leave this browser\'s rundown only: hidden until selected or up, 
   await sign.click();
   await page.reload();
   await expect(sign).toHaveText('3 hidden · Show');
+  // A second press before the list has settled holds it still for as long as it lasts.
+  await selectCue(page, 'Hairline');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ArrowDown');
+  await has('Strap', 1);
+  const at = (await cue(page, 'Hairline').getByTestId('select-cue').boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.down();
+  await expect(cue(page, 'Hairline').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await page.waitForTimeout(900);
+  await has('Strap', 1);
+  await page.mouse.up();
+  await has('Strap', 0);
+  // Dropped above a row, it is directly after the shown row above that one, not after the hidden one.
+  await drag(page, cue(page, 'Clock'), folder(page, 'Opening'), 'top');
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', 'Clock', '[Opening]']);
+  await sign.click();
+  await expect.poll(() => drawn(page)).toEqual(['Hairline', 'Clock', 'Strap', '[Opening]', '  Goal', '  Bug']);
+  await sign.click();
   await page.getByTestId('rundown-find').fill('Goal');
   await expect(page.getByTestId('rundown-find-match')).toHaveCount(1);
 });
