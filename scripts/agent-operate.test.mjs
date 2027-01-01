@@ -78,6 +78,17 @@ test('a Take of our own sample name is not held, and its answer says what aired 
   assert.equal(calls.length, 1);
 });
 
+test('a cue that would show another row than its list is left to a person, and the note names no row (#5387)', async () => {
+  const { page, press, calls } = rig({ mixes: (cue) => cue.id === 'c1' });
+  const rev = cueRevision(anna);
+  for (const verb of ['take', 'retake', 'update']) {
+    page.liveCue = verb === 'take' ? {} : { Name: 'c1' };
+    assert.deepEqual(await press(verb, 'c1', { rev }), { n: 1, outcome: 'refused', note: 'It would show another row than the other graphics of its list. A person takes this cue.', label: 'Anna' });
+  }
+  assert.equal((await press('out', 'c1')).outcome, 'ran');
+  assert.deepEqual(calls, [['out', 'Name']]);
+});
+
 test('AC-4: every server and device cue is refused by name, and a published production altogether', async () => {
   const { page, press, calls } = rig();
   for (const cue of [clip, place, device]) {
