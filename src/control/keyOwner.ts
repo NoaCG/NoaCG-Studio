@@ -8,6 +8,7 @@
 // Pure. Runtime imports carry `.ts`, so scripts/key-owner.test.mjs runs it in Node.
 
 import { keypadHidesShift, normalizeCueShortcut, pressIdentities, type ShortcutPress } from '../model/cueShortcuts.ts';
+import { NO_TABLE, type KeyAction, type KeyTable } from '../model/myKeys.ts';
 
 export interface KeyPress extends ShortcutPress {
   meta: boolean;
@@ -31,6 +32,8 @@ export interface KeyPage {
   stray: boolean;
   /** The cue on each key, by `pressIdentities`. */
   cues: Readonly<Record<string, string>>;
+  /** The keys that were set in this browser (model/myKeys.ts). */
+  mine?: KeyTable;
 }
 
 /** The keys of the verbs, by character. */
@@ -59,21 +62,45 @@ export type KeyOwner<V extends string> =
   | { owner: 'edit'; edit: 'delete' | 'undo' | 'redo' }
   | { owner: 'turn'; step: -1 | 1; act: boolean }
   | { owner: 'swallow' }
+  /** A built-in key whose action has other keys now: nobody's, and not the browser's. */
+  | { owner: 'free' }
   | null;
+
+/** What a set key does. It is heard before anything else on the page, and whatever comes of it goes no further. */
+export function setKeyOwner<V extends string>(p: KeyPress, page: KeyPage, verbs: VerbKeys<V>): KeyOwner<V> {
+  if (p.handled || p.composing || page.dialog || page.typing || p.altGraph || p.meta || !p.code || keypadHidesShift(p)) return null;
+  const action = page.mine?.set[pressIdentities(p)[0]];
+  if (!action) return null;
+  const owner = ownerOfAction(action, verbs, p.repeat);
+  return page.menu && owner?.owner !== 'verb' ? { owner: 'swallow' } : owner;
+}
+
+function ownerOfAction<V extends string>(action: KeyAction, verbs: VerbKeys<V>, repeat: boolean): KeyOwner<V> {
+  if (action === 'find') return { owner: 'find', act: !repeat };
+  if (action === 'edit:delete') return repeat ? { owner: 'swallow' } : { owner: 'edit', edit: 'delete' };
+  if (action === 'turn:-1' || action === 'turn:1') return { owner: 'turn', step: action === 'turn:1' ? 1 : -1, act: !repeat };
+  const verb = action.slice('verb:'.length) as V;
+  return { owner: 'verb', verb, act: !(repeat && verbs.once.has(verb)) };
+}
 
 export function keyOwner<V extends string>(p: KeyPress, page: KeyPage, verbs: VerbKeys<V>): KeyOwner<V> {
   if (p.handled || p.composing || page.dialog || page.typing) return null;
+  const mine = setKeyOwner(p, page, verbs);
+  if (mine) return mine;
+  const { free } = page.mine ?? NO_TABLE;
   const key = p.key.toLowerCase();
   const ids = p.meta ? [] : pressIdentities(p);
   const turn = p.key === 'PageUp' ? -1 : p.key === 'PageDown' ? 1 : null;
-  if (turn && !p.ctrl && !p.meta && !p.alt && !p.shift && !page.menu && !ids.some((id) => page.cues[id])) return { owner: 'turn', step: turn, act: !p.repeat };
+  if (turn && !free.has(key) && !p.ctrl && !p.meta && !p.alt && !p.shift && !page.menu && !ids.some((id) => page.cues[id])) return { owner: 'turn', step: turn, act: !p.repeat };
   // AltGr writes signs.
   if (p.altGraph) return null;
-  if (page.stray) return { owner: 'swallow' };
+  if (page.stray && !free.has(' ')) return { owner: 'swallow' };
   const ctrl = p.ctrl || p.meta;
   if (ctrl && !p.alt && !p.shift && verbs.ctrl[key]) return page.textSelected ? null : { owner: 'verb', verb: verbs.ctrl[key], act: !p.repeat };
 
-  const verb = ctrl || p.alt ? undefined : verbs.plain[key];
+  const own = ctrl || p.alt ? undefined : verbs.plain[key];
+  // Shift with an arrow extends whatever the arrow alone does.
+  const verb = own && free.has(key) && !(p.shift && verbs.shifted[own]) ? undefined : own;
   const yields = !!verb && verbs.moves.has(verb) && /^Numpad/.test(p.code) && !!page.cues[ids[0]] && !keypadHidesShift(p);
   if (verb && !yields) {
     if (page.menu && verbs.underMenu.has(verb)) return null;
@@ -85,9 +112,10 @@ export function keyOwner<V extends string>(p: KeyPress, page: KeyPage, verbs: Ve
   if (cue) return { owner: 'cue', cue, act: !p.repeat };
   // By the letter the layout prints, or by position where that is not a Latin letter.
   const letter = key === verbs.find.ctrl || (p.code === `Key${verbs.find.ctrl.toUpperCase()}` && !/^[a-z]$/i.test(p.key));
-  if (!p.alt && (ctrl ? letter && !p.shift : p.key === verbs.find.plain)) return { owner: 'find', act: !p.repeat };
+  if (!p.alt && (ctrl ? letter && !p.shift : p.key === verbs.find.plain && !free.has(key))) return { owner: 'find', act: !p.repeat };
+  if (!ctrl && !p.alt && free.has(key) && (key === ' ' || key === verbs.find.plain || key.startsWith('arrow'))) return { owner: 'free' };
   if (p.alt || p.repeat) return null;
-  if (!ctrl) return key === 'delete' && !p.shift ? { owner: 'edit', edit: 'delete' } : null;
+  if (!ctrl) return !free.has(key) && key === 'delete' && !p.shift ? { owner: 'edit', edit: 'delete' } : null;
   if (key === 'z') return { owner: 'edit', edit: p.shift ? 'redo' : 'undo' };
   return key === 'y' && p.ctrl && !p.shift ? { owner: 'edit', edit: 'redo' } : null;
 }
