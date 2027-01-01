@@ -54,7 +54,8 @@ import {
   PICTURE_GRAPHIC_NAME,
   pictureLabel,
 } from '../../templates/picture';
-import { pictureUploadTarget } from '../../templates/pictureTarget';
+import { newPictureLayer } from '../../model/staysOn';
+import { pictureUploadRefusal, pictureUploadTarget } from '../../templates/pictureTarget';
 import { flushTeamProduction, refreshTeams, getTeamState, teamNoteText } from '../../backend/teamProductions';
 import { syncNow, getSyncState } from '../../backend/syncController';
 import { revealCue, stepSelection, type PlayoutVerb } from '../playoutKeys';
@@ -240,7 +241,15 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const had = held();
     // One write, so one Undo takes the pictures back whole.
     const saved = await writeNow(() => {
-      let next: { shows: Show[]; error: string | null } = addGraphicToShow(show.id, template, { into });
+      // Read when the write runs, since a picture takes a while to come in. Photos go under a picture
+      // that stays on, and never into its graphic, also when it was ticked meanwhile.
+      const shows = loadShows();
+      const now = shows.find((s) => s.id === show.id) ?? show;
+      const changed = pictureUploadRefusal(now.graphics, { existing, name: template.name });
+      if (changed) return { shows, error: changed };
+      const layer = now.graphics.some((g) => g.name === template.name) ? undefined : newPictureLayer(now);
+      if (layer === null) return { shows, error: 'No layer is free below the picture that stays on. Give it a higher layer first, under Advanced.' };
+      let next: { shows: Show[]; error: string | null } = addGraphicToShow(show.id, template, { into, layer });
       const pooled = next.shows.find((s) => s.id === show.id);
       const poolId = pooled?.graphics.find((g) => g.name === template.name)?.id;
       if (next.error || !poolId) return next;

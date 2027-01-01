@@ -101,6 +101,9 @@ export interface SavedGraphic {
    *  `id` its id in the set and `v` the set's version. The next press finds it by this, and no name
    *  stands for it (./poolIdentity.ts). Written only when a tile adds it, never guessed. */
   basics?: { id: string; v: number };
+  /** ADDITIVE OPTIONAL (./staysOn.ts): an uploaded picture that stays on air when the next one is
+   *  taken. Later uploads never go into it. Meaningful only on a pool's own picture graphic. */
+  staysOn?: true;
 }
 
 export interface Packet {

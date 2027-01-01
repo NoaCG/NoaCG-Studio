@@ -76,7 +76,8 @@ export function publishedRecordDigest(show: Show): string {
   for (const [key, value] of Object.entries(show)) if (!NOT_PUBLISHED.has(key)) kept[key] = value;
   kept.cues = publishedCues(show);
   kept.graphics = show.graphics.map((g) => {
-    const { savedAt: _savedAt, designAt: _designAt, template: _template, ...graphic } = g;
+    // `staysOn` only says where a later upload goes: what it puts on air is the layer, which counts.
+    const { savedAt: _savedAt, designAt: _designAt, staysOn: _staysOn, template: _template, ...graphic } = g;
     return { ...graphic, template: templateDigest(g) };
   });
   const digest = DIGEST_TAG + contentHash(canonical(kept));

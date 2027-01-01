@@ -3,6 +3,7 @@ import { COMMAND } from '../../app/commandKey';
 import { saveAs } from 'file-saver';
 import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type FileShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
+import { isOwnPictureGraphic } from '../../model/poolIdentity';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, sourcePrefix, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
 import { nextRow, type CueDataRow } from '../../control/cueData';
@@ -1625,6 +1626,7 @@ export default function CueEditor({
   orderFor,
   clearedCues,
   flushDraft,
+  setStaysOn,
   rundownHistory,
   saveOnBlur,
   updateLive,
@@ -1699,6 +1701,8 @@ export default function CueEditor({
   /** What Clear all took from each cue: every write into a cue tells it. */
   clearedCues: ClearedStore;
   flushDraft: () => Promise<unknown>;
+  /** The tick that keeps an uploaded picture up when the next one comes (model/staysOn.ts). */
+  setStaysOn: (on: boolean) => void;
   /** The rundown history, whose group closes when focus leaves the editor. */
   rundownHistory: { closeGroup: () => Promise<boolean> };
   /** Runs the save a blur owes, at once or, when a press that sends first took the focus, after
@@ -2328,6 +2332,19 @@ export default function CueEditor({
         {/* HOW THE CUE ENDS (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, §2.1): by hand, or after so many
             seconds on air, then Out, the next cue, or both. Phase 1 runs it unpublished only. */}
         {endsRow()}
+        {/* A LOGO STAYS, A PHOTO IS REPLACED (model/staysOn.ts): pictures share one layer, so the next
+            one takes this one off unless it is ticked. */}
+        {isOwnPictureGraphic(poolGraphic) && (
+          <label className="pd-stays-on">
+            <input
+              type="checkbox"
+              checked={poolGraphic.staysOn === true}
+              onChange={(e) => setStaysOn(e.target.checked)}
+              data-testid="cue-stays-on"
+            />
+            Stays on when the next picture comes
+          </label>
+        )}
       </div>
 
       {adjust}
