@@ -115,12 +115,19 @@ function staysBy(all, cues) {
   return every.over || !but.over ? every : but;
 }
 
-/** Whether the graphics of a backup have the very layers of the file without a word about them, as a whole set does.
+/** Whether one of them stays up or goes other than `stays` says. */
+function partsDiffer(rundown, about, stays, names) {
+  const now = partsNow(about, rundown);
+  return [...names].some(([was, title]) => { const part = now[about.findIndex((one) => one.title === title)]; return part !== 'over' && stays && Object.hasOwn(stays, was) && stays[was] !== part; });
+}
+
+/** Whether the graphics of a backup have the very layers of the file, and stay up as it says, without a word about them, as
+ *  a whole set does.
  *  @param {object | null} rundown with their cues @param {object[]} about of `aboutLayers`
- *  @param {Map<string, number>} layers of `showIn` @param {Map<string, string>} names of those that came: in the file, and here */
-export function lieAsThere(rundown, about, layers, names) {
+ *  @param {{ stays: object | null, layers: Map<string, number> }} said of `showIn` @param {Map<string, string>} names of those that came: in the file, and here */
+export function lieAsThere(rundown, about, { stays, layers }, names) {
   const now = layersFrom(about, rundown);
-  return now !== null && [...names].every(([was, title]) => layers.get(was) === now[about.findIndex((one) => one.title === title)]);
+  return now !== null && !partsDiffer(rundown, about, stays, names) && [...names].every(([was, title]) => layers.get(was) === now[about.findIndex((one) => one.title === title)]);
 }
 
 /**
@@ -154,9 +161,7 @@ export function stayingAs(rundown, about, { stays, layers }, names) {
     return own.some((a) => own.some((b) => Math.sign(had[a] - had[b]) !== Math.sign(has[a] - has[b])));
   };
   // A set says it by itself, as long as its graphics have their folders.
-  const now = partsNow(about, rundown);
-  const differs = [...names].some(([was, title]) => { const part = now[about.findIndex((one) => one.title === title)]; return part !== 'over' && stays && Object.hasOwn(stays, was) && stays[was] !== part; });
-  const wanted = differs ? write(stays) : rundown;
+  const wanted = partsDiffer(rundown, about, stays, names) ? write(stays) : rundown;
   const said = !moves(wanted);
   const next = said ? wanted : rundown;
   if (isOver(next)) return { rundown: next, over: true, said };

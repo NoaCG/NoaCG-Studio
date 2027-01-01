@@ -364,7 +364,8 @@ function cutOff(entry) {
   if (entry.left || view.state !== 'idle' || !newest(entry) || undone(entry)) return null;
   if (entry.end === 'interrupted') return [`${ENDS.interrupted(agentName(entry.agent))}.`];
   const asked = view.entries.slice(0, view.entries.indexOf(entry)).findLast(({ type }) => type === 'person');
-  const none = ![...entry.changed ?? [], ...entry.gone ?? []].length && !entry.rows?.length;
+  // Of several agents each has an answer of its own.
+  const none = view.entries.slice(view.entries.indexOf(asked)).every(({ changed, gone, rows }) => ![changed, gone, rows].some((one) => one?.length));
   return entry.end === 'stopped' && asked && none && (asked.fresh || !view.graphics.length) ? ['Stopped', 'Nothing was made yet.'] : null;
 }
 

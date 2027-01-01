@@ -50,6 +50,15 @@ export function insideProject(project, file) {
   return Boolean(parts) && !parts.some((part) => SETTINGS.test(part) || part.includes(':'));
 }
 
+/** Why files that are asked about are no matter of course although all of them lie in the project, or null when one does not. */
+const lieInside = (project, files) => {
+  const places = files.map((file) => placeInProject(project, file));
+  return places.includes(null) ? null : places.some((place) => place.includes(':')) ? HIDDEN : SETS;
+};
+
+/** The same for the person to read: what lies elsewhere by its real place, where a link leads to. */
+export const placeToRead = (project, file) => placeInProject(project, file) ?? (file.includes('\0') ? file : realPlace(path.resolve(fs.realpathSync.native(project), file)));
+
 const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
 /** The arguments of a NoaCG tool call, or null when the call is something else. `variant` is the kind of tool as the
@@ -97,6 +106,9 @@ const list = (value) => (Array.isArray(value) ? value : []);
 export const goesOutside = (call) => Boolean(call.noacgTool) && call.kind === 'other' && typeof call.rawInput?.parentDir === 'string';
 /** In the project, and still a question. */
 export const SETS = 'such a file can hold settings';
+export const HIDDEN = 'its name hides a part of a file';
+/** Its words can lead out of the project, and need not. */
+export const SEARCHES = 'it may search outside the project';
 export const SECRETS = 'such a file often holds keys';
 
 /** Every file a call names. */
@@ -148,13 +160,13 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
     const free = /^mcp__plugin_/.test(call._meta?.claudeCode?.toolName ?? '');
     const file = (pictures || free) && !own ? args.file : undefined;
     const outside = [args.path, file, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
-    return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
+    return outside.length ? { allow: false, what, why: lieInside(project, outside) ?? 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
     const from = [...list(call.rawInput?.ImagePaths), ...[call.rawInput?.image].flat().filter(Boolean)];
     return from.every((file) => insideProject(project, file))
       ? { allow: true, what: 'picture', why: 'a new picture' }
-      : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };
+      : { allow: false, what: 'picture', why: lieInside(project, from.filter((file) => !insideProject(project, file))) ?? 'it uses a picture outside the project' };
   }
   if (webCall(call)) return { allow: false, what: 'web', why: 'it uses the web' };
   // OpenCode asks this before it reads or changes the file itself.
@@ -162,10 +174,10 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
   const paths = pathsOf(call);
-  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: 'it searches outside the project' };
+  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: SEARCHES };
   if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
   if (what === 'read' && paths.some((file) => SECRET.test(file))) return { allow: false, what, why: SECRETS };
   return paths.every((file) => insideProject(project, file) || (what === 'read' && shown && path.resolve(project, file) === shown))
     ? { allow: true, what, why: 'inside the project' }
-    : { allow: false, what, why: paths.every((file) => placeInProject(project, file) !== null) ? SETS : 'outside the project' };
+    : { allow: false, what, why: lieInside(project, paths.filter((file) => !insideProject(project, file))) ?? 'outside the project' };
 }

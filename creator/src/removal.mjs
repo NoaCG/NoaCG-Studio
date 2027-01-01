@@ -34,15 +34,21 @@ export async function isHeld(folder, patience = PATIENCE) {
 export const heldNote = (title) => `“${title}” cannot be removed now, so nothing was removed. Another program may be using one of its files. Close it there and try again.`;
 
 /** Removes a folder, one file after the other, so that nothing goes any more after the first that stays. An empty folder
- *  that a program still looks into may stay: it is no graphic any more. */
-export async function removeFolder(folder, title) {
+ *  that a program still looks into may stay: it is no graphic any more.
+ *  @param {(at: string) => Promise<void>} still throws for a file that somebody else saved since it was kept */
+export async function removeFolder(folder, title, still) {
   const unhistoric = ({ at }) => path.relative(folder, at).split(path.sep).some((part) => NOT_OURS.has(part.toLowerCase()));
   const all = await inside(folder);
   // What Undo does not bring back goes last.
   const files = all.filter((one) => !one.folder).sort((a, b) => unhistoric(a) - unhistoric(b));
   try {
     if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) return void await patiently(() => fs.rm(folder, { force: true }), 15);
-    for (const { at } of files) await patiently(() => fs.rm(at, { force: true }), 15);
+    for (const { at } of files) {
+      await patiently(async () => {
+        try { await still(at); } catch (error) { if (await fs.lstat(at).catch(() => null)) throw new Error(heldNote(title), { cause: error }); return; }
+        await fs.rm(at, { force: true });
+      }, 15);
+    }
   } catch (error) { throw BUSY.has(error.code) ? new Error(heldNote(title), { cause: error }) : error; }
   for (const at of [...all.filter((one) => one.folder).map((one) => one.at).sort((a, b) => b.length - a.length), folder]) await patiently(() => fs.rmdir(at), 2).catch(() => {});
   // Somebody saved there in the meantime.

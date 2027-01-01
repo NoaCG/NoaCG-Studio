@@ -132,17 +132,23 @@ export async function makeZip(folders, { anyway = () => false, typed = [], progr
     const names = apart(read.map(({ template }) => template.name));
     const made = await each(read, async (one, at) => {
       let { template, picture } = one;
-      if (typed[at] && await setValues(folders[at], typed[at].entry, typed[at].values)) {
-        template = await templateIn(folders[at]);
-        // It shows the words from before.
-        picture = null;
+      let own = false;
+      if (Object.keys(typed[at]?.values ?? {}).length) {
+        try {
+          if (await setValues(folders[at], typed[at].entry, typed[at].values)) {
+            template = await templateIn(folders[at]);
+            // It shows the words from before.
+            picture = null;
+          }
+          // Its page keeps the words in a form of its own. The file is worth more than these.
+        } catch { own = true; }
       }
       const bytes = Buffer.from(await bridge.exportPackage(called(template, names[at]), picture ? { thumbnail: { png: new Uint8Array(picture), width: template.resolution.width, height: template.resolution.height } } : {}));
-      return ograf ? asOgraf(bytes, names[at]) : { bytes };
+      return { ...(ograf ? await asOgraf(bytes, names[at]) : { bytes }), own };
     });
     const zips = made.map(({ bytes }) => bytes);
     if (signal?.aborted) return { stopped: true, faults, unreadable };
-    return { bytes: zips.length > 1 ? await merged(zips) : zips[0], faults, unreadable, ...(ograf && { live: made.flatMap(({ live }, at) => (live ? [at] : [])) }) };
+    return { bytes: zips.length > 1 ? await merged(zips) : zips[0], faults, unreadable, own: made.flatMap(({ own }, at) => (own ? [at] : [])), ...(ograf && { live: made.flatMap(({ live }, at) => (live ? [at] : [])) }) };
   } catch (error) {
     if (signal?.aborted) return { stopped: true, faults: [], unreadable: [] };
     throw new Error(inWords(error.message), { cause: error });

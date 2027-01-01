@@ -64,7 +64,8 @@ export async function endAll(root, known = []) {
   for (let tries = 0; tries < 6; tries += 1) {
     if (tries) await later(tries * 200);
     const all = await programs();
-    if (!all) return [];
+    // A busy computer did not say in time. It is asked again, because what goes on now would never end.
+    if (!all) continue;
     for (const one of family(root, all)) if (!mine.some(({ pid, born }) => pid === one.pid && born === one.born)) mine.push(one);
     left = windows ? all.filter((one) => mine.some(({ pid, born }) => pid === one.pid && born === one.born)) : family(root, all);
     if (!left.length) return [];

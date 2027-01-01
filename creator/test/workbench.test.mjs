@@ -1332,16 +1332,32 @@ test('what somebody else saves while a removal fails stays, also in the graphic 
   assert.equal((await bench.view()).undo, 'Changed outside Creator');
 });
 
+test('a file that somebody saves just before it goes stays', async () => {
+  await open();
+  const css = path.join(project, 'strap', 'css', 'template.css');
+  const { rm } = files;
+  files.rm = async (at, ...more) => { if (at.startsWith(path.join(project, 'reporter'))) fs.writeFileSync(css, 'mine'); return rm(at, ...more); };
+  let how;
+  try { how = await bench.removeGraphics(['reporter', 'strap']); } finally { files.rm = rm; }
+  assert.match(how.error, /“strap” cannot be removed now, so nothing was removed/);
+  assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap']]);
+});
+
 test('what was written before a removal failed can be done again, and the project is as before', async () => {
   await open();
   fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
   await bench.settled();
   await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
   const was = whole();
-  bench.own.forget = async () => { delete bench.own.forget; throw new Error('The disk is full'); };
+  const full = (meanwhile = () => {}) => { bench.own.forget = async () => { delete bench.own.forget; meanwhile(); throw new Error('The disk is full'); }; };
+  full();
   assert.equal((await bench.removeGraphics(['strap'])).error, 'The disk is full');
   assert.deepEqual([whole(), names()], [was, ['reporter', 'strap']]);
   assert.equal((await bench.view()).redo, 'Remove strap, not finished');
+  // What somebody else saved meanwhile stays as it is.
+  full(() => fs.writeFileSync(path.join(project, 'reporter', 'index.html'), 'mine'));
+  await bench.removeGraphics(['strap']);
+  assert.deepEqual(whole(), { ...was, [path.join('reporter', 'index.html')]: 'mine' });
 });
 
 test('one version is kept only when all the others can go', async () => {

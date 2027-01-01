@@ -191,10 +191,12 @@ export class History {
    * changed before it gets a step of its own first.
    * @param {{ label: string, by: string, tuned?: boolean, amend?: boolean, even?: boolean, whole?: string[] }} about `amend` adds to the newest step instead,
    *   for what follows from it later: the check after an edit by hand. `even` when no file changes there is a step.
-   *   `whole` when half of it must not stay: the folders that the work removes, before it writes anything. It calls what it
-   *   gets once it begins to write. After a fault its files are there as before, and what somebody else saved meanwhile stays.
+   *   `whole` when half of it must not stay: the folders that the work removes, before it writes anything. After a fault
+   *   their files are there as before, and what somebody else saved meanwhile stays.
    *   `tuned` when a person set values of a graphic, for `remember`
-   * @param {(writes: () => void) => Promise<T>} work
+   * @param {(removal: { still: (place: string) => Promise<void>, writes: (places: string[]) => void }) => Promise<T>} work with `whole` it
+   *   gets `still`, which throws for a file that the history does not have as it is now, and `writes`, to call once all is
+   *   removed, with the files and folders that it writes then
    * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed, unless `even`
    * @template T
    */
@@ -203,9 +205,14 @@ export class History {
     return this.#alone(async () => {
       const noticed = await this.#notice();
       await this.#save({ kind: 'turn', ...about });
-      let wrote = false;
+      const seen = whole && await this.#scan();
+      let wrote = null;
+      const still = async (place) => {
+        const name = path.relative(this.project, place).split(path.sep).join('/');
+        if (!name.split('/').some((part) => NOT_OURS.has(part.toLowerCase()))) await this.#unchanged(name, seen.files.get(name));
+      };
       try {
-        const result = await work(() => { wrote = true; });
+        const result = await work({ still, writes: (places) => { wrote = places; } });
         return { result, step: await this.#keep(about, { amend, even }), noticed };
       } catch (error) {
         if (whole) await this.#asBefore(about, whole, wrote);
@@ -319,31 +326,34 @@ export class History {
     return { moved: true, noticed: null, step };
   }
 
-  /** After work that must not stay by half. */
-  async #asBefore(about, folders, wrote) {
+  /** After work that must not stay by half. `wrote`: what it began to write, null when it only removed. */
+  async #asBefore(about, removed, wrote) {
     let half = null;
     try {
-      if (wrote) {
-        // What it wrote and what somebody else saved look alike. So all of it is kept, as the step that can be done again.
-        half = await this.#keep({ ...about, label: `${about.label}, not finished` });
-        if (half && !(await this.#move(-1)).moved) throw new Error('The project changed meanwhile');
-      } else {
-        await this.#putBack(folders);
-        await this.#keep({ label: 'Changed outside Creator', by: 'other' });
-      }
+      // What it wrote and what somebody else saved there look alike. So that is kept first, and can be done again.
+      if (wrote) half = await this.#keep({ ...about, label: `${about.label}, not finished` });
+      if (half) this.#at -= 1;
+      await this.#putBack(removed, wrote ?? []);
+      await this.#save();
+      await this.#keep({ label: 'Changed outside Creator', by: 'other' });
     } catch (cause) {
-      half ??= await this.#keep(about).catch(() => null);
-      throw new Error(`${BUSY.has(cause.code ?? cause.cause?.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ' Undo brings back what is missing.' : ''}`, { cause });
+      if (half) this.#at = this.#steps.length - 1;
+      half = await this.#keep(about).catch(() => null) ?? half;
+      throw new Error(`${BUSY.has(cause.code) ? 'Another program uses files of this project, so this' : 'This'} went only by half.${half ? ' Undo brings back what is missing.' : ''}`, { cause });
     }
   }
 
-  /** Puts back what is missing in these folders since the newest step. */
-  async #putBack(folders) {
-    const mine = (name) => folders.some((folder) => name === folder || name.startsWith(`${folder}/`));
+  /** Puts back what is missing in the folders that were removed since the newest step, and makes all that was written as it was. */
+  async #putBack(removed, wrote) {
+    const within = (places) => (name) => places.some((place) => name === place || name.startsWith(`${place}/`));
+    const [gone, over] = [within(removed), within(wrote)];
     const [was, disk] = [await this.#tree(this.#at), await this.#scan()];
-    const to = { files: new Map([...was.files].filter(([name]) => mine(name) && !disk.files.has(name))), dirs: new Set([...[...was.dirs].filter(mine), ...disk.dirs]) };
+    const to = {
+      files: new Map([...was.files].filter(([name]) => over(name) || (gone(name) && !disk.files.has(name)))),
+      dirs: new Set([...[...was.dirs].filter((name) => gone(name) || over(name)), ...[...disk.dirs].filter((name) => !over(name))]),
+    };
     await this.#whole(to);
-    await this.#apply({ files: new Map() }, to);
+    await this.#apply({ files: new Map([...disk.files].filter(([name]) => over(name))) }, to);
   }
 
   /** Turns the project from one moment into another. Nothing that is in neither of them is touched.

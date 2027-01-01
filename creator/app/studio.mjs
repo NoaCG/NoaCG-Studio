@@ -484,8 +484,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         return { held: { ...held, unreadable: lost.map(({ title }) => seen(title)) } };
       }
       await replaceWhole(file, (name) => fs.writeFile(name, made.bytes));
-      const live = (made.live ?? []).map((at) => seen(own[at].title));
-      return live.length ? { saved: written(file), live } : written(file);
+      const [live, unsaid] = [made.live ?? [], made.own ?? []].map((all) => all.map((at) => seen(own[at].title)));
+      return live.length || unsaid.length ? { saved: written(file), ...(live.length && { live }), ...(unsaid.length && { unsaid }) } : written(file);
     } finally { making = null; onChange(); }
   };
   /** The layers of the graphics for a package, the same as in a new rundown. */

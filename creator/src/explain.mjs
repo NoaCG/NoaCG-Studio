@@ -2,7 +2,7 @@
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
 import { openedPicture } from './pictures.mjs';
-import { commandOf, goesOutside, makesPicture, noacgCall, pathsOf, placeInProject, SECRETS, SETS, webCall } from './policy.mjs';
+import { commandOf, goesOutside, HIDDEN, makesPicture, noacgCall, pathsOf, placeToRead, SEARCHES, SECRETS, SETS, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -26,13 +26,13 @@ const EFFECTS = [
 export function explain(name, request, call, project) {
   const details = describe(request, call);
   const args = noacgCall(call);
-  const places = pathsOf(call).map((file) => (project && placeInProject(project, file)) || file);
+  const places = pathsOf(call).map((file) => (project && placeToRead(project, file)) || file);
   const raw = call.rawInput ?? {};
   const say = (text, may = []) => ({ text: `${name} wants to ${text}`, may, places, details });
-  const where = request.why === SETS ? 'a settings file of this project' : 'a file outside this project';
+  const where = { [SETS]: 'a settings file of this project', [HIDDEN]: 'a hidden part of a file of this project' }[request.why] ?? 'a file outside this project';
   if (args?.command === 'save') return say('save a graphic to your NoaCG library');
   if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
-  if (args) return say('use the NoaCG tools on a place outside this project');
+  if (args) return say(`use the NoaCG tools on ${{ [SETS]: 'a settings folder of this project', [HIDDEN]: where }[request.why] ?? 'a place outside this project'}`);
   // Codex names the server and the tool, but not when it asks while several such steps wait.
   if (call.title === 'MCP tool call approval' && typeof raw.serverName === 'string') {
     return raw.serverName === 'noacg' ? say('use the NoaCG tools, and does not say for which step') : { ...say('use a tool that is not part of Creator'), command: plain(raw.description ?? raw.serverName) };
@@ -41,6 +41,7 @@ export function explain(name, request, call, project) {
   if (request.what === 'edit') return places.length ? say(`change ${where}`) : say('change a file, and does not say which one');
   if (call.noacgTool && call.title === 'doom_loop') return say('take the same step again. It may be stuck');
   if (goesOutside(call)) return say('go to a folder outside this project');
+  if (request.why === SEARCHES) return say('search for files, maybe outside this project');
   if (request.why === SECRETS) return say('read a file that can hold keys or passwords');
   if (request.what === 'read') return places.length ? say(`read ${where}`) : say('read a file, and does not say which one');
   if (request.what === 'command') {
@@ -56,7 +57,7 @@ export function explain(name, request, call, project) {
     const where = webCall(call) === 'search' ? query ?? Query : url ?? Url;
     return { ...say(webCall(call) === 'search' ? 'search the web' : 'open a web page'), command: typeof where === 'string' ? plain(where) : '', web: true };
   }
-  if (request.what === 'picture') return say('make a picture from one outside this project');
+  if (request.what === 'picture') return say(`make a picture from ${[SETS, HIDDEN].includes(request.why) ? where : 'one outside this project'}`);
   return say('use a tool that Creator does not know');
 }
 

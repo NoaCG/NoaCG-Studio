@@ -514,7 +514,7 @@ const exported = async (place, ...what) => {
   // The window says why, and nothing is on its way any more.
   if (!told) return void tell();
   const saved = told.saved ?? told;
-  if (opens() === place) tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(saved)), told.live && line(`${named(told.live)} ${told.live.length > 1 ? 'play' : 'plays'} only in live programs. DaVinci Resolve would show nothing.`));
+  if (opens() === place) tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(saved)), told.live && line(`${named(told.live)} ${told.live.length > 1 ? 'play' : 'plays'} only in live programs. DaVinci Resolve would show nothing.`), told.unsaid && line(`What you typed below ${named(told.unsaid)} is not in the file, because Creator cannot write it there. Ask the agent to put it in.`));
   if (typeof saved === 'string' && LAST.includes(place)) used(place);
 };
 /** The places that the panel opens at again. The others are about one graphic, and seldom the next thing too. */
