@@ -62,7 +62,8 @@ test('an Illustrator file comes as the PDF that it holds, and one without is ref
   const one = await bring(project, await file('Our strap.ai', '%PDF-1.6\nthe page'));
   assert.deepEqual(one, { name: 'Our strap.pdf', kind: 'document', label: 'Our strap.ai' });
   assert.equal(await fs.readFile(path.join(project, 'material', 'Our strap.pdf'), 'utf8'), '%PDF-1.6\nthe page');
-  assert.match(givenNote([one]), /"material\/Our strap\.pdf" is a document\..*rebuild that same graphic/);
+  assert.match(givenNote([one]), /"material\/Our strap\.pdf" is a document\..*rebuild that same graphic.*their Illustrator file "Our strap\.ai"\. When it only says that it was saved without its content, ask them to save it from Illustrator as SVG\.$/m);
+  assert.doesNotMatch(givenNote([{ name: 'Plan.pdf', kind: 'document' }]), /Illustrator/);
   await assert.rejects(bring(project, await file('Old.ai', '%!PS-Adobe-3.0')), /Old\.ai holds nothing that an agent can read\. Save it from Illustrator as SVG/);
   assert.equal((await brought(project)).length, 1);
 });
