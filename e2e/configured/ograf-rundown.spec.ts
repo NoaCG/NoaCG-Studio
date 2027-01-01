@@ -367,8 +367,9 @@ test('a foreign package comes back from an output reload as far as its answers p
   const actionSeq = (await admin().from('control_events').select('seq, msg').eq('show_id', showId).eq('graphic', 'Board').order('seq')).data!.filter((r) => (r.msg as { t?: string }).t === 'event').at(-1)!.seq as number;
   const bankSeq = ((await admin().from('control_heads').select('live').eq('show_id', showId).single()).data?.live as Record<string, { seq?: number }>).Board?.seq;
   expect(bankSeq, 'Board\'s bank is before the unreported action').toBeLessThan(actionSeq);
-  await output.unrouteAll({ behavior: 'ignoreErrors' });
   const sent = (await commands(showId)).length;
+  // Right before the reload: a refused report is written again (#5338), and this one must not be.
+  await output.unrouteAll({ behavior: 'ignoreErrors' });
 
   // THE OUTPUT RELOADS: a new instance, its Take, step, values and place put back; the action is not
   // repeated, and the state is said to be not known, with the re-cue offered.

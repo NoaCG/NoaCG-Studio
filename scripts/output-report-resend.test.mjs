@@ -130,9 +130,9 @@ test('a database that is down gets one request at a time, further and further ap
   await r.pass(119_000);
   const times = r.page.wrote.slice(40).map((w) => w[0]);
   assert.deepEqual(times.map((at, i) => at - (times[i - 1] ?? 0)), [2_000, 4_000, 8_000, 16_000, LONGEST_WAIT_MS, LONGEST_WAIT_MS]);
-  // A day of it: still two a minute.
+  // A day of it: two a minute, after four in the first half minute.
   await r.pass(86_400_000);
-  assert.ok(r.page.wrote.length - 40 <= 2_885, `${r.page.wrote.length - 40} requests in a day`);
+  assert.equal(r.page.wrote.length - 40, 4 + Math.floor((119_000 + 86_400_000 - 30_000) / LONGEST_WAIT_MS));
   assert.equal(r.timers(), 1);
   r.page.db = 'stored';
   const before = r.page.wrote.length;
