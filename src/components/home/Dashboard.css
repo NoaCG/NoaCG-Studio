@@ -33,6 +33,7 @@
 .pd-strip-choice { display: inline-flex; flex: none; }
 .pd-strip-choice button:first-child { border-radius: 6px 0 0 6px; }
 .pd-strip-choice button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
+.pd-strip-older { flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .pd-strip-fold { width: 118px; }
 .pd-strip-arrange { width: 84px; }
 .pd-airs::after { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
@@ -177,6 +178,7 @@ p.pd-board-empty { margin: 0; }
 .pd-side-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-side-part { display: grid; gap: 5px; font-size: 13px; color: var(--text-dim); }
 .pd-side-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-side-warn { flex-basis: 100%; margin: 2px 0 0; color: #e8ecf3; }
 .pd-side button { min-height: 34px; font-size: 13px; }
 .pd-side-part input, .pd-side-find { box-sizing: border-box; width: 100%; min-height: 36px; font-size: 14px; }
 .pd-swatch { width: 40px; padding: 0; background: var(--pd-own, #1c2330); }

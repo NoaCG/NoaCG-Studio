@@ -86,7 +86,7 @@ Nothing new decides what is on air. PREVIEW, the selection and the verbs are tho
 
 ## R. Reading before setting
 
-A page left open from before would send a cue straight to air that should go to PREVIEW. So each choice is read before anything can set it, and a button's own is set no sooner than a day after its reading is live: the first landing read the page's choice and drew the verbs, the second reads a button's own and draws the marks, and only the third adds both, and the verbs, to Arrange. The other way round is harmless: an older version puts an *AIR* button of a Preview page on PREVIEW and sends nothing. A verb on a page that is older still says "Reload the page to use this button".
+A page left open from before would send a cue straight to air that should go to PREVIEW. So each choice is read before anything can set it, and a button's own is set no sooner than a day after its reading is live: the first landing read the page's choice and drew the verbs, the second reads a button's own and draws the marks, and only the third adds both, and the verbs, to Arrange. The other way round is harmless: an older version puts an *AIR* button of a Preview page on PREVIEW and sends nothing. Each production page says on the production's live topic that it reads both, so a page can tell that another one is too old: while one is open, Arrange says so beside the choice, and does not refuse it. A page with no connection is not seen. A verb on a page that is older still says "Reload the page to use this button".
 
 An existing page has neither choice, so each of its buttons goes straight to air and has no mark, as before. A show on air when either lands: nothing changes on air, and no button changes.
 

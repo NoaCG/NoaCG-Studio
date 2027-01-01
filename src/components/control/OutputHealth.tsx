@@ -44,6 +44,8 @@ export interface LivePresenceView {
   /** The OTHER operator pages that announce something READY reads: a version, expected outputs, a
    *  stamp (the production page announces them for the hosted page and the phone). */
   operators: LiveEntry[];
+  /** Another open production page sends every press of a dashboard straight to air (`dash`). */
+  olderBoard: boolean;
   /** When the listed outputs last went from some to none, on this page's clock
    *  (`describeOutputHealth` says why). */
   outputLeftAt: number | null;
@@ -60,7 +62,7 @@ export interface LiveAnnouncement {
   fol?: boolean;
 }
 
-const EMPTY_VIEW: LivePresenceView = { showId: null, status: 'off', peers: [], operators: [], outputLeftAt: null };
+const EMPTY_VIEW: LivePresenceView = { showId: null, status: 'off', peers: [], operators: [], olderBoard: false, outputLeftAt: null };
 
 /**
  * THIS OPERATOR PAGE ON THE PRODUCTION'S LIVE TOPIC: it announces itself (its engine, build,
@@ -99,19 +101,22 @@ export function useLivePresence(
           ...(a.prep ? { prep: a.prep } : {}),
           ...(a.fol ? { fol: 1 } : {}),
           pos: 1,
+          ...(surface === 'production' ? { dash: 1 } : {}),
         });
       },
       onPeers: (peers) =>
         setView((v) => {
           const outputs = peers.filter((p) => p.kind === 'output');
           const operators = peers.filter((p) => p.kind === 'operator' && p.id !== self && (p.pub || p.exp || p.stamp || p.fol));
-          if (outputsKey(outputs) === outputsKey(v.peers) && operatorsKey(operators) === operatorsKey(v.operators)) return v;
+          const olderBoard = peers.some((p) => p.kind === 'operator' && p.surface === 'production' && p.id !== self && !p.dash);
+          if (olderBoard === v.olderBoard && outputsKey(outputs) === outputsKey(v.peers) && operatorsKey(operators) === operatorsKey(v.operators)) return v;
           const had = v.peers.length > 0;
           return {
             ...v,
             showId,
             peers: outputs,
             operators,
+            olderBoard,
             outputLeftAt: outputs.length > 0 ? null : had ? Date.now() : v.outputLeftAt,
           };
         }),

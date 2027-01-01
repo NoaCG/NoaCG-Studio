@@ -90,7 +90,7 @@ export interface BoardHandle {
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, olderPage, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
@@ -118,6 +118,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   readOnly: boolean;
   /** Up reaches an output: only then is it red. */
   live: boolean;
+  /** Another open page is too old to put a press on Preview. */
+  olderPage: boolean;
   /** False behind the Data or Interaction page. */
   shown: boolean;
   onEditCue: (cueId: string) => void;
@@ -550,6 +552,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
             {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'Preview first' : 'Straight to air'}</button>)}
           </span>
         )}
+        {page && arranging && !readOnly && olderPage && <span className="pd-strip-older" title="This show is also open in an older NoaCG page, where every press goes straight to air. Reload that page first." data-testid="dashboard-older">Older page open</span>}
         <span className="pd-strip-space" />
         {arranging ? (
           <>
@@ -643,6 +646,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}
+          olderPage={olderPage}
           pages={pages}
           page={page}
           chosen={chosen}
