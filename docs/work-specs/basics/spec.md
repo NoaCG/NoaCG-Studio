@@ -190,7 +190,7 @@ SPX, with the version written in the receipt.
 ### AC-10: The starter show
 
 From Home and from an empty rundown, one press gives a show with the Basics that exist, in running
-order, ready to publish. It is one of the ready shows, not a new kind of thing.
+order, ready to publish. It is one of the ready shows, not a new kind of thing. Rules: start-rules.md.
 
 ### AC-11: Upright shows get upright graphics
 

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { trackEvent } from '../../../backend/events';
 import type { Show } from '../../../model/shows';
+import { STARTER_TILES } from '../../../model/basics';
+import { fetchStarter, storeStarter } from '../../../packs/basicsFiles';
 import { installPack, parsePack } from '../../../packs/graphicsPack';
 import WizardConfirm from '../WizardConfirm';
 
@@ -18,7 +20,29 @@ const cupDetails = sheetDetails('duel-cup', 'cup-sheet', 'all six graphics', not
 
 // These kits reuse graphics across cues. The regular one-cue-per-design builder
 // would lose the running order, pins and shared data bindings.
-export const readyProductions = [
+interface ReadyKit {
+  id: string;
+  file: string;
+  name: string;
+  description: string;
+  keywords: string;
+  cues: number;
+  details: ReactNode;
+  /** The basics, which keep their mark, so + Add finds them again: made from their own files, not a pack. */
+  basics?: true;
+}
+
+export const readyProductions: ReadyKit[] = [
+  {
+    id: 'basics',
+    file: 'basics',
+    name: 'Basic graphics',
+    description: 'Names, titles, clocks, score, ticker and full screens for any show.',
+    keywords: 'starter simple lower third lower thirds name title countdown timer text ticker scoreboard corner logo bug starting soon topic list thank you end start',
+    cues: STARTER_TILES.length,
+    details: <p>Create a new 1920 × 1080 production with {STARTER_TILES.length} editable graphics, one cue each. Change the words before going live.</p>,
+    basics: true,
+  },
   {
     id: 'basketball',
     file: 'baseline-basketball',
@@ -92,7 +116,7 @@ export const readyProductions = [
 ];
 
 export default function ReadyProduction({ kit, onInstalled }: {
-  kit: (typeof readyProductions)[number];
+  kit: ReadyKit;
   onInstalled: (show: Show) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -115,6 +139,15 @@ export default function ReadyProduction({ kit, onInstalled }: {
     setBusy(true);
     setError('');
     try {
+      if (kit.basics) {
+        const starter = await fetchStarter().catch(() => { throw new Error('Could not download the graphics. Check your connection and try again.'); });
+        if (request.signal.aborted) return;
+        download.current = null;
+        const show = await storeStarter('My show', starter);
+        trackEvent('activation', 'pack');
+        onInstalled(show);
+        return;
+      }
       const response = await fetch(`/packs/${kit.file}.noacgpack.json`, {
         signal: request.signal,
       });
