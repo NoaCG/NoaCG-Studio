@@ -40,6 +40,7 @@ import {
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
 import { SETTLE_MOTION_JS } from '../assets/settleMotion';
+import { matchesOf } from '../model/regexMatches';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -64,7 +65,7 @@ const SCRIPT_SLOT = '<!--noacg-template-js-->';
  *  until the page is read. Two tags run the script twice, so neither place alone says what happens. */
 function scriptPlace(html: string): { inHead: boolean; html: string } | null {
   const read = html.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length));
-  const tags = [...read.matchAll(/<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi)];
+  const tags = matchesOf(read, /<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi);
   if (tags.length !== 1 || /\s(?:defer|async)\b|\stype=["']?module\b/i.test(tags[0][0])) return null;
   const [{ 0: tag, index }] = tags;
   return { inHead: index < read.search(/<\/head>/i), html: html.slice(0, index) + SCRIPT_SLOT + html.slice(index + tag.length) };
