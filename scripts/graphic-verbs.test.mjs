@@ -7883,6 +7883,18 @@ test('a row chosen after another computer\'s count is kept by the merge with tha
   filled.verbs.cueTyped('c1', { name: 'Northern' });
   filled.saved.c1 = { ...NORTH, name: 'Northern' };
   assert.deepEqual(merged(filled, counted), [{ ...counted, name: 'Northern' }, 0], 'the row undone there');
+  // Taken back, and then a row that fills less: what the first one left the same is no edit by then.
+  for (const fill of [false, true]) {
+    const x = listRig();
+    const now = (values) => { x.saved.c1 = values; x.verbs.cuesRead([{ ...x.cues[0], values }]); };
+    const row = (values) => (fill ? (x.verbs.cueTyped('c1', values, true), now({ ...x.saved.c1, ...values })) : (now({ ...x.saved.c1, ...values }), x.verbs.cueChosen('c1', values)));
+    now({ ...NORTH });
+    counts(x, '41');
+    row(same);
+    now({ ...NORTH });
+    row({ name: 'East' });
+    assert.deepEqual(merged(x, counted), [{ ...counted, name: 'East' }, 0], fill ? 'filled' : 'chosen');
+  }
   const cleared = listRig();
   counts(cleared, '41');
   cleared.verbs.cueTyped('c1', { votes: '' });

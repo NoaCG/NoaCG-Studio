@@ -331,6 +331,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const was = seen.get(id);
         if (was === values) continue;
         seen.set(id, values);
+        rowsTakenBack(id);
         for (const [key, text] of Object.entries(was ?? {})) if (values[key] !== text) into(outdated, at(id, key), text);
         // The save of an older count can arrive after newer ones were heard: a value met already is only
         // newer where the cue held one met later.
