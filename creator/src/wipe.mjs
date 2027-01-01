@@ -84,13 +84,13 @@ export async function wipeForGood(folder, secret, going = null, { every = 1000, 
 
 /** Looks each second at what is new in the files there, and takes the key out. A file that within one second became
  *  shorter and then longer than before is only looked through whole when the message ends.
- *  @param {string[]} [unread] files there that nobody could look through before
+ *  @param {string[]} [unread] files and folders there that nobody could look through before
  *  @returns {() => void} ends it */
 export function guardKey(folders, secret, { every = 1000, unread = [] } = {}) {
   const forms = formsOf(secret);
   const read = new Map();
   for (const file of folders.flatMap((one) => filesIn(one))) {
-    if (!unread.includes(file)) try { const { size, mtimeMs } = fs.statSync(file); read.set(file, { size, mtimeMs }); } catch { /* it is read whole */ }
+    if (!unread.some((one) => file === one || file.startsWith(one + path.sep))) try { const { size, mtimeMs } = fs.statSync(file); read.set(file, { size, mtimeMs }); } catch { /* it is read whole */ }
   }
   let over = false;
   const look = async () => {
