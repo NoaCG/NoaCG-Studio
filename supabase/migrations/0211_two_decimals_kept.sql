@@ -10,7 +10,8 @@
 -- a value stored as a number, which is trimmed as before, the type of the stored value, the lowest
 -- figure, what refuses a press, and the grants. Nothing stored is rewritten.
 --
--- A page shows the answer and predicts nothing, so pages from before this file need nothing.
+-- A page shows the answer and predicts nothing, so pages from before this file need nothing. A typed
+-- graphic that limits the length of a text may refuse "10.50" where "10.5" fitted.
 --
 -- Revert: restore 0180's production_data_moved.
 
@@ -51,17 +52,36 @@ begin
 end $$;
 revoke execute on function public.production_data_moved(jsonb, numeric, numeric) from public, anon, authenticated;
 
--- ── Self-check: reads and writes no table ────────────────────────────────────────────────────
+-- ── Self-check, on a throwaway production that is rolled back ─────────────────────────────────
 do $$
 declare
-  v_case record;
-  v_got  jsonb;
+  v_role  text := current_role;
+  v_owner uuid;
+  v_show  uuid := gen_random_uuid();
+  v_slug  text;
+  v_case  record;
+  v_got   jsonb;
+  v_ans   jsonb;
 begin
   if has_function_privilege('anon', 'public.production_data_moved(jsonb,numeric,numeric)', 'execute')
      or has_function_privilege('authenticated', 'public.production_data_moved(jsonb,numeric,numeric)', 'execute') then
     raise exception '0211 self-check failed: a client can reach an internal function';
   end if;
-  for v_case in select * from (values
+
+  select u.id into v_owner from auth.users u limit 1;
+  if v_owner is null then
+    raise notice '0211 self-check skipped the call: no account on this instance to own a throwaway production';
+    return;
+  end if;
+
+  begin
+    insert into public.control_shows (id, owner_id, title, output, data, bindings)
+      values (v_show, v_owner, '0211 self-check', '{"v":1,"graphics":[{"key":"Board"}],"cues":[]}'::jsonb,
+              '{"home":"12.50","away":"2.5","low":"0.50"}'::jsonb,
+              '{"Board":{"f1":"home","f2":"away","f3":"low"}}'::jsonb)
+      returning slug into v_slug;
+
+    for v_case in select * from (values
       ('"12.50"'::jsonb, '{"by": 1}'::jsonb,            '"13.50"'::jsonb),
       ('"13.00"',       '{"by": -1}',                   '"12.00"'),
       ('"12.75"',       '{"by": 0.25}',                 '"13.00"'),
@@ -92,13 +112,35 @@ begin
       ('null',          '{"by": 1}',                    '1'),
       (null,            '{"by": -1}',                   '-1'),
       ('true',          '{"by": 1}',                    null)
-  ) t(old, press, want) loop
-    v_got := public.production_data_moved(v_case.old, (v_case.press->>'by')::numeric, (v_case.press->>'min')::numeric);
-    -- Text beside text: as jsonb, 13.5 and 13.50 are the same number.
-    if v_got::text is distinct from v_case.want::text then
-      raise exception '0211 self-check failed: % pressed with % gave %, not %', v_case.old, v_case.press, v_got, v_case.want;
+    ) t(old, press, want) loop
+      v_got := public.production_data_pressed(v_case.old, v_case.press);
+      -- Text beside text: as jsonb, 13.5 and 13.50 are the same number.
+      if v_got::text is distinct from v_case.want::text then
+        raise exception '0211 self-check failed: % pressed with % gave %, not %', v_case.old, v_case.press, v_got, v_case.want;
+      end if;
+    end loop;
+
+    -- The same through the door a page calls, two presses on one path folded in order.
+    set local role anon;
+    v_ans := public.control_data_adjust_by_slug(v_slug, jsonb_build_array(
+      jsonb_build_object('id', gen_random_uuid(), 'path', 'home', 'by', 1),
+      jsonb_build_object('id', gen_random_uuid(), 'path', 'away', 'by', 0.5),
+      jsonb_build_object('id', gen_random_uuid(), 'path', 'low', 'by', -1, 'min', 0),
+      jsonb_build_object('id', gen_random_uuid(), 'path', 'low', 'by', -1, 'min', 0)));
+    if v_ans->'data' <> '{"home":"13.50","away":"3","low":"0.00"}'::jsonb or jsonb_array_length(v_ans->'landed') <> 4 then
+      raise exception '0211 self-check failed: presses through the door (%)', v_ans;
     end if;
-  end loop;
+
+    execute format('set local role %I', v_role);
+    raise exception '0211 self-check passed';
+  exception when others then
+    execute format('set local role %I', v_role);
+    if sqlerrm = 'hosted control is switched off for this page' then
+      raise notice '0211 self-check skipped the call: hosted control is switched off for the account it used';
+    elsif sqlerrm <> '0211 self-check passed' then
+      raise;
+    end if;
+  end;
 end $$;
 
 -- The CLI's ledger insert runs under the last setting.
