@@ -127,7 +127,7 @@ export function composeHyperframesDocument(source: string, opts: HfComposeOption
     ? html.replace(/<head[^>]*>/i, (m) => `${m}\n${headInject}`)
     : headInject + html;
   html = /<\/body>/i.test(html)
-    ? html.replace(/<\/body>/i, `${bodyInject}\n</body>`)
+    ? html.replace(/<\/body>/i, () => `${bodyInject}\n</body>`)
     : html + bodyInject;
   return html;
 }

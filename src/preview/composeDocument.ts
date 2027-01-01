@@ -306,11 +306,12 @@ window.addEventListener('unhandledrejection', function (ev) {
   // GSAP must load before the template JS. Put both at the end of <head> if possible. The
   // authoring style comes LAST so it overrides the template's own resetCanvasCss.
   const headInjection = `${colorSchemeTag}\n${assetShimTag}${flexGapTag}\n${gsapTag}${lottieTag}\n${styleTag}\n${authoringStyleTag ? `${authoringStyleTag}\n` : ''}`;
+  // Every insertion is a function: in a replacement string the graphic's own `$'` or `$&` is a pattern (#5328).
   if (place?.inHead) {
     // What the script needs comes before it, and the rest of the head after it, as in the package.
-    html = html.replace(SCRIPT_SLOT, `${headInjection}${SCRIPT_SLOT}`);
+    html = html.replace(SCRIPT_SLOT, () => `${headInjection}${SCRIPT_SLOT}`);
   } else if (/<\/head>/i.test(html)) {
-    html = html.replace(/<\/head>/i, `${headInjection}</head>`);
+    html = html.replace(/<\/head>/i, () => `${headInjection}</head>`);
   } else {
     html = headInjection + html;
   }
@@ -1416,14 +1417,13 @@ window.addEventListener('unhandledrejection', function (ev) {
   if (/<\/body>/i.test(html)) {
     html = html.replace(
       /<\/body>/i,
-      `${atEnd}${settleTag}${liveControlTag}${simulateTag}${canvasControlTag}\n</body>`,
+      () => `${atEnd}${settleTag}${liveControlTag}${simulateTag}${canvasControlTag}\n</body>`,
     );
   } else {
     html = html + atEnd + settleTag + liveControlTag + simulateTag + canvasControlTag;
   }
 
-  // A string, like the replacement above: a script this breaks in the preview must fail here too (#5328).
-  if (place) html = html.replace(SCRIPT_SLOT, scriptTags);
+  if (place) html = html.replace(SCRIPT_SLOT, () => scriptTags);
 
   return html;
 }
