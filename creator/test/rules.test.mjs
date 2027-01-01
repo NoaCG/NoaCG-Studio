@@ -512,6 +512,11 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
   const own = path.join(project, 'strap', '.npmrc');
   assert.deepEqual(write(own), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
   assert.deepEqual(write('/other/a.txt', own).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
+  // Through a link the real place counts, and is the one to read.
+  assert.deepEqual(write('way-out/a.css').slice(1), ['OpenCode wants to change a file outside this project', [path.join(elsewhere, 'a.css')]]);
+  assert.match(write('strap/a.css:x')[1], /a hidden part of a file of this project/);
+  const said = (one) => explain('Claude', decide(one, project), one, project).text;
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: 'strap' } }), 'Claude wants to search for files, maybe outside this project');
   assert.deepEqual([write(path.join(project, 'strap', 'fonts', '.gitkeep'))[0], write(path.join(project, 'strap', 'css', 'template.css'))[0]], [true, true]);
 });
 

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { setValues } from '../src/handedit.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { layersFor, marked } from '../src/layers.mjs';
-import { fault, readRundown, stillOld } from '../src/show.mjs';
+import { fault, readRundown, writeRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { until } from './until.mjs';
@@ -2234,6 +2234,15 @@ test('a whole set comes back from a backup on its own layers, and each page says
   assert.equal((await readRundown(project))?.stays, undefined);
   assert.doesNotMatch((await bench.view()).notice, /Not taken/);
   assert.match(fs.readFileSync(path.join(project, 'corner-2', 'index.html'), 'utf8'), /<title>corner 2<\/title>/);
+});
+
+test('a graphic from a backup stays up where the project names those that do, also when its layer is the same', async () => {
+  for (const name of ['bug', 'strap']) await bench.own.add([backup(`${name}.json`, { graphics: [{ name, html: TITLED.replace(/<title>[^<]*/, `<title>${name}`), css: 'a{}', js: '1' }] })]);
+  await bench.settled();
+  await writeRundown(project, { cues: [{ graphic: 'bug', label: 'Bug' }, { graphic: 'strap', label: 'Strap' }], stays: { bug: true } });
+  await bench.own.add([backup('clock.json', { graphics: [{ name: 'clock', layer: 20, html: TITLED.replace(/<title>[^<]*/, '<title>clock'), css: 'a{}', js: '1' }] })]);
+  await bench.settled();
+  assert.equal((await readRundown(project)).stays.clock, true);
 });
 
 test('a backup in a ZIP brings its cues, and of several files it says that the cues stay', async () => {

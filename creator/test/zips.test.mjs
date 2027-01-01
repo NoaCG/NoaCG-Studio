@@ -131,7 +131,11 @@ test('what was typed below a picture is what its fields start with in the file, 
   const open = async () => ({ close: async () => {}, bridge: { ...bridge,
     readPackage: async (bytes, fileName) => ({ imported: { template: { name: 'Strap', of: path.basename(fileName, '.zip'), html: Object.entries(await inside(bytes)).find(([name]) => name.endsWith('index.html'))[1], resolution: { width: 1920, height: 1080 } } } }),
     validate: async ({ html: now }) => { checked.push(now); return { ok: true, merged: { errors: [] } }; },
-    exportPackage: async (template, { thumbnail }) => { went[template.of] = [template.html.includes('>Mira<'), /"value": ("[^"]*")/.exec(template.html)[1], Boolean(thumbnail)]; return bridge.exportPackage(template); } } });
+    exportPackage: async (template, { thumbnail }) => { went[template.of] = [template.html.includes('>Mira<'), /"value": ("[^"]*")/.exec(template.html)?.[1], Boolean(thumbnail)]; return bridge.exportPackage(template); } } });
   await makeZip(some, { open, ograf: true, typed: [{ entry: 'index.html', values: { f0: 'Mira' } }, { entry: 'index.html', values: {} }] });
   assert.deepEqual([checked, went], [[html('Maya'), html('Maya')], { typed: [true, '"Mira"', false], plain: [false, '"Maya"', true] }]);
+  // A page whose fields nobody can write goes out as it is, and an old text format is no hurdle while nothing was typed.
+  fs.writeFileSync(path.join(some[0], 'index.html'), html('Maya').replace(', "value": "Maya"', ''));
+  const out = await makeZip(some, { open, ograf: true, typed: [{ entry: 'index.html', values: { f0: 'Mira' } }, { entry: 'index.html', values: {} }] });
+  assert.deepEqual([out.own, Boolean(out.bytes)], [[0], true]);
 });
