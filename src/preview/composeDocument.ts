@@ -66,7 +66,7 @@ const SCRIPT_SLOT = '<!--noacg-template-js-->';
 function scriptPlace(html: string): { inHead: boolean; html: string } | null {
   const read = html.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length));
   const tags = matchesOf(read, /<script\b[^>]*\ssrc=["'](?:\.\/)?js\/template\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi);
-  if (tags.length !== 1 || /\s(?:defer|async)\b|\stype=["']?module\b/i.test(tags[0][0])) return null;
+  if (tags.length !== 1 || /\s(?:defer|async)\b|\stype\s*=\s*["']?\s*module\b/i.test(tags[0][0])) return null;
   const [{ 0: tag, index }] = tags;
   return { inHead: index < read.search(/<\/head>/i), html: html.slice(0, index) + SCRIPT_SLOT + html.slice(index + tag.length) };
 }

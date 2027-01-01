@@ -863,6 +863,7 @@ test.describe('runtime bench detection fixtures', () => {
         atEnd: await run('', observes, tag),
         deferred: await run(tag.replace(' src', ' defer src'), observes),
         module: await run(tag.replace(' src', ' type=module src'), observes),
+        moduleSpaced: await run(tag.replace(' src', ' type = "module" src'), observes),
         // It fails in the head and runs again at the end, where it works.
         twice: await run(tag, observes, tag.replace('.js', '.js?v=2')),
         inComment: await run('<!-- ' + tag + ' -->', observes),
@@ -878,7 +879,7 @@ test.describe('runtime bench detection fixtures', () => {
       expect(said, name).toContain('js/template.js loads in the <head>');
     }
     expect(rules(res.tooEarly.errors)).toContain('bench-runtime');
-    for (const name of ['afterIt', 'atEnd', 'deferred', 'module', 'twice', 'inComment', 'waits', 'styled', 'plain']) expect(res[name].errors, name).toEqual([]);
+    for (const name of ['afterIt', 'atEnd', 'deferred', 'module', 'moduleSpaced', 'twice', 'inComment', 'waits', 'styled', 'plain']) expect(res[name].errors, name).toEqual([]);
     // What the preview and the output page cannot run does not pass either (#5328).
     expect(res.dollar.ok).toBe(res.dollarInPreview.ok);
   });
