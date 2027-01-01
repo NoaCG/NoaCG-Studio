@@ -180,6 +180,8 @@ PR challenged them against that code. Rules found after coding are marked (after
   before the first import) cannot be told from a designer's own numbers.
 - Two lines whose names are no evidence (their own words, numbered by the file, or a group's),
   trading places in one style, are still crossed by their keys: nothing says otherwise.
+- A design app's own names are known in English only (`isDefaultObjectName`): a translated "Layer 7"
+  counts as a name the designer gave.
 - A group `Score` around the texts `Score 1` and `Score 2` makes their names no evidence, so a
   restyled one is listed.
 - A saved graphic edited in the editor's artwork (an attribute changed on a bound layer) reads as a
