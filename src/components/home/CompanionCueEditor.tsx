@@ -189,7 +189,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
       )}
 
       {onSendTest && <div className="pd-osc-tests">
-        <button type="button" data-testid="companion-send-test" disabled={!!takeBlocked} onClick={() => { flush(); onSendTest(cue); }}>
+        <button type="button" data-testid="companion-send-test" data-takes={cue.id} disabled={!!takeBlocked} onClick={() => { flush(); onSendTest(cue); }}>
           Send test
         </button>
       </div>}

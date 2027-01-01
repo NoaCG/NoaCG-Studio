@@ -87,7 +87,7 @@ export interface FolderFacts extends CommonFacts {
   kind: 'folder';
   /** What its row says of it; absent for one with no cues. */
   air?: FolderAir;
-  /** Its cues, as their own buttons have them. */
+  /** The cues of its order, as their own buttons have them: one that only a press takes is not the folder's to show. */
   members: readonly CueFacts[];
   /** Its own Take is still being sent (./folderPlayout.ts `running`). */
   running: boolean;
@@ -176,7 +176,7 @@ function folderState(f: FolderFacts, state: Say): ButtonState {
   const each = f.members.filter((m) => m.kind !== 'device').map(buttonState);
   const looks = (...of: ButtonState['look'][]) => each.filter((s) => of.includes(s.look));
   const airing = looks('air', 'last', 'practice').length;
-  const part = f.air ? partOnAir(f.air, airing) : null;
+  const part = f.air ? partOnAir({ ...f.air, holds: f.air.holds - (f.air.extra ?? 0) }, airing) : null;
   const words = part ? `${part} on air` : 'On air';
   if (f.practice && airing) return state('out', 'practice', words);
   if (looks('air').length) return state('out', 'air', words);

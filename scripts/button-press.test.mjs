@@ -720,6 +720,9 @@ test('case 14: a folder offers Out as long as any of it may be up, in the words 
     ['a file nobody claims', [{ ...clipOff, up: true, held: 'unsure' }, { ...cueUp, held: 'local' }], {}, ['out', 'up', 'On air?']],
     ['a Take with no answer', [cueOff, { ...cueOff, taking: 'unanswered' }], {}, ['out', 'sending', 'No reply']],
     ['not read yet', [cueOff, { ...clipOff, known: false, read: false }], {}, [null, 'checking', 'Checking']],
+    // A cue outside the folder's order is up as well: counted by the row, never by the folder's own button.
+    ['one of two, beside a cue that only a press takes', [cueUp, cueOff], { air: { mode: 'together', total: 3, holds: 3, onAir: ['A', 'P'], extra: 1 } }, ['out', 'air', '1 of 2 on air']],
+    ['only that cue is up', [cueOff, cueOff], { air: { mode: 'together', total: 3, holds: 3, onAir: ['P'], extra: 1 } }, ['take', 'off', 'Off air']],
     ['a light is owed', [cueOff, lightOf({ owed: true })], { owed: true }, ['out', 'owed', 'Out owed']],
     ['owed by the light itself, not by the folder', [cueOff, lightOf({ owed: true })], {}, ['take', 'off', 'Off air']],
     ['its Out messages are going', [lightOf()], { outs: true }, [null, 'sending', 'Sending']],

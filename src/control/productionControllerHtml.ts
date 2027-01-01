@@ -46,7 +46,9 @@ import { CARD_WORDS_PAGE_JS } from './cardWords';
 import { CONTROLLER_CARDS_CSS, CONTROLLER_CARDS_JS } from './controllerCardsPageJs';
 import type { ControllerCard } from './liveCard';
 import { TAKE_BOUNCE_MS, TAKE_BOUNCE_PAGE_JS } from './takeBounce';
+import { ASK_HOLD_PAGE_JS } from './askHoldPage';
 import { HELD_ENTER_PAGE_JS } from './heldEnter';
+import { HOLD_MS } from './phonePresses';
 import { TAKE_TURNED_PAGE_JS, TURN_TIMES } from './takeTurned';
 import {
   CONTROLLER_SPACE_MODE_KEY,
@@ -65,6 +67,10 @@ export interface EmittedCue {
   note: string;
   /** The lists whose order is set by hand at export (`ShowCue.handOrdered`): what the checkbox starts from. */
   handOrdered?: string[];
+  /** It goes on air only when it is pressed (`ShowCue.onlyPressed`): the arrows pass it by. */
+  onlyPressed?: true;
+  /** A Take of it is held for a second (`ShowCue.askFirst`). */
+  askFirst?: true;
   /** Place and size (docs/work-specs/playout-adjustments/spec.md, phase 1b), resolved at export:
    *  what this cue's Take and ✎ Update carry on the relay. Absent for a graphic nobody adjusted,
    *  whose rows then carry none (rule 2). */
@@ -355,6 +361,15 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
 
   /* THE PIN STRIP (show-control-surfaces AC-7), the studio's chips: the state in words, the name and the
      cue's own Play and Out. On air reads red like a rundown row. */
+  /* A cue that asks first (./askHoldPage.ts): its buttons say Hold and fill while held; a short press has a line. */
+  .ask-first { display:flex; align-items:center; gap:8px; flex:none; position:sticky; top:0; z-index:2; padding:8px 10px;
+    background:var(--panel-2); border:1px solid var(--line); border-radius:6px; }
+  .ask-first[hidden] { display:none; }
+  .ask-first span { flex:1; }
+  [data-asks]::before { content:'Hold: '; }
+  [data-asks] { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  [data-asks][data-holding] { background-image:linear-gradient(rgba(255,255,255,.3),rgba(255,255,255,.3)); background-repeat:no-repeat; animation:ask-hold ${HOLD_MS}ms linear both; }
+  @keyframes ask-hold { from { background-size:0 100%; } to { background-size:100% 100%; } }
   .pin-strip { display:flex; flex-wrap:wrap; gap:6px; flex:none; }
   .pin-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 4px 3px 9px; max-width:100%; min-width:0;
     border:1px solid var(--line); border-radius:8px; background:var(--panel); }
@@ -494,6 +509,7 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
     <!-- THE CONTROL AREA: the one scroller on the page, the same shape the in-app dashboard
          and the hosted page carry (docs/CONTROL_PANEL_PARITY.md). -->
     <div class="controls">
+    <div class="ask-first" id="ask-first" role="alert" data-testid="first-ask" hidden></div>
     ${pinStripHtml(payload)}
     <div class="live-stack pd-card-stack" id="live-stack"></div>
     <div class="editor" id="editor" style="display:none">
@@ -569,6 +585,7 @@ ${TAKE_TURNED_PAGE_JS}
 ${TAKE_BOUNCE_PAGE_JS}
 // Enter held on a button is one press (#4988).
 ${HELD_ENTER_PAGE_JS}
+${ASK_HOLD_PAGE_JS}
 var pageNow = function () { return performance.now(); };
 var turned = takeTurned(pageNow, ${jsonForScript(TURN_TIMES)});
 var bounce = takeBounce(pageNow, ${TAKE_BOUNCE_MS});
@@ -1053,7 +1070,7 @@ function waitsFor(g, event) {
 }
 
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
-var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
+var selectedId = PAYLOAD.cues.length ? (PAYLOAD.cues.filter(function (c) { return !c.onlyPressed; })[0] || PAYLOAD.cues[0]).id : null;
 var drafts = {};   // cueId -> edited values overlay
 // A live press's moved figures ride on the cue's values while its send is out (rule.ride), so a
 // Take, an Update or a clock verb made meanwhile counts them, and only an accepted press writes
@@ -1832,6 +1849,7 @@ function buildPins() {
     play.type = 'button';
     play.textContent = 'Play';
     play.setAttribute('data-testid', 'pin-play');
+    marksTake(play, cue);
     play.onclick = function () { takeTo('program', cue, '⟳ Play now: '); };
     var out = document.createElement('button');
     out.type = 'button';
@@ -1871,9 +1889,50 @@ function outRows(names, stream) {
   });
   return rows;
 }
+// ── A CUE THAT ASKS FIRST goes when its press was held for a second, or on Take in the line. ──
+function marksTake(button, cue) {
+  if (cue) button.setAttribute('data-takes', cue.id);
+  else button.removeAttribute('data-takes');
+  if (cue && cue.askFirst) button.setAttribute('data-asks', '');
+  else button.removeAttribute('data-asks');
+}
+var askLine = document.getElementById('ask-first');
+function clearAsk() { askLine.hidden = true; askLine.textContent = ''; }
+var holds = pageHold({
+  page: window,
+  doc: document,
+  now: pageNow,
+  ms: ${HOLD_MS},
+  stateOf: function (id) {
+    var cue = cueById(id);
+    return cue && cue.askFirst ? JSON.stringify([pgmLive[cue.graphic] === id, drafts[id] || {}]) : null;
+  },
+  line: function (id, yes) {
+    clearAsk();
+    var words = document.createElement('span');
+    words.textContent = 'Hold for one second to take “' + cueById(id).label + '”.';
+    askLine.appendChild(words);
+    [['Take', function () { clearAsk(); yes(); }, 'first-yes'], ['Not now', clearAsk, 'first-no']].forEach(function (b) {
+      var el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = b[0];
+      el.setAttribute('data-testid', b[2]);
+      // The second half of a double click on what stood here is no answer.
+      el.onclick = function (e) { if (e.detail < 2) b[1](); };
+      askLine.appendChild(el);
+    });
+    askLine.hidden = false;
+  },
+  clear: clearAsk,
+  changed: function () { feed('Nothing was sent: it changed while you held.'); },
+});
 function takeTo(stream, pinned, word) {
   var cue = pinned || cueById(selectedId);
   if (!cue) return;
+  if (stream !== 'preview') {
+    if (!holds.goes(cue.id, function () { takeTo(stream, pinned, word); })) return;
+    clearAsk();
+  }
   var items = [];
   if (stream === 'preview') {
     // ONE cue on PREVIEW, held synchronously (see stagedId). In 'preview-then-take' mode
@@ -1927,6 +1986,7 @@ function nextLive() {
 function outCue(stream, pinned) {
   var cue = pinned || cueById(selectedId);
   if (!cue) return;
+  holds.end();
   send([
     { graphic: cue.graphic, stream: stream, msg: { t: 'stop' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: null } },
@@ -1935,6 +1995,7 @@ function outCue(stream, pinned) {
 function allOut() {
   // Every graphic, not only what this page knows is live: an overlay left open since an earlier
   // show keeps a picture no log names (#4158).
+  holds.end();
   var items = [];
   PAYLOAD.graphics.forEach(function (g) {
     items.push({ graphic: g.name, stream: 'program', msg: { t: 'stop', sound: false } });
@@ -1978,11 +2039,12 @@ function selectCue(id) {
   paint();
 }
 function stepSelection(by) {
-  if (!PAYLOAD.cues.length) return;
+  var cues = PAYLOAD.cues.filter(function (c) { return !c.onlyPressed || c.id === selectedId; });
+  if (!cues.length) return;
   var at = -1;
-  for (var i = 0; i < PAYLOAD.cues.length; i++) if (PAYLOAD.cues[i].id === selectedId) at = i;
-  var next = at < 0 ? (by > 0 ? 0 : PAYLOAD.cues.length - 1) : Math.min(PAYLOAD.cues.length - 1, Math.max(0, at + by));
-  selectCue(PAYLOAD.cues[next].id);
+  for (var i = 0; i < cues.length; i++) if (cues[i].id === selectedId) at = i;
+  var next = at < 0 ? (by > 0 ? 0 : cues.length - 1) : Math.min(cues.length - 1, Math.max(0, at + by));
+  selectCue(cues[next].id);
   var el = document.getElementById('cue-' + selectedId);
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
@@ -2304,10 +2366,12 @@ function paint() {
   take.className = next === 'take-off' ? 'take live' : next === 'preview' ? 'take preview' : 'take';
   take.title = FACES[next].title;
   take.disabled = !sel;
+  marksTake(take, next === 'take' ? sel : null);
   document.getElementById('space-mode').checked = spaceMode === 'preview-then-take';
   // Greyed, never removed: a verb that appeared would shove the ones after it sideways at the
   // moment a cue goes live.
   document.getElementById('v-retake').disabled = !selLive;
+  marksTake(document.getElementById('v-retake'), sel);
   document.getElementById('v-update').disabled = !(sel && pgmLive[sel.graphic] === sel.id);
   document.getElementById('v-next').disabled = !(sel && pgmLive[sel.graphic]);
   document.getElementById('v-out').disabled = !(sel && pgmLive[sel.graphic]);

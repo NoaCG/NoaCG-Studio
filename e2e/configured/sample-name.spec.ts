@@ -265,6 +265,31 @@ test('the dock, Operate, the phone page and a dashboard button ask in the place 
     await page.keyboard.press('0');
     await expect(rows(page).first()).not.toContainText('ON AIR');
     sent += ' stop';
+    if (route === 'production') {
+      // The same button on a page where it goes to Preview: that asks nothing, and the page's Take does.
+      await there.evaluate(async (id) => {
+        const m = await __noacgImport('/src/model/shows.ts');
+        m.editDashboardPages(id, (pages) => pages.map((p) => ({ ...p, press: 'preview', groups: p.groups.map((g) => ({ ...g, buttons: [...g.buttons, { id: 'v-take', kind: 'verb', target: 'take' }] })) })) as never);
+        const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+        if (failure) throw new Error(failure);
+      }, id);
+      // One yes stands until the page is opened again.
+      await there.reload();
+      await there.getByTestId('view-dashboard').click();
+      await expect(take).toHaveAttribute('data-look', 'off', { timeout: 60_000 });
+      const verb = there.getByTestId('dashboard-verb');
+      await take.click();
+      await expect(take).toHaveClass(/previewed/);
+      await expect(ask(there)).toHaveCount(0);
+      await verb.click();
+      await expect(ask(there)).toBeVisible();
+      expect(await airLog(page, slug)).toBe(sent);
+      await read(there);
+      await verb.click();
+      await expect(rows(page).first()).toContainText('ON AIR');
+      sent += ' play';
+      expect(await airLog(page, slug)).toBe(sent);
+    }
     await there.close();
   }
 });

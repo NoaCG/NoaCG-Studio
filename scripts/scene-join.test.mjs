@@ -292,3 +292,15 @@ test('obs-overlay-default AC-6, D7: a cue in two scenes joins once, and is held 
   await takeJoined(once.io, [{ scene: 'scB', graphic: 'A1' }, { scene: 'scC', graphic: 'A1' }], 7);
   assert.deepEqual(once.taken, [{ cue: 'a1' }]);
 });
+
+test('a cue only for a press is never what a join takes: the next one is, and with only such cues none', async () => {
+  const marked = (id, of) => ({ ...cue(id, of, 'scA'), onlyPressed: true });
+  const show = production({ cues: [marked('a1', 'p-A1'), cue('a1b', 'p-A1', 'scA'), marked('a2', 'p-A2')] });
+  const joins = [{ scene: 'scA', graphic: 'A1' }, { scene: 'scA', graphic: 'A2' }];
+  assert.deepEqual(sceneCuesOf(show, joins).map((c) => c?.id ?? null), ['a1b', null]);
+  assert.deepEqual(obsScenesOf(show)[0].onlyPressed, ['A2']);
+  assert.equal(obsScenesOf(production())[0].onlyPressed, undefined, 'a scene without one is written as before');
+  const { io, taken, failures } = clockIo(() => [], show);
+  await takeJoined(io, joins, 7);
+  assert.deepEqual([taken.map((t) => t.cue), failures.filter(Boolean)], [['a1b'], []]);
+});

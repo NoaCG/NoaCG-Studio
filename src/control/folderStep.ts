@@ -7,8 +7,12 @@
 // press takes the graphics off and goes back to the top.
 //
 // Where the step stands is the page's memory of the folder's cue taken last, by any route. Nothing
-// is saved: before any take in this page it is read off what is on air. Pure and importing nothing,
-// so scripts/folder-playout.test.mjs runs it in Node.
+// is saved: before any take in this page it is read off what is on air. Pure:
+// scripts/folder-playout.test.mjs runs it in Node.
+
+import { isControlCue } from '../model/controlCue.ts';
+import { inOrder } from '../model/onlyPressed.ts';
+import type { PlayoutItem, ShowCue } from '../model/shows';
 
 /** A cue of the folder as the step reads it. */
 export interface StepMember {
@@ -37,6 +41,17 @@ export type FolderStep =
   | { kind: 'top'; off: readonly string[] }
   /** Every cue of the folder is on air, and none of them is a graphic a press could take off. */
   | { kind: 'none' };
+
+/** A folder's cues as its step reads them, without one that only a press takes (model/onlyPressed.ts):
+ *  a pool graphic or a server template is a graphic the step takes off, a clip, audio file or still is not. */
+export function stepMembers(cues: readonly ShowCue[], itemOf: (cue: ShowCue) => Pick<PlayoutItem, 'id' | 'kind'> | null | undefined): StepMember[] {
+  return inOrder(cues).map((c) => {
+    // A control cue is a one-shot send: nothing of it is up for the step to take off.
+    if (isControlCue(c)) return { id: c.id, graphic: false, replaces: `control:${c.id}`, control: true };
+    const item = itemOf(c);
+    return item ? { id: c.id, graphic: item.kind === 'template', replaces: `item:${item.id}` } : { id: c.id, graphic: true, replaces: `pool:${c.sourceId}` };
+  });
+}
 
 /** The furthest of the folder's cues on air, or -1. */
 function furthestOnAir(members: readonly StepMember[], onAir: ReadonlySet<string>): number {

@@ -131,7 +131,7 @@ export function textLanded(before: CueFields, typed: CueFields, now: CueFields):
  *  written against each other (a folder that plays through takes only some endings), so they go
  *  together; the rows are independent. */
 export const CUE_SETTINGS: readonly (readonly (keyof ShowCue)[])[] = [
-  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['handOrdered'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
+  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['handOrdered'], ['onlyPressed'], ['askFirst'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
 ];
 const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SETTINGS.flat()]);
 /** Whether a change from `was` to `now` touched a member written together with the cue's values (a

@@ -71,6 +71,8 @@ import { isGraphicCue } from '../model/controlCue';
 import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { shortcutRefusal } from '../model/cueShortcuts';
 import { handOrderedMember } from '../model/handOrdered';
+import { askFirstMember } from '../model/askFirst';
+import { onlyPressed, onlyPressedMember } from '../model/onlyPressed';
 import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, pinTarget, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
@@ -184,6 +186,10 @@ export interface RundownCue extends PackCue {
   hotkey?: string;
   /** The lists whose order is set by hand (`ShowCue.handOrdered`). */
   handOrdered?: string[];
+  /** It goes on air only when it is pressed (`ShowCue.onlyPressed`). */
+  onlyPressed?: true;
+  /** A Take of it asks first (`ShowCue.askFirst`). */
+  askFirst?: true;
   /** Its typed OGraf values and its actions' arguments (`ShowCue.typed`, `typedArgs`), whole. A build
    *  from before them installs the cue with its plain `values`. */
   typed?: TypedValues;
@@ -440,6 +446,8 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         ...(togetherDelayMs(entry) ? { delayMs: togetherDelayMs(entry) } : {}),
         ...(accentColor(entry.accentColor) ? { accentColor: accentColor(entry.accentColor) } : {}),
         ...handOrderedMember(entry.handOrdered),
+        ...onlyPressedMember(entry),
+        ...askFirstMember(entry),
         // Each read by `badCue`.
         ...(entry.hotkey !== undefined ? { hotkey: entry.hotkey as string } : {}),
         ...(entry.typed !== undefined ? { typed: entry.typed as TypedValues } : {}),
@@ -592,10 +600,12 @@ function movedNext(rundown: readonly RundownCue[], graphics: readonly string[], 
   const order = gatheredOrder(rows.length, resolved);
   for (const [i, cue] of rundown.entries()) {
     if (!cue.ends || !takesNext(cue.ends.then)) continue;
-    const after = order[order.indexOf(i) + 1];
-    const listed = i + 1 < rundown.length ? i + 1 : undefined;
-    if (after === listed) continue;
-    const label = (row: number | undefined) => (row === undefined ? 'no cue' : `“${rows[row].label}”`);
+    // One that only a press takes is passed by, here as on the page (model/onlyPressed.ts).
+    const goes = (row: number) => row >= rundown.length || !onlyPressed(rundown[row]);
+    const after = order.slice(order.indexOf(i) + 1).find(goes);
+    const listed = rundown.findIndex((_, row) => row > i && goes(row));
+    if ((after ?? -1) === listed) continue;
+    const label = (row = -1) => (row < 0 ? 'no cue' : `“${rows[row].label}”`);
     return `The cue “${cue.label}” takes the next cue. The pack lists ${label(listed)} after it, but installed it would be ${label(after)}. List each folder's cues together, and give every graphic a cue in the rundown.`;
   }
   return null;
@@ -807,6 +817,8 @@ function fillProduction(pack: GraphicsPack, showId: string): void {
       ...(cue.delayMs ? { delayMs: cue.delayMs } : {}),
       ...(cue.hotkey ? { hotkey: cue.hotkey } : {}),
       ...handOrderedMember(cue.handOrdered),
+      ...onlyPressedMember(cue),
+      ...askFirstMember(cue),
       ...(cue.typed ? { typed: cue.typed } : {}),
       ...(cue.typedArgs ? { typedArgs: cue.typedArgs } : {}),
     }));
@@ -1146,6 +1158,8 @@ export async function buildPack(
       ...(delayMs ? { delayMs } : {}),
       ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
       ...handOrderedMember(cue.handOrdered),
+      ...onlyPressedMember(cue),
+      ...askFirstMember(cue),
       ...kept[i],
     };
   });

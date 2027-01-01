@@ -19,6 +19,7 @@ import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction
 import { obsRefused } from './obsTally.ts';
 import { answeredSince, applyAccepted, applyClearedSlot, applyEnding, applyGone, applyUnsureTake, namesItem, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
+import { inOrder } from '../model/onlyPressed.ts';
 import type { Sent } from './answerOrder';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
 
@@ -409,7 +410,7 @@ async function runVerb(
     // The folder was moved to another slot while it played: its run there goes first, whichever of
     // its clips is up, so a move is a move and never a second run.
     const own = store.ownership.get().onAir;
-    for (const member of intent.rundown.members.get(through.id) ?? []) {
+    for (const member of inOrder(intent.rundown.members.get(through.id) ?? [])) {
       const m = intent.rundown.itemOf(member);
       const live = m ? own[m.id] : undefined;
       if (!m || !live || live.cueId !== member.id || slotAddress(live.slot) === slotAddress(slotNow)) continue;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { createButtonPresses, heardOn, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { createDockPresses, type DockMark } from '../../control/dockPress';
+import { HELD_EVENT } from './useAskHold';
 import { createQuickPresses, type QuickPart, type QuickPresses } from '../../control/quickPress';
 
 /** A click this soon after a finger, the mouse or a key is that one's own, and has been judged. */
@@ -34,7 +35,7 @@ export interface BoardPresses {
  * The end of a press is heard on the window, not on the button: a button that is taken away under a
  * finger would never hear it, and every later press on the board would do nothing.
  */
-export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf }: {
+export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf, heldBack }: {
   /** The state of every cue that has a button on any page, as this render draws it. */
   drawn: ReadonlyMap<string, ButtonState>;
   /** The newest facts, not those of the drawing. */
@@ -44,11 +45,13 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
   note: (text: string) => void;
   /** The cue a button points at. */
   cueOf: (button: string) => string | null;
-  /** A part that is a graphic's own control, or null. */
+  /** A part that is a graphic's own control, a list, a verb, or a cue that goes to PREVIEW; or null. */
   quickOf: (button: string) => QuickPart | null;
+  /** Why a press of a cue made then does nothing: what a press does here just changed on another screen. */
+  heldBack: (button: string, at: number) => string | null;
 }): BoardPresses {
-  const page = useRef({ facts, ask, send, note, cueOf, quickOf });
-  page.current = { facts, ask, send, note, cueOf, quickOf };
+  const page = useRef({ facts, ask, send, note, cueOf, quickOf, heldBack });
+  page.current = { facts, ask, send, note, cueOf, quickOf, heldBack };
   const [{ dock, presses, quick }] = useState(() => {
     const dock = createDockPresses(TIMERS);
     const presses = createButtonPresses({
@@ -109,6 +112,19 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
       quick.cancel();
     };
     const hidden = () => document.visibilityState === 'hidden' && away();
+    /** A cue that asks first was held for its second (./useAskHold.ts): the press ends here, still down. */
+    const full = (e: Event) => {
+      const at = buttonOf(e.target as Element);
+      const by = (e as CustomEvent<number | string>).detail;
+      if (!at) return;
+      e.preventDefault();
+      last.current = performance.now();
+      const key = by === 'Space' ? ' ' : 'Enter';
+      if (!(typeof by === 'number' ? fingers.current.delete(by) : heldKeys.current.delete(key))) return;
+      presses.up(at, typeof by === 'number' ? by : key);
+      quick.up(at, typeof by === 'number' ? by : key);
+    };
+    window.addEventListener(HELD_EVENT, full);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', lost, true);
     window.addEventListener('keydown', key, true);
@@ -116,6 +132,7 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
     window.addEventListener('blur', away);
     document.addEventListener('visibilitychange', hidden);
     return () => {
+      window.removeEventListener(HELD_EVENT, full);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', lost, true);
       window.removeEventListener('keydown', key, true);
@@ -127,9 +144,11 @@ export function useBoardPresses({ drawn, facts, ask, send, note, cueOf, quickOf 
   }, [presses, quick]);
 
   /** `cueId` null: the part is a graphic's own control. */
-  const press = (e: { target: EventTarget }, run: (button: string, cueId: string | null) => void) => {
+  const press = (e: { target: EventTarget; timeStamp: number }, run: (button: string, cueId: string | null) => void) => {
     const button = buttonOf(e.target as Element);
     if (!button) return;
+    const why = page.current.heldBack(button, e.timeStamp);
+    if (why) return page.current.note(why);
     const cueId = page.current.cueOf(button);
     if (cueId || page.current.quickOf(button)) run(button, cueId);
   };

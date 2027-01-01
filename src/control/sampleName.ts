@@ -65,7 +65,7 @@ export const sampleStands = (ask: SampleAsk, now: SampleAsk['named']): SampleAsk
 
 /** Whether an Out ends the question: of its cue, its folder, or the graphic of a cue it named.
  *  `graphicOf` answers null for a cue that is gone. */
-export const outEndsAsk = (ask: SampleAsk, of: { cueId?: string | null; folderId?: string | null; graphic?: string | null }, graphicOf: (cueId: string) => string | null): boolean =>
+export const outEndsAsk = (ask: { id: string; named: readonly { cueId: string }[] }, of: { cueId?: string | null; folderId?: string | null; graphic?: string | null }, graphicOf: (cueId: string) => string | null): boolean =>
   (!!of.folderId && ask.id === of.folderId) || ask.named.some((n) => n.cueId === of.cueId || (!!of.graphic && graphicOf(n.cueId) === of.graphic));
 
 const answerKey = (cueId: string, name: string) => JSON.stringify([cueId, plain(name)]);

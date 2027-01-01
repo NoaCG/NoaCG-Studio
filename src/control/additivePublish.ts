@@ -63,13 +63,15 @@ export interface AddedGraphic {
   scenes: string[];
   /** Its scene role is on demand (model/obsScenes.ts `sceneRoleOf`). */
   onDemand: boolean;
+  /** The scenes, by id, where all its cues go on air only when they are pressed (`ObsScene.onlyPressed`). */
+  onlyPressedIn?: string[];
   /** Each of its saved scenes' graphics in order (`obsScenesOf`), by scene id: the order a full
    *  publish would write. */
   sceneOrders?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** A published graphic joining its saved scene (`sceneAdditions`), with what `scenesWithAdded` needs. */
-export type MovedGraphic = Pick<AddedGraphic, 'name' | 'scenes' | 'onDemand' | 'sceneOrders'>;
+export type MovedGraphic = Pick<AddedGraphic, 'name' | 'scenes' | 'onDemand' | 'onlyPressedIn' | 'sceneOrders'>;
 
 /** The OBS scenes before and after a write: which graphics joined a scene (model/obsScenes.ts
  *  `joinedScenes`). */
@@ -199,7 +201,7 @@ export function mergeCues(stored: readonly OutputCue[], cues: readonly OutputCue
 
 /** The stored scenes with each new graphic in each of its scenes: an untouched entry is the same
  *  object, a touched one gains the names in its saved order while that order keeps the stored names'
- *  order (else after them), and its on-demand ones. */
+ *  order (else after them), its on-demand ones and those only for a press. */
 export function scenesWithAdded(stored: readonly unknown[], added: readonly MovedGraphic[]): unknown[] {
   return stored.map((entry) => {
     // An entry that is not a scene is left as stored: readers drop it.
@@ -212,9 +214,13 @@ export function scenesWithAdded(stored: readonly unknown[], added: readonly Move
     const saved = (joining[0].sceneOrders?.[s.id] ?? []).filter((g) => kept.has(g));
     const keepsOrder = saved.length === kept.size && saved.filter((g) => !names.has(g)).every((g, i) => g === s.graphics[i]);
     const graphics = keepsOrder ? saved : [...s.graphics, ...joining.map((a) => a.name)];
-    const demand = joining.filter((a) => a.onDemand).map((a) => a.name);
-    const onDemand = demand.length ? graphics.filter((g) => (Array.isArray(s.onDemand) && s.onDemand.includes(g)) || demand.includes(g)) : undefined;
-    return { ...s, graphics, ...(onDemand ? { onDemand } : {}) };
+    const marked = (was: unknown, joins: (a: MovedGraphic) => boolean | undefined) => {
+      const mine = joining.filter(joins).map((a) => a.name);
+      return mine.length ? graphics.filter((g) => (Array.isArray(was) && was.includes(g)) || mine.includes(g)) : undefined;
+    };
+    const onDemand = marked(s.onDemand, (a) => a.onDemand);
+    const onlyPressed = marked(s.onlyPressed, (a) => a.onlyPressedIn?.includes(s.id));
+    return { ...s, graphics, ...(onDemand ? { onDemand } : {}), ...(onlyPressed ? { onlyPressed } : {}) };
   });
 }
 

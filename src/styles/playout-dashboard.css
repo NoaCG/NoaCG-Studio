@@ -3506,3 +3506,5 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .typing-gone { position: fixed; left: 50%; bottom: calc(24px + var(--notice-height)); z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
 /* On a phone the production page's verbs stand there, so it goes under the header. */
 @media (max-width: 900px) { .typing-gone { top: 52px; bottom: auto; } }
+/* This person's own hidden rows, and the way to see them. */
+.pd-shy { flex: none; padding: 3px 7px; font-size: 11.5px; white-space: nowrap; }

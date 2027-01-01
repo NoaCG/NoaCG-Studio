@@ -25,6 +25,7 @@ import {
 import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
 import { practised } from '../../model/practicePage';
+import { onlyPressed } from '../../model/onlyPressed';
 import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
@@ -44,13 +45,13 @@ import { verbWords } from '../../control/panelFeedback';
 import { adjustedSays } from '../../control/cueAdjust';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
 import { useStorePart } from './useStorePart';
+import { useShyCues } from './useShyCues';
+import { shySays } from '../../model/shyCues';
 import {
   channelLabel,
   channelOf,
   channelTitle,
-  defaultChannelFor,
   itemSlot,
-  loadPlayoutSettings,
   playoutConfigured,
   vmixPairing,
   slotAddress,
@@ -79,6 +80,7 @@ import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
+import { obsItems, serverItems } from './pickedItems';
 import { ArmedTag, RowAutoChip } from './CueTiming';
 import { armedNext, armStands, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
@@ -245,6 +247,7 @@ export default function CueRundown({
   throughRoleOf,
   selectCue,
   clickRow,
+  mustShow,
   clearRange,
   onLayerRepair,
   removeCue,
@@ -253,6 +256,7 @@ export default function CueRundown({
   removalAsks,
   newFolder,
   newEmptyFolder,
+  onOnlyPressed,
   duplicateCues,
   importSheet,
   fillFile,
@@ -392,7 +396,10 @@ export default function CueRundown({
   /** Select a cue by id: one just added or duplicated, whose row is not drawn yet. */
   selectCue: (cueId: string) => void;
   /** A row was clicked: with shift it extends the range, with Ctrl (Cmd) it adds or drops the row. */
-  clickRow: (row: RundownRow, shift: boolean, toggle: boolean) => void;
+  /** `hidden`: the cues with no row now, which a range leaves out. */
+  clickRow: (row: RundownRow, shift: boolean, toggle: boolean, hidden: ReadonlySet<string>) => void;
+  /** The page knows a reason that this cue is seen, whoever hid it. */
+  mustShow: (cueId: string) => boolean;
   clearRange: () => void;
   /** A row's shared-layer number was pressed: select that cue and put its layer's setting in front. */
   onLayerRepair: (cueId: string) => void;
@@ -405,6 +412,8 @@ export default function CueRundown({
   newFolder: (cueIds: readonly string[]) => Promise<void>;
   /** A folder with no cue yet, after every cue (#3382). */
   newEmptyFolder: () => Promise<boolean>;
+  /** Put cues outside the running order, or back in it (model/onlyPressed.ts). */
+  onOnlyPressed: (cueIds: readonly string[], on: boolean) => void;
   /** Copies of the selected cues right after the last of them, selected when they land. */
   duplicateCues: (cueIds: readonly string[]) => Promise<void>;
   /** Take the selected cues out of their folders. */
@@ -573,6 +582,36 @@ export default function CueRundown({
     return wordsOfGraphic(poolEntry.id).get(cue.id)?.row || cueGraphic || '';
   };
 
+  const serverOnAir = serverOwnership.onAir;
+  const replacedCues = new Map(Object.values(serverOwnership.replaced).map((r) => [r.cueId, r] as const));
+  /** The cues a timed cue's Next cue will take, each with the countdown that will take it. */
+  const armedBy = cueArms ? armedNext(cueArms) : null;
+  const liveIds = new Set(
+    cues
+      .filter((cue) => {
+        const graphic = cueGraphicName(cue);
+        return (!!graphic && liveCue[graphic] === cue.id) || serverCueLive(serverOnAir, playoutItemFor(cue), cue);
+      })
+      .map((cue) => cue.id),
+  );
+  // ── SHY (docs/work-specs/dashboard-pages/new-button-rules.md S): this person's own rows out of the way, but for one that
+  // something here is about: on air or on its way, next, selected, in question, or failed. ──
+  const armed = new Set(Object.values(cueArms ?? {}).filter((arm) => arm.phase !== 'missed').map((arm) => arm.cue));
+  const waiting = new Set(Object.values(serverOwnership.sequences).map((s) => s.next[0]?.cueId));
+  const queuedFiles = Object.values(serverOwnership.queued);
+  const shy = useShyCues(show.id, cues, (id) => {
+    const cue = cues.find((c) => c.id === id)!;
+    const item = playoutItemFor(cue);
+    return id === selectedCueId || id === previewCueId || id === menuRowId || (range.size > 1 && range.has(id)) || liveIds.has(id)
+      || armed.has(id) || !!armedBy?.has(id) || waiting.has(id) || (item?.kind === 'media' && queuedFiles.some((q) => namesItem(item.name, q.file))) || stepNext.has(id)
+      || !!takeMisses[id] || replacedCues.has(id) || oscOwed.has(id) || (!!oscMarks[id] && oscMarks[id].state !== 'sent') || mustShow(id);
+  });
+  // The arrows can stand on one that was hidden: its row is drawn only now.
+  const cursorShy = !!cursorRowId && shy.is(cursorRowId);
+  useEffect(() => {
+    if (cursorShy) list.current?.querySelector(`[data-row="${CSS.escape(cursorRowId!)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [cursorShy, cursorRowId]);
+
   // ── THE FIND (docs/work-specs/show-control-surfaces/spec.md AC-4): `/` or Ctrl+K puts the caret
   // here (playoutKeys `find`). While it holds words the list shows only the cues that match, folders
   // open whatever this browser keeps them as; Up and Down move the active match, Enter selects it
@@ -605,7 +644,7 @@ export default function CueRundown({
         const c = cueById.get(id)!;
         return { kind: 'cue', id, cue: c, no: (rundown.indexOf.get(id) ?? 0) + 1, folderId: c.folderId && rundown.folders.has(c.folderId) ? c.folderId : null };
       })
-    : rundown.rows;
+    : shy.hidden.size ? rundown.rows.filter((r) => r.kind === 'folder' || !shy.hidden.has(r.id)) : rundown.rows;
   const typeFind = (text: string) => {
     if (!finding && text.trim() && scrollBefore.current === null) scrollBefore.current = list.current?.scrollTop ?? 0;
     setQuery(text);
@@ -718,10 +757,6 @@ export default function CueRundown({
     ...[...chipChannels].sort((a, b) => a - b).map((ch) => ({ route: `channel:${ch}`, channel: ch as number | undefined, label: channelLabel(playoutSettings, ch), title: channelTitle(playoutSettings, ch), tone: routeColor(show.rundownColors, ch) })),
   ];
   const openChip = legendChips.find((chip) => chip.route === chipOpen);
-  const serverOnAir = serverOwnership.onAir;
-  const replacedCues = new Map(Object.values(serverOwnership.replaced).map((r) => [r.cueId, r] as const));
-  /** The cues a timed cue's Next cue will take, each with the countdown that will take it. */
-  const armedBy = cueArms ? armedNext(cueArms) : null;
 
   // ── THE LIST FOLLOWS THE AIR (plan §6.2). A cue that goes on air off-screen is scrolled into
   // view, so a take from the keys, a folder's All together or another operator never leaves the
@@ -744,14 +779,6 @@ export default function CueRundown({
   }, []);
   // A menu counts while its row is drawn: one left open on a row a collapse then hid holds nothing still.
   const menuOpen = (menuRowId !== null && rundown.rows.some((r) => r.id === menuRowId)) || pickerOpen || addOpen;
-  const liveIds = new Set(
-    cues
-      .filter((cue) => {
-        const graphic = cueGraphicName(cue);
-        return (!!graphic && liveCue[graphic] === cue.id) || serverCueLive(serverOnAir, playoutItemFor(cue), cue);
-      })
-      .map((cue) => cue.id),
-  );
   const liveKey = [...liveIds].join(' ');
   const wasLive = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -821,7 +848,7 @@ export default function CueRundown({
     if (!at) return;
     const key = at === 'end' ? 'end' : `${at.rowId}:${at.band}`;
     if (aim?.key === key) return;
-    setAim({ key, rowId: at === 'end' ? 'end' : at.rowId, plan: planDrop(show, rundown, what, at) });
+    setAim({ key, rowId: at === 'end' ? 'end' : at.rowId, plan: planDrop(show, rundown, what, at, shy.hidden) });
   };
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -833,7 +860,7 @@ export default function CueRundown({
     const carried = dragWhat.current;
     const what: Movable | null = carried && 'cueIds' in carried ? carried : cueId ? { cueId } : folderId ? { folderId } : carried;
     const at = aimAt(e) ?? (aim ? (aim.rowId === 'end' ? 'end' : null) : null);
-    const plan = what && at ? planDrop(show, rundown, what, at) : (aim?.plan ?? null);
+    const plan = what && at ? planDrop(show, rundown, what, at, shy.hidden) : (aim?.plan ?? null);
     endDrag();
     if (!what || !plan) return;
     if (plan.refused) {
@@ -989,7 +1016,7 @@ export default function CueRundown({
   let feedbackTone = 'status-bad';
   if (!aim?.plan?.refused) {
     if (feedback?.startsWith('✓') || feedback === 'Rundown refreshed from cloud.') feedbackTone = 'status-ok';
-    else if (feedback?.startsWith('Refreshing') || feedback?.startsWith('Adding ') || feedback?.includes('local workspace')) feedbackTone = 'hint';
+    else if (feedback?.startsWith('Refreshing') || feedback?.startsWith('Adding ') || feedback?.endsWith(' left out.') || feedback?.includes('local workspace')) feedbackTone = 'hint';
   }
 
   const goTo = (cueId: string) => {
@@ -1002,6 +1029,11 @@ export default function CueRundown({
       <div className="pd-rail-head">
         <h2>Cue rundown</h2>
         <span className="muted">{cues.length}</span>
+        {shy.count > 0 && (
+          <button type="button" className="pd-shy" aria-pressed={shy.hide} title="Only you see this" onClick={shy.toggle} data-testid="rundown-shy">
+            {shySays(shy.count, rundown.rows.filter((r) => shy.hidden.has(r.id)).length, shy.hide)}
+          </button>
+        )}
         {/* Which tone is which channel, in the studio's words (plan §20.3). A chip sets its channel's
             colour (#2302); an older production's own output colour keeps a chip until it is reset. */}
         {legendChips.length > 0 && (
@@ -1082,9 +1114,7 @@ export default function CueRundown({
             onAdd={async (items) => {
               if (!authoring) return false;
               // Retain the server picker's kind-specific channel and safe default layer.
-              const settings = loadPlayoutSettings();
-              const chosen = items.map((item) => (vmixOn ? { ...item, adapter: 'vmix' as const } : { ...item, adapter: 'casparcg' as const, channel: defaultChannelFor(settings, item.kind) }));
-              const output = { channel: settings.channel, layer: settings.layer };
+              const { items: chosen, output } = serverItems(items, !!vmixOn);
               if (filling) {
                 if (chosen.length !== 1 || chosen[0].kind !== 'media') { setRundownNote('Choose one file.'); return false; }
                 if (!(await fillFile(filling, chosen[0], output))) return false;
@@ -1107,10 +1137,9 @@ export default function CueRundown({
             library={library}
             onAdd={async (items) => {
               if (!authoring) return false;
-              // The scene the list was read from: the source is one of its own.
               const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
                 show.id,
-                items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
+                obsItems(items),
                 { into: heldFolderId ?? undefined },
               ));
               setShows(next);
@@ -1166,6 +1195,7 @@ export default function CueRundown({
         }}
         // A press on the list's own background clears the range, as Home's library does.
         onPointerDown={(e) => {
+          shy.pressed();
           if (e.target === e.currentTarget && rangeCount) clearRange();
         }}
       >
@@ -1189,6 +1219,7 @@ export default function CueRundown({
               <FolderRow
                 key={row.id}
                 row={row}
+                hidden={folder.collapsed === true ? 0 : row.runCues.filter((c) => shy.hidden.has(c.id)).length}
                 air={folderAir[folder.id]}
                 missed={missed}
                 selected={heldFolderRowId !== null && cursorRowId === row.id}
@@ -1215,7 +1246,7 @@ export default function CueRundown({
                 menuOpen={menuRowId === row.id}
                 onSelect={(shift, toggle) => {
                   setRundownNote(null);
-                  clickRow(row, shift, toggle);
+                  clickRow(row, shift, toggle, shy.hidden);
                 }}
                 tabIndex={tabStop(row)}
                 onToggle={() => toggleFolder(folder.id)}
@@ -1365,7 +1396,7 @@ export default function CueRundown({
           const press = (e: ReactMouseEvent) => {
             if (finding) return chooseMatch(cue.id);
             setRundownNote(null);
-            clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey);
+            clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey, shy.hidden);
           };
           return (
             <div
@@ -1419,6 +1450,9 @@ export default function CueRundown({
                 aria-current={isSelected ? 'true' : undefined}
               >
                 <strong>{view.label}</strong>
+                {onlyPressed(cue) && (
+                  <span className="pd-cue-mark" role="img" aria-label="Only when pressed" title="Only when pressed" data-testid="cue-only-pressed-sign">◉</span>
+                )}
                 {cue.hotkey && <kbd className="pd-cue-hotkey" title={verbWords('trigger-cue')}>{cueShortcutLabel(cue.hotkey)}</kbd>}
                 <span className="pd-cue-type" data-testid="cue-type-text">{kind.name}</span>
                 {alsoScenes.has(cue.id) && (
@@ -1730,6 +1764,35 @@ export default function CueRundown({
                       </button>
                     ));
                   })()}
+                  {(() => {
+                    const on = onlyPressed(cue);
+                    return (
+                      <button
+                        role="menuitemcheckbox"
+                        aria-checked={on}
+                        title="Next, timed ends and its folder pass it by. Its own Take, its button and its shortcut still take it."
+                        data-testid="cue-only-pressed"
+                        onClick={() => {
+                          setMenuRowId(null);
+                          onOnlyPressed(takesRange ? [...range] : [cue.id], !on);
+                        }}
+                      >
+                        {on ? '✓ ' : ''}Only when pressed
+                      </button>
+                    );
+                  })()}
+                  <button
+                    role="menuitemcheckbox"
+                    aria-checked={shy.is(cue.id)}
+                    title="Hidden from your own rundown until it is on air, next or selected. Others still see it."
+                    data-testid="cue-shy"
+                    onClick={() => {
+                      setMenuRowId(null);
+                      shy.mark(takesRange ? [...range] : [cue.id], !shy.is(cue.id));
+                    }}
+                  >
+                    {shy.is(cue.id) ? '✓ ' : ''}Shy
+                  </button>
                   <button role="menuitem" data-testid="cue-shortcut" onClick={() => { setMenuRowId(null); setShortcutCue(cue.id); }}>Keyboard shortcut…</button>
                   <button
                     role="menuitem"
