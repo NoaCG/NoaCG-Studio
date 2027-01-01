@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Stage } from '../src/stage.mjs';
 import { History } from '../src/history.mjs';
-import { changedIn, nameOf, putBack, remembered, tune, tuned } from '../src/tune.mjs';
+import { changedIn, facesOf, nameOf, putBack, remembered, setFace, tune, tuned } from '../src/tune.mjs';
 
 // The page finds the shared part beside its own files.
 const page = path.join(import.meta.dirname, '..', 'app', 'ui', 'alike.mjs');
@@ -26,6 +26,31 @@ function graphic(t) {
   }
   return { project, folder, css: () => fs.readFileSync(path.join(folder, 'css', 'template.css'), 'utf8'), js: () => fs.readFileSync(path.join(folder, 'js', 'template.js'), 'utf8') };
 }
+
+test('the typeface changes where the graphic names it, with what stands behind it in the list', async (t) => {
+  const { folder, css } = graphic(t);
+  const fonts = ':root {\n  --font-heading: "Inter", Arial, sans-serif;  /* the graphic\'s typeface */\n  --font-label: \'IBM Plex Sans\', sans-serif;\n  --font-numeric: var(--font-heading);\n  --font-style: italic;\n  --font-size: 40px;\n}\n@font-face { font-family: "Inter"; }\n.strap { font-family: var(--font-heading); }\n';
+  const file = path.join(folder, 'css', 'template.css');
+  fs.writeFileSync(file, fonts);
+  const faces = async () => facesOf(await tuned(folder, SIZE)).map(({ name, label, family }) => [name, label, family]);
+  assert.deepEqual(await faces(), [['font-heading', 'Typeface', 'Inter'], ['font-label', 'Label typeface', 'IBM Plex Sans']]);
+  const asked = [];
+  const add = async (family) => { asked.push(family); fs.appendFileSync(file, `@font-face { font-family: "${family}"; }\n`); };
+  await setFace(folder, SIZE, 'font-heading', 'Anton', add);
+  await setFace(folder, SIZE, 'font-label', 'Inter', add);
+  assert.deepEqual(asked, ['Anton'], 'one that is there is not fetched');
+  assert.equal(css(), `${fonts.replace('"Inter", Arial', '"Anton", Arial').replace("'IBM Plex Sans'", '"Inter"')}@font-face { font-family: "Anton"; }\n`);
+  const made = { 'font-heading': '"Inter", Arial, sans-serif' };
+  assert.deepEqual(await changedIn(folder, SIZE, made), { 'font-heading': 'Inter' });
+  await putBack(folder, SIZE, made, ['font-heading']);
+  assert.deepEqual((await faces())[0][2], 'Inter');
+  // One that did not come changes nothing, and neither does a name that is none.
+  const before = css();
+  await assert.rejects(setFace(folder, SIZE, 'font-heading', 'Lobster', async () => { throw new Error('No network'); }), /No network/);
+  await assert.rejects(setFace(folder, SIZE, 'font-heading', 'a"; } *{', add), /not the name/);
+  for (const name of ['font-style', 'font-size', 'font-numeric', 'gone']) await assert.rejects(setFace(folder, SIZE, name, 'Inter', add), /cannot take/);
+  assert.equal(css(), before);
+});
 
 test('a value changes in its one place, and Undo says it in words', async (t) => {
   const { folder, css, js } = graphic(t);

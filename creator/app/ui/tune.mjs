@@ -196,10 +196,22 @@ function tint(group) {
   return make('div', { class: 'row tint' }, make('label', { title: group.map(({ label }) => label).join(', ') }, input, make('span', {}, lead.label), group.length > 1 && make('small', {}, `+${group.length - 1} alike`)), backTo(group.map(({ name }) => name)));
 }
 
+/** One typeface of the graphic. Another one shows at once, the first time it comes from the internet. */
+function face({ name, label, family }) {
+  const at = numberOf(now);
+  const choose = ({ target }) => {
+    row.classList.add('getting');
+    void rows.inTurn(async () => await act('face', names[at], name, target.value) === true, at).then(() => rows.refresh(true, at));
+  };
+  const list = [...new Set([family, ...about.typefaces])].map((one) => make('option', { value: one, selected: one === family }, one));
+  const row = make('div', { class: 'row face' }, make('div', { class: 'what' }, make('span', {}, label)), make('div', { class: 'ctl' }, marked(make('select', { ariaLabel: label, onchange: choose }, list), `${name}:face`), make('small', { role: 'status' }, 'Getting it…')), backTo([name]));
+  return row;
+}
+
 /** Puts the rows in their places, each time they are drawn anew or something about them changed. */
 function arrange() {
   const place = by('rows');
-  const all = [...place.querySelectorAll('.row:not(.tint)')];
+  const all = [...place.querySelectorAll('.row:not(.tint, .face)')];
   if (!about || !all.length) return;
   ways = [];
   const rowOf = new Map(all.map((row) => [row, row.querySelector('[data-key]')]).filter(([, control]) => control).map(([row, control]) => [keyOf(control), row]));
@@ -220,13 +232,18 @@ function arrange() {
     return own.length > 0 && make('section', { ariaLabel: name }, make('div', { class: 'head' }, make('h3', {}, name), button), ...own);
   };
   const others = numbers.filter((name) => !main.includes(name));
+  // The one for everything stands at the size of the text.
+  const faces = about.faces ?? [];
+  const whole = faces.find(({ name }) => name === 'font-heading') ?? faces[0];
+  const ownFaces = faces.filter((one) => one !== whole);
+  const settings = others.length + ownFaces.length;
   const unseen = colors.length - Math.min(groups.length, COLORS);
   const clear = about.vars.some(({ control }) => control.kind === 'color' && (control.alpha < 1 || control.form === 'rgb'));
   const rest = make('div', { hidden: true }, more.colors ? [] : take(...colors), more.sizes ? [] : take(...others));
   const shown = [
     part('Animation', null, take('@in', '@out', '@speed')),
     part('Colors', opens('colors', unseen > 0 ? `More colors (${unseen})` : clear && 'Opacity'), more.colors ? take(...colors) : groups.slice(0, COLORS).map(tint)),
-    part('Position and size', opens('sizes', others.length > 0 && `More settings (${others.length})`), take('@x', '@y', ...main), more.sizes && take(...others)),
+    part('Position and size', opens('sizes', settings > 0 && `More settings (${settings})`), take('@x', '@y', main[0]), whole && face(whole), take(main[1]), more.sizes && [...ownFaces.map(face), ...take(...others)]),
   ].filter(Boolean);
   place.replaceChildren(...shown, rest);
   renew();
@@ -237,7 +254,7 @@ function arrange() {
   if (!inUse || !(document.activeElement === document.body || place.contains(document.activeElement))) return;
   const find = (key) => [...place.querySelectorAll('[data-key]')].find((one) => one.dataset.key === key && !one.disabled && one.checkVisibility());
   const own = inUse.replace(/:\w+$/, '');
-  const again = find(inUse) ?? ['range', 'motion', 'tint', 'color'].map((part) => find(`${own}:${part}`)).find(Boolean);
+  const again = find(inUse) ?? ['range', 'motion', 'tint', 'face', 'color'].map((part) => find(`${own}:${part}`)).find(Boolean);
   if (again === document.activeElement) return;
   again?.focus({ preventScroll: true });
   if (again?.type === 'number') again.select();

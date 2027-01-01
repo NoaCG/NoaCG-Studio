@@ -707,6 +707,10 @@ Three versions and upright video worked. The repairs after it:
   that were set before this version there is only Undo. A color goes back in every graphic that has the same one while
   "In all graphics" is ticked, each to its own. A double click on the slider for how solid a color is takes
   back only that.
+- **The typeface in Tune.** Above "Text size" stands the typeface of the whole graphic, from the same list as in the bar
+  over a clicked text. It is the one that the graphic names at the top of its stylesheet (`--font-heading`). One of its own
+  for labels or numbers is behind "More settings". A text whose typeface was chosen in the bar keeps it. It goes for this
+  graphic only, is one step of Undo and has the same way back as the other values.
 - **"Done" means that the check passed.** The line above the picture speaks of the files as they are now: "Done", "Needs
   attention" when the check found a problem, "Still to check" after an edit by hand, and "Not checked yet" with the reason
   when the check could not run: no internet, no Chrome or Edge, or too slow. The result is kept with the files, so undo and
