@@ -23,15 +23,17 @@ export function useShyCues(showId: string, cues: readonly { id: string }[], need
     if (!holding) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const lifted = () => { clearTimeout(timer); timer = setTimeout(() => setHeld(null), SETTLE_MS); };
-    // The browser ends the pointer where a drag begins; the drag then holds.
-    const dragged = () => clearTimeout(timer);
+    // A second press before the first one has settled holds again. The browser ends the pointer where a drag begins;
+    // the drag then holds.
+    const hold = () => clearTimeout(timer);
     const ends = ['pointerup', 'pointercancel', 'dragend', 'drop', 'blur'] as const;
     for (const end of ends) window.addEventListener(end, lifted, true);
-    for (const on of ['dragstart', 'dragover'] as const) window.addEventListener(on, dragged, true);
+    const holds = ['pointerdown', 'dragstart', 'dragover'] as const;
+    for (const on of holds) window.addEventListener(on, hold, true);
     return () => {
       clearTimeout(timer);
       for (const end of ends) window.removeEventListener(end, lifted, true);
-      for (const on of ['dragstart', 'dragover'] as const) window.removeEventListener(on, dragged, true);
+      for (const on of holds) window.removeEventListener(on, hold, true);
     };
   }, [holding]);
   return {
