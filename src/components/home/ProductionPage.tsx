@@ -4280,7 +4280,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const keepPlayout = ownsPlayout.current;
 
   /** The operator picked a row, which is then on PREVIEW too unless SPACE previews first. */
-  const picked = useCallback(() => {
+  const pickedRow = useCallback(() => {
     turned.picked();
     if (spaceMode === 'take') onBoard.put();
   }, [turned, onBoard, spaceMode]);
@@ -4288,13 +4288,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     (cueId: string, keepTyped?: 'keep typed') => {
       void flushDraft(); void historyRef.current?.closeGroup();
       if (!keepTyped) cancelDraft();
-      picked();
+      pickedRow();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, cancelDraft, setRangeIds, picked],
+    [flushDraft, cancelDraft, setRangeIds, pickedRow],
   );
   /** Hold a folder's header: its panel opens, and SPACE, TAKE and Out act on the folder. Its first cue
    *  becomes the selected cue behind it, so if the folder goes the cursor stays where it stood. */
@@ -4302,14 +4302,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     (folderId: string, rowId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
-      picked();
+      pickedRow();
       const first = rundown.members.get(folderId)?.[0];
       if (first) setSelectedCueId(first.id);
       setSelectedFolderRow({ folderId, rowId });
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, rundown, cancelDraft, setRangeIds, picked],
+    [flushDraft, rundown, cancelDraft, setRangeIds, pickedRow],
   );
   /** A row clicked in the rundown. With shift, the range runs from the cursor to it and nothing else
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */
