@@ -720,6 +720,10 @@ Three versions and upright video worked. The repairs after it:
   picture that the person brought is "your picture “Logo.png”". When nobody can tell which of its graphics it is, it says
   "checking how its work looks". Of any other picture it says only that the agent looks at
   one. Below stands for how long the agent is at the message, and the newest change.
+- **A click outside closes.** A question, a list or a page in front of the window closes by a click outside it, as by
+  Escape, and that answers nothing: only the button with the deed on it does it. Two stay until they are closed on
+  purpose, because something typed or chosen would be lost: the API key, and a template from the first choice on. What an
+  agent asks stands in the window itself and waits for an answer.
 - **The row by keyboard.** The small pictures are one place for Tab, however many there are: the picture, its box to tick, its
   bin, and then the plus. The arrow keys, Home and End go along the row, and what they come to is wholly in view.
 - **The tabs under the picture stay where they are** while the mouse is on them: the controls of a graphic that was just

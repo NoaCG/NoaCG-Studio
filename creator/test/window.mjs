@@ -1191,6 +1191,10 @@ async function own() {
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['help.openai.com', 'antigravity.google', 'x.ai', 'code.claude.com', 'opencode.ai', 'x.ai', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
+  await window.mouse.click(4, 300);
+  await until(() => window.isVisible('#privacy'), false);
+  await window.click('#help');
+  await window.click('#toprivacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
@@ -1401,11 +1405,16 @@ async function firstShow(kept, site) {
   await see('9c Basics on an empty canvas');
   await window.click('#basics');
   await window.waitForSelector('#kits .first:has-text("Add 8")');
+  // A click outside closes it, until something was chosen.
+  await window.mouse.click(4, 300);
+  await until(() => window.isVisible('#kits'), false);
+  await window.click('#basics');
   await window.check('#kits [aria-label="Red"]');
   await until(() => window.inputValue('#kits .look select'), 'Outfit');
   await until(() => window.evaluate(() => [...document.fonts].some(({ family, status }) => family === 'Outfit' && status === 'loaded')), true);
   await window.selectOption('#kits .look select', 'Sora');
   await window.check('#kits [aria-label="Yellow on dark"]');
+  await window.mouse.click(4, 300);
   assert.equal(await window.inputValue('#kits .look select'), 'Sora');
   await window.waitForTimeout(300);
   await see('9d Basics');

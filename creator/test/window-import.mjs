@@ -426,6 +426,11 @@ async function several() {
   await until(async () => (await view()).choosing, null);
   assert.equal((await view()).graphics.length, 2);
   await drop('Pack.zip', pack);
+  await window.waitForSelector('#several[open]');
+  await window.mouse.click(4, 300);
+  await until(async () => (await view()).choosing, null);
+  assert.equal((await view()).graphics.length, 2, 'a click outside chooses none');
+  await drop('Pack.zip', pack);
   await window.click('#several button:has-text("Second <b>one</b>")');
   await until(async () => (await view()).graphics.length, 3);
   await until(() => window.isVisible('#several'), false);
