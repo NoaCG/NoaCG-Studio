@@ -8,7 +8,7 @@
 
 import type { DashboardButton } from '../model/dashboardPages';
 import type { ShowDataset } from '../model/shows';
-import { cueDataRows, datasetMatches, hasSideFields } from './cueData.ts';
+import { columnsFilled, datasetMatches, hasSideFields } from '../model/datasetFields.ts';
 import { ASK_MS } from './quickPress.ts';
 
 type Values = Readonly<Record<string, string>>;
@@ -98,9 +98,7 @@ const cell = (values: Values, key: string) => values[key] ?? '';
 /** Field to column, of what the table fills in this cue; empty where it fills nothing. */
 function fillOf(table: ShowDataset, cue: Pick<ListCue, 'fields' | 'others' | 'typed'>, side: string | undefined): Record<string, string> {
   if (cue.typed) return {};
-  const ids = { ...table, rows: [{ id: 'columns', values: Object.fromEntries(table.columns.map((c) => [c.key, c.key])) }] };
-  const row = cueDataRows([...cue.fields], [ids]).find((r) => r.side === null || r.side === side);
-  return Object.fromEntries(Object.entries(row?.values ?? {}).filter(([key]) => !(key in cue.others)));
+  return Object.fromEntries(Object.entries(columnsFilled(table, [...cue.fields], hasSideFields([...cue.fields]) ? side ?? null : null)).filter(([key]) => !(key in cue.others)));
 }
 
 interface Fill { cue: ListCue; fill: Record<string, string> }

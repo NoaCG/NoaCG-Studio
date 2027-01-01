@@ -448,6 +448,8 @@ import { publishActions, publishFacts, publishedFacts, useProductionPublish } fr
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
 import SampleNameQuestion, { PressQuestion } from './SampleNameQuestion';
+import { createChoiceNotice } from '../../control/choiceNotice';
+import { rowChosen } from '../../model/rowChoice';
 import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, type SampleAsk, type SampleGateIo, type SampleTarget } from '../../control/sampleName';
 import { removalCues } from '../../control/removalAir';
 import { partOut } from '../../control/removalRun';
@@ -4446,6 +4448,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     [phonePresses, verbs, session, dock],
   );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
+  /** What was counted or typed here and is gone with a row that another computer chose (control/choiceNotice.ts). */
+  const choiceNotice = useMemo(() => createChoiceNotice(), [id]);
+  useEffect(() => {
+    if (!show) return;
+    const air = session.air.get();
+    const gone = choiceNotice.read(show, (cueId, field) => {
+      const graphic = Object.keys(air.liveCue).find((g) => air.liveCue[g] === cueId);
+      return graphic === undefined ? undefined : air.aired[graphic]?.[field];
+    });
+    if (gone) setNote(gone);
+  }, [choiceNotice, session, show]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
   useEffect(() => answerFromAir(id, verbs.airedFirst, verbs.countHeard), [id, verbs]);
   rundownEdited.current = verbs.cuesEdited;
@@ -5244,7 +5257,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAir: editingIsLive,
       fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
     });
-    if (values && by !== 'undone' && practised === null && canAuthorAccount()) verbs.cueTyped(cueId, values, by === 'filled');
+    if (values && by !== 'undone' && practised === null && canAuthorAccount()) {
+      verbs.cueTyped(cueId, values, by === 'filled');
+      if (by === 'filled') { rowChosen(show.id, [cueId]); choiceNotice.chose(cueId, values); }
+      else choiceNotice.wrote(cueId, values);
+    }
     cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
     clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
@@ -5252,6 +5269,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
     phoneWrote.current = phone;
+    choiceNotice.wrote(cueId, values);
     history.cuePress([{ cueId, values }], () => {
       const { shows } = updateShowCueChecked(id, cueId, { values });
       setShows(shows);
@@ -5901,6 +5919,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           });
         });
         if (error) return { note: `Nothing was counted: ${error}` };
+        choiceNotice.wrote(cueId, values);
       }
       return { kept };
     },
@@ -7444,6 +7463,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       }, true);
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
+    if (practised === null) {
+      rowChosen(show.id, values.keys());
+      for (const [cueId, own] of values) choiceNotice.chose(cueId, own);
+    }
     for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, undone || practised !== null); }
     return true;
   };

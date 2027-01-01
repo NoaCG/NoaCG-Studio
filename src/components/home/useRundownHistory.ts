@@ -6,6 +6,7 @@ import { heldReader, type DurableValue } from '../../model/heldRecords';
 import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
+import { rowsChosen } from '../../model/rowChoice';
 import { draftSaveOrder } from '../../model/draftSaveOrder';
 import { pressedText, pressing, typedUnderPress, type CuePress } from '../../model/cuePress';
 import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWhole, cueTextKey, textLanded, landedReplacement, pressStep, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
@@ -169,8 +170,11 @@ export function useRundownHistory(
     if (!show?.teamId || !active || active.text === null || !now || key === null) return false;
     const cue = now.cues.find(c => c.id === active.cueId)!;
     if (!active.cue || cueTakenWhole(active.cue, cue)) return false;
-    const oneText = Object.values(fresh()?.resultCues ?? {}).includes(cue.id);
-    const from = cueKeyFields(active.text), to = cueKeyFields(key);
+    const from = cueKeyFields(active.text), to = cueKeyFields(key), record = fresh();
+    const withText = (values: Record<string, string>) => ({ ...record!, cues: [{ ...record!.cues!.find(c => c.id === cue.id)!, values }] });
+    // A figure typed for one row never goes on over another row that somebody chose (#5372, M6).
+    const oneText = Object.values(record?.resultCues ?? {}).includes(cue.id)
+      || (!!record?.datasets?.length && rowsChosen(withText(from.values), withText(to.values)).length > 0);
     if (!callbacks.current.carried?.(active.cueId, from, to, oneText)) return false;
     active.carried.push(text => carriedCueText(from, text, to, oneText));
     active.text = key;

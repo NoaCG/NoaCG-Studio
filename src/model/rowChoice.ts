@@ -1,0 +1,221 @@
+// A ROW CHOSEN FOR SEVERAL FIELDS STAYS WHOLE IN A MERGE (#5372, whose comment has the rules M1 to M6). A list of
+// the dashboard fills several cues from one row of a table, and *Load row* one cue. The three-way merge
+// (./teamShowMerge.ts) settles cues and fields one by one, so another computer's count beside a choice could
+// put one district's name over another's votes.
+//
+// Nothing of a choice is saved. The record holds the tables, the lists and what the cues held before, so a side
+// that CHOSE is known by its cues going from one row to another. Every field of such a group then comes from one
+// side. Where that cannot be told for sure, the saved version stands for the whole group.
+//
+// Pure but for the moments of this page's own choices. Runtime imports carry `.ts`, so Node loads it.
+
+import type { Show, ShowCue, ShowDataset } from './shows';
+import { SIDES, columnsFilled, hasSideFields } from './datasetFields.ts';
+import { fieldDescriptors } from './fieldDescriptors.ts';
+import { selectedFields } from './productionData.ts';
+import { cueTakenWhole, sameValue } from './rundownHistory.ts';
+
+/** How long a choice of this page stands over what was saved meanwhile. An older one goes back. */
+export const CHOICE_STANDS_MS = 60_000;
+
+const made = new Map<string, number>();
+/** A row was chosen on this page for these cues, or the choice undone. */
+export function rowChosen(showId: string, cueIds: Iterable<string>, at = Date.now()): void {
+  for (const id of cueIds) made.set(`${showId}:${id}`, at);
+}
+
+interface GroupCue {
+  id: string;
+  /** Field to column. */
+  fill: Record<string, string>;
+  /** Those of them that can tell rows apart: every kind but a number. */
+  texts: string[];
+}
+/** The fields that one row fills. */
+interface RowGroup {
+  key: string;
+  table: string;
+  list: boolean;
+  cues: GroupCue[];
+}
+
+type Sides = { base: Show; ours: Show; theirs: Show };
+const cueOf = (show: Show, id: string) => show.cues?.find((c) => c.id === id);
+const tableOf = (show: Show, id: string) => show.datasets?.find((t) => t.id === id);
+const held = (cue: ShowCue | undefined, field: string) => cue?.values?.[field] ?? '';
+
+/** M1. Every list of either side, and every table with each single cue it fills. */
+function groupsOf({ base, ours, theirs }: Sides): RowGroup[] {
+  const sides = [theirs, ours, base];
+  const results = new Set(sides.flatMap((s) => Object.values(s.resultCues ?? {})));
+  const fills = new Map<string, GroupCue | null>();
+  const fillOf = (table: string, id: string, side: string | null): GroupCue | null => {
+    const key = JSON.stringify([table, id, side]);
+    const known = fills.get(key);
+    if (known !== undefined) return known;
+    const copies = sides.flatMap((s) => cueOf(s, id) ?? []);
+    const graphic = sides.flatMap((s) => s.graphics?.find((g) => g.id === copies[0]?.sourceId) ?? [])[0];
+    const from = [ours, theirs, base].flatMap((s) => tableOf(s, table) ?? [])[0];
+    const fields = graphic?.template?.fields;
+    let cue: GroupCue | null = null;
+    if (fields && from && !results.has(id) && copies.every((c) => c.typed === undefined)) {
+      const kinds = fieldDescriptors(fields);
+      const others = new Set(sides.flatMap((s) => [
+        ...(s.graphics ?? []).filter((g) => g.id === graphic.id).flatMap((g) => Object.keys(s.bindings?.[g.name] ?? {})),
+        ...copies.flatMap((c) => selectedFields(c, s.collections)),
+      ]));
+      const fill = Object.fromEntries(Object.entries(columnsFilled(from, kinds, hasSideFields(kinds) ? side : null)).filter(([field]) => !others.has(field)));
+      const numbers = new Set(kinds.filter((k) => k.kind === 'number').map((k) => k.key));
+      if (Object.keys(fill).length > 0) cue = { id, fill, texts: Object.keys(fill).filter((f) => !numbers.has(f)) };
+    }
+    fills.set(key, cue);
+    return cue;
+  };
+  const sidesOf = (id: string): (string | null)[] => {
+    const sourceId = sides.flatMap((s) => cueOf(s, id) ?? [])[0]?.sourceId;
+    const fields = sides.flatMap((s) => s.graphics?.find((g) => g.id === sourceId)?.template?.fields ?? []);
+    return hasSideFields(fieldDescriptors(fields)) ? [...SIDES] : [null];
+  };
+  const groups = new Map<string, RowGroup>();
+  const add = (list: boolean, table: string, side: string | null, ids: readonly string[]) => {
+    const cues = ids.flatMap((id) => fillOf(table, id, side) ?? []);
+    const key = JSON.stringify([list, table, side, cues.map((c) => c.id)]);
+    if (cues.length > 0) groups.set(key, { key, table, list, cues });
+  };
+  for (const show of sides) for (const b of (show.dashboardPages ?? []).flatMap((p) => p.groups ?? []).flatMap((g) => g.buttons ?? [])) {
+    if (b.kind === 'list') add(true, b.target, b.option ?? null, b.cues ?? []);
+  }
+  const tables = new Set(sides.flatMap((s) => (s.datasets ?? []).map((t) => t.id)));
+  const before = new Map(base.cues?.map((c) => [c.id, c.values]));
+  const ids = new Set([ours, theirs].flatMap((s) => (s.cues ?? []).filter((c) => before.has(c.id) && !sameValue(c.values, before.get(c.id))).map((c) => c.id)));
+  for (const table of tables) for (const id of ids) for (const side of sidesOf(id)) add(false, table, side, [id]);
+  return [...groups.values()];
+}
+
+/** M2. The ids of the rows a side's cues hold: those that every cue which fits a row has in common. */
+function rowsHeld(show: Show, { table, cues }: RowGroup, whole = false): string[] {
+  const rows = tableOf(show, table)?.rows ?? [];
+  const cell = (row: ShowDataset['rows'][number], column: string) => row.values[column] ?? '';
+  const fits = cues.flatMap(({ id, fill, texts }) => {
+    const cue = cueOf(show, id);
+    if (!cue || !texts.some((f) => held(cue, f).trim() !== '')) return [];
+    const of = rows.filter((row) => texts.every((f) => cell(row, fill[f]) === held(cue, f)));
+    return of.length > 0 ? [of] : [];
+  });
+  const common = (fits[0] ?? []).filter((row) => fits.every((of) => of.includes(row)));
+  return common.filter((row) => !whole || cues.every(({ id, fill }) => {
+    const cue = cueOf(show, id);
+    return !cue || Object.entries(fill).every(([f, column]) => cell(row, column) === held(cue, f));
+  })).map((row) => row.id);
+}
+
+type Did = 'chose' | 'unsure' | 'same' | 'edited';
+/** M3. What a side did to a group since `base`. */
+function didOf(base: Show, side: Show, group: RowGroup): { did: Did; rows: string[] } {
+  const both = group.cues.filter(({ id }) => cueOf(base, id) && cueOf(side, id));
+  const moved = both.some(({ id, texts }) => texts.some((f) => held(cueOf(base, id), f) !== held(cueOf(side, id), f)));
+  const [was, rows] = [rowsHeld(base, group), rowsHeld(side, group)];
+  const same = was.length > 0 && rows.some((id) => was.includes(id));
+  const did = same ? 'same'
+    : !moved || rows.length === 0 ? 'edited'
+    : was.length > 0 ? 'chose'
+    : rowsHeld(side, group, true).length > 0 ? 'unsure' : 'edited';
+  return { did, rows };
+}
+
+/** One field of one cue, and the side it comes from: `saved` where ours goes back. */
+export interface RowField { cueId: string; field: string; from: 'ours' | 'saved' }
+export const fieldKey = ({ cueId, field }: Pick<RowField, 'cueId' | 'field'>): string => `${cueId}\n${field}`;
+export interface RowChoices {
+  fields: RowField[];
+  /** The groups of ours that stand, by the fields they are checked by at the end. */
+  stands: { key: string; fields: RowField[] }[];
+}
+
+export interface RowsIn {
+  /** Groups whose choice did not survive the merge: they go back. */
+  back: ReadonlySet<string>;
+  /** Our last save got no answer, and the saved version is somebody else's. */
+  inDoubt?: boolean;
+  now?: number;
+}
+
+/** M4. Which side every field of a chosen row comes from. Nothing where nobody chose, or the other side left the row alone. */
+export function settleRows(sides: Sides, { back, inDoubt = false, now = Date.now() }: RowsIn): RowChoices {
+  const { base, ours, theirs } = sides;
+  const none: RowChoices = { fields: [], stands: [] };
+  if (![ours, theirs].some((s) => s.datasets?.length)) return none;
+  const changed = (side: Show, { cues }: RowGroup) => cues.some(({ id, fill }) => {
+    const [was, is] = [cueOf(base, id), cueOf(side, id)];
+    return !!was && !!is && Object.keys(fill).some((f) => held(was, f) !== held(is, f));
+  });
+  const all = groupsOf(sides).filter((g) => changed(ours, g) || changed(theirs, g));
+  if (!all.some((g) => changed(ours, g)) || !all.some((g) => changed(theirs, g))) return none;
+  const judged = all.map((group) => ({ group, ours: didOf(base, ours, group), theirs: didOf(base, theirs, group) }));
+  type Judged = (typeof judged)[number];
+  /** A list that knows the row before and after answers for the single cues in it. */
+  const answered = (side: 'ours' | 'theirs', j: Judged) => !j.group.list && judged.some((l) => l.group.list && l.group.table === j.group.table
+    && (l[side].did === 'chose' || l[side].did === 'same') && l.group.cues.some((c) => c.id === j.group.cues[0].id && Object.keys(j.group.cues[0].fill).every((f) => f in c.fill)));
+  const moved = (side: 'ours' | 'theirs') => judged.filter((j) => (j[side].did === 'chose' || j[side].did === 'unsure') && !answered(side, j));
+  const agreed = (j: Judged) => j.ours.rows.some((id) => j.theirs.rows.includes(id)) && j.theirs.did !== 'edited' && j.ours.did !== 'edited';
+  const saved = moved('theirs').filter((j) => !agreed(j));
+  const mine = moved('ours').filter((j) => !agreed(j));
+  const shares = (a: Judged, b: Judged) => a.group.cues.some((x) => b.group.cues.some((y) => x.id === y.id && Object.keys(x.fill).some((f) => f in y.fill)));
+  const old = (j: Judged) => {
+    const at = Math.max(...j.group.cues.map(({ id }) => made.get(`${ours.id}:${id}`) ?? -Infinity));
+    return !(now - at <= CHOICE_STANDS_MS);
+  };
+  /** A cue the merge can only take whole from the saved version cannot hold our choice. */
+  const whole = (j: Judged) => j.group.cues.some(({ id }) => {
+    const [b, o, t] = [base, ours, theirs].map((s) => cueOf(s, id));
+    return !!b && !!o && !!t && (cueTakenWhole(b, o) || cueTakenWhole(b, t));
+  });
+  const goes = new Set(mine.filter((j) => back.has(j.group.key) || saved.some((s) => shares(j, s))
+    || (changed(theirs, j.group) && (j.ours.did === 'unsure' || inDoubt || old(j) || whole(j)))));
+  for (let before = -1; before !== goes.size;) {
+    before = goes.size;
+    for (const j of mine) if (!goes.has(j) && [...goes].some((g) => shares(j, g))) goes.add(j);
+  }
+  const fieldsOf = (j: Judged, from: RowField['from']): RowField[] => j.group.cues.flatMap(({ id, fill }) => Object.keys(fill).map((field) => ({ cueId: id, field, from })));
+  const stands = mine.filter((j) => !goes.has(j)).map((j) => ({ key: j.group.key, fields: fieldsOf(j, 'ours') }));
+  const fields = new Map<string, RowField>();
+  for (const f of [...stands.flatMap((s) => s.fields), ...[...saved, ...goes].flatMap((j) => fieldsOf(j, 'saved'))]) fields.set(fieldKey(f), f);
+  return { fields: [...fields.values()], stands };
+}
+
+/** A record with these fields of its cues as `value` has them; undefined takes the field out. A cue it lacks stays away. */
+export function withFields(show: Show, fields: readonly RowField[], value: (f: RowField, cue: ShowCue) => string | undefined): Show {
+  if (!fields.length || !show.cues) return show;
+  const by = new Map<string, RowField[]>();
+  for (const f of fields) by.set(f.cueId, [...(by.get(f.cueId) ?? []), f]);
+  return { ...show, cues: show.cues.map((cue) => {
+    const mine = by.get(cue.id);
+    if (!mine) return cue;
+    const values = { ...cue.values };
+    for (const f of mine) {
+      const v = value(f, cue);
+      if (v === undefined) delete values[f.field];
+      else values[f.field] = v;
+    }
+    return { ...cue, values };
+  }) };
+}
+
+/** A row that a record got between two reads of it: its fields, by cue, and the names of the two rows. */
+export interface RowSeen { name: string; before: string; fields: RowField[] }
+/** The rows chosen between `was` and `now`, two reads of one production. */
+export function rowsChosen(was: Show, now: Show): RowSeen[] {
+  const groups = groupsOf({ base: was, ours: was, theirs: now });
+  const name = (show: Show, group: RowGroup, id: string) => {
+    const table = tableOf(show, group.table), row = table?.rows.find((r) => r.id === id);
+    return table?.columns.map((c) => row?.values[c.key] ?? '').find((v) => v.trim() !== '') ?? '';
+  };
+  const seen = groups.flatMap((group) => {
+    const { did, rows } = didOf(was, now, group);
+    if (did !== 'chose') return [];
+    return [{ list: group.list, name: name(now, group, rows[0]), before: name(was, group, rowsHeld(was, group)[0]),
+      fields: group.cues.flatMap(({ id, fill }) => Object.keys(fill).map((field): RowField => ({ cueId: id, field, from: 'saved' }))) }];
+  });
+  // A list first: it says more than the single cues in it.
+  return seen.sort((a, b) => Number(b.list) - Number(a.list));
+}
