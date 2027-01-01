@@ -5,8 +5,9 @@
 // gone: the production page kept the old line, and a restart read the old report.
 //
 // 1. Nothing old is sent. A resend asks the page to write the graphic's report anew, from what it
-//    holds then, and only once the page has read the log to its end: an output back from a broken
-//    connection has not run what it missed, and its state may not go over another output's.
+//    holds then, and only once the page has read the log to its end since its live channel joined:
+//    an output back from a broken connection has not run what it missed, and its state may not go
+//    over another output's.
 // 2. Only the newest report of a graphic asks for one, and not when another output has reported the
 //    graphic from as far in the log. A graphic leaves the list when a newer report of it is written.
 // 3. One request at a time for the whole page, and longer waits while they fail, so a database that
@@ -15,9 +16,10 @@
 //    So that graphic is written once more after both are answered.
 //
 // Nothing here runs, holds or waits for a command: it only writes reports.
-// Pure: the clock, the timers and the page come in through arguments (scripts/output-report-resend.test.mjs).
+// Pure: the turns, the timers and the page come in through arguments (scripts/output-report-resend.test.mjs).
 
 import type { ReportAnswer } from '../control/failedSends';
+import { askTurn } from '../control/logFollow.ts';
 
 export const FIRST_WAIT_MS = 2_000;
 export const LONGEST_WAIT_MS = 30_000;
@@ -27,12 +29,12 @@ export const NEXT_WAIT_MS = 1_000;
 interface Sent {
   /** How far in the log the graphic had run when it was written. */
   ran: number;
-  answered: boolean;
   /** Another output reported the graphic from as far or further. */
   covered: boolean;
-  /** Written again whatever its answer is (4). */
+  /** Written while a resend of the graphic was out, so written again whatever its answer is, and
+   *  whoever else reports the graphic (4). */
   again: boolean;
-  /** When an answer was given up on: the log must have been read since. Null when the database answered. */
+  /** The turn an answer was given up on: the log must have been read since. Null when the database answered. */
   lostAt: number | null;
 }
 
@@ -45,36 +47,38 @@ export interface ReportResend {
   forget(graphic: string): void;
   /** Another log began: nothing from before it is written into it. */
   reset(): void;
+  /** The turn the log's live channel joined at, or null while it is not joined. */
+  joined(at: number | null): void;
   /** A read of the log is asked. */
   reading(): void;
-  /** It reached the end of the log. */
-  level(): void;
+  /** It reached the end of the log: the turn it was asked at. */
+  level(asked: number): void;
 }
 
 export function createReportResend(page: {
   /** Write the graphic's report as it is now, through `sent`. False when it may not report now. */
   write: (graphic: string) => boolean;
-  /** Whether the log's live channel is joined now. */
-  joined: () => boolean;
-  now?: () => number;
+  /** The next turn. */
+  turn?: () => number;
   later?: (run: () => void, ms: number) => void;
   random?: () => number;
 }): ReportResend {
-  const now = page.now ?? Date.now;
+  const turn = page.turn ?? askTurn;
   const later = page.later ?? ((run, ms) => void setTimeout(run, ms));
   const random = page.random ?? Math.random;
   const newest = new Map<string, Sent>();
   const waiting = new Map<string, Sent>();
   /** The resend that is out. */
-  let out: { graphic: string; report: Sent; overtaken: boolean } | null = null;
+  let out: { graphic: string; report: Sent } | null = null;
   let writing: string | null = null;
   let timed = false;
   let wait = FIRST_WAIT_MS;
-  let asked = 0;
-  /** When the last read was asked, if it reached the end of the log: null while one is out, and
-   *  after one that did not get there. */
+  // Turns (control/logFollow.ts `askTurn`), which say what was asked after what.
+  /** When the live channel joined, null while it is not. */
+  let joinedAt: number | null = null;
+  /** When the last read of the log was asked: null while one is out, or when it did not reach the end. */
   let read: number | null = null;
-  const upToDate = (lostAt: number | null) => page.joined() && read !== null && (lostAt === null || read > lostAt);
+  const upToDate = (lostAt: number | null) => joinedAt !== null && read !== null && read > joinedAt && (lostAt === null || read > lostAt);
 
   const schedule = (ms: number) => {
     if (timed || out || waiting.size === 0) return;
@@ -90,6 +94,8 @@ export function createReportResend(page: {
       writing = graphic;
       try {
         if (page.write(graphic)) return;
+      } catch (error) {
+        console.warn(`NoaCG output: the report of "${graphic}" could not be written again.`, error);
       } finally {
         writing = null;
       }
@@ -104,23 +110,16 @@ export function createReportResend(page: {
 
   return {
     sent(graphic, ran, answer) {
-      const report: Sent = { ran, answered: false, covered: false, again: false, lostAt: null };
+      const report: Sent = { ran, covered: false, again: writing !== graphic && out !== null && out.graphic === graphic, lostAt: null };
       newest.set(graphic, report);
       waiting.delete(graphic);
-      if (writing === graphic) out = { graphic, report, overtaken: false };
-      else if (out && out.graphic === graphic) out.overtaken = true;
+      if (writing === graphic) out = { graphic, report };
       const settle = (said: ReportAnswer) => {
-        report.answered = true;
         const failed = said === 'busy' || said === 'unanswered';
-        if (failed || report.again) park(graphic, report, said === 'unanswered' ? now() : null);
+        if (failed || report.again) park(graphic, report, said === 'unanswered' ? turn() : null);
         if (!out || out.report !== report) {
           schedule(wait);
           return;
-        }
-        const last = newest.get(graphic);
-        if (out.overtaken && last) {
-          if (!last.answered) last.again = true;
-          else if (!waiting.has(graphic)) park(graphic, last, said === 'unanswered' ? now() : null);
         }
         out = null;
         wait = failed ? Math.min(LONGEST_WAIT_MS, wait * 2) : FIRST_WAIT_MS;
@@ -130,7 +129,7 @@ export function createReportResend(page: {
     },
     heard(graphic, ran) {
       const report = newest.get(graphic);
-      if (!report || ran < report.ran) return;
+      if (!report || report.again || ran < report.ran) return;
       report.covered = true;
       waiting.delete(graphic);
     },
@@ -142,11 +141,13 @@ export function createReportResend(page: {
       newest.clear();
       waiting.clear();
     },
+    joined(at) {
+      joinedAt = at;
+    },
     reading() {
-      asked = now();
       read = null;
     },
-    level() {
+    level(asked) {
       read = asked;
     },
   };

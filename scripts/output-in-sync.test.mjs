@@ -130,5 +130,5 @@ test('the renderer wires the flag as this rig does: a mark before each tail read
   const call = follow.slice(0, follow.indexOf('onEpoch:'));
   assert.match(call, /tail: async \(after, epoch\) => \{\s*catchUp\.reading\(\);\s*lateness\.reading\(\);\s*resend\.reading\(\);/);
   assert.match(call, /onBusy: catchUp\.busy,/);
-  assert.match(call, /onLevel: \(\) => \{\s*catchUp\.level\(\);\s*lateness\.level\(\);\s*resend\.level\(\);\s*\},/);
+  assert.match(call, /onLevel: \(asked\) => \{\s*catchUp\.level\(\);\s*lateness\.level\(\);\s*resend\.level\(asked\);\s*\},/);
 });

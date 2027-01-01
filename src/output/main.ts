@@ -1084,8 +1084,6 @@ async function boot(): Promise<void> {
   const resend = createReportResend({
     // A change on its way carries the report itself, and drops this one once it is written.
     write: (graphic) => !changedReports.has(graphic) && reportable(graphic) && writeReport(graphic, true),
-    joined: () => logJoined === true,
-    now: () => performance.now(),
   });
   const scheduleReport = (graphic: string, force = false, rebank = false) => {
     if (force) {
@@ -2376,10 +2374,11 @@ async function boot(): Promise<void> {
   const followStartedAt = Date.now();
   let warnedNotJoined = false;
   dbg('realtime', 'subscribing…');
-  const onStatus = ({ status, everJoined }: ControlFollowStatus) => {
+  const onStatus = ({ status, everJoined, joinedAt }: ControlFollowStatus) => {
     // What the Presence entry says about the log road: joined NOW, not ever.
     const wasJoined = logJoined;
     logJoined = status === 'SUBSCRIBED';
+    resend.joined(logJoined ? joinedAt : null);
     // Joined again after a drop: the published version may have moved meanwhile (G3 section 6).
     if (logJoined && !wasJoined && versionCheck) versionCheck.poke();
     presence.touch();
@@ -2458,10 +2457,10 @@ async function boot(): Promise<void> {
       onHead: (head) => noteHead(head.graphics),
       // IN SYNC (READY's guarantee 6, R8): in sync only once a read has reached the end (./inSync.ts).
       onBusy: catchUp.busy,
-      onLevel: () => {
+      onLevel: (asked) => {
         catchUp.level();
         lateness.level();
-        resend.level();
+        resend.level(asked);
       },
       onFollower: (read) => void (readLog = read),
       // REPUBLISHED under the same address (unpublish + publish keeps the id and the slugs): a new

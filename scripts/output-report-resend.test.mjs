@@ -1,10 +1,11 @@
-// guards: src/output/reportResend.ts, src/control/failedSends.ts
+// guards: src/output/reportResend.ts, src/control/failedSends.ts, src/output/main.ts
 //
 // A report of an output that was not stored is written again (#5338), with the clock, the timers
 // and the database faked. That the page then shows it is e2e/configured/ograf-rundown.spec.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { createReportResend, FIRST_WAIT_MS, LONGEST_WAIT_MS, NEXT_WAIT_MS } = await import('../src/output/reportResend.ts');
 const { reportAnswer } = await import('../src/control/failedSends.ts');
@@ -12,11 +13,12 @@ const { reportAnswer } = await import('../src/control/failedSends.ts');
 /** An output page with its graphics, and a database that answers what `db` says. */
 function rig() {
   let t = 0;
+  let turns = 0;
+  const turn = () => (turns += 1);
   let timers = [];
   const page = {
     db: 'stored', // or 'busy', 'unanswered', 'refused', or 'hang': the test answers it
     may: new Set(), // graphics that may not report now
-    joined: true, // the log's live channel
     state: new Map(), // what each graphic holds
     ran: new Map(),
     wrote: [], // [time, graphic, state]
@@ -39,15 +41,18 @@ function rig() {
   };
   const resend = createReportResend({
     write,
-    joined: () => page.joined,
-    now: () => t,
+    turn,
     later: (run, ms) => void timers.push({ at: t + ms, run }),
     random: () => 0.5,
   });
-  const read = () => { resend.reading(); resend.level(); };
+  /** A read of the log that reaches its end; `ask` leaves it out, and answers with what ends it. */
+  const ask = () => { const asked = turn(); resend.reading(); return () => resend.level(asked); };
+  const read = () => ask()();
+  const join = () => resend.joined(turn());
+  join();
   read();
   return {
-    page, resend, read,
+    page, resend, read, ask, join,
     /** The graphic changes, and the page writes its ordinary report. */
     change: async (graphic, state, ran = 1) => { page.state.set(graphic, state); page.ran.set(graphic, ran); write(graphic); await flush(); },
     pass: async (ms) => {
@@ -117,7 +122,6 @@ test('an older report that fails after a newer one was stored is left alone', as
   r.page.db = 'stored';
   await r.change('Poll', 'off');
   await r.page.hung[0]('unanswered');
-  await r.pass(1);
   r.read();
   await r.pass(600_000);
   assert.equal(r.page.wrote.length, 2);
@@ -153,7 +157,6 @@ test('nothing else is asked while one is without an answer', async () => {
   await r.pass(75_000);
   assert.equal(r.page.wrote.length, 3);
   await r.page.hung[0]('unanswered');
-  await r.pass(1);
   r.read();
   r.page.db = 'stored';
   await r.pass(60_000);
@@ -168,25 +171,32 @@ test('an output back from a broken connection writes nothing before it has read 
   r.page.db = 'stored';
   // It read the log before the failure, and is reading now.
   await r.pass(20_000);
-  r.resend.reading();
+  const end = r.ask();
   await r.pass(20_000);
   assert.equal(r.page.wrote.length, 1);
   // The read brought the Take it missed.
   r.page.state.set('Poll', 'cue 2');
-  r.resend.level();
+  end();
   await r.pass(10_000);
   assert.deepEqual(r.page.wrote.map((w) => w[2]), ['cue 1', 'cue 2']);
 });
 
-test('an output whose live channel is down writes nothing again until it is back', async () => {
+test('an output whose live channel was down writes nothing again until it has read the log since it joined', async () => {
   const r = rig();
   r.page.db = 'busy';
   await r.change('Poll', 'on');
   r.page.db = 'stored';
-  r.page.joined = false;
+  r.resend.joined(null);
   await r.pass(600_000);
+  // It polls the log meanwhile, and that read is still out when the channel joins.
+  r.read();
+  const end = r.ask();
+  await r.pass(60_000);
+  r.join();
+  end();
+  await r.pass(60_000);
   assert.equal(r.page.wrote.length, 1);
-  r.page.joined = true;
+  r.read();
   await r.pass(LONGEST_WAIT_MS);
   assert.equal(r.page.wrote.length, 2);
 });
@@ -228,6 +238,36 @@ test('a change written while a resend is out is written once more after both, wh
   }
 });
 
+test('that one goes out though another output reported the change meanwhile', async () => {
+  const r = rig();
+  r.page.db = 'busy';
+  await r.change('Poll', 'on', 5);
+  r.page.db = 'hang';
+  await r.pass(FIRST_WAIT_MS);
+  await r.change('Poll', 'off', 6);
+  await r.page.hung[1]('stored');
+  r.resend.heard('Poll', 6);
+  await r.page.hung[0]('stored'); // the older one, last
+  assert.equal(r.page.stored.get('Poll'), 'on');
+  r.page.db = 'stored';
+  await r.pass(600_000);
+  assert.equal(r.page.stored.get('Poll'), 'off');
+});
+
+test('a graphic whose report cannot be built holds up no other', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const r = rig();
+  r.page.db = 'busy';
+  await r.change('Broken', 'on');
+  await r.change('Fine', 'on');
+  r.page.db = 'stored';
+  const has = r.page.may.has;
+  r.page.may.has = (graphic) => { if (graphic === 'Broken') throw new Error('no report'); return has.call(r.page.may, graphic); };
+  await r.pass(60_000);
+  assert.deepEqual([...r.page.stored.keys()], ['Fine']);
+  assert.equal(r.timers(), 1);
+});
+
 test('a graphic that may not report now waits, and holds up no other', async () => {
   const r = rig();
   r.page.db = 'busy';
@@ -264,4 +304,17 @@ test('an answer is passing only when the same report may be taken later', () => 
   assert.equal(said('', 0), 'unanswered');
   assert.equal(said(undefined, 429), 'unanswered');
   for (const [code, status] of [['42501', 403], ['P0001', 400], ['PGRST202', 404], ['22023', 400]]) assert.equal(said(code, status), 'refused');
+});
+
+test('the output page wires it as these tests do', () => {
+  const main = readFileSync(new URL('../src/output/main.ts', import.meta.url), 'utf8');
+  const removed = main.slice(main.indexOf('onRemoved: (graphic) => {'), main.indexOf('changed: () => preparer.refresh()'));
+  assert.match(removed, /resend\.forget\(graphic\);/);
+  const republished = main.slice(main.indexOf('onEpoch: (epoch, reset) => {'), main.indexOf('republished: following the new log'));
+  assert.match(republished, /if \(!reset\) return;[\s\S]*resend\.reset\(\);/);
+  // A change on its way carries the report itself; a graphic that may not report waits.
+  assert.match(main, /write: \(graphic\) => !changedReports\.has\(graphic\) && reportable\(graphic\) && writeReport\(graphic, true\),/);
+  // Another output's word only, and only of the log this page follows.
+  assert.match(main, /run\.o !== identity\.id && run\.e === epochTag\(followEpoch\)\) resend\.heard\(row\.graphic, ranFor\(run, row\.graphic\)\);/);
+  assert.match(main, /logJoined = status === 'SUBSCRIBED';\s*resend\.joined\(logJoined \? joinedAt : null\);/);
 });
