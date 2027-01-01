@@ -44,6 +44,8 @@ const placeFrom = (root, file) => realPlace(path.resolve(root, withDrive(file)))
 /** Where a file is in the project, with "/" between the folders, links included, or null for one that is not in it. */
 export function placeInProject(project, file) {
   if (typeof file !== 'string' || !file || file.includes('\0')) return null;
+  // Two slashes lead to another computer, whatever follows.
+  if (process.platform === 'win32' && /^[\\/]{2,}[a-z]:/i.test(file)) return null;
   const root = fs.realpathSync.native(project);
   const relative = path.relative(root, placeFrom(root, file));
   return path.isAbsolute(relative) || relative.split(path.sep)[0] === '..' ? null : relative.split(path.sep).join('/');

@@ -526,6 +526,8 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
     const slashed = (file) => `/${file.replaceAll('\\', '/')}`;
     assert.equal(write(slashed(path.join(project, 'strap', 'css', 'template.css')))[0], true);
     assert.deepEqual(write(slashed(own)), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
+    for (const two of ['//', '\\\\']) assert.equal(write(two + path.join(project, 'strap', 'css', 'template.css'))[0], false);
+    assert.equal(write(slashed(path.join(project, 'way-out', 'a.css')))[0], false);
     assert.deepEqual(write(slashed(path.join(elsewhere, 'a.css'))).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
   }
   assert.deepEqual([write(path.join(project, 'strap', 'fonts', '.gitkeep'))[0], write(path.join(project, 'strap', 'css', 'template.css'))[0]], [true, true]);
