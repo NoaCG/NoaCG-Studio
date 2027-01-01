@@ -10,6 +10,7 @@ import { outputPageUrl } from '../../../control/hostedControl';
 import { lastCommandAt, publishedRows, stopPublishing, unpublishForDelete, type PublishedRow } from '../../../control/publishedTidy';
 import { isUnused, lastUse, lastUseText, type Agreed, type StopQuestion } from '../../../control/publishedUse';
 import { installOverlap, installPack, parsePack } from '../../../packs/graphicsPack';
+import { storeStarter } from '../../../packs/basicsFiles';
 import { trackEvent } from '../../../backend/events';
 import {
   listWaitingPackages,
@@ -27,6 +28,7 @@ import { StopAnswer, STOP_STEPS } from '../StopPublishing';
 import ProductionExportDialog from '../ProductionExportDialog';
 import GraphicThumb from '../GraphicThumb';
 import RowMenu from '../RowMenu';
+import StarterButton from '../StarterButton';
 import { useDeferredEdits } from '../useDeferredEdits';
 import { useTeamsUi } from '../../teams/teamsUi';
 import { useTeamsAvailable } from '../../teams/useTeamsAvailable';
@@ -359,6 +361,27 @@ export default function ProductionsSection({
     }
     onNewName('');
     onOpen(show);
+  };
+
+  /** The name as it is typed by the time the graphics are here; null once this section is gone. */
+  const nameNow = useRef<string | null>(newName);
+  useEffect(() => {
+    nameNow.current = newName;
+    return () => { nameNow.current = null; };
+  }, [newName]);
+  /** The starter show: the typed name, or one of its own. */
+  const createStarter = async (starter: Parameters<typeof storeStarter>[1]): Promise<string | null> => {
+    if (nameNow.current === null) return null;
+    try {
+      const show = await storeStarter(nameNow.current.trim() || 'My show', starter);
+      trackEvent('activation', 'pack');
+      onChanged();
+      onNewName('');
+      onOpen(show);
+      return null;
+    } catch (reason) {
+      return reason instanceof Error ? reason.message : String(reason);
+    }
   };
 
   // Load the waiting list when a session appears, and again whenever the tab comes back into
@@ -904,6 +927,7 @@ export default function ProductionsSection({
           >
             ＋ Create
           </button>
+          <StarterButton testid="new-starter" onReady={createStarter} />
         </div>
         {/* THE JOIN DOOR, beside the make-one slot and in the dashboard too: the person holding a
             join code is usually a brand-new account with nothing else on this page. Signed in

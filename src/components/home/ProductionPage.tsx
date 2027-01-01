@@ -4464,7 +4464,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
-  useEffect(() => answerFromAir(id, verbs.airedFirst), [id, verbs]);
+  useEffect(() => answerFromAir(id, verbs.airedFirst, verbs.countHeard), [id, verbs]);
   rundownEdited.current = verbs.cuesEdited;
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
@@ -5251,8 +5251,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     setTimeout(cancelDraft);
   };
 
-  /** Type into the edited cue (control/cueDraft.ts `edit`). */
-  const editDraft = (patch: CueEdit) => {
+  /** Type into the edited cue (control/cueDraft.ts `edit`), fill it with a row, or take a Clear back. */
+  const editDraft = (patch: CueEdit, by: 'typed' | 'filled' | 'undone' = 'typed') => {
     if (!editingCue) return;
     const cueId = editingCue.id;
     const values = patch.values && withLitName(descriptors, patch.values, {
@@ -5261,6 +5261,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAir: editingIsLive,
       fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
     });
+    if (values && by !== 'undone' && practised === null && canAuthorAccount()) verbs.cueTyped(cueId, values, by === 'filled');
     cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
     clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
@@ -6358,7 +6359,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const loadRow = (id: string) => {
     const row = dataRows.find((r) => r.id === id);
     if (!row || !editingCue) return;
-    editDraft({ values: row.values });
+    editDraft({ values: row.values }, 'filled');
     setLastLoaded((m) => ({ ...m, [editingCue.id]: id }));
   };
 
@@ -7436,7 +7437,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const stateOfList = (b: DashboardButton) => listState(...listFacts(b), airKnown.current, listChoices.get(b.id));
   /** The same values into every cue of a list, in one write, drawn before anything else can be pressed. */
-  const fillCues = (values: ReadonlyMap<string, Record<string, string>>): boolean => {
+  const fillCues = (values: ReadonlyMap<string, Record<string, string>>, undone = false): boolean => {
     let error: string | null = null;
     flushSync(() => {
       if (practised !== null) return values.forEach((own, cueId) => practice.pressed(cueId, own));
@@ -7449,7 +7450,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       }, true);
     });
     if (error) { setNote(`Nothing was chosen: ${error}`); return false; }
-    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, Object.keys(own)); }
+    for (const [cueId, own] of values) { clearedCues.wrote(cueId, Object.keys(own)); verbs.cueChosen(cueId, own, undone || practised !== null); }
     return true;
   };
   /** Why nothing can be chosen here now, said once. */
@@ -7484,7 +7485,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const choice = listChoices.get(b.id), back = choiceBack(choice, listNow.current(b)[1]);
     if (!choice || !back) return;
     listChoices.delete(b.id);
-    if (!fillCues(back)) listChoices.set(b.id, choice);
+    if (!fillCues(back, true)) listChoices.set(b.id, choice);
   };
   /** A press of a list's Update. Where the page cannot be sure, the first one only asks (L4). */
   const updateList = async (b: DashboardButton, panel?: string): Promise<PressDone> => {
