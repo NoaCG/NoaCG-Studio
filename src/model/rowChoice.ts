@@ -22,15 +22,18 @@ type Values = Readonly<Record<string, string>>;
 /** What this page put into a cue when it chose a row, and what the cue held before, back to the first of several
  *  choices in a row: a save can carry the last of them. */
 interface Made { at: number; values: Values; before: readonly Values[]; seen?: boolean }
-const made = new Map<string, Made>();
+/** By cue. A cue has one for each row that fills other fields of it: the two sides of a score, or two tables. */
+const made = new Map<string, Made[]>();
+const overlap = (a: object, b: object) => Object.keys(a).some((f) => f in b);
 /** Whether a cue shows `one` in a field that it and `other` tell apart. */
 const shows = (now: Values, one: Values, other: Values, fields: Values) => Object.keys(fields).some((f) => (one[f] ?? '') !== (other[f] ?? '') && (now[f] ?? '') === (one[f] ?? ''));
 /** A row was chosen on this page, or the choice undone. `before`: the cues as they were. */
 export function rowChosen(showId: string, cues: Iterable<readonly [cueId: string, values: Values]>, before: Show['cues'], at = Date.now()): void {
   for (const [id, values] of cues) {
-    const key = `${showId}:${id}`, last = made.get(key), held = before?.find((c) => c.id === id)?.values ?? {};
+    const key = `${showId}:${id}`, all = made.get(key) ?? [], held = before?.find((c) => c.id === id)?.values ?? {};
+    const last = all.find((m) => overlap(m.values, values));
     const follows = !!last && at - last.at <= CHOICE_STANDS_MS && shows(held, last.values, last.before[last.before.length - 1], last.values);
-    made.set(key, { at, values, before: [...(follows ? last.before : []), held] });
+    made.set(key, [{ at, values, before: [...(follows ? last.before : []), held] }, ...all.filter((m) => !overlap(m.values, values))]);
   }
 }
 
@@ -39,10 +42,15 @@ export function rowChosen(showId: string, cues: Iterable<readonly [cueId: string
 export function rowsRead(show: Show): void {
   if (made.size === 0) return;
   for (const cue of show.cues ?? []) {
-    const key = `${show.id}:${cue.id}`, put = made.get(key);
-    if (!put) continue;
-    if (put.before.some((was) => shows(cue.values, put.values, was, put.values))) put.seen = true;
-    else if (put.seen && put.before.some((was) => shows(cue.values, was, put.values, put.values))) made.delete(key);
+    const key = `${show.id}:${cue.id}`, all = made.get(key);
+    if (!all) continue;
+    const stand = all.filter((put) => {
+      if (put.before.some((was) => shows(cue.values, put.values, was, put.values))) put.seen = true;
+      else if (put.seen && put.before.some((was) => shows(cue.values, was, put.values, put.values))) return false;
+      return true;
+    });
+    if (stand.length === 0) made.delete(key);
+    else if (stand.length < all.length) made.set(key, stand);
   }
 }
 
@@ -154,15 +162,16 @@ const changedCue = (base: Show, side: Show, { id, fill }: GroupCue): boolean => 
   return !!is && Object.keys(fill).some((f) => held(was, f) !== held(is, f));
 };
 /** M3. `own`: what this page put into a cue when it chose a row, not long ago. */
-function didOf(base: Show, side: Show, other: Show, group: RowGroup, own: (cueId: string) => Made | undefined = () => undefined): Done {
+function didOf(base: Show, side: Show, other: Show, group: RowGroup, own: (cue: GroupCue) => Made | undefined = () => undefined): Done {
   const both = group.cues.filter(({ id }) => cueOf(base, id) && cueOf(side, id));
   const moved = both.filter(({ id, texts }) => texts.some((f) => held(cueOf(base, id), f) !== held(cueOf(side, id), f)));
   // This page chose since `base`. A choice that `base` holds already, or that somebody answered with another, is
   // over, and a later edit is no choice.
-  const known = moved.length > 0 && moved.every(({ id, texts }) => {
-    const put = own(id), from = cueOf(base, id);
+  const known = moved.length > 0 && moved.every((cue) => {
+    const { id, texts } = cue;
+    const put = own(cue), from = cueOf(base, id);
     return !!put && texts.some((f) => f in put.values && put.values[f] !== held(from, f));
-  }) && moved.some(({ id, texts }) => own(id)!.before.some((was) => texts.every((f) => (was[f] ?? '') === held(cueOf(base, id), f))));
+  }) && moved.some((cue) => own(cue)!.before.some((was) => cue.texts.every((f) => (was[f] ?? '') === held(cueOf(base, cue.id), f))));
   const [was, rows] = [rowsHeld(base, group), rowsHeld(side, group)];
   const is = new Set(rows);
   const still = was.filter((id) => is.has(id));
@@ -179,11 +188,11 @@ function didOf(base: Show, side: Show, other: Show, group: RowGroup, own: (cueId
   // else it held the chosen row before, or never got it, and nothing in it was made for another row.
   const all = tableOf(side, group.table)?.rows ?? [];
   // What this page put there names its row, also where a name was put right by hand since.
-  const put = known ? all.filter((row) => group.cues.every(({ id, fill, texts }) => texts.every((f) => (own(id)?.values[f] ?? cellOf(row, fill[f])) === cellOf(row, fill[f])))) : [];
+  const put = known ? all.filter((row) => group.cues.every((cue) => cue.texts.every((f) => (own(cue)?.values[f] ?? cellOf(row, cue.fill[f])) === cellOf(row, cue.fill[f])))) : [];
   const chosen = new Set(put.length > 0 ? put : all.filter((row) => is.has(row.id)));
   const holdsAll = (put: Values | undefined, { id, fill }: GroupCue) => !!put && Object.keys(fill).every((f) => put[f] === held(cueOf(side, id), f));
   const took = (cue: GroupCue) => fitting(all, side, cue).some((row) => !chosen.has(row))
-    && (known ? holdsAll(own(cue.id)?.values, cue) : [...chosen].some((row) => Object.entries(cue.fill).every(([f, column]) => cellOf(row, column) === held(cueOf(side, cue.id), f))));
+    && (known ? holdsAll(own(cue)?.values, cue) : [...chosen].some((row) => Object.entries(cue.fill).every(([f, column]) => cellOf(row, column) === held(cueOf(side, cue.id), f))));
   const cues = group.cues.filter((cue) => cueOf(side, cue.id) && cueOf(other, cue.id) && (changedCue(base, side, cue) || took(cue)));
   return { did, rows: [...chosen].map((row) => row.id), cues, known };
 }
@@ -213,10 +222,7 @@ export function settleRows(sides: Sides, { back, inDoubt = false, now = Date.now
   const changed = (side: Show, cues: readonly GroupCue[]) => cues.some((cue) => !!cueOf(base, cue.id) && changedCue(base, side, cue));
   const all = groupsOf(sides).filter((g) => changed(ours, g.cues) || changed(theirs, g.cues));
   if (!all.some((g) => changed(ours, g.cues)) || !all.some((g) => changed(theirs, g.cues))) return none;
-  const own = (cueId: string) => {
-    const put = made.get(`${ours.id}:${cueId}`);
-    return put && now - put.at <= CHOICE_STANDS_MS ? put : undefined;
-  };
+  const own = ({ id, fill }: GroupCue) => made.get(`${ours.id}:${id}`)?.find((put) => now - put.at <= CHOICE_STANDS_MS && overlap(put.values, fill));
   const judged = all.map((group) => ({ group, ours: didOf(base, ours, theirs, group, own), theirs: didOf(base, theirs, ours, group) }));
   type Judged = (typeof judged)[number];
   /** A list that knows the row before and after answers for the single cues in it. */

@@ -232,12 +232,20 @@ test('10: Load row without a list; straps that are meant to differ; rows with eq
 });
 
 test('10: a two-sided graphic: a row for one side leaves the other side’s count', () => {
-  const teams = { id: 't', name: 'Teams', kind: 'teams', columns: [{ key: 'n', label: 'Team' }, { key: 's', label: 'Score' }], rows: [['Reds', '0'], ['Blues', '0'], ['Greens', '0']].map(([n, s], i) => ({ id: `r${i}`, values: { n, s } })) };
+  const teams = { id: 't', name: 'Teams', kind: 'teams', columns: [{ key: 'n', label: 'Team' }, { key: 's', label: 'Score' }], rows: [['Reds', '0'], ['Blues', '0'], ['Greens', '0'], ['Yellows', '0']].map(([n, s], i) => ({ id: `r${i}`, values: { n, s } })) };
   const fields = [field('f0', 'Team A'), field('f1', 'Score A', 'number'), field('f2', 'Team B'), field('f3', 'Score B', 'number')];
   const match = (a, x, b, y) => ({ id: 's', name: 'S', updatedAt: AT, graphics: [graphic('Board', fields)], datasets: [teams], dashboardPages: pages(list(['m'], 'a', 't', 'A'), list(['m'], 'b', 't', 'B')), cues: [{ id: 'm', sourceId: 'Board', label: 'Match', values: { f0: a, f1: x, f2: b, f3: y } }] });
   rowChosen('s', [['m', { f0: 'Greens', f1: '0' }]], match('Reds', '0', 'Blues', '0').cues);
   const base = match('Reds', '0', 'Blues', '0');
   assert.equal(line(merge(base, match('Greens', '0', 'Blues', '0'), match('Reds', '2', 'Blues', '1')).doc), 'Greens 0 Blues 1');
+  // Then the other side too: both choices of the one cue are known, each against a count for the row it replaced.
+  rowChosen('s', [['m', { f2: 'Yellows', f3: '0' }]], match('Greens', '0', 'Blues', '0').cues);
+  const chose = match('Greens', '0', 'Yellows', '0');
+  rowsRead(chose);
+  for (const [x, y] of [['1', '0'], ['0', '1'], ['2', '1']]) assert.equal(line(merge(base, chose, match('Reds', x, 'Blues', y)).doc), line(chose));
+  // One of them taken back: the other still stands.
+  rowsRead(match('Greens', '0', 'Blues', '0'));
+  assert.equal(line(merge(base, match('Greens', '0', 'Blues', '0'), match('Reds', '1', 'Blues', '3')).doc), 'Greens 0 Blues 3');
 });
 
 test('10: a table removed or edited meanwhile, and a list added by the chooser', () => {
