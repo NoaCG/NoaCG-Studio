@@ -1,0 +1,41 @@
+/* One shape for the whole set: plain plates with straight corners, each as wide as its words. */
+.G-plate {
+  display: block;
+  width: -moz-fit-content;
+  width: fit-content;              /* a plate is as wide as its words */
+}
+.G-top {
+  background: var(--accent);
+  color: var(--on-accent, var(--panel-bg));  /* chosen in js/template.js so that it reads */
+}
+.G-low {
+  background: var(--panel-bg);
+  color: var(--text-color);
+}
+.G-ink {                           /* never seen: js/template.js reads the three colors here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  background: var(--accent);
+  border: 0 solid var(--panel-bg);
+  outline-color: var(--text-color);
+}
+.G-mask { clip-path: inset(-60px -60px 0 -60px); }  /* words rise from its lower edge; a tall Å is never cut */
+.G-mask > span {
+  display: block;
+  word-break: break-word;          /* for CasparCG 2.3, which does not know the next line */
+  overflow-wrap: anywhere;
+  padding-right: 0.05em;           /* the tight letters lean out a little at the end */
+  text-wrap: balance;
+}
+.G-mask.is-empty, .G-plate.is-empty { display: none; }
+.G-logo { display: none; }
+.G-logo.has-image { display: block; }
+.G-logo img { display: block; width: auto; object-fit: contain; }
+.noacg-data-source { display: none; }  /* read by the template, never drawn */
+
+/* Only the words: no plates. The letters are the lighter of the two inks, and a soft shadow keeps
+   them clear over a bright picture, unless it is turned off too. */
+.G.is-bare .G-plate, .G.is-bare .G-side, .G.is-bare .G-numbers, .G.is-bare .G-logo { background: none; color: var(--bare); }
+.G.is-bare .G-plate { padding-left: 0; padding-right: 0; }
+.G.is-bare .G-plate > .G-mask > span { color: inherit; }
+.G.is-bare .G-plate + .G-plate { padding-top: S(2); }
+.G.is-bare.is-shaded .G-box { filter: drop-shadow(0 0 S(2) rgba(0, 0, 0, 0.9)) drop-shadow(0 0 S(4) rgba(0, 0, 0, 0.7)) drop-shadow(0 0 S(12) rgba(0, 0, 0, 0.6)); }

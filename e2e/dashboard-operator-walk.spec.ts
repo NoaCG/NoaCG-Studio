@@ -8,8 +8,9 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
-// covers: src/components/home/{Dashboard,DashboardArrange,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/control/{buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
+// covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/components/home/{NewButtonPart,DashboardList,ListKey,VerbKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,cueData,boardVerbs}.ts
+// covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
@@ -17,6 +18,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { dropSvg, intoExistingProduction, intoProduction, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { evaluateInPage } from './_evaluate';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 
@@ -581,6 +583,14 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(page.getByTestId('dashboard-button')).toHaveCount(0);
   await page.getByTestId('dashboard-redo').click();
   await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
+  // It filled each graphic's own controls too. They have a walk of their own, and this one is about cues.
+  const groups = page.getByTestId('dashboard-group');
+  await expect(groups).toHaveCount(3);
+  for (const left of [2, 1]) {
+    await page.getByTestId('dashboard-group-name').last().click();
+    await page.getByTestId('arrange-remove-group').click();
+    await expect(groups).toHaveCount(left);
+  }
   await page.getByTestId('dashboard-arrange').click();
   await settle();
   await score1.click();
@@ -849,6 +859,245 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   expect(errors).toEqual([]);
 });
 
+// ── A GRAPHIC'S OWN CONTROLS AS BUTTONS (docs/work-specs/dashboard-pages/quick-rules.md) ──────────────
+
+test('a graphic\'s own controls run from the dashboard: a score counts off air and on, every press of it, and a choice, an action and Next press as on the card', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await page.goto('/app');
+  await dropSvg(page, QUIZ_SVG);
+  await intoProduction(page, 'Quiz board', 'Friday Quiz');
+  await settleDurableWrites(page);
+  await page.goto('/app');
+  await dropSvg(page, SCOREBUG_SVG);
+  await intoExistingProduction(page, 'Team score', 'Friday Quiz');
+  await settleDurableWrites(page);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+
+  const rows = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const group = (name: string) => page.getByTestId('dashboard-group').and(page.getByLabel(name, { exact: true }));
+  const cue = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const control = (label: string) => page.getByTestId('dashboard-control').filter({ has: page.getByText(label, { exact: true }) });
+  const figures = group('Team score').getByTestId('dashboard-figure');
+  const home = figures.first();
+  const plus = home.getByTestId('dashboard-plus');
+  const minus = home.getByTestId('dashboard-minus');
+  const cueText = (field: string) => page.evaluate(async (field) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows()[0].cues!.find((c) => c.label === 'Team score')!.values[field];
+  }, field);
+
+  // ── Off air: the figure that the next Take shows ──
+  await expect(home).toContainText('Off air');
+  const start = Number(await home.locator('b').textContent());
+  await shot(page, 'quick-1-off-air');
+  await plus.click();
+  await plus.click();
+  await minus.click();
+  await plus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 2));
+  expect(await rows.count(), 'counting off air sends nothing').toBe(0);
+  expect(await cueText('f1')).toBe(String(start + 2));
+  await control('Lock it in').click();
+  await expect(note).toContainText('Quiz board');
+  expect(await rows.count(), 'an action of a graphic that is off air sends nothing').toBe(0);
+
+  // ── On air: every press counts, also three quick ones ──
+  const toTop = () => page.getByTestId('dashboard-buttons').evaluate((el) => { el.scrollTop = 0; });
+  await toTop();
+  const stood = (await cue('Team score').boundingBox())!.y;
+  await cue('Team score').click();
+  await expect(score(page).getByText(String(start + 2), { exact: true }).first()).toBeVisible();
+  await expect(home).not.toContainText('Off air');
+  await plus.click({ clickCount: 3 });
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await expect(score(page).getByText(String(start + 5), { exact: true }).first()).toBeVisible();
+  // A finger that slides from plus to minus presses neither.
+  const [from, to] = [(await plus.boundingBox())!, (await minus.boundingBox())!];
+  await page.mouse.move(from.x + 10, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 10, to.y + 10);
+  await page.mouse.up();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+
+  // ── A choice, and the actions in their order ──
+  await cue('Quiz board').click();
+  await expect(control('Lock it in')).not.toHaveClass(/refused/);
+  await toTop();
+  expect((await cue('Team score').boundingBox())!.y, 'what is on air moves no button').toBe(stood);
+  await shot(page, 'quick-2-on-air');
+  const before = await rows.count();
+  await control('Lock it in').click();
+  await expect(quiz(page).locator('[data-noacg-role~="locked"]')).toHaveClass(/imported-design-on/);
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+
+  // ── Arrange: nothing counts, a step of its own, another use, and one step back each ──
+  await page.getByTestId('dashboard-arrange').click();
+  const tile = group('Team score').getByTestId('dashboard-control').first();
+  await tile.click();
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  await shot(page, 'quick-3-arrange');
+  await page.getByTestId('arrange-step').fill('3');
+  await page.getByTestId('arrange-step').press('Enter');
+  await page.getByTestId('arrange-back').click();
+  await group('Team score').getByTestId('dashboard-add-buttons').click();
+  await page.getByTestId('arrange-quick-part').click();
+  await shot(page, 'quick-4-list');
+  const count = () => page.getByTestId('dashboard-control').count();
+  const had = await count();
+  await page.getByTestId('arrange-add-quick').first().click();
+  expect(await count()).toBe(had + 1);
+  await page.getByTestId('dashboard-undo').click();
+  expect(await count()).toBe(had);
+  await page.getByTestId('arrange-add-all').last().click();
+  expect(await count()).toBeGreaterThan(had + 1);
+  await page.getByTestId('dashboard-undo').click();
+  await page.getByTestId('dashboard-arrange').click();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await plus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 8));
+  await expect(score(page).getByText(String(start + 8), { exact: true }).first()).toBeVisible();
+
+  // ── Taken off, it goes on counting for the next Take ──
+  await page.waitForTimeout(800);
+  await cue('Team score').click();
+  await expect(home).toContainText('Off air');
+  await minus.click();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  await shot(page, 'quick-5-after');
+
+  // ── From the live card, where none of its controls is on a page ──
+  await page.getByTestId('dashboard-arrange').click();
+  await group('Team score').getByTestId('dashboard-group-name').click();
+  await page.getByTestId('arrange-remove-group').click();
+  await expect(home).toHaveCount(0);
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('view-rundown').click();
+  await selectCue(page, 'Team score');
+  const card = page.locator('[data-testid="live-block"][data-graphic="Team score"]');
+  await expect(card.getByTestId('live-to-dashboard')).toBeVisible();
+  await shot(page, 'quick-6-card');
+  await card.getByTestId('live-to-dashboard').click();
+  await expect(note).toHaveText('✓ Team score is on the dashboard, Page 1.');
+  await expect(card.getByTestId('live-to-dashboard')).toHaveCount(0);
+  await page.getByTestId('view-dashboard').click();
+  await expect(home.locator('b')).toHaveText(String(start + 5));
+  expect(errors).toEqual([]);
+});
+
+// ── ONE CHOICE FROM A TABLE FOR SEVERAL GRAPHICS (docs/work-specs/dashboard-pages/list-rules.md) ──────
+
+test('an election night: a district chosen from a list changes nothing on air until Update all, which changes every graphic of it at once', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await page.goto('/app');
+  await evaluateInPage(page, async () => {
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const show = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    const rows = Array.from({ length: 2500 }, (_, i) => [`District ${i + 1}`, String(20 + (i % 60)), `Ann ${i + 1} | HAR | Blue | ${500 + i}\nBo ${i + 1} | OLD | Red | ${400 + i}`, String(30 + (i % 50))]);
+    shows.importShowDataset(show.id, { header: ['District', 'District counted (%)', 'Candidates: name | party | colour | votes, or a share with % | elected (yes)', 'Turnout (%)'], rows }, { name: 'Districts' });
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    useRouter.getState().navigate({ view: 'production', id: show.id });
+  });
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await settleDurableWrites(page);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-add-buttons').first().click();
+  await page.getByTestId('arrange-lists-part').click();
+  await page.getByTestId('arrange-add-list').click();
+  await shot(page, 'list-1-arrange');
+  await page.getByTestId('dashboard-arrange').click();
+
+  const list = page.getByTestId('dashboard-list');
+  const update = list.getByTestId('dashboard-list-update');
+  const open = list.getByTestId('dashboard-list-open');
+  const panel = page.getByTestId('dashboard-list-rows');
+  const find = page.getByTestId('dashboard-list-find');
+  const row = (name: string) => page.getByTestId('dashboard-list-row').filter({ has: page.getByText(name, { exact: true }) });
+  const log = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const cue = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const air = (graphic: string, text: string | RegExp) => expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${graphic}"]`).locator('body')).toContainText(text);
+  await list.scrollIntoViewIfNeeded();
+  await expect(list).toContainText('Nothing chosen');
+
+  // ── Off air: chosen by the keyboard, nothing is sent, and a Take right after it airs the new row ──
+  await open.click();
+  await expect(page.getByTestId('dashboard-list-row')).toHaveCount(200);
+  await expect(panel).toContainText('2300 more');
+  await expect(find).toBeFocused();
+  await page.keyboard.type('Ann 17 ');
+  await page.keyboard.press('Enter');
+  await expect(list).toContainText('District 17');
+  await expect(row('District 17')).toHaveAttribute('aria-pressed', 'true');
+  expect(await log.count(), 'neither Space nor a choice sends anything').toBe(0);
+  await expect(update).toHaveAttribute('title', 'None of these is on air.');
+  await cue('District').click();
+  await air('District', 'District 17');
+  await cue('Turnout').click();
+  await air('Turnout', '46');
+  await shot(page, 'list-2-on-air');
+
+  // ── On air: the choice waits, on two graphics, and both change with one press ──
+  await find.fill('District 230');
+  const before = await log.count();
+  await row('District 2301').click();
+  await expect(list).toContainText('District 2301');
+  await expect(update.locator('b')).toHaveText('2');
+  await expect(find).toHaveValue('District 230');
+  await air('District', 'District 17');
+  expect(await log.count(), 'a choice sends nothing').toBe(before);
+  await shot(page, 'list-3-waits');
+  await panel.getByTestId('dashboard-list-update').click();
+  await air('District', 'District 2301');
+  await air('Turnout', '30');
+  await expect(update.locator('b')).toHaveText('0');
+  await update.click();
+  await expect(note).toHaveText(/Nothing waits to be sent/);
+
+  // ── Undo, then another one, and the rundown's own Undo leaves the choice alone ──
+  await row('District 2302').click();
+  await expect(update.locator('b')).toHaveText('2');
+  await page.getByTestId('dashboard-list-undo').click();
+  await expect(list).toContainText('District 2301');
+  await expect(update.locator('b')).toHaveText('0');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+
+  // ── How long a choice takes to be drawn, with 2,500 rows ──
+  await open.click();
+  await find.fill('District 24');
+  const took: number[] = [];
+  for (const name of ['District 2401', 'District 2402', 'District 2403', 'District 2404', 'District 2405']) {
+    took.push(await row(name).evaluate((el, name) => new Promise<number>((done) => {
+      const from = performance.now();
+      const said = document.querySelector('[data-testid="dashboard-list"]')!;
+      const look = new MutationObserver(() => { if (said.textContent!.includes(name)) { look.disconnect(); requestAnimationFrame(() => done(performance.now() - from)); } });
+      look.observe(said, { subtree: true, childList: true, characterData: true });
+      (el as HTMLElement).click();
+    }), name));
+  }
+  console.log(`list choice drawn in ${took.map(Math.round).join(', ')} ms`);
+
+  // ── The choice is the cues’ own, so a reload keeps it ──
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect(list).toContainText('District 2405');
+  expect(errors).toEqual([]);
+});
+
 // ── BUTTONS FOR CLIPS AND LIGHTS (docs/work-specs/dashboard-pages/clip-rules.md) ──────────────────
 // The Bridge is pretended (e2e/_fakeBridge.ts): what is asserted is the button's word against what the
 // server plays, and each command that went.
@@ -1020,4 +1269,462 @@ test('clips and lights run from buttons: the wrong clip is stopped while it open
   await alpha.click();
   await expect(alpha).toHaveAttribute('data-look', 'off');
   expect(fake.runs['2-10']).toBeUndefined();
+});
+
+// ── A BUTTON MADE ON THE PAGE (docs/work-specs/dashboard-pages/new-button-rules.md) ──────────────
+// Its cue is made with it: marked, in the folder Buttons, and never in what Next or a timed end takes.
+
+test('a light is made as a button on the page, fires, and Undo never takes a cue that is on air', async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await armStorageFailure(page);
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'osc'] });
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    m.saveOscDestination(show.id, { id: 'desk', name: 'Desk', host: '192.168.1.40', port: 8830 });
+    m.setShowOutputSetup(show.id, { v: 1, destinations: [], caspar: true });
+    m.setDashboard(show.id, true);
+    await commitDurableWrites();
+    return show.id;
+  });
+  const saved = () => evaluateInPage(page, async (showId) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.id === showId)!;
+    return {
+      cues: show.cues!.filter((c) => c.folderId === 'buttons').map((c) => `${c.label}${c.onlyPressed ? '*' : ''}`),
+      buttons: (show.dashboardPages ?? []).flatMap((p) => p.groups.flatMap((g) => g.buttons)).length,
+      last: show.cues!.at(-1)!.label,
+    };
+  }, id);
+  await page.goto(`/app#/production/${id}`);
+  await page.getByTestId('view-dashboard').click();
+  const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const note = page.getByTestId('production-note');
+
+  // ── From an empty dashboard: one press for the page, one for the light, and its form is open ──
+  await page.getByTestId('dashboard-start-new').click();
+  await expect(page.getByTestId('new-button-list')).toBeVisible();
+  await shot(page, 'new-1-offers');
+  await page.getByTestId('new-button-osc').click();
+  await expect(page.getByTestId('dashboard-edit-cue')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('osc-cue-editor')).toBeVisible();
+  await expect.poll(saved).toMatchObject({ cues: ['OSC cue*'], buttons: 1, last: 'OSC cue' });
+  await shot(page, 'new-2-form');
+  await page.getByTestId('osc-address').fill('/red');
+  await page.getByTestId('cue-label').fill('Red wash');
+  await expect(button('Red wash')).toBeVisible();
+
+  // ── Undo with the name just typed, and Redo brings it back with it, also after the browser refused each one ──
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*'] });
+  await settleDurableWrites(page);
+  for (const [step, before, after] of [['undo', ['Red wash*'], []], ['redo', [], ['Red wash*']]] as const) {
+    await fillStorage(page);
+    await page.getByTestId(`dashboard-${step}`).click();
+    await expect(note).toContainText('The dashboard was not saved');
+    await expect.poll(saved).toMatchObject({ cues: before, buttons: before.length });
+    await freeStorage(page);
+    await page.getByTestId(`dashboard-${step}`).click();
+    await expect.poll(saved).toMatchObject({ cues: after, buttons: after.length });
+  }
+  await settleDurableWrites(page);
+  await fillStorage(page);
+  await page.getByTestId('new-button-osc').click();
+  await expect(note).toContainText('The button was not saved');
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*'], buttons: 1 });
+  await freeStorage(page);
+  await expect(page.getByTestId('rundown-note')).toHaveCount(0);
+
+  // ── A graphic too; on air, its cue stays when the button is taken back ──
+  await page.getByTestId('new-button-graphic').filter({ hasText: 'Turnout' }).click();
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 2 });
+  await page.getByTestId('dashboard-arrange').click();
+  await button('Turnout').click();
+  await expect(button('Turnout')).toHaveAttribute('data-offer', 'out');
+  await page.getByTestId('dashboard-arrange').click();
+  await button('Turnout').click();
+  await page.getByTestId('arrange-remove-button').click();
+  const left = page.getByTestId('arrange-cue-left');
+  await expect(left).toContainText('its cue is still in the rundown');
+  await shot(page, 'new-3-left');
+  await page.getByTestId('arrange-remove-cue').click();
+  // Up on this page only, so it goes without a question, and its graphic with it.
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*'], buttons: 1 });
+  await expect(left).toHaveCount(0);
+
+  // ── On air when its making is taken back: the button goes, the cue stays, and it is said ──
+  await page.getByTestId('arrange-new-part').click();
+  await page.getByTestId('new-button-graphic').filter({ hasText: 'Turnout' }).click();
+  await expect(button('Turnout')).toBeVisible();
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('verb-out')).toBeEnabled();
+  await page.getByTestId('dashboard-undo').click();
+  await expect(note).toContainText('Turnout stays in the rundown: it is on air.');
+  expect(await saved()).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 1 });
+
+  // ── Two clips picked at once: a button each, and one Undo takes both ──
+  fake.list = [{ name: 'OPENER', kind: 'movie', frames: 500, fps: 25 }, { name: 'CLOSER', kind: 'movie', frames: 500, fps: 25 }];
+  await page.getByTestId('arrange-new-part').click();
+  await page.getByTestId('new-button-server').click();
+  await page.getByTestId('picker-media').click();
+  for (const name of ['OPENER', 'CLOSER']) await page.getByTestId('picker-row').filter({ hasText: name }).getByTestId('picker-select').click();
+  await shot(page, 'new-5-clips');
+  await page.getByTestId('picker-add-selected').click();
+  await expect(page.getByTestId('picker-added')).toBeVisible();
+  await expect.poll(async () => (await saved()).buttons).toBe(3);
+  await page.getByTestId('picker-done').click();
+  await page.getByTestId('dashboard-undo').click();
+  await expect.poll(saved).toMatchObject({ cues: ['Red wash*', 'Turnout*'], buttons: 1 });
+
+  // ── The light fires from its button, once; in the rundown it is marked, and the mark can be taken off ──
+  await page.getByTestId('dashboard-arrange').click();
+  await button('Red wash').click();
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/red']);
+  await page.getByTestId('view-rundown').click();
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Red wash' });
+  await expect(row.getByTestId('cue-only-pressed-sign')).toBeVisible();
+  await shot(page, 'new-4-rundown');
+  await row.getByTestId('cue-menu').click();
+  await row.getByTestId('cue-only-pressed').click();
+  await expect(row.getByTestId('cue-only-pressed-sign')).toHaveCount(0);
+  await expect.poll(async () => (await saved()).cues).toEqual(['Red wash', 'Turnout*']);
+  expect(errors).toEqual([]);
+});
+
+test('a page where a press goes to Preview: it never sends, Take airs what is there and never takes it off, and the verbs name what they are about (preview-rules P2 to P4, V2 to V6)', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc'] });
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { id: showId } = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    m.setShowOutputSetup(showId, { v: 1, destinations: [], caspar: true });
+    m.saveOscDestination(showId, { id: 'desk', name: 'Desk', host: '192.168.1.40', port: 8830 });
+    const now = () => m.loadShows().find((s) => s.id === showId)!;
+    const cue = (label: string) => now().cues!.find((c) => c.label === label)!;
+    m.addShowCue(showId, cue('Name').sourceId, { label: 'Second name', values: { ...cue('Name').values } });
+    // On the rundown it would go on to the next cue after a moment.
+    m.setCueAuto(showId, cue('Second name').id, { after: 1.5, then: 'next' });
+    for (const [name, layer] of [['ALPHA', 10], ['ECHO', 30], ['FOXTROT', 31]] as const) m.addPlayoutItem(showId, { adapter: 'casparcg', kind: 'media', channel: 2, layer, name, mediaKind: 'movie', frames: 5000, fps: 25 } as never);
+    const { cueId } = m.addOscCue(showId, 'desk');
+    m.setCueControl(showId, cueId!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/red', args: [] });
+    const { folderId } = m.addFolderFromSelection(showId, [cue('ECHO').id, cue('FOXTROT').id], 'Opening');
+    m.setFolderMode(showId, folderId!, 'together');
+    m.setDashboard(showId, true);
+    const of = (label: string) => ({ id: `b-${label}`, kind: 'cue' as const, target: cue(label).id });
+    const verb = (target: string) => ({ id: `v-${target}`, kind: 'verb' as const, target });
+    const group = (gid: string, name: string, buttons: object[]) => ({ id: gid, name, size: 'N' as const, buttons });
+    const cues = [of('Name'), of('Second name'), of('Turnout'), of('ALPHA'), { ...of('OSC cue'), id: 'b-light' }, { id: 'b-folder', kind: 'folder' as const, target: folderId! }];
+    m.editDashboardPages(showId, () => [
+      { id: 'first', name: 'Show', press: 'preview', groups: [group('g1', 'Next', cues), group('g2', 'Air', ['take', 'update', 'next', 'out', 'retake', 'all-out'].map(verb))] },
+      { id: 'p2', name: 'Quick', groups: [group('g3', 'At once', [{ ...of('Turnout'), id: 'b2-turnout' }, { ...verb('out'), id: 'v2-out' }])] },
+    ] as never);
+    await commitDurableWrites();
+    return showId;
+  });
+  await page.goto(`/app#/production/${id}`);
+  const spaceFirst = page.getByTestId('space-mode');
+  await page.getByTestId('view-dashboard').click();
+  const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const verb = (of: string) => page.locator(`[data-testid="dashboard-verb"][data-verb="${of}"]`);
+  const [name, second, turnout, alpha, light, folder] = ['Name', 'Second name', 'Turnout', 'ALPHA', 'OSC cue', 'Opening'].map(button);
+  const [take, out] = ['take', 'out'].map(verb);
+  const logRows = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const pause = () => page.waitForTimeout(600);
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Preview first');
+  await expect(verb('update')).toHaveClass(/refused/);
+
+  // ── Whatever is pressed, and however often: nothing leaves ──
+  await expect(second).toHaveAttribute('data-look', 'off');
+  await second.dblclick();
+  await second.click();
+  await expect(second).toHaveClass(/previewed/);
+  await expect(second).toContainText('Preview');
+  await expect(take).toHaveText('TakeSecond name');
+  for (const [of, says] of [[alpha, 'ALPHA'], [light, 'OSC cue'], [folder, 'Opening']] as const) {
+    await of.click();
+    await expect(take).toHaveText(`Take${says}`);
+    await expect(of).toHaveClass(/previewed/);
+  }
+  await expect(page.locator('.pd-key.previewed')).toHaveCount(1);
+  await shot(page, 'preview-1-folder');
+  expect([await logRows.count(), fake.actions.length, fake.osc.length]).toEqual([0, 0, 0]);
+
+  // ── A cue and Take as fast as they can follow: that cue, in both SPACE modes. A second Take takes nothing off ──
+  for (const mode of [false, true]) {
+    await spaceFirst.setChecked(mode);
+    await turnout.click();
+    await evaluateInPage(page, () => {
+      const tap = (el: Element) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+      };
+      tap(document.querySelector('[data-board-button="b-Name"]')!);
+      tap(document.querySelector('[data-board-button="v-take"]')!);
+    });
+    await expect(name).toHaveAttribute('data-look', 'up');
+    await expect(turnout).toHaveAttribute('data-look', 'off');
+    await pause();
+    await take.click();
+    await expect(note).toContainText('is up already. Press Out');
+    await expect(name).toHaveAttribute('data-look', 'up');
+    if (!mode) await shot(page, 'preview-2-on-air');
+    await out.click();
+    await expect(name).toHaveAttribute('data-look', 'off');
+    await pause();
+  }
+
+  // ── Another cue of the graphic that is up: Take names the new one, Out the one on air. The Take plays it alone ──
+  await name.click();
+  await take.click();
+  await expect(name).toHaveAttribute('data-look', 'up');
+  await pause();
+  await second.click();
+  await expect(name).toHaveAttribute('data-look', 'up');
+  await expect(take).toHaveText('TakeSecond name');
+  await expect(out).toHaveText('OutName');
+  await expect(verb('retake')).toHaveClass(/refused/);
+  await shot(page, 'preview-3-next-one');
+  await take.click();
+  await expect(second).toHaveAttribute('data-look', 'up');
+  await expect(name).toHaveAttribute('data-look', 'off');
+  await page.waitForTimeout(2_500);
+  await expect(second, 'no timed next').toHaveAttribute('data-look', 'up');
+  // A press on what is on air selects it, and that is all.
+  await second.click();
+  await pause();
+  await expect(second).toHaveAttribute('data-look', 'up');
+  await verb('retake').click();
+  await expect(logRows.filter({ hasText: 'Took “Second name”' })).toHaveCount(2);
+  await expect(second).toHaveAttribute('data-look', 'up');
+
+  // ── A light waits for Take; a folder with one of its cues up is no Take ──
+  await light.click();
+  await take.click();
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/red']);
+  await folder.click();
+  await pause();
+  await take.click();
+  await expect(folder).toHaveAttribute('data-look', 'air');
+  await pause();
+  await take.click();
+  await expect(note).toContainText('Opening is up already. Press Out');
+  await out.click();
+  await expect(folder).toHaveAttribute('data-look', 'off');
+
+  // ── A finger on a cue, and another on Take: nothing is sent ──
+  await turnout.click();
+  const rows = await logRows.count();
+  await evaluateInPage(page, () => {
+    const at = (of: string, type: string, pointerId: number) => {
+      const el = document.querySelector(`[data-board-button="${of}"]`)!;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, isPrimary: pointerId === 1, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+    };
+    at('b-ALPHA', 'pointerdown', 1);
+    at('v-take', 'pointerdown', 2);
+    at('v-take', 'pointerup', 2);
+    at('b-ALPHA', 'pointerup', 1);
+  });
+  await expect(note).toContainText('still down');
+  await expect(take).toHaveText('TakeALPHA');
+  expect(await logRows.count()).toBe(rows);
+
+  // ── The other page goes straight to air, says so, and leaves PREVIEW where it was ──
+  await page.getByTestId('dashboard-next').click();
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Straight to air');
+  await button('Turnout').click();
+  await expect(button('Turnout')).toHaveAttribute('data-look', 'up');
+  await page.getByTestId('dashboard-prev').click();
+  await expect(take).toHaveText('TakeALPHA');
+  await expect(turnout).toHaveAttribute('data-look', 'up');
+  await verb('all-out').click();
+  await expect(turnout).toHaveAttribute('data-look', 'off');
+  await expect(second).toHaveAttribute('data-look', 'off');
+  expect(errors).toEqual([]);
+});
+
+test('what a Preview first page does when something changes just before Take: the text typed last airs, a cue nobody chose does not, one that asks first is held, and a screen reader\'s click works (preview-rules P6, V2, V5)', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await seedSettings(page);
+  await fakeBridge(page, { features: ['state'] });
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { id: showId } = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    const cue = (label: string) => m.loadShows().find((s) => s.id === showId)!.cues!.find((c) => c.label === label)!;
+    m.addShowCue(showId, cue('Turnout').sourceId, { label: 'Stop stream', askFirst: true });
+    const { folderId } = m.addFolderFromSelection(showId, [cue('Results strip').id, cue('Headline').id], 'Pair');
+    m.setFolderMode(showId, folderId!, 'together');
+    m.setDashboard(showId, true);
+    const of = (label: string) => ({ id: `b-${label}`, kind: 'cue', target: cue(label).id });
+    const verb = (target: string) => ({ id: `v-${target}`, kind: 'verb', target });
+    const page = (pid: string, press?: 'preview') => ({ id: pid, name: pid, ...(press && { press }), groups: [{ id: `g-${pid}`, name: '', size: 'N', buttons: ['Name', 'Turnout', 'Seats', 'Stop stream'].map((label) => ({ ...of(label), id: `${pid}-${label}` })).concat(['take', 'out', 'all-out'].map((v) => ({ ...verb(v), id: `${pid}-${v}` })) as never).concat({ id: `${pid}-pair`, kind: 'folder', target: folderId! } as never) }] });
+    m.editDashboardPages(showId, () => [page('first', 'preview'), page('straight')] as never);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    return showId;
+  });
+  await page.goto(`/app#/production/${id}`);
+  await page.getByTestId('view-dashboard').click();
+  const [name, turnout, seats, stop, take, out] = ['Name', 'Turnout', 'Seats', 'Stop stream', 'take', 'out'].map((of) => page.locator(`[data-board-button="first-${of}"]`));
+  const note = page.getByTestId('production-note');
+  const logRows = page.getByTestId('action-log-row');
+  const pause = () => page.waitForTimeout(600);
+  await expect(name).toHaveAttribute('data-look', 'off');
+  await evaluateInPage(page, () => {
+    (window as unknown as { __tap: (id: string, types?: string[]) => void }).__tap = (id, types = ['pointerdown', 'pointerup']) => {
+      const el = document.querySelector(`[data-board-button="${id}"]`)!;
+      el.scrollIntoView({ block: 'nearest' });
+      const { x, y, width, height } = el.getBoundingClientRect();
+      for (const type of types) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, button: 0, clientX: x + width / 2, clientY: y + height / 2 }));
+    };
+  });
+
+  // ── Typed, the same cue pressed, and Take, all before the text can be saved ──
+  await name.click();
+  await page.getByTestId('dashboard-edit-cue').click();
+  const box = page.locator('.pd-editor input[type="text"], .pd-editor textarea').first();
+  await box.fill('Maja Lind');
+  await box.evaluate((el: HTMLInputElement) => {
+    const tap = (window as unknown as { __tap: (id: string) => void }).__tap;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, 'Maja Lindqvist');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    tap('first-Name');
+    tap('first-take');
+  });
+  await expect(name).toHaveAttribute('data-look', 'up');
+  await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Name"]').getByText('Maja Lindqvist')).toBeVisible();
+  await expect(box).toHaveValue('Maja Lindqvist');
+  await page.getByTestId('dashboard-edit-cue').click();
+  await out.click();
+  await expect(name).toHaveAttribute('data-look', 'off');
+
+  // ── A click with no finger, as a screen reader makes it ──
+  await pause();
+  await seats.evaluate((el: HTMLElement) => el.click());
+  await expect(take).toHaveText('TakeSeats');
+  await take.evaluate((el: HTMLElement) => el.click());
+  await expect(seats).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(seats).toHaveAttribute('data-look', 'off');
+
+  // ── A cue that asks first: Preview at once, and its Take is a hold, by finger and by key ──
+  await pause();
+  await stop.click();
+  await expect(take).toHaveText('TakeStop stream');
+  await expect(take).toHaveAttribute('aria-label', /^Hold: Take, Stop stream/);
+  await take.click();
+  await pause();
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  await take.click({ delay: 1_300 });
+  await expect(stop).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  await pause();
+  await take.focus();
+  await page.keyboard.down('Enter');
+  await page.waitForTimeout(1_300);
+  await page.keyboard.up('Enter');
+  await expect(stop).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  // Another cue goes to Preview while it is held: neither airs.
+  await pause();
+  await take.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string) => void }).__tap('first-Turnout'));
+  await page.waitForTimeout(1_200);
+  await page.mouse.up();
+  await expect(turnout).toHaveClass(/previewed/);
+  await expect(stop).toHaveAttribute('data-look', 'off');
+  await expect(turnout).toHaveAttribute('data-look', 'off');
+
+  // ── Another window takes the cue in Preview out of the show, and Take is pressed as the next one is drawn ──
+  const other = await context.newPage();
+  await other.goto('/app');
+  const elsewhere = (what: 'cue' | 'press' | 'page' | 'folder') => other.evaluate(async ({ id, what }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    if (what === 'cue') m.removeShowCue(id, m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Turnout')!.id);
+    else if (what === 'folder') m.moveCueIntoFolder(id, m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Results')!.id, m.loadShows().find((s) => s.id === id)!.folders![0].id);
+    else m.editDashboardPages(id, (pages) => (what === 'page' ? pages.filter((p) => p.id !== 'first') : pages.map((p) => ({ ...p, press: p.press ? undefined : 'preview' }))) as never);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, { id, what });
+  /** Taps `button` 50 ms after the board is drawn without `text` where it was. */
+  const tapWhenGone = (selector: string, text: string, button: string) => evaluateInPage(page, ({ selector, text, button }) => {
+    new MutationObserver((_, seen) => {
+      if (document.querySelector(selector)?.textContent?.includes(text)) return;
+      seen.disconnect();
+      window.setTimeout(() => (window as unknown as { __tap: (id: string) => void }).__tap(button), 50);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, { selector, text, button });
+  await page.getByTestId('space-mode').setChecked(false);
+  await turnout.click();
+  await expect(take).toHaveText('TakeTurnout');
+  let rows = await logRows.count();
+  await tapWhenGone('[data-board-button="first-take"]', 'Turnout', 'first-take');
+  await elsewhere('cue');
+  await expect(note).toContainText('by itself, so that press did nothing');
+  expect(await logRows.count()).toBe(rows);
+
+  // ── A folder in Preview gets another cue while Take is held: what would air is not what was pressed ──
+  const pair = page.locator('[data-board-button="first-pair"]');
+  await pair.click();
+  await expect(take).toHaveText('TakePair');
+  await take.hover();
+  await page.mouse.down();
+  await elsewhere('folder');
+  await pause();
+  await page.mouse.up();
+  await expect(note).toContainText('Pair changed while you pressed');
+  await pause();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await take.click();
+  await expect(pair).toHaveAttribute('data-look', 'up');
+  await out.click();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await pause();
+  rows = await logRows.count();
+
+  // ── The choice changes under a finger: nothing is sent, on either kind of page ──
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Straight to air');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await pause();
+  await expect(seats).toHaveAttribute('data-look', 'off');
+  await elsewhere('press');
+  await expect(page.getByTestId('dashboard-press')).toHaveText('Preview first');
+
+  // ── The open page is deleted, and the one that takes its place goes straight to air ──
+  await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');
+  await elsewhere('page');
+  await expect(page.getByTestId('dashboard-page')).toContainText('straight');
+  await expect(note).toContainText('just changed on another screen');
+  await page.waitForTimeout(1_000);
+  const there = page.locator('[data-board-button="straight-Seats"]');
+  await expect(there).toHaveAttribute('data-look', 'off');
+  expect(await logRows.count()).toBe(rows);
+  await there.click();
+  await expect(there).toHaveAttribute('data-look', 'up');
+  await page.locator('[data-board-button="straight-all-out"]').click();
+  await expect(there).toHaveAttribute('data-look', 'off');
+  expect(errors).toEqual([]);
 });

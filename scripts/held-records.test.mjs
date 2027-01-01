@@ -307,3 +307,18 @@ test('two different versions of a production never share a time', () => {
   assert.equal(shows.editTime(at(9), at(12), at(5)), at(13), 'the other tab saved a later edit first');
   assert.equal(shows.editTime(at(9), at(7), at(5)), at(10), 'this tab showed its edit without that save at 9');
 });
+
+test('several cues get their values in one write; one that is gone, or that is not named, is left as it is', () => {
+  const cues = ['c', 'd', 'e'].map((id) => ({ id, sourceId: 'p-g', label: id, note: 'n', values: { f0: 'Ada', f1: 'kept' } }));
+  kept.set('spx-gfx-shows', json([production('p', { cues })]));
+  shows.loadShows();
+  let told = 0;
+  const heard = () => { told += 1; };
+  window.addEventListener('spx-data-changed', heard);
+  try {
+    const answer = shows.updateShowCuesChecked('p', new Map([['c', { f0: 'South' }], ['d', { f0: 'South' }], ['gone', { f0: 'South' }]]));
+    assert.equal(answer.error, null);
+    assert.deepEqual(answer.shows[0].cues.map(({ label, note, values }) => [label, note, values.f0, values.f1]), [['c', 'n', 'South', 'kept'], ['d', 'n', 'South', 'kept'], ['e', 'n', 'Ada', 'kept']]);
+    assert.ok(told <= 1, 'one write');
+  } finally { window.removeEventListener('spx-data-changed', heard); }
+});

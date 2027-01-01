@@ -1,9 +1,9 @@
 // PAGES OF BUTTONS (docs/work-specs/dashboard-pages/spec.md D8): what `Show.dashboardPages` holds, and
 // how two people's edits of it are merged.
 //
-// A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue
-// or a folder and carries no values. The list is an arrangement: no output reads it, so it is no
-// unpublished change (./publishedRecord.ts).
+// A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue,
+// a folder, one control of a graphic (quick-rules.md), a table (list-rules.md) or a verb (preview-rules.md) and carries no values. The list is an arrangement:
+// no output reads it, so it is no unpublished change (./publishedRecord.ts).
 //
 // THE MERGE works on the pages, the groups and the buttons rather than on whole pages, so two people can
 // arrange one page. Each of them is one thing with a place, and each member of it and its place get the
@@ -15,7 +15,7 @@
 //   moved by us into a page
 //   or group they removed      it returns to its saved place
 //   added by us in one         that page or group stays, with only what was added
-//   made by both, not in base  the first page, which has one fixed id: theirs stands whole
+//   made by both, not in base  the first page, which has one fixed id: theirs stands, with our buttons of what it has none for
 //
 // Pure, no imports, run by scripts/dashboard-pages.test.mjs in Node.
 
@@ -26,17 +26,31 @@ export type DashboardColor = 'blue' | 'teal' | 'green' | 'purple' | 'sand' | 'wh
 
 export interface DashboardButton {
   id: string;
-  kind: 'cue' | 'folder';
-  /** The cue's or the folder's id. */
+  kind: 'cue' | 'folder' | 'control' | 'list' | 'verb';
+  /** The cue's or the folder's id, the pool graphic's that has the control, the table's, or the verb (control/boardVerbs.ts). */
   target: string;
+  /** A graphic's control by its lasting id: `event:…`, `step:…`, `foreign:…` (control/panelActions.ts) or `next`. */
+  control?: string;
+  /** One value of a choice; of a list, the side of a two-sided graphic that it fills. */
+  option?: string;
+  /** How much one press of a figure moves it. Absent: 1. */
+  by?: number;
+  /** The cues that a list fills. */
+  cues?: string[];
   /** Absent: the colour the cue has in the rundown. */
   color?: DashboardColor;
   /** Absent: as the group. */
   size?: DashboardSize;
 }
 
-/** What a button's state is kept by: what it points at, which other buttons of it share. One of a kind that this version
- *  does not know is its own, so that it neither shows nor takes away the state of a cue it points at. */
+/** What a button is for. */
+export type ButtonPoint = Pick<DashboardButton, 'kind' | 'target' | 'control' | 'option' | 'by' | 'cues'>;
+
+/** One text for what a button is for: two buttons of one cue, or of one control, share it. Never its step: that moves the same figure. */
+export const pointKey = (b: ButtonPoint): string => (b.kind === 'control' ? [b.target, b.control ?? '', b.option ?? ''].join('\n') : b.kind === 'list' ? [b.target, b.option ?? '', ...(b.cues ?? [])].join('\n') : b.target);
+
+/** What a button's state is kept by: what it points at, which other buttons of it share. Any other kind is
+ *  its own, so that it neither shows nor takes away the state of a cue it points at. */
 export const buttonKey = (b: Pick<DashboardButton, 'id' | 'kind' | 'target'>): string => (b.kind === 'cue' || b.kind === 'folder' ? b.target : b.id);
 
 export interface DashboardGroup {
@@ -51,8 +65,13 @@ export interface DashboardGroup {
 export interface DashboardPage {
   id: string;
   name: string;
+  /** What a press of a cue or a folder does here (preview-rules.md P1). Absent: straight to air. */
+  press?: 'preview';
   groups: DashboardGroup[];
 }
+
+/** A press of a cue here goes to PREVIEW and sends nothing. So does one on a page with a value that only a newer version knows. */
+export const previewsFirst = (page: Pick<DashboardPage, 'press'>): boolean => page.press !== undefined;
 
 /** The id of a production's first page, whoever makes it: two people who fill an empty dashboard at the
  *  same moment then made one page, and the merge keeps one. Every later page has a random id. */
@@ -100,8 +119,8 @@ const text = (value: unknown): string =>
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v) ?? '';
 const same = (a: unknown, b: unknown): boolean => a === b || text(a) === text(b);
 
-/** What a button points at is one choice of two members. */
-const TOGETHER: Record<string, string> = { kind: 'target', target: 'kind' };
+/** What a button points at is one choice, in several members. */
+const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by', 'cues'];
 
 /**
  * Merge our pages onto the saved ones, from the version both started from. `lost`: something we changed
@@ -112,7 +131,7 @@ export function mergeDashboardPages(base: unknown, ours: unknown, theirs: unknow
   if (!b || !o || !t) return null;
   // Before anything of ours is put back: that is no order we gave.
   const ourOrder = o.map(idsByParent);
-  let lost = dropPagesBothMade(b, o, t) && !same(ours, theirs);
+  let lost = dropPagesBothMade(b, o, t);
 
   // WHAT STAYS, from the buttons up: a page or group stays while anything that stays is in it.
   const kept: Levels = [new Map(), new Map(), new Map()];
@@ -157,16 +176,24 @@ export function mergeDashboardPages(base: unknown, ours: unknown, theirs: unknow
   return { pages, lost };
 }
 
-/** A page both sides made since `base` is theirs, whole: what we put on ours goes with it. True where
- *  there was one. */
+/** A page both sides made since `base` is theirs, with the buttons of ours that it has none for, in our groups: two
+ *  *Fills* give one set, and two people's first new buttons both stay. True where one of ours went. */
 function dropPagesBothMade(b: Levels, o: Levels, t: Levels): boolean {
-  let found = false;
+  let dropped = false;
   const inside = (level: Level, parents: readonly string[]) => [...level].filter(([, part]) => parents.includes(part.parent)).map(([id]) => id);
   for (const id of o[0].keys()) {
     if (b[0].has(id) || !t[0].has(id)) continue;
-    found = true;
+    const point = (part: Part) => `${String(part.members.kind)} ${pointKey(part.members as unknown as ButtonPoint)}`;
+    const theirs = new Set(inside(t[2], inside(t[1], [id])).map((x) => point(t[2].get(x)!)));
     const groups = inside(o[1], [id]);
-    const held = [[id], groups, inside(o[2], groups)];
+    const buttons = inside(o[2], groups);
+    const adds = new Set(buttons.filter((x) => !b[2].has(x) && !t[2].has(x) && !theirs.has(point(o[2].get(x)!))));
+    const stays = new Set([...adds].map((x) => o[2].get(x)!.parent));
+    // Anything else of ours goes with our page: its name, a group's or a button's own, one of theirs that we have not.
+    const differs = (depth: number, ids: readonly string[]) => ids.some((x) => t[depth].has(x) && !same(o[depth].get(x), t[depth].get(x)));
+    dropped ||= differs(0, [id]) || differs(1, groups) || differs(2, buttons) || buttons.some((x) => !adds.has(x) && !t[2].has(x))
+      || inside(t[2], groups).some((x) => !o[2].has(x));
+    const held = [[id], groups.filter((x) => !stays.has(x)), buttons.filter((x) => !adds.has(x))];
     held.forEach((ids, depth) => {
       for (const x of ids) {
         const saved = t[depth].get(x);
@@ -176,7 +203,7 @@ function dropPagesBothMade(b: Levels, o: Levels, t: Levels): boolean {
       }
     });
   }
-  return found;
+  return dropped;
 }
 
 /** One page, group or button that both sides still have. */
@@ -185,7 +212,7 @@ function mergePart(was: Part | undefined, ours: Part, theirs: Part, gone: (paren
   const members = { ...theirs.members };
   const differs = (key: string, a: Part, c: Part | undefined) => !same(a.members[key], c?.members[key]);
   for (const key of new Set([...Object.keys(was?.members ?? {}), ...Object.keys(ours.members), ...Object.keys(theirs.members)])) {
-    const keys = key in TOGETHER ? [key, TOGETHER[key]] : [key];
+    const keys = TOGETHER.includes(key) ? TOGETHER : [key];
     if (!keys.some((k) => differs(k, ours, was)) || !keys.some((k) => differs(k, ours, theirs))) continue;
     if (keys.some((k) => differs(k, theirs, was))) lost = true;
     else if (ours.members[key] === undefined) delete members[key];

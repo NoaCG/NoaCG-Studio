@@ -5,7 +5,7 @@ import type { ArrangedControls } from '../../control/controlModel';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { TakeOut } from '../../control/takesOut';
 import { said } from '../../control/practiceWords';
-import { IconPin } from '../icons';
+import { IconGrid, IconPin } from '../icons';
 import ActionArranger from './ActionArranger';
 import OgrafSteps from './OgrafSteps';
 import { holdPlaceOf } from './strayPress';
@@ -170,7 +170,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {plays.map((p) => p.elsewhere ? (
             <span key={p.cueId} className="phone-elsewhere">{p.name && `${p.name}: `}{p.elsewhere}</span>
           ) : (
-            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.compact?.startOff} title={p.refused ? said(p.refused) : p.name ?? undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.compact?.startOff} title={p.refused ? said(p.refused) : p.name ?? undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-takes={p.cueId} data-sends-first>
               Play{p.name && <span> {p.name}</span>}
             </button>
           ))}
@@ -190,6 +190,11 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {operated && a.resetTo && (
             <button type="button" className="quiet pd-card-reset" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
               ⟲ Reset
+            </button>
+          )}
+          {block.onBoard && (
+            <button type="button" className="pd-pin-toggle pd-card-board" disabled={pin.disabled} title="Put on the dashboard" aria-label="Put on the dashboard" onClick={(e) => { holdPlaceOf(e.currentTarget, e.timeStamp); block.onBoard!(); }} data-testid="live-to-dashboard">
+              <IconGrid size={13} />
             </button>
           )}
           <button

@@ -186,7 +186,7 @@ export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
       </div>
 
       {onSendTest && <div className="pd-osc-tests">
-        <button type="button" data-testid="midi-send-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
+        <button type="button" data-testid="midi-send-test" data-takes={cue.id} disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
           Send test
         </button>
       </div>}

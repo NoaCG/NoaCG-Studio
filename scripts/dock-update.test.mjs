@@ -200,3 +200,14 @@ test('with nothing to offer it says why, and a goal is no changed text', () => {
   assert.equal(noOfferWords([cue('a', {}, { place: true })]), 'No changed text to send');
   assert.equal(noOfferWords([cue('a', { score: '0' }), cue('b', { f1: 'An' })]), 'A changed text waits');
 });
+
+test('a name of another row, with its figures waiting too, is not offered', () => {
+  const { read, after } = dock();
+  const a = [cue('a', { f1: 'South', score: '90' }, { row: true })];
+  read(a);
+  after(DOCK_UPDATE_SETTLED_MS + DOCK_UPDATE_NEW_MS);
+  read(a);
+  after(DOCK_UPDATE_NEW_MS);
+  const { says, can, texts } = read(a);
+  assert.deepEqual([says, can, texts], ['Another row is chosen. Use Update all on the dashboard.', false, {}]);
+});

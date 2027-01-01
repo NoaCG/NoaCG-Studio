@@ -34,6 +34,8 @@ import { contentHash } from '../model/contentHash.ts';
 import { changedNote, liveSelection } from './liveControls.ts';
 import { folderRevision, practiceRevision, practiceState, practiseAllOut, practiseCue, practiseFolder, type PracticeDoor } from './agentPractice.ts';
 import { practiceWords } from './practiceWords.ts';
+import { asksFirst } from '../model/askFirst.ts';
+import { AGENT_ASKS } from './askFirst.ts';
 import { sampleAired } from './sampleName.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
 
@@ -61,6 +63,8 @@ export interface AgentPage {
   offer: PanelOffer;
   /** Graphics the page's own All out leaves up (the production's OBS scenes). */
   allOutKeeps: ReadonlySet<string>;
+  /** End the user's own hold and the questions that wait for a yes: no Take goes on after an All out. */
+  endAsks: () => void;
   /** Changes when somebody else moves the graphic (graphicVerbs.ts `movedBy`). */
   movedBy: (graphic: string) => string;
   verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next' | 'under' | 'outAll' | 'allOutPressed'>;
@@ -328,6 +332,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       return said(done.outcome, worded(done.note));
     }
     if (press.verb === 'all-out') {
+      page.endAsks();
       const made = page.verbs.allOutPressed();
       const up = page.air?.allOut() ?? Object.keys(page.liveCue).filter((g) => page.liveCue[g] && !page.allOutKeeps.has(g));
       const ending = page.air?.endFolders?.(up) ?? null;
@@ -371,6 +376,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
     const cue = page.cues.find((c) => c.id === press.target);
     if (!cue) return said('refused', 'That cue is no longer in the rundown.');
     label = cue.label;
+    if ((press.verb === 'take' || press.verb === 'retake') && asksFirst(cue)) return said('refused', AGENT_ASKS);
     if (page.practice && !isGraphicCue(cue)) {
       if (press.verb !== 'out' && page.typing(cue.id)) return said('refused', 'Somebody is typing in this cue.');
       const done = await practiseCue(page.practice, press, cue, revisionIn(page)(cue));

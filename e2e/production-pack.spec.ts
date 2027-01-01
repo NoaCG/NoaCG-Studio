@@ -573,3 +573,39 @@ test('the replay source stays registered while only the candidate collection rea
   expect(Object.values(after.bindings).flatMap((f) => Object.keys(f))).toEqual([]);
   expect(after.sources).toEqual(['election']);
 });
+
+test('the Basics countdown keeps its box still while it counts, and gives the room back when its words or place change', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/app#/home');
+  const html = await page.evaluate(async () => {
+    const { parsePack } = await __noacgImport('/src/packs/graphicsPack.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { pack } = parsePack(await (await fetch('/packs/basics/countdown.noacgpack.json')).text());
+    return composeDocument(pack!.graphics[0].template) as string;
+  });
+  const width = () => page.locator('.countdown-low').evaluate((el) => Math.round((el as HTMLElement).offsetWidth));
+  const update = (data: Record<string, string>) => page.evaluate((d) => (window as unknown as { update: (d: string) => void }).update(JSON.stringify(d)), data);
+  const take = async (data: Record<string, string>) => {
+    await page.setContent(html);
+    await update(data);
+    await page.evaluate(() => (window as unknown as { play: () => void }).play());
+    await page.clock.runFor(1500);
+  };
+  await take({ f1: '5', f3: '', f4: 'Top right' });
+  const corner = await width();
+  await take({ f1: '10', f3: '', f4: 'Top right' });
+  const ten = await width();
+  await page.clock.runFor(5000);
+  await expect(page.locator('.countdown-clock')).toHaveText(/^9:/);
+  expect(await width(), '10:00 to 9:59 moves nothing').toBe(ten);
+  await take({ f1: '5', f3: '', f4: 'Middle' });
+  expect(await width()).toBeGreaterThan(corner * 2);
+  await update({ f4: 'Top right' });
+  expect(await width(), 'from the middle to the corner').toBe(corner);
+  await take({ f1: '1', f3: 'Now we are on air, welcome everybody', f4: 'Top right' });
+  await page.clock.runFor(61_000);
+  expect(await width(), 'the words at zero').toBeGreaterThan(corner * 2);
+  await page.evaluate(() => (window as unknown as { addClockMinute: () => void }).addClockMinute());
+  await page.clock.runFor(1100);
+  expect(await width(), 'a minute more after zero').toBe(corner);
+});

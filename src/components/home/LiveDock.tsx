@@ -460,8 +460,8 @@ export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefine
   const pressReady = (sceneId: string, view: ReadyView) => {
     const step = readyPress(arm, sceneId, view.key, view.steps, view.confirm);
     if (step === 'none' || !onReady) return;
-    // A double click is no answer to a confirm that names our sample name.
-    if (step === 'send' && view.samples && performance.now() - armedAt.current < SAMPLE_ANSWER_MS) return;
+    // A double click is no answer to a confirm that names our sample name, or a cue that asks first.
+    if (step === 'send' && (view.samples || view.asks) && performance.now() - armedAt.current < SAMPLE_ANSWER_MS) return;
     if (step === 'arm') {
       armedAt.current = performance.now();
       setArm({ scene: sceneId, key: view.key });
@@ -606,6 +606,7 @@ export function ReadyLine({ view, armed, sending, off = false, onPress }: { view
       <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending || off} data-testid="dock-ready-press">
         {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
       </button>
+      {armed && view.asks && <span className="status-warn" data-testid="dock-ready-asks">Takes {view.asks.join(', ')}</span>}
       {armed && view.samples && (
         <span className="status-warn" data-testid="dock-ready-sample">{sampleMark(view.samples[0].name)}</span>
       )}
@@ -711,7 +712,7 @@ export function DockCue({ cue, home, onAir, takeRefusal, row, onPress, selected 
       <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state">
         {state ? STATE_WORDS[state] : onAir ? 'On' : ''}
       </span>
-      <button type="button" className="primary" onClick={() => onPress(cue.id, 'take')} disabled={row.action !== 'take' || !!takeRefusal} title={takeRefusal ?? undefined} data-testid="dock-take" data-sends-first>
+      <button type="button" className="primary" onClick={() => onPress(cue.id, 'take')} disabled={row.action !== 'take' || !!takeRefusal} title={takeRefusal ?? undefined} data-takes={cue.id} data-testid="dock-take" data-sends-first>
         Take
       </button>
       <button type="button" onClick={() => onPress(cue.id, 'out')} disabled={row.action !== 'out'} data-testid="dock-out">

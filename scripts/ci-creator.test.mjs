@@ -144,6 +144,6 @@ test('the two Windows parts together run every step of the test', () => {
   };
   const nowhere = steps.filter((step) => !parts.some((part) => runs(step, part)));
   assert.deepEqual(nowhere.map((step) => step.split('\n')[0]), ['name: The check without noacg.studio finds the same'], 'Linux alone has it, as before');
-  for (const step of ['run: npm test', 'many-jobs.mjs']) assert.deepEqual(parts.map((part) => runs(steps.find((text) => text.includes(step)), part)), [true, false], step);
-  for (const step of ['test:programs', 'cut.mjs', 'test:stranger', 'package-windows.mjs']) assert.deepEqual(parts.map((part) => runs(steps.find((text) => text.includes(step)), part)), [false, true], step);
+  for (const step of ['run: npm test']) assert.deepEqual(parts.map((part) => runs(steps.find((text) => text.includes(step)), part)), [true, false], step);
+  for (const step of ['many-jobs.mjs', 'test:programs', 'claude-program.mjs', 'cut.mjs', 'test:stranger', 'package-windows.mjs']) assert.deepEqual(parts.map((part) => runs(steps.find((text) => text.includes(step)), part)), [false, true], step);
 });

@@ -601,6 +601,15 @@ test('a scene file saved for no network keeps the design\'s logo under a cue tha
   assert.equal(load({ values: { f1: 'images/guest.png' } }, saved('images/own.png')), 'images/guest.png');
 });
 
+test('a settled scene file loads the first cue that is not only for a press', async () => {
+  const { settledLoads } = await loadModule('src/export/showExport.ts');
+  const template = slotted({ type: 'bug', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, layers: [] });
+  const cue = (id, extra) => ({ id, sourceId: 'g', label: id, values: {}, folderId: 'sc', ...extra });
+  const first = (cues) => settledLoads({ id: 's', name: 'S', graphics: [{ id: 'g', graphicId: 'lib', name: 'Bug', template }], obsScenes: true, folders: [{ id: 'sc', name: 'Desk', obsScene: true }], cues }, []).get('g').cue.id;
+  assert.equal(first([cue('goal', { onlyPressed: true }), cue('score')]), 'score');
+  assert.equal(first([cue('goal', { onlyPressed: true })]), 'goal', 'its own words, in a file that starts off');
+});
+
 describe('the logo files the outputs hold (#4824)', () => {
   const file = (path) => ({ path, data: `data:${path}` });
   const page = (reads, hasLogo = true) => {

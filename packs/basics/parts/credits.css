@@ -1,0 +1,25 @@
+.credits { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; opacity: 0; color: var(--on-accent, var(--panel-bg)); }
+.credits-back { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--accent); }
+.credits[data-place="see-through colour"] .credits-back { background: none; }
+.credits[data-place="see-through colour"] .credits-back::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--accent); opacity: 0.88; }
+.credits-box { position: absolute; left: 160px; top: 0; width: 1600px; height: 100%; }
+#credits-track { will-change: transform; }
+.credits-page { padding-bottom: S(110); }
+.credits-row { display: flex; align-items: baseline; padding: S(9) 0; }
+.credits-row > * { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.credits-role { padding-right: S(28); text-align: right; font-size: T(34); font-weight: 500; line-height: 1.3; opacity: 0.86; }
+.credits-names { padding-left: S(28); font-size: T(48); font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
+.credits-names > span { display: block; }
+.credits-heading { width: fit-content; max-width: 100%; margin: 0 auto S(34); padding: S(15) S(40) S(11); background: var(--panel-bg); color: var(--text-color); font-size: T(46); font-weight: 700; line-height: 1.2; }
+.credits-entry { padding: S(9) 0; text-align: center; font-size: T(48); font-weight: 700; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; }
+.credits-end { padding: S(20) 0; text-align: center; }
+.credits-end.is-empty { display: none; }
+.credits-end img { display: block; max-width: S(760); height: S(200); margin: 0 auto S(48); object-fit: contain; }
+.credits-end div { font-size: T(72); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; white-space: pre-line; }
+.credits.is-bare { color: var(--bare); }
+.credits.is-bare .credits-back { background: none; }
+.credits.is-bare .credits-role { opacity: 1; }
+.credits.is-bare .credits-heading { background: none; color: inherit; padding-left: 0; padding-right: 0; }
+.credits.is-bare.is-shaded #credits-track { text-shadow: 0 0 S(2) #000, 0 0 S(4) #000, 0 0 S(4) #000, 0 0 S(8) #000, 0 0 S(16) rgba(0, 0, 0, 0.8); }
+.credits.is-bare.is-shaded .credits-box { filter: none; }
+.credits.is-bare .credits-role { font-weight: 600; }

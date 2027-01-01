@@ -1,0 +1,133 @@
+# Lists: one choice from a table, for several graphics
+
+The rules of phase 2's second part in [the plan](spec.md): an election has more districts than buttons. High risk: it decides what *Update all* puts on air.
+[The press rules](press-rules.md) and [the rules of quick buttons](quick-rules.md) stay as they are; the finger rules of Q3 hold here too.
+
+The owner's rule: a choice changes nothing on air. *Update all* changes every one of its graphics that is on air. A graphic of the list that is off air shows the choice at its next Take.
+
+## Where it lives
+
+- `src/model/dashboardPages.ts`: a fourth kind of button, `list`. `target` is a table of the show (`Show.datasets`), `cues` the cues it fills, `option` the side of a two-sided graphic, absent for others. They say one thing
+  with `kind`, so in a merge one person's whole list stands.
+- New `src/control/listButton.ts`: the rows, which is chosen, which is on air, what waits and what a press asks. Pure. Which column fills which field is `cueDataRows` (`src/control/cueData.ts`), the editor's own *Load row*.
+- `src/control/graphicVerbs.ts`: `updateTexts`, a partial update of several graphics in one send, beside the Live dock's `updateText`.
+- `src/model/shows.ts`: one write that gives several cues their values at once.
+- No new command, table, server function or saved mark: which row is chosen is read from the cues.
+
+## L1. What a list can fill
+
+- A table of the *Data* page, and each graphic cue of which a row fills at least one field: a column with the field's name, as *Load row* has it.
+- Not a cue with typed OGraf data, nor one that this version cannot read. A field that is connected to Data, that a live candidate gives, or that a running vote counts is left alone, and a cue with no other field for the table is not
+  offered. Since the list never fills such a field, what is wrong with one never stops *Update all*.
+- A cell that was never filled counts as empty: the list writes "" and compares with "". So a new row with no votes yet never shows the votes of the district before it. (*Load row* leaves such a field as it is, and stays so.)
+- Lists that come from a live source (a cue's *Live candidate*) are not in this part. Their cues are picked in the editor as today.
+
+## L2. Choosing
+
+- Choosing writes the row's values into every cue of the list at once, in one write, drawn before anything else can be pressed, as a figure counted off air is. So a Take pressed right after it airs the new row, and no Take waits.
+  Nothing is sent. No other field, name or note of a cue changes.
+- The rundown's history takes a choice as **one press over all its cues**: judged once, written once, then taken into every step it keeps. An older step that only changed those fields has nothing left to undo.
+- In the fields the list fills, **the choice replaces what is typed**: in the open editor, in a save on its way and in the text kept for a reload. The rest of the typing stays. It opens no step of the rundown's Undo.
+- The fields that a choice, or its *Undo*, writes count as edited on this page. So a figure that another page counted a moment ago, and this page still holds for its next send, ends there and is never laid over the new row's figure.
+- *Undo* at the top of the list puts back what the cues held before the last choice, in every field that still holds what the choice wrote. A cue that goes back to the row on air gets what was counted there since the
+  choice. Pressing the chosen row twice keeps the *Undo* of the first press. It is this page's own, one step. It is not the rundown's Undo, which goes on taking back edits
+  of the rundown: a choice during a show is no edit of the rundown, as a counted figure is none.
+- A cue of the list that is gone is left out. With none left the button says "Its cues were removed", and choosing does nothing.
+- Choosing the chosen row again fills the cues again, so newer figures in the table are taken in.
+- While editing is paused on this page nothing is chosen and the reason is said. A save that storage refuses later leaves the choice on this page and says "Chosen on this page, but not saved".
+- In a practice run the choice stays in the practice (Q5).
+- **Until *Update all*, what is pressed on air is about the row on air.** A cue *stages another row* when a text that the list fills differs from what its graphic was last sent. This is read from the cue, so it holds on every computer. 
+  A row chosen on this page stays another row until it is on air, whatever is typed over it, or until the cue is put back to the row on air. One difference is no other row: a name put right by hand, on a page that did not choose it.
+  The name is then no row's while the one on air is, and nothing else of the list differed when it was first seen. (On another computer, a chosen row whose name was then changed looks the same while both rows have equal figures; *Update all* asks. A graphic that shows no name cannot tell either: when a point on the old row reaches the chosen figure, the choice counts as over there, and *Update all* asks.) While a cue stages another row:
+  - a figure counted on air (plus, a goal, a late answer, *Undo* of a new game) is not written into the fields of the cue that the list fills, since they are of the next row;
+  - an action, *Back* or *Reset* sends the list's fields as they were last sent. So nothing but *Update all*, *Update* and a Take airs the choice.
+  - With no record of what the graphic was last sent, the cue counts as staging another row, and an action leaves the list's fields out.
+
+## L3. What it shows
+
+- **Chosen:** the row whose values all of the list's cues hold. If no row matches whole, the one row whose name they hold, with "Changed": the table or a cue was edited since. A row's name is its first column that fills a
+  text in every cue of the list, or else in one of them; without such a column only a whole match counts. A cue that has no field for the name is taken to be of the named row, unless it holds just what another row has. If the cues hold rows that differ, "Different rows". If they hold no row, "Nothing chosen".
+- **On air:** in the list, the row whose name (or, with no graphic that shows the name, whose values) a graphic on air was last sent. Red only where the output is live, else "Up", as on the rundown. While the page does not know what is on air no row is marked.
+- **Two rows that look the same** are both marked. Nothing is guessed.
+- The button is as wide as a figure: the table's name and the chosen row, and *Update all* with the number that waits. Both parts are always there, so nothing moves. With one cue it says *Update*.
+
+## L4. What waits, and what *Update all* sends
+
+- A cue waits when it is on air and a field that the list fills holds something else than its graphic was last sent. Only those fields count, and only they are sent. A text typed in another field goes on waiting for its own Update.
+- The press sends one update in one send, for all cues that waited when the finger went down, with the values they had then. No animation of a Take, no change of place, size or style, and no other cue.
+- **Asked first.** Where the page cannot be sure, the first press sends nothing and says what it would do, and a second press within ten seconds of just the same sends. It asks when:
+  - **only figures differ**, so the row on air is the same: another computer may have just counted, and its save is late. "On air Votes is 41, in the cue 40. Press again to send 40." It does not ask on the page that chose the row, while
+    the figure on air is still the one from the choice: the new figures of a district go in one press;
+  - the name in the cue is not in the table and was not chosen here: "<cue>: Anna is not in the table. Press again to send it instead of Anne.";
+  - a graphic of the list that shows no name holds something else than the table has for the named row, and this page did not write it: it can be another row's figure with a point more;
+  - a text and a figure differ, and the name on air and the name in the cue are not two different rows of the table: the same question. The name was corrected, or the row is gone, and the figure on air may be newer. The page that chose
+    skips it only while the figure on air is unchanged since the choice;
+  - the list's cues hold different rows: "These hold different rows. Press again to send them as they are.";
+  - the page has no record of what a graphic on air was last sent: "This page has not seen what <cue> shows. Press again to send it."
+- It takes its turn after every press, Take and Out of this page on those graphics. Then it is looked at again for each:
+  - its cue is still the one on air: it goes. If it is not, that one is left out, the others go, and the status line says "<cue> is no longer on air, so it was not updated.";
+  - the cue's values are no longer those of the press: nothing is sent at all, since the graphics could show different rows, and it says "The text changed while this waited. Press again.";
+  - a field that was the same in both rows was counted on air by a press before this one, on any graphic of the list: nothing is sent, with the same words. It would leave the new name with the old row's figure. The next press sends that figure too;
+  - its place, size or style also waits: the texts go with the look that is on air now, and the look goes on waiting.
+- Each graphic is judged by itself in the answer: one that the output did not get is named and goes on waiting.
+- **The Live dock**, which offers changed texts of a cue on air after three seconds and leaves figures out, does not offer them while the cue stages another row and a figure of the list differs too: one press would air the new name with
+  the old figures. It says "Another row is chosen. Use Update all on the dashboard."
+- Nothing waits: the part is dim and a press says "Nothing waits to be sent." Nothing of the list is on air: "None of these is on air." The page does not hear what is on air: a dash, and "Cannot see what is on air."
+- No answer, refused, failed: Q4's marks on that part. A send without an answer is never repeated by itself, and the cues go on waiting.
+
+## L5. The list itself
+
+- A press of the left part opens the list at the right, over the rundown, where *Edit cue* opens. It stays open after a choice, so that the next district is one press and *Update all* is at its top. ✕, Escape and another press of the button close it.
+- *Find* looks in every cell of a row. It is ready to type in after a mouse or key press, not after a finger, whose keyboard would cover the list. Enter chooses the first match; it sends nothing. The table's order is kept.
+- A row shows its name and what its next two columns hold. 200 rows are drawn; past them, "300 more. Type to find."
+- The list follows the table as it is edited. It closes if its button is removed or Arrange opens.
+- Typing in *Find* never reaches the show's keys: Space is a space.
+
+## L6. Two people
+
+- The choice is a cue edit: the other computer sees it when it sees any cue edit, and its button then shows the same row and what waits.
+- Both change one cue at the same moment, also one by a choice and one by a plus: the whole text of the earlier save stands, as with every cue edit. That can leave the cues with different rows; the button says so, and *Update all* asks.
+- Both press *Update all*: the same values twice. Nothing moves the second time.
+- If one updates while the other chooses, the one that updates sends what its page showed.
+
+## L7. Adding one
+
+- The add list has a third part, *Lists*: every table that fills a cue. A press adds the button with every cue the table fills, by the rundown's order. For a two-sided graphic there is one line for each side.
+- Selecting the button in *Arrange* shows its cues under *Fills*, with a tick each.
+- *Fill from the rundown* adds none: a table of teams would fill cues nobody means.
+
+## L8. Who meets it
+
+A page that is open from before this knows no `list` and shows "Reload the page to use this button" (Q8). A show on air when it deploys: nothing is sent and nothing changes until somebody adds a list and presses it.
+
+## L9. Speed
+
+A list finds its rows by an index of the table that is made once for each version of it, so a drawing costs under a millisecond, and a show without a list does none of it. With 2,500 rows and four cues a press is painted in under 100 ms, and other buttons keep their speed.
+
+## Failure cases
+
+| | Case | Test |
+|---|---|---|
+| 1 | Choosing with the graphics on air: no command leaves. *Update all*: one send with every one of them | Node, browser |
+| 2 | Another field of the cue waits; a connected field; a field of a vote or a candidate; a cue of typed data | Node: not sent, not counted |
+| 3 | A choice, then plus and a goal on the row on air, then *Update all*: the new row's own figures air | Node, on the real verbs |
+| 4 | A choice, then an action that carries a field of the list: it carries the old row's | Node |
+| 5 | Another computer's point is on air and its save is late: asked. New figures chosen here: one press. Chosen elsewhere, or before a reload: asked | Node |
+| 6 | A choice, then Take at once: the new row airs, also while typing in that cue is not saved | Node, browser |
+| 7 | One graphic goes off, or gets another cue, before the turn: the others go, and it is named | Node |
+| 8 | The choice changes between down and turn; between the question and the second press | Node |
+| 9 | A graphic whose place or style waits; one that the output skips | Node |
+| 10 | The send is refused, fails, gets no answer | Node |
+| 11 | Two equal rows, two rows of one name, a new empty row, a row edited or deleted since, cues that hold different rows or none | Node |
+| 12 | A cue removed, the table removed, a column added or renamed | Node |
+| 13 | *Undo* after a choice, and after one of the cues was typed in since; the rundown's Undo of an older edit after a choice | Node, browser |
+| 14 | Two computers, published: choose on one, update on the other; both update | configured |
+| 15 | Space, Enter and Escape in *Find*; two hands | browser |
+| 16 | A table of 2,500 rows | browser, with the speed |
+| 17 | A choice over two cues with an older step of the rundown's Undo: the step survives, and undoes what it did | Node |
+| 18 | A choice while a typed save of the same field is on its way: the choice stands | Node |
+| 19 | A choice within 15 seconds of another page's plus, then Take and *Update all*: the new row's figure airs | Node |
+| 20 | A name corrected in the table, chosen again, then plus, then *Update all*: asked | Node |
+| 21 | *Back* and *Reset* after a choice: the old row stays on air | Node |
+| 22 | The Live dock after a choice | Node |
+| 23 | No record of what a graphic was last sent: an action leaves the fields out | Node |

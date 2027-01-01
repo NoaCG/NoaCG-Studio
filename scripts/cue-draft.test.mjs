@@ -1708,3 +1708,31 @@ test('#2933: a practice page compares and records the texts the store holds, not
   assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(RECOVERED)), { ...fieldsOf(RECOVERED), label: 'Typed' });
   stop();
 });
+
+test('what is typed is stored only once the save before is answered, which a flush alone does not say', async () => {
+  const h = harness();
+  type(h, OPENER, 'f0', 'Bo');
+  void h.draft.flush();
+  assert.equal(await h.draft.flush(), true, 'nothing left to hand over');
+  let stored = false;
+  void h.draft.stored('c1').then(() => { stored = true; });
+  await h.draft.stored('c2');
+  await settle();
+  assert.equal(stored, false);
+  h.records.set('c1', { ...OPENER, values: { ...OPENER.values, f0: 'Bo' } });
+  h.writes[0].answer(true);
+  await settle();
+  assert.equal(stored, true);
+});
+
+test('a row chosen on the dashboard goes over what is typed in its fields, and the rest of the typing stays', () => {
+  const h = harness();
+  h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: 'Typed', f1: '7' } });
+  for (const run of h.listeners.hide) run(true);
+  const from = h.records.get('c1'), to = { ...from, values: { ...from.values, f1: '90' } };
+  h.records.set('c1', to);
+  h.draft.pressed({ cueId: 'c1', values: { f1: '90' }, was: { f1: 'Host' }, over: true }, from, to);
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Typed', f1: '90' });
+  assert.deepEqual(h.owed.fields.values, { f0: 'Typed', f1: '90' }, 'also over a reload');
+});

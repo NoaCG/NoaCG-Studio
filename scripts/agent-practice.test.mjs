@@ -274,3 +274,28 @@ test('Q19: a page that never shows the values is not pressed, and one drawn late
   } });
   assert.equal((await late.press('take', 'c1', { values: { f0: 'Nalle' } })).outcome, 'ran');
 });
+
+test('a cue outside the folder\'s order: up, it does not stop the folder\'s take, and out reaches it; with only such cues there is no take', async () => {
+  const goal = { ...board, id: 'c9', onlyPressed: true };
+  const { press, on, calls, page } = rig({ folders: [{ ...byOne, mode: 'together' }], membersOf: () => [clip, goal], stepOf: () => null });
+  on.add('c9');
+  assert.equal((await press('take', 'f1')).outcome, 'ran');
+  assert.equal((await press('out', 'f1')).outcome, 'ran');
+  assert.deepEqual(calls.map(([name]) => name), ['takeFolder', 'outFolder']);
+  page.practice.membersOf = () => [goal];
+  const alone = await press('take', 'f1');
+  assert.deepEqual([alone.outcome, alone.note], ['refused', 'Its cues go up only when they are pressed.'], 'in a practice nothing goes on air');
+});
+
+test('a cue that asks first is a person\'s to take: the agent is refused, on the cue and on a folder with it, and its out goes', async () => {
+  const locked = { ...clip, askFirst: true };
+  const { press, on, calls, page } = rig({ folders: [{ ...byOne, mode: 'together' }], membersOf: () => [locked], stepOf: () => null });
+  page.cues = page.cues.map((c) => (c.id === clip.id ? locked : c));
+  for (const [verb, id] of [['take', clip.id], ['retake', clip.id], ['take', 'f1']]) {
+    const done = await press(verb, id);
+    assert.deepEqual([done.outcome, done.note], ['refused', 'A person takes this cue.'], `${verb} ${id}`);
+  }
+  assert.equal(calls.length, 0);
+  on.add(clip.id);
+  assert.equal((await press('out', clip.id)).outcome, 'ran');
+});
