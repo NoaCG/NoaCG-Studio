@@ -19,12 +19,12 @@ import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue, writeRundown } from './show.mjs';
+import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
 import { changedIn, colorOf, facesOf, isTypeface, nameOf, putBack, rowName, setFace, sharing, tune, tuned, usesOf } from './tune.mjs';
-import { aboutLayers, asOriginal, handedOn, markedAnew } from './layers.mjs';
+import { aboutLayers, asOriginal, handedOn, markedAs } from './layers.mjs';
 import { namesFor } from './backup.mjs';
 import { freeName } from './starts.mjs';
 import { nameFor, titlesApart, versionsOf } from './versions.mjs';
@@ -1767,18 +1767,16 @@ export class Workbench {
       const own = this.graphics.filter(({ elsewhere }) => !elsewhere);
       const [name] = namesFor([title], this.graphics.map((one) => one.title), rundown);
       const about = await aboutLayers(own.map((one) => path.join(project.folder, one.name)), own.map((one) => one.name), own.map((one) => one.title));
-      const { mark, change } = asOriginal(about, own.findIndex((one) => one.name === graphic), name, rundown);
+      const { mark, stays } = asOriginal(about, own.findIndex((one) => one.name === graphic), rundown);
       made = await freeName(project.folder, name, Object.keys(project.elsewhere ?? {}));
       const to = path.join(project.folder, made);
       try {
         await fs.cp(from, to, { recursive: true, verbatimSymlinks: true, filter: (file) => path.basename(file).toLowerCase() !== '.git' });
         const entry = this.#entry(graphic);
         await setName(to, entry, name);
-        if (mark) await writeWhole(path.join(to, entry), markedAnew(await fs.readFile(path.join(to, entry), 'utf8'), made, mark.layer));
+        await writeWhole(path.join(to, entry), markedAs(await fs.readFile(path.join(to, entry), 'utf8'), made, mark));
       } catch (error) { await fs.rm(to, { recursive: true, force: true, maxRetries: 5 }); throw error; }
-      await follow(project.folder, (now) => duplicated(now, title, name));
-      // One that cannot be read stays as it is.
-      if (change && rundown !== undefined) await writeRundown(project.folder, change(await readRundown(project.folder)));
+      await follow(project.folder, (now) => duplicated(now, title, name, stays));
       if (project.ours?.includes(graphic)) await this.remember({ ours: [...project.ours, made] });
       this.keepTyped(project.id, made, this.#typed.get(project.id)?.[graphic] ?? {});
       return [made];

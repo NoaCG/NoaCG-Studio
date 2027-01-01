@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BASICS } from '../src/basics.mjs';
-import { asOriginal, handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markIn, partsNow, staying, stayingNow } from '../src/layers.mjs';
+import { asOriginal, handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markedAs, markIn, partsNow, staying, stayingNow } from '../src/layers.mjs';
 import { KITS, readBasics, readSet, write } from '../src/starts.mjs';
 
 const of = (set, layer) => ({ set, layer });
@@ -197,17 +197,26 @@ test('no take of a show lands unseen under an older full picture', () => {
   assert.deepEqual(under(layersFrom(titles.map((title) => one(title)), { cues: [], stays: { Score: true } })), []);
 });
 
-test('a copy does on air what its original does', () => {
-  const show = [one('Name', -20), one('Title', -20), one('Corner', 30), one('List', 18), one('Own', 0), one('Wipe', 0)];
-  const copy = (title, rundown = null) => {
-    const { mark, change } = asOriginal(show, show.findIndex((each) => each.title === title), 'Copy', rundown);
-    const now = change ? change(rundown) : rundown;
-    const all = [...show, { title: 'Copy', mark, transition: title === 'Wipe' }];
-    return [partsNow(all, now).at(-1), partsNow(show, rundown)[show.findIndex((each) => each.title === title)], partsNow(all, now).slice(0, -1), partsNow(show, rundown)];
-  };
-  for (const rundown of [null, { cues: [], stays: { Own: true } }, { cues: [], stays: { Name: true, Corner: false } }]) for (const { title } of show) {
-    const [is, was, others, before] = copy(title, rundown);
-    assert.equal(is, was, title);
-    assert.deepEqual(others, before, `${title}: the others stay as they were`);
+test('a copy does on air what its original does, and the others stay as they are among themselves', () => {
+  const shows = [
+    [one('Name', -20), one('Title', -20), one('Corner', 30), one('List', 18), one('Own', 0), one('Wipe', 0)],
+    // Two sets with the same numbers, which keep apart.
+    [one('Name', -20), one('List', 18), one('Guest', -20, 'talk'), one('Topic', -20, 'talk'), one('Under', 17, 'talk')],
+  ];
+  for (const show of shows) for (const rundown of [null, { cues: [], stays: {} }, { cues: [], stays: { Own: true } }, { cues: [], stays: { Name: true, Corner: false, List: 'behind' } }]) for (const [at, { title, transition }] of show.entries()) {
+    const { mark, stays } = asOriginal(show, at, rundown);
+    const all = [...show, { title: 'Copy', mark, transition }];
+    const now = stays === undefined ? rundown : { ...rundown, stays: { ...rundown.stays, Copy: stays } };
+    assert.deepEqual(partsNow(all, now), [...partsNow(show, rundown), partsNow(show, rundown)[at]], title);
+    const [before, after] = [layersFrom(show, rundown), layersFrom(all, now)];
+    for (const [i, a] of show.entries()) for (const [j, b] of show.entries()) assert.equal(Math.sign(after[i] - after[j]), Math.sign(before[i] - before[j]), `a copy of ${title}: ${a.title} and ${b.title}`);
+    // Two replace each other only when both take turns.
+    assert.equal(after[at] === after.at(-1), before.some((layer, i) => i !== at && layer === before[at]) || (stays ?? partsNow(show, rundown)[at]) === false, `${title} and its copy`);
   }
+});
+
+test('the page of a copy gets the mark of its own, or none', () => {
+  const page = marked('<html><head><title>A</title></head></html>', of('basics', 18), 'list');
+  assert.deepEqual(markIn(markedAs(page, 'list-2', of('basics', 17)), 'list-2'), of('basics', 17));
+  assert.equal(markedAs(page, 'list-2', null), '<html><head><title>A</title></head></html>');
 });

@@ -89,11 +89,12 @@ export function renamed(rundown, from, to) {
 }
 
 /** The rundown after a graphic was duplicated. The copy gets one cue, with what the first one of the original says, right
- *  after the original's and in the same folder, and it follows the same live values. */
-export function duplicated(rundown, from, to) {
+ *  after the original's and in the same folder, and it follows the same live values.
+ *  @param {true | false | 'behind'} [stays] what `stays` says of the copy */
+export function duplicated(rundown, from, to, stays) {
   const at = rundown.cues.findLastIndex((cue) => titleOf(cue) === text(from));
   const bound = Object.entries(rundown.bindings ?? {}).find(([title]) => text(title) === text(from))?.[1];
-  const next = { ...rundown, ...(bound && { bindings: { ...rundown.bindings, [to]: bound } }) };
+  const next = { ...rundown, ...(bound && { bindings: { ...rundown.bindings, [to]: bound } }), ...(stays !== undefined && { stays: { ...rundown.stays, [to]: stays } }) };
   if (at < 0) return next;
   const last = labelOf(rundown.cues[at]);
   const first = rundown.cues.find((cue) => titleOf(cue) === text(from));

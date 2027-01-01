@@ -31,6 +31,9 @@ export const isMarked = (html) => MARK.test(String(html));
  *  @param {number} layer of the file. A copy that somebody made in another folder has a mark that counts for nothing, and another layer */
 export const markedAnew = (html, folder, layer) => html.replace(MARK, (all, set, _of, number, shared = '') => (Number(number) === layer ? `<meta name="${NAME}" content="${set} ${folder} ${number}${shared}" />` : all));
 
+/** The page of a copy in another folder, with the mark that it gets, or with none. */
+export const markedAs = (html, folder, mark) => { const plain = html.replace(new RegExp(`\\n? *${MARK.source}`), ''); return mark ? marked(plain, mark, folder) : plain; };
+
 /** What the mark of a page says, or null for a graphic that no set gave a number.
  *  @param {string} folder where the page is. A version counts as what it is a version of */
 export function markIn(html, folder) {
@@ -223,15 +226,20 @@ export async function handedOn(folder, name) {
   };
 }
 
-/** A graphic was duplicated: on air the copy behaves as the original does now. Where the set lets the original give way, the
- *  copy takes its number in the set. Otherwise it gets a layer of its own, and the running order says what it does.
+/** A graphic was duplicated: on air the copy behaves as the original does, and the others stay as they are among themselves.
+ *  What the running order says of the original it says of the copy too. One that a set gave a number gets the same when that is
+ *  for taking turns, and otherwise the next free one on its side, because two on one number would replace each other.
  *  @param {object[]} graphics of `aboutLayers`, all that were there before, with the original at `at`
- *  @param {string} title of the copy
- *  @returns {{ mark: object | null, change: ((rundown: object | null) => object) | null }} `mark` for its page */
-export function asOriginal(graphics, at, title, rundown) {
-  const { mark, transition } = graphics[at];
-  const part = partsNow(graphics, rundown)[at];
-  if (mark && part === false && !Object.hasOwn(staysIn(rundown) ?? {}, graphics[at].title)) return { mark, change: null };
-  const change = !transition && (staysIn(rundown) || part !== true) ? (now) => stayingNow(now, graphics, title, part) : null;
-  return { mark: null, change };
+ *  @param {object | null} rundown
+ *  @returns {{ mark: object | null, stays: true | false | 'behind' | undefined }} `mark` for its page, and the word for the running order */
+export function asOriginal(graphics, at, rundown) {
+  const { title, mark, transition } = graphics[at];
+  const stays = staysIn(rundown);
+  if (stays && Object.hasOwn(stays, title)) return { mark: null, stays: stays[title] };
+  if (!mark || transition || mark.shared) return { mark, stays: undefined };
+  const step = partsNow(graphics, rundown)[at] === 'behind' ? -1 : 1;
+  const used = new Set(graphics.flatMap((one) => one.mark?.layer ?? []));
+  let layer = mark.layer + step;
+  while (used.has(layer)) layer += step;
+  return { mark: layer >= 1 && layer <= MOST ? { set: mark.set, layer } : null, stays: undefined };
 }
