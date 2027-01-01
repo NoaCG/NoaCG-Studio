@@ -381,6 +381,9 @@ function pseudoBacking(
   return quadCoversRect(paintedQuad(box, m, origin), textRect) ? { z, paint } : null;
 }
 
+/** Paint fainter than this does not change the colour under it enough to matter. */
+const FAINTEST = 0.05;
+
 /** What an SVG keeps for use elsewhere and never paints where it stands. */
 const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
 
@@ -388,9 +391,9 @@ const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
  * THE DRAWN SHAPE BEHIND AN SVG TEXT, or null (#5424). In a drawing the bar is a sibling of the
  * text, painted before it, so no ancestor holds it. It is the last shape before the text in the
  * document whose fill lies behind all of it. A shape with a clip or a mask of its own is no panel,
- * because how much of it shows is not known here, and neither is a picture or a `use`, which can be
- * see-through anywhere. With one of those, or a shape behind a part of the text, painted over the
- * panel, the panel counts and its colour does not.
+ * because how much of it shows is not known here, and neither is a picture, a pattern or a `use`,
+ * which can be see-through anywhere. With one of those, a faint shape, a line or a shape behind a part
+ * of the text painted over the panel, the panel counts and its colour does not.
  *
  * Opacity counts up to what the shape and the text have in common: a group that fades both in says
  * nothing about one against the other, as it does not for a panel that holds its text.
@@ -412,43 +415,52 @@ function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing
       points.push(toScreen ? p.matrixTransform(toScreen) : p);
     }
   }
-  const shapes = Array.from(root.querySelectorAll<SVGGraphicsElement>('rect, path, circle, ellipse, polygon, image, use'));
-  // A later shape behind a part of the text only: what lies behind the rest is then not behind all of it.
+  const shapes = Array.from(root.querySelectorAll<SVGGraphicsElement>('rect, path, circle, ellipse, polygon, polyline, line, image, use'));
+  // Something later behind the text that is no panel itself: the colour there is not the panel's alone.
   let patched = false;
+  let seeThrough: Backing | null = null;
   for (const shape of shapes.reverse()) {
     if (!(shape.compareDocumentPosition(text) & 4) || shape.closest(UNPAINTED)) continue; // 4: the text follows
     const cs = win.getComputedStyle(shape);
-    const filled = 'isPointInFill' in shape ? (shape as SVGGeometryElement) : null; // null: a picture or a `use`
-    if ((filled && cs.fill === 'none') || cs.visibility === 'hidden') continue;
-    let alpha = filled ? parseFloat(cs.fillOpacity) : 1;
+    const drawn = 'isPointInFill' in shape ? (shape as SVGGeometryElement) : null; // null: a picture or a `use`
+    if (cs.visibility === 'hidden') continue;
+    let opacity = 1;
     let shown = true;
     let whole = true;
     for (let n: Element | null = shape; n && !n.contains(text); n = n.parentElement) {
       const s = win.getComputedStyle(n);
-      alpha *= parseFloat(s.opacity);
+      opacity *= parseFloat(s.opacity);
       if (s.display === 'none') shown = false;
       if (s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
     }
-    const fill = filled && parseColor(cs.fill);
-    if ((fill ? fill.a : 1) * alpha < 0.5) continue;
     const matrix = shown ? shape.getScreenCTM() : null;
     if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;
     const local = matrix.inverse();
-    const area = shape.getBBox();
-    const covered = points.map((p) => p.matrixTransform(local)).filter((p) => (filled
-      ? filled.isPointInFill(p)
-      : p.x >= area.x && p.x <= area.x + area.width && p.y >= area.y && p.y <= area.y + area.height)).length;
-    if (!filled || !whole || covered < points.length) {
-      patched ||= covered > 0;
+    const here = points.map((p) => p.matrixTransform(local));
+    if (!drawn) {
+      const area = shape.getBBox();
+      const touches = (p: DOMPoint) => p.x >= area.x && p.x <= area.x + area.width && p.y >= area.y && p.y <= area.y + area.height;
+      patched ||= opacity >= FAINTEST && here.some(touches);
       continue;
     }
-    if (fill) return { color: patched ? null : fill, shields: true };
-    // A gradient hides the footage as a scrim does; a pattern can be anything.
-    if (!cs.fill.startsWith('url(')) return { color: null, shields: true }; // a colour of another space
+    const fill = parseColor(cs.fill);
+    const alpha = cs.fill === 'none' ? 0 : (fill ? fill.a : 1) * parseFloat(cs.fillOpacity) * opacity;
+    const covered = alpha >= FAINTEST ? here.filter((p) => drawn.isPointInFill(p)).length : 0;
     const id = /url\(["']?[^"')]*#([^"')]+)/.exec(cs.fill)?.[1];
-    return { color: null, shields: /gradient$/i.test((id && root.ownerDocument.getElementById(id)?.tagName) || '') };
+    // A gradient hides the footage as a scrim does; a pattern can be anything.
+    const solid = !cs.fill.startsWith('url(') || /gradient$/i.test((id && root.ownerDocument.getElementById(id)?.tagName) || '');
+    const line = parseColor(cs.stroke);
+    const lined = cs.stroke !== 'none' && (line ? line.a : 1) * parseFloat(cs.strokeOpacity) * opacity >= FAINTEST;
+    patched ||= lined && here.some((p) => drawn.isPointInStroke(p));
+    // No `fill` here is a gradient, or a colour of another space.
+    const full = whole && solid && alpha >= 0.5 && covered === points.length;
+    if (full && (seeThrough || alpha >= 0.95)) return { color: patched || seeThrough ? null : fill, shields: true };
+    // A see-through panel over bare picture is measured as if it were solid, like one in HTML. Over
+    // something else that is drawn, its colour is a mix.
+    if (full) seeThrough = { color: patched ? null : fill, shields: true };
+    else patched ||= covered > 0;
   }
-  return null;
+  return seeThrough && patched ? { ...seeThrough, color: null } : seeThrough;
 }
 
 /** The colour a text is painted in: an SVG's is its fill. Null when it is no single colour. */
