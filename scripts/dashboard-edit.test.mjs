@@ -9,7 +9,7 @@ import './lib/tsResolve.mjs';
 
 const E = await import('../src/model/dashboardEdit.ts');
 const { landAmong, landButton } = await import('../src/model/dashboardDrag.ts');
-const { FIRST_PAGE_ID, mergeDashboardPages, previewsFirst } = await import('../src/model/dashboardPages.ts');
+const { FIRST_PAGE_ID, mergeDashboardPages, previewsFirst, toPreview } = await import('../src/model/dashboardPages.ts');
 
 const pages = (...lines) => lines.map((line) => {
   const [id, rest] = line.split(':');
@@ -285,17 +285,38 @@ test('preview-rules.md P1: a new page does with a press what the page beside it 
   assert.ok(!('press' in mergeDashboardPages(first, BASE, first).pages[0]), 'and back');
 });
 
-test('preview-rules.md P6: turning Preview first on gives a page a Take and an Out once, and one Undo takes both back', () => {
-  const on = E.setPress('p1', true, ids())(BASE);
+test('preview-rules.md P6: the page\'s choice changes the buttons that follow it, adds nothing, and one Undo takes it back', () => {
+  const own = E.patchButton('a', { press: 'air' })(BASE);
+  const on = E.setPress('p1', true)(own);
   assert.equal(on[0].press, 'preview');
-  assert.deepEqual(on[0].groups[0].buttons.map((b) => [b.kind, b.target, b.size]), [['verb', 'take', 'L'], ['verb', 'out', undefined]]);
-  assert.deepEqual(on[0].groups.slice(1), BASE[0].groups);
-  assert.equal(E.setPress('p1', true, ids())(on), null, 'on already');
-  const off = E.setPress('p1', false, ids())(on);
-  assert.ok(!('press' in off[0]));
-  assert.deepEqual(off[0].groups, on[0].groups, 'changing back removes nothing');
-  assert.deepEqual(E.setPress('p1', true, ids())(off)[0].groups, on[0].groups, 'a Take is there');
-  const { edit, lost } = E.takeBack({ was: BASE, now: on });
-  assert.deepEqual(edit(on), BASE);
+  assert.deepEqual(on[0].groups, own[0].groups);
+  assert.deepEqual(['a', 'b'].map((id) => toPreview(on[0], find(on, id))), [false, true]);
+  assert.equal(E.setPress('p1', true)(on), null, 'on already');
+  assert.deepEqual(E.setPress('p1', false)(on), own);
+  const { edit, lost } = E.takeBack({ was: own, now: on });
+  assert.deepEqual(edit(on), own);
   assert.equal(lost(), false);
+  assert.ok(!('press' in find(E.patchButton('a', { press: undefined })(own), 'a')), 'as the page again');
+});
+
+test('preview-rules.md P1, case 18: what each pair of the page\'s and the button\'s choice does', () => {
+  const does = (page, press, kind = 'cue') => toPreview({ press: page }, { kind, press });
+  assert.deepEqual([undefined, 'air', 'preview', 'later'].map((own) => [does(undefined, own), does('preview', own)]), [[false, true], [false, false], [true, true], [true, true]]);
+  assert.ok(does(undefined, 'preview', 'folder'));
+  // A score, a clock, a list and a verb act at once, whatever is written on them.
+  for (const kind of ['control', 'list', 'verb', 'newer']) assert.ok(!does('preview', 'preview', kind));
+});
+
+test('preview-rules.md case 24: a choice made for one cue never lands on another that somebody pointed the button at', () => {
+  const set = (press) => (pages) => pages.map((p) => ({ ...p, groups: p.groups.map((g) => ({ ...g, buttons: g.buttons.map((b) => (b.id === 'a' ? { ...b, press } : b)) })) }));
+  const [chose, pointed] = [set('air')(BASE), E.pointButton('a', { kind: 'cue', target: 'cue-z' })(BASE)];
+  for (const [ours, theirs] of [[chose, pointed], [pointed, chose]]) {
+    const { pages, lost } = mergeDashboardPages(BASE, ours, theirs);
+    const { target, press } = find(pages, 'a');
+    assert.ok(target === 'cue-z' ? press === undefined : press === 'air', `${target} ${press}`);
+    assert.ok(lost);
+  }
+  assert.equal(find(E.pointButton('a', { kind: 'cue', target: 'cue-z' })(chose), 'a').press, 'air', 'one person: it stays');
+  const both = mergeDashboardPages(BASE, chose, E.patchButton('a', { color: 'blue' })(BASE));
+  assert.deepEqual([find(both.pages, 'a').press, find(both.pages, 'a').color, both.lost], ['air', 'blue', false]);
 });
