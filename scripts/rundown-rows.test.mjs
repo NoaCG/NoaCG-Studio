@@ -223,3 +223,25 @@ test('a selection at a Play-through folder is refused if any cue of it cannot pl
   assert.equal(planDrop(rec, view, { cueIds: ['V2', 'GFX'] }, { rowId: 'folder:T', band: 'middle' }).refused, 'Lower third is a graphic, and a folder that plays through plays clips and audio files only.');
   assert.equal(planDrop(rec, view, { cueIds: ['V2'] }, { rowId: 'folder:T', band: 'middle' }).refused, null);
 });
+
+test('a drop above a row lands directly after the shown row above it, over the hidden cues between them', () => {
+  const rec = record('A B C(F) D(F) G(F) H K', [folder('F'), folder('E', { empty: true })]);
+  const view = rundownView(rec);
+  const place = (what, aim, ...hidden) => planDrop(rec, view, what, aim, new Set(hidden))?.place;
+  const top = (rowId) => ({ rowId, band: 'top' });
+  const K = { cueId: 'K' };
+  // B is hidden: above the folder is after A. The line stays on the row that was aimed at.
+  assert.deepEqual(planDrop(rec, view, K, top('folder:F'), new Set(['B'])), { place: { before: 'B' }, mark: { rowId: 'folder:F', edge: 'before', inside: false }, refused: null });
+  // In the folder it goes no further than the folder's own row, and above H no further than the folder.
+  assert.deepEqual(place(K, top('G'), 'C', 'D', 'B'), { before: 'C' });
+  assert.deepEqual(place(K, top('H'), 'G'), { before: 'H' });
+  // A whole folder too, and the end of the list.
+  assert.deepEqual(place({ folderId: 'F' }, top('A'), 'B'), { before: 'A' });
+  assert.deepEqual(place({ folderId: 'F' }, top('K'), 'H'), undefined);
+  assert.deepEqual(place({ cueId: 'A' }, 'end', 'H', 'K'), { before: 'H' });
+  // Moved down by the middle of a row it lands after that row; where only hidden cues are between, nothing moves.
+  assert.deepEqual(place({ cueId: 'A' }, { rowId: 'H', band: 'middle' }, 'K'), { after: 'H' });
+  assert.equal(place({ cueId: 'A' }, top('folder:F'), 'B'), undefined);
+  // An empty folder moves among the empty ones, as ever.
+  assert.deepEqual(place({ folderId: 'E' }, top('A'), 'B'), { before: 'A' });
+});
