@@ -270,6 +270,7 @@ test('an SVG scaffold says when nobody can change a word in it', async ({ page }
       unseen: await of(`<defs>${text('Old')}</defs><g display="none">${text('Draft')}</g><path id="Words" d="M130 870h20v50h-20z" fill="#fff"/>`),
       live: await of(text('Name')),
       kept: await of(text('static:Name')),
+      choice: await of(['Live', 'Replay'].map((one) => `<g id="choice:Status/${one}" display="none">${text(`${one} words`)}</g>`).join('')),
     };
   });
   const gap = 'the SVG has no text layers';
@@ -279,6 +280,8 @@ test('an SVG scaffold says when nobody can change a word in it', async ({ page }
   expect(notes.live).not.toContain(gap);
   expect(notes.kept).toContain('Operator fields: none.');
   expect(notes.kept).not.toContain(gap);
+  expect(notes.choice).toContain('Operator fields: Status.');
+  expect(notes.choice, 'the words of a choice change with it').not.toContain(gap);
 });
 
 test('an SVG scaffold measures a board set in a bundled face in that face, as the studio does', async ({ page }) => {
