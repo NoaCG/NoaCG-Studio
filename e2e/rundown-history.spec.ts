@@ -1194,9 +1194,9 @@ test('a shortcut the team did not take yet is said to work here, as it does', as
   const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
   state.fail = true; await dialog.getByRole('textbox').press('g');
   await expect(dialog.getByTestId('shortcut-said')).toContainText('The key works here'); expect(await hotkey()).toBe('@KeyG:G');
-  state.fail = false; await dialog.getByRole('textbox').press('h');
+  state.fail = false; await dialog.getByRole('textbox').press('j');
   await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
-  await expect.poll(() => state.doc?.cues?.[1].hotkey).toBe('@KeyH:H');
+  await expect.poll(() => state.doc?.cues?.[1].hotkey).toBe('@KeyJ:J');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
