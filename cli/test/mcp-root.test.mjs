@@ -100,6 +100,7 @@ const CALLS = {
 const IMAGE_CALLS = {
   'validate background': (p) => ({ command: 'validate', path: 'pkg', screenshots: true, background: p }),
   'screenshot background': (p) => ({ command: 'screenshot', path: 'pkg', background: p }),
+  'screenshot against': (p) => ({ command: 'screenshot', path: 'pkg', against: p }),
 };
 
 test('--root refuses every way out of the folder, for every argument that takes a path', async () => {
@@ -336,7 +337,7 @@ test('only a server held to a folder offers to import an SVG', async () => {
   const properties = async (...flags) => withServer(flags, async (_call, client) => Object.keys((await client.listTools()).tools[0].inputSchema.properties));
   const free = await properties();
   const held = await properties('--root', project);
-  assert.deepEqual(held.filter((a) => !free.includes(a)), ['svg', 'artboard', 'as', 'fill']);
+  assert.deepEqual(held.filter((a) => !free.includes(a)), ['svg', 'artboard', 'as', 'fill', 'against']);
   await withServer([], async (call) => {
     assert.match(said(await call({ command: 'scaffold', svg: path.join(project, 'board.svg'), out: path.join(project, 'fresh') })), /Unrecognized key: "svg"/);
   });

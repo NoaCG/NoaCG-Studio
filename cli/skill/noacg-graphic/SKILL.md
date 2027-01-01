@@ -123,15 +123,27 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      in a picture: see below.
    - **The user gave you their own graphic as a finished picture** (PNG, JPG, PDF, a screenshot) and wants to
      use it or change its texts: its words are part of the picture, so rebuild that same graphic. (A picture
-     shown only as an example of a look is not this.) Look at it large, part by part, and build every shape
-     and text where it stands there, scaled to 1920x1080, with panels that follow longer texts. Each text
-     becomes a field that starts with the picture's words, in the nearest face of `noacg fonts`. Leave out
-     what is only behind the graphic: footage, a grey or checkered ground. Never lay live text over the
-     whole picture, or the old words show. What cannot be drawn, such as a logo or a photo, is taken from
-     it: put the picture (of a PDF, its page as a PNG) in the package and show only that piece; a photo
-     that changes is a field. Put a screenshot beside theirs at the same size, correct what differs most,
-     and repeat until both read as one graphic. Then tell them what does not match, often the typeface,
-     and what would help: the font, the logo or photos as files, or an SVG with its text kept as text.
+     shown only as an example of a look is not this.) What they drew is right: keep its proportions, type
+     sizes, colours, the length of every bar and its distance to the edges, and tell them about small type rather than enlarge it.
+     Look at it large, part by part, and build every shape and text where it stands there. Panels follow
+     longer texts, and with the picture's own words they stand as drawn. Each text becomes a field that
+     starts with those words, in the nearest face (`noacg fonts add` takes any Google font: Arimo for Arial
+     or Helvetica, Gelasio for Georgia, Tinos for Times). Leave out what is only behind the graphic:
+     footage, a grey or checkered ground.
+     **Size and place.** A picture in the shape of the screen, from 720p to 8K, is the whole frame: each
+     part keeps its place, scaled to 1920x1080. An upright one is 1080x1920. A cropped one tells neither.
+     Take what the user said; else its own size in px, half of it where that is as wide as the screen with
+     large type (a 4K design), and the place such a graphic has: a name low on the left, a score at the top,
+     a bar across the whole width. Say what you chose.
+     **What cannot be drawn**, such as a logo or a photo, is taken from it: put the picture (of a PDF, its
+     page as a PNG) in the package and show only that piece; a photo that changes is a field. Words on a
+     photo or a texture: keep that picture as the background, and in a copy fill the place of each word from
+     the pixels around it. Never lay live text over words that still show. **A PDF or Illustrator page with
+     real shapes and texts**: write those as an SVG, a named `<text>` for each text, and import it as above.
+     **Compare by measuring**: `noacg screenshot <dir> --against <picture> --out both.png` puts the two
+     together and names the places that differ most. Correct those until only letters differ. Then tell them
+     what does not match, often the typeface, and what would help: the font, the logo or photos as files, or
+     an SVG with its text kept as text.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them. A picture you
