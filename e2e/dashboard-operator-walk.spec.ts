@@ -1530,6 +1530,8 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
 
   // ── A finger on a cue, and another on Take: nothing is sent ──
   await turnout.click();
+  // The folder's Out has its line in the log a moment after its button.
+  await pause();
   const rows = await logRows.count();
   await evaluateInPage(page, () => {
     const at = (of: string, type: string, pointerId: number) => {
