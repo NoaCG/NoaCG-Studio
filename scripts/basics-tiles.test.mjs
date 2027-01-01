@@ -43,7 +43,7 @@ async function load() {
   return import(pathToFileURL(file).href);
 }
 const m = await load();
-const { BASICS, addBasicsCue, addGraphicToShow, buildPanelSpec, createShowNamed, loadShows, parsePack, resolveSavedGraphicDoc, upsertShow, validateProductionTemplate } = m;
+const { BASICS, STARTER_TILES, addBasicsCue, addStarterCues, addGraphicToShow, buildPanelSpec, createShowNamed, loadShows, parsePack, resolveSavedGraphicDoc, upsertShow, validateProductionTemplate } = m;
 
 const tile = (id) => BASICS.find((t) => t.id === id);
 const file = (id) => parsePack(readFileSync(path.join(root, `public/packs/basics/${id}.noacgpack.json`), 'utf8'));
@@ -191,4 +191,26 @@ test('no saved entries of a library graphic of the same name, on the page or in 
   assert.deepEqual(buildPanelSpec(now(), [doc], published).map((g) => g.entries), [[]]);
   edit((s) => { s.graphics[0].graphicId = 'lib'; });
   assert.equal(resolveSavedGraphicDoc(now().graphics[0], [doc])?.id, 'lib');
+});
+
+test('the starter show: the whole set in its order, on what an empty rundown has, and never on a cue', () => {
+  const starter = STARTER_TILES.map((tile) => ({ tile, template: file(tile.id).pack.graphics[0].template }));
+  assert.deepEqual(new Set(STARTER_TILES), new Set(BASICS));
+  addGraphicToShow(show.id, own('Name'), {});
+  press('score', file('score').pack.graphics[0].template);
+  edit((s) => { s.cues = []; });
+  const [mine, score] = structuredClone(now().graphics);
+  const { cueId, error } = addStarterCues(show.id, starter);
+  assert.equal(error, null);
+  assert.deepEqual(now().graphics.slice(0, 2), [mine, score]);
+  assert.equal(now().graphics.length, 1 + starter.length);
+  assert.deepEqual(now().cues.map((c) => now().graphics.find((g) => g.id === c.sourceId).basics.id), STARTER_TILES.map((t) => t.id));
+  assert.equal(now().cues[0].id, cueId);
+  assert.equal(new Set(now().graphics.map((g) => g.name)).size, 1 + starter.length);
+
+  const before = structuredClone(now());
+  const again = addStarterCues(show.id, starter);
+  assert.match(again.error, /has cues now/);
+  assert.equal(again.cueId, null);
+  assert.deepEqual(now(), before);
 });

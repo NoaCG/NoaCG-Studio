@@ -7744,7 +7744,7 @@ test('a point never goes to another cue: a Take with no answer, a deleted cue, a
 
 // ── A list of the dashboard (docs/work-specs/dashboard-pages/list-rules.md) ─────────────────────────
 
-const { stagedFields: stagedOfList } = await import('../src/control/listButton.ts');
+const { choiceBack, stagedFields: stagedOfList } = await import('../src/control/listButton.ts');
 const district = (id, name, votes) => ({ id, values: { name, votes } });
 const DISTRICTS = { id: 't', name: 'Districts', kind: 'generic', columns: [{ key: 'name', label: 'Name' }, { key: 'votes', label: 'Votes' }], rows: [district('a', 'North', '40'), district('b', 'South', '90')] };
 const NORTH = { name: 'North', votes: '40' };
@@ -7765,7 +7765,7 @@ function listRig({ holds = [NORTH, NORTH], airs = { Strap: NORTH, Board: NORTH }
   const asked = (values = SOUTH) => cues.map((c) => ({ graphic: c.graphic, cueId: c.id, label: c.label, texts: values, same: ['name', 'votes'].filter((key) => !(key in values)) }));
   const sentData = (i) => r.sends[i].batches.flat().map((item) => [item.graphic, item.msg.t, item.msg.data]);
   const on = (graphic) => { const cue = now(graphic === 'Strap' ? 'c1' : 'c2'); return sel({ selectedGraphic: graphic, selectedLayerLive: true, airCue: cue, editingCue: cue, editingIsLive: true }); };
-  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, Object.keys(values)); } };
+  const choose = (values = SOUTH) => { for (const c of cues) { r.saved[c.id] = { ...r.saved[c.id], ...values }; r.verbs.cueChosen(c.id, values); } };
   return { ...r, cues, asked, sentData, on, choose };
 }
 
@@ -7779,6 +7779,141 @@ test('Update all is one send of exactly the asked fields, on every graphic', asy
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.deepEqual(await press, { outcome: 'accepted' });
   assert.equal((await r.verbs.updateTexts([])).note, 'Nothing waits to be sent.');
+});
+
+test('a row chosen after another computer\'s count is kept by the merge with that count\'s save, and its Take airs the row (#5305)', async () => {
+  const { answerFromAir, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+  const AT = '2027-01-01T00:00:00.000Z';
+  const record = (values) => ({ id: 'show', name: 'Show', graphics: [], cues: [{ id: 'c1', sourceId: 'g1', label: 'C1', values }] });
+  const merged = (r, theirs, base = NORTH) => {
+    const stop = answerFromAir('show', r.verbs.airedFirst, r.verbs.countHeard);
+    try {
+      const { doc, lost } = mergeTeamShow(record(base), record(r.saved.c1), record(theirs), AT);
+      return [doc.cues[0].values, lost.length];
+    } finally {
+      stop();
+    }
+  };
+  const hears = (r, msg, graphic = 'Strap') => {
+    r.verbs.heard([{ graphic, msg }]);
+    const data = msg.data ?? msg.payload;
+    if (data) r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, [graphic]: { ...parts.air.aired[graphic], ...data } } } }));
+  };
+  const counts = (r, votes) => hears(r, { t: 'update', data: { votes } });
+  const counted = { ...NORTH, votes: '41' };
+
+  const r = listRig();
+  counts(r, '41');
+  r.choose();
+  assert.deepEqual(merged(r, counted), [SOUTH, 0]);
+  const off = r.verbs.outGraphic('Strap');
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await off;
+  assert.ok(!r.session.air.get().liveCue.Strap);
+  assert.deepEqual(merged(r, counted), [SOUTH, 0], 'off air by then');
+  r.saved.c1 = merged(r, counted)[0];
+  const take = r.verbs.take(r.on('Strap').editingCue);
+  await settle();
+  assert.deepEqual(r.sentData(1).find(([, t]) => t === 'update')[2], SOUTH);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await take;
+
+  const event = listRig();
+  event.page.eventMoves = () => ['votes'];
+  hears(event, { t: 'event', event: 'vote', payload: { votes: '41' } });
+  event.choose();
+  assert.deepEqual(merged(event, counted), [SOUTH, 0], 'a graphic\'s own action counts too');
+
+  const sentFirst = listRig();
+  counts(sentFirst, '41');
+  sentFirst.choose();
+  const update = sentFirst.verbs.updateTexts(sentFirst.asked());
+  await settle();
+  sentFirst.sends[0].answer.resolve({ ...noneLeft });
+  await update;
+  assert.deepEqual(merged(sentFirst, counted), [SOUTH, 0], 'sent from here before the merge');
+
+  // None of these proves that the row is the newer.
+  const older = {
+    'chosen first': (x) => { x.choose(); counts(x, '41'); },
+    'put back': (x) => { counts(x, '41'); x.choose(); counts(x, '41'); },
+    'a row\'s fields in one update': (x) => { hears(x, { t: 'update', data: { name: 'North', votes: '41' } }); x.choose(); },
+    'an Undo': (x) => { counts(x, '41'); x.saved.c1 = { ...SOUTH }; x.verbs.cueChosen('c1', SOUTH, true); },
+    'this page\'s own command': (x) => { x.sentHere = true; counts(x, '41'); x.choose(); },
+  };
+  for (const [what, steps] of Object.entries(older)) {
+    const own = { here: false };
+    const x = listRig({ ioWith: { sentHere: () => own.here } });
+    Object.defineProperty(x, 'sentHere', { set: (v) => { own.here = v; } });
+    steps(x);
+    assert.deepEqual(merged(x, counted), [counted, 1], what);
+  }
+  // A choice taken back is no edit, also of the figure that the row had the same and the Undo did not write.
+  const same = { ...SOUTH, votes: NORTH.votes };
+  const back = (undo, presses = 1) => {
+    const x = listRig();
+    counts(x, '41');
+    for (let i = 0; i < presses; i += 1) x.choose(same);
+    if (undo) {
+      const put = choiceBack({ was: new Map([['c1', NORTH]]), wrote: new Map([['c1', same]]), aired: new Map() }, [{ id: 'c1', values: x.saved.c1, figures: new Set(['votes']) }]).get('c1');
+      assert.deepEqual(put, { name: NORTH.name });
+      x.saved.c1 = { ...x.saved.c1, ...put };
+      x.verbs.cueChosen('c1', put, true);
+    }
+    x.verbs.cueTyped('c1', { name: 'Northern' });
+    x.saved.c1 = { ...x.saved.c1, name: 'Northern' };
+    return merged(x, counted);
+  };
+  assert.deepEqual(back(true), [{ ...counted, name: 'Northern' }, 0]);
+  assert.deepEqual(back(true, 2), [{ ...counted, name: 'Northern' }, 0], 'the row pressed twice');
+  assert.deepEqual(back(false), [{ ...same, name: 'Northern' }, 0], 'the choice itself stands whole');
+  // A row filled in the editor is whole as a chosen one is; an Undo of its Clear, which nobody tells, is no edit.
+  const filled = listRig();
+  counts(filled, '41');
+  filled.verbs.cueTyped('c1', same, true);
+  filled.saved.c1 = { ...same };
+  assert.deepEqual(merged(filled, counted), [same, 0]);
+  filled.verbs.cueTyped('c1', { name: 'Typed' });
+  filled.saved.c1 = { ...same, name: 'Typed' };
+  assert.deepEqual(merged(filled, counted), [filled.saved.c1, 0], 'typed over the row');
+  filled.saved.c1 = { ...same };
+  assert.deepEqual(merged(filled, counted), [same, 0], 'and that undone in the rundown');
+  filled.saved.c1 = { ...NORTH };
+  filled.verbs.cueTyped('c1', { name: 'Northern' });
+  filled.saved.c1 = { ...NORTH, name: 'Northern' };
+  assert.deepEqual(merged(filled, counted), [{ ...counted, name: 'Northern' }, 0], 'the row undone there');
+  // Taken back, and then a row that fills less: what the first one left the same is no edit by then.
+  for (const fill of [false, true]) {
+    const x = listRig();
+    const now = (values) => { x.saved.c1 = values; x.verbs.cuesRead([{ ...x.cues[0], values }]); };
+    const row = (values) => (fill ? (x.verbs.cueTyped('c1', values, true), now({ ...x.saved.c1, ...values })) : (now({ ...x.saved.c1, ...values }), x.verbs.cueChosen('c1', values)));
+    now({ ...NORTH });
+    counts(x, '41');
+    row(same);
+    now({ ...NORTH });
+    row({ name: 'East' });
+    assert.deepEqual(merged(x, counted), [{ ...counted, name: 'East' }, 0], fill ? 'filled' : 'chosen');
+  }
+  const cleared = listRig();
+  counts(cleared, '41');
+  cleared.verbs.cueTyped('c1', { votes: '' });
+  cleared.saved.c1 = { ...NORTH, name: 'Northern' };
+  assert.deepEqual(merged(cleared, counted), [{ ...counted, name: 'Northern' }, 0]);
+  const named = listRig();
+  hears(named, { t: 'update', data: { name: 'Norths' } });
+  named.choose();
+  assert.deepEqual(merged(named, { ...NORTH, name: 'Norths' }), [{ ...NORTH, name: 'Norths' }, 1], 'a name put right on air is no count');
+  for (const options of [{ bound: { Strap: { votes: 'data.votes' } } }, { voteFigures: { Strap: ['votes'] } }, { candidates: { c1: ['votes'] } }]) {
+    const x = listRig();
+    counts(x, '41');
+    x.choose();
+    // The field got another owner after the count.
+    if (options.bound) x.page.boundFields = (graphic) => options.bound[graphic] ?? {};
+    if (options.voteFigures) x.page.voteFigures = (graphic) => options.voteFigures[graphic] ?? [];
+    if (options.candidates) x.page.candidateFields = (cue) => options.candidates[cue.id] ?? [];
+    assert.deepEqual(merged(x, counted), [counted, 1], JSON.stringify(options));
+  }
 });
 
 test('Update all waits for the presses before it on each graphic, and the next press there waits for it', async () => {
@@ -8012,7 +8147,7 @@ test('a row chosen ends another page’s figure that was still held for the cue'
   for (const chosen of [true, false]) {
     const r = correctedRig();
     r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
-    if (chosen) r.verbs.cueChosen('c1', ['f0']);
+    if (chosen) r.verbs.cueChosen('c1', { f0: 'South' });
     r.draft.c1 = { f0: 'South' };
     const updating = r.update();
     await settle();

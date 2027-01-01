@@ -149,7 +149,7 @@ export class Updates {
     const file = path.join(this.folder, name);
     const silence = new AbortController();
     const signal = AbortSignal.any([this.#stop.signal, silence.signal]);
-    let timer;
+    let timer; let into;
     const heard = () => { clearTimeout(timer); timer = setTimeout(() => silence.abort(), this.quiet); };
     const ask = async (url) => {
       heard();
@@ -167,10 +167,12 @@ export class Updates {
       let had = 0;
       await pipeline(Readable.fromWeb((await ask(from)).body), async function* counted(parts) {
         for await (const part of parts) { heard(); had += part.length; if (had > size) throw new Error('More than was announced'); yield part; }
-      }, createWriteStream(`${file}.part`), { signal });
+      }, into = createWriteStream(`${file}.part`), { signal });
       await fs.rename(`${file}.part`, file);
       await this.#check(version);
     } catch (error) {
+      // Windows deletes no file that is still open.
+      if (into && !into.closed) await new Promise((resolve) => into.once('close', resolve));
       await this.#tidy(null);
       throw error;
     } finally { clearTimeout(timer); }
