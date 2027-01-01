@@ -31,7 +31,8 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - With the keyboard, Tab goes to the graphic that is on the picture and then to the plus, and the arrow keys go along the row.
 - Click a text on the picture to change it there. It begins with the words that the picture shows, and Undo brings back what you typed before.
 - After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
-- Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back.
+- Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back. A click outside
+  such a question closes it, and nothing happens.
 - A question of an agent, a used up plan, and anything that failed or was cut off stand beside the picture, with what you can do.
 - Choose another agent at any time, also while one works. It takes your next message. After a limit, one press lets another agent go on.
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.

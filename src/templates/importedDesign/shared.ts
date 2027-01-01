@@ -363,3 +363,13 @@ export const IMPORTED_DESIGN: TemplateVariant = {
 };
 
 export const IMPORTED_DESIGNS: TemplateVariant[] = [IMPORTED_DESIGN];
+
+/** THE DESIGNER'S NAMES OF THE TEXT LAYERS, on the artwork's root: `f0=name|f1=role|=badge`, each
+ *  with the field it was bound to, or none for a text that stayed drawing. A reimport reads it to
+ *  find a restyled layer again (reimport.ts). */
+export const LAYER_NAMES_ATTR = 'data-noacg-names';
+
+export const writeLayerNames = (names: { id: string; name: string }[]): string => names.map((n) => `${n.id}=${n.name}`).join('|');
+
+export const readLayerNames = (list: string): { id: string; name: string }[] =>
+  list.split('|').filter((l) => l.includes('=')).map((l) => ({ id: l.slice(0, l.indexOf('=')), name: l.slice(l.indexOf('=') + 1).replace(/\s+/g, ' ') }));

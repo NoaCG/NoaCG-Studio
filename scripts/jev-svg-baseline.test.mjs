@@ -33,6 +33,9 @@
 // into a regenerated snapshot. A failing design prints its fresh record as one
 // `[jev-svg-baseline] record <id> <json>` line to compare against.
 //
+// `source` and `bound` were re-taken for the designers' names kept for the next import (#5434):
+// with `data-noacg-name` and `data-noacg-names` left out, every record equals its previous value.
+//
 //   node --test scripts/jev-svg-baseline.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -183,8 +186,8 @@ const BASELINE = {
       'decoy fixed @0/5 -> t2 on',
     ],
     appearance: {
-      source: 'c11ff0e5efc100270167a4c29b6021ae4ff89d8640a30758b79c7897ef5fe8e8',
-      bound: 'ba52f6970fab55360dc7ffe7f18ce3dedfeacdae0a0f4ea3e4ec2f00af9683b1',
+      source: '413f2969baf4f91b28a56e92c19fc20f3af04ccd7ed94dc48f69085cfaef2ba7',
+      bound: '3a8b09210ffac1a6f68a318689b9272d7ca3132839ab3c1bde5c5003bc29cf16',
       css: '498c73f97cea1a2c645f783063534d6c103f4c71664d7f4d7edb3d5c7fa3bb32',
       js: 'b0fd91624498a3e91e23d9a6cd66569f22cf411880ddc99ce41955d0d1d08fc9',
       layout: '32e2098cb7fb9fd0c13a9806806ad4c0c970e0fb29b93c51712c6622b4aba46c',
@@ -230,8 +233,8 @@ const BASELINE = {
       'decoy fixed @0/3/0 -> no layer',
     ],
     appearance: {
-      source: '2b973ffd791bd08d8e38d0c20b7482fcf85db62bb8a7bab69f2c7226567506c1',
-      bound: '6cb7ef4c66e6ab74462597f4871d4be449c45b85252a3d0e3e36727aa3281546',
+      source: '7b15155f5ffbf34a124a7699947682f74b942e2a18d47713670ab075420813fa',
+      bound: '55d80dd4022c406dee81c9fd45512cd6931b3b9df12b4e303080952b5a51bcfe',
       css: '7b29d76737fa66c5f178a783bb772c4f57c56464f23177abd0bca413d1ed8111',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -304,8 +307,8 @@ const BASELINE = {
       'decoy fixed @0/7 -> t4 on',
     ],
     appearance: {
-      source: '94c20bf404f28a8ebbe0ee66836c5ab4a1d9c7152c5c259b18387820699da501',
-      bound: 'ea1f5c0a5bac9cf90f2b7c730d4c8e796d390718a9b669e77abd435b10b66095',
+      source: 'ff749c50313f8270b6ebbccab688f5f6fc25337d41acbe30d9d78070fc556491',
+      bound: 'db17705bb906c8b850a8aa3e613e6ce1e07be8d5370e903b0eca6f35221945d9',
       css: 'f7c1131d1b32d7076c382c459f749c45626445e71f99424f61f87f3664bba078',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -355,8 +358,8 @@ const BASELINE = {
       'decoy fixed @0/2 -> t0 on',
     ],
     appearance: {
-      source: 'a4f829d9232738a9da05765fe740e88ffc37f87b4223f2e3384164aaacdfcd83',
-      bound: '5961e51cf88d9ae2678d7a43fe934ee23788c5219f7c9ee12fc1404808b982b2',
+      source: '53935010f66553ca44d96897af63443a0124649dc7070dd81571f0474c79a84f',
+      bound: '00f9b440dffdc514389324fa0ad8aad462a654f47c0d44bf60dfc4fa8fa48d32',
       css: '525695f02378c8589697bf3af856aa600119bddfb8e8f9b83c419d50725e04f8',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -429,8 +432,8 @@ const BASELINE = {
       'decoy fixed @0/2 -> t1 on',
     ],
     appearance: {
-      source: '77f392c2fe969590cbff92114cdb35c3d3ea0c44d46586abbc86667cbc56b615',
-      bound: 'f0a641dd34c0d4f05f5db2717f00640f44ac7c8fe282d7b24729477f898f9174',
+      source: '874cae0e155850c7d849ca2517cda30787933caa6d3543915ea2b92552e7b90a',
+      bound: '64c764e9dbf6454a81ea8a7dd2de36cf8a62aa101b9ddff162b395da8862e508',
       css: 'ec9422e22a12cdded5b345fd6f718d9250fe5fb057d3727f851db35d9fff7f15',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -467,8 +470,8 @@ const BASELINE = {
       'decoy fixed @0/3 -> t1 on',
     ],
     appearance: {
-      source: 'd936634e037322aa14325264afec90d506b9793458875eaaa89e8c159ec01ade',
-      bound: 'c947e13448175dbd10e6421103ca57d8e6f1731d00a8002a2bf985e47deac39b',
+      source: '7fcd411de0bfd75f098b66df17cb6688ee2b0dc5e3fec96d5e191a2b91962398',
+      bound: '52c2cf587de4d530299a01bda7221ac66d821a40d07275ec2bfef50b6f82cae4',
       css: '65c402060317c057e11930c055ef120182fc8f4c67538ee92c8d00388ec9c2a7',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -507,8 +510,8 @@ const BASELINE = {
       'decoy fixed @0/2/0 -> no layer',
     ],
     appearance: {
-      source: 'cda54f525856560c0213775a5b424007e88372ff9d53415835d212a042a7c89f',
-      bound: '1cffa17d67699e07608d1ea07239aa0c8895408205d32e6f740afc88d527ba0e',
+      source: 'd84daaf3e509cbe9eff4c9781ed02293fea321381f53273445e69b0e12df7f8c',
+      bound: '12ac697fe511a012aa41d5e8785e7f08657740d26baadf3274bf79935fdb9c98',
       css: 'e87362dfd3c8f9bd2030a318e97002276992619d92f6e934d0d33f5d8c45051b',
       js: 'b0fd91624498a3e91e23d9a6cd66569f22cf411880ddc99ce41955d0d1d08fc9',
       layout: '32e2098cb7fb9fd0c13a9806806ad4c0c970e0fb29b93c51712c6622b4aba46c',
@@ -605,8 +608,8 @@ const BASELINE = {
       'quiz.answer.4 text @0/9 -> t4 on',
     ],
     appearance: {
-      source: '7edec9d4cba89875210266468da3d884691380501ed28f537876223987eb9c52',
-      bound: 'a723ea4bf9b9e7333b58c99a0e69470d66ca32260d4ac8a4c5a53c0cf637f21f',
+      source: '30e63f05be937d717485bc7dc6896d845c4302ccf85513485063344ec62e2310',
+      bound: 'a47f31f0f889a6cfa1f468ddc16b43eaecefc568f64d1d144e8cea553b2fe40b',
       css: '90b01af24c48512bd868a7cbcc2bb2f73d4b52b1a4228be519d2b37568459fbf',
       js: '28ff83af547ac4470866b2f60dacd8a1529932c21a46f31c4bbc7be2f446491c',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -672,8 +675,8 @@ const BASELINE = {
       'decoy fixed @0/14/0 -> no layer',
     ],
     appearance: {
-      source: '0f9e9bb7dcab94de234c29b9ab106380d0b3da95a9e1726e4b058751bf83da72',
-      bound: 'a4513ab23281a4e0d9b4c743036509fab8d3b5c211f7a3ee6c239d0f7d8b2996',
+      source: '46f18697b0912c78d237d0724fbf6e4493b74bc56a4d25b9c6686cef0808065c',
+      bound: '6b6bee6fe8cf5e8b012e080728d11a27ecf489266846e407c5063ac13fe5fa33',
       css: '8ba74b0f51551503728cc9acff363bf3e093705eba8a472085ba22dfe3c31cac',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -720,8 +723,8 @@ const BASELINE = {
       'decoy fixed @0/6 -> t3 on',
     ],
     appearance: {
-      source: '65e9444e39a061aaffcd1fbad49a0c1d3a0eefacec4e134bd966cb009afba194',
-      bound: 'f5903bfb7e6221cb596a372a27f8d9c311a389377b13ff30ecfeb9018819a5aa',
+      source: 'ce1084c6ca87f10ee507484c519b71723d9e77d547921dae105676978a3c5a6d',
+      bound: '826f10e4a2a6fcc5307155b146a85e2db3f5c9d0975d9ac960b7b0996f7184f2',
       css: 'f6574fb12c84a128b5f2110595c66ca00f1542234a8c9f60b7860b5baa470eda',
       js: '63d7bb2d89baee4ef2fff47dc4e2518476499c4aa7aa348f1ef3d4f2c57a6c23',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -774,8 +777,8 @@ const BASELINE = {
       'decoy fixed @0/1 -> t0 on',
     ],
     appearance: {
-      source: 'b86d4fc6aa7abe990d8812f92f3c5026a6ce939860479cc43f7c5a6a0ffbe3da',
-      bound: '23f85597b9369980b891369a99063b105d7c8d7b484b4e693ae66aaf40b2d0dd',
+      source: 'df45dfa16e332385b0354028279e6e7afb72158b8cc92e50807d2ca173aacdff',
+      bound: '2239bbc38c92a2215f914a1573fc6d7b1941796633940d0165df15cca9727ed8',
       css: '20f978ebb75e7989c548fa95049a677a90a7acc5e98c62f6c57d29754ac47c55',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -931,8 +934,8 @@ const BASELINE = {
       'team.away text @0/7 -> t4 on',
     ],
     appearance: {
-      source: 'e687c84991ce5cf6adc490fba7cb6360ca3ccc41da5bdbc63a98ac51c55905e5',
-      bound: 'a8d8230df7449d470708336d817c618971051ea7b1ce364da29184b98c9109f6',
+      source: '2688b4c3a82344fba131f6114b384d9c0dde50955bd00bc4c8707dcb9cd9c7ba',
+      bound: '30678b61c18267457bdb9392043a8da11b5da87d77183780e7909aca325c1714',
       css: '2f879d10da8fc370c3f1a4979f24d825fcb6888c72d51e3023dffced7b3c9848',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -983,8 +986,8 @@ const BASELINE = {
       'score.away number @0/8 -> t4 on',
     ],
     appearance: {
-      source: 'a2c63734bfd2327fc1207b9e9ce72f1570f5161c3e8062fad1243c93af572008',
-      bound: '74437f7f0496db83406bfdf34565fbb88d56d6dc7f093be26412d0a2fbe7b7dc',
+      source: 'fcb0eb869e40fc693c7f948d4e84d19684a2ed4f8e98b57ce51119716c91aee1',
+      bound: '1468f1c1df1b92d151fab47cd5fc946765f83cbffdbb4c154206fb6b6c821054',
       css: '6567d0949e35e614d4bd88dcdd2a6e1c904496599f5b377146961ed0394704ff',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
@@ -1043,8 +1046,8 @@ const BASELINE = {
       'decoy fixed @0/4 -> t6 on',
     ],
     appearance: {
-      source: 'e7e5fb3c76e73cc7b1515cbac7c5f54d75856f964c564465d6fddabc9fd48cef',
-      bound: '69f7310d070a24894337fc963b6365e2c89d796824499af2a846c3adf9a1bbca',
+      source: '3c99f1b8b8c7d56ba85113ae429577b813c1fe8d80abf7a09d6496f19176af35',
+      bound: 'e9f83643cc5c15ce2023cf1be04989df16c9b0208645bb46e6db725121197e03',
       css: '35b28f091e6113399d1caefce9d1d1900d74fef7496b998cc7a138ab62ea06d8',
       js: '871ba0f7ba28e94189491842a5d7dd260d8dd552457af74a6f104c997defe6f7',
       layout: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',

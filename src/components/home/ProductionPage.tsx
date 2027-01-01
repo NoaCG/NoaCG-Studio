@@ -44,6 +44,7 @@ import {
   recordCueTest,
   setCueDelay,
   setCueAuto,
+  setCueStaysOn,
   type PlayoutItem,
   type SheetShowSource,
   type FeedShowSource,
@@ -8968,6 +8969,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             orderFor={orderFor}
             clearedCues={clearedCues}
             flushDraft={flushDraft}
+            // The picture chosen a moment ago goes along, so it is saved first.
+            setStaysOn={(on) => void flushDraft().then((ok) => { if (ok) void writeNow(() => setCueStaysOn(show.id, editingCue.id, on), 'Stays on', 'The change was not saved'); })}
             rundownHistory={history}
             saveOnBlur={cueDraft.blurred}
             updateLive={updateLive}

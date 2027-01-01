@@ -923,6 +923,15 @@ Take. On the production page the row's number is also the door to the setting: p
 that cue, opens Advanced (unfolding the setup fields first), and puts the one-click move in front
 with the focus on it.
 
+**A logo stays, a photo is replaced** (#5423). The pictures of *Upload image* are cues of one graphic,
+so each Take takes the one before it off. *Stays on when the next picture comes*, in the picture
+cue's settings, gives that cue a picture graphic of its own on the first free layer above the photos
+(`src/model/staysOn.ts`). Later uploads never go into it, and a new graphic of photos starts below it.
+Unticked, it takes the photos' layer, so it is replaced again, except by a photo that is also in an
+OBS scene the logo is not in; it keeps its picture, place and size.
+Like a layer change, the tick is refused while that cue is on air and shares its graphic, and reaches
+the outputs with the next publish.
+
 **A server cue carries a CHANNEL as well** (2026-09-23, `docs/BRIDGE.md` §5). A template or clip
 cued from the playout server's own library plays on a CasparCG channel AND layer, so its row wears
 the full address the way the server writes it (`2-10`), and its editor puts a **Channel** pick

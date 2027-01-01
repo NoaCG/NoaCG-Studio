@@ -16,7 +16,8 @@
 import type { SpxField, SpxTemplate } from '../../model/types';
 import type { AnimData, AnimStep } from '../../blocks/animData';
 import { replaceDefinitionInHtml } from '../../model/spxDefinition';
-import { PREFIX } from './shared';
+import { svgLayerLabel } from '../../assets/svgImport';
+import { LAYER_NAMES_ATTR, PREFIX, readLayerNames, writeLayerNames } from './shared';
 
 /** One piece of earlier work this reimport cannot carry on its own. `label` is what the reader
  *  recognises: a field's title or a keyed layer's selector. */
@@ -68,8 +69,8 @@ function designerId(el: Element): string | null {
  * THE SOURCE KEY of one drawn layer: its tag, the designer-named groups it sits in, and every
  * attribute the designer exported on it. Never its words (a sample is content and changes) and
  * never its id (the build replaced it). Two builds of the same layer give the same key; a layer
- * the designer moved, restyled or regrouped gives a different one, and is then unresolved rather
- * than guessed. Exact equality only - no similarity score, no fallback.
+ * the designer moved, restyled or regrouped gives a different one. Exact equality only - no
+ * similarity score. A text layer with no key match may still be known by its name (`matchReimport`).
  */
 export function sourceKey(el: Element, art: Element): string {
   const groups: string[] = [];
@@ -90,6 +91,9 @@ export function sourceKey(el: Element, art: Element): string {
     .sort();
   return [el.tagName.toLowerCase(), groups.join('/'), ...attrs].join('|');
 }
+
+/** Is a layer, or a group it sits in, switched off with the editor's eye? */
+const isHidden = (el: Element | null | undefined) => !!el?.closest('[data-noacg-hidden="true"]');
 
 /** Each field's key: a drawn field by its layer, a data holder (a behaviour's hidden field, a
  *  clock or credits holder) by its kind and title, which its recipe declares. */
@@ -121,6 +125,33 @@ function keyCounts(template: SpxTemplate, keys: Map<string, string>): Map<string
   return counts([...drawn, ...holders]);
 }
 
+/** A drawing's text layers by the name the designer gave them (`LAYER_NAMES_ATTR`): the field, or
+ *  an empty id for a text that stayed drawing. Empty for a graphic imported before it was kept. */
+function layerNames(art: Element | null): { fieldOf: Map<string, string>; nameOf: Map<string, string> } {
+  const list = readLayerNames(art?.getAttribute(LAYER_NAMES_ATTR) ?? '');
+  return { fieldOf: new Map(list.map((l) => [l.name, l.id])), nameOf: new Map(list.filter((l) => l.id).map((l) => [l.id, l.name])) };
+}
+
+/** The designer-named groups a layer sits in: a design app's own "Frame 21" is none. */
+function namedGroups(el: Element, art: Element): string {
+  const names: string[] = [];
+  for (let up = el.parentElement; up && up !== art; up = up.parentElement) {
+    const name = svgLayerLabel(up).replace(/^layer-/, '');
+    if (name) names.unshift(name);
+  }
+  return names.join('/');
+}
+
+/** What the stylesheet says about one field's layer: the editor writes a colour, a font or a size
+ *  there, never on the node. */
+function rulesOn(css: string, id: string): string {
+  const named = new RegExp(`#${id}(?![\\w-])`);
+  return Array.from(css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    .filter((m) => named.test(m[1]))
+    .map((m) => m[0].replace(/\s+/g, ''))
+    .join('');
+}
+
 export interface ReimportMatch {
   /** Built field id -> the id it takes: its earlier id for a match, a fresh one where the
    *  earlier graphic used that id for something else. Ids absent here keep their own. */
@@ -138,6 +169,12 @@ export interface ReimportMatch {
  * repeats on either side is `ambiguous` (two look-alike layers, phase 6's S4). Added fields are
  * fine: they simply take ids the earlier graphic never used, so nothing addressed to a removed
  * field can land on them.
+ *
+ * A RESTYLED OR MOVED TEXT has no key match, and is then known by the name its designer gave it
+ * (#5434): the same name, groups, element and field type, on a layer that no key claims. Only
+ * where nobody changed that layer since its import, because the new drawing would drop that change
+ * without a word. Where key and name point at different layers (two lines that traded places) the
+ * field is `ambiguous`: the wrong words on air cost more than a question.
  */
 export function matchReimport(prior: SpxTemplate, priorBaseline: SpxTemplate | undefined, built: SpxTemplate): ReimportMatch {
   // A holder's title is matched as the import made it, before any later relabel.
@@ -154,12 +191,46 @@ export function matchReimport(prior: SpxTemplate, priorBaseline: SpxTemplate | u
   // An id some other node of the new markup already holds (a designer layer named `f1` that the
   // build left alone) cannot be given back: two nodes would answer `#f1`.
   const heldElsewhere = (id: string) => !builtFieldIds.has(id) && idHeld(built.html, id);
+  const priorDoc = parseHtml(prior.html);
+  const builtDoc = parseHtml(built.html);
+  const priorArt = artOf(priorDoc);
+  const builtArt = artOf(builtDoc);
+  const priorNames = layerNames(priorArt);
+  const builtNames = layerNames(builtArt);
+  const firstDoc = priorBaseline ? parseHtml(priorBaseline.html) : null;
+  const firstKeys = priorBaseline ? fieldKeys(priorBaseline, (f) => f.title) : null;
+  const typeOf = new Map(built.fields.map((f) => [f.field, f.ftype]));
+  /** Does a designer's name say that two fields alike by their key are different layers? */
+  const namesDisagree = (was: string, now: string): boolean => {
+    const a = priorNames.nameOf.get(was);
+    const b = builtNames.nameOf.get(now);
+    return (a !== undefined && (builtNames.fieldOf.get(a) ?? now) !== now) || (b !== undefined && (priorNames.fieldOf.get(b) ?? was) !== was);
+  };
+  /** The restyled layer of the same name, as the new build's field id. */
+  const byName = (f: SpxField): string | null => {
+    const name = priorNames.nameOf.get(f.field);
+    const id = name === undefined ? undefined : builtNames.fieldOf.get(name);
+    const was = priorDoc.getElementById(f.field);
+    const now = id ? builtDoc.getElementById(id) : null;
+    if (!id || !was || !now || !priorArt?.contains(was) || !builtArt?.contains(now) || typeOf.get(id) !== f.ftype) return null;
+    if (now.tagName !== was.tagName || namedGroups(now, builtArt) !== namedGroups(was, priorArt)) return null;
+    if (isHidden(was) !== isHidden(firstDoc?.getElementById(f.field))) return null;
+    if (firstKeys?.get(f.field) !== before.get(f.field) || rulesOn(prior.css, f.field) !== rulesOn(priorBaseline!.css, f.field)) return null;
+    // The new layer stands exactly where another earlier one stood: a row that moved up.
+    return nBefore.has(after.get(id)!) ? null : id;
+  };
   for (const f of prior.fields) {
     const k = before.get(f.field)!;
     const n = nAfter.get(k) ?? 0;
+    const restyled = n === 0 && !heldElsewhere(f.field) ? byName(f) : null;
+    if (restyled) {
+      matched.set(f.field, restyled);
+      continue;
+    }
+    const crossed = n === 1 && byKey.has(k) && namesDisagree(f.field, byKey.get(k)!);
     // The match must also be one of the new build's FIELDS: a layer the new walk left unbound is
     // not where the earlier field went.
-    if (n === 1 && nBefore.get(k) === 1 && byKey.has(k) && !heldElsewhere(f.field)) {
+    if (n === 1 && nBefore.get(k) === 1 && byKey.has(k) && !heldElsewhere(f.field) && !crossed) {
       matched.set(f.field, byKey.get(k)!);
       continue;
     }
@@ -205,6 +276,8 @@ export function renameFields(template: SpxTemplate, rename: Map<string, string>)
   // a designer's colour such as `fill="#f12"` is never read as a field.
   const markup = (s: string) => s
     .replace(/(\s(?:id|href|xlink:href)\s*=\s*)(["'])(#?)(f\d+)\2/g, (_, a: string, q: string, hash: string, id: string) => a + q + hash + swap(id) + q)
+    .replace(new RegExp(`(\\s${LAYER_NAMES_ATTR}\\s*=\\s*)(["'])(.*?)\\2`, 'gs'), (_, a: string, q: string, list: string) =>
+      a + q + writeLayerNames(readLayerNames(list).map((l) => ({ ...l, id: swap(l.id) }))) + q)
     .replace(/url\(#(f\d+)\)/g, (_, id: string) => `url(#${swap(id)})`)
     .replace(/("field"\s*:\s*)"(f\d+)"/g, (_, a: string, id: string) => `${a}"${swap(id)}"`);
   return {
