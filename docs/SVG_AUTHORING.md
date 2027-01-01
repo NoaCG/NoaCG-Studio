@@ -67,6 +67,8 @@ where each moment of the graphic is drawn as its own hidden layer.
 Apart from a drawing of the whole frame, your artwork sets the size of the graphic. NoaCG scales it only when
 it is larger than the frame.
 
+Import a newer version of the file over a saved graphic, and the graphic keeps the size and place it has.
+
 ## 3. What each layer becomes
 
 | In your file | In NoaCG |

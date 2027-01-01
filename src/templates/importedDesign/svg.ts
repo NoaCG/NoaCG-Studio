@@ -396,7 +396,7 @@ export function assembleImportedSvg(o: ResolvedOptions): SpxTemplate {
   const rootPosition = fullFrame
     ? `  left: 0;                         /* the artwork is frame-sized - it covers the canvas as drawn */
   top: 0;`
-    : zoneCssText(zoneWithRoom(o.zone, svg.width * scale, o.resolution), o.nudge, o.resolution);
+    : zoneCssText(zoneWithRoom(o, svg.width * scale), o.nudge, o.resolution);
 
   // The SVG rides inline, indented to sit inside the box - no asset path, no fetch, so every
   // single-file export target stays single-file.

@@ -152,6 +152,7 @@ test('--root lets every path inside through, relative ones starting at the folde
       }
     }
     assert.match(said(await call({ command: 'scaffold', type: 'scoreboard', out: 'pkg' })), /is not empty/, 'a relative path starts at the root');
+    assert.ok(said(await call({ command: 'screenshot', path: 'pkg', against: 'none.png' })).includes(`no picture at ${path.join(project, 'none.png')}`), 'the picture to compare with too');
     // A colour or a named ground is not a path.
     assert.doesNotMatch(said(await call({ command: 'screenshot', path: 'pkg', background: 'video' })), REFUSED);
   });

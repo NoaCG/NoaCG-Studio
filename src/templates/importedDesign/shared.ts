@@ -53,10 +53,10 @@ export const PREFIX = 'imported-design';
 /** Stand-in size used only when a preview renders the variant before artwork exists. */
 const NO_ART: DesignArt = { path: '', width: 960, height: 270 };
 
-/** The anchor for artwork of this width on screen. What is too wide for the side insets, such as a
- *  strip across the whole frame, is centred: on either side it would run out of the picture. */
-export function zoneWithRoom(zone: Zone9, width: number, res: { width: number }): Zone9 {
-  return width > res.width * 0.875 ? (zone.replace(/-(left|right)$/, '-center') as Zone9) : zone;
+/** The anchor for artwork of this width on screen. Where nobody chose one, what is too wide for the side
+ *  insets, such as a strip across the whole frame, is centred: on either side it could run out of the picture. */
+export function zoneWithRoom({ zone, zoneChosen, resolution }: Pick<ResolvedOptions, 'zone' | 'zoneChosen' | 'resolution'>, width: number): Zone9 {
+  return !zoneChosen && width > resolution.width * 0.875 ? (zone.replace(/-(left|right)$/, '-center') as Zone9) : zone;
 }
 
 export function escapeHtml(s: string): string {
@@ -264,7 +264,7 @@ export function assembleImportedDesign(o: ResolvedOptions): SpxTemplate {
   const rootPosition = fullFrame
     ? `  left: 0;                         /* the artwork is frame-sized — it covers the canvas as drawn */
   top: 0;`
-    : zoneCssText(zoneWithRoom(o.zone, art.width * scale, o.resolution), o.nudge, o.resolution);
+    : zoneCssText(zoneWithRoom(o, art.width * scale), o.nudge, o.resolution);
 
   const html = documentHtml({
     title: name,

@@ -49,6 +49,7 @@ import { duplicateGraphic, graphicById, graphicNameIndex, librarySaveEffect, upd
 import { freeName } from '../../../model/poolIdentity';
 import type { LibraryIo, MadeGraphic, WalkMemory } from '../shell/walkState';
 import { PREFIX } from '../../../templates/importedDesign/shared';
+import { keepPlace } from './keepPlace';
 import { fillFromReading, type TypeReading } from './typeReading';
 import { artOf, carryKeys, carryTitles, matchReimport, parseHtml, renameFields, runsOldCountdown, sourceKey, type ReimportItem } from '../../../templates/importedDesign/reimport';
 import { withLayoutLines, withSmallestText } from '../../../templates/importedDesign/svg';
@@ -2503,7 +2504,7 @@ export function svgReimported(prior: { template: SpxTemplate; baseline?: SpxTemp
   if (!priorArt || !artOf(parseHtml(built.html))) return null;
   const match = matchReimport({ ...prior.template, html: priorHtml }, prior.baseline, built);
   const unresolved = [...match.unresolved];
-  let template = renameFields(built, match.rename);
+  let template = keepPlace(renameFields(built, match.rename), prior.template);
   const baseline = template;
   const priorData = parseAnimData(prior.template.js);
   const firstData = prior.baseline ? parseAnimData(prior.baseline.js) : null;

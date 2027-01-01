@@ -569,6 +569,7 @@ async function pathsInsideRoot(input: Input): Promise<Input> {
   if (input.path) placed.path = await insideRoot(input.path);
   if (input.out) placed.out = await insideRoot(input.out);
   if (input.svg) placed.svg = await insideRoot(input.svg);
+  if (input.against) placed.against = await insideRoot(input.against.trim());
   if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background.trim());
   if (input.paths) placed.paths = await Promise.all(input.paths.map(insideRoot));
   return placed;
