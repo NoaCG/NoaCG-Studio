@@ -9,6 +9,7 @@ import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { AGENTS, codexProtection, findAgent, ofVersion, untrusted } from '../src/agents.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
+import { onlyHere, watchListening } from './listening.mjs';
 import { pretendEnv, pretendGrok, pretendModel, pretendOpenCode } from './pretend-model.mjs';
 
 // Not the temporary folder: Codex lets commands write there without a question.
@@ -44,15 +45,20 @@ async function run(id, name) {
   fs.mkdirSync(path.join(folder, 'project'));
   const extraEnv = id === 'grok' ? pretendGrok(model.address, home) : id === 'opencode' ? pretendOpenCode(model.address, home) : pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
   const lines = [];
+  const listening = watchListening(id);
   const result = await runTrial({
     agent: ofVersion(agent, found.version), file: found.file, folder, extraEnv,
     signIns: ['api_key', 'gateway'],
     limits: { make: 120_000, change: 60_000, short: 30_000, unanswered: 2000 },
     say: (line) => lines.push(line),
   });
+  const { looks, itself, found: servers } = await listening();
   model.close();
   console.log(lines.join('\n'));
-  return { ...result, version: found.version };
+  // OpenCode always opens a server. Not seeing it would mean that nothing was measured.
+  const here = itself && servers.every((one) => onlyHere(one.split(' at ')[1])) && (id !== 'opencode' || servers.length > 0);
+  console.log(`${agent.name} ${found.version} listens ${here ? 'only on this computer' : 'ELSEWHERE, OR IT WAS NOT SEEN'} (${looks} looks${itself ? '' : ', not even this test was seen'}): ${servers.join(', ') || 'nowhere'}`);
+  return { ...result, holds: result.holds && here, version: found.version };
 }
 
 const runs = await runOnOneVersion(process.argv[2] ?? 'codex');

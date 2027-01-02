@@ -232,9 +232,11 @@ jobs:
       - name: The real programs with a pretend model
         if: ${{ matrix.part != 'rules' }}
         run: npm run test:programs
-      # What it asks about a file depends on how Windows writes a place.
-      - name: OpenCode with a pretend model on Windows
-        if: ${{ matrix.part == 'programs' }}
+      # What it asks about a file depends on how Windows writes a place, and where it listens on the system.
+      - name: OpenCode with a pretend model, in both of its versions
+        if: ${{ matrix.part != 'rules' }}
+        # Windows' own shell goes on after a program that failed.
+        shell: bash
         run: |
           npm install -g --no-audit --no-fund opencode-ai@1.19.6
           node test/programs.mjs opencode
