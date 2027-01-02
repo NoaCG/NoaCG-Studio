@@ -2224,6 +2224,16 @@ test('a backup file brings its cues, folders and pins into an empty project, as 
   assert.deepEqual(await readRundown(project), show);
 });
 
+test('the words that a person typed come back from a backup into the boxes, and not only into the running order', async () => {
+  const show = { cues: [{ graphic: 'Strap', label: 'Strap', values: { f0: 'Aino', f1: 'Host' } }] };
+  await bench.own.add([backup('night backup.json', show, 'Strap')]);
+  await bench.settled();
+  const [{ name }] = bench.graphics;
+  assert.deepEqual(bench.typedIn(name).fields, { f0: { value: 'Aino', was: 'Maya' } });
+  // The cue does not hold on to it: somebody can type again what the files say.
+  assert.deepEqual((await readRundown(project)).cues, [{ graphic: 'Strap', label: 'Strap', values: { f1: 'Host' } }]);
+});
+
 test('the same backup again comes beside what is there, with names of its own, and touches nothing', async () => {
   const show = { cues: [{ graphic: 'strap', label: 'Anna' }], data: { a: { b: '1' } } };
   await bench.own.add([backup('one.json', show, 'strap')]);

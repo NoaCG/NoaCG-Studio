@@ -12,14 +12,14 @@ import { heldNote, isHeld, removeFolder } from './removal.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
-import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
+import { fieldsIn, setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { House } from './house.mjs';
 import { FOLDER, isOwn } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
+import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, plannedNames, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
@@ -923,7 +923,7 @@ export class Workbench {
       house: () => this.house.of(project),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
-      apart: (before) => this.#titlesApart(open, before),
+      apart: (before) => this.#newOnes(open, before),
       sessions: project.sessions,
       onModels: (...heard) => void this.#hearModels(...heard),
       onLevels: (...heard) => this.#hearLevels(...heard),
@@ -1842,15 +1842,37 @@ export class Workbench {
     return { format, file: elsewhere[graphic].single && !page ? `${title}.zip` : file, ...out };
   }
 
-  /** Versions are ordinary graphics, and a running order knows a graphic by its title alone. */
-  async #titlesApart(open, before) {
+  /** What a message made gets the names that the running order knows, and versions get the words of their original. */
+  async #newOnes(open, before) {
     await this.#follow(open);
-    const { graphics } = open.stage;
+    await this.#wordsAlong(open, before);
     const rundown = await readRundown(open.project.folder).catch(() => null);
-    const own = graphics.filter(({ elsewhere }) => !elsewhere);
+    const now = () => open.stage.graphics.filter(({ elsewhere }) => !elsewhere);
+    const planned = plannedNames(rundown, now().filter(({ name }) => !before.includes(name)), open.stage.graphics.map(({ title }) => title));
+    for (const [name, title] of planned) await setName(path.join(open.project.folder, name), now().find((one) => one.name === name).entry, title);
+    if (planned.size) await this.#follow(open);
+    const { graphics } = open.stage;
+    const own = now();
+    // Versions are ordinary graphics, and a running order knows a graphic by its title alone.
     const named = titlesApart(own, own.map(({ name }) => name).filter((name) => !before.includes(name)), [...graphics.map(({ title }) => title), ...labelsOf(rundown), ...(rundown?.cues ?? []).map(({ graphic }) => String(graphic ?? ''))]);
     for (const [name, title] of named) await setName(path.join(open.project.folder, name), own.find((one) => one.name === name).entry, title);
     if (named.size) await this.#follow(open);
+  }
+
+  /** A score that somebody typed below a graphic is not in its files, so an agent that makes versions of it does not know it.
+   *  They take it over where they have the same field and say what the original says. */
+  async #wordsAlong({ project, stage, put }, before) {
+    const own = stage.graphics.filter(({ elsewhere }) => !elsewhere).map(({ name }) => name);
+    const fields = async (name) => new Map((await fieldsIn(path.join(project.folder, name)) ?? []).map((one) => [one.field, one]));
+    for (const [name, { base }] of versionsOf(own)) {
+      const typed = this.#typed.get(project.id)?.[base];
+      if (before.includes(name) || !before.includes(base) || !typed) continue;
+      const [was, is] = await Promise.all([base, name].map(fields));
+      for (const [field, one] of Object.entries(typed)) {
+        const same = is.has(field) && was.has(field) && is.get(field).title === was.get(field).title && String(is.get(field).value) === String(was.get(field).value);
+        if (same && !this.#typed.get(project.id)?.[name]?.[field]) this.#putInBox({ project, put }, name, field, one);
+      }
+    }
   }
 
   /** The names of these graphics that no other graphic has. */

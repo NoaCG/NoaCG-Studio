@@ -1247,6 +1247,32 @@ test('the words typed below versions go with the one that is chosen, and come ba
   assert.deepEqual(all(), ['one', undefined, undefined]);
 });
 
+test('new versions begin with the words typed below the original, where they have the same field', async () => {
+  const id = await open();
+  const page = (...fields) => PAGE.replace(/\[.*?\]/, JSON.stringify(fields.map(([field, title, value]) => ({ field, title, value }))));
+  const write = (name, html) => answerAll(bench.send(`Write ${name}/index.html: ${html}`));
+  await write('strap', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  const typed = { f0: { value: '3', was: '0' }, f1: { value: '2', was: '0' }, f2: { value: 'Arena', was: 'Hall' } };
+  bench.keepTyped(id, 'strap', typed);
+  await write('strap-version-1', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed);
+  // The sides changed places, and the place says what the person asked for now.
+  await write('strap-version-2', page(['f0', 'Away', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Ice rink']));
+  assert.deepEqual(bench.typedIn('strap-version-2').fields, { f1: typed.f1 });
+  // Later messages leave them alone.
+  bench.keepTyped(id, 'strap-version-1', {});
+  await write('strap-version-3', page(['f9', 'Other', '']));
+  assert.deepEqual([bench.typedIn('strap-version-1').fields, bench.typedIn('strap-version-3').fields], [{}, {}]);
+});
+
+test('a graphic that an agent gave more than its planned name has the planned one in the end', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Menu', label: 'Menu' }] }));
+  await answerAll(bench.send(`Write menu/index.html: ${PAGE.replace('<head>', '<head><title>Salt and Smoke: Menu</title>').replace('{"DataFields"', '{"description":"Salt and Smoke: Menu","DataFields"')}`));
+  const { graphics, show } = await bench.view();
+  assert.deepEqual([graphics.find(({ name }) => name === 'menu').title, show.count], ['Menu', { made: 3, all: 3 }]);
+});
+
 test('the version that is kept gets the name without a number, and its cues follow', async () => {
   await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
   for (const [name, title] of [['goal-version-1', 'Goal'], ['goal-version-2', 'Goal 2']]) {

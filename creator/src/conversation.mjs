@@ -151,7 +151,7 @@ export function graphicsWith(names, graphics) {
 const changedIn = (step, graphics, known) => graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter((name) => counts(name, known)) : [], graphics);
 
 /** Goes with the answer to the list of a whole show. */
-const LISTED = `From Creator: this is the person's answer to the running order that you wrote. Change "${RUNDOWN}" first when the answer asks for that. Then make every graphic of it now, without ending your turn before that and without asking about the list again.`;
+const LISTED = `From Creator: this is the person's answer to the running order that you wrote. Change "${RUNDOWN}" first when the answer asks for that. Then make every graphic of it now, without ending your turn before that and without asking about the list again. The title of each graphic is exactly its name in that list.`;
 const RIGHT = 'The list is right. Make all of them.';
 
 /** How a message comes to its end. After every other end it is unfinished. */
