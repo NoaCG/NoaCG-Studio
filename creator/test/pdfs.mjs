@@ -77,6 +77,8 @@ BT /F1 40 Tf 1 0 0 1 900 400 Tm (Anna Smith) Tj ET BT /F1 40 Tf 1 0 0 1 900 352 
   'one of each.ai': () => pdf(`1 1 1 rg q 190 795 700 60 re W n BT /F1 60 Tf 1 0 0 1 200 800 Tm (Hello ) Tj (going ) Tj (home) Tj ET Q
 BT /F1 40 Tf 48 TL 1 0 0 1 200 600 Tm (Welcome to) Tj T* [(T) 120 (o)] TJ ET
 BT /F1 40 Tf 1 0 0 1 200 300 Tm (12\\240000 for you) Tj ET`),
+  // Each text begins anew at the corner of the page.
+  'by steps.ai': () => pdf('0 g BT /F1 40 Tf 100 700 Td (First) Tj ET BT 200 200 Td (Second) Tj ET'),
   'ticker.ai': () => pdf(`${BAR}1 1 1 rg BT /F1 60 Tf 1 0 0 1 190 165 Tm ${Array.from({ length: 12 }, (_, i) => `(Headline ${i + 1} ) Tj`).join(' ')} ET
 BT /F1 40 Tf 48 TL 12 Tc 1 0 0 1 200 600 Tm (HOST) Tj 0 Tc T* (Anna Smith) Tj ET`),
   // Cut in the middle, so its letters are a picture.

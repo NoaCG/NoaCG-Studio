@@ -124,7 +124,7 @@ function read(OPS, { fnArray, argsArray }, { page, layersOf, objects, view, box:
 
   for (let i = 0; i < fnArray.length; i += 1) {
     const [fn, args] = [fnArray[i], argsArray[i]];
-    if (fn === OPS.beginText) block += 1;
+    if (fn === OPS.beginText) { block += 1; now.tm = [1, 0, 0, 1, 0, 0]; now.x = now.y = now.lineX = now.lineY = 0; linked = false; }
     if (CALM.has(fn)) continue;
     switch (fn) {
       case OPS.save: keep(); break;
@@ -446,6 +446,22 @@ function apart(one, other, width, height) {
   return { whole: sum / (width * height), place: Math.max(...tiles) / TILE ** 2 };
 }
 
+/** Whether the page has its letters where the texts of the drawing do not stand, or none where one stands. */
+function astray(lines, ink, width, height) {
+  const covered = new Uint8Array(width * height);
+  const on = (i) => ink[i * 4 + 3] > 64;
+  for (const { box, size, clips } of lines) {
+    const pad = 0.25 * size;
+    const [l, t, r, b] = [Math.max(0, Math.floor(box[0] - pad)), Math.max(0, Math.floor(box[1] - pad)), Math.min(width, Math.ceil(box[2] + pad)), Math.min(height, Math.ceil(box[3] + pad))];
+    let any = false;
+    for (let y = t; y < b; y += 1) for (let i = y * width + l; i < y * width + r; i += 1) { covered[i] = 1; any ||= on(i); }
+    if (!any && !clips.length) return true;
+  }
+  let [all, outside] = [0, 0];
+  for (let i = 0; i < covered.length; i += 1) if (on(i)) { all += 1; if (!covered[i]) outside += 1; }
+  return outside > 0.05 * all;
+}
+
 /** The names of the pages, for choosing one. */
 export async function pagesOf(pdf) {
   if (!pdf.numPages) no('pages');
@@ -625,6 +641,8 @@ export async function layersOf(lib, pdf, number, { paper }) {
   }
   URL.revokeObjectURL(image.src);
   if (share.whole > WHOLE || share.place > PLACE) throw Object.assign(new Unfit('looks different'), { share, svg, wanted: wanted.canvas });
+
+  if (live.size && astray(all.filter(({ kind }) => kind === 'text'), (await draw((i) => live.has(i) || !paints.has(i))).getImageData(0, 0, width, height).data, width, height)) no('texts elsewhere');
 
   const { data } = whole.getImageData(0, 0, width, height);
   let opaque = true;
