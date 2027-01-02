@@ -71,8 +71,8 @@ imported or published again only for this, and a graphic made last month works l
    mark, on outputs, monitors and the exported receivers that take an appearance. The side that knows the
    look marks the Update when only colors differ: same place, size, typeface, weight and logo. The graphic's
    document then compares every value sent with what it holds: all updates merged in order, whoever called
-   `update()`, and every accepted event's values. If all are equal, the colors are set and `update()` is not
-   called. The Update runs as today when a value differs or was never given, when it carries `settle` or
+   `update()`. If all are equal, the colors are set and `update()` is not
+   called. The Update runs as today when a value differs or was never given, when an event wrote one since, when it carries `settle` or
    typed data, when the graphic is off air, or when the receiver can't tell. A skipped Update is still
    answered, recorded and reported, with the new look. `handed` in `stage.ts` is not that record: it holds
    only the last Update and no event. An Update without a color change acts as today.
@@ -252,7 +252,7 @@ The module, the document composer, the export path, the wire and the record acce
 ### AC-3: A color change interrupts nothing
 - An Update with only a color changed, halfway through an entrance, a moving gauge and a running clock:
   positions frame by frame equal to a run with no press at all, on an output and in an exported package.
-  Exported means the HTML overlay driven by its controller, and the hosted receiver.
+  Exported means the HTML overlay driven by its controller.
 - Each of these, followed by an Update with a new color, ends with the same values on air as on main: an
   event changed a value and the cue sends the old one; a partial Update came between; the host called
   `update()` itself; a clock was paused, adjusted or had ended; the graphic was off air; the page had just
@@ -332,7 +332,9 @@ Written on 2 January 2027, before any code.
 
 - R1. Only a drawing with `SVG_DESIGN_MARKER` in its script is rewritten, and only if it isn't held back: a
   `NOACG_BEHAVIOUR` literal that `parseBehaviourData` can't read, a `ring` rule, both a `write` and a `look`
-  rule, or `function stopCreditsRoll`. Everything else composes to the same bytes as on main, script included.
+  rule, or `function stopCreditsRoll`. Left alone too: one whose selector tests the value of `fill`, `stroke`, `style`,
+  `color` or `stop-color`, or whose script reads or animates one of them as text outside NoaCG's own runtime lines, which are
+  known by their exact text. Everything else composes to the same bytes as on main, script included.
 - R2. `composeDocument` rewrites only a document that can be told a style (`liveControl`) and isn't the
   editor's (`authoring`, `canvasControl`, `simulate`). Thumbnails, validation and the editor keep main's bytes.
 - R3. The CSS reader knows style rules, and the same inside `@media`, `@supports`, `@layer`, `@container` and
@@ -345,14 +347,19 @@ Written on 2 January 2027, before any code.
   positions, sizes, repeats, `url()` and linear or radial gradients for `background` and `background-image`.
   Anything else in the value leaves that declaration alone. `!important` stays where it is.
 - R5. In the markup only the paint attributes of elements inside `<svg>`, `style` attributes and `<style>`.
-  Never comments, scripts or CDATA. Inside `<mask>`, `<clipPath>` and `<filter>` attributes stay, and one rule sets
-  the names back there, so a class shared with a mask can't change what the mask shows.
+  Never comments, scripts or CDATA. What a mask shows must not change with a color: every `<mask>`, `<clipPath>` and
+  `<filter>`, and every gradient or pattern one of them reaches by `url(#…)` or `href`, through chains, by attribute, style or
+  class, gets an attribute of our own, also when a painted shape uses the same gradient. One rule sets every `--paint-*` and
+  `--ink-*` the graphic has to `initial` there and in all it holds, so the color as written paints. The rule names no id, since
+  OGraf stops renaming an id a selector names.
+  The two rules, for text and for this, stand at the end of the stylesheet, outside any layer, the text rule first.
 - R6. A color is read strictly as CSS reads it. Alpha 0 is left alone. The name holds the color, and its alpha when below 1.
-- R7. Twice gives the same text as once, and the unwrap gives back the exact bytes from before.
+- R7. Twice gives the same text as once, and the unwrap gives back the exact bytes from before, rules and attribute included.
 
 **Record and wire.** R8 to R10.
 
 - R8. `paint-` or `ink-` with six or eight letters a to p. In the record: a color or an empty value. On the wire: a color.
+  A color is what R6 reads, kept and sent as hex or comma `rgba()`, which every engine reads.
   A value that is neither is dropped by itself, and place and size still apply.
 - R9. One test, `isColourVar`, in `measureStyleKey`, `ownStyle`, `adjustedSays` and `styleWords`.
 - R10. An output's report carries `paints: 1`. Nothing reads it for the user before phase 2.
@@ -362,10 +369,13 @@ Written on 2 January 2027, before any code.
 - R11. The stage marks the Update when the look it puts on differs from the one on in colors alone, and in at
   least one. The HTML overlay's relay receiver compares its root before and after: transform, type and every
   variable that isn't a color.
-- R12. Only a marked drawing's document carries the code that acts on it. It keeps every value given to `update()`
-  by anyone and every payload `noacgApplyPayload` took. It calls `update()` as today unless the graphic is up
-  and every value sent equals the one kept. Up: a play or snap since the last stop, and not every machine group at its
-  initial state. One `update()` whose argument it can't read ends this for the life of the document.
+- R12. Only a *rewritten* graphic's document, and a *rewritten* package's receiver, carries the code that acts on it. It keeps
+  every value given to `update()` by anyone. A field an accepted event's payload wrote, and every field after a `noacgSnap`,
+  counts as not known until an `update()` gives it again: the event only writes the text, and fitting and clocks run in
+  `update()`. It calls `update()` as today unless the graphic is up, no refit is owed by the style the Update rides with, and every
+  value sent equals the one kept. Up: a play or snap since the last stop, and the machine's main group (`groups[0]`) not at its
+  initial state. With no machine the play or snap decides. One `update()` whose argument it can't read ends this for the life
+  of the document.
 - R13. A skipped Update still sets the colors, answers, is recorded and is reported as before.
 - R14. An Update without a color change, typed data, `settle`, or a Take's own Update while the graphic is down: as today.
 
@@ -376,6 +386,8 @@ Written on 2 January 2027, before any code.
 - R16. OGraf's offline frame gets the baked variables on its root before `prepare` (#5461).
 - R17. The import door unwraps after the package's `sourceHash` check.
 
+**Reviewed before code** on 2 January 2027: AGREE WITH CORRECTIONS, nine findings, all in the rules above.
+
 **Must stay as on main:** every picture with no color set; every byte of a graphic that isn't rewritten; the
 four roles; place, size and type; what Take, Out, Next and events do; saved shows; video renders.
 
@@ -384,7 +396,9 @@ today, only tests call it, and blocks in old files can't be changed.
 
 **Failure cases, each a test:** a class shared by a shape and a mask; a declaration with an unknown function after
 a plain one; a stylesheet cut off; a fill read by a script; an entity in a `style` attribute; two alphas of one color; a cue
-that masks the graphic's color; a value changed by an event, by a partial Update or by the host before the
+that masks the graphic's color; a longer text or a clock time written by an event, then the same value with a color; an event that takes the
+graphic off while its clock runs; a mask whose gradient stands outside it, shared with a shape; a text used as a mask; a color while a
+face still loads; a value changed by an event, by a partial Update or by the host before the
 color; a countdown stopped by Out and taken again with a new color; two color Updates in a row; color with
 place, type or value; an old output; a package exported, imported and exported again.
 
