@@ -901,8 +901,8 @@ async function smallKeepsItsBox(figure: Locator) {
         says.querySelectorAll('i, .pd-goes').forEach((x) => x.remove());
         if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
         if (goes && (!word || mark === 'sending')) says.append(Object.assign(document.createElement('small'), { className: 'pd-goes pvw', textContent: '→ PVW' }));
-        b.textContent = mark !== 'unknown' ? value : waits ? (value.length > 11 ? value : value.replace(' →', ' ? →')) : `${value} ?`;
-        b.className = `${b.textContent.length > 5 ? 'tiny' : b.textContent.length > 3 ? 'small' : ''} ${b.textContent.length > (waits ? 9 : 8) ? 'least' : ''}`;
+        b.textContent = mark !== 'unknown' ? value : waits ? value.replace(' →', ' ? →') : `${value} ?`;
+        b.className = `${b.textContent.length > 5 ? 'tiny' : b.textContent.length > 3 ? 'small' : ''} ${b.textContent.length > (waits ? 9 : 8) ? 'least' : ''} ${waits && b.textContent.length > 11 ? 'pair' : ''}`;
         const room = says.getBoundingClientRect();
         const drawn = (what: Element) => { const r = document.createRange(); r.selectNodeContents(what); return r.getBoundingClientRect(); };
         const figure = drawn(b);

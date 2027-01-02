@@ -48,7 +48,7 @@ export default function QuickKey({ button, size, state, quiet, mark: at, color, 
   const middle = (
     <span className="pd-quick-says">
       <span>{name || word}</span>
-      {figure && <b className={`${cardWords.figureClass(figure.declared, value + next)}${(value + next).length > (next ? 9 : 8) ? ' least' : ''}`}>{value}{next && <em>{next}</em>}</b>}
+      {figure && <b className={`${cardWords.figureClass(figure.declared, value + next)}${(value + next).length > (next ? 9 : 8) ? ' least' : ''}${next && (value + next).length > 11 ? ' pair' : ''}`}>{value}{next && <em>{next}</em>}</b>}
       {size !== 'S' && goes ? <small className="pd-figure-foot">{says}{goes}</small> : says}
       {size === 'S' && !waiting && (!says || mark?.state === 'sending') && goes}
     </span>

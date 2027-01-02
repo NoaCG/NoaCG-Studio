@@ -149,6 +149,8 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-quick.is-figure.pd-key-S .pd-quick-says > b { grid-row: 2; grid-column: 1 / -1; font-size: 20px; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says > b.tiny { font-size: 15px; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says > b.least { font-size: 10.5px; }
+/* Two figures of up to six digits each: the arrow is another font's, and some are wide. */
+.pd-quick.is-figure.pd-key-S .pd-quick-says > b.least.pair { font-size: 9px; }
 /* What a press says goes before the name; the dots have a place of their own. */
 .pd-quick.is-figure.pd-key-S:is([data-mark='said'], [data-mark='unknown']) .pd-quick-says > span { display: none; }
 .pd-quick.is-figure.pd-key-S:is([data-mark='said'], [data-mark='unknown']) .pd-quick-says > i { grid-column: 1 / -1; }
