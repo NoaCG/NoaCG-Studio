@@ -57,7 +57,7 @@ export interface DispatchView extends VerbView {
   justTook?: (target: string) => boolean;
   /** The Take button of this cue or folder changed under a press made then (./takeTurned.ts). Absent,
    *  no press is held. */
-  turned?: (...of: Parameters<TakeTurned['held']>) => ReturnType<TakeTurned['held']> | 'pressed';
+  turned?: (...of: Parameters<TakeTurned['held']>) => ReturnType<TakeTurned['held']> | 'pressed' | 'missed';
   /** True while this server cue's Take is still out (./serverTaking.ts, issue #2384): every Take of
    *  it does nothing until the page has drawn the answer. Read at the press. Absent, nothing is held. */
   taking?: (cueId: string) => boolean;
