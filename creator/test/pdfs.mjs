@@ -82,7 +82,7 @@ BT /F1 40 Tf 1 0 0 1 200 300 Tm (12\\240000 for you) Tj ET`),
   // Spaces before the words, which the drawing leaves out: in the words, as a piece of their own, and on a line of two.
   'pushed in.ai': () => pdf(`0 g ${text('   NAME', 200, 800, 40)}BT /F1 40 Tf 1 0 0 1 200 600 Tm (   ) Tj (ROLE) Tj ET BT /F1 40 Tf 48 TL 1 0 0 1 200 400 Tm (   Anna Smith) Tj T* (   Ben Jones) Tj ET`),
   // Letters set apart, written one by one, and two words of them.
-  'set apart.ai': () => pdf('0 g BT /F1 40 Tf 12 Tc 1 0 0 1 200 800 Tm (A) Tj (B) Tj (C) Tj ET BT /F1 40 Tf 12 Tc 1 0 0 1 200 200 Tm (HO) Tj ( ) Tj (ME) Tj ET BT /F1 40 Tf 1 0 0 1 900 200 Tm (ROLE    HERE) Tj ET'),
+  'set apart.ai': () => pdf('0 g BT /F1 40 Tf 12 Tc 1 0 0 1 200 800 Tm (A) Tj (B) Tj (C) Tj ET BT /F1 40 Tf 12 Tc 1 0 0 1 200 200 Tm (HO) Tj ( ) Tj (ME) Tj ET BT /F1 40 Tf 1 0 0 1 900 400 Tm (KERNED) Tj [-300 (words)] TJ ET BT /F1 40 Tf 1 0 0 1 900 200 Tm (ROLE    HERE) Tj ET'),
   // See-through words, and a word of another colour that stands off the page.
   'hardly there.ai': () => pdf(`/G1 gs 0 g ${text('WATERMARK', 200, 700)}/G0 gs BT /F1 60 Tf 1 0 0 1 1500 185 Tm (Visible words) Tj 1 0 0 rg ( tail) Tj ET BT /F1 40 Tf 30 Tw 1 0 0 1 200 400 Tm (Set wide apart) Tj ET`, {
     resources: '/ExtGState << /G1 << /ca 0.2 >> /G0 << /ca 1 >> >>',
