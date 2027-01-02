@@ -2164,7 +2164,6 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   }, counts);
   await goes('preview');
   await page.reload();
-  await page.getByTestId('view-dashboard').click();
 
   const rows = page.getByTestId('action-log-row');
   const note = page.getByTestId('production-note');
@@ -2234,7 +2233,6 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await expect(figure(home)).toHaveText(`${air} → ${air + 1}`);
   await settleDurableWrites(page);
   await page.reload();
-  await page.getByTestId('view-dashboard').click();
   await expect(figure(home)).toHaveText(`${air} → ${air + 1}`);
 
   // ── The choice changed under the finger: that press counts nowhere ──
