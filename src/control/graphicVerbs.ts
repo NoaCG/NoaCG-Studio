@@ -613,7 +613,7 @@ export interface GraphicVerbs {
   /** The fields of the cue on air that another page moved last, so this page's copy is the older one (#5463). */
   newerOnAir: (graphic: string, cueId: string) => ReadonlySet<string>;
   /** The fields of a cue on air that only counts moved on from what it holds. */
-  countedOnAir: (cueId: string) => ReadonlySet<string>;
+  countedOnAir: (graphic: string, cueId: string) => ReadonlySet<string>;
   /** Which of two values both sides of a save gave a cue's field is the newer by the presses on air
    *  (model/teamShowMerge.ts `AiredFirst`). */
   airedFirst: AiredFirst;
@@ -813,7 +813,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  kept, or what was replaced since its save never came. */
   const keptOf = (graphic: string, cue: ShowCue) => {
     const held = corrections.held(graphic, cue.id);
-    const parts = Object.entries(cuesOwn(graphic, cue.id, held.kept));
+    // What was counted on from the cue's own figure is newer for good, whether its save comes or not.
+    const counted = Object.keys(cue.values ?? {}).flatMap((key) => {
+      const figure = corrections.countedOn(graphic, cue.id, key);
+      return figure !== null && openPresses(graphic, cue.id, key).length === 0 ? [[key, figure]] : [];
+    });
+    const parts = Object.entries(cuesOwn(graphic, cue.id, { ...Object.fromEntries(counted), ...held.kept }));
     const typed = parts.filter(([key]) => typedFieldOf(key) !== null);
     const values = Object.fromEntries(parts.filter(([key]) => key !== PLACE && key !== STYLE && typedFieldOf(key) === null));
     const airs = session.air.get().looks?.[graphic] ?? IDENTITY;
@@ -3333,7 +3338,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const graphic = cue && p.graphicOf(cue);
     if (graphic) corrections.rowCame(graphic, cueId, fields);
   };
-  const countedOnAir: GraphicVerbs['countedOnAir'] = (cueId) => new Set(Object.keys(page().cueById?.(cueId)?.values ?? {}).filter((key) => corrections.countedOn(cueId, key)));
+  const countedOnAir: GraphicVerbs['countedOnAir'] = (graphic, cueId) => new Set(Object.keys(page().cueById?.(cueId)?.values ?? {}).filter((key) => corrections.countedOn(graphic, cueId, key) !== null));
   const newerOnAir: GraphicVerbs['newerOnAir'] = (graphic, cueId) => new Set(Object.keys(cuesOwn(graphic, cueId, corrections.held(graphic, cueId).kept)));
   const resetNow = (): Reset | null => (lastReset && io.now() - lastReset.at <= RESET_UNDO_MS ? lastReset : null);
 
@@ -3409,14 +3414,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   const airedFirst: AiredFirst = (cueId, field, base, ours, theirs) => {
-    const graphic = layerOfCue(session.air.get().liveCue, cueId);
-    if (!graphic || page().voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: ours }))) return null;
+    const p = page(), cue = p.cueById?.(cueId);
+    // The cue may be off air by now: its graphic says whether the field is its own.
+    const graphic = cue && p.graphicOf(cue);
+    if (!graphic || p.voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: ours }))) return null;
     return corrections.newer(graphic, cueId, field, base, ours, theirs);
   };
   const countHeard: CountHeard = (cueId, field, base, ours, theirs) => {
     const p = page();
     const cue = p.cueById?.(cueId);
-    // The cue may be off air by now: its graphic says whether the field is its own.
     const graphic = cue && p.graphicOf(cue);
     if (!graphic || p.voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: theirs }))) return null;
     return corrections.counted(cueId, field, base, ours, theirs);
