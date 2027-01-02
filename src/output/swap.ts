@@ -25,6 +25,10 @@ import { planPublish, swapsNow } from './swapPlan';
  *  air for longer than this takes its change at once. */
 const SETTLE_CAP_MS = 10_000;
 
+/** With something on air, the next new graphic waits this long at most for the one before it to load. */
+const ADD_WAIT_MS = 2_000;
+const ADD_POLL_MS = 50;
+
 export interface Swapper {
   /** Build what `payload` changes for this output, one frame at a time, swapping each change in as
    *  soon as the rule allows. `progress` counts the builds; resolves with how many there were. */
@@ -52,7 +56,7 @@ export interface Swapper {
 }
 
 export interface SwapperOptions {
-  stage: Pick<OutputStage, 'prepare' | 'add' | 'remove' | 'requestState' | 'motion' | 'replies' | 'graphics'>;
+  stage: Pick<OutputStage, 'prepare' | 'add' | 'remove' | 'requestState' | 'motion' | 'replies' | 'graphics' | 'released'>;
   /** Per graphic, the digest of the frame the boot built ('' when the boot payload had no stamp). */
   held: Record<string, string>;
   /** Whether `graphic` is on air on this output now. */
@@ -194,8 +198,15 @@ export function createSwapper(opts: SwapperOptions): Swapper {
       for (const graphic of keys) gone.delete(graphic);
       for (const graphic of plan.remove) gone.add(graphic);
       const specOf = (graphic: string) => payload.graphics.find((g) => g.key === graphic)!;
+      let before: string | null = null;
       for (const graphic of plan.add) {
+        // Ten documents started in one go stop what moves on air for a moment, so each waits for the one before.
+        const until = now() + ADD_WAIT_MS;
+        while (before !== null && !stage.released(before) && now() < until && stage.graphics.some(opts.onAir)) await wait(ADD_POLL_MS);
+        before = graphic;
         if (opts.quiet) await opts.quiet(graphic);
+        // A held Take asked for it meanwhile (`addNow`).
+        if (held[graphic] !== undefined) continue;
         // The publication it comes from: an imported package's base is asked with it, before this
         // output has adopted that version.
         stage.add(specOf(graphic), payload.ver?.h);
