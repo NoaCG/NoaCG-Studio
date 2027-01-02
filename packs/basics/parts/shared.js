@@ -34,11 +34,11 @@ var basicsOver = [];
 function noacgTextOverflow() { return basicsOver.slice(); }
 
 // Whether a word of its own stands on two rows. A row may end at a space, a hyphen or a slash, and between
-// any two letters of a script that sets no spaces, such as Chinese or Thai.
+// any two letters of a script that sets no spaces, such as Chinese or Thai, and between emoji.
 function basicsSplit(line) {
   var text = line.firstChild;
   if (!text || text.nodeType !== 3) return false;
-  var words = /[^\s\-\u2010-\u2015\/\u00ad\u200b\u0e00-\u0e7f\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]{2,}/g;
+  var words = /[^\s\-\u2010-\u2015\/\u00ad\u200b\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u2600-\u27bf\u3000-\u9fff\uac00-\ud7af\ud800-\udfff\uf900-\ufaff\ufe0f\uff00-\uffef]{2,}/g;
   var range = document.createRange();
   var word;
   while ((word = words.exec(text.data))) {
@@ -76,14 +76,18 @@ function basicsFit(line) {
   while (high && size > 24 && line.offsetHeight > high) { size = Math.max(24, size - 2); line.style.fontSize = size + 'px'; }
   if (line.id && (line.scrollWidth > mask.clientWidth + 1 || (high ? line.offsetHeight > high : rows() > most) || basicsSplit(line))) basicsOver.push(line.id);
   if (rows() < 2 || line.hasAttribute('data-wide')) return;
-  // Two rows leave the plate as wide as it may be. It closes round the longer one.
+  basicsClose(line);
+}
+
+// Two rows leave the plate as wide as it may be. It closes round the longer one.
+function basicsClose(line) {
   var range = document.createRange();
   range.selectNodeContents(line);
   var boxes = range.getClientRects();
   var from = Infinity;
   var to = -Infinity;
   for (var j = 0; j < boxes.length; j++) { from = Math.min(from, boxes[j].left); to = Math.max(to, boxes[j].right); }
-  if (to > from) mask.style.width = Math.ceil(to - from + parseFloat(getComputedStyle(line).paddingRight) + 2) + 'px';
+  if (to > from) line.parentNode.style.width = Math.ceil(to - from + parseFloat(getComputedStyle(line).paddingRight) + 2) + 'px';
 }
 
 function basicsDress() {

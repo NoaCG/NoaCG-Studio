@@ -402,8 +402,8 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
 //
 // The Basics of the production page (packs/basics) are read from the files users get, with the same
 // values and once more with long single words, as Finnish and German make them. There no text may be
-// reported as too long either, and every row typed into the list is shown. It failed on end, list and
-// title as they first shipped.
+// reported as too long either, and every row typed into the list is shown, though a list far too long
+// for the picture is reported. It failed on end, list and title as they first shipped.
 
 /** Real long values by what the field is for: a person gets a long name, a side a long club name, a
  *  kicker a long kicker. A value nobody would type there is not a fault. */
@@ -478,7 +478,9 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           continue;
         }
         if (basics && f.ftype === 'textarea' && sample.includes('\n')) {
-          data[f.field] = Array.from({ length: 10 }, (_, i) => `${10 + i}.00 | ${next('phrase', 'a')}`).join('\n');
+          // Ten full rows, or a few with words as long as the row: the first asks for room down, the second across.
+          data[f.field] = own === values ? Array.from({ length: 10 }, (_, i) => `${10 + i}.00 | ${next('phrase', 'a')}`).join('\n')
+            : 'Vastaanottovirkailija | Maija\n19.00 | Kansainvälisyysasiainneuvottelukunta';
           continue;
         }
         // A field that asks for a short name ("NAVI" on a map's row) gets one.
@@ -488,6 +490,8 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         const kind = sample.length > 24 ? 'phrase'
           // The set's own "Title" is the show's, and not a person's.
           : basics && f.title === 'Title' ? 'label'
+          // Long enough for the two rows of the ticker's own plate.
+          : basics && f.title === 'Word in front' ? 'phrase'
           : /team|club|side/i.test(f.title) ? 'side'
           : /name|guest$|speaker|player|candidate|artist|reporter|presenter/i.test(f.title) && !/show/i.test(f.title) ? 'person'
           : /role|position|title/i.test(f.title) ? 'role'
@@ -613,8 +617,15 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         if (variant.basics) {
           const tooLong = w.noacgTextOverflow?.() ?? ['noacgTextOverflow is missing'];
           if (tooLong.length) faults.push(`${variant.id}: a believable text is reported as too long: ${tooLong.join()}`);
-          const rows = w.document.querySelectorAll('.list-row').length;
-          if (w.document.querySelector('.list') && rows !== 10) faults.push(`${variant.id}: shows ${rows} of 10 rows`);
+          const list = w.document.querySelector('.list #f1');
+          if (list) {
+            const typed = (list.textContent ?? '').split('\n').length;
+            const rows = () => w.document.querySelectorAll('.list-row').length;
+            if (rows() !== typed) faults.push(`${variant.id}: shows ${rows()} of ${typed} rows`);
+            w.update?.(JSON.stringify({ f1: 'Row\n'.repeat(60) }));
+            if (rows() >= 60 || !w.noacgTextOverflow?.().includes('f1')) faults.push(`${variant.id}: 60 rows are not reported as too long`);
+            w.update?.(JSON.stringify(longData(variant, template.fields)));
+          }
         }
         // The same texts once more change nothing: a second Update must not resize a line on air.
         const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, size: [parseFloat(w.getComputedStyle(el).fontSize), el.offsetWidth, el.offsetHeight] }));
