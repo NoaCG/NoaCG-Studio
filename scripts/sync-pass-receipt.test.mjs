@@ -94,7 +94,7 @@ test('a list that is full is said once, and an edit that is only here is not cal
     { op: 'conflict-copy', kind: 'show', name: 'C', message }, { op: 'pull', kind: 'graphic', name: 'D', message: 'not applied' },
   ] });
   await tick();
-  assert.equal(h.api.getSyncState().error, "Some productions in your account don't fit in this browser. They are safe in your account. "
+  assert.equal(h.api.getSyncState().detail, "Some productions in your account don't fit in this browser. They are safe in your account. "
     + "Some changes made here are not in your account yet, because this browser can't hold more productions. 1 record failed to sync — graphic \"D\": not applied");
 });
 
