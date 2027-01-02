@@ -138,6 +138,7 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-quick.is-figure.pd-key-S .pd-quick-says > span { max-width: calc(100% - 12px); grid-row: 1; grid-column: 1 / -1; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says:has(> i) > span { grid-column: 1; max-width: 100%; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says > i { grid-row: 1; grid-column: 2; }
+.pd-quick.is-figure.pd-key-S:not([data-mark]) .pd-quick-says > i { color: #a3adbd; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says > b { grid-row: 2; grid-column: 1 / -1; font-size: 20px; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says > b.tiny { font-size: 15px; }
 .pd-quick.is-figure.pd-key-S .pd-quick-says > b.least { font-size: 10.5px; }

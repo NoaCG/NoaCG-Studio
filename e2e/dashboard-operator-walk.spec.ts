@@ -1015,6 +1015,13 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
 
   // ── From the live card, where none of its controls is on a page ──
   await page.getByTestId('dashboard-arrange').click();
+  // One of another size says "Off air" itself, beside Small ones that leave it to the group.
+  await tile.click();
+  await page.getByTestId('arrange-button').getByRole('button', { name: 'Normal' }).click();
+  await expect(tile).toContainText('Off air');
+  await expect(group('Team score').getByTestId('dashboard-control').nth(1)).not.toContainText('Off air');
+  await expect(word).toHaveText('Off air');
+  await page.getByTestId('arrange-back').click();
   await group('Team score').getByTestId('dashboard-group-name').click();
   await page.getByTestId('arrange-remove-group').click();
   await expect(home).toHaveCount(0);

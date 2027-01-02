@@ -437,7 +437,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
         button={b}
         size={b.size ?? group.size}
         state={s}
-        quiet={quiet}
+        quiet={quiet && (b.size ?? group.size) === 'S'}
         mark={{ key: pointKey(b), about: partOf({ button: b, half: s.kind === 'figure' ? 1 : 0 }).about }}
         color={b.color ?? null}
         marks={presses.quickMarks}
