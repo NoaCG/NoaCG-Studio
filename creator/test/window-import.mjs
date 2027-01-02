@@ -510,7 +510,7 @@ async function photoshop() {
   // The message waits with its words.
   await window.fill('#message', 'Make this');
   await window.press('#message', 'Enter');
-  await until(() => window.innerText('#notice'), 'Wait until the Photoshop file is read, or take it out of the message.');
+  await until(() => window.innerText('#notice'), 'Wait until the file is read, or take it out of the message.');
   assert.equal(await window.inputValue('#message'), 'Make this');
   await window.waitForSelector('#several[open]', { timeout: 60_000 });
   assert.equal(await window.locator('#several li').allInnerTexts().then((all) => all.join()), 'Strap,Bug');

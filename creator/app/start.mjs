@@ -32,6 +32,7 @@ import { fitting, LEAST, Place, readPlace, sizeKey } from './place.mjs';
 import { rowsFor } from './right-click.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
+import { readPage, SCHEME as PAGES } from './pages.mjs';
 import { closed, listener, outOfSight, Thumbnails } from './thumbnails.mjs';
 import { answerOf, living, Watch } from './watch.mjs';
 
@@ -92,7 +93,7 @@ export async function start(options = {}) {
   if (options.data) app.setPath('userData', options.data);
   // Two windows on one project would undo each other's work.
   if (!app.requestSingleInstanceLock()) return app.quit();
-  protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
+  protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }, { scheme: PAGES, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
   // Electron fetches a dictionary from Google for each session as soon as it is there.
   app.on('session-created', (one) => one.setSpellCheckerLanguages([]));
   // A graphic could tell a stranger's server something by the names that it has looked up, which no policy holds back.
@@ -240,6 +241,7 @@ export async function start(options = {}) {
     },
     stage: ({ project, onChange, onLost }) => new Stage({ project, onChange, onLost, embedIn: ORIGIN, state: path.join(data, 'preview') }),
     ...options.bench,
+    own: { page: readPage, ...options.bench?.own },
     onChange: tell,
   });
   const updates = new Updates({ version, folder: path.join(data, 'update'), able: installed(), fetch, onChange: tell, ...options.updates });

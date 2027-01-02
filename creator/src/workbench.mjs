@@ -47,7 +47,7 @@ const CHECKS = 200;
 
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
-const READING = 'Wait until the Photoshop file is read, or take it out of the message.';
+const READING = 'Wait until the file is read, or take it out of the message.';
 
 /** What can stand on the canvas while an agent works. They take turns, and a new person sees the first one first. */
 const LOOKS = ['dots', 'blocks', 'draft'];

@@ -1,0 +1,103 @@
+// Small PDF files made here, for the tests of Illustrator and PDF files: ordinary ones, broken ones, and some that mean harm.
+import { deflateSync } from 'node:zlib';
+
+/** One file. Page content is text, other parts are the bodies of objects by their number, from 20 on.
+ *  @param {string | string[]} contents @param {{ box?: number[], resources?: string, page?: string, catalog?: string, more?: Record<number, string | Buffer>, trailer?: string, info?: string }} [how] */
+export function pdf(contents, { box = [0, 0, 1920, 1080], resources = '', page = '', catalog = '', more = {}, trailer = '', info = '' } = {}) {
+  const pages = [contents].flat();
+  const objects = { 1: `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`, 2: `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${1000 + i * 2} 0 R`).join(' ')}] >>` };
+  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  objects[4] = `<< ${info} >>`;
+  Object.assign(objects, more);
+  pages.forEach((content, i) => {
+    objects[1000 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [${box.join(' ')}] /Contents ${1001 + i * 2} 0 R /Resources << /Font << /F1 3 0 R ${/\/Font <<(.*?)>>/.exec(resources)?.[1] ?? ''} >> ${resources.replace(/\/Font <<.*?>>/, '')} >> ${page} >>`;
+    objects[1001 + i * 2] = stream('', content);
+  });
+  const parts = [Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
+  const places = {};
+  let size = parts[0].length;
+  const add = (one) => { const bytes = Buffer.isBuffer(one) ? one : Buffer.from(one, 'latin1'); parts.push(bytes); size += bytes.length; };
+  for (const [number, body] of Object.entries(objects)) { places[number] = size; add(`${number} 0 obj\n`); add(body); add('\nendobj\n'); }
+  const start = size;
+  add(`xref\n${Object.entries(places).map(([number, at]) => `${number} 1\n${String(at).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 5000 /Root 1 0 R /Info 4 0 R ${trailer} >>\nstartxref\n${start}\n%%EOF\n`);
+  return Buffer.concat(parts);
+}
+
+/** A part with bytes in it, packed. */
+export function stream(about, body) {
+  const packed = deflateSync(Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1'));
+  return Buffer.concat([Buffer.from(`<< ${about} /Length ${packed.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'), packed, Buffer.from('\nendstream', 'latin1')]);
+}
+
+export const text = (words, x, y, size = 60, font = 'F1') => `BT /${font} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${words}) Tj ET\n`;
+const BAR = '0.1 0.2 0.5 rg 140 110 900 150 re f\n';
+/** A lower third with a name and a role. */
+export const STRAP = `${BAR}1 1 1 rg ${text('Aino Virtanen', 190, 185)}${text('HOST', 190, 138, 34)}`;
+
+const layer = (number, called) => ({ [number]: `<< /Type /OCG /Name (${called}) >>` });
+
+/** Ordinary ones, each with something that a drawing can hold. */
+export const GOOD = {
+  'strap.ai': () => pdf(STRAP),
+  'layers.ai': () => pdf(`/OC /L1 BDC ${BAR}EMC /OC /L2 BDC 1 1 1 rg ${text('Aino Virtanen', 190, 185)}EMC /OC /L3 BDC ${text('SECRET', 190, 700)}EMC`, {
+    resources: '/Properties << /L1 20 0 R /L2 21 0 R /L3 22 0 R >>', catalog: '/OCProperties << /OCGs [20 0 R 21 0 R 22 0 R] /D << /OFF [22 0 R] >> >>',
+    more: { ...layer(20, 'Bar'), ...layer(21, 'Texts "1" <b>&amp;'), ...layer(22, 'Notes') },
+  }),
+  'soft.ai': () => pdf(`/G1 gs /P1 Do /G0 gs 1 1 1 rg ${text('Aino Virtanen', 190, 185)}`, {
+    resources: '/ExtGState << /G1 20 0 R /G0 23 0 R >> /XObject << /P1 22 0 R >>',
+    more: {
+      20: '<< /SMask << /S /Luminosity /G 21 0 R >> >>', 23: '<< /SMask /None >>',
+      21: stream('/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /Shading << /S1 << /ShadingType 2 /ColorSpace /DeviceGray /Coords [140 0 1040 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> /Extend [true true] >> >> >>', '/S1 sh'),
+      22: stream('/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Group << /S /Transparency >>', BAR),
+    },
+  }),
+  'gradient.ai': () => pdf(`q 140 110 900 150 re W n /S1 sh Q 1 1 1 rg ${text('Aino Virtanen', 190, 185)}`, {
+    resources: '/Shading << /S1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [140 110 1040 110] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [true true] >> >>',
+  }),
+  'cut.ai': () => pdf(`q 300 110 m 1040 110 l 900 260 l 140 260 l h W n 0.9 0.1 0.1 rg 0 0 1920 1080 re f Q 0 0 0 RG 6 w [30 12] 0 d 140 90 m 1040 90 l S [] 0 d 1 1 1 rg ${text('Aino Virtanen', 290, 165)}`),
+  'faint.ai': () => pdf(`/G1 gs /P1 Do /G0 gs 1 1 1 rg ${text('Aino Virtanen', 190, 185)}`, {
+    resources: '/ExtGState << /G1 << /ca 0.5 /BM /Multiply >> /G0 << /ca 1 /BM /Normal >> >> /XObject << /P1 22 0 R >>',
+    more: { 22: stream('/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Group << /S /Transparency /I true >>', `${BAR}0.9 0.1 0.1 rg 200 60 300 150 re f`) },
+  }),
+  'photo.ai': () => pdf(`${BAR}q 300 0 0 300 1200 400 cm /I1 Do Q q 200 0 0 200 200 500 cm /I2 Do Q 1 1 1 rg ${text('Aino Virtanen', 190, 185)}`, {
+    resources: '/XObject << /I1 20 0 R /I2 21 0 R >>',
+    more: {
+      20: stream('/Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8', Buffer.from(Array.from({ length: 64 * 64 * 3 }, (_, i) => (i * 7) % 256))),
+      21: stream('/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8', Buffer.from(Array.from({ length: 256 }, (_, i) => (i * 5) % 200))),
+    },
+  }),
+  'turned.ai': () => pdf(`${BAR}1 1 1 rg BT /F1 60 Tf 0 1 -1 0 1500 300 Tm (UPWARDS) Tj ET BT /F1 60 Tf 1 0 0.3 1 190 185 Tm (LEANING) Tj ET ${text('HOST', 190, 120, 34)}`),
+  'lines.ai': () => pdf(`1 1 1 rg BT /F1 40 Tf 48 TL 1 0 0 1 200 600 Tm (A long first line of words) Tj T* (that goes on here) Tj T* (and ends.) Tj ET BT /F1 40 Tf 1 0 0 1 200 300 Tm [(S) -300 (P) -300 (A) -300 (C) -300 (E) -300 (D) -900 (O) -300 (U) -300 (T)] TJ ET`),
+  'small logo.ai': () => pdf('0.9 0.1 0.1 rg 0 0 m 100 0 l 50 100 l h f', { box: [0, 0, 100, 100] }),
+};
+
+/** Those that no layers come of, and what the reader says of each. */
+export const BAD = {
+  'nothing.ai': [() => pdf(''), /^unfit/],
+  'no pages.pdf': [() => pdf([]), /./],
+  'cut off.ai': [() => { const whole = pdf(STRAP); return whole.subarray(0, 300); }, /^damaged$/],
+  'noise.ai': [() => Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(5000, 'x1 0 obj<<')]), /^damaged$/],
+  'locked.ai': [() => pdf(STRAP, { trailer: `/ID [<${'ab'.repeat(16)}> <${'ab'.repeat(16)}>] /Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <${'cd'.repeat(32)}> /U <${'ef'.repeat(32)}> >>` }), /^password$/],
+  'vast page.ai': [() => pdf(STRAP, { box: [0, 0, 1_000_000, 1_000_000] }), /^unfit/],
+  'many pages.pdf': [() => pdf(Array.from({ length: 60 }, () => STRAP)), /^unfit/],
+  // Each letter stands for nothing but its own number in the font.
+  'unknown letters.ai': [() => pdf(`${BAR}BT /F2 60 Tf 1 0 0 1 190 185 Tm <002500260027> Tj ET`, { resources: '/Font << /F2 20 0 R >>', more: { 20: '<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Mystery /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+Mystery /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>] >>' } }), null],
+  'lost picture.ai': [() => pdf(`${BAR}q 300 0 0 300 1200 400 cm /I1 Do Q`, { resources: '/XObject << /I1 20 0 R >>', more: { 20: Buffer.concat([Buffer.from('<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode /Length 20 >>\nstream\n'), Buffer.alloc(20, 7), Buffer.from('\nendstream')]) } }), /./],
+  // A few lines that unfold into hundreds of millions.
+  'unfolds.ai': [() => pdf('/X0 Do', { resources: '/XObject << /X0 20 0 R >>', more: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [20 + i, stream(`/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Resources << /XObject << /X 2${i + 1} 0 R >> >>`, i === 8 ? BAR : '/X Do '.repeat(10))])) }), /./],
+  'itself.ai': [() => pdf(`${BAR}/X0 Do`, { resources: '/XObject << /X0 20 0 R >>', more: { 20: stream('/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Resources << /XObject << /X0 20 0 R >> >>', '/X0 Do') } }), /./],
+  'many shapes.ai': [() => pdf(Array.from({ length: 200_000 }, (_, i) => `${i % 1900} ${i % 1000} 9 9 re f`).join('\n')), /^unfit/],
+  'vast picture.ai': [() => pdf(`${BAR}q 1920 0 0 1080 0 0 cm /I1 Do Q`, { resources: '/XObject << /I1 20 0 R >>', more: { 20: stream('/Type /XObject /Subtype /Image /Width 30000 /Height 30000 /ColorSpace /DeviceRGB /BitsPerComponent 1', Buffer.alloc(30000 * 11250)) } }), /./],
+};
+
+/** It asks for everything that a PDF can ask for. None of it is done, and its words come as layers. */
+export const SLY = (address) => pdf(STRAP, {
+  catalog: `/OpenAction 20 0 R /AcroForm << /Fields [21 0 R] /NeedAppearances true >> /Names << /JavaScript << /Names [(a) 20 0 R] >> /EmbeddedFiles << /Names [(b.exe) << /Type /Filespec /F (b.exe) /EF << /F 23 0 R >> >>] >> >>`,
+  page: '/Annots [21 0 R 22 0 R] /AA << /O 20 0 R >>',
+  more: {
+    20: `<< /S /JavaScript /JS (app.launchURL\\("${address}script"\\); fetch\\("${address}script"\\)) >>`,
+    21: '<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /V (FORM WORDS) /Rect [300 300 800 400] >>',
+    22: `<< /Type /Annot /Subtype /Link /Rect [0 0 1920 1080] /A << /S /URI /URI (${address}link) >> >>`,
+    23: stream('/Type /EmbeddedFile', 'MZ'),
+  },
+});

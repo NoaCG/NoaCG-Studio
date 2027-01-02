@@ -119,10 +119,10 @@ async function useOf(file) {
 
 export const usesOf = (name) => (kindOf(name) === 'picture' ? Object.keys(USES) : []);
 
-/** What the layers of a Photoshop file can be for, the first guess first: all but one use need its finished picture. */
+/** What the layers of a file can be for, the first guess first: all but one use need its finished picture. */
 export function usesOfLayers(name, about) {
   const [logo, picture, example, artwork] = Object.keys(USES);
-  return !about.picture ? [artwork] : LOGO.test(name) ? [logo, artwork, picture, example] : [artwork, logo, picture, example];
+  return !about.picture ? [artwork] : LOGO.test(name) || about.bare ? [logo, artwork, picture, example] : [artwork, logo, picture, example];
 }
 
 /** The folder for writing. A link in its place would lead the writing out of the project. */
@@ -272,7 +272,7 @@ export function materialNote(all, agreed = true) {
   const brand = all.some(({ name }) => name === BRAND);
   const others = all.filter(({ name }) => name !== BRAND && name !== RULES);
   const files = others.length ? ` These files are there now: ${others.map(({ name }) => JSON.stringify(name)).join(', ')}.` : '';
-  const layered = others.some(({ kind }) => kind === 'layers') ? ` A folder with "${DRAWING}" came from a Photoshop file: read its "${REPORT}" first.` : '';
+  const layered = others.some(({ kind }) => kind === 'layers') ? ` A folder with "${DRAWING}" came from a Photoshop, Illustrator or PDF file: read its "${REPORT}" first.` : '';
   return `- What the person brings is in the folder "${FOLDER}", which is no graphic.${files}${layered} Leave its files as they are.
 - ${MANY_VALUES}
 - When the person names a brand (a website, colors, typefaces, a tone), write it in a few lines into "${FOLDER}/${BRAND}"${brand && !agreed ? ' once they agreed to the one that is there now.' : `, and follow that file in every graphic.${brand ? ' It is there now, so read it first.' : ''}`}`;
