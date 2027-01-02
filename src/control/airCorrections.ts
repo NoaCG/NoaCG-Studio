@@ -108,6 +108,8 @@ export interface AirCorrections {
   /** The held fields of `cueId`: those a press sends as they are on air, with what is there, and
    *  whether a hold lapsed that it therefore replaces. */
   held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean };
+  /** What a cue's field last had on air, as far as this page knows: also while its graphic is off. */
+  lastAired: (cueId: string, key: string) => string | undefined;
 }
 
 export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
@@ -455,5 +457,6 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       }
       return { kept, lapsed };
     },
+    lastAired: (cueId, key) => past.get(at(cueId, key))?.slice(-1)[0],
   };
 }

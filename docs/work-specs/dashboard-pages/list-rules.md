@@ -136,7 +136,20 @@ A list finds its rows by an index of the table that is made once for each versio
 - An agent's Take, Re-take or *Update* is refused until a person said yes. The answer names no row, because it is recorded.
 - An *Update* question is about the cue that is open, and ends when another one is opened.
 - It comes after *Asks first* and before the question about our sample name.
-- **Limits.** It cannot see a mix inside one cue, nor in cues whose texts are the same in every row. L6 keeps a chosen row whole, which prevents those. Scenes of OBS and the published control page do not ask. A cue whose text was changed by hand so that it is no row's is not checked, and neither is a graphic on air when nobody knows what it was last sent. After a reload, and on a computer where somebody else chose the row, the page does not know that the next district is normal work: it asks at each district until the graphics agree. There a *One by one* step can also ask about the cue that it takes off itself.
+- **Limits.** It compares cues with each other, so a mix inside one cue is L11's. It cannot see one in cues whose texts are the same in every row. Scenes of OBS and the published control page do not ask. A cue whose text was changed by hand so that it is no row's is not checked, and neither is a graphic on air when nobody knows what it was last sent. After a reload, and on a computer where somebody else chose the row, the page does not know that the next district is normal work: it asks at each district until the graphics agree. There a *One by one* step can also ask about the cue that it takes off itself.
+
+## L11. Half a row is never sent
+
+A correction that another computer just put on air is kept by the next press here until its save arrives (#3990). Where that correction is another row, the cue here would go out in two halves: the new row's name from air and the figure typed here for the old one (#5473). `rowStands` in `src/control/graphicVerbs.ts` judges each press by what it would send, as it sends it, after everything the press waited for.
+
+- **Half a row:** the cue and its graphic hold two rows of the table, and of the fields that the list fills some would stay as they are on air and others would change. A figure whose press got no answer counts as staying. The row is the one that has all the texts of the cue. Where one of them was put right by hand, it is told by the name, or by the texts that only one row has. Lists are judged one by one, and asked about together.
+- ***Update*, and a Take of a cue that is up,** send nothing and name both rows: "Score: South is on air and this cue has North. Nothing was sent. Update again to put North on air." The same press again sends the cue's row whole, from 0.6 s on and for ten seconds, and only while the two rows are the same. When the other computer's save puts another row in the cue between the two presses, the second one says which row the cue has now and sends nothing.
+- **A Take of a cue that is off air, a folder's Take and each step of a folder** send the cue's row whole at once and say which row was not sent.
+- **A Take that nobody pressed** (a timed cue, a publish) of a cue that is up leaves the row on air as it is.
+- A yes to L10's question is a yes to the cue's row too. A hardware panel is told that the page asks, as in L10. An agent's press is refused, and never answers.
+- Only the fields that the list fills are the cue's then. Others, the place and the style are kept as before.
+- **After it** the other computer's save still arrives, and its row stays whole in the cue (L6). On air the row sent here stands until the next *Update*.
+- **Limits.** Nothing is asked without a list, in a cue that shows only figures of the row, where the texts of the cue fit several rows or none, for typed OGraf data, and on the published control page. After 15 seconds without the other computer's save, an *Update* sends the cue as it is here, as it always did. Where the only text of a cue that still fits a row is no name, such as a state that one row has, putting that right can look like another row, and is asked about. A plus or minus that got no answer is not in the figure of a row that is sent whole: the figure goes as the cue has it. *Update all* does not come here: it sends only the fields that wait, and asks as L4 says.
 
 ## Failure cases
 
@@ -173,3 +186,5 @@ A list finds its rows by an index of the table that is made once for each versio
 | 29 | Another computer counts, its save late: nothing waits, over a run of counts too. It also counts while a press waits for its turn | Node |
 | 30 | Another computer counts and chooses the next row without sending it: *Update* and Take air that row whole, also off air, after an Out, and after a reload | Node |
 | 31 | A question about a name, where figures are newer on air too: it names them | Node |
+| 32 | A figure typed for one row, and another computer puts another row on air: *Update*, a Take, after an Out, in a folder, by an agent, a panel or nobody, on both computers, while the press waits | Node, on the real verbs |
+| 33 | Between the two presses another row comes on air, or the other computer's save arrives | Node, on the real verbs |
