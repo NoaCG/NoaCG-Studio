@@ -105,13 +105,13 @@ export async function readPage(file, { page, signal, patience = LIMITS.patience,
       window.on('closed', () => fail('gone'));
       timer = setTimeout(() => fail('slow'), patience);
       const before = sizeIn(app.getAppMetrics(), process.pid);
-      let without = 0;
+      let [without, patient] = [0, 40];
       watch = setInterval(() => {
         const pid = webContents.isDestroyed() ? 0 : webContents.getOSProcessId();
         const all = app.getAppMetrics();
-        // One that ends while its page still loads is not always told of.
-        without = sizeIn(all, pid) && !webContents.isCrashed() ? 0 : without + 1;
-        if (without > 7) fail('gone');
+        // One that ends while its page still loads is not always told of. Its first start can take a while on a slow computer.
+        if (sizeIn(all, pid) && !webContents.isCrashed()) [without, patient] = [0, 8];
+        else if ((without += 1) > patient) fail('gone');
         if (pid && (sizeIn(all, pid) > memory || sizeIn(all, process.pid) > before + GROWS)) fail('memory');
       }, 250);
       window.loadURL(`${ALL}index.html`).catch(() => fail('other'));

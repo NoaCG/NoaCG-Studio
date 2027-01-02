@@ -356,7 +356,7 @@ const keyOf = (clips) => JSON.stringify(clips.map(({ d, rule }) => [d, rule]));
 const cutAlike = (a, b) => keyOf(a.within) === keyOf(b.within) || keyOf(a.clips) === keyOf(b.clips);
 /** Of two in the same cut, what either of them needs of it. */
 const both = (a, b) => (keyOf(a.within) === keyOf(b.within) ? { clips: a.within.filter((clip, i) => a.clips.includes(clip) || b.clips.includes(b.within[i])) } : { within: a.clips });
-const alike = (a, b) => a.kind === 'text' && b?.kind === 'text' && (a.font === b.font || (typeName(a.font) && typeName(a.font) === typeName(b.font))) && Math.abs(a.size - b.size) < 0.01 * a.size && Math.abs(a.turn - b.turn) < 0.001 && look(a) === look(b) && cutAlike(a, b) && a.nest.length === b.nest.length && a.nest.every((one, i) => one === b.nest[i]);
+const alike = (a, b) => a.kind === 'text' && b?.kind === 'text' && (a.font === b.font || (!['', 'Type3'].includes(typeName(a.font)) && typeName(a.font) === typeName(b.font))) && Math.abs(a.size - b.size) < 0.01 * a.size && Math.abs(a.turn - b.turn) < 0.001 && look(a) === look(b) && cutAlike(a, b) && a.nest.length === b.nest.length && a.nest.every((one, i) => one === b.nest[i]);
 
 /** Pieces of one line, and lines of one text, as the person typed them. */
 function texts(all) {
