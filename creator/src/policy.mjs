@@ -123,6 +123,8 @@ export const SETS = 'such a file can hold settings';
 export const HIDDEN = 'its name hides a part of a file';
 /** Whether the words of a search can lead out of the folder that it names. */
 export const leadsOut = (call) => [call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''));
+/** A command of the NoaCG tools that came after this version of Creator. */
+export const UNKNOWN = 'unknown NoaCG command';
 /** Its words can lead out of the project, and need not. */
 export const SEARCHES = 'it may search outside the project';
 export const SECRETS = 'such a file often holds keys';
@@ -166,7 +168,9 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
   const args = noacgCall(call);
   if (args) {
     const what = 'noacg';
-    if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
+    // Two words in one, as "docs skill", are no command in any version: the tool says so, and the agent tries again.
+    if (/^[a-z]+ [\w -]+$/.test(args.command)) return { allow: true, what, why: 'no NoaCG command' };
+    if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: UNKNOWN };
     if (onForeign(args, project, known)) return { allow: false, never: true, what, why: 'this graphic was made elsewhere, and NoaCG commands would change its files' };
     if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
     // The tool server itself reads pictures only from the project and from the folder where the agent's
@@ -177,8 +181,10 @@ export function decide(call, project, pictures = null, known = () => ({ names: [
     // The person's own NoaCG plugin has a server without those limits.
     const free = /^mcp__plugin_/.test(call._meta?.claudeCode?.toolName ?? '');
     const file = (pictures || free) && !own ? args.file : undefined;
-    const outside = [args.path, file, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
-    return outside.length ? { allow: false, what, why: lieInside(project, outside) ?? 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
+    // Only these write to `out`. Named with another command, the tool refuses it or leaves it out.
+    const out = ['scaffold', 'psd', 'pack'].includes(args.command) ? args.out : undefined;
+    const outside = [args.path, file, out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
+    return outside.length ? { allow: false, what, places: outside.filter((one) => typeof one === 'string'), why: lieInside(project, outside) ?? 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
     const from = [...list(call.rawInput?.ImagePaths), ...[call.rawInput?.image].flat().filter(Boolean)];

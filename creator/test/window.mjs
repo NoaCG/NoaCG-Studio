@@ -1903,6 +1903,12 @@ try {
   await window.click('#undo');
   await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: “Begin a weather map of Finland with the temperatures of ten…”")');
   await see('3d undone early');
+  // Nobody has to read the chat to know that a stopped message changed nothing.
+  await say('Take very long');
+  await until(async () => (await view()).state, 'working');
+  await window.click('#stop');
+  await window.waitForSelector('#state:text-is("Stopped. Nothing was changed")');
+  await see('3e stopped with nothing');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
   // Each small picture shows something, and there is one for each graphic.

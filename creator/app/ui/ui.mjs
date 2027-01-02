@@ -500,6 +500,7 @@ function standing() {
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer`];
   const { made, all } = view.show?.count ?? {};
   if (WORKING[state]) {
+    if (view.stops) return ['now', 'Stopped. Looking at what is there'];
     if (made < all) return ['now', `${made} of ${all} graphics made. ${name} is still working`];
     if (besides()) return ['now', `${name} is making “${placesNow()[0].title}”`];
     return ['now', current() ? `Not finished yet. ${name} is still working` : `${name} is working. It shows here when it is done`];
@@ -527,8 +528,8 @@ function standing() {
   const ends = entries.filter((one) => one.type === 'done' && !undone(one)).reverse();
   if (!ends.length) return alone;
   const [latest] = ends;
-  // The chat tells that this message came to nothing.
-  if (latest.end !== 'end_turn' && !latest.changed?.length && latest === last) return [];
+  // This message came to nothing. Work that was cut off has a card, and one that took something away is seen.
+  if (latest.end !== 'end_turn' && !latest.changed?.length && latest === last) return latest.end === 'interrupted' || latest.gone?.length || latest.rows?.length ? [] : ['', latest.step ? endOf(latest) : `${endOf(latest).replace(/\.$/, '')}. Nothing was changed`];
   const about = (together ? ends.find(({ changed = [] }) => changed.length) : lastOn(view, shown)) ?? ends.find(({ end }) => end === 'end_turn');
   if (!about) return alone;
   if (about.end !== 'end_turn' && (!about.changed || about.changed.length)) return ['bad', `Not finished. ${cutShort(about, agentName(about.agent))}`];
@@ -551,6 +552,7 @@ function doingWhat() {
 }
 function doingNow() {
   const { state } = view;
+  if (view.stops) return WORKING.checking.toLowerCase();
   if (offline()) return 'waits for the internet connection';
   const minutes = silent();
   if (minutes >= 2) return `nothing heard for ${minutes} minutes`;
@@ -558,6 +560,7 @@ function doingNow() {
 }
 /** How long it works already, and what changed last. */
 function soFar() {
+  if (view.stops) return '';
   if (!offline() && silent() >= 2) return 'It can be thinking, or its connection is lost';
   const { since, latest, graphics, state } = view;
   const minutes = since ? minutesSince(since) : 0;
@@ -1644,7 +1647,7 @@ function draw() {
   drawElsewhere(view, current());
   // Where somebody has to be chosen first, a press says so.
   by('send').disabled = !view.agent && !view.choose;
-  by('stop').hidden = state === 'idle' || state === 'checking';
+  by('stop').hidden = state === 'idle' || state === 'checking' || view.stops;
 }
 
 let project = null;
