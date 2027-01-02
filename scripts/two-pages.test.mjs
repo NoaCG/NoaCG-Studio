@@ -8,7 +8,7 @@ import test from 'node:test';
 
 const { createGraphicVerbs } = await import('../src/control/graphicVerbs.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
-const { listState, rowPress, rowValues, stagedFields } = await import('../src/control/listButton.ts');
+const { choiceAired, chosenAgain, chosenRow, listState, rowPress, rowValues, stagedFields } = await import('../src/control/listButton.ts');
 const { rowChosen, rowsRead, rowsTurned } = await import('../src/model/rowChoice.ts');
 const { answerFromAir, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 
@@ -27,7 +27,7 @@ const settled = async () => { for (let i = 0; i < 40; i++) await Promise.resolve
 let worlds = 0;
 
 /** Two pages, `a` and `b`, on one production whose Score is on air with the first row. */
-function world({ list = true } = {}) {
+function world({ list = true, looks = true } = {}) {
   const at = { get now() { return clock; } }, run = (worlds += 1);
   const start = { id: 's', name: 'Show', graphics: [GRAPHIC], datasets: [TABLE], ...(list ? { dashboardPages: PAGES } : {}), cues: [{ id: 'c1', sourceId: 'score', label: 'Score', kind: 'graphic', graphic: 'Score', values: { ...row(0), extra: 'Live' } }], updatedAt: '' };
   const server = { show: start, version: 0 };
@@ -53,9 +53,10 @@ function world({ list = true } = {}) {
       me.verbs.cuesRead(me.show.cues);
       rowsRead(me.show);
       for (const [cueId, fields] of rowsTurned(was, me.show)) me.verbs.rowCame(cueId, fields);
-      look();
+      if (looks) look();
     };
-    /** The rundown draws which fields wait, which is how the page learns that a name was put right by hand. */
+    /** The rundown draws which fields wait, which is how the page learns that a name was put right by hand. It asks only
+     *  for a graphic drawn on the page (`looks`). */
     const look = () => void page.stagedFields?.(cue(), aired());
     const put = (values) => {
       const was = me.show;
@@ -67,7 +68,7 @@ function world({ list = true } = {}) {
       cueById: () => cue(), showCues: () => me.show.cues, countInto: (_, key, by, _min, from) => { put({ [key]: String(Number(from ?? cue().values[key]) + by) }); return { kept: Promise.resolve(null) }; }, resolvedOf: () => ({}), flush: async () => { await me.holdSave; }, boundFields: () => ({}), voteFigures: () => [], selectionFor: () => ({ status: 'none' }), unreadFor: () => null,
       stepOutputs: () => null, selectionAired: () => ({ landed() {}, undo() {} }), selectionStale() {}, candidateFields: () => [], airedCandidate: () => null, airedCandidateFields: () => [],
       boundNow: () => ({}), boundReady: () => true, savedValues: () => cue().values, writeCue: (_, values) => put(values), writeLive: (_, values) => put(values), clearMisses() {}, noteStep() {}, stopFolders() {},
-      ...(list ? { stagedFields: (c, air) => stagedFields(TABLE, [{ ...listCue(), aired: air ?? null }], undefined, c.id, me.choice, me.sameRow, !me.verbs.sendOut('Score')), rowPress: (c, own, sent, airs) => { const press = rowPress(TABLE, [listCue()], undefined, c.id, own, sent, airs); return press ? [{ ...press, list: 'l' }] : []; } } : {}),
+      ...(list ? { cueAired: (id, values) => choiceAired(me.choice, id, values, cue().values), stagedFields: (c, air) => stagedFields(TABLE, [{ ...listCue(), aired: air ?? null }], undefined, c.id, me.choice, me.sameRow, !me.verbs.sendOut('Score')), rowPress: (c, own, sent, airs) => { const press = rowPress(TABLE, [listCue()], undefined, c.id, own, sent, airs); return press ? [{ ...press, list: 'l' }] : []; } } : {}),
     };
     const io = {
       sendControlVerbs: async (opts) => {
@@ -88,11 +89,12 @@ function world({ list = true } = {}) {
     const view = () => ({ editingCue: cue(), airCue: cue(), selectedGraphic: 'Score', editingIsLive: true, selectedLayerLive: true });
     Object.assign(me, {
       session, page, cue: () => cue().values, air: () => Object.fromEntries(KEYS.map((key) => [key, aired()[key]])),
-      hear: (items) => { me.verbs.heard(items); apply(items); look(); },
+      hear: (items) => { me.verbs.heard(items); apply(items); if (looks) look(); },
       answers: () => answerFromAir(id, me.verbs.airedFirst, me.verbs.countHeard),
       choose: (i) => {
         const [[, values]] = rowValues(TABLE, [listCue()], undefined, `r${i}`), before = me.show.cues, own = listCue();
-        if (list) me.choice = { was: new Map([['c1', own.values]]), wrote: new Map([['c1', values]]), aired: new Map([['c1', own.aired]]) };
+        const row = new Map([['c1', values]]);
+        if (list && !(me.choice && chosenAgain(me.choice, [own], row))) me.choice = chosenRow([own], row, () => !me.verbs.sendOut('Score'));
         rowChosen(id, [['c1', values]], before, at.now);
         put(values);
         me.verbs.cueChosen('c1', values, false);
@@ -324,6 +326,57 @@ test('the first vote of a district where every figure starts at 0, on the page t
   same(d, { ...more(4, 1, 0), name: 'Put right' });
 });
 
+test('the row on air chosen again here, then both count: every vote is in both cues', async () => {
+  for (const sent of [true, false]) {
+    const d = world({ looks: false });
+    d.b.choose(2);
+    await d.b.updateAll();
+    await d.rest();
+    d.wait(5000);
+    d.a.choose(2);
+    if (sent) await d.a.updateAll();
+    await d.b.plus('votes');
+    d.wait(800);
+    for (const key of ['votes', 'votes', 'against']) await d.a.plus(key);
+    assert.deepEqual([d.a.cue().votes, d.a.cue().against], ['1207', '1199'], 'with no save');
+    await d.rest();
+    same(d, more(2, 3, 1));
+    saved(d, more(2, 3, 1));
+  }
+});
+test('the row just sent is chosen once more while the other computer counts: every vote is in both cues', async () => {
+  const d = world({ looks: false });
+  d.a.choose(2);
+  await d.a.updateAll();
+  const first = d.a.choice;
+  await d.b.plus('votes');
+  d.a.choose(2);
+  assert.equal(d.a.choice, first, 'Undo goes on taking back what the first press did');
+  for (const key of ['votes', 'votes', 'against']) await d.a.plus(key);
+  await d.rest();
+  same(d, more(2, 3, 1));
+  saved(d, more(2, 3, 1));
+});
+test('figures reset with the row on air and sent, or the next row sent, then the other computer counts first: counts made here are in both cues', async () => {
+  for (const [first, then, typed] of [[2, 2, 0], [2, 3, 0], [2, 2, 96], [2, 3, 96]]) {
+    const d = world({ looks: false });
+    d.b.choose(first);
+    await d.b.updateAll();
+    await d.b.plus('votes');
+    await d.rest();
+    d.wait(20_000);
+    d.a.choose(then);
+    // A figure put right before the Update.
+    if (typed) d.a.type({ votes: more(then, typed, 0).votes });
+    await d.a.updateAll();
+    await d.b.plus('votes');
+    d.wait(800);
+    for (const key of ['votes', 'votes', 'against']) await d.a.plus(key);
+    await d.rest();
+    same(d, more(then, typed + 3, 1));
+    saved(d, more(then, typed + 3, 1));
+  }
+});
 test('a name put right here while the other computer counts: a count made here after that is kept too', async () => {
   const d = world();
   d.a.choose(4);
