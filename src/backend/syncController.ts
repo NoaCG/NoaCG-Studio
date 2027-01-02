@@ -12,6 +12,7 @@ import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './au
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
 import { canAuthorAccount, changeByPress, changeSyncedElsewhere, changeTeamOnly, changeWrote, closingTaken, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
 import { onReserveCopy } from '../model/accountScope';
+import { syncFullWords } from '../model/listLimit';
 import { LIBRARY_NOT_OPEN } from '../model/reserveWords';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
@@ -360,11 +361,13 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     if (result.failures.length > 0) {
       // The pass completed and the bookmark advanced, but some records could not be applied —
       // surface them (SyncStatus shows the detail in its panel). They retry next pass.
-      // What the reserve copy has no room for has one cause and one remedy, so it is said once.
-      const listed = result.failures.filter((f) => f.message !== LIBRARY_NOT_OPEN);
+      // What the reserve copy has no room for has one cause and one remedy, so it is said once. So is a
+      // list that is full (model/listLimit.ts).
+      const once = (f: SyncResult['failures'][number]) => (f.message === LIBRARY_NOT_OPEN ? f.message : syncFullWords(f.op, f.message));
+      const listed = result.failures.filter((f) => !once(f));
       const shown = listed.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
       const extra = listed.length > shown.length ? '; …' : '';
-      const said = listed.length < result.failures.length ? [LIBRARY_NOT_OPEN] : [];
+      const said = [...new Set(result.failures.flatMap((f) => once(f) ?? []))];
       if (listed.length > 0) said.push(`${listed.length} record${listed.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`);
       setState({
         phase: 'error',

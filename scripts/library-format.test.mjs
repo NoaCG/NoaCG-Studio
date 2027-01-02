@@ -1,4 +1,4 @@
-// guards: src/model/durableStore.ts, src/model/recordStore.ts, src/model/templateSet.ts
+// guards: src/model/durableStore.ts, src/model/listLimit.ts, src/model/recordStore.ts, src/model/templateSet.ts
 //
 // Orders of events between tabs that a browser test cannot hold still: a write refused while the next
 // one reads, a tab that writes before it has read another tab's edit, a page that closes. Several
@@ -21,7 +21,7 @@ const page = async () => { for (let i = 0; i < 30; i++) await null; };
 // ── One database, shared by every tab ─────────────────────────────────────────
 const data = new Map();
 /** `refuse`: every put throws. `refusePut(key, value)`: this one does. `aborts(request)`: abort the transaction this request belongs to. */
-const faults = { refuse: false, refusePut: null, aborts: null };
+const faults = { refuse: false, refusePut: null, aborts: null, late: false };
 /** A stored value whose file is gone: asking for it fails, and with it the transaction. */
 const LOST = Symbol('lost');
 
@@ -60,6 +60,15 @@ function transaction() {
     put(value, key) {
       usable();
       if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
+      // Chromium's limit for one value. The put ends the transaction there and then and tells no request, or
+      // (`late`) fails as a request does, whose error event comes before `tx.error` is there. Both were seen.
+      if (typeof value === 'string' && value.length * 2 > LIMIT && value.length * (/[\u0100-\uffff]/.test(value) ? 2 : 1) > LIMIT - 40) {
+        const why = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
+        if (faults.late) return ask(() => { throw why; });
+        tx.error = why;
+        state = 'aborted';
+        return { result: undefined, error: null, readyState: 'pending' };
+      }
       return ask(() => { values.set(key, value); });
     },
     delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
@@ -92,8 +101,9 @@ function transaction() {
       catch (error) {
         request.error = error;
         request.onerror?.();
+        tx.onerror?.();
         await page();
-        tx.error = Object.assign(new Error('Internal error.'), { name: 'UnknownError' });
+        tx.error = error;
         state = 'aborted';
         break;
       }
@@ -146,13 +156,16 @@ Object.defineProperty(globalThis, 'navigator', {
 const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
+/** Chromium's limit for one stored value a hundred times smaller, in the code too: a tab here is never let go,
+ *  and at the real size they fill the memory. Real sizes are in scripts/list-limit.test.mjs and e2e/library-full.spec.ts. */
+const LIMIT = 1_331_692;
 async function bundled(name, more = '') {
   const input = join(folder, name);
   writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\nexport { onReserveCopy } from ${JSON.stringify(join(model, 'accountScope.ts'))};\n${more}`);
   const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
-  return output[0].code;
+  return output[0].code.replace(/\b133_?169_?152\b/, String(LIMIT));
 }
 const code = await bundled('entry.ts');
 /** The same with the functions that save a set of graphics as a production. */
@@ -210,7 +223,7 @@ beforeEach(() => {
   data.clear();
   settings.clear();
   channels.length = 0;
-  Object.assign(faults, { refuse: false, refusePut: null, aborts: null });
+  Object.assign(faults, { refuse: false, refusePut: null, aborts: null, late: false });
   data.set('__migrated-from-localstorage', 'done');
   data.set(SHOWS, JSON.stringify([{ id: 'x', name: 'X', graphics: [] }, { id: 'y', name: 'Y', graphics: [] }]));
 });
@@ -1736,4 +1749,109 @@ test('a database that has its library leaves the notes of both copies alone', as
   settings.set(RESERVE, 'reserve');
   await tab();
   assert.deepEqual([...settings], [[NOTES, 'library'], [RESERVE, 'reserve']]);
+});
+
+// ── One stored text has a limit in Chromium (#5493) ───────────────────────────
+const FULL = /^This browser can't hold more productions\. This change was not saved, everything before it was\./;
+const PLAIN = 'Your work could not be saved to browser storage.';
+const much = (letter) => letter.repeat(35e4);
+/** `name` on a record, whichever path saves it. Twice 350,000 characters is too much once one is a dash. */
+const grow = (t, id, name) => t.edit(id, to(name));
+
+for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
+  test(`a list too large for one value is refused in words that say so, and keeps everything from before${how}`, async () => {
+    faults.late = late;
+    const a = await tab();
+    grow(a, 'x', `–${much('A')}`);
+    assert.equal(await a.store.commitDurableWrites(), null);
+    grow(a, 'y', much('B'));
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    assert.equal(a.shows().y, 'Y');
+    assert.equal((await stored()).x.length, 35e4 + 1);
+    a.edit('y', to('Y2'));
+    assert.equal(await a.store.commitDurableWrites(), null, 'a small edit still fits');
+    a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((r) => r.id !== 'x')));
+    assert.equal(await a.store.commitDurableWrites(), null, 'and so does a deletion');
+    grow(a, 'y', `–${much('B')}`);
+    assert.equal(await a.store.commitDurableWrites(), null, 'which makes room');
+  });
+
+  test(`a save joined with another tab's is refused in the same words${how}`, async () => {
+    faults.late = late;
+    const a = await tab(), b = await tab();
+    b.deafen();
+    grow(a, 'x', `–${much('A')}`);
+    await settled(a);
+    grow(b, 'y', much('B'));
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    assert.equal((await stored()).x.length, 35e4 + 1);
+    // The same for a press, which is made again on what the other tab stored (#5479). Its own refusal keeps its words.
+    const again = (onto) => b.store.durable.setItem(SHOWS, b.store.writeHeld(SHOWS, b.list().map((r) => (r.id === 'y' ? { ...r, name: 'Y2' } : r))), undefined, onto);
+    await settled(b);
+    grow(a, 'z', 'Z2');
+    await settled(a);
+    again((found) => { const list = JSON.parse(found); list.find((r) => r.id === 'y').name = much('B'); return { value: JSON.stringify(list) }; });
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    await settled(b);
+    grow(a, 'z', 'Z3');
+    await settled(a);
+    again(() => ({ refused: 'Gone.' }));
+    assert.equal(await b.store.commitDurableWrites(), 'Gone.');
+    assert.equal((await stored()).x.length, 35e4 + 1);
+  });
+
+  test(`a guarded edit, an undo and an edit of a list written back as text are refused in the same words${how}`, async () => {
+    faults.late = late;
+    const a = await tab();
+    grow(a, 'x', `–${much('A')}`);
+    await settled(a);
+    a.guarded('y', to(much('B')));
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    assert.equal(a.shows().y, 'Y');
+    const undo = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))) }), () => true);
+    assert.equal(undo.status, 'failed');
+    assert.match(undo.error, FULL);
+    assert.equal(a.shows().y, 'Y');
+    // A typed cue puts its proof after the list, into a transaction that may have ended at the list.
+    a.guarded('y', to(much('B')), { cueCommit: { showId: 'y', cueId: 'c', id: { stream: 's', revision: 1 }, submitted: {}, text: () => ({}) } });
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    const typed = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))), receipt: {} }), () => true, { showId: 'y', stream: 's' });
+    assert.equal(typed.status, 'failed');
+    assert.match(typed.error, FULL);
+    assert.equal(a.shows().y, 'Y');
+
+    assert.equal(await a.store.moveLibrary('records'), 'done');
+    const b = await tab();
+    b.deafen();
+    assert.equal(await a.store.moveLibrary('text'), 'done');
+    grow(b, 'y', much('B'));
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    assert.equal((await stored()).y, 'Y');
+  });
+}
+
+test('by record the same list has room, and it is not made one text again', async () => {
+  const a = await tab();
+  assert.equal(await a.store.moveLibrary('records'), 'done');
+  grow(a, 'x', `–${much('A')}`);
+  grow(a, 'y', much('B'));
+  assert.equal(await a.store.commitDurableWrites(), null);
+  assert.equal(await a.store.moveLibrary('text'), 'failed');
+  assert.deepEqual(Object.values(await stored()).map((name) => name.length), [35e4 + 1, 35e4]);
+});
+
+test('a small text refused under the same name, or another document, keeps the plain words', async () => {
+  const a = await tab();
+  faults.refusePut = (key) => { if (key === SHOWS) throw Object.assign(new Error('Internal error.'), { name: 'UnknownError' }); return false; };
+  a.edit('y', to('Y2'));
+  assert.equal(await a.store.commitDurableWrites(), PLAIN);
+  faults.refusePut = null;
+  await settled(a);
+  a.store.durable.setItem('spx-gfx-project', `–${much('A')}${much('B')}`);
+  assert.match(await a.store.commitDurableWrites(), /^The open graphics are too large for this browser to keep\. They are still open here\./);
+  a.store.durable.setItem('spx-gfx-looks', `–${much('A')}${much('B')}`);
+  assert.equal(await a.store.commitDurableWrites(), PLAIN);
 });

@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { workspace, useAuthoringProjects, openProjectDocument, currentAuthoringDocument } from '../../../store/authoringProjects';
 import { workspaceRefusal } from '../../../model/project';
 import { useSaveUi } from '../../../store/saveActions';
+import NearlyFull from '../../save/NearlyFull';
 import { openNewEditor } from '../../editorFoundation/openNewEditor';
 const ProjectStarter = lazy(() => import('../../editorFoundation/ProjectStarter'));
 
@@ -24,6 +25,7 @@ export default function ProjectsSection() {
   return <section className="home-projects" data-testid="home-projects">
     <div className="home-shelf-head"><h2>Projects</h2><button disabled={!!refusal} onClick={() => setCreating(true)}>New project</button></div>
     {refusal && <p role="alert">{refusal}</p>}
+    <NearlyFull of="spx-gfx-project" />
     {w?.projects.map(p => <div className="home-project" key={p.id}><h3>{p.name}</h3><div className="home-project-documents">{p.documents.map(id => {
       const d = w.documents.find(d => d.id === id)!;
       return <button key={id} onClick={() => open(id)}>{d.template.name}<small>{d.saved.dirty ? 'Draft' : 'Saved'}</small></button>;
