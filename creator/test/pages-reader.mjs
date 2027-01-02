@@ -37,6 +37,7 @@ async function all() {
   has('cut.ai', /<clipPath id="noacg-cut-1"[^>]*><path d="M300 970L1040 970L900 820L140 820Z"\/>/, /stroke-dasharray="30 12"/);
   has('faint.ai', /<g opacity="0.5" style="mix-blend-mode:multiply">\s*<rect[^>]*>\s*<rect[^>]*>\s*<\/g>/);
   has('photo.ai', /<image x="1200" y="380" width="300" height="300"/, /<image x="200" y="380" width="200" height="200"/);
+  has('pushed in.ai', /x="233.36" y="280">NAME</, /x="233.36" y="480">ROLE</, /<tspan x="233.36" y="680">Anna Smith<\/tspan><tspan [^>]*x="233.36" y="728">Ben Jones</);
   has('turned.ai', /transform="rotate\(-90 1500 780\)"[^>]*>UPWARDS</);
   assert.deepEqual(made['turned.ai'].report.layers.map(({ name, state }) => [name, state]), [['LEANING', 'picture']]);
   has('lines.ai', /<tspan x="200" y="480">A long first line of words<\/tspan><tspan data-noacg-line="break" x="200" y="528">/, /letter-spacing="12px"[^>]*>SPACED OUT</);

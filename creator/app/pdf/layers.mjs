@@ -303,6 +303,7 @@ function written(now, glyphs) {
   let bad = font.vertical || font.isInvalidPDFjsFont || (font.isType3Font && !(font.name && Math.abs(Math.abs(font.fontMatrix?.[0] ?? 0) * 1000 - 1) < 0.6 && font.fontMatrix[1] === 0));
   let codes = 0;
   const blanks = new Map();
+  let first = null;
   let last = 0;
   for (const glyph of glyphs) {
     if (typeof glyph === 'number') {
@@ -316,6 +317,7 @@ function written(now, glyphs) {
     if (!letter.trim() && (font.composite || ![32, 160].includes(glyph.originalCharCode))) blanks.set(letter, (blanks.get(letter) ?? new Set()).add(glyph.originalCharCode));
     // Two letters in one, and a space that holds its words together.
     letters.push({ text: /^[\uFB00-\uFB06\u00A0]$/.test(letter) ? letter.normalize('NFKC') : letter, gap: now.chars / Math.abs(size || 1) });
+    if (letter.trim()) first ??= x;
     x += Math.abs(unit) * glyph.width + ((glyph.isSpace ? now.words : 0) + now.chars) * direction;
     if (letter.trim()) last = x;
   }
@@ -328,6 +330,8 @@ function written(now, glyphs) {
   const upright = mul(place, [wide, 0, 0, direction, 0, 0]);
   const [x0, y0] = at(upright, 0, 0);
   const [x1, y1] = at(upright, last || x, 0);
+  // From its first letter to its last one, without the spaces round them.
+  const reach = first === null ? null : [at(upright, first, 0), at(upright, last, 0)];
   const tall = Math.hypot(upright[2], upright[3]) * Math.abs(size);
   const long = Math.hypot(upright[0], upright[1]) * Math.abs(size);
   const turn = Math.atan2(upright[1], upright[0]);
@@ -337,7 +341,7 @@ function written(now, glyphs) {
   const rough = bad || !square || mirrored || Math.abs(long / tall - 1) > 0.02;
   const box = boxed(upright, [0, -0.3 * Math.abs(size), x, Math.abs(size)]);
   const apart = Math.abs(now.words) > 0.08 * Math.abs(size) && glyphs.some((one) => one.isSpace);
-  return { apart, text: letters.map((one) => one.text).join(''), letters, rough, advance, x0, y0, x1, y1, turn, size: tall, font, box };
+  return { apart, text: letters.map((one) => one.text).join(''), letters, rough, advance, x0, y0, x1, y1, reach, turn, size: tall, font, box };
 }
 
 /** What a cut takes away of a text: its letters from their foot to their top, and below it where one of them goes there. */
@@ -370,7 +374,7 @@ function texts(all) {
       if (Math.abs(off) < 0.03 * one.size && along > -0.25 * one.size && along < JOINS * one.size) {
         before.letters.at(-1).gap = along / one.size;
         before.letters.push(...one.letters);
-        Object.assign(before, both(before, one), { apart: before.apart || one.apart, x1: one.x1, y1: one.y1, ops: [...before.ops, ...one.ops], box: around([before.box.slice(0, 2), before.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
+        Object.assign(before, both(before, one), { apart: before.apart || one.apart, x1: one.x1, y1: one.y1, reach: before.reach && one.reach ? [before.reach[0], one.reach[1]] : before.reach ?? one.reach, ops: [...before.ops, ...one.ops], box: around([before.box.slice(0, 2), before.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
         continue;
       }
     }
@@ -381,6 +385,7 @@ function texts(all) {
     const gaps = one.letters.slice(0, -1).map(({ gap }) => gap).sort((a, b) => a - b);
     const usual = gaps[gaps.length >> 1] ?? 0;
     one.spacing = usual * one.size;
+    if (one.reach) [[one.x0, one.y0], [one.x1, one.y1]] = one.reach;
     one.text = one.letters.map(({ text, gap }, i, all) => (i < all.length - 1 && gap - usual > SPACE && text.trim() && all[i + 1].text.trim() ? `${text} ` : text)).join('');
   }
   return out.filter((one) => one.kind !== 'text' || one.text.trim());
