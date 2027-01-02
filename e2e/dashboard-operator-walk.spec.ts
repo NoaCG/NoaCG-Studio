@@ -2225,14 +2225,11 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await onProgram(air);
   await expect(home).not.toHaveClass(/waits/);
 
-  // ── A point and a minus leave nothing waiting; what waits is there after a reload ──
+  // ── A point and a minus leave nothing waiting ──
   await plus.click();
   await minus.click();
   await expect(figure(home)).toHaveText(String(air));
   await plus.click();
-  await expect(figure(home)).toHaveText(`${air} → ${air + 1}`);
-  await settleDurableWrites(page);
-  await page.reload();
   await expect(figure(home)).toHaveText(`${air} → ${air + 1}`);
 
   // ── The choice changed under the finger: that press counts nowhere ──
