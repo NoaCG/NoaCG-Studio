@@ -1786,6 +1786,12 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   // An earlier cue on the strap, taken off; then the show: Ben, the board, a goal, its clock running.
   const ctl = await open('controller.html');
   await expect(ctl.locator('#live-line')).toHaveText('○ nothing on air');
+  // Each graphic's own address for OBS, as the guide lists it (#5467).
+  await ctl.getByTestId('addresses').locator('summary').click();
+  await expect(ctl.getByTestId('addresses').locator('code')).toHaveText(manifest.graphics.map((g) => `${origin}/${g.file}?stream=program`));
+  await ctl.getByTestId('addresses').getByRole('button').first().click();
+  await expect.poll(() => ctl.evaluate(() => String(getSelection()) || document.querySelector('#address-list button')!.textContent)).toMatch(/Copied|stream=program/);
+  await ctl.getByTestId('addresses').locator('summary').click();
   await cueRow(ctl, 'Anna').click();
   await ctl.locator('#v-take').click();
   await expect(cueRow(ctl, 'Anna')).toHaveClass(/on-air/);
