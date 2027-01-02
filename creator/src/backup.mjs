@@ -81,6 +81,9 @@ export function showIn(raw, others = []) {
       ...others.map((name) => `“${name}”, which opens only in NoaCG Playout`),
       ...left, folders === null && 'folders', pins === null && 'pins', lost > 0 && show && (lost > 1 ? `${lost} cues` : 'one cue'),
       (raw.data !== undefined || raw.bindings !== undefined || raw.collections !== undefined) && 'shared data',
+      // Where there are any, the file is of version 4.
+      Array.isArray(raw.tables) && raw.tables.length > 0 && 'tables',
+      raw.dashboard !== undefined && 'the dashboard',
       rows.some((row) => isRecord(row) && isText(row.note) && row.note !== '' && !hasNote(row)) && 'notes that are too long',
       raw.brand !== undefined && 'the brand',
       (raw.soundAssets !== undefined || all.some((one) => one.sounds !== undefined)) && 'sounds',
