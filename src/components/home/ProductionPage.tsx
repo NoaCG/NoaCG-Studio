@@ -6652,6 +6652,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (previewDrawn.current && leadsButton(previewDrawn.current.party, 'out', partyOnAir(graphic))) previewTurned.ended();
   };
 
+  /** What to press where a figure of this cue waits for an Update (waiting-rules.md S7), or null. */
+  const waitsForUpdate = (cue: ShowCue | null | undefined): string | null => {
+    const figures = cue && cueOnAirNow(cue) ? verbs.waiting.inCue(cue.id).map((w) => w.figure || 'empty') : [];
+    return figures.length ? `Press Update to send ${nameList(figures)}, or Out to take it off.` : null;
+  };
   /**
    * ONE dispatcher for the verbs, from a key or from the button that wears the key.
    *
@@ -6668,11 +6673,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    * 'preview-then-take' mode a cue taken off air LANDS ON PREVIEW - the mixer cut - and a cue
    * not yet on PREVIEW goes there first, airing nothing.
    */
-  /** What to press where a figure of this cue waits for an Update (waiting-rules.md S7), or null. */
-  const waitsForUpdate = (cue: ShowCue | null | undefined): string | null => {
-    const figures = cue && cueOnAirNow(cue) ? verbs.waiting.inCue(cue.id).map((w) => w.figure || 'empty') : [];
-    return figures.length ? `Press Update to send ${nameList(figures)}, or Out to take it off.` : null;
-  };
   const onVerb = (key: PlayoutVerb, press?: VerbPress, answered = false): typeof PANEL_ASKS | Promise<unknown> | undefined => {
     // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
     if (key === 'find') {
