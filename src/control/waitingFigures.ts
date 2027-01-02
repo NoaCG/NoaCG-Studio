@@ -25,8 +25,9 @@ export interface WaitingFigure {
   unsure?: number;
   /** An older copy that the cue held before the first press: an Undo of them all puts it back, and it is not on air. */
   over?: string;
-  /** It is that older copy, back after the Undo: no press made it, and an Update of it asks. */
-  older?: true;
+  /** No figure that waits, only one that an Update must ask about: that older copy, back after the Undo, or one that a
+   *  press on air replaced and the cue still holds. The next count starts from air. */
+  stale?: 'copy' | 'replaced';
 }
 
 export interface WaitingFigures {
@@ -72,7 +73,7 @@ export function createWaitingFigures(): WaitingFigures {
       return () => set(at, was);
     },
     over: (cueId, keys) => { for (const key of keys) set(waitingAt(cueId, key), undefined); },
-    replaced: (w) => set(waitingAt(w.cueId, w.key), { ...w, from: new Set(), unsure: undefined }),
+    replaced: (w) => set(waitingAt(w.cueId, w.key), { ...w, from: new Set(), unsure: undefined, stale: 'replaced' }),
     unsure: (cueId, figures, stamp) => {
       for (const w of inCue(cueId)) if (figures[w.key] === w.figure) set(waitingAt(cueId, w.key), { ...w, from: new Set([...w.from, w.figure]), unsure: stamp });
     },
@@ -84,11 +85,11 @@ export function createWaitingFigures(): WaitingFigures {
         const at = waitingAt(cueId, was.key);
         // Undo of one press leaves what the press before it made, and Undo of them all what was on air. The same
         // figure on air is a straight press that got there.
-        if (was.steps.has(now) && !was.from.has(now) && airs(was) !== now) { set(at, { ...was, figure: now, unsure: undefined }); return []; }
+        if (was.steps.has(now) && !was.from.has(now) && airs(was) !== now) { set(at, { ...was, figure: now, unsure: undefined, stale: undefined }); return []; }
         // Update would put an older copy over what is on air: it asks.
-        if (now === was.over && airs(was) !== now) { set(at, { ...was, figure: now, from: new Set(), unsure: undefined, older: true }); return []; }
+        if (now === was.over && airs(was) !== now) { set(at, { ...was, figure: now, from: new Set(), unsure: undefined, stale: 'copy' }); return []; }
         set(at, undefined);
-        return was.older || was.from.has(now) ? [] : [{ was, now }];
+        return was.stale === 'copy' || was.from.has(now) ? [] : [{ was, now }];
       }),
     missed: {
       add: (cueId, key) => void misses.add(waitingAt(cueId, key)),

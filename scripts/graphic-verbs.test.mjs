@@ -9894,3 +9894,97 @@ test('taken off air while a figure waits, it counts on in the cue without a word
   fresh.reads();
   assert.match(fresh.notes.at(-1), /NPI is 0 now\. 1 was waiting and is not sent\./);
 });
+
+test('Back long after a press with no answer: a colleague\'s newer score on air stays (S6)', async () => {
+  const r = waitRig();
+  r.page.waitsFor = () => ['home'];
+  await r.toAir(1, lost());
+  r.clock.now += 3_600_000;
+  r.colleague('0');
+  r.saved.c1 = { ...r.saved.c1, home: '0' };
+  r.reads();
+  const snapping = r.verbs.snap(r.view(), { reveal: 'shown' });
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await snapping;
+  assert.equal(r.sends.at(-1).batches[0].find(({ msg }) => msg.t === 'update').msg.data.home, '0');
+});
+
+test('a new game whose figure never got into the cue: the next count starts from air, and nothing blocks TAKE', async () => {
+  const r = waitRig();
+  await r.toPreview(1);
+  await r.toPreview(1);
+  let saved = () => {};
+  const saving = new Promise((done) => { saved = done; });
+  r.page.flush = () => saving;
+  const game = r.verbs.event(r.view(), { event: 'newGame', set: { home: '0' } });
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await settle();
+  hearRows(r, r.sends.at(-1).batches[0]);
+  // A Re-take carries the figure before the save ends, so the press writes nothing into the cue.
+  const take = r.verbs.take(r.view().editingCue);
+  for (let i = 0; i < 4; i += 1) await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  for (let i = 0; i < 4; i += 1) await settle();
+  saved();
+  await game;
+  await take;
+  assert.deepEqual(r.verbs.waiting.inCue('c1'), []);
+  await r.toPreview(1);
+  assert.equal(r.home(), '1');
+});
+
+test('a count to PREVIEW right after a straight press, before the page has read the cue again: one Update sends it', async () => {
+  const r = waitRig();
+  await r.toPreview(1);
+  await r.toPreview(1);
+  const plus = r.verbs.count('Score', 'home', 1, { cue: 'c1' });
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await plus;
+  await settle();
+  hearRows(r, r.sends.at(-1).batches[0]);
+  assert.equal(r.home(), '4');
+  await r.toPreview(1);
+  assert.equal((await r.update()).data.home, '5');
+});
+
+test('after an Undo back to an older copy, a Redo or a typed figure is counted on from', async () => {
+  const undone = async () => {
+    const r = waitRig();
+    r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { home: '7' }, oid: 'dock-1' } }], () => false);
+    r.colleague('7');
+    await r.toPreview(1);
+    r.saved.c1 = { ...r.saved.c1, home: '3' };
+    r.reads();
+    return r;
+  };
+  const redo = await undone();
+  redo.saved.c1 = { ...redo.saved.c1, home: '8' };
+  redo.reads();
+  await redo.toPreview(1);
+  assert.equal(redo.home(), '9');
+  const typed = await undone();
+  typed.page.saveTyped = async () => { typed.saved.c1 = { ...typed.saved.c1, home: '9' }; return true; };
+  await typed.toPreview(1);
+  assert.equal(typed.home(), '10');
+});
+
+test('a chosen row that waits, counted on, and a straight point for the row on air: a Re-take and an Update send the row with its own figure', async () => {
+  for (const verb of ['take', 'update']) {
+    const r = waitRig();
+    r.page.stagedFields = () => ['home', 'name'];
+    r.saved.c1 = { ...r.saved.c1, home: '7', name: 'Ilves' };
+    await r.toPreview(1);
+    r.colleague('4');
+    const count = r.sends.length;
+    const going = verb === 'take' ? r.verbs.take(r.view().editingCue) : r.verbs.update(r.view());
+    for (let i = 0; i < 4; i += 1) await settle();
+    assert.ok(r.sends.length > count);
+    r.sends.at(-1).answer.resolve({ ...noneLeft });
+    await going;
+    const data = Object.assign({}, ...r.sends.at(-1).batches.flat().map(({ msg }) => msg.data));
+    assert.deepEqual([data.name, data.home], ['Ilves', '8'], verb);
+  }
+});
