@@ -84,9 +84,11 @@ async function all() {
   await fails('stopped.ai', unfolds, /^stopped$/, { signal: stop.signal });
   assert.ok(Date.now() - begun < 4000);
   // Its process can be gone at any time.
-  const crash = setInterval(() => { for (const one of BrowserWindow.getAllWindows()) one.webContents.forcefullyCrashRenderer(); }, 200);
-  await fails('crashed.ai', unfolds, /^gone$/);
-  clearInterval(crash);
+  for (const pause of [1, 15, 30, 45, 60, 80, 100, 150, 200, 700]) {
+    const crash = setInterval(() => { for (const one of BrowserWindow.getAllWindows()) one.webContents.forcefullyCrashRenderer(); }, pause);
+    await fails(`crashed after ${pause}.ai`, unfolds, /^(gone|other)$/, { patience: 15_000 });
+    clearInterval(crash);
+  }
   await layersOf('after all that.ai', GOOD['strap.ai']());
   now = 'the end';
   assert.equal(BrowserWindow.getAllWindows().length, 0);
