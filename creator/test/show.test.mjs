@@ -49,13 +49,19 @@ test('what the only cue of a graphic says goes into its boxes, and nobody can te
 
 test('a graphic that got more than its planned name is still the planned one, where only one can be meant', () => {
   const rundown = { cues: ['Opening', 'Name Strap', 'Menu', 'Strap'].map((graphic) => ({ graphic, label: graphic })) };
-  const names = (...titles) => Object.fromEntries(plannedNames(rundown, titles.map((title) => ({ name: title, title })), ['Opening', ...titles]));
+  const names = (...titles) => Object.fromEntries(plannedNames(rundown, ['Opening', ...titles].map((title) => ({ name: title, title })), (name) => name !== 'Opening'));
   assert.deepEqual(names('Salt and Smoke — Name Strap', 'Salt and Smoke: menu', 'STRAP'), { 'Salt and Smoke — Name Strap': 'Name Strap', 'Salt and Smoke: menu': 'Menu', STRAP: 'Strap' });
   // Another graphic, two that fit, one that the order knows, and one that was there.
-  assert.deepEqual(names('Guest menu'), {});
+  for (const other of ['Guest menu', 'Pre-Menu', 'Drinks/Menu', 'Salt–Menu']) assert.deepEqual(names(other), {});
   assert.deepEqual(names('A - Menu', 'B - Menu'), {});
-  assert.deepEqual(names('Opening'), {});
-  assert.deepEqual(plannedNames(null, [{ name: 'a', title: 'A: Menu' }], ['A: Menu']), new Map());
+  const two = [{ name: 'old', title: 'A: Menu' }, { name: 'new', title: 'B: Menu' }];
+  assert.deepEqual(plannedNames(rundown, two, (name) => name === 'new'), new Map());
+  assert.deepEqual(plannedNames(rundown, two.slice(0, 1), () => false), new Map());
+  assert.deepEqual(plannedNames(null, two, () => true), new Map());
+  // Three versions of one are one.
+  const versions = ['m-version-1', 'm-version-2'].map((name) => ({ name, title: 'A: Menu', set: 'm' }));
+  assert.deepEqual(plannedNames(rundown, versions, () => true), new Map([['m-version-1', 'Menu'], ['m-version-2', 'Menu']]));
+  assert.deepEqual(plannedNames(rundown, versions, (name) => name === 'm-version-2'), new Map());
 });
 
 test('the strip follows the running order, with a place for what is not made', () => {

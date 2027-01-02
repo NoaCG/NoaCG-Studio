@@ -1265,6 +1265,62 @@ test('new versions begin with the words typed below the original, where they hav
   assert.deepEqual([bench.typedIn('strap-version-1').fields, bench.typedIn('strap-version-3').fields], [{}, {}]);
 });
 
+test('a version in the folder of one that was undone begins with the words that count now, and undo finds each its own', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  const typed = (value) => ({ f0: { value, was: 'Anna' } });
+  await make('strap');
+  bench.keepTyped(id, 'strap', typed('3'));
+  await make('strap-version-1');
+  const first = bench.typedIn('strap-version-1').fields;
+  assert.deepEqual(first, typed('3'));
+  await bench.undo();
+  bench.keepTyped(id, 'strap', typed('5'));
+  await make('strap-version-1');
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+  await bench.undo();
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+});
+
+test('words below a graphic that was removed are there when it comes back, whatever was made meanwhile', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  await make('strap');
+  const words = { f0: { value: 'Aino', was: 'Anna' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  await make('strap');
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  await bench.removeGraphics(['strap']);
+  await make('other');
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('the message after a stopped one can be stopped too', async () => {
+  await open();
+  const first = bench.send('Ask after the stop');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.stop();
+  await first;
+  // What goes before an agent gets its message can take a while.
+  bench.house.view = async () => null;
+  const rules = bench.house.of.bind(bench.house);
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  bench.house.of = async (...all) => { await held; return rules(...all); };
+  const next = bench.send('And this');
+  await until(async () => (await bench.view()).state === 'working');
+  assert.equal((await bench.view()).stops, false);
+  go();
+  await answerAll(next);
+});
+
 test('a graphic that an agent gave more than its planned name has the planned one in the end', async () => {
   await open();
   fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Menu', label: 'Menu' }] }));

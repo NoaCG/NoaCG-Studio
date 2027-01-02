@@ -417,8 +417,9 @@ export function installsParts(env, home = (process.platform === 'win32' ? env.US
   return missing.some((folder) => fs.existsSync(path.join(folder, 'node_modules'))) ? 'goes on' : 'begins';
 }
 
-/** For OpenCode 2, which keeps the answer "always" and uses it in every later start: here each question is asked anew (tried with 2.7.0). */
-const KEEPS_ASKING = { policies: [{ action: 'experimental.permission.save', resource: '*', effect: 'deny' }] };
+/** For OpenCode 2, which keeps the answer "always" and uses it in every later start: here each question is asked anew. It
+ *  also does not know OPENCODE_PURE any more, so plugins stay out by a rule of its own (both tried with 2.7.0). */
+const KEEPS_ASKING = { policies: ['experimental.permission.save', 'plugin.use'].map((action) => ({ action, resource: '*', effect: 'deny' })) };
 
 /** OpenCode allows nearly everything unless its settings say otherwise. So it gets an agent that asks, with a name that is
  *  new for each start: settings of the same name would be put together, and the person's could allow more. What is not

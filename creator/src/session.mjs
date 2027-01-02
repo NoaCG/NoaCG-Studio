@@ -499,6 +499,7 @@ export class AgentSession {
 
   async #permission({ toolCall, options }, signal) {
     this.#letsGo(false);
+    const turn = this.#turns;
     // The request can be short: what the call does was told when the call began.
     // OpenCode can leave out what it told before, or ask a moment before it tells it. Without it the person is asked.
     const empty = this.agent.noacgTool && !Object.keys(toolCall.rawInput ?? {}).length;
@@ -510,9 +511,8 @@ export class AgentSession {
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
-    if (request.by === 'person') {
-      request.answer = await this.#wait(() => this.answer(request, call), signal);
-    }
+    // A question of an earlier message is none of this one.
+    if (request.by === 'person' && turn === this.#turns) request.answer = await this.#wait(() => this.answer(request, call), signal);
     this.onEvent({ type: 'request', request });
     // Only ever this one time: an "always" answer would outlive the question.
     const kind = { allow: 'allow_once', refuse: 'reject_once' }[request.answer];

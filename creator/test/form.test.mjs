@@ -65,6 +65,7 @@ test('faults are told in plain words, whichever way an agent names them', () => 
   // A program that does not know how it is started closes the connection too. The internet is not to blame.
   const refused = plainly('OpenCode', { message: 'ACP connection closed', detail: 'Unrecognized flag: --hostname in command opencode acp' });
   assert.deepEqual([refused.kind, /internet/.test(refused.text)], ['version', false]);
+  for (const [why, is] of [['fetch failed ENOTFOUND', 'offline'], ['usage limit reached', 'limit']]) assert.equal(kind({ message: why, detail: 'warning: unknown option "x" in the settings' }), is);
   assert.deepEqual(plainly('Codex', { message: 'Something else', detail: 'why' }), { kind: null, text: 'Something else', details: 'why' });
 });
 

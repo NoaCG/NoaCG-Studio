@@ -489,7 +489,7 @@ test('the second version of OpenCode is started in its own way, and asks again w
   const two = ofVersion(agent, '2.7.0');
   const settings = (one) => JSON.parse(launch(one, '/bin/opencode', root).env.OPENCODE_CONFIG_CONTENT);
   assert.deepEqual([launch(agent, '/bin/opencode', root).args, launch(two, '/bin/opencode', root).args], [['acp', '--hostname=127.0.0.1', '--port=0', '--no-mdns'], ['acp']]);
-  assert.deepEqual([settings(agent).policies, settings(two).policies], [undefined, [{ action: 'experimental.permission.save', resource: '*', effect: 'deny' }]]);
+  assert.deepEqual([settings(agent).policies, settings(two).policies], [undefined, ['experimental.permission.save', 'plugin.use'].map((action) => ({ action, resource: '*', effect: 'deny' }))]);
   assert.deepEqual([two.id, two.installsParts, typeof agent.installsParts], ['opencode', null, 'function']);
   assert.equal(ofVersion(AGENTS.codex, '2.7.0'), AGENTS.codex);
   // The older one is asked in another way whether a provider is connected, and answers in other words.

@@ -220,7 +220,7 @@ export class Workbench {
       style: open && styleFrom(project.style),
       state,
       // The person pressed Stop, and what is there is still looked at.
-      stops: state !== 'idle' && Boolean(talk?.stopped),
+      stops: Boolean(talk?.stopped) && talk.state !== 'idle',
       // The message that the agent works on. Work begins a moment before its entry is there.
       asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
@@ -1339,6 +1339,22 @@ export class Workbench {
     this.#typed.set(project.id, typed);
     this.#later(project.id, { [REMEMBERED.typed]: typed });
   }
+  /** What was typed below a graphic that is gone is kept for the undo that brings it back. A new one that gets the same folder
+   *  is another graphic, so the words step aside while something new is made. They go back with the undo of that.
+   *  @returns {(at?: string | number) => void} call it after that, with the time of the step if there is one */
+  #aside({ project: { id, folder }, words }) {
+    const isThere = (name) => existsSync(path.join(folder, name));
+    const gone = Object.entries(this.#typed.get(id) ?? {}).filter(([name]) => !isThere(name));
+    this.#typed.set(id, Object.fromEntries(Object.entries(this.#typed.get(id) ?? {}).filter(([name]) => isThere(name))));
+    return (at) => {
+      if (!gone.length) return;
+      const taken = gone.filter(([name]) => isThere(name));
+      if (at && taken.length) words.set(at, { ...words.get(at), ...Object.fromEntries(taken) });
+      const typed = { ...Object.fromEntries(gone.filter(([name]) => !isThere(name))), ...this.#typed.get(id) };
+      this.#typed.set(id, typed);
+      this.#later(id, { [REMEMBERED.typed]: typed });
+    };
+  }
   /** One box gets the word that somebody typed there before, or with none what the files say. Its panel takes it with its next look. */
   #putInBox({ project, put }, graphic, field, typed) {
     const { [field]: _, ...others } = this.#typed.get(project.id)?.[graphic] ?? {};
@@ -1491,6 +1507,7 @@ export class Workbench {
     talk.asked = null;
     open.halted = false;
     if (fresh || versions || !open.stage.graphics.length) this.#nextLook(open);
+    let back = null;
     try {
       this.#stopCheck(open);
       await open.line;
@@ -1516,6 +1533,7 @@ export class Workbench {
       const like = message.like && open.stage.graphics.find(({ name }) => name === message.like) ? message.like : undefined;
       if (message.like && !like) open.notice = 'The graphic whose look this one should take over is gone. It gets a new look.';
       const before = new Set(open.stage.graphics.map(({ name }) => name));
+      back = this.#aside(open);
       const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look: await this.#lookOf(open, { fresh, like, versions }), points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted });
       if (went === false) return void await this.#keep(open, message);
       if (await talk.keep()) await kept();
@@ -1528,6 +1546,8 @@ export class Workbench {
         if (['sign-in', 'pays'].includes(kind)) this.#knowSignedIn(by, kind === 'pays' ? 'key' : false);
       }
       const ends = said.filter(({ type }) => type === 'done');
+      back(ends.findLast(({ kept: at }) => at)?.kept);
+      back = null;
       const checks = ends.flatMap((one) => one.checks ?? []);
       // The agent never got it, so it stays beside the message.
       if (!ends.length && material) this.own.giveBack(material, project.id);
@@ -1543,6 +1563,7 @@ export class Workbench {
         if (material?.given.some(isOwn)) await this.#fades(open, before);
       } catch (error) { if (talk.entries.at(-1).type !== 'trouble') open.notice = inWords(error); }
     } finally {
+      back?.();
       open.sending = false;
       open.going = null;
       this.onChange();
@@ -1848,7 +1869,8 @@ export class Workbench {
     await this.#wordsAlong(open, before);
     const rundown = await readRundown(open.project.folder).catch(() => null);
     const now = () => open.stage.graphics.filter(({ elsewhere }) => !elsewhere);
-    const planned = plannedNames(rundown, now().filter(({ name }) => !before.includes(name)), open.stage.graphics.map(({ title }) => title));
+    const sets = versionsOf(now().map(({ name }) => name));
+    const planned = plannedNames(rundown, open.stage.graphics.map(({ name, title }) => ({ name, title, set: sets.get(name)?.base })), (name) => !before.includes(name) && now().some((one) => one.name === name));
     for (const [name, title] of planned) await setName(path.join(open.project.folder, name), now().find((one) => one.name === name).entry, title);
     if (planned.size) await this.#follow(open);
     const { graphics } = open.stage;
@@ -2074,12 +2096,14 @@ export class Workbench {
     let kept = false;
     const how = await this.#next(async (open) => {
       const { sheets } = this.project;
+      const back = this.#aside(open);
       const { result: graphics, step } = await open.history.turn({ label, by: 'person', even, tuned: set }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);
         return made;
-      });
+      }).catch((error) => { back(); throw error; });
+      back(step?.at);
       kept = Boolean(step);
       if (step) stepped(open, step);
       if (step) await this.own.recorded(step, sheets, open.history.steps);

@@ -15,6 +15,7 @@ const PLAN = /use codex with your chatgpt plan|usage.not.included|not (included|
 const OFFLINE = /ECONN(RE|ABORTED)|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|fetch failed|network (error|is unreachable)|socket hang up|connection (error|dropped|refused|reset|closed)|unable to connect|stream disconnected|error sending request|no internet/i;
 /** A program that does not know what Creator starts it with. Its connection also closes then, which is no fault of the internet. */
 const UNKNOWN = /(unrecogni[sz]ed|unknown|unexpected) (flag|option|argument)\b/i;
+const CLOSED = /ACP connection closed/g;
 const WORDS = [
   [/ENOSPC|EDQUOT|no space left on|not enough space on the disk|disk (is )?full/i, 'disk'],
   [LIMIT, 'limit'],
@@ -62,7 +63,7 @@ export function plainly(name, error, ownKey = false) {
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
   // A used up plan and a lost connection also come under the name of a short rush. Then only their words tell.
-  const kind = (/maximum budget/i.test(said) ? 'most' : null) ?? (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? (!error.code && UNKNOWN.test(said) ? 'version' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  const kind = (/maximum budget/i.test(said) ? 'most' : null) ?? (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? (!error.code && UNKNOWN.test(said) && !LIMIT.test(said) && !OFFLINE.test(said.replace(CLOSED, '')) ? 'version' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
   return { kind, text: kind ? ((ownKey && WITH_KEY[kind]) || PLAIN[kind])(name) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 

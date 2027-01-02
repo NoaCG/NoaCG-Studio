@@ -184,19 +184,21 @@ export function toBoxes(rundown, title, own) {
 }
 
 /** The names that an agent planned and then gave its graphics only as a part, as in "Salt and Smoke: Name Strap" for "Name
- *  Strap". Only where one graphic alone can be meant.
- *  @param {{ name: string, title: string }[]} fresh the graphics that are new @param {string[]} titles of all graphics
+ *  Strap". Only where one graphic alone can be meant, or one with its versions.
+ *  @param {{ name: string, title: string, set?: string }[]} graphics all of them. Those of one `set` are versions of each other
+ *  @param {(name: string) => boolean} isNew
  *  @returns {Map<string, string>} the planned name by folder */
-export function plannedNames(rundown, fresh, titles) {
+export function plannedNames(rundown, graphics, isNew) {
   const words = (title) => text(title).toLowerCase();
-  const all = titles.map(text);
+  const all = graphics.map(({ title }) => text(title));
   const named = unique((rundown?.cues ?? []).map(titleOf).filter(Boolean));
   const planned = named.filter((title) => !all.includes(title));
-  const open = fresh.filter(({ title }) => !named.includes(text(title)));
-  // Something has to stand between the two parts: "Guest name strap" is another one.
-  const ends = ({ title }, plan) => words(title) === words(plan) || words(title).endsWith(words(plan)) && /[:\-–—|/·•]\s*$/.test(words(title).slice(0, -words(plan).length));
-  const pairs = planned.flatMap((plan) => open.filter((one) => ends(one, plan)).map((one) => [one.name, plan]));
-  return new Map(pairs.filter(([name, plan]) => pairs.every((other) => (other[0] === name) === (other[1] === plan))));
+  const open = graphics.filter(({ title }) => !named.includes(text(title)));
+  // A sign has to stand between the two parts: "Guest name strap" and "Co-Host" are others.
+  const ends = ({ title }, plan) => words(title) === words(plan) || words(title).endsWith(words(plan)) && /(:\s*|\s[\-–—|/·•]\s+)$/.test(words(title).slice(0, -words(plan).length));
+  const pairs = planned.flatMap((plan) => open.filter((one) => ends(one, plan)).map((one) => ({ ...one, set: one.set ?? one.name, plan })));
+  const clear = ({ set, plan }) => pairs.every((other) => (other.set === set) === (other.plan === plan) && (other.set !== set || isNew(other.name)));
+  return new Map(pairs.filter(clear).map(({ name, plan }) => [name, plan]));
 }
 
 /** After the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
