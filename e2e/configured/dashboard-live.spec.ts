@@ -607,7 +607,7 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await expect(page.getByTestId('dashboard-older')).toHaveCount(0);
   // The module on the dev server, a chunk of its name's making on the build.
   const older = /\/OutputHealth\.tsx|\/assets\/[^?]+\.js/;
-  const says = /\bdash:\s*1\b/;
+  const says = /\bdash:\s*2\b/;
   let served = 0;
   await there.route(older, async (route) => {
     const response = await route.fetch();
