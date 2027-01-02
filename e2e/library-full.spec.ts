@@ -6,15 +6,16 @@ import { awaitDurableReady } from './_durable';
 // events between tabs, and each way a save is refused, are in scripts/library-format.test.mjs.
 test.skip(({ browserName }) => browserName !== 'chromium', 'Only Chromium has this limit at a size a test can reach.');
 
-/** A production holding a picture of `millions` of characters, and a dash, which doubles what it takes. */
-const addShow = (page: Page, name: string, millions: number) => page.evaluate(async ([name, millions]) => {
+/** A production holding a picture of `millions` of characters, and a dash, which doubles what it takes.
+ *  Who waits for the save is told of a refusal; where nobody does, the app's alert is. */
+const addShow = (page: Page, name: string, millions: number, waits = true) => page.evaluate(async ([name, millions, waits]) => {
   const shows = await __noacgImport('/src/model/shows.ts'), store = await __noacgImport('/src/model/durableStore.ts');
   const { createDefaultTemplate } = await __noacgImport('/src/templates/defaultTemplate.ts');
   const show = shows.buildShow(name, (id: string) => {
     shows.addGraphicToShow(id, { ...createDefaultTemplate(), name: 'Strap –', assets: [{ path: 'images/a.png', data: `data:image/png;base64,${'A'.repeat(millions * 1e6)}`, bytes: 1, kind: 'image' }] } as never);
   });
-  return shows.addBuiltShow(show).error ?? await store.commitDurableWrites();
-}, [name, millions] as const);
+  return shows.addBuiltShow(show).error ?? (waits ? await store.commitDurableWrites() : null);
+}, [name, millions, waits] as const);
 const names = (page: Page) => page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows().map((s) => s.name));
 
 test('a browser nearly full of productions says so, and at the limit a save is refused in words that help', async ({ page }) => {
@@ -28,6 +29,7 @@ test('a browser nearly full of productions says so, and at the limit a save is r
   await expect(page.getByTestId('nearly-full')).toHaveText("This browser is nearly full of productions. Save one you don't need as a file, then delete it.");
 
   expect(await addShow(page, 'Third', 15)).toMatch(/^This browser can't hold more productions\./);
+  await addShow(page, 'Third', 15, false);
   const alert = page.getByTestId('storage-alert');
   await expect(alert.getByTestId('storage-alert-error')).toHaveText("This browser can't hold more productions. This change was not saved, everything before it was. Save one of your own productions as a file, then delete it, and make the change again.");
   await expect(alert).not.toContainText('still open here');
@@ -54,7 +56,6 @@ test('open graphics too large to keep: the alert sends nobody to a list', async 
   await page.evaluate(async () => {
     const store = await __noacgImport('/src/model/durableStore.ts');
     store.durable.setItem('spx-gfx-project', `–${'A'.repeat(67e6)}`);
-    await store.commitDurableWrites();
   });
   await expect(page.getByTestId('storage-alert-error')).toHaveText('The open graphics are too large for this browser to keep. They are still open here. Export or save them before you leave.');
   await expect(page.getByTestId('storage-alert-home')).toHaveCount(0);
@@ -78,7 +79,7 @@ test('a pull that does not fit says that the account has it, and loses nothing',
     };
     const pass = async () => {
       const { failures } = await runSync(new LocalStorageProvider(), remote as never);
-      return { said: failures.map((f) => notBroughtWords(fullList(f.message) ?? null)), here: shows.loadShows().map((s) => s.name), account: [...account.values()].filter((r) => !r.deleted).length };
+      return { said: failures.map((f) => { const list = fullList(f.message); return list === undefined ? f.message : notBroughtWords(list); }), here: shows.loadShows().map((s) => s.name), account: [...account.values()].filter((r) => !r.deleted).length };
     };
     const first = await pass();
     const own = shows.loadShows()[0], at = new Date().toISOString();

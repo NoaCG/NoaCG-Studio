@@ -840,10 +840,10 @@ function inTransaction<T>(target: IDBDatabase, mode: IDBTransactionMode, run: (s
   return new Promise((resolve, reject) => {
     const tx = target.transaction(STORE, mode);
     let answer: T, error: unknown;
-    // A request that was still waiting only says that the transaction ended; `tx.error` says why, in the
-    // abort event, which is still to come then.
+    // What was asked of a transaction that had already failed says only that it ended; `tx.error` says why.
+    // A value too large for the browser ends it at the put itself, before the next request.
+    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { reject((tx.error ?? error) as Error); } };
     const only = () => (error as Error | undefined)?.name === 'AbortError';
-    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { if (!only()) reject(error as Error); } };
     tx.onabort = () => reject((only() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
     try { void Promise.resolve(run(tx.objectStore(STORE))).then((value) => { answer = value; }, stop); }
     catch (e) { stop(e); }

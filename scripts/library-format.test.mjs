@@ -60,13 +60,13 @@ function transaction() {
     put(value, key) {
       usable();
       if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
-      return ask(() => {
-        // Chromium's limit for one value, and its name for the refusal: told while the transaction runs, not by the put.
-        if (typeof value === 'string' && value.length > 1e6 && value.length * (/[^\x00-\xff]/.test(value) ? 2 : 1) > 133_169_152 - 40) {
-          throw Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
-        }
-        values.set(key, value);
-      });
+      // Chromium's limit for one value: the put ends the transaction there and then, and tells no request.
+      if (typeof value === 'string' && value.length > 1e6 && value.length * (/[^\x00-\xff]/.test(value) ? 2 : 1) > 133_169_152 - 40) {
+        tx.error = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
+        state = 'aborted';
+        return { result: undefined, error: null, readyState: 'pending' };
+      }
+      return ask(() => { values.set(key, value); });
     },
     delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
     openCursor() {
