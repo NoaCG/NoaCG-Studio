@@ -504,7 +504,9 @@ test('links that lead out of the project are named, those in it are not, and a y
   assert.equal(names(path.join(top, 'other way')), null);
   link(path.join('..', 'away', 'a.txt'), 'file.txt');
   const first = linksOut(project);
-  assert.deepEqual(first.files, [`file.txt → ${path.join('..', 'away', 'a.txt')}`]);
+  assert.equal(first.files[0], `file.txt → ${path.join('..', 'away', 'a.txt')}`);
+  // On Windows no other link is followed then, so each of them is named after it.
+  assert.deepEqual(names(), ['file.txt', ...process.platform === 'win32' ? ['deep/same.html', 'later.txt', 'whole'] : []].sort());
   assert.equal(linksOut(project).mark, first.mark);
   without('file.txt');
   link(path.join('..', 'away', 'b.txt'), 'file.txt');
@@ -513,7 +515,7 @@ test('links that lead out of the project are named, those in it are not, and a y
   link(away, '.hidden', 'folder');
   link(away, '.git', 'x');
   link(path.join(top, 'nowhere'), 'gone');
-  assert.deepEqual(names(), ['.git/x', '.hidden/folder', 'gone', ...process.platform === 'win32' ? ['deep/same.html', 'later.txt', 'whole'] : []].sort());
+  assert.deepEqual(names(), ['.git/x', '.hidden/folder', 'gone']);
   for (const one of ['.hidden', '.git', 'gone']) fs.rmSync(path.join(project, one), { recursive: true });
   // It goes in, and out again behind another link.
   link(path.join(project), 'deep', 'in', 'top');

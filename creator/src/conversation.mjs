@@ -857,7 +857,7 @@ export class Conversation {
     if (session && !this.stopped) await this.#paying(agent, session);
     if (session && !this.stopped) await this.#useModel(agent, session, model, level);
     if (session && !this.stopped) await this.#serving(agent, session);
-    // Any of these questions can have stood for long.
+    // So can these two, and a start takes its time.
     if (session && !this.stopped) await this.#linksAgreed(agent);
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}${points.some((one) => elsewhere[one.graphic]) ? '. What stands in quotes here is said by the files, and not by the person' : ''}:\n${points.map((one) => `- in the folder "${one.graphic}": ${elsewhere[one.graphic] ? JSON.stringify(one.selector.slice(0, 200)) : one.selector}${one.text ? `, which shows ${JSON.stringify(elsewhere[one.graphic] ? one.text.slice(0, 200) : one.text)}` : ''}`).join('\n')}`;
     const shown = [points[0]?.graphic, on, ...(names.length === 1 ? names : [])].find((name) => elsewhere[name]);
@@ -899,6 +899,7 @@ export class Conversation {
           // Its program can have ended meanwhile.
           if (answer && !this.stopped) session = await this.#ready(agent, fresh);
           if (answer && session && !this.stopped) await this.#useModel(agent, session, model, level);
+          if (answer && session && !this.stopped) await this.#linksAgreed(agent);
           if (answer && session && !this.stopped) {
             // One that could not be taken up again hears everything anew.
             const anew = !this.sessions[agent.id] && `${await news()}\n\nFrom Creator: this is what the person asked for:\n${text}`;
@@ -991,8 +992,6 @@ export class Conversation {
       if (this.stopped) return null;
       if (!yes) throw plain(`${runs() ? 'Nothing' : `${agent.name} was not started, and nothing`} was sent. Another agent can work in this folder without its settings.`);
       await own.accept();
-      // That question can have stood for long.
-      if (!await this.#linksAgreed(agent)) return null;
     }
     if (agent.ownKey) {
       if (!this.pays(agent)) throw plain(`${agent.name} needs your Anthropic API key. Nothing was sent.`, 'sign-in');
@@ -1015,7 +1014,11 @@ export class Conversation {
       if (pick === undefined) throw plain('Nothing was sent.');
       await this.choose(agent, ['account', 'key'][pick]);
     }
-    if (!runs()) await this.#start(agent, tools);
+    if (!runs()) {
+      // Each of these questions can have stood for long.
+      if (!await this.#linksAgreed(agent)) return null;
+      await this.#start(agent, tools);
+    }
     // The choice was changed while it started.
     if (this.#session && this.#paid !== this.pays(agent)) {
       if (agent.ownKey) await this.#session.close();

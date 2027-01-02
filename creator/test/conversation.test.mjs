@@ -587,6 +587,20 @@ test('links that lead out of the folder are asked about until nothing new is the
   assert.equal(conversation.entries.at(-1).end, 'end_turn');
 });
 
+test('a link that comes while another question stands is asked about before the agent starts', async () => {
+  let there = false;
+  const conversation = await talk('', { undecided: () => true, links: () => (there ? { text: 'This folder has links', accept: async () => assert.fail('nobody agreed') } : null) });
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  there = true;
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [0] } });
+  await until(() => last(conversation, 'asked').text === 'This folder has links');
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await sent;
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+});
+
 test('with such links no agent starts ahead of a message, and Stop ends the question', async () => {
   const links = { text: 'This folder has links', accept: async () => assert.fail('nobody agreed') };
   const conversation = await talk('', { links: (one) => (one.id === agent.id ? links : null) });
