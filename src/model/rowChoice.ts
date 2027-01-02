@@ -290,3 +290,16 @@ export function rowsChosen(was: Show, now: Show): RowSeen[] {
   // A list first: it says more than the single cues in it.
   return seen.sort((a, b) => Number(b.list) - Number(a.list));
 }
+
+const FIGURE = /^-?\d*([.,]\d*)?$/;
+/** The fields, by cue, that came to hold another row between two reads. Nearly every read is a count, which turns no
+ *  row, so the tables are read only where a text changed. */
+export function rowsTurned(was: Show, now: Show): (readonly [cueId: string, fields: string[]])[] {
+  if (was.cues === now.cues) return [];
+  const before = new Map(was.cues?.map((cue) => [cue.id, cue.values]));
+  const text = now.cues?.some(({ id, values }) => {
+    const then = before.get(id);
+    return !!then && then !== values && Object.entries(values ?? {}).some(([field, value]) => value !== then[field] && !(FIGURE.test(value.trim()) && FIGURE.test((then[field] ?? '').trim())));
+  });
+  return text ? rowsChosen(was, now).flatMap(({ fields }) => [...new Set(fields.map((f) => f.cueId))].map((id) => [id, fields.filter((f) => f.cueId === id).map((f) => f.field)] as const)) : [];
+}

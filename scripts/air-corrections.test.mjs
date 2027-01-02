@@ -521,3 +521,167 @@ test('a command of this page heard back is neither a count nor another page (#53
   r.corrections.heard('Strap', 'c1', { f0: '71' }, ['f0'], null);
   assert.equal(r.over('71', '5'), true);
 });
+
+// ── A row of a table chosen after the count (#5468) ─────────────────────────────────────────────────
+
+/** A strap (Topic) with a name and votes, and a board (Score) with votes only, as another page sees them. */
+function rows() {
+  const cues = { Topic: 't', Score: 's' };
+  const at = { now: 0, live: { ...cues }, aired: { Topic: { name: 'North', votes: '40' }, Score: { votes: '40' } }, saved: { t: { name: 'North', votes: '40' }, s: { votes: '40' } } };
+  const c = createAirCorrections({
+    liveCue: (graphic) => at.live[graphic],
+    aired: (graphic, key) => at.aired[graphic]?.[key],
+    shown: (cue, key) => at.saved[cue]?.[key],
+    saved: (cue) => at.saved[cue],
+    now: () => at.now,
+  });
+  const read = () => c.read(Object.entries(at.saved).map(([id, values]) => ({ id, values })));
+  read();
+  const air = (graphic, figures, counted) => {
+    c.heard(graphic, cues[graphic], figures, counted, counted);
+    at.aired[graphic] = { ...at.aired[graphic], ...figures };
+  };
+  const r = {
+    c, at,
+    count: (graphic, votes) => air(graphic, { votes: String(votes) }, ['votes']),
+    sends: (graphic, figures) => air(graphic, figures, []),
+    /** The other page's save arrives: what its cues hold, and the ones that came to hold another row. */
+    save: (saved, chose = []) => {
+      for (const [id, values] of Object.entries(saved)) at.saved[id] = { ...at.saved[id], ...values };
+      read();
+      for (const graphic of chose) c.rowCame(graphic, cues[graphic], Object.keys(at.aired[graphic]));
+    },
+    kept: (graphic) => c.held(graphic, cues[graphic]).kept,
+  };
+  return r;
+}
+const SOUTH = { t: { name: 'South', votes: '90' }, s: { votes: '90' } };
+const BOTH = ['Topic', 'Score'];
+
+test('a row that a save brings after a count is never covered by that count, nor by the next ones (#5468)', () => {
+  const r = rows();
+  for (const graphic of BOTH) r.count(graphic, 41);
+  assert.deepEqual(BOTH.map(r.kept), [{ votes: '41' }, { votes: '41' }]);
+  r.save(SOUTH, BOTH);
+  assert.deepEqual(BOTH.map(r.kept), [{}, {}]);
+  for (const graphic of BOTH) r.count(graphic, 42);
+  assert.deepEqual(BOTH.map(r.kept), [{}, {}], 'North goes on being counted');
+  // Sent over there, then counted: South's own count stands over the cue.
+  r.sends('Topic', { name: 'South', votes: '90' });
+  r.sends('Score', { votes: '90' });
+  for (const graphic of BOTH) r.count(graphic, 91);
+  assert.deepEqual(BOTH.map(r.kept), [{ votes: '91' }, { votes: '91' }]);
+});
+
+test('a save of the row that is on air already ends no count made on it (#5468)', () => {
+  const r = rows();
+  r.sends('Topic', { name: 'South', votes: '90' });
+  r.sends('Score', { votes: '90' });
+  for (const graphic of BOTH) r.count(graphic, 91);
+  r.save(SOUTH, BOTH);
+  assert.deepEqual(BOTH.map(r.kept), [{ votes: '91' }, { votes: '91' }]);
+});
+
+test('the next row chosen over one just sent: the one chosen last stands, and a late save of an older one does not (#5468)', () => {
+  const r = rows();
+  r.sends('Topic', { name: 'South', votes: '90' });
+  r.save({ t: { name: 'East', votes: '7' } }, ['Topic']);
+  assert.deepEqual(r.kept('Topic'), {});
+  const late = rows();
+  late.sends('Topic', { name: 'South', votes: '90' });
+  late.sends('Topic', { name: 'East', votes: '7' });
+  late.save({ t: SOUTH.t }, ['Topic']);
+  assert.deepEqual(late.kept('Topic'), { name: 'East', votes: '7' });
+  // North was on air before, and is chosen again while South was on air for long.
+  const again = rows();
+  again.sends('Topic', { name: 'South', votes: '90' });
+  again.save({ t: SOUTH.t }, ['Topic']);
+  again.count('Topic', 91);
+  again.save({ t: { name: 'North', votes: '40' } }, ['Topic']);
+  assert.deepEqual(again.kept('Topic'), {});
+});
+
+test('a graphic with figures only: a value that was never on air is the new row\'s (#5468)', () => {
+  const r = rows();
+  r.count('Score', 41);
+  r.save({ s: { votes: '90' } }, ['Score']);
+  r.count('Score', 42);
+  assert.deepEqual(r.kept('Score'), {});
+  const same = rows();
+  same.count('Score', 41);
+  same.c.rowCame('Score', 's', ['votes']);
+  assert.deepEqual(same.kept('Score'), { votes: '41' }, 'a late save of 40');
+});
+
+test('the next counts are kept again once the row is on air, was taken back, or another one was sent over it (#5468)', () => {
+  const other = rows();
+  other.save({ t: SOUTH.t }, ['Topic']);
+  other.sends('Topic', { name: 'East', votes: '7' });
+  other.count('Topic', 8);
+  assert.deepEqual(other.kept('Topic'), { name: 'East', votes: '8' });
+  // A list's Update of one figure looks like a count.
+  const sent = rows();
+  sent.save(SOUTH, BOTH);
+  sent.count('Score', 90);
+  sent.count('Score', 91);
+  assert.deepEqual(sent.kept('Score'), { votes: '91' });
+  const undone = rows();
+  undone.save({ t: SOUTH.t }, ['Topic']);
+  undone.count('Topic', 41);
+  undone.save({ t: { name: 'North', votes: '40' } }, ['Topic']);
+  undone.count('Topic', 42);
+  assert.deepEqual(undone.kept('Topic'), { votes: '42' });
+});
+
+test('only the fields of the row: another field that was corrected stays as it is on air (#5468)', () => {
+  const r = rows();
+  r.at.aired.Topic.note = r.at.saved.t.note = 'Old';
+  r.sends('Topic', { note: 'New' });
+  r.count('Topic', 41);
+  r.save({ t: SOUTH.t });
+  r.c.rowCame('Topic', 't', ['name', 'votes']);
+  assert.deepEqual(r.kept('Topic'), { note: 'New' });
+});
+
+test('a row chosen while the graphic is off, and one sent from here: the count ends, and a send that failed gives it back (#5468)', () => {
+  const r = rows();
+  r.count('Topic', 41);
+  r.at.live.Topic = null;
+  r.save({ t: SOUTH.t }, ['Topic']);
+  assert.deepEqual(r.kept('Topic'), {});
+  const late = rows();
+  late.count('Score', 41);
+  late.at.live.Score = null;
+  late.c.rowCame('Score', 's', ['votes']);
+  assert.deepEqual(late.kept('Score'), { votes: '41' });
+  const here = rows();
+  here.save(SOUTH, BOTH);
+  const undo = here.c.sent('Topic', 't', SOUTH.t);
+  undo();
+  here.count('Topic', 42);
+  assert.deepEqual(here.kept('Topic'), {}, 'not sent after all');
+  // A plus pressed here counts the row on air, and sends nothing of the next one.
+  here.c.sent('Topic', 't', { votes: '43' }, { votes: '43' });
+  here.at.aired.Topic.votes = '43';
+  here.count('Topic', 44);
+  assert.deepEqual(here.kept('Topic'), {});
+  here.c.sent('Topic', 't', SOUTH.t);
+  here.at.aired.Topic = { ...SOUTH.t };
+  here.count('Topic', 91);
+  assert.deepEqual(here.kept('Topic'), { votes: '91' });
+});
+
+test('while the other page counts anything, what it sent before goes on waiting for the same save (#5463)', () => {
+  const r = rows();
+  r.sends('Topic', { name: 'South', votes: '90' });
+  for (let i = 1; i <= 30; i += 1) {
+    r.at.now += 2_000;
+    r.count('Score', 40 + i);
+  }
+  assert.deepEqual(r.kept('Topic'), { name: 'South', votes: '90' });
+  r.at.now += CORRECTION_KEPT_MS;
+  assert.deepEqual([r.c.held('Topic', 't'), r.c.held('Score', 's')], [{ kept: {}, lapsed: true }, { kept: {}, lapsed: true }]);
+  // Too late to be kept by a count that starts again.
+  r.count('Score', 90);
+  assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true });
+});

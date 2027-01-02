@@ -22,6 +22,12 @@
 // `CORRECTION_KEPT_MS` it is `lapsed`: a save that never arrives must not hold this page's text back
 // for good, so the Update sends this page's text, and says that it did.
 //
+// A ROW OF A TABLE CHOSEN AFTER THE COUNT (#5468). The other page counts, chooses the next row and sends nothing
+// yet: its save brings that row here, and the count held until then was the old row's. So `rowCame` ends the holds
+// on the fields of the row, and counts heard on air from then on hold none of them, until the row is on air. Its
+// text says which row is on air. Where the texts agree, or there is none, a figure that was on air here before is a
+// late save of a count, and any other one is the new row's.
+//
 // A COUNT THIS PAGE HEARD, THEN TYPED OR CHOSE OVER (#5305, whose rules these are). The other page's save of
 // its count comes later than the count itself, and a save that meets the edit made here would bring the
 // older figure back. `counted` tells the merge (model/teamShowMerge.ts) that the order is known.
@@ -44,6 +50,9 @@ const EDITS_MAX = 8;
 
 /** The most values remembered per field. */
 const PAST_MAX = 50;
+
+/** A figure, as it is counted. */
+export const NUMBER = /^-?\d+([.,]\d+)?$/;
 
 type Values = Readonly<Record<string, string>>;
 
@@ -84,6 +93,8 @@ export interface AirCorrections {
    *  and nothing of another page was heard for the field since. 'theirs': nobody edited the field here
    *  lately. Null: it is no such count, or the edit here is not known to be the newer. */
   counted: (cueId: string, key: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
+  /** The fields of a cue that a save, or a press here, filled from another row of a table. */
+  rowCame: (graphic: string, cueId: string, keys: readonly string[]) => void;
   /** This page's cues moved: a hold whose save arrived ends, and the saved text a cue had before is
    *  older than what it has now. */
   read: (cues?: readonly { id: string; values: Values }[]) => void;
@@ -156,6 +167,15 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     }
   };
 
+  /** Per cue, the fields of each row that is newer than what is on air. */
+  const rowsAhead = new Map<string, (readonly string[])[]>();
+  const aheadOf = (cueId: string, key: string) => !!rowsAhead.get(cueId)?.some((keys) => keys.includes(key));
+  const rowsOver = (cueId: string, over: (keys: readonly string[]) => boolean) => {
+    const left = rowsAhead.get(cueId)?.filter((keys) => !over(keys)) ?? [];
+    if (left.length > 0) rowsAhead.set(cueId, left);
+    else rowsAhead.delete(cueId);
+  };
+
   const into = (texts: Map<string, Set<string>>, field: string, text: string) => void texts.set(field, (texts.get(field) ?? new Set<string>()).add(text));
   /** What a cue's field has on air: undefined while another cue, or none, is on the graphic. */
   const onAir = (graphic: string, cueId: string, key: string) => (io.liveCue(graphic) === cueId ? io.aired(graphic, key) : undefined);
@@ -200,7 +220,11 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   return {
     heard: (graphic, cue, figures, alone = [], counted = []) => {
       const stands = standing(graphic);
-      const hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
+      const hold: Hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
+      // That page saves once its counting pauses, and everything held here can be waiting for that one save.
+      if (counted?.length) for (const { fields } of holds.values()) for (const field of fields.values()) if (io.now() - field.at < CORRECTION_KEPT_MS) field.at = io.now();
+      rowsOver(cue, (keys) => keys.every((key) => io.shown(cue, key) === onAir(graphic, cue, key))
+        || (!!counted && keys.some((key) => key in figures && !counted.includes(key))));
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const shown = io.shown(cue, key);
@@ -218,7 +242,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const fresh = aired === undefined;
         const reached = mine === null ? io.now() - (editedAt.get(field) ?? 0) >= CORRECTION_KEPT_MS : mine === io.saved(cue)?.[key];
         const prepared = fresh && reached && !notLanded.has(field);
-        const unsent = mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
+        const unsent = (!!counted?.includes(key) && aheadOf(cue, key)) || mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
         const listed = list.includes(figure);
         const older = !alone.includes(key) && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
           || ((!listed || fresh) && !!replaced.get(field)?.has(figure))
@@ -244,6 +268,9 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       // Another cue goes on the layer: what the last one was corrected to is over. Not given back if
       // that Take is refused: air's record on this page then still shows the other cue's values.
       if (hold && hold.cue !== cueId) holds.delete(graphic);
+      const ahead = rowsAhead.get(cueId);
+      rowsOver(cueId, (keys) => keys.some((key) => key in figures && !(key in moved)));
+      if (ahead && ahead !== rowsAhead.get(cueId)) undo.push(() => void rowsAhead.set(cueId, ahead));
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const field = at(cueId, key);
@@ -325,6 +352,22 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     chosen: (cueId, values) => {
       moment += 1;
       for (const [key, text] of Object.entries(values)) editBegins(at(cueId, key), text, Object.keys(values));
+    },
+    rowCame: (graphic, cueId, keys) => {
+      rowsOver(cueId, (row) => row.some((key) => keys.includes(key)));
+      const live = io.liveCue(graphic);
+      const airs = (key: string) => (live && live !== cueId ? undefined : io.aired(graphic, key));
+      const hold = holds.get(graphic);
+      const late = (key: string) => {
+        const [shown, aired] = [io.shown(cueId, key) ?? '', airs(key)];
+        if (shown === aired) return true;
+        if (aired === undefined || !past.get(at(cueId, key))?.includes(shown)) return false;
+        // A text that was on air before is an older one only where a newer one was heard since.
+        return NUMBER.test(shown.trim()) || (hold?.cue === cueId && hold.fields.has(key));
+      };
+      if (keys.every(late)) return;
+      rowsAhead.set(cueId, [...(rowsAhead.get(cueId) ?? []), keys]);
+      if (hold?.cue === cueId) for (const key of keys) hold.fields.delete(key);
     },
     read: (cues = []) => {
       for (const { id, values } of cues) {

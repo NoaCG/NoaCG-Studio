@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { createChoiceNotice, OWN_EDIT_MS } = await import('../src/control/choiceNotice.ts');
-const { rowChosen, rowsRead, rowsChosen, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
+const { rowChosen, rowsRead, rowsChosen, rowsTurned, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
 const { cueFieldsKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2027-01-01T12:00:00.000Z';
@@ -407,4 +407,17 @@ test('M5: who counted or typed is told what went with another computer’s choic
   here.chose('score', { f1: '', f2: '' });
   assert.equal(here.read(show(ZERO, 1), aired), null, 'chosen on this page');
   assert.equal(page(['score', { f2: '3' }]).read(put(counted, 'score', { f2: '9' }), aired), null, 'another count is no choice');
+});
+
+test('the cues that came to hold another row between two reads, and never a count (#5468)', () => {
+  const base = show(COUNTED, 0);
+  const turned = (now, was = base) => [...new Set(rowsTurned(was, now).map(([id, fields]) => `${id} ${fields.join(' ')}`))];
+  assert.deepEqual(turned(show(COUNTED, 1)), ['topic f0', 'score f1 f2 f3 f4', 'turnout f6']);
+  assert.deepEqual(turned(put(base, 'score', { f2: '70' })), []);
+  assert.deepEqual(turned(put(base, 'score', { f1: 'Vainö' })), [], 'a name put right by hand');
+  assert.deepEqual(turned(put(base, 'topic', { f9: 'Later' })), [], 'a field that no row fills');
+  // Load row of one cue, with no list on the dashboard.
+  const loose = { ...base, dashboardPages: undefined };
+  assert.deepEqual(turned(put(loose, 'score', { f1: 'Aino', f2: '41', f3: 'Tomas', f4: '38' }), loose), ['score f1 f2 f3 f4']);
+  assert.deepEqual(rowsTurned(base, base), []);
 });
