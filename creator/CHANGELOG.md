@@ -34,6 +34,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
 - Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back. A click outside
   such a question closes it, and nothing happens.
+- When a project folder has links to places outside it, Creator shows them and asks before Antigravity or OpenCode works there.
 - A question of an agent, a used up plan, and anything that failed or was cut off stand beside the picture, with what you can do.
 - Choose another agent at any time, also while one works. It takes your next message. After a limit, one press lets another agent go on.
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.

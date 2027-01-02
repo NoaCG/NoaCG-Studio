@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { FORMER, rules } from './agents.mjs';
 import { wipeForGood } from './wipe.mjs';
 import { heldNote, isHeld, removeFolder } from './removal.mjs';
-import { brought, broughtForGit } from './brought.mjs';
+import { brought, broughtForGit, linksOut } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
 import { fieldsIn, setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
@@ -617,6 +617,16 @@ export class Workbench {
     };
   }
 
+  /** The links that lead out of the project's folder, when this agent would read through them and the person did not agree yet. */
+  #links(project, agent) {
+    const { files, mark } = (agent.followsLinks && linksOut(project.folder)) || {};
+    if (!mark || project.agreed?.includes(mark)) return null;
+    return {
+      text: `This folder has links to places outside it. ${agent.name} may read what is there without asking you. Go on only when you know who made them.\n${files.slice(0, 5).join('\n')}${files.length > 5 ? `\nand ${files.length - 5} more` : ''}`,
+      accept: () => this.rememberFor(project.id, { agreed: [...project.agreed ?? [], mark].slice(-20) }),
+    };
+  }
+
   get #modelsFile() { return path.join(this.data, 'models.json'); }
 
   /** The model for this project's next message, or undefined when the agent decides. */
@@ -903,6 +913,7 @@ export class Workbench {
       unkept: unkept?.entries,
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id), ...(options.agent.ownKey && { own: this.keyed }) }),
       brought: (agent) => this.#brought(project, agent),
+      links: (agent) => this.#links(project, agent),
       serves: (agent, model) => (this.#isOwnService(agent, model) && !project.agreed?.includes(`${agent.id} service`) ? { accept: () => this.#agreeToService(project, agent) } : null),
       undecided: ({ id }) => {
         const { hasKey = false } = this.#agents.find((one) => one.id === id) ?? {};

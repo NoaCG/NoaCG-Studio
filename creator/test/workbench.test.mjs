@@ -89,6 +89,37 @@ async function answerAll(sent) {
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+test('links that lead out of the folder are asked about once, also after a restart, and again when one leads elsewhere', async () => {
+  const id = await open({ agents: [{ ...agent, followsLinks: true }] });
+  const link = path.join(project, 'strap', 'notes.txt');
+  for (const name of ['one.txt', 'two.txt']) fs.writeFileSync(path.join(root, name), 'mine');
+  const leadTo = (name) => { fs.rmSync(link, { force: true }); fs.symlinkSync(path.join(root, name), link, 'file'); };
+  const send = async (pick) => {
+    const sent = bench.send('Hello');
+    if (pick !== undefined) {
+      await until(async () => (await bench.view()).waiting.length);
+      const { waiting, entries } = await bench.view();
+      assert.match(JSON.stringify(entries.at(-1)), /This folder has links to places outside it\. Stand-in may read.*notes\.txt → /);
+      bench.answer(waiting[0], { yes: { picks: [pick] } });
+    }
+    await sent;
+    const { end, type } = (await bench.view()).entries.at(-1);
+    return end ?? type;
+  };
+  const started = () => fs.existsSync(path.join(root, 'memory.json'));
+  leadTo('one.txt');
+  assert.deepEqual([await send(1), started()], ['trouble', false]);
+  assert.equal(await send(0), 'end_turn');
+  assert.equal(await send(), 'end_turn');
+  await bench.end();
+  bench = make({ agents: [{ ...agent, followsLinks: true }] });
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal(await send(), 'end_turn');
+  leadTo('two.txt');
+  assert.equal(await send(0), 'end_turn');
+});
+
 test('an edit by hand and the check after it are one step, and nothing else changes', async () => {
   await open();
   const before = read('reporter', 'index.html');
