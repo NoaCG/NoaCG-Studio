@@ -14,7 +14,7 @@ as `#E4002B` has no name, so nothing is offered. Imported drawings are refused o
 | Way in | Today | After this |
 |---|---|---|
 | Our own designs (563) | the named colors | the same. 185 of them also hold fixed colors, some on purpose (a wrong answer's red); those wait |
-| SVG, and a PSD that becomes an SVG | nothing | its drawn colors, with the limits below |
+| SVG, and a PSD that becomes an SVG | nothing | its drawn colors, with the limits below. Credits, rings and self-inking boards wait for phase 4 |
 | PDF or Illustrator file, rebuilt by an agent in Creator | what the agent named | that, plus its own names and fixed colors (phase 3) |
 | Creator and command line agents | 58 of 59 test graphics use some of the names, 39 all four | that, plus their own names and fixed colors, median 2 fixed (phase 3) |
 | Flat picture (PNG, JPG) | nothing | the texts placed on it (phase 3). The picture itself can't change |
@@ -32,6 +32,7 @@ page. Nobody prepares the graphic for it, and graphics people already have work 
 - No pixels recolored in pictures or video, and nothing done inside another maker's OGraf package.
 - The production look (one brand for the show) does not reach drawn colors. It would have to know which
   drawn color is the accent, and that is the person's choice. Later, and only with a yes of its own.
+- Rendered video files. A render is made from the graphic alone today and takes no adjustment at all.
 - Typefaces of imported drawings. Fixed colors in our own catalog designs.
 
 ## How it works
@@ -51,21 +52,34 @@ imported or published again only for this, and a graphic made last month works l
    makes drawn texts listen to `--ink-x`. CSS `color` uses `--ink-x` directly. Without this, a white
    plate and the white text on another plate would change together; 141 of 225 test drawings use one
    color for both.
-4. **Names an author gave stay the language** (phase 3). The four roles come first. Another `:root` variable
-   holding a color that a rule paints with (`--chip-bg`) is offered by its name, as Creator's Tune does.
-   Three limits. Its name must match `[a-z][a-z-]{0,40}`, the only names an exported package accepts
-   (`appearanceRuntime.ts`). It is declared once. And the graphic's script never mentions it: boards
-   set team colors that way from a color field (`boardRuntimes.ts`, `competition/esports/shared.ts`), and
-   Adjust would do nothing or, worse, take the team color away. `:root` declarations are not rewritten.
+4. **Names an author gave are labels, not a second kind of name** (phase 3). `--chip-bg: #E4002B` in
+   `:root` is a written color like any other, so its value becomes `var(--paint-…, #E4002B)` and the swatch
+   is labeled from `chip-bg`. The author's own name never travels. A variable that sizes or moves something
+   (`--scale` in every imported drawing) can therefore never be overwritten by a color. A name the
+   graphic's script mentions gets no swatch: boards set team colors that way (`boardRuntimes.ts`,
+   `competition/esports/shared.ts`).
 5. The choice is stored in the record that exists (`adjust.vars`) and travels in the appearance that
-   exists. `readAdjust`, `patchAdjust` and `readAppearance` accept three kinds of name: today's list,
-   `paint-` or `ink-` with six or eight letters a to p, and any other name only when its value is a
-   color. Readers accept all three from phase 1, so the number an output reports (below) goes up once.
-   `measureStyleKey` treats all colors as paint only, so a color never holds a Take.
+   exists. `readAdjust`, `patchAdjust` and `readAppearance` accept today's list, and `paint-` or `ink-` with
+   exactly six or eight letters a to p and a color as the value. A cue may hold an empty value, which
+   means "as designed here", as it does for the four roles. Nothing else is accepted.
+   `measureStyleKey` treats these as paint only, so a color never holds a Take.
+6. **A color change interrupts nothing on air.** The color itself only sets variables. It starts no
+   repaint, refit, state change or replay, as for the four roles already (`composeDocument.ts`, TYPE AND
+   COLOUR). But Update also sends the cue's values, and a drawing with a behaviour then starts a moving
+   gauge again (`noacgRepaintData`), today too. So phase 1 adds one rule for imported drawings with the
+   mark, on outputs, monitors and the exported receivers that take an appearance. The side that knows the
+   look marks the Update when only colors differ: same place, size, typeface, weight and logo. The graphic's
+   document then compares every value sent with what it holds: all updates merged in order, whoever called
+   `update()`, and every accepted event's values. If all are equal, the colors are set and `update()` is not
+   called. The Update runs as today when a value differs or was never given, when it carries `settle` or
+   typed data, when the graphic is off air, or when the receiver can't tell. A skipped Update is still
+   answered, recorded and reported, with the new look. `handed` in `stage.ts` is not that record: it holds
+   only the last Update and no event. An Update without a color change acts as today.
 
 **What is rewritten** is a list of paint properties: `color`, `background`, `background-color`,
 `background-image` gradients, border and outline colors, `fill`, `stroke`, `stop-color`. Forms: hex,
-`rgb()`, `hsl()` and every CSS color name.
+`rgb()`, `hsl()` and every CSS color name. Phase 3 adds a `:root` variable whose whole value is a color,
+except the four roles.
 
 **What is never rewritten:** anything else. That includes comments, strings, `url(...)`, selectors,
 `@property` and other descriptors (a `var()` there breaks the rule), `<script>`, shadows, filters, masks,
@@ -76,27 +90,33 @@ runtime text is exempt: a ring's script compares the stroke of arcs it made itse
 
 **Which graphics are rewritten.** Phases 1 and 2: imported drawings only, which carry a certain mark
 (`SVG_DESIGN_MARKER`). Every other graphic is drawn byte for byte as on main. Phase 3 adds agent-made
-graphics and the texts placed on a flat picture. Nothing in a saved template tells one from a copy of a catalog design today: the library record
-has an `origin`, which is meant as information and doesn't travel into a show. Phase 3 settles the mark,
-and until then those graphics keep the colors they offer today. Catalog designs are never rewritten.
+graphics and the texts placed on a flat picture. Nothing in a saved template tells an agent-made one from a
+copy of a catalog design today: the library record has an `origin`, which is meant as information and
+doesn't travel into a show. Phase 3 settles the mark, and until then those graphics keep
+the colors they offer today. Catalog designs are never rewritten.
 
 **Limits the person meets as "no swatch", never as a dead one:** colors a script draws or animates, Lottie
 files, an SVG used as a picture, SVG's own animation values, color forms not listed above. A shadow or
 glow keeps its color when its plate changes.
 
-**Graphics that remember a color.** The behaviours of imported drawings read some colors once and keep
-them: ring and pie arcs, and the ink a text takes to stay readable on its plate (`behaviourRuntime.ts`
-`noacgRingInk`, `noacgRing`, `noacgDrawnInk`). Their script is saved inside each graphic, so the source
-alone can't fix the ones people have. When a style is applied, the document reads those colors again and
-asks for a repaint, with the same step in the composer and in the exported runtime. Only the colors are
-read again, and the step is added only to graphics with the mark above, so every other document and
-export stays as it is. A ring's shape, arcs and shares are kept, or a second set of arcs would be drawn over the
-first. A text's own fill is put back before it is read, or the replacement ink would pass for the drawn
-one. The repaint is a state repaint, so nothing moves. Where a graphic's script is
-not one this step knows, the graphic offers no drawn colors.
+**Graphics that remember a color wait for phase 4.** Some imported drawings read a color once and keep or
+copy it: ring and pie arcs, a text that changes its ink to stay readable over a lit answer
+(`behaviourRuntime.ts` `noacgRing`, `noacgRingInk`, `noacgReadoutInk`), and credits lists, whose copied rows
+carry computed fills (`creditsRoll.ts` `creditsLookOf`, `CREDITS_RIDER_KEEP`). They would keep showing the old
+color. The repaint that exists can't be used: a state repaint stops a ring or gauge that is moving and
+jumps it to its end (`noacgRing`, `noacgGauge`). Until phase 4 these drawings are not rewritten and keep
+today's one line. Held back: a `NOACG_BEHAVIOUR.paint` table with a `ring` rule, or with both a `write` and
+a `look` rule; a script that defines `stopCreditsRoll`; and any behaviour table that can't be read. This
+catches more than it must, on purpose. Phase 4 gives them a step that changes only
+paint, and leaves animation, layout, state, data and a waiting credits list alone.
 
-**Where it runs:** `composeDocument` and `composeRenderDocument`, before assets are put inline, and one
-place in the export path for productions (beside `withAppearanceFaces`). A graphic exported alone with
+**Which colors get a swatch.** Read once from the drawing's own markup: colors on elements that paint,
+with a gradient followed from the shape that uses it. No swatch for a color used only in a mask, a clipping
+shape, a definition nothing uses, a declaration another one overrides, or artwork the import hides for good
+(`-outlined`, `-removed`). A look that is hidden until it is lit does count.
+
+**Where it runs:** `composeDocument`, before assets are put inline, and one place
+in the export path for productions (beside `withAppearanceFaces`). A graphic exported alone with
 no adjustment keeps its bytes. Importing an exported package takes our wrappers off again.
 
 ## What the operator sees
@@ -107,10 +127,15 @@ The Colour row that exists. No new panel, no explanation text.
 - A drawing: `Shapes ■ ■   Text ■ ■`, in order of use. A swatch's tooltip names the layers it paints.
 - A graphic with both (phase 3): the named ones, then `More ■ ■`.
 - At most eight swatches, then a `+3` button. Two of 239 drawings hold more than eight colors.
-- One RGB in several transparencies is one swatch. Each keeps its own transparency.
-- "As designed" puts all colors of the row back, drawn ones and ones no longer in the drawing
-  included. Undo works as for every Adjust write.
+- One RGB in several transparencies is one swatch. The transparency is part of the name, so there is one
+  variable for each, and a pick writes them all, each with its own transparency. `fill-opacity` and
+  `stroke-opacity` are not touched.
+- "As designed" puts back every color the drawing has now and every one stored earlier, for the cue or
+  for all its cues, also when the drawing no longer holds it. The button is active while any is stored.
+  Undo works as for every Adjust write.
 - Flat pictures without placed text, and other makers' packages, keep today's one line.
+- The boxes stay in place when another cue is picked, and can't be used until they show that cue. An open
+  color picker closes. A pick always goes to the cue whose colors are on screen.
 
 ## What happens to what exists
 
@@ -122,12 +147,22 @@ The Colour row that exists. No new panel, no explanation text.
   output loads a new build by itself only with nothing on air and no command for 60 seconds, so one that
   is always on may stay old. Outputs already report their build (`src/output/main.ts`, `livePath.ts`), and
   a build has no order. Phase 1 therefore adds a number for what an output understands to that report.
-  While an open output lacks it, the cue says before Take that this output shows the color as drawn until
-  it is reloaded. The Take still goes.
-- **Exported packages** made earlier stay as they are. A new export has the colors.
+  Before Take and before Update the cue says so, in one of two ways: this output shows the color as drawn
+  until it is reloaded, or it can't be seen which version the output runs (one that is not on the live
+  channel still takes commands). Take and Update still go.
+- **After a reload.** An output reports the look it applied, and a restart reads that report. A report
+  written by an old output has lost the new colors, so a restarted output shows the drawn ones until the
+  next Update. The page reads the same report, so the cue must then say that its color is not on PROGRAM yet.
+- **Exported packages** made earlier stay as they are. In a new one the colors go where adjustments go
+  today: the HTML overlay, SPX, CasparCG and OGraf carry those set for all of a
+  graphic's cues, and the controller also
+  carries the ones set for a single cue.
 - **A changed drawing imported again:** a change holds while the color is still in the drawing. When the
   designer replaced that color, the new one shows as drawn.
-- **Rollback:** an older build ignores the new names on read and keeps them in the record on write.
+- **Rollback:** a build from before phase 1 keeps the new colors through ordinary edits, but "Use for all"
+  and a reset drop them (`promotedMembers` moves only what it can read), and its Take and Update
+  go without them, so the drawn colors air. So phase 1 is on for everybody before phase 2 lets anyone pick a color, and a rollback of phase 2 stops at phase 1, which keeps them
+  all. A production page left open since before phase 1 has the same fault until it is reloaded.
 
 ## Speed
 
@@ -145,14 +180,25 @@ once for each graphic.
 
 Read honestly: with Adjust closed this run is 1.1 ms slower in own work and an earlier run of the same
 pair was 0.6 ms faster, so the machine's noise hides any difference that small. With Adjust open the page
-is slower: about 2 ms of work, because it draws swatches that an imported drawing did not have before.
-That is not good enough, and phase 2 must remove it.
+was about 2 ms slower. The new swatches are the likely cause, not a proved one: profile first.
+
+**The work to remove.** Nothing is read for colors while Adjust is closed. The colors of a drawing are kept by its
+HTML, CSS and script, so they are read once. Today every swatch is thrown away and built again on each pick
+(its key holds the cue), so they stay and only change their value. They are updated after the click's picture.
 
 **The gate.** Before and after in alternating order, at least six rounds, the cloud machine and the Mac
-mini, the first pick of each graphic counted on its own. Mean own work with Adjust closed: not more than
-1 ms over main. Time to the picture, Adjust closed or open: median not higher, mean not more than 1 ms
-over. The swatches are drawn after the click's picture from the start. If the gate fails after one repair,
-the swatches move to a small window opened from the Colour row, and the page itself carries nothing.
+mini, the first pick of each graphic counted on its own. Presses: pick, several picks in quick succession,
+pick and Take at once, and Update with a changed color, each with Adjust closed and open. Compared with main:
+
+- First main is compared with itself in the same way, to see how far two equal builds differ by chance.
+- Mean own work: the upper end of the difference's 95% range is under 1 ms.
+- Median time to the picture, the share of presses at 40 ms or more, and the slowest 5%: each within what
+  main against itself shows.
+- Presses the browser answers too fast to report are counted and named, since it reports in steps of 8 ms.
+- The time until the boxes show the picked cue is measured too.
+
+If it fails after one repair, phase 2 does not land. Only if the profile shows that the swatches are the
+cost do they move to a small window opened from the Colour row.
 
 ## Phases
 
@@ -161,60 +207,93 @@ put on air): rules and second opinion before code, and a second opinion on the f
 
 ### Phase 1: graphics understand it, nobody sees it
 
-The module, the two composers, the wire and the record accept the names.
+The module, the document composer, the export path, the wire and the record accept the names.
 
 ### AC-1: Nothing looks different until a color is changed
 - Every catalog design and agent-made fixture composes to the same bytes as on main. Node test.
-- Pixel comparison over the SVG corpus, at rest, mid-entrance and after an
-  update: equal to main. Chromium today, and Chromium 71 (CasparCG 2.3) on a sample. The result names
-  how many graphics the module left alone, and why.
+- Pixel comparison over the SVG corpus, each file taken through the real import, at rest,
+  mid-entrance and after an update: equal to main. Chromium today, and Chromium 71 (CasparCG 2.3) on a sample. The
+  result names how many graphics the module left alone or held back for phase 4, and why.
 - Fixtures: `@property`, `@media`, `@keyframes`, `color-mix`, `currentColor`, comments, a color as an
   attribute selector, a script that reads a fill.
 - Running the module twice gives the same text. Node test.
 
 ### AC-2: A set color reaches every surface's picture
-- PREVIEW, PROGRAM, the published output, a reloaded output, multiview and a rendered video show it.
-  So do the exports: HTML overlay, CasparCG, SPX, OGraf (its shadow root) and the controller.
-  An older reader, a package exported before this included, keeps place and size.
-  Node test on the readers, one case in `e2e/playout-adjust.spec.ts`.
+- PREVIEW, PROGRAM, the published output, a reloaded output and multiview show it.
+- Rendered pictures from the exports: HTML overlay, CasparCG, SPX, OGraf (its shadow root) with a color set
+  for all cues, and the controller also with one set for a single cue. Exported, imported and exported
+  again: no wrapper is left behind or doubled. An older package keeps place and size.
+- Opaque, 75% and 25% of one color together, written as hex, rgba and hsl, in Chromium 71 too. Each keeps
+  its transparency, and a reset gives each back.
 
-### AC-3: A graphic that reads its own paint still works
-- A ring, a readable-ink readout, a lit answer, a gauge and a credits roll, each saved by today's main:
-  a color changed on air and put back again shows everywhere it should, and the text stays readable.
-  The ring has as many arcs as before, and nothing moves.
+### AC-3: A color change interrupts nothing
+- An Update with only a color changed, halfway through an entrance, a moving gauge and a running clock:
+  positions frame by frame equal to a run with no press at all, on an output and in an exported package.
+  Exported means the HTML overlay driven by its controller, and the hosted receiver.
+- Each of these, followed by an Update with a new color, ends with the same values on air as on main: an
+  event changed a value and the cue sends the old one; a partial Update came between; the host called
+  `update()` itself; a clock was paused, adjusted or had ended; the graphic was off air; the page had just
+  reloaded; two color Updates came in quick succession; a color and a place, a typeface or a value changed
+  together.
+- An Update that also changes a value: equal to the same Update without the color.
+- Credits, rings and self-inking boards offer no drawn colors.
+
+### AC-4: Old and new versions side by side
+- An old and a new output together, the old one reporting last; an output that drops off the live channel;
+  reload and recovery. What each output really shows is compared with what the page says.
+- Records with old and new colors through save, "Use for all", reset, undo and reopening, in this build and
+  in the one before phase 1. The losses are the ones named under Rollback and no others.
 
 ### Phase 2: the swatches
 
-### AC-4: An operator recolors an imported drawing, for one cue and for all
+### AC-5: An operator recolors an imported drawing, for one cue and for all
 - Pick, see it in PREVIEW, Update, see it in PROGRAM, undo, "As designed". One journey in
   `e2e/production-controls.spec.ts`.
+- Every box offered over the corpus, changed alone, changes pixels where its color was. Shared classes,
+  inherited fills, `currentColor`, `use` and `symbol`, and overridden declarations included.
+- Reset after the artwork was replaced, and the color then brought back; with a production look and with a
+  cue that has its own.
 
-### AC-5: The page is as fast as before
+### AC-6: The page is as fast as before
 - The gate above, measured on the cloud machine and the Mac mini.
 
-### AC-6: The cue says when an output can't show the color
-- An output that reports no number, or a lower one: the line stands before Take, and goes when it reloads.
+### AC-7: The cue says when an output can't show the color
+- An old output and one whose version can't be seen: the line stands before Take and Update, and goes when
+  the output reloads.
 
-### Phase 3: agent-made graphics, and one language everywhere (may start after phase 1)
+### Phase 3: agent-made graphics, and one language everywhere
 
-### AC-7: Creator and the command line show the same colors
-- Adjust offers an agent-made graphic's own names and fixed colors, and the color of a text placed on a
-  flat picture. Pixel comparison over the agent-made
-  graphics, as in AC-1. Fixtures: names with digits or capitals, a name declared twice, team colors set
-  by script. The gate under Speed is measured again.
+Starts only when a graphic itself carries a mark that tells an agent-made one from a copy of a catalog
+design. If outputs must rewrite more than phase 1 taught them, the number they report goes up again.
+
+### AC-8: Creator and the command line show the same colors
+- Adjust offers an agent-made graphic's fixed colors, labeled with the author's names where there are any,
+  and the color of a text placed on a flat picture. Pixel comparison as in AC-1, over those graphics.
+  Two names with one color: each gets a variable of its own, or they show as one box with both labels.
+  Decided before this phase is built. Fixtures: a name declared twice, team colors set by script.
+  The rule for an Update with only a color covers these graphics too. The gate under Speed is measured again.
 - Creator's Tune offers drawn colors too, and writes the chosen one into the file. `noacg inspect` lists
-  what Adjust will offer. The `cli/` copy is held equal to the studio's by a parity test, as `tune.ts` is.
+  what Adjust will offer. One shared reader; the `cli/` copy is held equal by a parity test, as `tune.ts` is.
 - The skill text asks agents to name colors an operator will want to change, and the
   `style-contract-unpainted` note stops saying that only place and size can change.
 
+### Phase 4: credits, rings and boards that change their own ink
+
+### AC-9: They take a new color without a jump
+- A ring, a gauge beside it, a lit answer, a moving credits roll, held credits and credits cards, each saved
+  by today's main: the color changes on air and back again, positions are equal frame by frame to a run
+  without the change, the ring has as many arcs as before, the text stays readable, and a newer credits list
+  goes on waiting for the next Take.
+- The number an output reports goes up again, and the cue compares it with what its graphic needs.
+
 ## Risks
 
-- **One pattern missed in somebody's stylesheet** breaks a graphic on air. AC-1 and AC-7 cover all we have. The
+- **One pattern missed in somebody's stylesheet** breaks a graphic on air. AC-1 and AC-8 cover all we have. The
   module leaves a whole stylesheet untouched when it can't parse it with certainty.
 - **Inherited text color.** A text that takes its color from a group follows Shapes (3 of 225 drawings).
   The swatch is then shown under Shapes only, never as a dead one under Text.
-- **Shapes with no color written** are black by default and get no swatch (12 of 225). Phase 2 may give
-  the drawing's root an explicit black; if that changes any picture, they stay without.
+- **Shapes with no color written** are black by default and get no swatch (12 of 225). They stay without
+  a box until giving the root an explicit black is proved harmless.
 - **HTML graphics (phase 3):** an icon or border that follows its text's color (`currentColor`) changes with Text.
 
 ## Evidence
@@ -222,7 +301,8 @@ The module, the two composers, the wire and the record accept the names.
 A trial in a local copy on main 8ce96eec, not for landing. 225 drawings compared at 1920 by 1080: 224
 equal before any change, and all 223 with colors written in them changed when told. The remaining one,
 `effects-smil-animated-bug.svg`, moves by itself: 8 loads of the
-untouched file gave three different pictures.
+untouched file gave three different pictures. These were the raw files. The import takes SVG's own
+animation out, so that file says nothing about an imported graphic, and AC-1 compares imported ones.
 On the production page a drawing was recolored in PREVIEW, sent with Update, and only the chosen cue
 held the change. The `var()` forms, the text rule included, were run in Chromium 71.0.3578 and gave
 the right colors.
@@ -239,3 +319,11 @@ limits, old outputs, the speed gate, catalog designs left out, and the added acc
 A second read by the same reviewer asked for three more, also in the text: our own ring script is exempt,
 colors are read again without deleting a ring, and which graphics are rewritten is stated. A third read
 placed flat pictures in phase 3 and kept the repaint step to drawings.
+
+A later review by Codex, asked for by Mirko on 2 January 2027: AGREE WITH CORRECTIONS, ten findings. All ten
+were checked in the code and hold. Changed: no repaint on a color change, and the drawings that need
+one moved to a new phase 4; author names became labels; video files left out; rollback, recovery after an
+old output, which colors get a box, transparency, reset and the speed gate corrected. The first reviewer
+read the result and asked for six more changes, also in: the rule for an Update with only a color, how held
+back drawings are recognized, the output number in phase 4, rollback, chance in the speed gate, equal names. A
+last read made the rule for an Update with only a color exact, in the reviewer's own words.
