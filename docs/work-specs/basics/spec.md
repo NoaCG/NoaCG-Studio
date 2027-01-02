@@ -44,6 +44,10 @@ One set, named Basics, in Studio and in Creator, from one source.
 - One more choice on each graphic that lies over the picture, "Behind the words": a box, a soft shadow, or
   nothing. Without a box the letters are the lighter of the look's two inks. The shadow keeps them clear over
   a bright picture. End credits have it in "Behind the names", with a full and a see-through colour.
+- Long words: a line grows sideways, then takes a second row, then gets smaller. A single word never
+  breaks in the middle while smaller letters can keep it whole. List shows every line there is room for: its
+  panel gets wider before the letters get small, and the cue's panel says so when lines are left out. In Two
+  names, a short name leaves its room to a long one.
 - The colours have a short way from the page: the panel of a selected cue opens Setup, Look.
 - A tile adds the graphic and a cue at once, where the menu's other entries put one, and selects it.
   It puts nothing on air.

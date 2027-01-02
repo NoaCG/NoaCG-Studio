@@ -23,6 +23,7 @@ on:
       - 'creator/test/mac-sign-in.mjs'
       - 'creator/test/pretend-proof.mjs'
       - 'creator/test/programs.mjs'
+      - 'creator/test/listening.mjs'
       - 'creator/test/scan.mjs'
       - 'creator/test/update.mjs'
       - 'creator/test/window-package.mjs'
@@ -373,7 +374,7 @@ jobs:
         run: |
           at="$RUNNER_TEMP/made/noacg-creator"; inside="$RUNNER_TEMP/made/resources/app"
           if [ "$RUNNER_OS" = macOS ]; then at="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"; inside="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/Resources/app"; fi
-          mkdir "$inside/test" && cp test/programs.mjs test/pretend-model.mjs "$inside/test/"
+          mkdir "$inside/test" && cp test/programs.mjs test/pretend-model.mjs test/listening.mjs "$inside/test/"
           ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}

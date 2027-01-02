@@ -33,6 +33,23 @@ function basicsInk() {
 var basicsOver = [];
 function noacgTextOverflow() { return basicsOver.slice(); }
 
+// Whether a word of its own stands on two rows. A row may end at a space, a hyphen or a slash, and between
+// any two letters of a script that sets no spaces, such as Chinese or Thai, and between emoji.
+function basicsSplit(line) {
+  var text = line.firstChild;
+  if (!text || text.nodeType !== 3) return false;
+  var words = /[^\s\-\u2010-\u2015\/\u00ad\u200b\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u2600-\u27bf\u3000-\u9fff\uac00-\ud7af\ud800-\udfff\uf900-\ufaff\ufe0f\uff00-\uffef]{2,}/g;
+  var range = document.createRange();
+  var word;
+  while ((word = words.exec(text.data))) {
+    range.setStart(text, word.index);
+    range.setEnd(text, word.index + word[0].length);
+    var boxes = range.getClientRects();
+    for (var i = 1; i < boxes.length; i++) if (Math.abs(boxes[i].top - boxes[0].top) > boxes[0].height / 2) return true;
+  }
+  return false;
+}
+
 // A line of text: data-rows is the most rows it may take, data-floor the smallest share of its size.
 function basicsFit(line) {
   var mask = line.parentNode;
@@ -50,30 +67,34 @@ function basicsFit(line) {
   var most = Number(line.getAttribute('data-rows'));
   var floor = size * Number(line.getAttribute('data-floor') || 0.6);
   var rows = function () { return Math.round(line.offsetHeight / parseFloat(getComputedStyle(line).lineHeight)); };
-  while (size > floor && (rows() > most || line.scrollWidth > mask.clientWidth + 1)) {
+  while (size > floor && (rows() > most || line.scrollWidth > mask.clientWidth + 1 || basicsSplit(line))) {
     size = Math.max(floor, size - 2);
     line.style.fontSize = size + 'px';
   }
   // Past that it takes more rows, which the control page is told, and gets as small as it must to stay in the picture.
   var high = Number(line.getAttribute('data-high'));
   while (high && size > 24 && line.offsetHeight > high) { size = Math.max(24, size - 2); line.style.fontSize = size + 'px'; }
-  if (line.id && (line.scrollWidth > mask.clientWidth + 1 || (high ? line.offsetHeight > high : rows() > most))) basicsOver.push(line.id);
+  if (line.id && (line.scrollWidth > mask.clientWidth + 1 || (high ? line.offsetHeight > high : rows() > most) || basicsSplit(line))) basicsOver.push(line.id);
   if (rows() < 2 || line.hasAttribute('data-wide')) return;
-  // Two rows leave the plate as wide as it may be. It closes round the longer one.
+  basicsClose(line);
+}
+
+// Two rows leave the plate as wide as it may be. It closes round the longer one.
+function basicsClose(line) {
   var range = document.createRange();
   range.selectNodeContents(line);
   var boxes = range.getClientRects();
   var from = Infinity;
   var to = -Infinity;
   for (var j = 0; j < boxes.length; j++) { from = Math.min(from, boxes[j].left); to = Math.max(to, boxes[j].right); }
-  if (to > from) mask.style.width = Math.ceil(to - from + parseFloat(getComputedStyle(line).paddingRight) + 2) + 'px';
+  if (to > from) line.parentNode.style.width = Math.ceil(to - from + parseFloat(getComputedStyle(line).paddingRight) + 2) + 'px';
 }
 
 function basicsDress() {
   if (!document.querySelector(BASICS_ROOT)) return;
   basicsInk();
-  if (typeof basicsRows === 'function') basicsRows();
   basicsOver = [];
+  if (typeof basicsRows === 'function') basicsRows();
   var lines = document.querySelectorAll('[data-rows]');
   for (var i = 0; i < lines.length; i++) basicsFit(lines[i]);
 }

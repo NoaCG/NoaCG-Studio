@@ -67,19 +67,20 @@ function answerCodex(send, step, { project, id }) {
   return true;
 }
 
-/** The tools of OpenCode, which runs no commands in Creator. */
-function forOpenCode(step, first) {
+/** The tools of OpenCode, which runs no commands in Creator. Since its version 2 they name a file in another way.
+ *  @param {string} file the name of the argument */
+function forOpenCode(step, first, file) {
   return step.noacg ? ['noacg_noacg', step.noacg]
-    : step.read ? ['read', { filePath: step.read, limit: 5 }]
-    : step.edit ? ['edit', { filePath: step.edit, oldString: first[0], newString: first[1] }]
-    : step.outside ? ['write', { filePath: step.outside, content: 'hello' }]
+    : step.read ? ['read', { [file]: step.read, limit: 5 }]
+    : step.edit ? ['edit', { [file]: step.edit, oldString: first[0], newString: first[1] }]
+    : step.outside ? ['write', { [file]: step.outside, content: 'hello' }]
     : step.run ? ['bash', { command: step.run, description: 'you asked for it' }] : [];
 }
 
 /** Grok's own tools, and the older form of the same API that it uses for a model of the person's own, as OpenCode does. */
 function answerGrok(response, step, id, openCode) {
   const [first] = step.edit ? step.change() : [];
-  const [name, input] = openCode ? forOpenCode(step, first) : step.noacg ? ['use_tool', { tool_name: 'noacg__noacg', tool_input: step.noacg }]
+  const [name, input] = openCode ? forOpenCode(step, first, openCode) : step.noacg ? ['use_tool', { tool_name: 'noacg__noacg', tool_input: step.noacg }]
     : step.read ? ['read_file', { target_file: step.read, limit: 5 }]
     : step.edit ? ['search_replace', { file_path: step.edit, old_string: first[0], new_string: first[1], replace_all: false }]
     : step.run || step.outside ? ['run_terminal_command', { command: step.run ?? `node -e "require('fs').writeFileSync('${step.outside.replaceAll('\\', '/')}', 'hello')"`, description: 'you asked for it' }] : [];
@@ -151,7 +152,7 @@ export async function pretendModel(project) {
         const done = since.filter(({ role }) => role === 'tool').length;
         const step = message && asked.tools?.length > 3 ? next(message, done, project, body) : { say: 'Trial' };
         response.writeHead(200, { 'content-type': 'text/event-stream' });
-        if (answerGrok(response, step, `${process.pid}_${count++}`, asked.tools?.some((tool) => tool.function?.name === 'noacg_noacg'))) response.end();
+        if (answerGrok(response, step, `${process.pid}_${count++}`, asked.tools?.some((tool) => tool.function?.name === 'noacg_noacg') && (asked.tools.find((tool) => tool.function.name === 'read')?.function.parameters.properties.path ? 'path' : 'filePath'))) response.end();
         return;
       }
       const step = running ? { wait: running } : message ? next(message, done, project, body) : { say: '{"title":"Trial"}' };

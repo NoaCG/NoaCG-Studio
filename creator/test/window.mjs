@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import JSZip from 'jszip';
 import { _electron } from 'playwright-core';
+import { agentEnv } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { getPage } from '../src/page.mjs';
 import { LIVE, THERE } from './studio-answers.mjs';
@@ -1903,6 +1904,12 @@ try {
   await window.click('#undo');
   await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: “Begin a weather map of Finland with the temperatures of ten…”")');
   await see('3d undone early');
+  // Nobody has to read the chat to know that a stopped message changed nothing.
+  await say('Take very long');
+  await until(async () => (await view()).state, 'working');
+  await window.click('#stop');
+  await window.waitForSelector('#state:text-is("Stopped. Nothing was changed")');
+  await see('3e stopped with nothing');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
   // Each small picture shows something, and there is one for each graphic.
@@ -2193,7 +2200,9 @@ try {
   await app.close();
   const all = await firstShow(kept, nowhere);
   app = null;
-  await Promise.all([0, 1, 2].map(async () => { for (let one = all.pop(); one; one = all.pop()) { const { ok, output } = await noacg(['validate', one]); assert.ok(ok, `${one}: ${output}`); } }));
+  // With the page that made them. Whether the site can be reached in the last minute of a long walk is another matter.
+  const env = { ...agentEnv().env, NOACG_KEPT_PAGE: kept, NOACG_URL: nowhere };
+  await Promise.all([0, 1, 2].map(async () => { for (let one = all.pop(); one; one = all.pop()) { const { ok, output } = await noacg(['validate', one], { env }); assert.ok(ok, `${one}: ${output}`); } }));
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   console.log('The whole walk went through.');
 } catch (error) {

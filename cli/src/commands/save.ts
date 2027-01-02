@@ -58,7 +58,7 @@ import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundow
 import { handoverProblem, pinTarget } from '../handover.js';
 import { forgetOperation, knownOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
-import { filesOf, fitsOneRequest, MAX_SET_BYTES, patiently, sendLargeFiles } from '../media.js';
+import { filesOf, fitsOneRequest, MAX_SET_BYTES, patiently, sendLargeFiles, whatFills } from '../media.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
 import { describeOnAir, onAirSteps, parsePlayer, type OnAirSteps, type Player } from './onAir.js';
@@ -349,13 +349,13 @@ async function fitted(
 ): Promise<{ docs: Array<Record<string, unknown>> } | SaveOutcome> {
   if (fitsOneRequest(docs, body(docs))) return { docs };
   try {
-    const sent = await sendLargeFiles(origin, key, docs, log);
+    const sent = await sendLargeFiles(origin, key, docs, log, body);
     if (sent && fitsOneRequest(sent, body(sent))) return { docs: sent };
     const bytes = Buffer.byteLength(JSON.stringify(body(sent ?? docs)));
     const advice = sent
-      ? 'Save them in smaller groups.'
+      ? docs.length === 1 ? 'Make it smaller and save it again.' : 'Save them in smaller groups.'
       : `The NoaCG at ${origin} takes no larger files yet: save in smaller groups, and keep pictures small.`;
-    return { ok: false, reason: 'too-large', error: `Not saved: ${docs.length === 1 ? 'the graphic comes' : 'these graphics come'} to ${(bytes / 1e6).toFixed(1)} MB and one delivery holds ${MAX_SET_BYTES / 1e6} MB. ${advice}` };
+    return { ok: false, reason: 'too-large', error: `Not saved: ${docs.length === 1 ? 'the graphic comes' : 'these graphics come'} to ${(bytes / 1e6).toFixed(1)} MB and one delivery holds ${MAX_SET_BYTES / 1e6} MB. ${whatFills(sent ?? docs)} ${advice}` };
   } catch (e) {
     if (isRefusal(e)) return { ok: false, reason: e.failure.status === 413 ? 'too-large' : 'refused', error: `Not saved: ${explainFailure(e.failure)}` };
     return { ok: false, reason: 'refused', error: `Not saved: a file could not be sent (${e instanceof Error ? e.message : String(e)}). Run the same command again: it goes on where it stopped.` };

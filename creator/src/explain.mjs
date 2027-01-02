@@ -2,7 +2,7 @@
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
 import { openedPicture } from './pictures.mjs';
-import { commandOf, goesOutside, HIDDEN, leadsOut, makesPicture, noacgCall, pathsOf, placeToRead, SEARCHES, SECRETS, SETS, webCall } from './policy.mjs';
+import { commandOf, goesOutside, HIDDEN, leadsOut, makesPicture, noacgCall, pathsOf, placeToRead, SEARCHES, SECRETS, SETS, UNKNOWN, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -26,12 +26,14 @@ const EFFECTS = [
 export function explain(name, request, call, project) {
   const details = describe(request, call);
   const args = noacgCall(call);
-  const places = pathsOf(call).map((file) => (project && placeToRead(project, file)) || file);
+  // Of a NoaCG command those that the question is about: it can name others in the project.
+  const places = (request.places ?? pathsOf(call)).map((file) => (project && placeToRead(project, file)) || file);
   const raw = call.rawInput ?? {};
   const say = (text, may = []) => ({ text: `${name} wants to ${text}`, may, places, details });
   const where = { [SETS]: 'a settings file of this project', [HIDDEN]: 'a hidden part of a file of this project' }[request.why] ?? 'a file outside this project';
   if (args?.command === 'save') return say('save a graphic to your NoaCG library');
   if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
+  if (args && request.why === UNKNOWN) return say('use the NoaCG tools for a step that Creator does not know');
   if (args) return say(`use the NoaCG tools on ${{ [SETS]: 'a settings folder of this project', [HIDDEN]: where }[request.why] ?? 'a place outside this project'}`);
   // Codex names the server and the tool, but not when it asks while several such steps wait.
   if (call.title === 'MCP tool call approval' && typeof raw.serverName === 'string') {
