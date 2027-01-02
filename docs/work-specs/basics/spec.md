@@ -140,11 +140,12 @@ One set, named Basics, in Studio and in Creator, from one source.
 
 ## Acceptance criteria
 
-### AC-1: Name and Countdown arrive in one press
+### AC-1: The graphics a show needs arrive in one go
 
-From an empty or a full show, + Add then a tile gives a cue that is selected and in preview, within one
-second on a computer that has loaded the page. Two presses in all. Proven in an existing journey of the
-production page.
+From an empty or a full show, + Add and "Basic graphics…" open a list of the set. The ticked ones, or all of
+them, come in with one press, a cue on each, the first selected and in preview, within one second on a
+computer that has loaded the page. Until 2 January 2027 each was a tile of the menu itself. Rules:
+picker-rules.md. Proven in an existing journey of the production page.
 
 ### AC-2: A press never takes anything from the user
 
