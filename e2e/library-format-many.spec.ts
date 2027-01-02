@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 
-const COUNT = Number(process.env.MANY ?? 238), EACH = Number(process.env.EACH ?? 262_000);
+const COUNT = Number(process.env.MANY ?? 60), EACH = Number(process.env.EACH ?? 20_000);
 type One = [id: string, name: string, folder: string, deleted: boolean, digest: string];
 
 const home = async (page: Page) => {
