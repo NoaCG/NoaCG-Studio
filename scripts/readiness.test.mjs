@@ -361,6 +361,13 @@ test('a scene link left over after OBS scenes were switched off is listed and hi
   for (const scenes of [{ v: V13, list: [{ id: 'sofa', graphics: [] }] }, { v: V12, list: [] }, null]) {
     assert.match(view({ scenes }).summary.broken.line, /Not ready: Scene link \(no such OBS scene\)/);
   }
+  // Made in the production and not published yet, it is no old link: the publish gives it its scene.
+  for (const peers of [[link('a')], [main, link('a')]]) {
+    assert.deepEqual(view({ peers, scenes: { ...none, draft: new Set(['desk']) } }).outputs.at(-1).state, 'Publish to load');
+  }
+  // The same page sent on to the whole production's link is the main output from then on, and missed when it goes.
+  const moved = rememberOutputs([{ id: 'out1', name: 'OBS', seen: 1, scene: 'desk' }], [main], 2, new Set(['out1']), none);
+  assert.deepEqual(rememberOutputs(moved, [], 3, new Set(['out1']), none).map((e) => e.id), ['out1']);
 
   // Closing one is no loss, whichever came first: the switch, or the source removed in OBS.
   const held = link('a', { scene: { id: 'desk', known: true }, ready: { n: 1, of: 1, v: V12, is: [] } });

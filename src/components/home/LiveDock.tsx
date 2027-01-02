@@ -122,7 +122,7 @@ export default function LiveDock({
   cardLine?: string | null;
   /** The question of a card's press, over that place, so it moves nothing (SampleNameQuestion.tsx). */
   cardQuestion?: ReactNode;
-  /** Some graphic of the production has live controls: with none pinned, the cards' place says how. */
+  /** A graphic on air has live controls and may be pinned: with none pinned, the cards' place says how. */
   pinnable?: boolean;
   /** A saved text to send to the cue on air (AC-12), and the press that sends it. */
   update?: DockUpdateOffer | null;

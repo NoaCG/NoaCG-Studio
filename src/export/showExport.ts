@@ -534,6 +534,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
         ...controllerPins(show.profile, show.cues ?? [], show.folders ?? [], airs, new Set(cards.flatMap((card) => card.plays.map((p) => p.cue)))),
         width: first?.resolution.width ?? 1920,
         height: first?.resolution.height ?? 1080,
+        ...(panelGraphics.some(({ template: { resolution: r } }) => r.width !== first.resolution.width || r.height !== first.resolution.height) ? { mixedSizes: true as const } : {}),
       }, liveCardCss),
     );
     addLocalControlBundle(root, { v: 1, show: { name: show.name }, graphics: loads });

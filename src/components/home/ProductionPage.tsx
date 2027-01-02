@@ -1755,9 +1755,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  publish's. The multiview draws a scene from these, never from saved membership. Null until known. */
   const [publishedScenes, setPublishedScenes] = useState<ObsScene[] | null>(null);
   const publishedVer = useMemo<HeldVersion | null>(() => (hostedSlug && publishedStamp ? { n: publishedStamp.n, h: publishedStamp.h } : null), [hostedSlug, publishedStamp]);
+  /** The production's scenes, read again only when the record changes, not with every second's clock. */
+  const obsSceneList = useMemo(() => (show?.obsScenes ? obsScenesOf(show) : []), [show]);
   /** The published scenes with the version this page holds: set together, by its resolve and its own
    *  publishes, so only a reading of that version judges a scene link's scope by them. */
-  const publishedScenesAt = useMemo<PublishedScenes | null>(() => (publishedVer && publishedScenes ? { v: publishedVer, list: publishedScenes } : null), [publishedVer, publishedScenes]);
+  const publishedScenesAt = useMemo<PublishedScenes | null>(
+    () => (publishedVer && publishedScenes ? { v: publishedVer, list: publishedScenes, draft: new Set(obsSceneList.map((s) => s.id)) } : null),
+    [publishedVer, publishedScenes, obsSceneList],
+  );
   /** Changed since the last publish: the record itself, or what the outputs would render (a graphic
    *  edited in the library, which never touches the record) - usePublishDrift. */
   const authoringAllowed = useAccountAuthoring();
@@ -1808,8 +1813,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** What this page has heard of the OBS scene links since it opened (obs-scenes OS3 M3, M5): when
    *  each scene's link was last present and the OBS scenes it went on program in. */
   const [sceneWatch, setSceneWatch] = useState<SceneWatch>(EMPTY_WATCH);
-  /** The production's scenes, read again only when the record changes, not with every second's clock. */
-  const obsSceneList = useMemo(() => (show?.obsScenes ? obsScenesOf(show) : []), [show]);
   /** PROGRAM, or the multiview in its place (obs-scene-operations AC-5): the multiview with OBS scenes
    *  on and a scene, never on the dock, which mounts no monitors (OS6 K9). */
   const monitorMode = multiviewMode(!!show?.obsScenes, obsSceneList);
@@ -2249,7 +2252,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  that left it and has checked in with the server since (#4740), or this production on its
    *  CasparCG slot. Read by the send path, which decides "No output" (AC-2). */
   const usableOutput =
-    readiness.outputs.some((line) => line.present) ||
+    readiness.outputs.some((line) => line.present && !line.retired) ||
     (readiness.summary.source !== 'ready' && readiness.summary.outputs > 0) ||
     checksInOffChannel({ presence: livePresence.status, peers: livePresence.peers, seenAt: outputSeenAt, readAt: outputSeen.readAt, outputLeftAt: livePresence.outputLeftAt, now }) ||
     outputSlot?.holds === 'ours';
@@ -8059,7 +8062,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           if (mixGate.press(mixIo, { kind: 'update', id: offer.cueId, cueIds: [offer.cueId] }, undefined, press) !== 'held') press();
         }}
         cards={blockViews}
-        pinnable={liveGraphics.size > 0}
+        pinnable={!readOnlyProfile && [...liveGraphics].some((g) => !!liveCue[g])}
         cardLine={(blockViews.length > 0 || offered) && ((!publication.refusal && phoneAway) || airChecking) || (phonePressLine(phoneState.marks) ?? cardNote ?? airUnseen)}
         cardQuestion={airAsks}
         cueOnAir={cueOnAirNow}

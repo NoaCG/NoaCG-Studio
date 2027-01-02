@@ -556,6 +556,7 @@ export function rememberOutputs(
     if (known) {
       known.seen = now;
       known.name = name;
+      delete known.scene;
       Object.assign(known, scene);
       continue;
     }
@@ -610,6 +611,8 @@ export function sameOutputs(a: readonly ExpectedOutput[], b: readonly ExpectedOu
 export interface PublishedScenes {
   v: HeldVersion;
   list: readonly { id: string; graphics: readonly string[] }[];
+  /** The ids of the scenes the production has now, published or not. */
+  draft?: ReadonlySet<string>;
 }
 
 /** The published scenes, when they are of the newest version known: older ones are no evidence. */
@@ -665,6 +668,9 @@ const GETTING_IT = 'Getting the change';
 
 const OLD_SCENE_LINK = 'Old scene link';
 
+/** A scene link opened before the publish that names its scene. */
+export const PUBLISH_TO_LOAD = { tone: 'warn', state: 'Publish to load', detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] } satisfies Partial<OutputLine>;
+
 /** One present output's line: the panel's, and an OBS scene row's (control/obsSceneRows.ts).
  *  `updating`: this page has asked for the published version and waits for the output's word. */
 export function presentLine(entry: LiveEntry, name: string, published: HeldVersion | null, scenes?: PublishedScenes | null, updating = false): OutputLine {
@@ -682,12 +688,13 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
       detail: [`Reload it to see whether it is ready. ${engine}.`],
     };
   }
+  if (namesNoScene(entry) && entry.scene && scenes?.draft?.has(entry.scene.id) && !sceneScopeBehind(entry, published, scenes)) return { ...base, ...PUBLISH_TO_LOAD };
   if (oldSceneLink(entry, published, scenes)) {
     return {
       ...base,
       tone: 'warn',
       state: 'Old scene link. Remove this source in OBS.',
-      detail: ['“One link per OBS scene” is off, so this link shows nothing. The link under Browser source shows the whole production.', `${engine}.`],
+      detail: ['This production has no OBS scene for this link, so it shows nothing. The link under Browser source shows the whole production.', `${engine}.`],
       broken: OLD_SCENE_LINK,
     };
   }

@@ -365,7 +365,7 @@ export function ObsScenesSection({ on, loaded = 0, locked, alone, onToggle, chil
         <InfoTip label="About one link per OBS scene" testid="obs-scenes-info">
           <p><strong>Off:</strong> one link for the whole production, added to every scene in OBS. Right for most shows.</p>
           <p><strong>On:</strong> an OBS scene can have a link of its own, so its graphics come and go when you cut in OBS. Each scene is a folder in the rundown.</p>
-          <p>The price: OBS keeps the last picture of a scene that is off air. A score changed meanwhile shows its old figure for a moment after a Cut. Steps for OBS says how to avoid it.</p>
+          <p>The price: OBS keeps the last picture of a scene that is off air. A score changed meanwhile shows its old figure for a moment after a Cut. With a scene made, Steps for OBS says how to avoid it.</p>
         </InfoTip>
       </div>
       {on && askOff && (

@@ -103,6 +103,8 @@ export interface ControllerPayload {
   /** The design canvas the monitors letterbox into (the first graphic's, typically 1920×1080). */
   width: number;
   height: number;
+  /** The graphics do not share one size. */
+  mixedSizes?: true;
 }
 
 /** A pin the exported controller cannot honour, named under its strip with the reason. */
@@ -537,7 +539,7 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
     </details>
     <details class="feed" id="addresses" data-testid="addresses" hidden>
       <summary>Addresses for OBS and vMix</summary>
-      <p>One browser source per graphic, ${payload.width} × ${payload.height}.</p>
+      <p>One browser source per graphic, ${payload.mixedSizes ? 'each at its own size' : `${payload.width} × ${payload.height}`}.${payload.graphics.some((g) => !g.source) ? ' GETTING-ON-AIR.md has the files for OBS scenes.' : ''}</p>
       <div id="address-list"></div>
     </details>
     </div>
