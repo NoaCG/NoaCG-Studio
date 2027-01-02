@@ -41,8 +41,13 @@ export function fullList(message: string): { section: string; many: string } | n
 
 export const nearlyFullWords = (key: string): string => (key === SLOT
   ? 'The open graphics nearly fill what this browser can keep. Save or export the ones you need.'
-  : `This browser is nearly full of ${LISTS[key].many}. Save one you don't need as a file, then delete it.`);
+  : `This browser is nearly full of ${LISTS[key].many}. Save ${LISTS[key].one} you don't need as a file, then delete it.`);
 
-/** The same refusal met by sync: nobody made a change here, and the account has it all. */
-export const notBroughtWords = (list: { many: string } | null): string =>
-  `Some ${list?.many ?? 'open graphics'} in your account don't fit in this browser. They are safe in your account.`;
+/** The same refusal met by sync, where nobody made a change just now. What was on its way here is in the
+ *  account; an edit made here that could not be settled first is not. Null where size was not the reason. */
+export function syncFullWords(op: 'push' | 'pull' | 'conflict-copy', message: string): string | null {
+  const many = fullList(message)?.many;
+  if (!many) return null;
+  return op === 'pull' ? `Some ${many} in your account don't fit in this browser. They are safe in your account.`
+    : `Some changes made here are not in your account yet, because this browser can't hold more ${many}.`;
+}

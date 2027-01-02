@@ -26,7 +26,7 @@ test('a browser nearly full of productions says so, and at the limit a save is r
   await expect(page.getByTestId('nearly-full')).toHaveCount(0);
 
   expect(await addShow(page, 'Second', 10)).toBeNull();
-  await expect(page.getByTestId('nearly-full')).toHaveText("This browser is nearly full of productions. Save one you don't need as a file, then delete it.");
+  await expect(page.getByTestId('nearly-full')).toHaveText("This browser is nearly full of productions. Save one of your own productions you don't need as a file, then delete it.");
 
   expect(await addShow(page, 'Third', 15)).toMatch(/^This browser can't hold more productions\./);
   await addShow(page, 'Third', 15, false);
@@ -70,7 +70,7 @@ test('a pull that does not fit says that the account has it, and loses nothing',
     const shows = await __noacgImport('/src/model/shows.ts');
     const { runSync } = await __noacgImport('/src/backend/sync.ts');
     const { LocalStorageProvider, toStoredRecord } = await __noacgImport('/src/backend/storage.ts');
-    const { fullList, notBroughtWords } = await __noacgImport('/src/model/listLimit.ts');
+    const { syncFullWords } = await __noacgImport('/src/model/listLimit.ts');
     const account = new Map<string, ReturnType<typeof toStoredRecord>>();
     const remote = {
       list: async (kind: string) => [...account.values()].filter((r) => r.kind === kind),
@@ -80,7 +80,7 @@ test('a pull that does not fit says that the account has it, and loses nothing',
     };
     const pass = async () => {
       const { failures } = await runSync(new LocalStorageProvider(), remote as never);
-      return { said: failures.map((f) => { const list = fullList(f.message); return list === undefined ? f.message : notBroughtWords(list); }), here: shows.loadShows().map((s) => s.name), account: [...account.values()].filter((r) => !r.deleted).length };
+      return { said: failures.map((f) => syncFullWords(f.op, f.message) ?? f.message), here: shows.loadShows().map((s) => s.name), account: [...account.values()].filter((r) => !r.deleted).length };
     };
     const first = await pass();
     const own = shows.loadShows()[0], at = new Date().toISOString();

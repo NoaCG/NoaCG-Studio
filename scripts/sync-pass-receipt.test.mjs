@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as readLog from '../src/backend/readLog.ts';
+import * as listLimit from '../src/model/listLimit.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -46,7 +47,7 @@ function controller(timers = [], browser = { navigator: {} }, closing = Promise.
     './storage': { LocalStorageProvider: class {} },
     '../model/accountScope': { onReserveCopy: () => false },
     '../model/reserveWords': { LIBRARY_NOT_OPEN: 'The library did not open.' },
-    '../model/listLimit': { fullList: () => undefined, notBroughtWords: () => '' },
+    '../model/listLimit': listLimit,
     '../model/keptWrite': {},
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
@@ -82,6 +83,19 @@ test('a completed read with an unrelated apply failure still answers its caller'
   await tick(); h.passes[0].resolve({ failures: [{ kind: 'graphic', name: 'Other', message: 'not applied' }] });
   assert.equal((await answer).completed, true);
   assert.equal(h.api.getSyncState().phase, 'error');
+});
+
+test('a list that is full is said once, and an edit that is only here is not called safe (#5493)', async () => {
+  const h = controller(), message = listLimit.tooLargeWords('spx-gfx-shows');
+  void h.api.syncNow();
+  await tick();
+  h.passes[0].resolve({ failures: [
+    { op: 'pull', kind: 'show', name: 'A', message }, { op: 'pull', kind: 'show', name: 'B', message },
+    { op: 'conflict-copy', kind: 'show', name: 'C', message }, { op: 'pull', kind: 'graphic', name: 'D', message: 'not applied' },
+  ] });
+  await tick();
+  assert.equal(h.api.getSyncState().error, "Some productions in your account don't fit in this browser. They are safe in your account. "
+    + "Some changes made here are not in your account yet, because this browser can't hold more productions. 1 record failed to sync — graphic \"D\": not applied");
 });
 
 test('a pass reads the library once what closed pages noted is in it (#5405)', async () => {

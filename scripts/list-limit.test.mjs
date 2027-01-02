@@ -32,5 +32,11 @@ test('each refusal is known again by its words', () => {
   assert.equal(limit.fullList(limit.tooLargeWords('spx-gfx-project')), null);
   assert.equal(limit.fullList('Your work could not be saved to browser storage.'), undefined);
   assert.equal(limit.tooLargeWords('spx-gfx-looks'), null);
-  assert.equal(limit.notBroughtWords(limit.fullList(limit.tooLargeWords('spx-gfx-shows'))), "Some productions in your account don't fit in this browser. They are safe in your account.");
+});
+
+test('sync calls safe only what the account has', () => {
+  const shows = limit.tooLargeWords('spx-gfx-shows'), graphics = limit.tooLargeWords('spx-gfx-graphics');
+  assert.equal(limit.syncFullWords('pull', shows), "Some productions in your account don't fit in this browser. They are safe in your account.");
+  for (const op of ['push', 'conflict-copy']) assert.equal(limit.syncFullWords(op, graphics), "Some changes made here are not in your account yet, because this browser can't hold more graphics.");
+  assert.equal(limit.syncFullWords('pull', 'Your work could not be saved to browser storage.'), null);
 });

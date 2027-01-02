@@ -834,17 +834,18 @@ function fitted(key: string, value: DurableValue, like: DurableValue | null): Du
 }
 const asList = (value: DurableValue | null): HeldList => (value instanceof HeldList ? value : byRecord.emptyList);
 
+/** What a failed transaction still had to do says only that it ended; `tx.error` says why, and is sure to be
+ *  there in the abort event alone. */
+const saysEnded = (e: unknown): boolean => ['AbortError', 'TransactionInactiveError'].includes((e as Error | undefined)?.name ?? '');
+
 /** One transaction over the store whose requests `run` makes, each after the last. Resolves with its
  *  answer once everything is stored; a throw aborts it. */
 function inTransaction<T>(target: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBObjectStore) => Promise<T> | T): Promise<T> {
   return new Promise((resolve, reject) => {
     const tx = target.transaction(STORE, mode);
     let answer: T, error: unknown;
-    // What a failed transaction still had to do says only that it ended; `tx.error` says why, and is sure to
-    // be there in the abort event alone.
-    const ended = () => ['AbortError', 'TransactionInactiveError'].includes((error as Error | undefined)?.name ?? '');
     const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { /* Ending already: the event below follows. */ } };
-    tx.onabort = () => reject((ended() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
+    tx.onabort = () => reject((saysEnded(error) ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
     tx.oncomplete = () => { if (error === undefined) resolve(answer); else reject(error as Error); };
     try { void Promise.resolve(run(tx.objectStore(STORE))).then((value) => { answer = value; }, stop); }
     catch (e) { stop(e); }
@@ -1455,7 +1456,7 @@ export function rebasedDurableSet(
           store.put(JSON.stringify({ v: 1, cueId: proof.cueId, revision: proof.id.revision, text, submitted: proof.submitted }), proofKey);
         }
       } catch (error) {
-        refusal = isQuotaError(error) ? FULL_MESSAGE : FAILED_MESSAGE;
+        if (!saysEnded(error)) refusal = isQuotaError(error) ? FULL_MESSAGE : FAILED_MESSAGE;
         try { tx.abort(); } catch { /* already aborting */ }
       }
     };
@@ -1554,8 +1555,10 @@ export async function conditionalDurableWrite(
         value = stored.value;
         if (proofKey && next.receipt) store.put(JSON.stringify({ v: 1, ...next.receipt }), proofKey);
       } catch (error) {
-        writeError = error;
-        refusal = isQuotaError(error) ? null : UNREADABLE_MESSAGE;
+        if (!saysEnded(error)) {
+          writeError = error;
+          refusal = isQuotaError(error) ? null : UNREADABLE_MESSAGE;
+        }
         try { tx.abort(); } catch { /* already aborting */ }
       }
     };

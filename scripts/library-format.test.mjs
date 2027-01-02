@@ -1547,6 +1547,14 @@ for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
     assert.equal(undo.status, 'failed');
     assert.match(undo.error, FULL);
     assert.equal(a.shows().y, 'Y');
+    // A typed cue puts its proof after the list, into a transaction that may have ended at the list.
+    a.guarded('y', to(much('B')), { cueCommit: { showId: 'y', cueId: 'c', id: { stream: 's', revision: 1 }, submitted: {}, text: () => ({}) } });
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    const typed = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))), receipt: {} }), () => true, { showId: 'y', stream: 's' });
+    assert.equal(typed.status, 'failed');
+    assert.match(typed.error, FULL);
+    assert.equal(a.shows().y, 'Y');
 
     assert.equal(await a.store.moveLibrary('records'), 'done');
     const b = await tab();
