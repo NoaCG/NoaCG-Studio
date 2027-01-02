@@ -124,6 +124,14 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key.is-figure.pd-key-L > .pd-quick-says { font-size: 16px; }
 .pd-quick.is-figure.pd-key-L .pd-quick-says > b { font-size: 40px; }
 .pd-quick.is-figure.pd-key-L .pd-quick-says > b.tiny { font-size: 22px; }
+/* A figure that goes to PREVIEW (waiting-rules.md): what Update would send, in PREVIEW's amber. */
+.pd-quick.waits { outline: 3px solid var(--amber); outline-offset: -1px; }
+.pd-quick-says > b > em { font-style: normal; color: #ffc061; }
+.pd-figure-foot { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; max-width: 100%; }
+.pd-figure-foot > i { font-style: normal; font-size: 11px; font-weight: 700; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-figure-foot > .pd-goes { position: static; }
+.pd-key-S .pd-figure-foot > i { display: none; }
+.pd-key-L .pd-figure-foot > .pd-goes { font-size: 14px; line-height: 19px; }
 /* A list (list-rules.md): the chosen row, which opens the rows, and its Update. */
 .pd-key.pd-list { width: 312px; padding: 0; flex-direction: row; }
 .pd-key.pd-list.pd-key-S { width: 244px; }

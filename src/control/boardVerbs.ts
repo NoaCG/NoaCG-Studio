@@ -33,6 +33,8 @@ export interface BoardVerbFacts {
   view: Pick<VerbView, 'selectedCue' | 'editingCue' | 'editingIsLive' | 'airCue' | 'selectedLayerLive' | 'selectedPlayoutLive' | 'allowed' | 'allOutEnabled'>;
   /** The folder whose row is held. */
   folder: Named | null;
+  /** What to press instead of Take while a figure waits in the cue on PREVIEW, which is on air (waiting-rules.md S7). */
+  waits?: string | null;
 }
 
 export interface BoardVerbState {
@@ -57,11 +59,11 @@ function takeRefused({ label, state }: Named & { state: ButtonState }): string |
   return state.offer === 'out' ? `${label} ${ON_AIR}` : STILL_READING;
 }
 
-export function boardVerbState(verb: string, { preview, view, folder }: BoardVerbFacts): BoardVerbState {
+export function boardVerbState(verb: string, { preview, view, folder, waits }: BoardVerbFacts): BoardVerbState {
   const text = BOARD_VERBS.find((v) => v.verb === verb)?.text;
   const says = (of: Named | null, refused: string | null): BoardVerbState => ({ text: text!, name: of?.label ?? '', about: of?.id ?? null, refused });
   switch (verb) {
-    case 'take': return says(preview, preview ? takeRefused(preview) : NOTHING_IN_PREVIEW);
+    case 'take': return says(preview, preview ? takeRefused(preview) && (waits ?? takeRefused(preview)) : NOTHING_IN_PREVIEW);
     case 'all-out': return says(null, view.allOutEnabled ? null : 'Nothing is on air.');
     case 'update':
     case 'retake': {

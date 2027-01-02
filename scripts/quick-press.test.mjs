@@ -266,3 +266,14 @@ test('preview-rules.md V5: a Take that was grey as the finger went down sends no
   b.click('take');
   assert.equal(b.sent.length, 1);
 });
+
+test('waiting-rules.md S4: a second Update so soon goes too where a figure changed in between, and a double click of it does not', () => {
+  const b = board({ update: { key: 'verb update', verb: true, sends: '4' } });
+  b.click('update');
+  b.now += 100;
+  b.click('update');
+  assert.equal(b.sent.length, 1);
+  b.parts.update.sends = '5';
+  b.click('update');
+  assert.equal(b.sent.length, 2);
+});

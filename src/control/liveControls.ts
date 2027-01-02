@@ -31,6 +31,10 @@ export const leftOnNote = (label: string, graphic: string, other = 'another cue'
 export const unheldNote = (graphic: string) => `The cue on ${graphic} is not one this page holds`;
 /** A plus or minus of a figure that its source gives. */
 export const SOURCE_FIGURE = 'This figure comes from its source.';
+/** A figure of the show's shared data is on air for every graphic that shows it, so it has no PREVIEW of its own. */
+export const SHARED_CANNOT_WAIT = 'This figure is shared data, so it cannot go to Preview first.';
+/** A figure that waited was not sent, since another one came on air or into the cue meanwhile. */
+export const notSentNote = (name: string, now: string, waited: string) => `${name} is ${now || 'empty'} now. ${waited || 'Empty'} was waiting and is not sent.`;
 /** A press's shared-value write that did not land (control/productionDataSession.ts). */
 export const SHARED_NOT_MOVED = 'The shared value did not move';
 

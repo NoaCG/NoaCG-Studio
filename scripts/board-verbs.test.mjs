@@ -54,3 +54,9 @@ test('case 17: with nothing to act on every verb is grey and says why', () => {
   assert.equal(says('all-out', { view: view({ allOutEnabled: true }) }).refused, null);
   assert.match(boardVerbState('later', { ...none, folder: null }).refused, /Reload the page/);
 });
+
+test('waiting-rules.md S7: while a score waits, Take says what to press instead, and another cue on PREVIEW is taken as ever', () => {
+  const waits = 'Press Update to send 5, or Out to take it off.';
+  assert.equal(says('take', { preview: graphic(anna, { live: 'anna', heardUp: 'anna', next: 'anna' }), waits }).refused, waits);
+  assert.equal(says('take', { waits: null }).refused, null);
+});

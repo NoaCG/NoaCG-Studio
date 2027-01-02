@@ -4,7 +4,7 @@ import { uuid } from '../../model/id';
 import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '../../model/buttonCue';
 import { asksFirst } from '../../model/askFirst';
 import { onlyPressed } from '../../model/onlyPressed';
-import { buttonKey, pointKey, previewsFirst, toPreview, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
+import { buttonKey, countsTo, pointKey, previewsFirst, toPreview, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
 import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, setPress, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
@@ -72,7 +72,7 @@ export interface BoardPreview {
   turned: (target: string, at: number) => string | null;
   /** A press that was to put something there did nothing. */
   missed: () => void;
-  facts: Pick<BoardVerbFacts, 'view' | 'folder'>;
+  facts: Pick<BoardVerbFacts, 'view' | 'folder' | 'waits'>;
   /** Any verb but Take. */
   run: (verb: Exclude<BoardVerb, 'take'>, at: number) => void;
 }
@@ -168,6 +168,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     const verbs = new Map<string, string>();
     /** The cues and folders whose presses go to PREVIEW. */
     const picks = new Map<string, OnPreview>();
+    /** Where each half of a figure counts. */
+    const counts = new Map<string, ReturnType<typeof countsTo>>();
     for (const p of pages) for (const g of p.groups) for (const b of g.buttons) {
       if (b.kind === 'verb') {
         verbs.set(b.id, b.target);
@@ -178,6 +180,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
         continue;
       }
       if (b.kind === 'control') {
+        for (const half of [-1, 1] as const) counts.set(halfOf(b.id, half), countsTo(b));
         for (const half of [-1, 1, 0] as const) controls.set(half ? halfOf(b.id, half) : b.id, { button: b, half });
         continue;
       }
@@ -185,10 +188,10 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       else byButton.set(b.id, buttonKey(b));
       byTarget.set(buttonKey(b), b);
     }
-    return { byButton, byTarget, controls, byList, verbs, picks };
+    return { byButton, byTarget, controls, byList, verbs, picks, counts };
   }, [pages]);
   /** Once one press goes to PREVIEW, every cue's button says where its own goes (preview-rules.md P2). */
-  const marked = targets.picks.size > 0;
+  const marked = targets.picks.size > 0 || [...targets.counts.values()].includes('preview');
   const openTargets = new Set(page?.groups.flatMap((g) => g.buttons.map(buttonKey)));
   /** Every page's, not only the open one's: a button that turned a moment ago is held back also just after its page is opened. */
   const drawn = new Map<string, ButtonState>();
@@ -220,6 +223,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       key: `verb ${verb}`, verb: true, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused,
       // What is in a folder is part of what a Take of it is for, as with the folder's own button.
       ...(verb === 'take' ? { takes: true as const, set: (preview.on && facts(preview.on, false).target) ?? undefined } : {}),
+      ...(verb === 'update' ? { sends: JSON.stringify(preview.facts.view.editingCue?.values) } : {}),
       run: verb === 'take' ? takePreview : async (at) => { preview.run(verb as Exclude<BoardVerb, 'take'>, at); return { outcome: 'accepted' }; },
     };
   };
@@ -240,7 +244,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     if (list) return updateOf(list);
     return pressed ? partOf(pressed) : null;
   };
-  const drawnPicks = useRef<{ id: string | null; picks: ReadonlyMap<string, unknown>; all: ReadonlyMap<string, unknown> } | null>(null);
+  const drawnPicks = useRef<{ id: string | null; picks: ReadonlyMap<string, unknown>; all: ReadonlyMap<string, unknown>; counts: ReadonlyMap<string, string> } | null>(null);
   /** When each button was drawn that somebody else had changed between air and PREVIEW. */
   const changedAt = useRef(new Map<string, number>());
   const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf,
@@ -254,14 +258,17 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   // A press that now goes elsewhere than it did, by somebody else's hand (preview-rules.md P7).
   useLayoutEffect(() => {
     const was = drawnPicks.current;
-    drawnPicks.current = { id: openId, picks: targets.picks, all: targets.byButton };
+    drawnPicks.current = { id: openId, picks: targets.picks, all: targets.byButton, counts: targets.counts };
     if (ownEdit.current || !was) return;
     const open = new Set(page?.groups.flatMap((g) => g.buttons.map((b) => b.id)));
     // The open page went, and this one stands in its place: the page kept is then still the one before.
     const instead = was.id !== null && was.id !== openId && openId !== kept;
-    const turned = [...targets.picks.keys(), ...targets.byButton.keys()].filter((id) => (targets.picks.has(id) ? was.all : was.picks).has(id));
+    const turned = [
+      ...[...targets.picks.keys(), ...targets.byButton.keys()].filter((id) => (targets.picks.has(id) ? was.all : was.picks).has(id)),
+      ...[...targets.counts].filter(([id, to]) => was.counts.has(id) && was.counts.get(id) !== to).map(([id]) => id),
+    ];
     for (const id of instead ? [...turned, ...[...open].flatMap((id) => [id, halfOf(id, -1), halfOf(id, 1), sendOf(id)])] : turned) changedAt.current.set(id, performance.now());
-    if (turned.some((id) => open.has(id))) cancelNow.current();
+    if (turned.some((id) => open.has(id) || open.has(targets.controls.get(id)?.button.id ?? ''))) cancelNow.current();
   }, [targets, page, openId, kept]);
 
   const onAir = (p: DashboardPage) => live && p.groups.some((g) => g.buttons.some((b) => drawn.get(buttonKey(b))?.look === 'air'));

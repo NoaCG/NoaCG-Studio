@@ -436,6 +436,7 @@ import { airQuestion, createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, typ
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
+import { waitingAt } from '../../control/waitingFigures';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { cueHeldOnAir } from '../../control/madeCueAir';
 import { choiceBack, createListAsk, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
@@ -4466,6 +4467,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     () => createPhoneVerbs(phonePresses, { verbs: () => verbs, page: () => phonePage.current!, liveCue: () => session.air.get().liveCue, online: () => navigator.onLine, note: dock ? setCardNote : setNote, ask: setAirAsk }),
     [phonePresses, verbs, session, dock],
   );
+  /** The figures that wait for an Update (control/waitingFigures.ts). */
+  const figuresWait = useStorePart(verbs.waiting.part);
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
   /** What was counted or typed here and is gone with a row that another computer chose (control/choiceNotice.ts). */
   const [choiceNotice] = useState(createChoiceNotice);
@@ -5933,10 +5936,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       await cueDraft.stored(cueId);
       return true;
     },
-    countInto: (cueId, field, delta, min) => {
+    countInto: (cueId, field, delta, min, counted) => {
       const from = (practised === null ? loadShows().find((s) => s.id === id)?.cues : cuesRef.current)?.find((c) => c.id === cueId);
       if (!from) return { note: 'The cue is no longer in this production.' };
-      const values = { [field]: adjustedValue(from.values[field] ?? '0', delta, min) };
+      const values = { [field]: adjustedValue(counted ?? from.values[field] ?? '0', delta, min) };
       clearedCues.wrote(cueId, [field]);
       let kept: Promise<string | null> = Promise.resolve(null);
       if (practised !== null) flushSync(() => practice.pressed(cueId, values));
@@ -6665,6 +6668,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    * 'preview-then-take' mode a cue taken off air LANDS ON PREVIEW - the mixer cut - and a cue
    * not yet on PREVIEW goes there first, airing nothing.
    */
+  /** What to press where a figure of this cue waits for an Update (waiting-rules.md S7), or null. */
+  const waitsForUpdate = (cue: ShowCue | null | undefined): string | null => {
+    const figures = cue && cueOnAirNow(cue) ? verbs.waiting.inCue(cue.id).map((w) => w.figure || 'empty') : [];
+    return figures.length ? `Press Update to send ${nameList(figures)}, or Out to take it off.` : null;
+  };
   const onVerb = (key: PlayoutVerb, press?: VerbPress, answered = false): typeof PANEL_ASKS | Promise<unknown> | undefined => {
     // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
     if (key === 'find') {
@@ -6677,6 +6685,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (editVerb(key)) return;
     if (key === 'take' && press?.at !== undefined && boardHandle.current?.picking()) {
       setNote(STILL_DOWN);
+      return;
+    }
+    // A score that waits is on PREVIEW, and its cue is on air: TAKE there would take the score off.
+    const waits = key === 'take' && !selectedFolder ? waitsForUpdate(selectedCue) : null;
+    if (waits) {
+      setNote(waits);
       return;
     }
     const decision = decideVerb(key, press, {
@@ -7482,6 +7496,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         cue: cue?.id ?? live,
         cues: own.length,
         values,
+        waits: live && !typed ? (sel.airCue?.values ?? null) : null,
+        unsure: (field) => figuresWait[waitingAt(live ?? '', field)]?.unsure !== undefined,
         bound: boundFields(graphic),
         shared: !hostedSlug || treeRead ? boundNow(graphic) : null,
         fixed: (field) => candidate.includes(field),
@@ -7501,6 +7517,15 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const graphic = graphicByPoolId.get(poolId)?.name;
     if (graphic === undefined) return Promise.resolve({ outcome: 'refused', note: GRAPHIC_GONE });
     const limit = AbortSignal.timeout(POINT_LIMIT_MS);
+    if (what.is === 'count' && what.to === 'preview') {
+      // Selected and drawn at once: the next press may be the Update of it.
+      const cue = quickNow.current(poolId)?.cue;
+      if (cue) boardPreview.put({ kind: 'cue', target: cue });
+      return verbs.countToPreview(graphic, what.field, what.delta, { cue }).then((done) => {
+        if (done.outcome !== 'accepted') onBoard.missed();
+        return done;
+      });
+    }
     if (what.is === 'count') return verbs.count(graphic, what.field, what.delta, { own: () => ownAction(quickNow.current(poolId), what.field, what.delta), limit, cue: quickNow.current(poolId)?.cue });
     const sel = liveSelection(graphic, cuesRef.current, session.air.get().liveCue);
     return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button, limit);
@@ -7722,7 +7747,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
     },
     missed: onBoard.missed,
-    facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
+    facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null, waits: waitsForUpdate(previewCue) },
     run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
   };
   const board = dashboard?.view === 'dashboard' && (
