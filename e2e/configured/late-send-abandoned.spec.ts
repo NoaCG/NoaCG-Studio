@@ -426,8 +426,8 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it; on
       if (cut) return route.abort('internetdisconnected');
       cut = true;
       for (const socket of sockets) await socket.close();
+      await connected(false); // before the Take is logged: a page that reads its own row back knows that it landed
       await route.fetch();
-      await connected(false);
       await route.abort('internetdisconnected');
     });
     await op.getByTestId('verb-take').click();
@@ -556,8 +556,8 @@ test('the Out of a held folder whose Take may be on air can be pressed, and leav
       if (cut) return route.abort('internetdisconnected');
       cut = true;
       for (const socket of sockets) await socket.close();
+      await connected(false); // before the Take is logged: a page that reads its own row back knows that it landed
       await route.fetch();
-      await connected(false);
       await route.abort('internetdisconnected');
     });
     await op.getByTestId('verb-take').click();
