@@ -2250,6 +2250,10 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await expect(cue).toHaveAttribute('data-look', 'off');
   await expect(figure(home)).toHaveText(String(air + 1));
   await pause();
+  // The press whose choice changed never got to PREVIEW, so the first Take asks (preview-rules V5).
+  await verb('take').click();
+  await expect(note).toContainText('did not go to Preview');
+  await pause();
   await verb('take').click();
   await onProgram(air + 1);
   expect(errors).toEqual([]);
