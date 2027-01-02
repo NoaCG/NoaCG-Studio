@@ -41,6 +41,9 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     edit(path.join(project, 'a.html')),
     { kind: 'read', rawInput: { file_path: 'a.html' } },
     codex({ command: 'scaffold', out: path.join(project, 'x') }),
+    // These write nothing there, and the tool tells the agent so.
+    codex({ command: 'screenshot', path: 'x', out: path.join(elsewhere, 'x.png') }),
+    antigravity({ command: 'docs skill' }),
     claude({ command: 'validate', path: 'x', background: 'checker' }),
     claude({ command: 'docs', topic: 'skill' }),
     { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
@@ -92,6 +95,14 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
   for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('a question about a NoaCG command names the place outside, and not the graphic', () => {
+  const asks = (call) => { const rule = decide(call, project); const { text, places } = explain('OpenCode', rule, call, project); return [text, places]; };
+  const real = fs.realpathSync.native(elsewhere);
+  assert.deepEqual(asks(codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') })), ['OpenCode wants to use the NoaCG tools on a place outside this project', [path.join(real, 'a.png')]]);
+  assert.deepEqual(asks(codex({ command: 'scaffold', out: path.join(elsewhere, 'x') }))[1], [path.join(real, 'x')]);
+  assert.deepEqual(asks(codex({ command: 'something-new', path: 'x' })), ['OpenCode wants to use the NoaCG tools for a step that Creator does not know', []]);
 });
 
 test('a picture comes from the folder of the running conversation only', () => {

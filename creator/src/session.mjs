@@ -506,7 +506,7 @@ export class AgentSession {
     call.asked = true;
     for (let waited = 0; empty && !Object.keys(call.rawInput ?? {}).length && waited < 2000 && !signal?.aborted; waited += 50) await later(50);
     const rule = call.mixed ? { allow: false, never: true, what: 'other', why: 'two steps came as one' } : this.#decide(call);
-    const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
+    const request = { what: rule.what, why: rule.why, ...(rule.places && { places: rule.places }), title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
