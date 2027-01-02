@@ -446,7 +446,7 @@ export function openCode(more) {
       }),
       OPENCODE_DISABLE_PROJECT_CONFIG: '1',
       OPENCODE_DISABLE_AUTOUPDATE: '1',
-      // Plugins of the person's could answer questions, or use a plan where its company forbids that.
+      // Plugins of the person's could answer questions, or use a plan where its company forbids that. Version 2 has a rule for it, above.
       OPENCODE_PURE: '1',
       // It opens a server on this computer, which anybody here could use without this.
       OPENCODE_SERVER_PASSWORD: randomBytes(24).toString('hex'),

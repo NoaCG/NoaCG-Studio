@@ -1292,12 +1292,45 @@ test('words below a graphic that was removed are there when it comes back, whate
   await bench.removeGraphics(['strap']);
   await make('strap');
   assert.deepEqual(bench.typedIn('strap').fields, {});
+  bench.keepTyped(id, 'strap', { f0: { value: 'Other', was: 'Anna' } });
   await bench.undo();
+  // The steps are still there when the project is opened again, so their words are too.
+  await bench.close();
+  await bench.open(id);
   await bench.undo();
   assert.deepEqual(bench.typedIn('strap').fields, words);
+  await bench.redo();
+  await bench.close();
+  await bench.open(id);
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap').fields, { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  await bench.undo();
   await bench.removeGraphics(['strap']);
   await make('other');
   await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('a step that fails halfway has its own words too, and the older ones come back with its undo', async () => {
+  const id = await open();
+  const words = { f0: { value: 'Aino', was: 'Maya' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  const { error } = await bench.step('Half', async () => {
+    fs.mkdirSync(path.join(project, 'strap'));
+    fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE);
+    throw new Error('no more');
+  });
+  assert.match(error, /no more/);
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  // One that leaves nothing changes nothing.
+  await bench.removeGraphics(['strap']);
+  await bench.step('Nothing', async () => { throw new Error('at once'); });
   await bench.undo();
   assert.deepEqual(bench.typedIn('strap').fields, words);
 });

@@ -34,6 +34,8 @@ export const REMEMBERED = {
   still: 'still',
   /** What undo puts back into the boxes below the pictures, by the time of its step. */
   boxes: 'boxes',
+  /** What undo puts back below whole graphics, in the same way: the words by their folders, or null for none. */
+  words: 'words',
   /** What a person typed below the pictures, by the folder of the graphic. */
   typed: 'typed',
   /** The folder of the graphic that the person looked at last. */
