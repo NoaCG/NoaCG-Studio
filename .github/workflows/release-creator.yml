@@ -22,6 +22,7 @@ on:
       - 'creator/test/installer.mjs'
       - 'creator/test/mac-sign-in.mjs'
       - 'creator/test/pretend-proof.mjs'
+      - 'creator/test/pdfs.mjs'
       - 'creator/test/programs.mjs'
       - 'creator/test/listening.mjs'
       - 'creator/test/scan.mjs'
