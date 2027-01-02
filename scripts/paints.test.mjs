@@ -112,7 +112,8 @@ describe('a graphic left exactly as it is', () => {
     ['a rule in a rule', { css: 'a{fill:red; b{fill:blue}}' }, 'unsure'],
     ['text behind the last rule', { css: 'a{fill:red};' }, 'unsure'],
     ['a mask in a group with a color', { html: svg('<g fill="#fff"><mask id="m"><rect/></mask></g>') }, 'unsure'],
-    ['a clip in an <svg> with a color, by a class', { css: '.art{fill:#fff}', html: '<svg class="art"><clipPath id="c"/></svg>' }, 'unsure'],
+    ...['.art{fill:#fff}', 'svg{stroke:#fff}', 'p > svg.art:not(.b){fill:#fff}', '[data-name="Art"]{fill:#fff}', '#Art\\ work{fill:#fff}', '.x{animation:k 1s}@keyframes k{from, 50%{fill:#fff}}']
+      .map((css) => [`a mask in an <svg> with a color, by ${css}`, { css, html: '<svg id="Art work" data-name="Art" class="art"><mask id="m"/></svg>' }, 'unsure']),
     ['a mask under a text color', { css: 'body{color:#fff}', html: `<body>${svg('<mask id="m"><rect fill="currentColor"/></mask>')}</body>` }, 'unsure'],
     ['a tag cut off', { ...red, html: '<svg><rect fill="red' }, 'unsure'],
     ['a selector that looks for a color', { css: '[fill="red"]{stroke:red}' }, 'looks at a color'],
@@ -156,6 +157,9 @@ describe('what a mask shows keeps its color', () => {
     const marked = [...out.html.matchAll(/<(\w+) data-noacg-as-drawn(?: id="(\w+)")?/g)].map((m) => m[2]);
     assert.deepEqual(marked.sort(), ['byclass', 'c', 'deep', 'm', 'shared']);
     assert.ok(out.css.trimEnd().endsWith('[data-noacg-as-drawn], [data-noacg-as-drawn] * { --paint-ffffff: initial; --ink-ffffff: initial; }'), 'after the rule for texts');
+  });
+  test('a clip and a filter show no color, and a rule about something else hands none down', () => {
+    for (const [css, body] of [['', '<g fill="#fff"><clipPath id="c"/><filter id="f"/></g>'], ['.big{fill:#fff} .g{fill:#fff} text{fill:#fff}', '<g class="b"><mask id="m"/></g>']]) assert.equal(P.paintsHeld({ css, html: svg(body), js: JS }), null);
   });
   test('and it all comes off again; twice is once', () => {
     assert.equal(N.unnamePaints(out.html), svg(body));

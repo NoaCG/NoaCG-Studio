@@ -3,7 +3,8 @@
 2 January 2027, on a Linux cloud machine, against main 797a9df1. The scripts that are not in the repository were
 run once by hand; the lasting tests are named at the end.
 
-**AC-1, nothing looks different.** 253 SVG files of the repository went through the real import. One was refused (it is no
+**AC-1, nothing looks different.** All 253 SVG files of the template library, `e2e/fixtures`, `docs/svg-samples` and
+`public/docs/examples` went through the real import. One was refused (it is no
 valid SVG). Of the other 252:
 
 - 205 get names. Their output document at rest paints the same pixels as main's in Chromium 159, none is blank, and all 205
@@ -38,7 +39,13 @@ only that `update()` is left alone.
 Main's record keeps the drawn color through edits of the place and of the accent. Two outputs side by side and the restart of one belong to
 phase 2, where the page says what each shows.
 
-**Not tried:** a real CasparCG, and the Mac.
+**Transparency.** One color at 100%, 75% and 25%, written as hex, `rgba()` and `hsl()`, in Chromium 159 and 71: each is painted as
+without names, takes its own new color with its own transparency, and is the drawn one again when the color is taken away.
+
+**Not tried:** a real CasparCG, and the Mac. Moved to phase 2, where an operator can set a color: the exported controller's two monitors and
+a color for a single cue, a package exported, imported and exported again with OGraf's check of its files, a color while a clock is
+paused, was adjusted or has ended, two outputs side by side, and the restart of one. The export test allows 1,000 pixels of difference;
+the 0 above is what was measured.
 
 **Lasting tests:** `scripts/paints.test.mjs`, `scripts/paints-page.test.mjs`, the colors test in
 `scripts/svg-import-passes.test.mjs`, and the styled export test in `e2e/playout-adjust-documents.spec.ts`.

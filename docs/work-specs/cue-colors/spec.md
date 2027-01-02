@@ -269,6 +269,10 @@ The module, the document composer, the export path, the wire and the record acce
 
 ### Phase 2: the swatches
 
+Moved here from phase 1, since they need a color an operator can set: PREVIEW, PROGRAM, multiview and a reloaded output (AC-2), the
+controller's two monitors and a color for a single cue (AC-2), a package exported, imported and exported again with its `sourceHash`
+check (AC-2), the sequences of AC-3 with a clock that was paused, adjusted or had ended, and two outputs side by side (AC-4).
+
 ### AC-5: An operator recolors an imported drawing, for one cue and for all
 - Pick, see it in PREVIEW, Update, see it in PROGRAM, undo, "As designed". One journey in
   `e2e/production-controls.spec.ts`.
@@ -356,8 +360,8 @@ Written on 2 January 2027, before any code.
   `<filter>`, and every gradient or pattern one of them reaches by `url(#…)` or `href`, through chains, by attribute, style or
   class, gets an attribute of our own, also when a painted shape uses the same gradient. One rule sets every `--paint-*` and
   `--ink-*` the graphic has to `initial` there and in all it holds, so the color as written paints. The rule names no id, since
-  OGraf stops renaming an id a selector names. It can't undo a color the mask takes over from what it stands in (`<g fill="#fff"><mask>`),
-  so such a graphic is left as it is.
+  OGraf stops renaming an id a selector names. It can't undo a color a mask takes over from what it stands in (`<g fill="#fff"><mask>`),
+  so a graphic where one may is left as it is.
   The two rules, for text and for this, stand at the end of the stylesheet, outside any layer, the text rule first.
 - R6. A color is read strictly as CSS reads it. Alpha 0 is left alone. The name holds the color, and its alpha when below 1.
 - R7. Twice gives the same text as once, and the unwrap gives back the exact bytes from before, rules and attribute included.

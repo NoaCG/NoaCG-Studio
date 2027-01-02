@@ -452,9 +452,12 @@ function markup(html: string, found: Found, rules: RuleRefs[], scripts: string[]
 }
 
 const KEEPS_ITS_COLOUR = /^(?:mask|clippath|filter)$/;
+/** A selector that may be about any element as far as this reads: `*`, a pseudo-class, an attribute, an escape, or a step of `@keyframes`. */
+const ABOUT_ANY = /[*:[\\]|^(?:(?:from|to|[\d.]+%)\s*,?\s*)+$/i;
 /** Whether a rule may be about an element, by its name, a class or its id: more than it must, on purpose. */
 function mayMatch(selector: string, el: Node): boolean {
-  return [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])].some((s) => selector.includes(s)) || selector.toLowerCase().includes(el.name) || selector.includes('*') || selector.includes(':');
+  const names = (selector.match(/[.#]?[^\s.#>+~,()]+/g) ?? []).map((name) => (/^[.#]/.test(name) ? name : name.toLowerCase()));
+  return ABOUT_ANY.test(selector) || names.some((name) => name === el.name || name === `#${el.id}` || (name[0] === '.' && el.classes.includes(name.slice(1))));
 }
 const PAINT_SERVER = /^(?:lineargradient|radialgradient|pattern)$/;
 
@@ -490,8 +493,9 @@ function markMasks(html: string, nodes: readonly Node[], rules: readonly RuleRef
   let at = 0;
   for (const n of nodes) {
     if (!reached.has(n) || !(KEEPS_ITS_COLOUR.test(n.name) || PAINT_SERVER.test(n.name))) continue;
-    // It takes over the color of what it stands in, which no rule on it can set back to the one written.
-    if (handsDown(n.parent)) throw new Unsure('a mask in a color');
+    // It takes over the color of what it stands in, which no rule on it can set back to the one written. Only a
+    // mask shows its colors: a clip is a shape, and a filter's own are never named.
+    if (!/^(?:clippath|filter)$/.test(n.name) && handsDown(n.parent)) throw new Unsure('a mask in a color');
     out += `${html.slice(at, n.at)} ${AS_DRAWN}`;
     at = n.at;
   }
