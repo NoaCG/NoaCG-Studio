@@ -303,6 +303,7 @@ function written(now, glyphs) {
   let bad = font.vertical || font.isInvalidPDFjsFont || (font.isType3Font && !(font.name && Math.abs(Math.abs(font.fontMatrix?.[0] ?? 0) * 1000 - 1) < 0.6 && font.fontMatrix[1] === 0));
   let codes = 0;
   const blanks = new Map();
+  let start = null;
   let first = null;
   let last = 0;
   for (const glyph of glyphs) {
@@ -311,6 +312,7 @@ function written(now, glyphs) {
       if (letters.length) letters.at(-1).gap -= glyph / 1000;
       continue;
     }
+    start ??= x;
     const letter = glyph.unicode ?? '';
     if (!letter || /[\p{Cc}\p{Co}\p{Cn}\p{Cs}\uFFFD]/u.test(letter)) bad = true;
     if (letter.length === 1 && letter.charCodeAt(0) === glyph.originalCharCode) codes += 1;
@@ -328,7 +330,7 @@ function written(now, glyphs) {
   const advance = x * wide;
   const place = mul(mul(m, tm), [1, 0, 0, 1, now.x, now.y + now.rise]);
   const upright = mul(place, [wide, 0, 0, direction, 0, 0]);
-  const [x0, y0] = at(upright, 0, 0);
+  const [x0, y0] = at(upright, start ?? 0, 0);
   const [x1, y1] = at(upright, last || x, 0);
   // From its first letter to its last one, without the spaces round them.
   const reach = first === null ? null : [at(upright, first, 0), at(upright, last, 0)];
