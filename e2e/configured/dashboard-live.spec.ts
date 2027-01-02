@@ -605,13 +605,15 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await button(page, 'Seats').click();
   await expect(page.getByTestId('dashboard-press-choice')).toBeVisible();
   await expect(page.getByTestId('dashboard-older')).toHaveCount(0);
-  const older = '**/src/components/control/OutputHealth.tsx*';
+  // The module on the dev server, a chunk of its name's making on the build.
+  const older = /\/OutputHealth\.tsx|\/assets\/[^?]+\.js/;
+  const says = /\bdash:\s*1\b/;
   let served = 0;
   await there.route(older, async (route) => {
     const response = await route.fetch();
     const body = await response.text();
-    served += body.includes('dash: 1') ? 1 : 0;
-    await route.fulfill({ response, body: body.replace('dash: 1', 'dash: 0') });
+    served += says.test(body) ? 1 : 0;
+    await route.fulfill({ response, body: body.replace(says, 'dash:0') });
   });
   await other.reload();
   await expect(page.getByTestId('dashboard-older')).toBeVisible({ timeout: 40_000 });
