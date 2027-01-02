@@ -86,4 +86,26 @@ function basicsBefore() {
     if (first) tickerRestart(); else if (words) tickerRenew();
   }
 }
-function basicsAfter() { tickerFill(); }
+// The word in front stands on one row while its letters can be 30 high, and then on two rows, as high as the
+// line leaves room for. The operator is told only when the letters get hard to read.
+function basicsAfter(root) {
+  var word = document.getElementById('f0');
+  var mask = root.querySelector('.ticker-mask');
+  var most = 0.84 * root.querySelector('.ticker-box').clientHeight;
+  var letters = word.style.fontSize;
+  var width = mask.style.width;
+  var wide = function () { return word.scrollWidth > mask.clientWidth + 1; };
+  word.style.fontSize = mask.style.width = '';
+  word.style.whiteSpace = 'nowrap';
+  var size = parseFloat(getComputedStyle(word).fontSize);
+  while (wide() && size >= 30) word.style.fontSize = --size + 'px';
+  if (wide()) {
+    word.style.whiteSpace = '';
+    word.style.fontSize = letters;
+    mask.style.width = width;
+    size = parseFloat(getComputedStyle(word).fontSize);
+    while (mask.offsetHeight > most && size > 14) word.style.fontSize = --size + 'px';
+  }
+  if (size < 24 && basicsOver.indexOf('f0') < 0) basicsOver.push('f0');
+  tickerFill();
+}

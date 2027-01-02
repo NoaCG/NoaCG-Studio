@@ -399,6 +399,11 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
 //
 // Proven against the source from before the repairs: it fails there on br01, br03, bug31, card68, ls04,
 // lt59, lt60, mr03, sb12 and sb21.
+//
+// The Basics of the production page (packs/basics) are read from the files users get, with the same
+// values and once more with long single words, as Finnish and German make them. There no text may be
+// reported as too long either, and every row typed into the list is shown. It failed on end, list and
+// title as they first shipped.
 
 /** Real long values by what the field is for: a person gets a long name, a side a long club name, a
  *  kicker a long kicker. A value nobody would type there is not a fault. */
@@ -415,28 +420,46 @@ const LONG_VALUES = {
   phrase: ['Professor of International Law, University of Copenhagen', 'The Eurovision Song Contest: Second Semi-Final'],
 };
 
+/** The same kinds, as long single words: such a word gets smaller, it never breaks in the middle. */
+const LONG_WORDS: typeof LONG_VALUES = {
+  ...LONG_VALUES,
+  status: ['Nauhoitettu aikaisemmin'],
+  label: ['Jääkiekkomestaruuskilpailut', 'Erikoisreportaasi'],
+  person: ['Anastasia Papachristodoulopoulou', 'Maija-Liisa Koskenniemi'],
+  role: ['Tietoliikenneinsinööri', 'Kansainvälisyyspäällikkö'],
+  side: ['Borussia Mönchengladbach', 'Seinäjoen Jalkapallokerho'],
+  phrase: ['Ilmastonmuutoksen vaikutukset elintarviketeollisuuteen', 'Jääkiekkomestaruuskilpailut Tampereella'],
+};
+
 test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, async ({ page }) => {
   test.setTimeout(180_000);
   await toApp(page);
-  const result = await page.evaluate(async ({ values, only, cats }) => {
+  const result = await page.evaluate(async ({ values, words, only, cats }) => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const { clipReaches, collectLeaves, dynamicsRoots, ellipsized, paintedAncestor } = await __noacgImport('/src/validation/runtimeBench.ts');
-    type Variant = { id: string; create: (o: object) => { fields: { field: string; ftype: string; title: string; value?: string }[] } };
+    const { BASICS } = await __noacgImport('/src/model/basics.ts');
+    const { fetchBasics } = await __noacgImport('/src/packs/basicsFiles.ts');
+    type Variant = { id: string; basics?: true; values?: typeof values; create: (o: object) => { fields: { field: string; ftype: string; title: string; value?: string }[] } };
 
-    const queue = Object.entries(CATALOG as Record<string, Variant[]>)
+    const basics = only || cats ? [] : await Promise.all((BASICS as { id: string }[]).map(async ({ id }) => {
+      const template = await fetchBasics(id);
+      return [{ id: `basics ${id}`, basics: true as const, create: () => template }, { id: `basics ${id}, long words`, basics: true as const, values: words, create: () => template }];
+    }));
+    const queue: Variant[] = Object.entries(CATALOG as Record<string, Variant[]>)
       .filter(([category]) => category !== 'imported-design' && (!cats || cats.includes(category)))
       .flatMap(([, variants]) => variants)
-      .filter((variant) => !only || only.includes(variant.id));
+      .filter((variant) => !only || only.includes(variant.id))
+      .concat(basics.flat());
     const checked: string[] = [];
     const faults: string[] = [];
     let measured = 0;
     const NAME_LISTS = /^(Ties|Fixtures|Maps)\b/;
 
-    const longData = (fields: { field: string; ftype: string; title: string; value?: string }[]) => {
+    const longData = ({ basics, values: own = values }: Variant, fields: { field: string; ftype: string; title: string; value?: string }[]) => {
       const used = { label: 0, sponsor: 0, place: 0, status: 0, person: 0, role: 0, side: 0, squad: 0, map: 0, phrase: 0 };
       const next = (kind: keyof typeof values, sample: string) => {
-        const value = values[kind][used[kind]++ % values[kind].length];
+        const value = own[kind][used[kind]++ % own[kind].length];
         return sample === sample.toUpperCase() ? value.toUpperCase() : value;
       };
       const data: Record<string, string> = {};
@@ -454,11 +477,17 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           }).join(' | ')).join('\n');
           continue;
         }
+        if (basics && f.ftype === 'textarea' && sample.includes('\n')) {
+          data[f.field] = Array.from({ length: 10 }, (_, i) => `${10 + i}.00 | ${next('phrase', 'a')}`).join('\n');
+          continue;
+        }
         // A field that asks for a short name ("NAVI" on a map's row) gets one.
         if (/short/i.test(f.title)) continue;
         // Figures, times, codes ("PTS") and texts with a placeholder ("{n} SHORT") are what they are.
-        if (f.ftype !== 'textfield' || /\d/.test(sample) || sample.replace(/[^\p{L}]/gu, '').length < 4 || sample.includes('{')) continue;
+        if (!(f.ftype === 'textfield' || (basics && f.ftype === 'textarea')) || (!basics && /\d/.test(sample)) || sample.replace(/[^\p{L}]/gu, '').length < 4 || sample.includes('{')) continue;
         const kind = sample.length > 24 ? 'phrase'
+          // The set's own "Title" is the show's, and not a person's.
+          : basics && f.title === 'Title' ? 'label'
           : /team|club|side/i.test(f.title) ? 'side'
           : /name|guest$|speaker|player|candidate|artist|reporter|presenter/i.test(f.title) && !/show/i.test(f.title) ? 'person'
           : /role|position|title/i.test(f.title) ? 'role'
@@ -547,7 +576,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
       for (let variant = queue.shift(); variant; variant = queue.shift()) {
         const template = variant.create({});
         await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = composeDocument(template); });
-        const w = frame.contentWindow as Window & { update?: (json: string) => void; stageFitBoxes?: () => Element[] };
+        const w = frame.contentWindow as Window & { update?: (json: string) => void; stageFitBoxes?: () => Element[]; noacgTextOverflow?: () => string[] };
         // Every face now, not when a line first asks for it: the fit must not run on a stand-in face.
         await Promise.all([...w.document.fonts].map((face) => face.load().catch(() => null)));
         await w.document.fonts.ready;
@@ -564,7 +593,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           if (!el.id) sides.set(el.className, side);
         }
         show('');
-        w.update?.(JSON.stringify(longData(template.fields)));
+        w.update?.(JSON.stringify(longData(variant, template.fields)));
         await new Promise((resolve) => setTimeout(resolve, 60));
         show('1');
         // A wrapped name stays on its side of the panel. Only a label alone in its coloured tile is centred.
@@ -581,10 +610,16 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         };
         jumps('');
         measure(variant.id, template, w);
+        if (variant.basics) {
+          const tooLong = w.noacgTextOverflow?.() ?? ['noacgTextOverflow is missing'];
+          if (tooLong.length) faults.push(`${variant.id}: a believable text is reported as too long: ${tooLong.join()}`);
+          const rows = w.document.querySelectorAll('.list-row').length;
+          if (w.document.querySelector('.list') && rows !== 10) faults.push(`${variant.id}: shows ${rows} of 10 rows`);
+        }
         // The same texts once more change nothing: a second Update must not resize a line on air.
         const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, size: [parseFloat(w.getComputedStyle(el).fontSize), el.offsetWidth, el.offsetHeight] }));
         const first = sizes();
-        w.update?.(JSON.stringify(longData(template.fields)));
+        w.update?.(JSON.stringify(longData(variant, template.fields)));
         await new Promise((resolve) => setTimeout(resolve, 40));
         const second = sizes();
         if (second.length !== first.length) faults.push(`${variant.id}: a second identical Update leaves ${second.length} lines of ${first.length}`);
@@ -605,7 +640,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
       frame.remove();
     }));
     return { checked, faults, measured };
-  }, { values: LONG_VALUES, only: ONLY_DESIGNS, cats: ONLY_CATEGORIES });
+  }, { values: LONG_VALUES, words: LONG_WORDS, only: ONLY_DESIGNS, cats: ONLY_CATEGORIES });
 
   if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked.length, 'designs measured').toBeGreaterThan(550);
   // A page that never showed its graphic reads exactly like one without faults.
