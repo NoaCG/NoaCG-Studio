@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, duplicated, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, duplicated, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, plannedNames, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, toBoxes, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -35,6 +35,33 @@ const every = frozen({
     { label: 'Applause', clip: { name: 'Applause', kind: 'sound' } },
   ],
   devices: [...devices, { name: 'Later' }],
+});
+
+test('what the only cue of a graphic says goes into its boxes, and nobody can tell which of several is meant', () => {
+  const rundown = { cues: [{ graphic: 'Name', label: 'Name', values: { f0: 'Maya', f1: 'Host', gone: 'x' } }, { graphic: 'Table', label: 'One', values: { f0: 'A' } }, { graphic: 'Table', label: 'Two' }, { graphic: 'Clock', label: 'Clock', values: { f0: '5' } }], pins: [{ cue: 'Name' }] };
+  const { rundown: next, fields } = toBoxes(rundown, 'Name', { f0: 'Anna', f1: 'Host' });
+  assert.deepEqual(fields, { f0: { value: 'Maya', was: 'Anna' } });
+  assert.deepEqual(next, { ...rundown, cues: [{ graphic: 'Name', label: 'Name', values: { f1: 'Host', gone: 'x' } }, ...rundown.cues.slice(1)] });
+  assert.deepEqual(toBoxes(rundown, 'Clock', { f0: '0' }).rundown.cues[3], { graphic: 'Clock', label: 'Clock' });
+  for (const title of ['Table', 'Nobody']) assert.deepEqual(toBoxes(rundown, title, { f0: 'B' }), { rundown, fields: {} });
+  assert.deepEqual(toBoxes(null, 'Name', { f0: 'B' }), { rundown: null, fields: {} });
+});
+
+test('a graphic that got more than its planned name is still the planned one, where only one can be meant', () => {
+  const rundown = { cues: ['Opening', 'Name Strap', 'Menu', 'Strap'].map((graphic) => ({ graphic, label: graphic })) };
+  const names = (...titles) => Object.fromEntries(plannedNames(rundown, ['Opening', ...titles].map((title) => ({ name: title, title })), (name) => name !== 'Opening'));
+  assert.deepEqual(names('Salt and Smoke — Name Strap', 'Salt and Smoke: menu', 'STRAP'), { 'Salt and Smoke — Name Strap': 'Name Strap', 'Salt and Smoke: menu': 'Menu', STRAP: 'Strap' });
+  // Another graphic, two that fit, one that the order knows, and one that was there.
+  for (const other of ['Guest menu', 'Pre-Menu', 'Drinks/Menu', 'Salt–Menu']) assert.deepEqual(names(other), {});
+  assert.deepEqual(names('A - Menu', 'B - Menu'), {});
+  const two = [{ name: 'old', title: 'A: Menu' }, { name: 'new', title: 'B: Menu' }];
+  assert.deepEqual(plannedNames(rundown, two, (name) => name === 'new'), new Map());
+  assert.deepEqual(plannedNames(rundown, two.slice(0, 1), () => false), new Map());
+  assert.deepEqual(plannedNames(null, two, () => true), new Map());
+  // Three versions of one are one.
+  const versions = ['m-version-1', 'm-version-2'].map((name) => ({ name, title: 'A: Menu', set: 'm' }));
+  assert.deepEqual(plannedNames(rundown, versions, () => true), new Map([['m-version-1', 'Menu'], ['m-version-2', 'Menu']]));
+  assert.deepEqual(plannedNames(rundown, versions, (name) => name === 'm-version-2'), new Map());
 });
 
 test('the strip follows the running order, with a place for what is not made', () => {

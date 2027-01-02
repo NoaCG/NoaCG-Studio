@@ -157,6 +157,9 @@ export const AGENTS = {
     without: /^(AWS|GOOGLE|GCP|GCLOUD|VERTEX|AZURE|CLOUDFLARE|SNOWFLAKE|DATABRICKS|NEON|PRIVATEMODE|CLARIFAI|OTEL)_|(^|_)(API_?KEY|KEY|PAT|TOKEN|SECRET|PASSWORD|CREDENTIALS?)(_|$)|APIKEY/i,
     // The person's own settings could open its server to the network.
     args: ['acp', '--hostname=127.0.0.1', '--port=0', '--no-mdns'],
+    // Since its version 2 it does not know these, and serves only this computer, whatever the person's settings say. It
+    // installs no parts of its own before the first message either (tried with 2.7.0).
+    later: { since: '2.0.0', args: ['acp'], ownMode: () => openCode(KEEPS_ASKING), installsParts: null },
     // It begins with a model of its own service when the person set none, also beside one that they connected.
     ownService: { models: /^opencode\//, about: 'OpenCode chose this model of its own service. It may be free, and free models may use what you send to improve themselves.' },
     unknown: 'Installed. Its free models need no account. Connect a provider to use others',
@@ -168,12 +171,13 @@ export const AGENTS = {
     get: { win32: 'npm install -g opencode-ai', other: 'curl -fsSL https://opencode.ai/install | bash' },
     update: 'opencode upgrade',
     signIn: 'Open a terminal and run "opencode auth login".',
-    ways: [{ name: 'Connect a provider', args: ['auth', 'login'], is: true }],
+    ways: [{ name: 'Connect a provider', args: ['auth', 'login', '--standalone'], since: '2.0.0', before: ['auth', 'login'], is: true }],
     // It fetches its list first and says nothing meanwhile. Only letters and signs that mean nothing in a command.
     hint: ['OpenCode now fetches its list of providers. That can take a few minutes.', 'Choose one there and follow its steps. For OpenCode itself, sign in at opencode.ai/auth,', 'make a key on that page and paste it here. Only OpenCode gets it, not NoaCG Creator.'],
     during: 'Go on in the window that opened. Its list of providers can take a few minutes to come',
     // Without any it may still have a model on this computer or a free one, so a no is never sure.
-    signedIn: { args: ['auth', 'list'], yes: /(^|\D)[1-9]\d* credentials?\b/i, no: /(?!)/ },
+    // The newer one leaves a server of its own running unless it is told to stand alone.
+    signedIn: { args: ['auth', 'list', '--standalone'], since: '2.0.0', before: ['auth', 'list'], yes: /(^|\D)[1-9]\d* credentials?\b|\sstored\s*$/im, no: /(?!)/ },
     asks: 'makes graphics without asking, and searches the web where its model can. It asks before it opens a web page or a file outside this project. It cannot run commands here.',
     unprotected: 'Keys that are set only for this computer, and not in OpenCode, are not passed on to it.',
   },
@@ -276,6 +280,9 @@ export function fits(agent, version) {
   return 'ok';
 }
 
+/** The agent as the person's copy of its program needs it: a later one can take other arguments. */
+export const ofVersion = (agent, version) => (agent.later && fits({ minVersion: agent.later.since }, version) === 'ok' ? { ...agent, ...agent.later } : agent);
+
 /** Node cannot start a Windows batch file directly (npm installs agents as one). */
 export function startable(file, args, windows = process.platform === 'win32') {
   if (!windows || !/\.(cmd|bat)$/i.test(file)) return { file, args, options: {} };
@@ -300,8 +307,9 @@ export function readVersion(file, env, timeout = 90_000) {
  *  @returns {Promise<boolean|'key'|null>} */
 export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
   if (!agent.signedIn || !file) return null;
-  const { args, since, yes, no, key, kept } = agent.signedIn;
-  if (since && fits({ minVersion: since }, await readVersion(file, env, timeout)) !== 'ok') return null;
+  const { args: now, since, before, yes, no, key, kept } = agent.signedIn;
+  const args = since && fits({ minVersion: since }, await readVersion(file, env, timeout)) !== 'ok' ? before : now;
+  if (!args) return null;
   const start = startable(file, args);
   return new Promise((resolve) => {
     execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (error, stdout, stderr) => {
@@ -409,12 +417,17 @@ export function installsParts(env, home = (process.platform === 'win32' ? env.US
   return missing.some((folder) => fs.existsSync(path.join(folder, 'node_modules'))) ? 'goes on' : 'begins';
 }
 
+/** For OpenCode 2, which keeps the answer "always" and uses it in every later start: here each question is asked anew. It
+ *  also does not know OPENCODE_PURE any more, so plugins stay out by a rule of its own (both tried with 2.7.0). */
+const KEEPS_ASKING = { policies: ['experimental.permission.save', 'plugin.use'].map((action) => ({ action, resource: '*', effect: 'deny' })) };
+
 /** OpenCode allows nearly everything unless its settings say otherwise. So it gets an agent that asks, with a name that is
  *  new for each start: settings of the same name would be put together, and the person's could allow more. What is not
  *  named here does not exist for it. That holds for commands too: it looks for the names of commands to know what to ask,
  *  and a line without one, such as "> file", ran without a question (tried with 1.19.6).
+ *  @param {object} [more] settings that only some versions know
  *  @returns {{ mode: string, env: Record<string, string> }} */
-export function openCode() {
+export function openCode(more) {
   const mode = `noacg-${randomBytes(6).toString('hex')}`;
   const permission = {
     '*': 'deny',
@@ -429,11 +442,11 @@ export function openCode() {
         default_agent: mode,
         // The title of a chat would be written by another model, which can be another company's.
         agent: { [mode]: { mode: 'primary', description: 'NoaCG Creator', permission }, title: { disable: true } },
-        share: 'disabled', autoupdate: false, snapshot: false, lsp: false, formatter: false,
+        share: 'disabled', autoupdate: false, snapshot: false, lsp: false, formatter: false, ...more,
       }),
       OPENCODE_DISABLE_PROJECT_CONFIG: '1',
       OPENCODE_DISABLE_AUTOUPDATE: '1',
-      // Plugins of the person's could answer questions, or use a plan where its company forbids that.
+      // Plugins of the person's could answer questions, or use a plan where its company forbids that. Version 2 has a rule for it, above.
       OPENCODE_PURE: '1',
       // It opens a server on this computer, which anybody here could use without this.
       OPENCODE_SERVER_PASSWORD: randomBytes(24).toString('hex'),

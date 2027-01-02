@@ -1247,6 +1247,121 @@ test('the words typed below versions go with the one that is chosen, and come ba
   assert.deepEqual(all(), ['one', undefined, undefined]);
 });
 
+test('new versions begin with the words typed below the original, where they have the same field', async () => {
+  const id = await open();
+  const page = (...fields) => PAGE.replace(/\[.*?\]/, JSON.stringify(fields.map(([field, title, value]) => ({ field, title, value }))));
+  const write = (name, html) => answerAll(bench.send(`Write ${name}/index.html: ${html}`));
+  await write('strap', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  const typed = { f0: { value: '3', was: '0' }, f1: { value: '2', was: '0' }, f2: { value: 'Arena', was: 'Hall' } };
+  bench.keepTyped(id, 'strap', typed);
+  await write('strap-version-1', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed);
+  // The sides changed places, and the place says what the person asked for now.
+  await write('strap-version-2', page(['f0', 'Away', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Ice rink']));
+  assert.deepEqual(bench.typedIn('strap-version-2').fields, { f1: typed.f1 });
+  // Later messages leave them alone.
+  bench.keepTyped(id, 'strap-version-1', {});
+  await write('strap-version-3', page(['f9', 'Other', '']));
+  assert.deepEqual([bench.typedIn('strap-version-1').fields, bench.typedIn('strap-version-3').fields], [{}, {}]);
+});
+
+test('a version in the folder of one that was undone begins with the words that count now, and undo finds each its own', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  const typed = (value) => ({ f0: { value, was: 'Anna' } });
+  await make('strap');
+  bench.keepTyped(id, 'strap', typed('3'));
+  await make('strap-version-1');
+  const first = bench.typedIn('strap-version-1').fields;
+  assert.deepEqual(first, typed('3'));
+  await bench.undo();
+  bench.keepTyped(id, 'strap', typed('5'));
+  await make('strap-version-1');
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+  await bench.undo();
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+});
+
+test('words below a graphic that was removed are there when it comes back, whatever was made meanwhile', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  await make('strap');
+  const words = { f0: { value: 'Aino', was: 'Anna' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  await make('strap');
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  bench.keepTyped(id, 'strap', { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  // The steps are still there when the project is opened again, so their words are too.
+  await bench.close();
+  await bench.open(id);
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  await bench.redo();
+  await bench.close();
+  await bench.open(id);
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap').fields, { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  await bench.undo();
+  await bench.removeGraphics(['strap']);
+  await make('other');
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('a step that fails halfway has its own words too, and the older ones come back with its undo', async () => {
+  const id = await open();
+  const words = { f0: { value: 'Aino', was: 'Maya' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  const { error } = await bench.step('Half', async () => {
+    fs.mkdirSync(path.join(project, 'strap'));
+    fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE);
+    throw new Error('no more');
+  });
+  assert.match(error, /no more/);
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  // One that leaves nothing changes nothing.
+  await bench.removeGraphics(['strap']);
+  await bench.step('Nothing', async () => { throw new Error('at once'); });
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('the message after a stopped one can be stopped too', async () => {
+  await open();
+  const first = bench.send('Ask after the stop');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.stop();
+  await first;
+  // What goes before an agent gets its message can take a while.
+  bench.house.view = async () => null;
+  const rules = bench.house.of.bind(bench.house);
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  bench.house.of = async (...all) => { await held; return rules(...all); };
+  const next = bench.send('And this');
+  await until(async () => (await bench.view()).state === 'working');
+  assert.equal((await bench.view()).stops, false);
+  go();
+  await answerAll(next);
+});
+
+test('a graphic that an agent gave more than its planned name has the planned one in the end', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Menu', label: 'Menu' }] }));
+  await answerAll(bench.send(`Write menu/index.html: ${PAGE.replace('<head>', '<head><title>Salt and Smoke: Menu</title>').replace('{"DataFields"', '{"description":"Salt and Smoke: Menu","DataFields"')}`));
+  const { graphics, show } = await bench.view();
+  assert.deepEqual([graphics.find(({ name }) => name === 'menu').title, show.count], ['Menu', { made: 3, all: 3 }]);
+});
+
 test('the version that is kept gets the name without a number, and its cues follow', async () => {
   await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
   for (const [name, title] of [['goal-version-1', 'Goal'], ['goal-version-2', 'Goal 2']]) {

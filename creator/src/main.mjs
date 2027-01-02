@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, agentEnv, findAgent, launch, packageVersion } from './agents.mjs';
+import { AGENTS, agentEnv, findAgent, launch, ofVersion, packageVersion } from './agents.mjs';
 import { questions } from './ask.mjs';
 import { noacg } from './check.mjs';
 import { toolServer } from './connect.mjs';
@@ -60,7 +60,7 @@ async function check(folder) {
     else {
       try {
         if (found.fit === 'newer') say(`${agent.name} ${found.version} is newer than this test was tried with.`);
-        say(`${agent.name} ${found.version}: ${await tryStart(agent, found.file, folder)}`);
+        say(`${agent.name} ${found.version}: ${await tryStart(ofVersion(agent, found.version), found.file, folder)}`);
         ready.push({ agent, ...found });
       } catch (error) {
         const signIn = /authenticat|log ?in|sign ?in/i.test(error.message) && !error.message.includes(agent.signIn) ? `. ${agent.signIn}` : '';
@@ -108,7 +108,7 @@ const receipt = {
 for (const { agent, file, version } of ready) {
   let result;
   try {
-    result = await runTrial({ agent, file, folder: path.join(folder, agent.id), say, person: window.person });
+    result = await runTrial({ agent: ofVersion(agent, version), file, folder: path.join(folder, agent.id), say, person: window.person });
   } catch (error) {
     say(`${agent.name}: the test stopped. ${error.message}`);
     result = notTested(agent, error.message);

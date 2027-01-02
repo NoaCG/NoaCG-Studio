@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, ofVersion, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
 import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
@@ -41,6 +41,9 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     edit(path.join(project, 'a.html')),
     { kind: 'read', rawInput: { file_path: 'a.html' } },
     codex({ command: 'scaffold', out: path.join(project, 'x') }),
+    // These write nothing there, and the tool tells the agent so.
+    codex({ command: 'screenshot', path: 'x', out: path.join(elsewhere, 'x.png') }),
+    antigravity({ command: 'docs skill' }),
     claude({ command: 'validate', path: 'x', background: 'checker' }),
     claude({ command: 'docs', topic: 'skill' }),
     { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
@@ -92,6 +95,14 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
   for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('a question about a NoaCG command names the place outside, and not the graphic', () => {
+  const asks = (call) => { const rule = decide(call, project); const { text, places } = explain('OpenCode', rule, call, project); return [text, places]; };
+  const real = fs.realpathSync.native(elsewhere);
+  assert.deepEqual(asks(codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') })), ['OpenCode wants to use the NoaCG tools on a place outside this project', [path.join(real, 'a.png')]]);
+  assert.deepEqual(asks(codex({ command: 'scaffold', out: path.join(elsewhere, 'x') }))[1], [path.join(real, 'x')]);
+  assert.deepEqual(asks(codex({ command: 'something-new', path: 'x' })), ['OpenCode wants to use the NoaCG tools for a step that Creator does not know', []]);
 });
 
 test('a picture comes from the folder of the running conversation only', () => {
@@ -470,6 +481,20 @@ test('what a folder brings for OpenCode is named up to the top of the disk, what
   assert.equal(insideProject(inner, 'opencode.json'), false);
   assert.equal(insideProject(inner, 'OpenCode.jsonc. '), false);
   assert.equal(insideProject(inner, 'opencode.html'), true);
+});
+
+test('the second version of OpenCode is started in its own way, and asks again what it was once allowed for always', async () => {
+  const agent = AGENTS.opencode;
+  assert.deepEqual(['1.19.6', '1.99.0', null].map((version) => ofVersion(agent, version)), [agent, agent, agent]);
+  const two = ofVersion(agent, '2.7.0');
+  const settings = (one) => JSON.parse(launch(one, '/bin/opencode', root).env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual([launch(agent, '/bin/opencode', root).args, launch(two, '/bin/opencode', root).args], [['acp', '--hostname=127.0.0.1', '--port=0', '--no-mdns'], ['acp']]);
+  assert.deepEqual([settings(agent).policies, settings(two).policies], [undefined, ['experimental.permission.save', 'plugin.use'].map((action) => ({ action, resource: '*', effect: 'deny' }))]);
+  assert.deepEqual([two.id, two.installsParts, typeof agent.installsParts], ['opencode', null, 'function']);
+  assert.equal(ofVersion(AGENTS.codex, '2.7.0'), AGENTS.codex);
+  // The older one is asked in another way whether a provider is connected, and answers in other words.
+  const says = (text, since) => readSignedIn({ signedIn: { ...agent.signedIn, args: ['-e', `console.log(${JSON.stringify(text)})`], before: ['-e', 'console.log("2 credentials")'], since } }, process.execPath);
+  assert.deepEqual(await Promise.all([says('OpenRouter  API key                     stored', '1.0.0'), says('No authenticated integrations', '1.0.0'), says('', '999.0.0')]), [true, null, true]);
 });
 
 test('OpenCode gets an agent that asks, new for each start, and nothing that could change it', () => {
