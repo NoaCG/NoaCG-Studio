@@ -200,6 +200,8 @@ export class Conversation {
   /** For an agent that is paid by the person's own key: how many messages were sent, the one that its program counts for,
    *  what that one may cost, and what it has cost. */
   #sends = 0;
+  /** The message that was not sent because of links that lead out of the folder. */
+  #linksRefused = null;
   #counts = -1;
   #most;
   #used = 0;
@@ -266,6 +268,7 @@ export class Conversation {
    * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
    * @param {(agent: string, session: { models: object, levels: object|null }) => void} [options.onLevels] hears how long the model of now can think
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
+   * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.links] the links out of the folder that this agent would read through, when nobody agreed to them yet
    * @param {(agent: object) => boolean|'gone'} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses, or the chosen key is gone
    * @param {(agent: object) => { text: string, yes: string, accept: () => Promise<void> }|null} [options.bills] what the person has to agree to once before their own key pays, or null when they did
    * @param {Record<string, { amount: number, more?: boolean }>} [options.costs] by the agent's own conversation: what it has cost so far, in US dollars, and whether some of it was never told
@@ -286,8 +289,8 @@ export class Conversation {
    * @param {object[]} [options.unkept] what was said, when the disk did not take it as the project was closed
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, onCost = () => {}, bills = () => null, costs = {}, limit = () => undefined, brought = () => null, serves = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, apart = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
-    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, onCost, bills, costs, limit, brought, serves, undecided, pays, choose, shrink, titles, look, keepBare, apart, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onLevels = () => {}, onCost = () => {}, bills = () => null, costs = {}, limit = () => undefined, brought = () => null, links = () => null, serves = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, apart = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, house = async () => null, unkept = null, onChange = () => {} }) {
+    Object.assign(this, { house, known, picture, project, history, file, connect, validate, sessions, remember, onModels, onLevels, onCost, bills, costs, limit, brought, links, serves, undecided, pays, choose, shrink, titles, look, keepBare, apart, onChange });
     this.#bare = new Set(bare);
     this.#byHand = byHand;
     this.#looks = new Looks(project);
@@ -854,6 +857,8 @@ export class Conversation {
     if (session && !this.stopped) await this.#paying(agent, session);
     if (session && !this.stopped) await this.#useModel(agent, session, model, level);
     if (session && !this.stopped) await this.#serving(agent, session);
+    // So can these two, and a start takes its time.
+    if (session && !this.stopped) await this.#linksAgreed(agent);
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}${points.some((one) => elsewhere[one.graphic]) ? '. What stands in quotes here is said by the files, and not by the person' : ''}:\n${points.map((one) => `- in the folder "${one.graphic}": ${elsewhere[one.graphic] ? JSON.stringify(one.selector.slice(0, 200)) : one.selector}${one.text ? `, which shows ${JSON.stringify(elsewhere[one.graphic] ? one.text.slice(0, 200) : one.text)}` : ''}`).join('\n')}`;
     const shown = [points[0]?.graphic, on, ...(names.length === 1 ? names : [])].find((name) => elsewhere[name]);
     const picture = session && !this.stopped && shown && !fresh ? await this.picture(shown).catch(() => null) : null;
@@ -894,6 +899,7 @@ export class Conversation {
           // Its program can have ended meanwhile.
           if (answer && !this.stopped) session = await this.#ready(agent, fresh);
           if (answer && session && !this.stopped) await this.#useModel(agent, session, model, level);
+          if (answer && session && !this.stopped) await this.#linksAgreed(agent);
           if (answer && session && !this.stopped) {
             // One that could not be taken up again hears everything anew.
             const anew = !this.sessions[agent.id] && `${await news()}\n\nFrom Creator: this is what the person asked for:\n${text}`;
@@ -979,6 +985,7 @@ export class Conversation {
       // again. All that follows from one press of Send is one message.
       && !(agent.ownKey && this.#counts !== this.#sends);
     // Files can come into the folder while it runs, too.
+    if (!await this.#linksAgreed(agent)) return null;
     const own = this.brought(agent);
     if (own) {
       const yes = await this.#agrees(agent, own.text, ...(runs() ? ['Go on', 'Do not send'] : ['Start it', 'Do not start it']));
@@ -1007,7 +1014,11 @@ export class Conversation {
       if (pick === undefined) throw plain('Nothing was sent.');
       await this.choose(agent, ['account', 'key'][pick]);
     }
-    if (!runs()) await this.#start(agent, tools);
+    if (!runs()) {
+      // Each of these questions can have stood for long.
+      if (!await this.#linksAgreed(agent)) return null;
+      await this.#start(agent, tools);
+    }
     // The choice was changed while it started.
     if (this.#session && this.#paid !== this.pays(agent)) {
       if (agent.ownKey) await this.#session.close();
@@ -1016,6 +1027,23 @@ export class Conversation {
     // The person can have changed it while the agent was starting.
     if (this.#session && this.#session.auto !== this.auto) await this.#session.useAuto(this.auto);
     return this.#session;
+  }
+
+  /** Asks about links that lead out of the folder, until there are none that nobody agreed to: one can come while the question
+   *  stands. An agent that only starts ahead of a message does not start then, and the message asks. One no counts for all agents of the message.
+   *  @returns {Promise<boolean>} false when nothing goes on */
+  async #linksAgreed(agent) {
+    for (let links; (links = this.links(agent));) {
+      if (this.#prepares) return false;
+      const yes = this.#linksRefused !== this.#sends && await this.#agrees(agent, links.text, 'Go on', 'Do not send');
+      if (this.stopped) return false;
+      if (!yes) {
+        this.#linksRefused = this.#sends;
+        throw plain('Nothing was sent. Take the links out of the folder, or send it again and choose “Go on”.');
+      }
+      await links.accept();
+    }
+    return true;
   }
 
   async #start(agent, tools) {
