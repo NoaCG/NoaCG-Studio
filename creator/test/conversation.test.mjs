@@ -170,6 +170,20 @@ test('stop ends an open question without a yes', async () => {
   assert.ok(!fs.existsSync(path.join(root, 'outside.txt')));
 });
 
+test('what an agent asks after the stop is no question to the person any more', async () => {
+  const conversation = await talk();
+  const turn = conversation.send(agent, 'Ask after the stop');
+  await until(() => last(conversation, 'agent'));
+  await conversation.stop();
+  await turn;
+  assert.deepEqual([conversation.entries.filter(({ type }) => type === 'question'), conversation.waiting, last(conversation, 'done').end], [[], [], 'stopped']);
+  // The next message asks as always.
+  const next = conversation.send(agent, outside());
+  await until(() => conversation.waiting.length);
+  conversation.answer(last(conversation, 'question').id, 'refuse');
+  await next;
+});
+
 test('a step on a new graphic that ends after the stop is still heard', async () => {
   const heard = [];
   const real = await talk();

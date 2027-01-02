@@ -34,6 +34,8 @@ export const REMEMBERED = {
   still: 'still',
   /** What undo puts back into the boxes below the pictures, by the time of its step. */
   boxes: 'boxes',
+  /** What undo puts back below whole graphics, in the same way: the words by their folders, or null for none. */
+  words: 'words',
   /** What a person typed below the pictures, by the folder of the graphic. */
   typed: 'typed',
   /** The folder of the graphic that the person looked at last. */
@@ -168,6 +170,37 @@ export function withTyped(rundown, titles, typed = {}) {
   const own = titles.filter((title) => !cuesFor(rundown, title).length).map((title) => ({ graphic: text(title), label: text(title) }));
   const values = new Map(Object.entries(typed).filter(([title]) => isOnly(rundown, title)).map(([title, all]) => [text(title), all]));
   return { ...rundown, cues: [...rundown?.cues ?? [], ...own].map((row) => (values.has(titleOf(row)) ? { ...row, values: { ...row.values, ...values.get(titleOf(row)) } } : row)) };
+}
+
+/** The other way, for a graphic that comes with a running order: what its only cue says instead of its files goes into the
+ *  boxes below its picture. It leaves the cue, or it would come back once the person types there what the files say.
+ *  @param {Record<string, unknown>} own the values in the files of the graphic
+ *  @returns {{ rundown: object | null, fields: Record<string, { value: string, was: unknown }> }} `fields` as `keepTyped` takes them */
+export function toBoxes(rundown, title, own) {
+  const [row, ...more] = cuesFor(rundown, title);
+  if (more.length || !isRecord(row?.values)) return { rundown, fields: {} };
+  const fields = Object.fromEntries(Object.entries(row.values).filter(([field, value]) => Object.hasOwn(own, field) && typeof value === 'string' && value !== String(own[field] ?? '')).map(([field, value]) => [field, { value, was: own[field] }]));
+  const { values, ...others } = row;
+  const rest = without(values, Object.keys(fields));
+  return { rundown: { ...rundown, cues: rundown.cues.map((one) => (one === row ? { ...others, ...(Object.keys(rest).length && { values: rest }) } : one)) }, fields };
+}
+
+/** The names that an agent planned and then gave its graphics only as a part, as in "Salt and Smoke: Name Strap" for "Name
+ *  Strap". Only where one graphic alone can be meant, or one with its versions.
+ *  @param {{ name: string, title: string, set?: string }[]} graphics all of them. Those of one `set` are versions of each other
+ *  @param {(name: string) => boolean} isNew
+ *  @returns {Map<string, string>} the planned name by folder */
+export function plannedNames(rundown, graphics, isNew) {
+  const words = (title) => text(title).toLowerCase();
+  const all = graphics.map(({ title }) => text(title));
+  const named = unique((rundown?.cues ?? []).map(titleOf).filter(Boolean));
+  const planned = named.filter((title) => !all.includes(title));
+  const open = graphics.filter(({ title }) => !named.includes(text(title)));
+  // A sign has to stand between the two parts: "Guest name strap" and "Co-Host" are others.
+  const ends = ({ title }, plan) => words(title) === words(plan) || words(title).endsWith(words(plan)) && /(:\s*|\s[\-–—|/·•]\s+)$/.test(words(title).slice(0, -words(plan).length));
+  const pairs = planned.flatMap((plan) => open.filter((one) => ends(one, plan)).map((one) => ({ ...one, set: one.set ?? one.name, plan })));
+  const clear = ({ set, plan }) => pairs.every((other) => (other.set === set) === (other.plan === plan) && (other.set !== set || isNew(other.name)));
+  return new Map(pairs.filter(clear).map(({ name, plan }) => [name, plan]));
 }
 
 /** After the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
