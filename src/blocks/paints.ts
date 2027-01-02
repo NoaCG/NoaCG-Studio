@@ -453,7 +453,7 @@ function markup(html: string, found: Found, rules: RuleRefs[], scripts: string[]
 
 const KEEPS_ITS_COLOUR = /^(?:mask|clippath|filter)$/;
 /** A selector that may be about any element as far as this reads: `*`, a pseudo-class, an attribute, an escape, or a step of `@keyframes`. */
-const ABOUT_ANY = /[*:[\\]|^(?:(?:from|to|[\d.]+%)\s*,?\s*)+$/i;
+const ABOUT_ANY = /[*:|[\\]|^(?:from|to|[\d.]+%)(?:\s*,\s*(?:from|to|[\d.]+%))*\s*$/i;
 /** Whether a rule may be about an element, by its name, a class or its id: more than it must, on purpose. */
 function mayMatch(selector: string, el: Node): boolean {
   const names = (selector.match(/[.#]?[^\s.#>+~,()]+/g) ?? []).map((name) => (/^[.#]/.test(name) ? name : name.toLowerCase()));
