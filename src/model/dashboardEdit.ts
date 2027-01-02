@@ -21,6 +21,9 @@ type NewId = () => string;
 export type Step = -1 | 1;
 
 const newGroup = (id: string, name = ''): DashboardGroup => ({ id, name, size: 'N', buttons: [] });
+/** The size once these are its first buttons (quick-rules.md Q10): a graphic's controls start Small. Large was chosen. */
+const startSize = (group: DashboardGroup, first: readonly ButtonPoint[]): DashboardGroup['size'] =>
+  group.size === 'N' && !group.buttons.length && first.length > 0 && first.every((p) => p.kind === 'control') ? 'S' : group.size;
 
 /** The name, or the first "Page n" that no page has. */
 const freeName = (pages: Pages): string => {
@@ -122,16 +125,17 @@ export const groupToPage = (groupId: string, pageId: string, newId: NewId): Page
 };
 
 export const addButton = (groupId: string, point: ButtonPoint, id: string): PagesEdit => (pages) =>
-  editGroup(pages, groupId, (g) => ({ ...g, buttons: [...g.buttons, { id, ...point }] }));
+  editGroup(pages, groupId, (g) => ({ ...g, size: startSize(g, [point]), buttons: [...g.buttons, { id, ...point }] }));
 /** A group to be made: a graphic's name and its controls. */
 export interface GroupOf { name: string; points: readonly ButtonPoint[] }
 
 /** A new group of these buttons, last on the page, or in the place of `into` while that one has none. */
 export const addGroupOf = (pageId: string, { name, points }: GroupOf, into: string | null, newId: NewId): PagesEdit => (pages) => {
   const buttons = points.map((point) => ({ id: newId(), ...point }));
+  const started = (group: DashboardGroup) => ({ ...group, name, size: startSize(group, points), buttons });
   return inPlace(pages, pageId, (p) => {
     const empty = p.groups.find((g) => g.id === into && g.buttons.length === 0);
-    return { ...p, groups: empty ? p.groups.map((g) => (g === empty ? { ...g, name, buttons } : g)) : [...p.groups, { ...newGroup(newId(), name), buttons }] };
+    return { ...p, groups: empty ? p.groups.map((g) => (g === empty ? started(g) : g)) : [...p.groups, started(newGroup(newId()))] };
   });
 };
 /** The same onto the page `open` was, or the nearest, for a press away from the board; a first page where there is none. */
@@ -198,7 +202,10 @@ export function fillFromRundown(cues: readonly ShowCue[], folders: readonly Show
   // The map is in the order each folder's first member stands in the rundown.
   const groups = [...byFolder].filter(([, members]) => members.length > 0).map(([id, members]) => group(byId.get(id)?.name ?? '', members, byId.get(id)));
   if (others.length) groups.push(group(groups.length ? 'Other cues' : 'Cues', others));
-  for (const { name, points } of controls) groups.push({ ...newGroup(newId(), name), buttons: points.map((point) => ({ id: newId(), ...point })) });
+  for (const { name, points } of controls) {
+    const made = newGroup(newId(), name);
+    groups.push({ ...made, size: startSize(made, points), buttons: points.map((point) => ({ id: newId(), ...point })) });
+  }
   return {
     left: cues.length - usable.length,
     edit: (pages) => {

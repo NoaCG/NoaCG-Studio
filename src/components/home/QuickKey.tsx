@@ -16,10 +16,12 @@ export const halfOf = (id: string, half: -1 | 1) => `${id}:${half < 0 ? '-' : '+
  *
  * It reads its own mark, so a press redraws this button and not the board.
  */
-export default function QuickKey({ button, size, state, mark: at, color, marks, chosen, onChoose }: {
+export default function QuickKey({ button, size, state, quiet, mark: at, color, marks, chosen, onChoose }: {
   button: DashboardButton;
   size: 'S' | 'N' | 'L';
   state: QuickState;
+  /** Its group says for it that the graphic is off air (Q10). */
+  quiet: boolean;
   /** Where its marks are, and what a press of it is about now: an older one's mark is not of this. */
   mark: { key: string; about: string | null };
   color: DashboardColor | null;
@@ -36,17 +38,19 @@ export default function QuickKey({ button, size, state, mark: at, color, marks, 
   const why = mark?.note ?? state.refused ?? undefined;
   const { waits } = state;
   const whole = [name || word, graphic].filter(Boolean).join(', ');
-  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${word === 'Off air' ? ' is-idle' : ''}${waits && (waits.to !== null || waits.unsure) ? ' waits' : ''}`;
+  const waiting = !!waits && (waits.to !== null || waits.unsure);
+  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${size !== 'S' && word === 'Off air' ? ' is-idle' : ''}${state.resets ? ' is-reset' : ''}${state.kind === 'gone' && button.control?.startsWith('step:') ? ' was-figure' : ''}${waiting ? ' waits' : ''}`;
+  const shown = quiet && word === state.word ? '' : word;
+  const next = waits?.to != null ? ` → ${waits.to}` : '';
+  const says = name && shown && <i>{shown}</i>;
+  const goes = waits && <small className="pd-goes pvw" aria-hidden="true">→ PVW</small>;
   const style = color && state.kind !== 'gone' ? ({ '--pd-own': BUTTON_COLORS[color] } as CSSProperties) : undefined;
   const middle = (
     <span className="pd-quick-says">
       <span>{name || word}</span>
-      {figure && (waits?.to != null
-        ? <b className={cardWords.figureClass(figure.declared, `${value} → ${waits.to}`)}>{value} <em>→ {waits.to}</em></b>
-        : <b className={cardWords.figureClass(figure.declared, value)}>{value}</b>)}
-      {waits
-        ? <small className="pd-figure-foot">{name && word && <i>{word}</i>}<b className="pd-goes pvw" aria-hidden="true">→ PVW</b></small>
-        : name && word && <i>{word}</i>}
+      {figure && <b className={`${cardWords.figureClass(figure.declared, value + next)}${(value + next).length > (next ? 9 : 8) ? ' least' : ''}${next && (value + next).length > 11 ? ' pair' : ''}`}>{value}{next && <em>{next}</em>}</b>}
+      {size !== 'S' && goes ? <small className="pd-figure-foot">{says}{goes}</small> : says}
+      {size === 'S' && !waiting && (!says || mark?.state === 'sending') && goes}
     </span>
   );
   if (figure && !onChoose) {

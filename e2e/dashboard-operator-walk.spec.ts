@@ -878,6 +878,83 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   expect(errors).toEqual([]);
 });
 
+/** Whatever a Small figure says, its box, its halves and the place of the figure are the same, and neither the
+ *  figure nor the word is cut (quick-rules.md Q10). Drawn on a copy, in the page's own style. */
+async function smallKeepsItsBox(figure: Locator) {
+  const seen = await figure.evaluate((el) => {
+    const out: { what: string; box: number[]; halves: number[][]; middle: number; cut: string[] }[] = [];
+    const copy = el.cloneNode(true) as HTMLElement;
+    el.parentElement!.append(copy);
+    const says = copy.querySelector('.pd-quick-says')!;
+    const at = (r: DOMRect) => [Math.round(r.width), Math.round(r.height)];
+    const [name, b] = [says.querySelector('span')!, says.querySelector('b')!];
+    name.textContent = 'Harbour-Red Northview Basketball, Points';
+    const className = copy.className.replace(/ (said|refused|waits)/g, '');
+    says.querySelector('.pd-goes')?.remove();
+    // `+`: one that goes to PREVIEW, with nothing waiting. With an arrow it waits (waiting-rules.md S3).
+    for (const of of ['–', '7', '12', '12345', '123456', '12345678901', '+7', '+12345678901', '3 → 5', '100 → 101', '1000 → 1001', '123456 → 123457']) {
+      const value = of.replace('+', '');
+      const [goes, waits] = [of !== value, of.includes('→')];
+      for (const [mark, word] of [['', ''], ['', 'Off air'], ['', 'Checking'], ['sending', '…'], ['said', 'Not sent'], ['unknown', 'No answer']]) {
+        if (mark) copy.dataset.mark = mark; else delete copy.dataset.mark;
+        copy.className = className + (mark === 'said' ? ' said' : '') + (waits ? ' waits' : '');
+        says.querySelectorAll('i, .pd-goes').forEach((x) => x.remove());
+        if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
+        if (goes && (!word || mark === 'sending')) says.append(Object.assign(document.createElement('small'), { className: 'pd-goes pvw', textContent: '→ PVW' }));
+        b.textContent = mark !== 'unknown' ? value : waits ? value.replace(' →', ' ? →') : `${value} ?`;
+        b.className = `${b.textContent.length > 5 ? 'tiny' : b.textContent.length > 3 ? 'small' : ''} ${b.textContent.length > (waits ? 9 : 8) ? 'least' : ''} ${waits && b.textContent.length > 11 ? 'pair' : ''}`;
+        const room = says.getBoundingClientRect();
+        const drawn = (what: Element) => { const r = document.createRange(); r.selectNodeContents(what); return r.getBoundingClientRect(); };
+        const figure = drawn(b);
+        const cut = [b, ...says.querySelectorAll('i, .pd-goes')].filter((x) => { const r = drawn(x); return r.left < room.left - 0.5 || r.right > room.right + 0.5 || x.scrollWidth > x.clientWidth + 1; });
+        const box = copy.getBoundingClientRect();
+        out.push({ what: `${of} ${word}`, box: at(box), halves: [...copy.querySelectorAll('button')].map((x) => at(x.getBoundingClientRect())), middle: Math.round(figure.left + figure.width / 2 - box.left), cut: cut.map((x) => x.textContent!) });
+      }
+    }
+    copy.remove();
+    return out;
+  });
+  for (const { what, ...is } of seen) expect({ what, ...is }).toEqual({ what, box: [192, 44], halves: [[48, 44], [48, 44]], middle: 96, cut: [] });
+}
+/** The same for a Small button, whose name has two lines until it has a word to say; and what its frame and its
+ *  words look like in each state. */
+async function smallButtonKeepsItsBox(button: Locator) {
+  const seen = await button.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    el.parentElement!.append(copy);
+    const says = copy.querySelector('.pd-quick-says')!;
+    const look = (state: string, word = '', mark = '') => {
+      copy.className = `pd-key pd-quick pd-key-S ${state}`;
+      if (mark) copy.dataset.mark = mark; else delete copy.dataset.mark;
+      says.innerHTML = '<span>Second penalty Northview Basketball 2:00</span>';
+      if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
+      const box = copy.getBoundingClientRect();
+      const css = getComputedStyle(copy);
+      // The frame's color fades: read where it ends.
+      copy.getAnimations({ subtree: true }).forEach((a) => a.finish());
+      const whole = [...says.children].every((x) => x.getBoundingClientRect().bottom <= box.bottom && x.getBoundingClientRect().top >= box.top);
+      return { box: [Math.round(box.width), Math.round(box.height)], whole, frame: css.borderTopColor, name: getComputedStyle(says.firstElementChild!).color, word: word && getComputedStyle(says.lastElementChild!).color };
+    };
+    // An inline style is how a button's own colour is set, so the copy has none for the others.
+    copy.removeAttribute('style');
+    const out = {
+      plain: look('is-button'), off: look('is-button refused', 'Off air'), sending: look('is-button', '…', 'sending'),
+      reset: look('is-button refused is-reset'), resetFailed: look('is-button refused is-reset said', 'Not sent', 'said'), resetOn: look('is-button is-on is-reset'),
+      onRefused: look('is-button is-on refused'), gone: look('is-gone refused', 'x'), goneFigure: look('is-gone refused was-figure'), figureRefused: look('is-figure refused'),
+    };
+    copy.remove();
+    return out;
+  });
+  const [bright, dim, brown, none] = ['rgb(242, 244, 248)', 'rgb(163, 173, 189)', 'rgb(168, 104, 60)', 'rgba(0, 0, 0, 0)'];
+  for (const [what, is] of Object.entries(seen)) expect([what, is.box, is.whole]).toEqual([what, [/figure/i.test(what) ? 192 : 152, 44], true]);
+  expect([seen.plain.frame, seen.plain.name]).toEqual([none, bright]);
+  expect([seen.off.name, seen.off.word], 'dim: a press does nothing').toEqual([dim, dim]);
+  expect([seen.reset.frame, seen.reset.name]).toEqual([brown, dim]);
+  expect([seen.resetFailed.frame, seen.resetFailed.word], 'what a press says is bright').toEqual(['rgb(207, 216, 230)', bright]);
+  expect([seen.resetOn.frame, seen.onRefused.name]).toEqual(['rgb(255, 255, 255)', bright]);
+  expect(seen.figureRefused.name).toBe(dim);
+}
+
 // ── A GRAPHIC'S OWN CONTROLS AS BUTTONS (docs/work-specs/dashboard-pages/quick-rules.md) ──────────────
 
 test('a graphic\'s own controls run from the dashboard: a score counts off air and on, every press of it, and a choice, an action and Next press as on the card', async ({ page, context }) => {
@@ -912,7 +989,17 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   }, field);
 
   // ── Off air: the figure that the next Take shows ──
-  await expect(home).toContainText('Off air');
+  // Its group says so once for its Small buttons, and the figure is bright, since it counts.
+  const word = group('Team score').getByTestId('dashboard-group-word');
+  await expect(word).toHaveText('Off air');
+  await expect(home).toHaveClass(/pd-key-S/);
+  await expect(home).not.toContainText('Off air');
+  await expect(home).toHaveAccessibleName(/Off air/);
+  await expect(home.locator('.pd-quick-says')).toHaveCSS('color', 'rgb(242, 244, 248)');
+  await smallKeepsItsBox(home);
+  await smallButtonKeepsItsBox(control('Lock it in'));
+  const places = () => page.locator('.pd-key').evaluateAll((keys) => keys.map((k) => { const top = document.querySelector('.pd-key')!.getBoundingClientRect(); const r = k.getBoundingClientRect(); return [r.x, r.y - top.y, r.width, r.height].map(Math.round); }));
+  const stoodAt = await places();
   const start = Number(await home.locator('b').textContent());
   await shot(page, 'quick-1-off-air');
   await plus.click();
@@ -932,7 +1019,8 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   const stood = (await cue('Team score').boundingBox())!.y;
   await cue('Team score').click();
   await expect(score(page).getByText(String(start + 2), { exact: true }).first()).toBeVisible();
-  await expect(home).not.toContainText('Off air');
+  await expect(word).toHaveCount(0);
+  expect(await places(), 'no button moves as the word goes').toEqual(stoodAt);
   await plus.click({ clickCount: 3 });
   await expect(home.locator('b')).toHaveText(String(start + 5));
   await expect(score(page).getByText(String(start + 5), { exact: true }).first()).toBeVisible();
@@ -1027,13 +1115,20 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   // ── Taken off, it goes on counting for the next Take ──
   await page.waitForTimeout(800);
   await cue('Team score').click();
-  await expect(home).toContainText('Off air');
+  await expect(word).toHaveText('Off air');
   await minus.click();
   await expect(home.locator('b')).toHaveText(String(start + 5));
   await shot(page, 'quick-5-after');
 
   // ── From the live card, where none of its controls is on a page ──
   await page.getByTestId('dashboard-arrange').click();
+  // One of another size says "Off air" itself, beside Small ones that leave it to the group.
+  await tile.click();
+  await page.getByTestId('arrange-button').getByRole('button', { name: 'Normal' }).click();
+  await expect(tile).toContainText('Off air');
+  await expect(group('Team score').getByTestId('dashboard-control').nth(1)).not.toContainText('Off air');
+  await expect(word).toHaveText('Off air');
+  await page.getByTestId('arrange-back').click();
   await group('Team score').getByTestId('dashboard-group-name').click();
   await page.getByTestId('arrange-remove-group').click();
   await expect(home).toHaveCount(0);
@@ -2194,6 +2289,12 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await minus.click();
   await expect(figure(home)).toHaveText(`${air} → ${air + 2}`);
   await expect(home).toHaveClass(/waits/);
+  // Small: the frame says it now, and the mark gives its place to the name (quick-rules.md Q10).
+  await expect(home).toHaveClass(/pd-key-S/);
+  await expect(home).not.toContainText('PVW');
+  await page.mouse.move(0, 0);
+  await expect(home).toHaveCSS('outline-color', 'rgb(246, 166, 35)');
+  await expect(home).toHaveCSS('outline-width', '3px');
   await pause();
   expect(await rows.count(), 'nothing was sent').toBe(sent);
   await onProgram(air);
@@ -2257,7 +2358,7 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await page.mouse.down();
   await goes(undefined);
-  await expect(home).not.toContainText('PVW');
+  await expect(home).not.toHaveClass(/waits/);
   await page.mouse.up();
   await pause();
   await onProgram(air);

@@ -240,6 +240,25 @@ test('a group of controls lands in one step, in the empty group it is aimed at o
   assert.equal(E.addGroupOf('gone', { name: 'Scores', points }, null, ids())(BASE), null);
 });
 
+test('a graphic\'s controls start a Small group, and nobody\'s choice of size is changed (Q10)', () => {
+  const points = [{ kind: 'control', target: 'bug', control: 'step:f1' }, { kind: 'control', target: 'bug', control: 'next' }];
+  const size = (pages, id) => pages.flatMap((p) => p.groups).find((g) => g.id === id).size;
+  const scores = { name: 'Scores', points };
+  assert.equal(size(E.addGroupOf('p1', scores, null, ids())(BASE), 'new3'), 'S');
+  assert.equal(size(E.putGroup(null, scores, ids())([]), 'new3'), 'S');
+  assert.deepEqual(E.fillFromRundown(CUES.slice(0, 1), undefined, null, ids(), [scores]).edit([])[0].groups.map((g) => g.size), ['N', 'S'], 'cues stay Normal');
+  const empty = E.addGroup('p1', 'e')(BASE);
+  const ways = [E.addGroupOf('p1', scores, 'e', ids()), E.addButton('e', points[0], 'x')];
+  for (const way of ways) {
+    assert.equal(size(way(empty), 'e'), 'S');
+    assert.equal(size(way(E.patchGroup('e', { size: 'L' })(empty)), 'e'), 'L', 'Large was chosen');
+    const now = way(empty);
+    assert.deepEqual(E.takeBack({ was: empty, now }).edit(now), empty, 'Undo takes back the size too');
+  }
+  assert.equal(size(E.addButton('e', { kind: 'cue', target: 'cue-a' }, 'x')(empty), 'e'), 'N');
+  assert.equal(size(E.addButton('g1', points[0], 'x')(BASE), 'g1'), 'N', 'a group with buttons keeps its size');
+});
+
 test('pointing a button at something else keeps its place, size and colour, and leaves nothing of what it was', () => {
   const plus3 = E.patchButton('a', { size: 'L', color: 'teal' })(E.pointButton('a', { kind: 'control', target: 'bug', control: 'step:f1', by: 3 })(BASE));
   assert.deepEqual(find(plus3, 'a'), { id: 'a', kind: 'control', target: 'bug', control: 'step:f1', by: 3, size: 'L', color: 'teal' });

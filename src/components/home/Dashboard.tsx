@@ -10,7 +10,7 @@ import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type 
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
 import { hearKeys, useCueShortcutSet } from '../playoutKeys';
-import { quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
+import { groupWord, quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
 import type { ListOffer, ListRow, ListState } from '../../control/listButton';
@@ -440,7 +440,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     if (openId) change(addGroupOf(openId, groupOfOffer(offer), into, uuid));
   };
   /** Of one of a graphic's controls: its own button. */
-  const quickKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => {
+  const quickKey = (b: DashboardButton, group: DashboardPage['groups'][number], quiet: boolean) => {
     const g = quick(b.target);
     const s = quickState(g, b);
     return (
@@ -449,6 +449,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
         button={b}
         size={b.size ?? group.size}
         state={s}
+        quiet={quiet && (b.size ?? group.size) === 'S'}
         mark={{ key: pointKey(b), about: partOf({ button: b, half: s.kind === 'figure' ? 1 : 0 }).about }}
         color={b.color ?? null}
         marks={presses.quickMarks}
@@ -606,6 +607,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
         {page?.groups.map((group, g) => {
           const chosenHere = chosen?.kind === 'group' && chosen.id === group.id;
           const name = group.name || (arranging ? `Group ${g + 1}` : '');
+          const word = groupWord(group, quick);
+          const title = <>{name && <span>{name}</span>}{word && <small data-testid="dashboard-group-word">{word}</small>}</>;
           return (
             <section
               key={group.id}
@@ -616,11 +619,11 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
               data-testid="dashboard-group"
               onClick={arranging ? () => { choose({ kind: 'group', id: group.id }); setInto(group.id); } : undefined}
             >
-              {name && (arranging
-                ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-group-name={group.id} data-testid="dashboard-group-name">{name}</button>
-                : <h3 className="pd-group-name">{name}</h3>)}
+              {(name || word) && (arranging
+                ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-group-name={group.id} data-testid="dashboard-group-name">{title}</button>
+                : <h3 className="pd-group-name">{title}</h3>)}
               <div className="pd-group-buttons">
-                {group.buttons.map((b) => b.kind === 'verb' ? verbKey(b, group) : b.kind === 'control' ? quickKey(b, group) : b.kind === 'list' ? listKey(b, group) : (
+                {group.buttons.map((b) => b.kind === 'verb' ? verbKey(b, group) : b.kind === 'control' ? quickKey(b, group, !!word) : b.kind === 'list' ? listKey(b, group) : (
                   <BoardButton
                     key={b.id}
                     button={b}
