@@ -17,7 +17,7 @@ as `#E4002B` has no name, so nothing is offered. Imported drawings are refused o
 | SVG, and a PSD that becomes an SVG | nothing | its drawn colors, with the limits below. Credits, rings and self-inking boards wait for phase 4 |
 | PDF or Illustrator file, rebuilt by an agent in Creator | what the agent named | that, plus its own names and fixed colors (phase 3) |
 | Creator and command line agents | 58 of 59 test graphics use some of the names, 39 all four | that, plus their own names and fixed colors, median 2 fixed (phase 3) |
-| Flat picture (PNG, JPG) | nothing | the texts placed on it (phase 3). The picture itself can't change |
+| Flat picture (PNG, JPG) | placed texts that use the text color role | every text placed on it (phase 3). The picture itself can't change |
 | NoaCG's own OGraf package, opened as an editable graphic | as our designs | as our designs |
 | Another maker's OGraf package | place and size | the same |
 
@@ -56,7 +56,8 @@ imported or published again only for this, and a graphic made last month works l
    `:root` is a written color like any other, so its value becomes `var(--paint-…, #E4002B)` and the swatch
    is labeled from `chip-bg`. The author's own name never travels. A variable that sizes or moves something
    (`--scale` in every imported drawing) can therefore never be overwritten by a color. A name the
-   graphic's script mentions gets no swatch: boards set team colors that way (`boardRuntimes.ts`,
+   graphic's script mentions gets no swatch: boards set team colors that way (`boardRuntimes.ts`). Nor does
+   one that begins with a text the script puts together into a name (`'--side-' + …` in
    `competition/esports/shared.ts`).
 5. The choice is stored in the record that exists (`adjust.vars`) and travels in the appearance that
    exists. `readAdjust`, `patchAdjust` and `readAppearance` accept today's list, and `paint-` or `ink-` with
@@ -108,16 +109,31 @@ jumps it to its end (`noacgRing`, `noacgGauge`). Until phase 4 these drawings ar
 today's one line. Held back: a `NOACG_BEHAVIOUR.paint` table with a `ring` rule, or with both a `write` and
 a `look` rule; a script that defines `stopCreditsRoll`; and any behaviour table that can't be read. This
 catches more than it must, on purpose. Phase 4 gives them a step that changes only
-paint, and leaves animation, layout, state, data and a waiting credits list alone.
+paint, and leaves animation, layout, state, data and a waiting credits list alone. What it must allow for:
+`noacgInk` is forgotten together with the drawn ink, or a text that needs the same readable ink again stays
+hard to read; a state repaint makes a lit answer pop again, and every repaint moves a clock's gauge; nothing
+is painted on a graphic that is off air.
 
 **Which colors get a swatch.** Read once from the drawing's own markup: colors on elements that paint,
 with a gradient followed from the shape that uses it. No swatch for a color used only in a mask, a clipping
 shape, a definition nothing uses, a declaration another one overrides, or artwork the import hides for good
-(`-outlined`, `-removed`). A look that is hidden until it is lit does count.
+(`-outlined`, `-removed`). A look that is hidden until it is lit does count. Shapes or Text is read from the
+variable the rewritten color ends up using, never guessed from the element: the outline of a text is Text,
+a gradient that fills a text is Shapes, since its stops are not inside the text. Where `currentColor`
+paints a shape, the `color` it comes from belongs to both groups, and the swatch stands under Text.
+
+**One test for "is this a color".** Today the four names are listed by hand in several places. One shared
+test replaces them in `measureStyleKey`, `ownStyle` ("1 cue keeps its own colour"), `adjustedSays` (the mark on
+the rundown row), `styleWords` (the closed Adjust line) and the Colour row. The color reader learns `#rgb`,
+`hsl()` and the CSS color names, which `parseCssColor` and `pickerHex` don't all read today.
 
 **Where it runs:** `composeDocument`, before assets are put inline, and one place
-in the export path for productions (beside `withAppearanceFaces`). A graphic exported alone with
-no adjustment keeps its bytes. Importing an exported package takes our wrappers off again.
+in the export path for productions (beside `withAppearanceFaces`), there only for a graphic that has a
+drawn color changed, for all its cues or for one. A graphic exported alone with
+no adjustment keeps its bytes. Importing an exported package takes our
+wrappers and the text rule off again, after the OGraf package's own check of its files (`sourceHash`).
+OGraf's frame by frame rendering draws in a document of its own that gets no style variables today, not
+even the four roles (`ograf.ts` `_renderOfflineFrame`). Phase 1 gives it them.
 
 ## What the operator sees
 
@@ -129,7 +145,8 @@ The Colour row that exists. No new panel, no explanation text.
 - At most eight swatches, then a `+3` button. Two of 239 drawings hold more than eight colors.
 - One RGB in several transparencies is one swatch. The transparency is part of the name, so there is one
   variable for each, and a pick writes them all, each with its own transparency. `fill-opacity` and
-  `stroke-opacity` are not touched.
+  `stroke-opacity` are not touched. A new drawing that adds one more transparency of that color shows it as
+  drawn until the color is picked again.
 - "As designed" puts back every color the drawing has now and every one stored earlier, for the cue or
   for all its cues, also when the drawing no longer holds it. The button is active while any is stored.
   Undo works as for every Adjust write.
@@ -182,9 +199,13 @@ Read honestly: with Adjust closed this run is 1.1 ms slower in own work and an e
 pair was 0.6 ms faster, so the machine's noise hides any difference that small. With Adjust open the page
 was about 2 ms slower. The new swatches are the likely cause, not a proved one: profile first.
 
-**The work to remove.** Nothing is read for colors while Adjust is closed. The colors of a drawing are kept by its
+**The work to remove.** Nothing is read for colors while Adjust is closed. Today the page reads the
+stylesheet on every draw, open or closed, and remembers one graphic's answer only. The colors of a drawing are kept by its
 HTML, CSS and script, so they are read once. Today every swatch is thrown away and built again on each pick
-(its key holds the cue), so they stay and only change their value. They are updated after the click's picture.
+(its key holds the cue), so they stay and only change their value. They are updated after the click's picture, in
+a row whose height doesn't change. First to try: each box a plain button, and one system color picker shared
+by all, opened on a press. Main draws a system color control for each box, so this may make the page with
+Adjust open faster than today. That is a guess until it is measured.
 
 **The gate.** Before and after in alternating order, at least six rounds, the cloud machine and the Mac
 mini, the first pick of each graphic counted on its own. Presses: pick, several picks in quick succession,
@@ -215,14 +236,16 @@ The module, the document composer, the export path, the wire and the record acce
   mid-entrance and after an update: equal to main. Chromium today, and Chromium 71 (CasparCG 2.3) on a sample. The
   result names how many graphics the module left alone or held back for phase 4, and why.
 - Fixtures: `@property`, `@media`, `@keyframes`, `color-mix`, `currentColor`, comments, a color as an
-  attribute selector, a script that reads a fill.
+  attribute selector, a script that reads a fill, an outlined text, a gradient on a text, several border
+  colors in one line, animated colors.
 - Running the module twice gives the same text. Node test.
 
 ### AC-2: A set color reaches every surface's picture
 - PREVIEW, PROGRAM, the published output, a reloaded output and multiview show it.
 - Rendered pictures from the exports: HTML overlay, CasparCG, SPX, OGraf (its shadow root) with a color set
   for all cues, and the controller also with one set for a single cue. Exported, imported and exported
-  again: no wrapper is left behind or doubled. An older package keeps place and size.
+  again: the same bytes, no wrapper left behind or doubled, and the OGraf check of its files still passes.
+  OGraf is rendered frame by frame too, and the controller's own two monitors are looked at. An older package keeps place and size.
 - Opaque, 75% and 25% of one color together, written as hex, rgba and hsl, in Chromium 71 too. Each keeps
   its transparency, and a reset gives each back.
 
@@ -239,7 +262,7 @@ The module, the document composer, the export path, the wire and the record acce
 - Credits, rings and self-inking boards offer no drawn colors.
 
 ### AC-4: Old and new versions side by side
-- An old and a new output together, the old one reporting last; an output that drops off the live channel;
+- An old and a new output together, the old one reporting last; an output known only by its check-in;
   reload and recovery. What each output really shows is compared with what the page says.
 - Records with old and new colors through save, "Use for all", reset, undo and reopening, in this build and
   in the one before phase 1. The losses are the ones named under Rollback and no others.
@@ -251,6 +274,7 @@ The module, the document composer, the export path, the wire and the record acce
   `e2e/production-controls.spec.ts`.
 - Every box offered over the corpus, changed alone, changes pixels where its color was. Shared classes,
   inherited fills, `currentColor`, `use` and `symbol`, and overridden declarations included.
+- The closed Adjust line, the mark on the rundown row and "1 cue keeps its own colour" name drawn colors too.
 - Reset after the artwork was replaced, and the color then brought back; with a production look and with a
   cue that has its own.
 
@@ -270,10 +294,12 @@ design. If outputs must rewrite more than phase 1 taught them, the number they r
 - Adjust offers an agent-made graphic's fixed colors, labeled with the author's names where there are any,
   and the color of a text placed on a flat picture. Pixel comparison as in AC-1, over those graphics.
   Two names with one color: each gets a variable of its own, or they show as one box with both labels.
-  Decided before this phase is built. Fixtures: a name declared twice, team colors set by script.
+  Decided before this phase is built. Fixtures: a name declared twice, team colors set by script, with the name
+  written whole and put together.
   The rule for an Update with only a color covers these graphics too. The gate under Speed is measured again.
 - Creator's Tune offers drawn colors too, and writes the chosen one into the file. `noacg inspect` lists
-  what Adjust will offer. One shared reader; the `cli/` copy is held equal by a parity test, as `tune.ts` is.
+  what Adjust will offer. One shared reader; the `cli/` copy is held equal by a parity test, as `tune.ts` is,
+  and that test covers Creator's `tune.mjs` as well, which it doesn't today.
 - The skill text asks agents to name colors an operator will want to change, and the
   `style-contract-unpainted` note stops saying that only place and size can change.
 
@@ -327,3 +353,9 @@ old output, which colors get a box, transparency, reset and the speed gate corre
 read the result and asked for six more changes, also in: the rule for an Update with only a color, how held
 back drawings are recognized, the output number in phase 4, rollback, chance in the speed gate, equal names. A
 last read made the rule for an Update with only a color exact, in the reviewer's own words.
+
+Another review the same day, of the version before those corrections: AGREE WITH CORRECTIONS, ten findings.
+Half were in already. New and checked in the code: OGraf's frame by frame rendering, the places that list the
+four names, names a script puts together, the readable ink that is kept, outlined and gradient texts, exports
+changed only where a color was, and plain buttons with one color picker. One did not hold: that
+Chromium 71 can't blend colors given as `var()` in `@keyframes`. Tried in 71 and 159, both blend them.
