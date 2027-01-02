@@ -21,7 +21,7 @@ const page = async () => { for (let i = 0; i < 30; i++) await null; };
 // ── One database, shared by every tab ─────────────────────────────────────────
 const data = new Map();
 /** `refuse`: every put throws. `refusePut(key, value)`: this one does. `aborts(request)`: abort the transaction this request belongs to. */
-const faults = { refuse: false, refusePut: null, aborts: null };
+const faults = { refuse: false, refusePut: null, aborts: null, late: false };
 /** A stored value whose file is gone: asking for it fails, and with it the transaction. */
 const LOST = Symbol('lost');
 
@@ -60,9 +60,12 @@ function transaction() {
     put(value, key) {
       usable();
       if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
-      // Chromium's limit for one value: the put ends the transaction there and then, and tells no request.
+      // Chromium's limit for one value. The put ends the transaction there and then and tells no request, or
+      // (`late`) fails as a request does, whose error event comes before `tx.error` is there. Both were seen.
       if (typeof value === 'string' && value.length > 1e6 && value.length * (/[^\x00-\xff]/.test(value) ? 2 : 1) > 133_169_152 - 40) {
-        tx.error = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
+        const why = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
+        if (faults.late) return ask(() => { throw why; });
+        tx.error = why;
         state = 'aborted';
         return { result: undefined, error: null, readyState: 'pending' };
       }
@@ -98,8 +101,9 @@ function transaction() {
       catch (error) {
         request.error = error;
         request.onerror?.();
+        tx.onerror?.();
         await page();
-        tx.error = Object.assign(new Error('Internal error.'), { name: 'UnknownError' });
+        tx.error = error;
         state = 'aborted';
         break;
       }
@@ -216,7 +220,7 @@ beforeEach(() => {
   data.clear();
   settings.clear();
   channels.length = 0;
-  Object.assign(faults, { refuse: false, refusePut: null, aborts: null });
+  Object.assign(faults, { refuse: false, refusePut: null, aborts: null, late: false });
   data.set('__migrated-from-localstorage', 'done');
   data.set(SHOWS, JSON.stringify([{ id: 'x', name: 'X', graphics: [] }, { id: 'y', name: 'Y', graphics: [] }]));
 });
@@ -1500,54 +1504,59 @@ const much = (letter) => letter.repeat(35e6);
 /** `name` on a record, whichever path saves it. Twice 35 million characters is too much once one is a dash. */
 const grow = (t, id, name) => t.edit(id, to(name));
 
-test('a list too large for one value is refused in words that say so, and keeps everything from before', async () => {
-  const a = await tab();
-  grow(a, 'x', `–${much('A')}`);
-  assert.equal(await a.store.commitDurableWrites(), null);
-  grow(a, 'y', much('B'));
-  assert.match(await a.store.commitDurableWrites(), FULL);
-  await settled(a);
-  assert.equal(a.shows().y, 'Y');
-  assert.equal((await stored()).x.length, 35e6 + 1);
-  a.edit('y', to('Y2'));
-  assert.equal(await a.store.commitDurableWrites(), null, 'a small edit still fits');
-  a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((r) => r.id !== 'x')));
-  assert.equal(await a.store.commitDurableWrites(), null, 'and so does a deletion');
-  grow(a, 'y', `–${much('B')}`);
-  assert.equal(await a.store.commitDurableWrites(), null, 'which makes room');
-});
+for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
+  test(`a list too large for one value is refused in words that say so, and keeps everything from before${how}`, async () => {
+    faults.late = late;
+    const a = await tab();
+    grow(a, 'x', `–${much('A')}`);
+    assert.equal(await a.store.commitDurableWrites(), null);
+    grow(a, 'y', much('B'));
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    assert.equal(a.shows().y, 'Y');
+    assert.equal((await stored()).x.length, 35e6 + 1);
+    a.edit('y', to('Y2'));
+    assert.equal(await a.store.commitDurableWrites(), null, 'a small edit still fits');
+    a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((r) => r.id !== 'x')));
+    assert.equal(await a.store.commitDurableWrites(), null, 'and so does a deletion');
+    grow(a, 'y', `–${much('B')}`);
+    assert.equal(await a.store.commitDurableWrites(), null, 'which makes room');
+  });
 
-test("a save joined with another tab's is refused in the same words", async () => {
-  const a = await tab(), b = await tab();
-  b.deafen();
-  grow(a, 'x', `–${much('A')}`);
-  await settled(a);
-  grow(b, 'y', much('B'));
-  assert.match(await b.store.commitDurableWrites(), FULL);
-  assert.equal((await stored()).x.length, 35e6 + 1);
-});
+  test(`a save joined with another tab's is refused in the same words${how}`, async () => {
+    faults.late = late;
+    const a = await tab(), b = await tab();
+    b.deafen();
+    grow(a, 'x', `–${much('A')}`);
+    await settled(a);
+    grow(b, 'y', much('B'));
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    assert.equal((await stored()).x.length, 35e6 + 1);
+  });
 
-test('a guarded edit, an undo and an edit of a list written back as text are refused in the same words', async () => {
-  const a = await tab();
-  grow(a, 'x', `–${much('A')}`);
-  await settled(a);
-  a.guarded('y', to(much('B')));
-  assert.match(await a.store.commitDurableWrites(), FULL);
-  await settled(a);
-  assert.equal(a.shows().y, 'Y');
-  const undo = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))) }), () => true);
-  assert.equal(undo.status, 'failed');
-  assert.match(undo.error, FULL);
-  assert.equal(a.shows().y, 'Y');
+  test(`a guarded edit, an undo and an edit of a list written back as text are refused in the same words${how}`, async () => {
+    faults.late = late;
+    const a = await tab();
+    grow(a, 'x', `–${much('A')}`);
+    await settled(a);
+    a.guarded('y', to(much('B')));
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    assert.equal(a.shows().y, 'Y');
+    const undo = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))) }), () => true);
+    assert.equal(undo.status, 'failed');
+    assert.match(undo.error, FULL);
+    assert.equal(a.shows().y, 'Y');
 
-  assert.equal(await a.store.moveLibrary('records'), 'done');
-  const b = await tab();
-  b.deafen();
-  assert.equal(await a.store.moveLibrary('text'), 'done');
-  grow(b, 'y', much('B'));
-  assert.match(await b.store.commitDurableWrites(), FULL);
-  assert.equal((await stored()).y, 'Y');
-});
+    assert.equal(await a.store.moveLibrary('records'), 'done');
+    const b = await tab();
+    b.deafen();
+    assert.equal(await a.store.moveLibrary('text'), 'done');
+    grow(b, 'y', much('B'));
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    assert.equal((await stored()).y, 'Y');
+  });
+}
 
 test('by record the same list has room, and it is not made one text again', async () => {
   const a = await tab();

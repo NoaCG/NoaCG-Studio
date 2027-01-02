@@ -53,6 +53,7 @@ test('a browser nearly full of productions says so, and at the limit a save is r
 test('open graphics too large to keep: the alert sends nobody to a list', async ({ page }) => {
   await page.goto('/app#/home');
   await awaitDurableReady(page);
+  await expect(page.getByTestId('home-page')).toBeVisible();
   await page.evaluate(async () => {
     const store = await __noacgImport('/src/model/durableStore.ts');
     store.durable.setItem('spx-gfx-project', `–${'A'.repeat(67e6)}`);

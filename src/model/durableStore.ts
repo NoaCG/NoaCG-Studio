@@ -613,7 +613,7 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
       return;
     }
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+    // Not on `error`, which comes before the abort that follows it and has no `tx.error` yet.
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write was aborted'));
   });
 }
@@ -840,14 +840,14 @@ function inTransaction<T>(target: IDBDatabase, mode: IDBTransactionMode, run: (s
   return new Promise((resolve, reject) => {
     const tx = target.transaction(STORE, mode);
     let answer: T, error: unknown;
-    // What was asked of a transaction that had already failed says only that it ended; `tx.error` says why.
-    // A value too large for the browser ends it at the put itself, before the next request.
-    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { reject((tx.error ?? error) as Error); } };
-    const only = () => (error as Error | undefined)?.name === 'AbortError';
-    tx.onabort = () => reject((only() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
+    // What a failed transaction still had to do says only that it ended; `tx.error` says why, and is sure to
+    // be there in the abort event alone.
+    const ended = () => ['AbortError', 'TransactionInactiveError'].includes((error as Error | undefined)?.name ?? '');
+    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { /* Ending already: the event below follows. */ } };
+    tx.onabort = () => reject((ended() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
+    tx.oncomplete = () => { if (error === undefined) resolve(answer); else reject(error as Error); };
     try { void Promise.resolve(run(tx.objectStore(STORE))).then((value) => { answer = value; }, stop); }
     catch (e) { stop(e); }
-    tx.oncomplete = () => resolve(answer);
   });
 }
 
@@ -1480,7 +1480,6 @@ export function rebasedDurableSet(
       resolve(null);
     };
     const failed = () => fail(refusal ?? whyRefused(tx.error, key, stored?.value));
-    tx.onerror = failed;
     tx.onabort = failed;
   });
   if (key === 'spx-gfx-shows') void settled.then(() => {
@@ -1579,7 +1578,6 @@ export async function conditionalDurableWrite(
       error: refusedForSize(tx.error, stored?.value) ? whyRefused(tx.error, key, stored?.value)
         : isQuotaError(writeError ?? tx.error) ? 'Browser storage is full. Undo was not saved.' : 'Undo could not be saved to browser storage.',
     });
-    tx.onerror = failed;
     tx.onabort = failed;
   });
   const waiting = operation.then(() => {});
