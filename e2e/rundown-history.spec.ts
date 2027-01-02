@@ -1507,7 +1507,7 @@ test('a Basics tile, a library graphic and its saved entries are steps of Undo; 
   const states = [await snapshot(page, ids.show)];
   const added = async (act: () => Promise<void>) => { await act(); await expect.poll(() => snapshot(page, ids.show)).not.toBe(states.at(-1)); states.push(await snapshot(page, ids.show)); };
   const fromLibrary = async (label: string) => { await page.getByTestId('add-graphic-pick').selectOption({ label }); await page.getByTestId('add-graphic').click(); };
-  await added(async () => { await page.getByTestId('rundown-add').click(); await page.getByTestId('basics-name').click(); });
+  await added(async () => { await addFrom(page, 'menu-basics'); for (const id of ['title', 'name', 'score']) await page.getByTestId(`basics-${id}`).click(); await page.getByTestId('basics-add').click(); });
   await added(() => fromLibrary('Strap'));
   await expect(page.getByTestId('add-graphic-pick')).toHaveValue('');
   await added(() => addFrom(page, 'menu-add-osc'));

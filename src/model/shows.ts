@@ -61,7 +61,7 @@ import { ownReaderHolds } from './ownReaderHolds';
 import { graphicById, loadGraphics, resolveSavedGraphicDoc, type ControlEntry, type GraphicDoc } from './library';
 import { settleGraphics } from './copySettle.ts';
 import { freeName, poolPlacement } from './poolIdentity.ts';
-import { BASICS_VERSION, basicsInPool, basicsLayer, type BasicsTile } from './basics.ts';
+import { BASICS_VERSION, basicsInPool, basicsLayer, basicsWithCue, type BasicsTile } from './basics.ts';
 import { untouchedSeed } from './seedCue.ts';
 import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup, type RundownColors } from './outputSetup';
 import { loadTeamShow, loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
@@ -1293,62 +1293,40 @@ function putBasicsGraphic(show: Show, tile: Pick<BasicsTile, 'id' | 'layer'>, te
   return graphic;
 }
 
-/**
- * The starter show's graphics into a production whose rundown is empty, a cue on each, in one write
- * (docs/work-specs/basics/start-rules.md S2). A graphic of the set that is there already is used as it is.
- * A rundown that got a cue meanwhile is left alone, and the answer says so; from another tab, that is known
- * once the write lands (`kept`, ./keptWrite.ts).
- */
-export function addStarterCues(showId: string, starter: readonly { tile: Pick<BasicsTile, 'id' | 'layer'>; template: SpxTemplate }[]): { shows: Show[]; cueId: string | null; error: string | null } {
-  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
-  const ids = starter.map(() => [uuid(), uuid()]);
-  const { shows, error } = patchShowChecked(showId, (show, at) => {
-    if (show.cues?.length) return 'The rundown has cues now, so nothing was added.';
-    for (const [i, { tile, template }] of starter.entries()) {
-      const source = basicsInPool(show.graphics, tile.id) ?? putBasicsGraphic(show, tile, template, ids[i][0], at);
-      const added = putNewCue(show, ids[i][1], source.id, undefined, undefined, undefined);
-      if (added !== true) return added;
-    }
-    return starter.length > 0;
-    // Rebased: "empty" is decided on the record as it is stored, not on this tab's copy.
-  }, true);
-  return { shows, cueId: error ? null : ids[0]?.[1] ?? null, error };
-}
+/** One graphic of the set to add. `missing`: only if no cue shows it yet. `template`: null when the show has it. */
+export interface BasicsPick { tile: Pick<BasicsTile, 'id' | 'layer' | 'name'>; template: SpxTemplate | null; missing?: boolean }
 
 /**
- * One press on a Basics tile (docs/work-specs/basics/add-rules.md A2), in one write: another cue on the
- * tile's graphic when the show has it, else the graphic from `template` and its first cue. A graphic that
- * is there is not written. `single`: the first cue there is, its scene copies' included, is the answer,
- * and nothing is written. `needs`: the show lacks the graphic and `template` did not come along.
+ * Graphics of the set into a production, a cue on each, in one write, all or none of it
+ * (docs/work-specs/basics/picker-rules.md P2). The show's own graphic of a kind is used as it is. `into`: the
+ * folder they go to. `empty`: the starter show, only into a rundown without cues. `cueId`, the first new cue, is
+ * to be read once the write is kept (./keptWrite.ts): only then is it known what another tab had changed.
  */
-export function addBasicsCue(
-  showId: string,
-  tile: Pick<BasicsTile, 'id' | 'layer' | 'single'>,
-  template: SpxTemplate | null,
-  into?: string,
-): { shows: Show[]; cueId: string | null; error: string | null; needs?: true } {
+export function addBasics(showId: string, picks: readonly BasicsPick[], { into, empty = false }: { into?: string; empty?: boolean } = {}): { shows: Show[]; readonly cueId: string | null; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
-  const [poolId, newCue] = [uuid(), uuid()];
+  const ids = picks.map(() => [uuid(), uuid()]);
   let cueId: string | null = null;
-  let needs = false;
+  // Rebased: what the show has is decided on the record as it is stored, not on this tab's copy.
   const { shows, error } = patchShowChecked(showId, (show, at) => {
     cueId = null;
-    needs = false;
-    if (tile.single) {
-      const ids = new Set(show.graphics.filter((g) => g.basics?.id === tile.id).map((g) => g.id));
-      const there = show.cues?.find((c) => isGraphicCue(c) && ids.has(c.sourceId));
-      if (there) { cueId = there.id; return false; }
+    if (empty && show.cues?.length) return 'The rundown has cues now, so nothing was added.';
+    const cued = basicsWithCue(show);
+    const wanted = picks.flatMap((pick, i) => (pick.missing && cued.has(pick.tile.id) ? [] : [{ ...pick, ids: ids[i], held: basicsInPool(show.graphics, pick.tile.id) }]));
+    // Everything that can refuse, before anything is changed.
+    if (wanted.some((w) => !w.held && !w.template)) return 'The show changed, so nothing was added. Try again.';
+    const refused = into === undefined || !wanted.length ? null : newCueIntoRefusal(show, { id: uuid(), sourceId: '', label: wanted[0].tile.name, values: {} }, into);
+    if (refused) return refused;
+    const together = show.folders?.some((f) => f.id === into && folderMode(f) === 'together');
+    for (const { tile, template, held, ids: [poolId, newCue] } of wanted) {
+      const source = held ?? putBasicsGraphic(show, tile, template!, poolId, at);
+      // An All together folder takes one cue of a graphic: another stays at the end, in no folder.
+      const beside = together && show.cues?.some((c) => c.folderId === into && c.sourceId === source.id);
+      putNewCue(show, newCue, source.id, undefined, undefined, beside ? undefined : into);
+      cueId ??= newCue;
     }
-    const held = basicsInPool(show.graphics, tile.id);
-    if (!held && !template) { needs = true; return false; }
-    const source = held ?? putBasicsGraphic(show, tile, template!, poolId, at);
-    const added = putNewCue(show, newCue, source.id, undefined, undefined, into);
-    if (added === true) cueId = newCue;
-    // Refused by the folder: the answer shows the show as it is, without the graphic.
-    else if (!held) show.graphics.pop();
-    return added;
-  });
-  return { shows, cueId: error ? null : cueId, error, ...(needs ? { needs: true } : {}) };
+    return wanted.length > 0;
+  }, true);
+  return { shows, get cueId() { return error ? null : cueId; }, error };
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
