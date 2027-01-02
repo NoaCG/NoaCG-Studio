@@ -92,13 +92,15 @@ export interface AirCorrections {
    *  other and after `base`, and the figure still stands there: any other text is somebody's words. */
   newer: (graphic: string, cueId: string, key: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
   /** The held fields of `cueId`: those a press sends as they are on air, with what is there, and
-   *  whether a hold lapsed that it therefore replaces. `keys`: all of them, a lapsed one too: this page's text is the older copy. */
+   *  whether a hold lapsed that it therefore replaces. `keys`: all of them whose text here is still
+   *  the older copy, a lapsed one too. */
   held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean; keys: string[] };
 }
 
 export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
-  /** Per graphic: the cue, and each held field with when its correction was heard, and its value. */
-  type Hold = { cue: string; fields: Map<string, { at: number; value: string }> };
+  /** Per graphic: the cue, and each held field with when its correction was heard, its value, and the text
+   *  that the cue had then. */
+  type Hold = { cue: string; fields: Map<string, { at: number; value: string; over: string }> };
   const holds = new Map<string, Hold>();
   /** Per cue and field, the values it had on air, oldest first. */
   const past = new Map<string, string[]>();
@@ -233,7 +235,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
           notLanded.delete(field);
         }
         if (unsent || figure === shown) hold.fields.delete(key);
-        else hold.fields.set(key, { at: io.now(), value: figure });
+        else hold.fields.set(key, { at: io.now(), value: figure, over: shown });
       }
       if (hold.fields.size > 0) holds.set(graphic, hold);
       else holds.delete(graphic);
@@ -372,7 +374,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         if (io.now() - heardAt >= CORRECTION_KEPT_MS) lapsed = true;
         else if (value !== undefined) kept[key] = value;
       }
-      return { kept, lapsed, keys: [...hold.fields.keys()] };
+      return { kept, lapsed, keys: [...hold.fields].flatMap(([key, { over }]) => (io.shown(cueId, key) === over ? [key] : [])) };
     },
   };
 }

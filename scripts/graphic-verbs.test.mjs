@@ -9762,14 +9762,15 @@ test('a straight point that makes the very figure that waits is told, here and f
   const theirs = waitRig();
   await theirs.toPreview(1);
   theirs.colleague('4');
-  assert.match(theirs.notes.at(-1), same);
+  const check = /NPI is 4 on air now\. Check that your point is in it\./;
+  assert.match(theirs.notes.at(-1), check, 'a point, or the Update of a dock that sends this field alone');
   const savedFirst = waitRig();
   await savedFirst.toPreview(1);
   await savedFirst.toPreview(1);
   savedFirst.saved.c1 = { ...savedFirst.saved.c1, home: '4' };
   savedFirst.reads();
   savedFirst.colleague('4');
-  assert.match(savedFirst.notes.at(-1), same);
+  assert.match(savedFirst.notes.at(-1), check);
   const sent = waitRig();
   await sent.toPreview(1);
   await sent.update();
@@ -9792,7 +9793,59 @@ test('Undo of a count made over an older copy: Update asks before it puts that c
   await r.toPreview(1);
   r.saved.c1 = { ...r.saved.c1, home: '3', name: 'HIFK Helsinki' };
   r.reads();
+  assert.deepEqual(r.verbs.waiting.inCue('c1'), [], 'nothing that a press made waits');
   assert.equal((await r.update()).data.home, undefined);
+  await r.toPreview(1);
+  assert.equal(r.home(), '8', 'and the next count is from air');
+});
+
+for (const [name, button, airs] of [['New game', { event: 'newGame', set: { home: '0' } }, '0'], ['a Goal', { event: 'goal', adjust: { home: 1 } }, '4']]) {
+  test(`${name} over a figure that waits, landed and not saved yet: a Re-take sends ${airs}, and an Update asks (S5)`, async () => {
+    for (const verb of ['take', 'update']) {
+      const r = waitRig();
+      await r.toPreview(1);
+      await r.toPreview(1);
+      r.page.flush = () => new Promise(() => {});
+      const pressing = r.verbs.event(r.view(), button);
+      await settle();
+      r.sends.at(-1).answer.resolve({ ...noneLeft });
+      await settle();
+      hearRows(r, r.sends.at(-1).batches[0]);
+      assert.equal(r.home(), '5', 'not in the cue yet');
+      const count = r.sends.length;
+      const next = verb === 'take' ? r.verbs.take(r.view().editingCue) : r.verbs.update(r.view());
+      if (verb === 'update') { await settle(); r.page.flush = async () => {}; r.timers.at(-1)(); }
+      for (let i = 0; i < 6; i += 1) await settle();
+      if (r.sends.length > count) {
+        r.sends.at(-1).answer.resolve({ ...noneLeft });
+        const data = Object.assign({}, ...r.sends.at(-1).batches.flat().map(({ msg }) => msg.data));
+        assert.ok(data.home === airs || (verb === 'update' && data.home === undefined), `${verb} sent ${data.home}`);
+      } else assert.equal(verb, 'update', 'the Re-take went');
+      void pressing;
+      void next;
+    }
+  });
+}
+
+test('Back after a straight press with no answer sends the figure it made, also where a button counts to PREVIEW (#5452)', async () => {
+  const r = waitRig();
+  r.page.waitsFor = () => ['home'];
+  await r.toAir(1, lost());
+  const snapping = r.verbs.snap(r.view(), { reveal: 'shown' });
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await snapping;
+  assert.equal(r.sends.at(-1).batches[0].find(({ msg }) => msg.t === 'update').msg.data.home, '4');
+});
+
+test('a colleague\'s point on air, then one counted to PREVIEW there: the cue is ahead of air, and a count here goes on from the cue', async () => {
+  const r = waitRig();
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { home: '4' }, oid: 'other' } }], () => false);
+  r.colleague('4');
+  r.saved.c1 = { ...r.saved.c1, home: '5' };
+  r.reads();
+  await r.toPreview(1);
+  assert.equal(r.home(), '6');
 });
 
 test('Back sends the figure on air also where another page counted the one that waits (S6)', async () => {

@@ -25,6 +25,8 @@ export interface WaitingFigure {
   unsure?: number;
   /** An older copy that the cue held before the first press: an Undo of them all puts it back, and it is not on air. */
   over?: string;
+  /** It is that older copy, back after the Undo: no press made it, and an Update of it asks. */
+  older?: true;
 }
 
 export interface WaitingFigures {
@@ -37,6 +39,8 @@ export interface WaitingFigures {
   put: (of: Pick<WaitingFigure, 'graphic' | 'cueId' | 'key' | 'figure'>, counted: { from: string; after: number; over?: string }) => () => void;
   /** An Update, or a Take, sent it and it landed; or it waits no more. */
   over: (cueId: string, keys: readonly string[]) => void;
+  /** A press on air made another figure, which the cue gets once it is saved: an Update meanwhile asks. */
+  replaced: (w: WaitingFigure) => void;
   /** An Update of these got no answer. */
   unsure: (cueId: string, figures: Readonly<Record<string, string>>, stamp: number) => void;
   /** That Update was heard after all. */
@@ -68,6 +72,7 @@ export function createWaitingFigures(): WaitingFigures {
       return () => set(at, was);
     },
     over: (cueId, keys) => { for (const key of keys) set(waitingAt(cueId, key), undefined); },
+    replaced: (w) => set(waitingAt(w.cueId, w.key), { ...w, from: new Set(), unsure: undefined }),
     unsure: (cueId, figures, stamp) => {
       for (const w of inCue(cueId)) if (figures[w.key] === w.figure) set(waitingAt(cueId, w.key), { ...w, from: new Set([...w.from, w.figure]), unsure: stamp });
     },
@@ -81,9 +86,9 @@ export function createWaitingFigures(): WaitingFigures {
         // figure on air is a straight press that got there.
         if (was.steps.has(now) && !was.from.has(now) && airs(was) !== now) { set(at, { ...was, figure: now, unsure: undefined }); return []; }
         // Update would put an older copy over what is on air: it asks.
-        if (now === was.over && airs(was) !== now) { set(at, { ...was, figure: now, from: new Set(), unsure: undefined }); return []; }
+        if (now === was.over && airs(was) !== now) { set(at, { ...was, figure: now, from: new Set(), unsure: undefined, older: true }); return []; }
         set(at, undefined);
-        return was.from.has(now) ? [] : [{ was, now }];
+        return was.older || was.from.has(now) ? [] : [{ was, now }];
       }),
     missed: {
       add: (cueId, key) => void misses.add(waitingAt(cueId, key)),

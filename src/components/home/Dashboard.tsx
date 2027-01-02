@@ -218,7 +218,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     return { outcome: done.uncertain ? 'unknown' : 'failed', note: done.note };
   };
   /** The figures that wait, as an Update would send them: none where no button lets one wait. */
-  const waitingFigures = () => [...targets.controls].flatMap(([id, { button }]) => (targets.counts.get(id) === 'preview' ? [`${button.target} ${quickState(quick(button.target), button).waits?.to ?? ''}`] : [])).join();
+  const waitingFigures = () => [...targets.controls].flatMap(([id, { button }]) => (targets.counts.get(id) === 'preview' ? [`${button.target} ${quick(button.target)?.waits?.[button.control?.slice('step:'.length) ?? '']}`] : [])).join();
   const verbPart = (verb: string): QuickPart => {
     const s = boardVerbState(verb, verbFacts());
     return {

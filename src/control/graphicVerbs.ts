@@ -1052,10 +1052,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const airs = airsNow(w);
     return airs === undefined || airs === w.figure || (!press && w.from.has(airs)) ? null : airs;
   };
-  /** A press on air moved the figure that waited, so that one goes, and is told also where both are the same. */
-  const replacedOnAir = (w: WaitingFigure, now: string) => {
+  /** A press on air made the very figure that waited: that one goes, and is told. */
+  const replacedOnAir = (w: WaitingFigure, note: string) => {
     waiting.over(w.cueId, [w.key]);
-    sender().note(notSentNote(nameOfField(page(), w.graphic, w.key), now, w.figure));
+    sender().note(note);
   };
   /** The waiting figures of this cue, among these values. */
   const waitingIn = (cueId: string, values: Readonly<Record<string, string>>) => waiting.inCue(cueId).filter((w) => values[w.key] === w.figure);
@@ -1198,8 +1198,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const counted = own ? null : countsOf(msg, parts, alone);
         corrections.heard(graphic, airing, cuesOwn(graphic, airing, partsOn(graphic, airing, parts)), alone, counted);
         // The figure that waits is on air: sent from another page, or a point of another page that made the same one.
-        for (const w of waiting.inCue(airing)) if (parts[w.key] === w.figure) {
-          if (counted?.includes(w.key)) replacedOnAir(w, w.figure);
+        for (const w of waiting.inCue(airing)) if (parts[w.key] === w.figure && (!own || w.unsure !== undefined)) {
+          // Another page's Update of this one field reads the same as its point.
+          if (counted?.includes(w.key)) replacedOnAir(w, `${nameOfField(page(), graphic, w.key)} is ${w.figure} on air now. Check that your point is in it.`);
           else waiting.over(airing, [w.key]);
         }
       }
@@ -1305,7 +1306,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         // Air has these figures from this send, whatever an older press with no answer came to.
         else if (cueId) {
           for (const w of waiting.inCue(cueId)) {
-            if (moved && w.key in moved) replacedOnAir(w, moved[w.key]);
+            // The cue has the press's figure only once that is saved: until then a waiting one of another value is guarded.
+            if (moved && w.key in moved && moved[w.key] !== w.figure) waiting.replaced(w);
+            else if (moved && w.key in moved) replacedOnAir(w, notSentNote(nameOfField(page(), graphic, w.key), w.figure, w.figure));
             else if (parts[w.key] === w.figure) waiting.over(cueId, [w.key]);
           }
           waiting.missed.over(cueId, Object.keys(parts));
@@ -2323,8 +2326,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const holds = page().savedValues(cueId)?.[fieldKey] ?? '';
     const airs = baseOf(graphic, fieldKey, undefined) ?? '0';
     let was = waiting.of(cueId, fieldKey);
+    const copied = was?.older;
     // It is on air by now, sent from another page: this press counts from there.
-    if (was && was.unsure === undefined && was.figure === airs) was = void waiting.over(cueId, [fieldKey]);
+    if (was && (was.older || (was.unsure === undefined && was.figure === airs))) was = void waiting.over(cueId, [fieldKey]);
     // A press to air with no answer: whether its figure counts is the operator's to say, and is said once.
     const open = newestOf(openPresses(graphic, cueId, fieldKey).filter((press) => !press.landed()));
     if (open && open.stamp > Math.max(was?.after ?? 0, asked.get(waitingAt(cueId, fieldKey)) ?? 0)) {
@@ -2333,7 +2337,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     // The cue's own figure where it is the one that waits: counted here, or typed or counted on another page. Else
     // it is an older copy of a press or a correction that is not in the cue yet, and air is right.
-    const older = !!open || corrections.held(graphic, cueId).keys.includes(fieldKey);
+    const older = copied || !!open || corrections.held(graphic, cueId).keys.includes(fieldKey);
     const from = was && was.figure === holds ? holds : older || holds === '' ? airs : holds;
     const figure = io.adjustedValue(from, delta, page().pressMin?.(graphic, fieldKey));
     const takeBack = waiting.put({ graphic, cueId, key: fieldKey, figure }, { from: airs, after: open?.stamp ?? 0, ...(older && holds !== airs ? { over: holds } : {}) });
@@ -2837,7 +2841,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // A figure that waits for an Update stays behind the same way (waiting-rules.md S6).
       const wait = new Set([...waitingIn(sel.airCue.id, cues).map(({ key }) => key), ...(p.waitsFor?.(sel.selectedGraphic) ?? []).filter((key) => key in values)]);
       for (const key of wait) {
-        const airs = baseOf(sel.selectedGraphic, key, undefined);
+        const airs = newestOf(openPresses(sel.selectedGraphic, sel.airCue.id, key))?.figure ?? baseOf(sel.selectedGraphic, key, undefined);
         if (airs !== undefined) values[key] = airs;
       }
     }
@@ -3254,5 +3258,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!undone) corrections.chosen(cueId, values);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => { waiting.missed.over(cueId, Object.keys(values)); if (filled) corrections.chosen(cueId, values); else corrections.typedIn(cueId, values); }, followFigures, bump, count, countToPreview: (graphic, fieldKey, delta, how) => countToPreview(graphic, fieldKey, delta, how), waiting: { part: waiting.part, inCue: (cueId) => waiting.inCue(cueId).filter((w) => w.unsure !== undefined || airsNow(w) !== w.figure) }, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, countHeard, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => { waiting.missed.over(cueId, Object.keys(values)); if (filled) corrections.chosen(cueId, values); else corrections.typedIn(cueId, values); }, followFigures, bump, count, countToPreview: (graphic, fieldKey, delta, how) => countToPreview(graphic, fieldKey, delta, how), waiting: { part: waiting.part, inCue: (cueId) => waiting.inCue(cueId).filter((w) => !w.older && (w.unsure !== undefined || airsNow(w) !== w.figure)) }, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, countHeard, cuesEdited, looksEdited };
 }
