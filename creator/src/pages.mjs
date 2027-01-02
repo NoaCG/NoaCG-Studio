@@ -125,7 +125,7 @@ export function checked(got, { label, page }) {
     if (!face) throw new Unread('face');
     return ` font-family="${face.carried ? face.family : `&quot;${face.family}&quot;, Arial, sans-serif`}" font-weight="${face.weight}"${face.italic ? ' font-style="italic"' : ''}`;
   });
-  const pictures = all(said.pictures, 60).map((one) => ({ photo: one?.photo === true, words: words(one?.words, 120) || (one?.words ? 'Some words' : '') }));
+  const pictures = all(said.pictures, 60).map((one) => ({ photo: one?.photo === true, words: words(one?.words, 120) || (one?.text === true ? 'Some words' : '') }));
   const notes = [
     ...pictures.filter((one) => one.words).map((one) => ({ name: one.words, path: [], state: 'picture', notes: ['these words are a picture, so nobody can type them'] })),
     ...all(said.hidden, 60).map((one) => ({ name: words(one, 80), path: [], state: 'not kept', notes: ['this layer is hidden in the file'] })),

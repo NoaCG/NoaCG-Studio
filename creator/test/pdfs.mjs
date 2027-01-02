@@ -73,6 +73,10 @@ export const GOOD = {
 q 190 590 900 60 re W n BT /F1 40 Tf 1 0 0 1 200 600 Tm (First line) Tj ET Q BT /F1 40 Tf 1 0 0 1 200 552 Tm (SECOND) Tj ET
 BT /F1 40 Tf 48 TL 1 0 0 1 200 400 Tm (Plain) Tj 2 Tr 1 0 0 RG 2 w T* (Outlined) Tj ET 0 Tr
 BT /F1 40 Tf 1 0 0 1 900 400 Tm (Anna Smith) Tj ET BT /F1 40 Tf 1 0 0 1 900 352 Tm (Ben Jones) Tj ET`),
+  // What looks like several, and is one: a narrow cut that only one word needs, a short line with a distance of its own, and two kinds of space.
+  'one of each.ai': () => pdf(`1 1 1 rg q 190 795 700 60 re W n BT /F1 60 Tf 1 0 0 1 200 800 Tm (Hello ) Tj (going ) Tj (home) Tj ET Q
+BT /F1 40 Tf 48 TL 1 0 0 1 200 600 Tm (Welcome to) Tj T* [(T) 120 (o)] TJ ET
+BT /F1 40 Tf 1 0 0 1 200 300 Tm (12\\240000 for you) Tj ET`),
   // Cut in the middle, so its letters are a picture.
   'cut upwards.ai': () => pdf(`${BAR}1 1 1 rg ${text('HOST', 190, 138, 34)}q 1400 300 200 200 re W n BT /F1 60 Tf 0 1 -1 0 1500 300 Tm (UPWARDS GOING) Tj ET Q`),
   // In a space of its own, with a hard edge that two digits would move.

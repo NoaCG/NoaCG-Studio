@@ -291,7 +291,7 @@ function written(now, glyphs) {
   // A font can also be drawn by the file itself. Its letters count when they have names and an ordinary size.
   let bad = font.vertical || font.isInvalidPDFjsFont || (font.isType3Font && !(font.name && Math.abs(Math.abs(font.fontMatrix?.[0] ?? 0) * 1000 - 1) < 0.6 && font.fontMatrix[1] === 0));
   let codes = 0;
-  const blanks = new Set();
+  const blanks = new Map();
   let last = 0;
   for (const glyph of glyphs) {
     if (typeof glyph === 'number') {
@@ -302,7 +302,7 @@ function written(now, glyphs) {
     const letter = glyph.unicode ?? '';
     if (!letter || /[\p{Cc}\p{Co}\p{Cn}\p{Cs}\uFFFD]/u.test(letter)) bad = true;
     if (letter.length === 1 && letter.charCodeAt(0) === glyph.originalCharCode) codes += 1;
-    if (!letter.trim()) blanks.add(glyph.originalCharCode);
+    if (!letter.trim() && (font.composite || ![32, 160].includes(glyph.originalCharCode))) blanks.set(letter, (blanks.get(letter) ?? new Set()).add(glyph.originalCharCode));
     // Two letters in one, and a space that holds its words together.
     letters.push({ text: /^[\uFB00-\uFB06\u00A0]$/.test(letter) ? letter.normalize('NFKC') : letter, gap: now.chars / Math.abs(size || 1) });
     x += Math.abs(unit) * glyph.width + ((glyph.isSpace ? now.words : 0) + now.chars) * direction;
@@ -310,8 +310,8 @@ function written(now, glyphs) {
   }
   // Without a table of its letters such a font gives only its own numbers for them.
   if (font.composite && codes && codes === glyphs.filter((one) => typeof one !== 'number').length) bad = true;
-  // A font has a space, and one more that holds its words together. More that say they are one are letters without their names.
-  if ([...blanks].filter((code) => code !== 32 && code !== 160).length > 1) bad = true;
+  // A font has one code for a space. More that say they are one are letters without their names.
+  if ([...blanks.values()].some((codes) => codes.size > 1)) bad = true;
   const advance = x * wide;
   const place = mul(mul(m, tm), [1, 0, 0, 1, now.x, now.y + now.rise]);
   const upright = mul(place, [wide, 0, 0, direction, 0, 0]);
@@ -337,8 +337,12 @@ function cuts(one) {
 const needed = (clips, body) => clips.filter((clip) => !(clip.rect && !clip.round && holds(clip.rect, body)) && !(clip.rect && clip.round && holds(clip.rect.map((v, i) => v + (i < 2 ? 1 : -1) * clip.round * 0.3), body)));
 
 /** What two pieces have to share, so that they can be one text: one of them gives the look of all. */
-const look = ({ fill, stroke, fillAlpha, strokeAlpha, line, blend, clips }) => JSON.stringify([fill, fillAlpha, stroke, stroke && [strokeAlpha, line], blend, clips.map(({ d, rule }) => [d, rule])]);
-const alike = (a, b) => a.kind === 'text' && b?.kind === 'text' && a.font === b.font && Math.abs(a.size - b.size) < 0.01 * a.size && Math.abs(a.turn - b.turn) < 0.001 && look(a) === look(b) && a.nest.length === b.nest.length && a.nest.every((one, i) => one === b.nest[i]);
+const look = ({ fill, stroke, fillAlpha, strokeAlpha, line, blend }) => JSON.stringify([fill, fillAlpha, stroke, stroke && [strokeAlpha, line], blend]);
+const keyOf = (clips) => JSON.stringify(clips.map(({ d, rule }) => [d, rule]));
+const cutAlike = (a, b) => keyOf(a.within) === keyOf(b.within) || keyOf(a.clips) === keyOf(b.clips);
+/** Of two in the same cut, what either of them needs of it. */
+const both = (a, b) => (keyOf(a.within) === keyOf(b.within) ? { clips: a.within.filter((clip, i) => a.clips.includes(clip) || b.clips.includes(b.within[i])) } : { within: a.clips });
+const alike = (a, b) => a.kind === 'text' && b?.kind === 'text' && a.font === b.font && Math.abs(a.size - b.size) < 0.01 * a.size && Math.abs(a.turn - b.turn) < 0.001 && look(a) === look(b) && cutAlike(a, b) && a.nest.length === b.nest.length && a.nest.every((one, i) => one === b.nest[i]);
 
 /** Pieces of one line, and lines of one text, as the person typed them. */
 function texts(all) {
@@ -352,7 +356,7 @@ function texts(all) {
       if (Math.abs(off) < 0.03 * one.size && along > -0.25 * one.size && along < JOINS * one.size) {
         before.letters.at(-1).gap = along / one.size;
         before.letters.push(...one.letters);
-        Object.assign(before, { x1: one.x1, y1: one.y1, ops: [...before.ops, ...one.ops], box: around([before.box.slice(0, 2), before.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
+        Object.assign(before, both(before, one), { x1: one.x1, y1: one.y1, ops: [...before.ops, ...one.ops], box: around([before.box.slice(0, 2), before.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
         continue;
       }
     }
@@ -391,7 +395,7 @@ function paragraphs(all) {
   for (const one of all) {
     const first = out.at(-1);
     const before = first?.lines?.at(-1) ?? first;
-    if (alike(one, first) && one.block === first.block && !one.turn && !first.turn && Math.abs(one.spacing - first.spacing) < 0.02 * one.size) {
+    if (alike(one, first) && one.block === first.block && !one.turn && !first.turn && (Math.abs(one.spacing - first.spacing) < 0.02 * one.size || Math.min(one.letters.length, first.letters.length) < 6)) {
       const down = one.y0 - before.y0;
       const step = first.lines ? first.lines[1].y0 - first.lines[0].y0 : down;
       const same = (a, b) => Math.abs(a - b) < 0.05 * one.size + 0.5;
@@ -399,7 +403,7 @@ function paragraphs(all) {
       if (how && (!first.lines || first.how === how) && down > 0.7 * one.size && down < LEADING * one.size && Math.abs(down - step) < 0.1 * one.size) {
         first.lines ??= [{ ...first }];
         first.lines.push(one);
-        Object.assign(first, { how, anchor: how, ops: [...first.ops, ...one.ops], box: around([first.box.slice(0, 2), first.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
+        Object.assign(first, both(first, one), one.letters.length > first.letters.length && { spacing: one.spacing }, { how, anchor: how, ops: [...first.ops, ...one.ops], box: around([first.box.slice(0, 2), first.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
         continue;
       }
     }
@@ -495,7 +499,7 @@ export async function layersOf(lib, pdf, number, { paper }) {
   // Where one piece of a line is a picture, all of it is: each stands where the one before it ends.
   const rough = new Set(out.filter(({ kind, chain }) => chain && kind === 'picture').map(({ chain }) => chain));
   const masked = (one) => one.mask || rough.has(one.chain) || (one.kind === 'text' && Math.abs(one.turn) > 0.001 && one.clips.length > 0);
-  let all = out.map((one) => (one.kind === 'text' ? { ...one, clips: cuts(one) } : one)).map((one) => (masked(one) && one.kind !== 'picture' ? { ...one, kind: 'picture' } : one)).map((one) => (one.kind === 'picture' ? { ...one, nest: one.nest.filter(({ name }) => name) } : one));
+  let all = out.map((one) => (one.kind === 'text' ? { ...one, within: one.clips, clips: cuts(one) } : one.chain ? { ...one, text: true } : one)).map((one) => (masked(one) && one.kind !== 'picture' ? { ...one, kind: 'picture' } : one)).map((one) => (one.kind === 'picture' ? { ...one, nest: one.nest.filter(({ name }) => name) } : one));
   all = texts(all);
   anchors(all);
   all = paragraphs(all);
@@ -503,7 +507,7 @@ export async function layersOf(lib, pdf, number, { paper }) {
   all = all.reduce((kept, one) => {
     const before = kept.at(-1);
     if (one.kind === 'picture' && before?.kind === 'picture' && !one.image && !before.image && !one.blend && !before.blend && one.nest.length === before.nest.length && one.nest.every((each, i) => each === before.nest[i])) {
-      Object.assign(before, { ops: [...before.ops, ...one.ops], mask: [...before.mask ?? [], ...one.mask ?? []], words: [before.words, one.words].filter(Boolean).join(' ') });
+      Object.assign(before, { ops: [...before.ops, ...one.ops], mask: [...before.mask ?? [], ...one.mask ?? []], text: before.text || one.text, words: [before.words, one.words].filter(Boolean).join(' ') });
     } else kept.push({ ...one });
     return kept;
   }, []);
@@ -515,7 +519,8 @@ export async function layersOf(lib, pdf, number, { paper }) {
   // Whatever was left out on the way has to be something that nobody sees.
   const drawn = new Set([...maskPaints, ...all.flatMap(({ ops, mask }) => [...ops, ...mask ?? []])]);
   const left = new Set(allPaints.filter((i) => !drawn.has(i)));
-  const seen = (pen) => pen.getImageData(0, 0, width, height).data.some((value, i) => i % 4 === 3 && value > 8);
+  // Thicker than the faint line where a shape ends at its cut.
+  const seen = (pen) => { const { data } = pen.getImageData(0, 0, width, height); const on = (i) => data[i * 4 + 3] > 8; for (let y = 1; y < height; y += 1) for (let x = 1, i = y * width + 1; x < width; x += 1, i += 1) if (on(i) && on(i - 1) && on(i - width) && on(i - width - 1)) return true; return false; };
   if (left.size && seen(await draw((i) => left.has(i) || !paints.has(i)))) no('something left out');
   const defs = [];
   const ids = new Map();
@@ -627,7 +632,7 @@ export async function layersOf(lib, pdf, number, { paper }) {
     report: {
       width, height, pictureOpaque: opaque, share, hidden: [...hidden],
       texts: all.filter(({ kind }) => kind === 'text').map((one) => (one.lines ?? [one]).map(({ text }) => text.trim()).join('\n')),
-      pictures: cutOuts.filter(({ said }) => said).map(({ image: photo, words = '' }) => ({ photo: Boolean(photo), words: words.trim() })),
+      pictures: cutOuts.filter(({ said }) => said).map(({ image: photo, text, words = '' }) => ({ photo: Boolean(photo), text: Boolean(text), words: words.trim() })),
       shapes: all.filter(({ kind }) => kind === 'shape').length, faces,
     },
   };

@@ -45,12 +45,16 @@ async function all() {
   assert.deepEqual(made['neighbours.ai'].report.texts, ['ABCD', 'EFGHIJ', 'First line', 'SECOND', 'Plain', 'Outlined', 'Anna Smith', 'Ben Jones']);
   has('neighbours.ai', /<text id="ABCD"[^>]*clip-path/, /<text id="Outlined"[^>]*stroke="#ff0000"/);
   assert.doesNotMatch(made['neighbours.ai'].drawing, /<text id="(EFGHIJ|SECOND|Plain)"[^>]*(clip-path|stroke=)/);
+  assert.deepEqual(made['one of each.ai'].report.texts, ['Hello going home', 'Welcome to To', '12 000 for you']);
   assert.deepEqual([made['cut upwards.ai'].report.texts, made['cut upwards.ai'].report.layers.map(({ name }) => name)], [['HOST'], ['UPWARDS GOING']]);
   has('small gradient.ai', /x1="0.48491"[^>]*x2="0.48512"/);
 
   for (const [name, [bytes, why]] of Object.entries(BAD)) {
     if (why) await fails(name, bytes(), why);
-    else assert.deepEqual((await layersOf(name, bytes())).report.texts, [], name);
+    else {
+      const { texts, layers } = (await layersOf(name, bytes())).report;
+      assert.deepEqual([texts, layers.map(({ state }) => state)], [[], ['picture']], name);
+    }
   }
   assert.deepEqual(await read('three.pdf', pdf([STRAP, '', STRAP])), { pages: ['Page 1', 'Page 2', 'Page 3'] });
   assert.equal((await layersOf('third.pdf', pdf([STRAP, '', STRAP]), { page: 2 })).report.texts.length, 2);

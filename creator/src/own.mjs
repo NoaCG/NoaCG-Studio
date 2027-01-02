@@ -391,6 +391,9 @@ export class Own {
 
   #give(one) {
     this.#dropped = null;
+    // Another page of the same file.
+    const before = this.#given.find(({ name }) => name === one.name)?.page;
+    if (before && one.page && !before.split(' and ').includes(one.page)) one = { ...one, page: `${before} and ${one.page}` };
     this.#given = [...this.#given.filter(({ name }) => name !== one.name), one];
   }
 

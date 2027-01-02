@@ -34,9 +34,9 @@ test('whatever it never draws stops the file', () => {
 });
 
 test('the report says what is no longer live, in short plain words', () => {
-  const { report: said } = take('', { texts: ['a\u202Eb\nc', 7], hidden: ['Notes', 'x'.repeat(500)], pictures: [{ words: 'LEANING' }, { photo: true }, null], faces: [{ name: 'Anton-Black' }, null], share: 'no', pictureOpaque: 'yes' });
-  assert.deepEqual([said.texts, said.pictures, said.pictureOpaque, said.comparison], [['a b c', '7'], 3, false, { result: 'shapes agree', share: 0 }]);
-  assert.deepEqual(said.layers.map(({ name, state }) => [name.slice(0, 7), state]), [['LEANING', 'picture'], ['Notes', 'not kept'], ['xxxxxxx', 'not kept'], ['Anton-B', 'editable']]);
+  const { report: said } = take('', { texts: ['a\u202Eb\nc', 7], hidden: ['Notes', 'x'.repeat(500)], pictures: [{ words: 'LEANING' }, { photo: true }, null, { text: true, words: ' \uE001 ' }], faces: [{ name: 'Anton-Black' }, null], share: 'no', pictureOpaque: 'yes' });
+  assert.deepEqual([said.texts, said.pictures, said.pictureOpaque, said.comparison], [['a b c', '7'], 4, false, { result: 'shapes agree', share: 0 }]);
+  assert.deepEqual(said.layers.map(({ name, state }) => [name.slice(0, 7), state]), [['LEANING', 'picture'], ['Some wo', 'picture'], ['Notes', 'not kept'], ['xxxxxxx', 'not kept'], ['Anton-B', 'editable']]);
   assert.ok(said.layers.every(({ name }) => name.length <= 120));
 });
 

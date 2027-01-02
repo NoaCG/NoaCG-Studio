@@ -492,8 +492,12 @@ test('the page that was chosen is named when it gives no layers, and an old Illu
   await bench.own.choose('1');
   await bench.own.photoshop.settled();
   assert.equal((await given())[0].label, 'Set.ai, Page 2');
+  await add(path.join(root, 'from', 'Set.ai'));
+  await bench.own.choose('0');
+  await bench.own.photoshop.settled();
+  assert.deepEqual((await given()).map(({ label }) => label), ['Set.ai, Page 2 and Page 1']);
   await bench.send('Make it');
-  assert.match(heard(), /only that one counts: "Page 2"\. It is the page of their Illustrator file "Set\.ai"/);
+  assert.match(heard(), /only that counts: "Page 2 and Page 1"\. It is the page of their Illustrator file "Set\.ai"/);
   pageOf = async () => { throw new Unread('damaged'); };
   await add(file('Old.ai', '%!PS-Adobe-3.0'));
   assert.equal(await notice(), 'Old.ai holds nothing that an agent can read. Save it from Illustrator as SVG, and add that file.');
