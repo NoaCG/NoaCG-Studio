@@ -1210,6 +1210,18 @@ const kept = async (each, run, queued) => {
   return Promise.all(receipts.map((receipt) => receipt.settled));
 };
 
+test('the sync can tell a press from typing (#5470)', async () => {
+  put(SHOWS, [board(), oldShow('y')]);
+  const each = await tab(setCode), told = [];
+  globalThis.window.addEventListener('spx-data-changed', (event) => told.push(each.store.changeByPress(event)));
+  press(each, '11'); write(each, { f0: 'Adele' }); press(each, '12');
+  assert.ok(press(each, '12', 'gone').error !== undefined);
+  write(each, { f0: 'Ada' });
+  assert.deepEqual(told.slice(0, 3), [true, false, true]);
+  assert.equal(told.at(-1), false);
+  await settled(each);
+});
+
 for (const form of ['text', 'records']) {
   const boards = async () => {
     put(SHOWS, [board(), oldShow('y')]);

@@ -1729,6 +1729,11 @@ export function changeTeamOnly(event: Event): boolean {
   return (event as CustomEvent<{ teamOnly?: boolean } | null>).detail?.teamOnly === true;
 }
 
+/** A change made by a press that counts or chooses a row (`updateShowCuesChecked`), not by typing. */
+export function changeByPress(event: Event): boolean {
+  return (event as CustomEvent<{ press?: boolean } | null>).detail?.press === true;
+}
+
 function startCrossTabInvalidation(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   // Another tab closed as it saved.

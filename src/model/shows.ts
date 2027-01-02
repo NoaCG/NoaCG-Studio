@@ -830,9 +830,11 @@ function notifyDataChanged(teamOnly = false): void {
   // A production being built is nobody's to see yet (`buildShow`).
   if (isBuildingApart()) return;
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: { teamOnly } } : undefined));
+    window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { teamOnly, press: pressing } }));
   }
 }
+/** The change being stored is a press's (durableStore `changeByPress`). */
+let pressing = false;
 
 /**
  * Persist a list the save envelope read and mutated.
@@ -2724,7 +2726,7 @@ const ROW_CHANGED = 'Another row was chosen in another window.';
  */
 export function updateShowCuesChecked(showId: string, values: ReadonlyMap<string, Record<string, string>>, press: 'row' | 'figure' = 'row'): EditAnswer {
   let was: Show | undefined;
-  return patchShowChecked(showId, (show) => {
+  return byPress(() => patchShowChecked(showId, (show) => {
     const cues = (show.cues ?? []).filter((cue) => values.has(cue.id));
     const first = !was, turned = new Map(was && press === 'figure' ? rowsTurned(was, show) : []);
     // A cue's values are replaced and never changed, so its own copy of the cue is enough to compare with.
@@ -2738,7 +2740,16 @@ export function updateShowCuesChecked(showId: string, values: ReadonlyMap<string
       wrote = true;
     }
     return wrote || first ? wrote : cues.length ? ROW_CHANGED : 'This cue was removed.';
-  }, hasPendingShowsRebase() || 'crossed');
+  }, hasPendingShowsRebase() || 'crossed'));
+}
+
+function byPress(store: () => EditAnswer): EditAnswer {
+  pressing = true;
+  try {
+    return store();
+  } finally {
+    pressing = false;
+  }
 }
 
 function patchCueFields(show: Show, cue: ShowCue, patch: Parameters<typeof updateShowCueChecked>[2]): boolean | string {
