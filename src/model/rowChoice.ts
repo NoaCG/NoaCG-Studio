@@ -301,5 +301,12 @@ export function rowsTurned(was: Show, now: Show): (readonly [cueId: string, fiel
     const then = before.get(id);
     return !!then && then !== values && Object.entries(values ?? {}).some(([field, value]) => value !== then[field] && !(FIGURE.test(value.trim()) && FIGURE.test((then[field] ?? '').trim())));
   });
-  return text ? rowsChosen(was, now).flatMap(({ fields }) => [...new Set(fields.map((f) => f.cueId))].map((id) => [id, fields.filter((f) => f.cueId === id).map((f) => f.field)] as const)) : [];
+  // One row can be found in several tables, each of which fills other fields of the cue.
+  const turned = new Map<string, Set<string>>();
+  if (text) for (const { cueId, field } of rowsChosen(was, now).flatMap(({ fields }) => fields)) turned.set(cueId, (turned.get(cueId) ?? new Set()).add(field));
+  return [...turned].map(([cueId, fields]) => [cueId, [...fields]] as const);
 }
+
+/** A show as its graphics on air say it, by cue: what a page that only now reads what is on air compares its cues with. */
+export const asAired = (show: Show, aired: ReadonlyMap<string, Readonly<Record<string, string>>>): Show =>
+  ({ ...show, cues: show.cues?.map((cue) => (aired.has(cue.id) ? { ...cue, values: { ...cue.values, ...aired.get(cue.id) } } : cue)) });

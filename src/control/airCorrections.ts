@@ -24,8 +24,9 @@
 //
 // A ROW OF A TABLE CHOSEN AFTER THE COUNT (#5468). The other page counts, chooses the next row and sends nothing
 // yet: its save brings that row here, and the count held until then was the old row's. So `rowCame` ends the holds
-// on the fields of the row, and counts heard on air from then on hold none of them, until the row is on air. Its
-// text says which row is on air. Where the texts agree, or there is none, a figure that was on air here before is a
+// on the fields of the row, and counts heard on air from then on hold none of them, until the row is on air or
+// another is sent. They are kept aside, for the save that turns out to be a late one after all. A text
+// says which row is on air. Where the texts agree, or there is none, a figure that was on air here before is a
 // late save of a count, and any other one is the new row's.
 //
 // A COUNT THIS PAGE HEARD, THEN TYPED OR CHOSE OVER (#5305, whose rules these are). The other page's save of
@@ -37,6 +38,8 @@
 /** How long a correction heard on air stands over the older text on this page. The save it waits
  *  for normally follows within a few seconds. */
 export const CORRECTION_KEPT_MS = 15_000;
+/** How long, at most, another page's counting keeps what it did not count itself. */
+export const COUNTING_KEEPS_MS = 5 * 60_000;
 
 /** How long a heard count proves that it is older than an edit made here after it: this page may have
  *  missed what the other one did since. */
@@ -109,7 +112,8 @@ export interface AirCorrections {
 
 export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   /** Per graphic: the cue, and each held field with when its correction was heard, and its value. */
-  type Hold = { cue: string; fields: Map<string, { at: number; value: string }> };
+  type Held = { at: number; value: string; since: number };
+  type Hold = { cue: string; fields: Map<string, Held> };
   const holds = new Map<string, Hold>();
   /** Per cue and field, the values it had on air, oldest first. */
   const past = new Map<string, string[]>();
@@ -167,14 +171,26 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     }
   };
 
-  /** Per cue, the fields of each row that is newer than what is on air. */
-  const rowsAhead = new Map<string, (readonly string[])[]>();
-  const aheadOf = (cueId: string, key: string) => !!rowsAhead.get(cueId)?.some((keys) => keys.includes(key));
-  const rowsOver = (cueId: string, over: (keys: readonly string[]) => boolean) => {
-    const left = rowsAhead.get(cueId)?.filter((keys) => !over(keys)) ?? [];
-    if (left.length > 0) rowsAhead.set(cueId, left);
-    else rowsAhead.delete(cueId);
+  /** Per cue, each row that is newer than what is on air: its fields, and what was heard for them since. */
+  type Ahead = { keys: readonly string[]; aside: ReadonlyMap<string, Held> };
+  const rowsAhead = new Map<string, readonly Ahead[]>();
+  const aheadOf = (cueId: string, key: string) => !!rowsAhead.get(cueId)?.some(({ keys }) => keys.includes(key));
+  const setAhead = (cueId: string, rows: readonly Ahead[]) => void (rows.length > 0 ? rowsAhead.set(cueId, rows) : rowsAhead.delete(cueId));
+  /** With these figures on air a row is no longer ahead: it is there, or another one is. */
+  const rowIsOver = (graphic: string, cueId: string, { keys }: Ahead, figures: Values, counted: readonly string[]): boolean => {
+    const shown = (key: string) => io.shown(cueId, key) ?? '';
+    const aired = (key: string) => onAir(graphic, cueId, key);
+    if (keys.every((key) => shown(key) === aired(key))) return true;
+    const number = (text = '') => NUMBER.test(text.trim());
+    const changed = keys.filter((key) => key in figures && String(figures[key]) !== aired(key));
+    const names = keys.filter((key) => shown(key) !== aired(key) && !number(shown(key)) && !number(aired(key)));
+    if (names.length > 0) return names.some((key) => changed.includes(key));
+    // No text says it. One figure sent by itself looks like a count, which starts from what is on air.
+    const far = (key: string, from = '') => Math.abs(parseFloat(String(figures[key]).replace(',', '.')) - parseFloat(from.replace(',', '.')));
+    return changed.some((key) => !counted.includes(key) || far(key, shown(key)) < far(key, aired(key)));
   };
+  const rowsOver = (graphic: string, cueId: string, figures: Values, counted: readonly string[]) =>
+    setAhead(cueId, (rowsAhead.get(cueId) ?? []).filter((row) => !rowIsOver(graphic, cueId, row, figures, counted)));
 
   const into = (texts: Map<string, Set<string>>, field: string, text: string) => void texts.set(field, (texts.get(field) ?? new Set<string>()).add(text));
   /** What a cue's field has on air: undefined while another cue, or none, is on the graphic. */
@@ -222,9 +238,10 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const stands = standing(graphic);
       const hold: Hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
       // That page saves once its counting pauses, and everything held here can be waiting for that one save.
-      if (counted?.length) for (const { fields } of holds.values()) for (const field of fields.values()) if (io.now() - field.at < CORRECTION_KEPT_MS) field.at = io.now();
-      rowsOver(cue, (keys) => keys.every((key) => io.shown(cue, key) === onAir(graphic, cue, key))
-        || (!!counted && keys.some((key) => key in figures && !counted.includes(key))));
+      if (counted?.length) for (const { fields } of holds.values()) for (const field of fields.values()) {
+        if (io.now() - field.at < CORRECTION_KEPT_MS && io.now() - field.since < COUNTING_KEEPS_MS) field.at = io.now();
+      }
+      rowsOver(graphic, cue, figures, counted ?? []);
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const shown = io.shown(cue, key);
@@ -242,7 +259,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const fresh = aired === undefined;
         const reached = mine === null ? io.now() - (editedAt.get(field) ?? 0) >= CORRECTION_KEPT_MS : mine === io.saved(cue)?.[key];
         const prepared = fresh && reached && !notLanded.has(field);
-        const unsent = (!!counted?.includes(key) && aheadOf(cue, key)) || mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
+        const ahead = aheadOf(cue, key);
+        const unsent = ahead || mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
         const listed = list.includes(figure);
         const older = !alone.includes(key) && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
           || ((!listed || fresh) && !!replaced.get(field)?.has(figure))
@@ -257,7 +275,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
           notLanded.delete(field);
         }
         if (unsent || figure === shown) hold.fields.delete(key);
-        else hold.fields.set(key, { at: io.now(), value: figure });
+        else hold.fields.set(key, { at: io.now(), value: figure, since: io.now() });
+        if (ahead) setAhead(cue, rowsAhead.get(cue)!.map((row) => (row.keys.includes(key) ? { ...row, aside: new Map(row.aside).set(key, { at: io.now(), value: figure, since: io.now() }) } : row)));
       }
       if (hold.fields.size > 0) holds.set(graphic, hold);
       else holds.delete(graphic);
@@ -269,8 +288,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       // that Take is refused: air's record on this page then still shows the other cue's values.
       if (hold && hold.cue !== cueId) holds.delete(graphic);
       const ahead = rowsAhead.get(cueId);
-      rowsOver(cueId, (keys) => keys.some((key) => key in figures && !(key in moved)));
-      if (ahead && ahead !== rowsAhead.get(cueId)) undo.push(() => void rowsAhead.set(cueId, ahead));
+      rowsOver(graphic, cueId, figures, Object.keys(moved));
+      if (ahead && ahead.length !== rowsAhead.get(cueId)?.length) undo.push(() => setAhead(cueId, ahead));
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const field = at(cueId, key);
@@ -354,7 +373,9 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       for (const [key, text] of Object.entries(values)) editBegins(at(cueId, key), text, Object.keys(values));
     },
     rowCame: (graphic, cueId, keys) => {
-      rowsOver(cueId, (row) => row.some((key) => keys.includes(key)));
+      const rows = rowsAhead.get(cueId) ?? [];
+      const before = rows.filter((row) => row.keys.some((key) => keys.includes(key)));
+      const aside = new Map(before.flatMap((row) => [...row.aside]));
       const live = io.liveCue(graphic);
       const airs = (key: string) => (live && live !== cueId ? undefined : io.aired(graphic, key));
       const hold = holds.get(graphic);
@@ -365,9 +386,16 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         // A text that was on air before is an older one only where a newer one was heard since.
         return NUMBER.test(shown.trim()) || (hold?.cue === cueId && hold.fields.has(key));
       };
-      if (keys.every(late)) return;
-      rowsAhead.set(cueId, [...(rowsAhead.get(cueId) ?? []), keys]);
-      if (hold?.cue === cueId) for (const key of keys) hold.fields.delete(key);
+      const others = rows.filter((row) => !before.includes(row));
+      if (!keys.every(late)) {
+        setAhead(cueId, [...others, { keys, aside }]);
+        if (hold?.cue === cueId) for (const key of keys) hold.fields.delete(key);
+        return;
+      }
+      setAhead(cueId, others);
+      // The row was on air already, so what was counted there since is newer than this save.
+      if (aside.size > 0 && (!hold || hold.cue === cueId)) holds.set(graphic, { cue: cueId, fields: new Map([...(hold?.fields ?? []), ...aside]) });
+      standing(graphic);
     },
     read: (cues = []) => {
       for (const { id, values } of cues) {

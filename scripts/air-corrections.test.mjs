@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createAirCorrections, CORRECTION_KEPT_MS, COUNT_PROOF_MS, TYPING_PAUSE_MS } = await import('../src/control/airCorrections.ts');
+const { createAirCorrections, CORRECTION_KEPT_MS, COUNTING_KEEPS_MS, COUNT_PROOF_MS, TYPING_PAUSE_MS } = await import('../src/control/airCorrections.ts');
 
 /** One graphic, Strap, airing cue c1 as this page holds it. */
 function rig() {
@@ -684,4 +684,102 @@ test('while the other page counts anything, what it sent before goes on waiting 
   // Too late to be kept by a count that starts again.
   r.count('Score', 90);
   assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true });
+});
+
+test('a save that turns out to be a late one gives back what was counted over it (#5468)', () => {
+  // This page was reloaded with North in its cue while South is on air: North is taken for a newer choice.
+  const r = rows();
+  for (const graphic of BOTH) r.at.aired[graphic] = { ...r.at.aired[graphic], ...(graphic === 'Topic' ? SOUTH.t : SOUTH.s) };
+  r.c.rowCame('Topic', 't', ['name', 'votes']);
+  r.count('Topic', 91);
+  r.count('Topic', 92);
+  assert.deepEqual(r.kept('Topic'), {});
+  r.save({ t: SOUTH.t }, ['Topic']);
+  assert.deepEqual(r.kept('Topic'), { votes: '92' });
+  // The other person takes the choice back, and the count goes on.
+  const undone = rows();
+  undone.save({ t: SOUTH.t }, ['Topic']);
+  undone.count('Topic', 41);
+  undone.save({ t: { name: 'North', votes: '40' } }, ['Topic']);
+  assert.deepEqual(undone.kept('Topic'), { votes: '41' });
+  // Another row chosen instead: the count is of neither.
+  const next = rows();
+  next.save({ t: SOUTH.t }, ['Topic']);
+  next.count('Topic', 41);
+  next.save({ t: { name: 'East', votes: '7' } }, ['Topic']);
+  assert.deepEqual(next.kept('Topic'), {});
+  next.save({ t: { name: 'North', votes: '40' } }, ['Topic']);
+  assert.deepEqual(next.kept('Topic'), { votes: '41' });
+  // Typed back here, which no save tells.
+  const typed = rows();
+  typed.save({ t: SOUTH.t }, ['Topic']);
+  typed.at.saved.t = { name: 'North', votes: '40' };
+  typed.count('Topic', 41);
+  assert.deepEqual(typed.kept('Topic'), { votes: '41' });
+  // Another cue went on that graphic meanwhile, and what was heard for it stays.
+  const off = rows();
+  off.save({ t: SOUTH.t }, ['Topic']);
+  off.count('Topic', 41);
+  off.at.saved.x = { name: 'Guest', votes: '1' };
+  off.at.live.Topic = 'x';
+  off.at.aired.Topic = { ...off.at.saved.x };
+  off.c.heard('Topic', 'x', { votes: '2' }, ['votes'], ['votes']);
+  off.at.aired.Topic.votes = '2';
+  off.save({ t: { name: 'North', votes: '40' } });
+  off.at.live.Topic = null;
+  off.at.aired.Topic = { name: 'North', votes: '40' };
+  off.c.rowCame('Topic', 't', ['name', 'votes']);
+  off.at.live.Topic = 'x';
+  off.at.aired.Topic = { name: 'Guest', votes: '2' };
+  assert.deepEqual(off.c.held('Topic', 'x').kept, { votes: '2' });
+});
+
+test('figures only: the row is sent and counted in one go, or put right before it is sent (#5468)', () => {
+  const r = rows();
+  r.save(SOUTH, BOTH);
+  // Both commands are heard before either is on air here.
+  for (const votes of ['90', '91']) r.c.heard('Score', 's', { votes }, ['votes'], ['votes']);
+  r.at.aired.Score.votes = '91';
+  r.count('Score', 92);
+  assert.deepEqual(r.kept('Score'), { votes: '92' });
+  const right = rows();
+  right.save(SOUTH, BOTH);
+  right.count('Score', 95);
+  right.count('Score', 96);
+  assert.deepEqual(right.kept('Score'), { votes: '96' });
+});
+
+test('a text that is the same in every row says nothing about which row is on air (#5468)', () => {
+  const REDS = { name: 'Reds', votes: '90' };
+  for (const [votes, next] of [['90', '91'], ['5', '6']]) {
+    const r = rows();
+    r.at.aired.Topic = { name: 'Reds', votes: '40' };
+    r.save({ t: REDS }, ['Topic']);
+    r.count('Topic', 41);
+    assert.deepEqual(r.kept('Topic'), {});
+    r.sends('Topic', { name: 'Reds', votes });
+    r.count('Topic', next);
+    assert.deepEqual(r.kept('Topic'), { votes: next });
+  }
+});
+
+test('the row on air sent once more is no new row (#5468)', () => {
+  const r = rows();
+  r.save({ t: SOUTH.t }, ['Topic']);
+  r.sends('Topic', { name: 'North', votes: '40' });
+  r.count('Topic', 42);
+  assert.deepEqual(r.kept('Topic'), {});
+  r.sends('Topic', { name: 'North', votes: '50' });
+  assert.deepEqual(r.kept('Topic'), {}, 'nor with another figure');
+  r.c.sent('Topic', 't', { name: 'North', votes: '50' });
+  r.count('Topic', 51);
+  assert.deepEqual(r.kept('Topic'), {}, 'nor sent from here');
+});
+
+test('counting keeps what it did not count for five minutes at most (#5463)', () => {
+  const r = rows();
+  r.sends('Topic', { name: 'South', votes: '90' });
+  for (; r.at.now < COUNTING_KEEPS_MS + CORRECTION_KEPT_MS; r.at.now += 2_000) r.count('Score', 1_000 + r.at.now / 1_000);
+  assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true });
+  assert.equal(r.c.held('Score', 's').lapsed, false);
 });
