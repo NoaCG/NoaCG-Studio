@@ -45,7 +45,7 @@ async function run(id, name) {
   fs.mkdirSync(path.join(folder, 'project'));
   const extraEnv = id === 'grok' ? pretendGrok(model.address, home) : id === 'opencode' ? pretendOpenCode(model.address, home) : pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
   const lines = [];
-  const listening = watchListening(new RegExp(id, 'i'));
+  const listening = watchListening(id);
   const result = await runTrial({
     agent: ofVersion(agent, found.version), file: found.file, folder, extraEnv,
     signIns: ['api_key', 'gateway'],

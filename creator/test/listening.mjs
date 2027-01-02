@@ -38,7 +38,7 @@ export const onlyHere = (at) => /^(127\.\d+\.\d+\.\d+|\[?::1\]?|\[?::ffff:127\.\
 /**
  * Looks again and again at what the programs listen on that this one started, and those with this name that somebody left
  * behind: a server can begin late, and go on without the one that began it.
- * @param {RegExp} name
+ * @param {string} name in small letters
  * @returns {() => Promise<{ looks: number, itself: boolean, found: string[] }>} ends it. `itself` when it also saw a server of
  *  this very program, which tells that it can see one. `found` holds "name at place"
  */
@@ -53,7 +53,7 @@ export function watchListening(name) {
     for (const { pid, at } of there) {
       if (pid === process.pid) { itself = true; continue; }
       const called = all.find((one) => one.pid === pid)?.name ?? '?';
-      if (mine.has(pid) || name.test(called)) found.add(`${called.split(/[\\/]/).at(-1)} at ${at}`);
+      if (mine.has(pid) || called.toLowerCase().includes(name)) found.add(`${called.split(/[\\/]/).at(-1)} at ${at}`);
     }
   };
   const all = (async () => { while (going) { await look(); await new Promise((resolve) => { setTimeout(resolve, 500); }); } })();
