@@ -126,8 +126,13 @@ test('a press on shared data keeps the half point and the type of the value', ()
   assert.deepEqual(foldPresses({ a: 2.5, b: '2.5', c: '2,5' }, ['a', 'b', 'c'].map((path) => ({ path, by: 1 }))), { a: 3.5, b: '3.5', c: '3.5' });
 });
 
-test('a press on shared data is counted as the database counts it, with no zero at the end', () => {
-  assert.deepEqual(foldPresses({ a: '12.50', b: 12.5 }, ['a', 'b'].map((path) => ({ path, by: 1 }))), { a: '13.5', b: 13.5 });
+test('a press on shared data is counted as the database counts it', () => {
+  // The cases that migration 0211 checks the database's own sum with, before it is applied.
+  const sql = readFileSync(join(root, 'supabase/migrations/0211_two_decimals_kept.sql'), 'utf8');
+  const rows = [...sql.matchAll(/^ +\('([^']*)'(?:::jsonb)?, +'(\{"by"[^']*\})'(?:::jsonb)?, +'([^']*)'(?:::jsonb)?\),?$/gm)].map((m) => m.slice(1).map((json) => JSON.parse(json)));
+  assert.equal(rows.length, 28);
+  for (const [from, press, want] of rows) assert.deepEqual(foldPresses({ a: from }, [{ path: 'a', ...press }]), { a: want }, `${JSON.stringify(from)} pressed with ${JSON.stringify(press)}`);
+  assert.deepEqual(foldPresses({ a: '12.50' }, [1, 1, -2].map((by) => ({ path: 'a', by }))), { a: '12.50' });
 });
 
 test('no surface has a sum of its own', () => {
