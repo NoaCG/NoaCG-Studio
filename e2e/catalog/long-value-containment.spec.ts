@@ -443,11 +443,10 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
     const { fetchBasics } = await __noacgImport('/src/packs/basicsFiles.ts');
     type Variant = { id: string; basics?: true; values?: typeof values; create: (o: object) => { fields: { field: string; ftype: string; title: string; value?: string }[] } };
 
-    const basics = only || cats ? [] : await Promise.all((BASICS as { id: string }[]).map(async ({ id }) => {
-      const template = await fetchBasics(id);
+    const basics = only || cats ? [] : (await fetchBasics(BASICS)).map(({ tile: { id }, template }) => {
       const larger = { ...template, css: template.css.replace('--type-scale: 1;', '--type-scale: 1.5;') };
       return [{ id: `basics ${id}`, basics: true as const, create: () => template }, { id: `basics ${id}, long words`, basics: true as const, values: words, create: () => template }, { id: `basics ${id}, long words in larger letters`, basics: true as const, values: words, create: () => larger }];
-    }));
+    });
     const queue: Variant[] = Object.entries(CATALOG as Record<string, Variant[]>)
       .filter(([category]) => category !== 'imported-design' && (!cats || cats.includes(category)))
       .flatMap(([, variants]) => variants)

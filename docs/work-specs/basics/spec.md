@@ -33,9 +33,8 @@ One set, named Basics, in Studio and in Creator, from one source.
 - A new first look, Blue: deep blue and white, Archivo. It is the first line of `LOOKS` in
   `packs/basics/parts/assemble.mjs`, the only place that says where the set starts. Black and white, Green,
   Red and Yellow on dark are one press away. A show with colours of its own keeps them.
-- The plus menu opens with ten tiles in two columns: Name, Title, Countdown, Timer, Text, Ticker, Score,
-  End credits, Corner logo, Starting soon. "More basics..." comes when the other four do, and lists
-  them. What the menu holds today follows, unchanged.
+- The plus menu opens with one entry for the set, "Basic graphics…". It lists every graphic with its picture,
+  to tick several and add them in one go, or to add all. What the menu holds today follows, unchanged.
 - The set has a version, kept in its file and not shown. A show keeps the copy it was given.
 - It is the set Creator has, made whole, and not one more set. Its clocks, credits rules, ticker and
   button machinery are those of the catalog.
@@ -49,11 +48,10 @@ One set, named Basics, in Studio and in Creator, from one source.
   panel gets wider before the letters get small, and the cue's panel says so when lines are left out. In Two
   names, a short name leaves its room to a long one.
 - The colours have a short way from the page: the panel of a selected cue opens Setup, Look.
-- A tile adds the graphic and a cue at once, where the menu's other entries put one, and selects it.
+- Add gives each picked graphic and a cue, where the menu's other entries put one, and selects the first.
   It puts nothing on air.
-- A tile whose graphic the show already has adds another cue on it, with the sample text. Score and
-  Timer are different: a second cue would put 0 0 over the live score, so their tile selects the cue
-  that is there.
+- One that the show already has gets another cue, with the sample text, when it is ticked. "Add all" leaves it
+  out, so a live score never gets a second cue that way.
 - Timer comes up at 0:00 and runs from its Start button, as the match clocks do. Starting at the Take
   is left out: its start would live in one page only, so a reload or a second screen would disagree.
 - Each graphic has a place in the order of layers, back to front: Ticker 40, Text 42, List 44, Topic 46,
@@ -97,8 +95,8 @@ One set, named Basics, in Studio and in Creator, from one source.
 3. **The press comes while the same graphic is on air.** Nothing on air moves, reloads or changes.
 4. **Two presses fast, or two people at once.** Two cues and one graphic from one person; two people at
    once may give two graphics, never a lost one.
-5. **No connection.** The graphics of the tiles are fetched after the page is idle and kept, so they are
-   there without a connection from then on. A tile that cannot get its graphic says so and adds nothing.
+5. **No connection.** The graphics are fetched after the page is idle and kept, so they are
+   there without a connection from then on. When one cannot be had the page says so and adds nothing.
 6. **A sample name on air.** The names of Name and Two names are added to `src/control/samplePeople.ts`,
    so a Take of an untouched one asks first. The question looks at a whole field, so it cannot see a
    name inside the credits: the sample credits are therefore compared as a whole, and the question says "These are the sample
@@ -154,7 +152,7 @@ Failure cases 1 to 5 hold. Node tests for the rule; one browser test for a graph
 ### AC-3: The menu stays usable
 
 By keyboard, with a screen reader's names, at 270 px and on a short window, in the present order after
-the tiles. No tile needs a hover to be understood.
+the entry of the set. No graphic in its list needs a hover to be understood.
 
 ### AC-4: The words fit
 
@@ -217,7 +215,8 @@ Each is complete by itself and one pull request, in this order.
 4. **Score.** AC-3 to AC-5, AC-8, AC-9. Significant.
 5. **Corner logo, Starting soon, the other four, and "More basics...".** AC-3 to AC-5, AC-9. The four
    are fetched when "More basics..." is first opened, then kept. Significant.
-6. **The starter show.** AC-10, with all of them.
+6. **The starter show.** AC-10, with all of them. Then the list in the plus menu, in place of the tiles and
+   "More basics...": AC-1, AC-3, picker-rules.md. High risk.
 7. **Upright.** AC-4, AC-11.
 8. **Creator.** AC-12. After Creator's first release, in its own turn.
 
@@ -237,7 +236,7 @@ Publishing and the output's address are part of it. What it finds becomes work o
   moved from one to the other looks the same.
 - **Many shows look alike.** The start is a real colour because many keep whatever comes first. The other
   looks and the colour picker are the way out.
-- **The menu grows.** Ten tiles take five rows and push the rarely used entries below the fold.
+- **Two presses more for one graphic.** The list is a step behind the menu. It pays from the second graphic on.
 
 ## Phase notes
 
